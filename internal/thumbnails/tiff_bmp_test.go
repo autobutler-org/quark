@@ -31,7 +31,7 @@ func TestGetThumbnail_TIFFAndBMP(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			w := get(engine, "/api/v0/thumbnails/"+name+"?size=sm")
+			w := get(engine, "/api/v1/thumbnails/"+name+"?size=sm")
 			if w.Code != 200 {
 				t.Fatalf("got %d: %s", w.Code, w.Body.String())
 			}

@@ -1020,7 +1020,7 @@ is signed in on a computer's web browser and on a phone.
 
 - The PDF is never fetched whole to read it: the reader asks the Quark for the parts it needs as pages are
   shown, on the web too (#4901).
-- The place is saved through `PUT /api/v0/reading` a few seconds after the user stops scrolling, and again when
+- The place is saved through `PUT /api/v1/reading` a few seconds after the user stops scrolling, and again when
   the PDF closes, as a book's is (JN-BK-016). A place that cannot be read opens the PDF at its first page.
 - The viewer needs no internet connection: the PDF engine ships inside the app, the web build included.
 - A saved version of a PDF (JN-FB-046) shows its pages with none of the reader around it, and nothing to
@@ -1106,8 +1106,8 @@ Quark holds an earlier version of it.
 - The position is saved every few seconds while the video plays, when it is paused and when the viewer closes.
   A save that fails is silent and never interrupts playback; a failed **Mark as watched** or **Mark as
   unwatched** shows a snack bar.
-- The Quark stores the state against the file's path, with `GET` and `PUT /api/v0/playback` and
-  `PUT /api/v0/playback/watched`. Moving or renaming the video starts it over.
+- The Quark stores the state against the file's path, with `GET` and `PUT /api/v1/playback` and
+  `PUT /api/v1/playback/watched`. Moving or renaming the video starts it over.
 - A watched video stays watched while it is played again, until **Mark as unwatched**.
 - The **Continue watching** row on the Files landing lists videos left part way (JN-FB-053). Subtitles beside
   or inside a video are JN-FB-054. The Videos theater over Movies and TV folders is `videos.md` (#4709); chapters
@@ -1280,9 +1280,9 @@ Quark holds an earlier version of it. The account can change the file.
 
 - The row is per account: another account sees only the videos it started itself.
 - A video that was deleted, moved or renamed, sits on a drive that is not plugged in, or is in a folder the
-  account can no longer read is left out. The Quark lists videos with `GET /api/v0/playback/in-progress?kind=video`,
+  account can no longer read is left out. The Quark lists videos with `GET /api/v1/playback/in-progress?kind=video`,
   keeping started audiobooks and long audio out of **Continue watching** and listing them in a separate **Continue
-  listening** row (`GET /api/v0/playback/in-progress?kind=audio`, keyed `continue_listening_row`, #4932).
+  listening** row (`GET /api/v1/playback/in-progress?kind=audio`, keyed `continue_listening_row`, #4932).
 - A video whose length the player never reported shows where it stopped (`Stopped at 3:04`) and no bar.
 
 ---
@@ -1328,9 +1328,9 @@ chosen subtitles.
   (SRT/UTF-8, ASS/SSA, WebVTT and `mov_text`) are read; embedded tracks are extracted on demand and streamed
   as WebVTT. Styling, positions and ASS effects are dropped; the text keeps its line breaks.
 - A subtitle file the account cannot read is not listed. A sidecar file over 8 MiB is refused with a snack bar.
-- The Quark lists both sidecar files and embedded tracks with `GET /api/v0/playback/subtitles` and serves one
-  with `GET /api/v0/playback/subtitles/file` (passing `track` for an embedded track). The choice is `subtitles`
-  in `/api/v0/settings/me`.
+- The Quark lists both sidecar files and embedded tracks with `GET /api/v1/playback/subtitles` and serves one
+  with `GET /api/v1/playback/subtitles/file` (passing `track` for an embedded track). The choice is `subtitles`
+  in `/api/v1/settings/me`.
 
 ---
 
@@ -1369,8 +1369,8 @@ Quark holds dozens of automatic versions. The account can change the folder.
   good loses its whole history, named versions included; the sentence says "That includes every version of
   N files deleted for good." when that applies.
 - An account that can only read the folder sees the settings but saving is refused with a sentence.
-- The Quark uses `GET /api/v0/versions/retention`, `GET /api/v0/versions/retention/preview` and
-  `PUT /api/v0/versions/retention`; see docs/architecture/versions.md.
+- The Quark uses `GET /api/v1/versions/retention`, `GET /api/v1/versions/retention/preview` and
+  `PUT /api/v1/versions/retention`; see docs/architecture/versions.md.
 
 ---
 
@@ -1489,9 +1489,9 @@ the device, not on the Quark. The keys are `reader_settings` on the button, `rea
   - `.xlsx`, `.xlsm`, `.ods`, and `.xls` open at `/workbook/<path>` (`WorkbookViewerPage`, JN-SH-007).
   - `.md` and `.markdown` open at `/markdown/<path>` (`MarkdownViewerPage`, with **Source**/**Rendered**, **Edit**, and **Properties**).
   - Office templates (`.dotx`, `.dotm`, `.potx`, `.xltx`, `.xltm`, `.ott`, `.otp`, `.ots`), legacy binary `.ppt`, and unclassified files stay on `/view/<path>` (`GenericFileViewerPage`).
-- In `/document/<path>`, `/presentation/<path>`, and `/workbook/<path>`, **Properties** (not shown for an `.xls`, whose metadata the Quark does not read) opens a bottom sheet backed by `GET /api/v0/previews/properties` that shows saved metadata (title, author, subject, created/modified dates, application, saved pages) and overlays the viewer's parsed counts (words/characters, slides, or sheets), labeled "Counts from this preview.", with loading, plain-error, and **Retry** states.
-- In `/markdown/<path>`, **Properties** opens the same sheet showing word and character counts computed locally from the Markdown already loaded, labeled "Counts from this preview.", without calling `/api/v0/previews/properties`.
-- On `GenericFileViewerPage`, office files supported by `GET /api/v0/previews/properties` (office templates) display non-empty embedded metadata rows beneath **Download** and **Open with…**, labeled "Counts as last saved in <application>." (or "Counts as last saved."), with loading, error, and **Retry** states.
+- In `/document/<path>`, `/presentation/<path>`, and `/workbook/<path>`, **Properties** (not shown for an `.xls`, whose metadata the Quark does not read) opens a bottom sheet backed by `GET /api/v1/previews/properties` that shows saved metadata (title, author, subject, created/modified dates, application, saved pages) and overlays the viewer's parsed counts (words/characters, slides, or sheets), labeled "Counts from this preview.", with loading, plain-error, and **Retry** states.
+- In `/markdown/<path>`, **Properties** opens the same sheet showing word and character counts computed locally from the Markdown already loaded, labeled "Counts from this preview.", without calling `/api/v1/previews/properties`.
+- On `GenericFileViewerPage`, office files supported by `GET /api/v1/previews/properties` (office templates) display non-empty embedded metadata rows beneath **Download** and **Open with…**, labeled "Counts as last saved in <application>." (or "Counts as last saved."), with loading, error, and **Retry** states.
 - Non-office files on `GenericFileViewerPage` make no properties request and show only file details, **Download**, and **Open with…**.
 
 **Notes:**
@@ -1578,7 +1578,7 @@ book on the device. The key is `reader_pdf_trim_margins`.
 - Tapping the filled button removes the bookmark, and it leaves the Notebook.
 - The same bookmark shows on another device signed in to the same account, as an EPUB bookmark does.
 
-**Notes:** Bookmarks are stored with the EPUB reader's in `/api/v0/reading/annotations` (#4868, #4906), with the page
+**Notes:** Bookmarks are stored with the EPUB reader's in `/api/v1/reading/annotations` (#4868, #4906), with the page
 as the locator. Nothing is written into the PDF.
 
 ### JN-FB-063: Highlight text in a PDF and add a note

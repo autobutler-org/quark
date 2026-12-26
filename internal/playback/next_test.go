@@ -20,7 +20,7 @@ import (
 // when nothing follows.
 func (h playbackHarness) next(t *testing.T, relPath string) string {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/playback/next?relPath="+url.QueryEscape(relPath), "")
+	w := h.do(http.MethodGet, "/api/v1/playback/next?relPath="+url.QueryEscape(relPath), "")
 	var upNext playback.UpNext
 	if err := json.Unmarshal(w.Body.Bytes(), &upNext); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET next for %s = %d %s: %v", relPath, w.Code, w.Body.String(), err)
@@ -50,7 +50,7 @@ func TestNext_FollowsTheShowsOrder(t *testing.T) {
 		}
 	}
 	for relPath, want := range map[string]int{"Private/Movies/Secret (2020).mp4": 404, "Media/TV Shows/Show/Missing.mkv": 404, "": 400} {
-		if w := h.do(http.MethodGet, "/api/v0/playback/next?relPath="+url.QueryEscape(relPath), ""); w.Code != want {
+		if w := h.do(http.MethodGet, "/api/v1/playback/next?relPath="+url.QueryEscape(relPath), ""); w.Code != want {
 			t.Errorf("bob's next for %q = %d, want %d", relPath, w.Code, want)
 		}
 	}

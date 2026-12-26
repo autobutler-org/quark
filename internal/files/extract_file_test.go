@@ -20,7 +20,7 @@ func TestExtract_ExtractsOnTheNamedDevice(t *testing.T) {
 		"top.txt":    "top",
 	}))
 
-	w := doRequest(h.engine, http.MethodPost, "/api/v0/files/extract?filePath=in/bundle.tar.gz&serial="+testUsbSerial, nil, "")
+	w := doRequest(h.engine, http.MethodPost, "/api/v1/files/extract?filePath=in/bundle.tar.gz&serial="+testUsbSerial, nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("extract on the device = %d %s", w.Code, w.Body.String())
 	}
@@ -54,7 +54,7 @@ func TestExtract_StatusCodes(t *testing.T) {
 		"filePath=" + "../escape.zip&serial=" + testUsbSerial: http.StatusNotFound,
 	}
 	for query, want := range cases {
-		if w := doRequest(h.engine, http.MethodPost, "/api/v0/files/extract?"+query, nil, ""); w.Code != want {
+		if w := doRequest(h.engine, http.MethodPost, "/api/v1/files/extract?"+query, nil, ""); w.Code != want {
 			t.Errorf("extract %s = %d %s, want %d", query, w.Code, w.Body.String(), want)
 		}
 	}

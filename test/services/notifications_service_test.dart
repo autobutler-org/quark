@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/app_notification.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/notifications_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -55,7 +56,7 @@ void main() {
       });
       final notifications = (await NotificationsService.list()).notifications;
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/notifications');
+      expect(requests.single.url.path, '$apiBasePath/notifications');
       expect(requests.single.headers['Authorization'], 'Bearer token');
       expect(notifications.single.type, NotificationType.backupStale);
     });
@@ -138,7 +139,7 @@ void main() {
         'disabledNotifications': ['backup_due'],
       });
       expect(await NotificationsService.disabledTypes(), {'backup_due'});
-      expect(requests.single.url.path, '/api/v0/settings/me');
+      expect(requests.single.url.path, '$apiBasePath/settings/me');
     });
 
     test('is empty when the Quark leaves the field out', () async {
@@ -157,7 +158,7 @@ void main() {
       );
       expect(disabled, {'backup_due'});
       expect(requests.map((r) => r.method), ['GET', 'PUT']);
-      expect(requests.last.url.path, '/api/v0/settings/me');
+      expect(requests.last.url.path, '$apiBasePath/settings/me');
       expect(jsonDecode(requests.last.body), {
         'themeColor': 'violet',
         'disabledNotifications': ['backup_due'],

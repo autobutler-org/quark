@@ -430,7 +430,7 @@ Each ticket is scoped to one reviewable pull request in landing order under `#51
   - `<DataDir>/backup-recovery.key` (`0600`, 16 random bytes mapped 1-to-1 to `authutil.wordlist`, never archived in snapshots or DB dumps) is generated on first backup-drive setup or on demand.
   - `ExecResticRunner.Init` and backup-drive enrollment add the normalized 16-word Backup Key as a second restic key slot (`restic key add`) and write/update the non-secret `backups/quark-backup.json` sibling file (including `quarkId`, `minSchemaVersion`, `quarkVersion`, `lastBackupAt`, `hasBackupKey`, `backupKeySlotId`).
   - `snapshotMeta` (`meta:` tag) also records `quarkVersion` and `schemaVersion` inside the authenticated snapshot.
-  - Admin-only, password-re-confirmed routes (`GET /api/v0/storage/backup-key`, `POST /api/v0/storage/backup-key/rotate`, `POST /api/v0/storage/backup-key/acknowledge`) return/rotate the 16 words and track per-drive slot status so unplugged drives needing enrollment or rotation are surfaced in protection/device status.
+  - Admin-only, password-re-confirmed routes (`GET /api/v1/storage/backup-key`, `POST /api/v1/storage/backup-key/rotate`, `POST /api/v1/storage/backup-key/acknowledge`) return/rotate the 16 words and track per-drive slot status so unplugged drives needing enrollment or rotation are surfaced in protection/device status.
   - Integration test verifies standard `restic` opens a Quark backup drive using **only** the 16 words with `<DataDir>/restic.key` deleted.
 
 ### Ticket 4 — Settings > Storage Backup Key UI and updated household sheet
@@ -454,10 +454,10 @@ Each ticket is scoped to one reviewable pull request in landing order under `#51
 - **Depends on:** Ticket 2, Ticket 3.
 - **Key files:** `pkg/backup/replace_restore.go` (new), `pkg/backup/restic.go`, `pkg/backup/restore_files.go`, `pkg/backup/schedule.go`, `internal/db/bundle.go`, `internal/storage/handlers_replace_restore.go` (new), `internal/server/routes.go`.
 - **Done when:**
-  - Uninitialized-only routes (`GET /api/v0/setup/backup-drives`, `POST /api/v0/setup/backup-drives/inspect`, `POST /api/v0/setup/backup-drives/restore`) are rate-limited and return `409 Conflict` as soon as `users` has any row.
+  - Uninitialized-only routes (`GET /api/v1/setup/backup-drives`, `POST /api/v1/setup/backup-drives/inspect`, `POST /api/v1/setup/backup-drives/restore`) are rate-limited and return `409 Conflict` as soon as `users` has any row.
   - Inspection uses strictly `--no-lock`, verifies self-consistent `postgres_backup.dump.mac` in an ephemeral staging schema, refuses `dump.schemaVersion > latestVersion` with a structured `backup_from_newer_version` error carrying `requiredQuarkVersion`, checks free disk space, and returns Quark name, backup date, available runs, drives/sizes, and admin usernames.
   - Commit runs `LOCK TABLE users IN EXCLUSIVE MODE` + `RequireUninitialized`, restores the full dump, migrates older dumps forward, truncates ephemeral tables (`sessions`, `jobs`, `login_guard_*`, `upload_sessions`, `connected_devices`, `file_index`, `file_content`), pauses `backupSchedule:*`, applies any chosen missing-drive `device_serial`/`rel_path` remapping, writes fresh `restic.key` + restored `backup-recovery.key`, and enqueues the durable `--no-lock` file-restore job (which records any unreadable files to `Restore summary.txt`).
-  - Post-restore route `POST /api/v0/storage/devices/snapshot-backup/adopt` (admin-only) remounts the restore drive read-write, adds the new `restic.key` slot using `backup-recovery.key`, and unpauses its schedule (and handles adopting a second/off-site backup drive plugged in later).
+  - Post-restore route `POST /api/v1/storage/devices/snapshot-backup/adopt` (admin-only) remounts the restore drive read-write, adds the new `restic.key` slot using `backup-recovery.key`, and unpauses its schedule (and handles adopting a second/off-site backup drive plugged in later).
   - Full integration tests cover: fresh-hardware restore end to end (files, accounts, vault unlock with old password, E2EE chat unlock, albums), wrong key, newer-version refusal, older-version forward migration, partial/unreadable pack summary, missing-drive remapping, power-cut/resume idempotency, and zero bytes written to the restore drive.
 
 ### Ticket 6 — First-boot replacement restore wizard and post-restore progress UI

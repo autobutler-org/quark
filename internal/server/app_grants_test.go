@@ -234,7 +234,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "files listing",
 			app:  authutil.AppFiles,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/files", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/files", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -242,7 +242,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "trash listing",
 			app:  authutil.AppFiles,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/trash", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/trash", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -250,7 +250,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "files multipart upload",
 			app:  authutil.AppFiles,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doMultipart(http.MethodPost, "/api/v0/files/upload/shared?keepBoth=true", tok, "files", "note.txt", []byte("hi"))
+				return h.doMultipart(http.MethodPost, "/api/v1/files/upload/shared?keepBoth=true", tok, "files", "note.txt", []byte("hi"))
 			},
 			expectNon403: expect2xx,
 		},
@@ -258,7 +258,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "files upload session",
 			app:  authutil.AppFiles,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodPost, "/api/v0/files/upload-session", tok, map[string]any{
+				return h.doJSON(http.MethodPost, "/api/v1/files/upload-session", tok, map[string]any{
 					"rootDir":   "shared",
 					"fileName":  "chunked.bin",
 					"totalSize": 8,
@@ -270,7 +270,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "versions listing",
 			app:  authutil.AppFiles,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/versions?path=shared/note.docx", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/versions?path=shared/note.docx", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -278,7 +278,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "document preview",
 			app:  authutil.AppFiles,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/previews/document?filePath=shared/note.docx", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/previews/document?filePath=shared/note.docx", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -286,7 +286,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "photos listing",
 			app:  authutil.AppPhotos,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/photos", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/photos", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -294,7 +294,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "albums listing",
 			app:  authutil.AppPhotos,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/albums", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/albums", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -302,7 +302,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "favorites listing",
 			app:  authutil.AppPhotos,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/photos/favorites", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/photos/favorites", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -310,7 +310,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "photo tags listing",
 			app:  authutil.AppPhotos,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/photos/tags", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/photos/tags", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -318,7 +318,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "takeout import gate",
 			app:  authutil.AppPhotos,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodPost, "/api/v0/photos/takeout-imports", tok, map[string]any{})
+				return h.doJSON(http.MethodPost, "/api/v1/photos/takeout-imports", tok, map[string]any{})
 			},
 			expectNon403: func(t *testing.T, w *httptest.ResponseRecorder) {
 				t.Helper()
@@ -331,7 +331,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "shared library move gate",
 			app:  authutil.AppPhotos,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodPost, "/api/v0/photos/shared-library", tok,
+				return h.doJSON(http.MethodPost, "/api/v1/photos/shared-library", tok,
 					map[string]any{"action": "add", "photos": []map[string]any{{"relPath": "shared/photo.jpg"}}})
 			},
 			// Off until an admin turns it on.
@@ -346,7 +346,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "calendar events",
 			app:  authutil.AppCalendar,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/calendar/events?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/calendar/events?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -354,7 +354,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "chat channels",
 			app:  authutil.AppChat,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/chat/channels", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/chat/channels", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -362,7 +362,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "chat emoji list",
 			app:  authutil.AppChat,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/chat/emoji", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/chat/emoji", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -370,7 +370,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "chat emoji picture",
 			app:  authutil.AppChat,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/chat/emoji/our-dog", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/chat/emoji/our-dog", tok, nil)
 			},
 			expectNon403: func(t *testing.T, w *httptest.ResponseRecorder) {
 				if w.Code != http.StatusNotFound {
@@ -382,7 +382,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "chat emoji add",
 			app:  authutil.AppChat,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doMultipart(http.MethodPut, "/api/v0/chat/emoji/our-dog", tok, "file", "dog.jpg", tinyJPEGBytes(t))
+				return h.doMultipart(http.MethodPut, "/api/v1/chat/emoji/our-dog", tok, "file", "dog.jpg", tinyJPEGBytes(t))
 			},
 			expectNon403: expect2xx,
 		},
@@ -390,7 +390,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "vault items",
 			app:  authutil.AppVault,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/vault/items", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/vault/items", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -398,7 +398,7 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			name: "books listing",
 			app:  authutil.AppBooks,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
-				return h.doJSON(http.MethodGet, "/api/v0/books", tok, nil)
+				return h.doJSON(http.MethodGet, "/api/v1/books", tok, nil)
 			},
 			expectNon403: expect2xx,
 		},
@@ -422,23 +422,23 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 	// Admin privilege never bypasses missing app grants (#4115).
 	chatOnlyAdmin := h.account(t, "chat-admin", true, []string{authutil.AppChat})
 	for _, target := range []string{
-		"/api/v0/files",
-		"/api/v0/photos",
-		"/api/v0/calendar/events?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z",
-		"/api/v0/vault/items",
-		"/api/v0/books",
+		"/api/v1/files",
+		"/api/v1/photos",
+		"/api/v1/calendar/events?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z",
+		"/api/v1/vault/items",
+		"/api/v1/books",
 	} {
 		assertAppRefused(t, "admin without app "+target, h.doJSON(http.MethodGet, target, chatOnlyAdmin.token, nil))
 	}
 	filesOnlyAdmin := h.account(t, "files-admin", true, []string{authutil.AppFiles})
-	assertAppRefused(t, "admin without chat removing an emoji", h.doJSON(http.MethodDelete, "/api/v0/chat/emoji/our-dog", filesOnlyAdmin.token, nil))
-	if w := h.doJSON(http.MethodDelete, "/api/v0/chat/emoji/our-dog", chatOnlyAdmin.token, nil); w.Code != http.StatusNotFound {
+	assertAppRefused(t, "admin without chat removing an emoji", h.doJSON(http.MethodDelete, "/api/v1/chat/emoji/our-dog", filesOnlyAdmin.token, nil))
+	if w := h.doJSON(http.MethodDelete, "/api/v1/chat/emoji/our-dog", chatOnlyAdmin.token, nil); w.Code != http.StatusNotFound {
 		t.Fatalf("admin with chat removing a missing emoji = %d, want 404; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/chat/channels", chatOnlyAdmin.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/chat/channels", chatOnlyAdmin.token, nil); w.Code != http.StatusOK {
 		t.Fatalf("admin granted chat = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/admin/users", chatOnlyAdmin.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/admin/users", chatOnlyAdmin.token, nil); w.Code != http.StatusOK {
 		t.Fatalf("admin users route = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
 
@@ -449,21 +449,21 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 		method, target string
 		body           any
 	}{
-		{http.MethodGet, "/api/v0/admin/users", nil},
-		{http.MethodGet, "/api/v0/admin/apps/default", nil},
-		{http.MethodPut, "/api/v0/admin/apps/default", map[string]any{"apps": []string{authutil.AppFiles}}},
-		{http.MethodDelete, "/api/v0/admin/users/bare-admin/apps", nil},
+		{http.MethodGet, "/api/v1/admin/users", nil},
+		{http.MethodGet, "/api/v1/admin/apps/default", nil},
+		{http.MethodPut, "/api/v1/admin/apps/default", map[string]any{"apps": []string{authutil.AppFiles}}},
+		{http.MethodDelete, "/api/v1/admin/users/bare-admin/apps", nil},
 	} {
 		if w := h.doJSON(r.method, r.target, bareAdmin.token, r.body); w.Code != http.StatusOK {
 			t.Errorf("admin without apps %s %s = %d, want 200; body = %s", r.method, r.target, w.Code, w.Body.String())
 		}
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/files", bareAdmin.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/files", bareAdmin.token, nil); w.Code != http.StatusOK {
 		t.Errorf("admin reset to a default of files: GET /files = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
 
 	// Phone backup asks where the shared library is with any app or none (#4181).
-	if w := h.doJSON(http.MethodGet, "/api/v0/settings/shared-library", bareAdmin.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/settings/shared-library", bareAdmin.token, nil); w.Code != http.StatusOK {
 		t.Errorf("GET /settings/shared-library = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
 
@@ -474,13 +474,13 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 		method string
 		target string
 	}{
-		{http.MethodGet, "/api/v0/files"},
-		{http.MethodGet, "/api/v0/versions?path=shared/note.docx"},
-		{http.MethodGet, "/api/v0/previews/document?filePath=shared/note.docx"},
+		{http.MethodGet, "/api/v1/files"},
+		{http.MethodGet, "/api/v1/versions?path=shared/note.docx"},
+		{http.MethodGet, "/api/v1/previews/document?filePath=shared/note.docx"},
 	} {
 		assertAppRefused(t, "editors without files "+req.target, h.doJSON(req.method, req.target, editorsOnly.token, nil))
 	}
-	assertAppRefused(t, "editors upload", h.doMultipart(http.MethodPost, "/api/v0/files/upload/shared", editorsOnly.token, "files", "x.txt", []byte("hi")))
+	assertAppRefused(t, "editors upload", h.doMultipart(http.MethodPost, "/api/v1/files/upload/shared", editorsOnly.token, "files", "x.txt", []byte("hi")))
 
 	// Non-app routes remain reachable for an account holding zero apps.
 	empty := h.account(t, "no-apps", false, []string{})
@@ -488,15 +488,15 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 		method string
 		target string
 	}{
-		{http.MethodGet, "/api/v0/access/principals"},
-		{http.MethodGet, "/api/v0/settings/me"},
-		{http.MethodGet, "/api/v0/health"},
-		{http.MethodGet, "/api/v0/version"},
-		{http.MethodGet, "/api/v0/devices"},
-		{http.MethodGet, "/api/v0/jobs?kind=test-job"},
-		{http.MethodGet, "/api/v0/storage/devices/status"},
-		{http.MethodGet, "/api/v0/notifications"},
-		{http.MethodDelete, "/api/v0/users/me/avatar"},
+		{http.MethodGet, "/api/v1/access/principals"},
+		{http.MethodGet, "/api/v1/settings/me"},
+		{http.MethodGet, "/api/v1/health"},
+		{http.MethodGet, "/api/v1/version"},
+		{http.MethodGet, "/api/v1/devices"},
+		{http.MethodGet, "/api/v1/jobs?kind=test-job"},
+		{http.MethodGet, "/api/v1/storage/devices/status"},
+		{http.MethodGet, "/api/v1/notifications"},
+		{http.MethodDelete, "/api/v1/users/me/avatar"},
 	}
 	for _, r := range nonAppRoutes {
 		w := h.doJSON(r.method, r.target, empty.token, nil)
@@ -505,21 +505,21 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 		}
 	}
 	// GET avatar for an account with no picture yet answers 404 (not 403).
-	if w := h.doJSON(http.MethodGet, "/api/v0/users/1/avatar", empty.token, nil); w.Code != http.StatusNotFound {
+	if w := h.doJSON(http.MethodGet, "/api/v1/users/1/avatar", empty.token, nil); w.Code != http.StatusNotFound {
 		t.Errorf("empty-grant avatar GET = %d, want 404", w.Code)
 	}
 	// PUT /users/me/landing-app is not app-gated (#4120): clearing succeeds
 	// with 200 even with zero apps, and picking a disallowed app returns 400.
-	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"landingApp": nil}); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodPut, "/api/v1/users/me/landing-app", empty.token, map[string]any{"landingApp": nil}); w.Code != http.StatusOK {
 		t.Errorf("empty-grant landing-app clear = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"landingApp": authutil.AppFiles}); w.Code != http.StatusBadRequest {
+	if w := h.doJSON(http.MethodPut, "/api/v1/users/me/landing-app", empty.token, map[string]any{"landingApp": authutil.AppFiles}); w.Code != http.StatusBadRequest {
 		t.Errorf("empty-grant landing-app files = %d, want 400; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"pinnedApps": []string{}}); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodPut, "/api/v1/users/me/landing-app", empty.token, map[string]any{"pinnedApps": []string{}}); w.Code != http.StatusOK {
 		t.Errorf("empty-grant pinnedApps clear = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodPut, "/api/v0/users/me/landing-app", empty.token, map[string]any{"pinnedApps": []string{authutil.AppFiles}}); w.Code != http.StatusBadRequest {
+	if w := h.doJSON(http.MethodPut, "/api/v1/users/me/landing-app", empty.token, map[string]any{"pinnedApps": []string{authutil.AppFiles}}); w.Code != http.StatusBadRequest {
 		t.Errorf("empty-grant pinnedApps files = %d, want 400; body = %s", w.Code, w.Body.String())
 	}
 }
@@ -532,8 +532,8 @@ func TestAppGrants_MultiAppObjects(t *testing.T) {
 
 	// Files-only uploads a 3D model thumbnail first; Photos-only and Chat-only
 	// cannot upload or read non-photo/non-video thumbnails.
-	assertAppRefused(t, "photos PUT model thumbnail", h.doMultipart(http.MethodPut, "/api/v0/thumbnails/shared/model.stl", photosOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)))
-	if w := h.doMultipart(http.MethodPut, "/api/v0/thumbnails/shared/model.stl", filesOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)); w.Code != http.StatusNoContent {
+	assertAppRefused(t, "photos PUT model thumbnail", h.doMultipart(http.MethodPut, "/api/v1/thumbnails/shared/model.stl", photosOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)))
+	if w := h.doMultipart(http.MethodPut, "/api/v1/thumbnails/shared/model.stl", filesOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)); w.Code != http.StatusNoContent {
 		t.Fatalf("files PUT model thumbnail = %d, want 204; body = %s", w.Code, w.Body.String())
 	}
 
@@ -547,9 +547,9 @@ func TestAppGrants_MultiAppObjects(t *testing.T) {
 		{"photos", photosOnly},
 	} {
 		for _, target := range []string{
-			"/api/v0/thumbnails/shared/photo.jpg?size=sm",
-			"/api/v0/videos/transcode/formats",
-			"/api/v0/playback/theater",
+			"/api/v1/thumbnails/shared/photo.jpg?size=sm",
+			"/api/v1/videos/transcode/formats",
+			"/api/v1/playback/theater",
 		} {
 			if w := h.doJSON(http.MethodGet, target, caller.acct.token, nil); w.Code != http.StatusOK {
 				t.Errorf("%s GET %s = %d, want 200; body = %s", caller.name, target, w.Code, w.Body.String())
@@ -559,44 +559,44 @@ func TestAppGrants_MultiAppObjects(t *testing.T) {
 
 	// Files-only also accesses 3D model thumbnails, archive entry thumbnails,
 	// document previews, and audio cover checks.
-	if w := h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/model.stl", filesOnly.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/model.stl", filesOnly.token, nil); w.Code != http.StatusOK {
 		t.Errorf("files GET model thumbnail = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/bundle.zip/entry.jpg?size=sm", filesOnly.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/bundle.zip/entry.jpg?size=sm", filesOnly.token, nil); w.Code != http.StatusOK {
 		t.Errorf("files GET archive thumbnail = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/previews/document?filePath=shared/note.docx", filesOnly.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/previews/document?filePath=shared/note.docx", filesOnly.token, nil); w.Code != http.StatusOK {
 		t.Errorf("files GET document preview = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/song.mp3", filesOnly.token, nil); w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized {
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/song.mp3", filesOnly.token, nil); w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized {
 		t.Errorf("files GET audio cover = %d, want past app gate", w.Code)
 	}
 
 	// Photos-only cannot fetch 3D model thumbnails, archive entry thumbnails,
 	// unrelated audio covers, or document previews.
 	for _, target := range []string{
-		"/api/v0/thumbnails/shared/model.stl",
-		"/api/v0/thumbnails/shared/bundle.zip/entry.jpg?size=sm",
-		"/api/v0/thumbnails/shared/song.mp3",
-		"/api/v0/previews/document?filePath=shared/note.docx",
+		"/api/v1/thumbnails/shared/model.stl",
+		"/api/v1/thumbnails/shared/bundle.zip/entry.jpg?size=sm",
+		"/api/v1/thumbnails/shared/song.mp3",
+		"/api/v1/previews/document?filePath=shared/note.docx",
 	} {
 		assertAppRefused(t, "photos GET "+target, h.doJSON(http.MethodGet, target, photosOnly.token, nil))
 	}
 
 	// Chat-only is refused across thumbnails, previews, videos, and playback.
 	for _, target := range []string{
-		"/api/v0/thumbnails/shared/photo.jpg?size=sm",
-		"/api/v0/previews/document?filePath=shared/note.docx",
-		"/api/v0/videos/transcode/formats",
-		"/api/v0/playback/theater",
+		"/api/v1/thumbnails/shared/photo.jpg?size=sm",
+		"/api/v1/previews/document?filePath=shared/note.docx",
+		"/api/v1/videos/transcode/formats",
+		"/api/v1/playback/theater",
 	} {
 		assertAppRefused(t, "chat GET "+target, h.doJSON(http.MethodGet, target, chatOnly.token, nil))
 	}
-	assertAppRefused(t, "chat POST video transcode", h.doJSON(http.MethodPost, "/api/v0/videos/transcode", chatOnly.token, map[string]any{
+	assertAppRefused(t, "chat POST video transcode", h.doJSON(http.MethodPost, "/api/v1/videos/transcode", chatOnly.token, map[string]any{
 		"relPath": "shared/clip.mp4",
 		"format":  "mkv",
 	}))
-	assertAppRefused(t, "chat PUT thumbnail", h.doMultipart(http.MethodPut, "/api/v0/thumbnails/shared/photo.jpg", chatOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)))
+	assertAppRefused(t, "chat PUT thumbnail", h.doMultipart(http.MethodPut, "/api/v1/thumbnails/shared/photo.jpg", chatOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)))
 }
 
 func writeFixtureFile(t *testing.T, path string, data []byte) {

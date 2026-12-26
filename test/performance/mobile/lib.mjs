@@ -236,7 +236,7 @@ export function randomBytes(seed, bytes) {
 /** Whether [url] is a grid thumbnail request (not the viewer's preview tier). */
 export function isGridThumbnail(url) {
   const u = new URL(url);
-  return u.pathname.startsWith("/api/v0/thumbnails/") && u.searchParams.get("size") !== "preview";
+  return u.pathname.startsWith("/api/v1/thumbnails/") && u.searchParams.get("size") !== "preview";
 }
 
 /**
@@ -246,11 +246,11 @@ export function isGridThumbnail(url) {
  */
 export function viewerImagePath(url) {
   const u = new URL(url);
-  if (u.pathname === "/api/v0/files/download") {
+  if (u.pathname === "/api/v1/files/download") {
     return { path: u.searchParams.get("filePath"), kind: "original" };
   }
-  if (u.pathname.startsWith("/api/v0/thumbnails/") && u.searchParams.get("size") === "preview") {
-    return { path: decodeURIComponent(u.pathname.slice("/api/v0/thumbnails/".length)), kind: "preview" };
+  if (u.pathname.startsWith("/api/v1/thumbnails/") && u.searchParams.get("size") === "preview") {
+    return { path: decodeURIComponent(u.pathname.slice("/api/v1/thumbnails/".length)), kind: "preview" };
   }
   return null;
 }

@@ -1,4 +1,4 @@
-// Package server assembles the HTTP server: the gin engine and its middleware, every /api/v0 router (mounted in
+// Package server assembles the HTTP server: the gin engine and its middleware, every /api/v1 router (mounted in
 // routes.go), Huma OpenAPI 3.1 docs, and the embedded web build served as a single-page app.
 package server
 
@@ -60,7 +60,7 @@ import (
 const shutdownTimeout = 20 * time.Second
 
 // readinessDrainGrace is how long graceful shutdown waits after flipping
-// /api/v0/health/ready to 503 and closing event WebSockets before closing the
+// /api/v1/health/ready to 503 and closing event WebSockets before closing the
 // HTTP listener, giving load balancers time to observe the failed readiness
 // probe and drain traffic (#2970).
 var readinessDrainGrace = time.Second
@@ -89,7 +89,7 @@ func (h *swappableHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func startupProbeHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodGet && r.URL.Path == "/api/v0/health/live" {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/health/live" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 			return
@@ -1193,6 +1193,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// balancers and supervisors can probe the instance while migrations and
 	// background services start (#2970).
 	handler := newSwappableHandler(startupProbeHandler())
+	served := legacyAPI(handler)
 	var srv *http.Server
 	var serve func() error
 	if plainHTTP {
@@ -1201,7 +1202,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		} else {
 			log.Println("[server] WARNING: TLS disabled — running in insecure HTTP mode")
 		}
-		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{Handler: handler})
+		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{Handler: served})
 		serve = func() error { return srv.Serve(ln) }
 	} else {
 		// TLS 1.3 minimum. Go negotiates X25519MLKEM768 hybrid PQC key
@@ -1214,7 +1215,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		// NewHTTPServer offers h2 there, so a browser multiplexes its
 		// requests over one connection instead of opening six (#2755).
 		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{
-			Handler:   handler,
+			Handler:   served,
 			TLSConfig: tlsCfg,
 		})
 		log.Printf("[server] TLS 1.3+ and HTTP/2 enabled — cert: %s", certFile)

@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// The lifecycle phase reported by `GET /api/v0/updates/status` (#3113).
+/// The lifecycle phase reported by `GET /api/v1/updates/status` (#3113).
 enum UpdatePhase {
   /// Automatic updates cannot be managed on this device.
   unavailable,
@@ -45,7 +45,7 @@ enum UpdatePhase {
 }
 
 /// Snapshot of automatic Quark update settings and status from
-/// `GET /api/v0/updates/status` and `PUT /api/v0/updates/settings` (#3113).
+/// `GET /api/v1/updates/status` and `PUT /api/v1/updates/settings` (#3113).
 @immutable
 class UpdateStatus {
   /// Creates an update status snapshot.
@@ -118,7 +118,7 @@ class UpdateStatus {
   /// Whether uploads, backups, or other background tasks are currently active.
   final bool busy;
 
-  /// Parses the JSON object returned by the `/api/v0/updates/*` endpoints.
+  /// Parses the JSON object returned by the `/api/v1/updates/*` endpoints.
   factory UpdateStatus.fromJson(Map<String, dynamic> json) {
     final rawHour = (json['quietHour'] as num?)?.toInt();
     final quietHour = rawHour != null && rawHour >= 0 && rawHour <= 23

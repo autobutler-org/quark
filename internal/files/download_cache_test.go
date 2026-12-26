@@ -22,7 +22,7 @@ func TestDownload_CacheControlNoCache(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=sheet.qsheet", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=sheet.qsheet", nil)
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, req)
 
@@ -45,13 +45,13 @@ func TestDownload_RevalidatesTo304(t *testing.T) {
 	}
 
 	first := httptest.NewRecorder()
-	engine.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=sheet.qsheet", nil))
+	engine.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=sheet.qsheet", nil))
 	lastModified := first.Header().Get("Last-Modified")
 	if lastModified == "" {
 		t.Fatal("Last-Modified missing from the first response")
 	}
 
-	conditional := httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=sheet.qsheet", nil)
+	conditional := httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=sheet.qsheet", nil)
 	conditional.Header.Set("If-Modified-Since", lastModified)
 	second := httptest.NewRecorder()
 	engine.ServeHTTP(second, conditional)

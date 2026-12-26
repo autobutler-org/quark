@@ -1,6 +1,6 @@
 import 'package:quark/models/calendar_event.dart';
 
-/// One matching event returned by `GET /api/v0/calendar/events/search` (#4825).
+/// One matching event returned by `GET /api/v1/calendar/events/search` (#4825).
 ///
 /// For a repeating event, [nextOccurrence] is its earliest occurrence at or
 /// after now and [previousOccurrence] is its latest one before now, computed

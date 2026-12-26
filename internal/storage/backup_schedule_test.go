@@ -20,13 +20,13 @@ import (
 
 func (e runsEngine) getSchedule(query string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/storage/devices/snapshot-backup/schedule"+query, nil))
+	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/storage/devices/snapshot-backup/schedule"+query, nil))
 	return w
 }
 
 func (e runsEngine) putSchedule(body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/storage/devices/snapshot-backup/schedule", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/storage/devices/snapshot-backup/schedule", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	e.ServeHTTP(w, req)
 	return w

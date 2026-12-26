@@ -64,7 +64,7 @@ Most of the household calendar foundation that `#4890` depended on has now shipp
 | Area | Shipped on `origin/main` | Where it lives |
 | --- | --- | --- |
 | Household calendar schema & rules | One default `Personal` household calendar plus followed calendars (`url <> ''`); `calendar_events` stores `starts_at`, `ends_at`, `all_day`, `time_zone`, `repeat` (`none`/`daily`/`weekly`/`monthly`/`yearly`), `repeat_interval` (1–99), `repeat_weekdays`, `repeat_monthly_by`, `repeat_until`, `excluded_starts`, `reminder_minutes`, `color_index` (nullable for Automatic), `for_household`, `kind` (`''`/`birthday`/`anniversary` with sentinel year `1604`), `private`, `external_uid`, `deleted_at`/`deleted_by`, `created_at`, `updated_at` | `internal/db/migrations/032_baseline.up.sql`, `040`, `088`, `089`, `091`, `094`, `100`, `101`, `102`, `103`; `sql/queries/calendar.sql` |
-| Calendar HTTP API & live updates | `GET/POST/PUT/DELETE /api/v0/calendar/events`, scoped `PUT/DELETE /calendar/events/:id/occurrence`, `POST /calendar/events/:id/move`, `GET /calendar/events/deleted`, `POST /calendar/events/:id/restore`, `GET /calendar/events/search`; writes publish `eventbus.EventCalendarChanged` (carrying ID `0` for private events so nothing leaks on the shared bus) | `internal/calendar/routes.go`, `handlers.go`, `events.go` |
+| Calendar HTTP API & live updates | `GET/POST/PUT/DELETE /api/v1/calendar/events`, scoped `PUT/DELETE /calendar/events/:id/occurrence`, `POST /calendar/events/:id/move`, `GET /calendar/events/deleted`, `POST /calendar/events/:id/restore`, `GET /calendar/events/search`; writes publish `eventbus.EventCalendarChanged` (carrying ID `0` for private events so nothing leaks on the shared bus) | `internal/calendar/routes.go`, `handlers.go`, `events.go` |
 | Private events (`#4840`) | Per-event `private` flag; `Event.VisibleTo` hides private events from every other account (admins included) across views, search, reminders, deleted list, and `GET /calendar/ical` | `internal/calendar/events.go:235`, `routes.go:812` |
 | Soft delete (`#4828`) | User deletes set `deleted_at` and stay restorable for 30 days in **Recently deleted** (`JN-CA-027`, `JN-CA-028`) | `internal/calendar/events.go:531-638` |
 | Read-only link, `.ics` import, followed calendars (`#4872`–`#4885`) | Dedicated revocable `?calendarKey=` feed (`GET /calendar/ical`) with `RRULE`, `EXDATE`, and `VALARM`; `POST /calendar/ical` matches `UID` + `RECURRENCE-ID` and reports skipped repeats; followed external calendars are read-only (`403` on edits) and excluded from export | `internal/calendar/ical.go`, `link.go`, `followed.go`, `lib/widgets/calendar/calendar_sync_dialog.dart` |
@@ -74,11 +74,11 @@ Most of the household calendar foundation that `#4890` depended on has now shipp
 
 Three small backend gaps matter for reliable two-way sync:
 
-1. `GET /api/v0/calendar/events` is range-bounded (`MaxListRange = 400 days`) and omits deleted events, so a phone
+1. `GET /api/v1/calendar/events` is range-bounded (`MaxListRange = 400 days`) and omits deleted events, so a phone
    cannot cheaply ask "what changed or was deleted since my last sync?"
-2. `PUT /api/v0/calendar/events/:id` and `/occurrence` overwrite unconditionally — there is no optimistic concurrency
+2. `PUT /api/v1/calendar/events/:id` and `/occurrence` overwrite unconditionally — there is no optimistic concurrency
    check (`expectedSyncVersion` or `If-Match`) to catch an edit made on another device in between.
-3. `POST /api/v0/calendar/events` does not accept a client-generated idempotency UID, so an offline mobile create
+3. `POST /api/v1/calendar/events` does not accept a client-generated idempotency UID, so an offline mobile create
    retried after a dropped connection could create a duplicate event.
 
 ## The real options compared
@@ -370,7 +370,7 @@ Keep the backend footprint small, additive, and compatible with every existing c
      `calendar_sync_tombstones (event_id, sync_version, hidden_from_non_owner, recorded_at)` table (purged after 30
      days alongside `PurgeDeletedEvents`) so the delta endpoint can report hard-purged rows and events that flipped
      to `private = true` cleanly without leaking any private event details.
-2. **Delta sync endpoint — `GET /api/v0/calendar/sync?cursor=<token>&includeEveryone=<bool>&includePrivate=<bool>`:**
+2. **Delta sync endpoint — `GET /api/v1/calendar/sync?cursor=<token>&includeEveryone=<bool>&includePrivate=<bool>`:**
    - First sync omits `cursor` and returns all current household events matching the caller's visibility and requested
      scope (never followed calendars) plus the current `cursor`.
    - Subsequent syncs pass `cursor` and receive:
@@ -381,12 +381,12 @@ Keep the backend footprint small, additive, and compatible with every existing c
      - `removedIds`: `int64[]` of event IDs deleted, purged, flipped to private by another owner, or no longer
        matching the requested scope since `cursor`.
 3. **Optimistic concurrency guard on updates:**
-   - Add optional `expectedSyncVersion` (`*int64`) to `PUT /api/v0/calendar/events/:id` and
-     `PUT /api/v0/calendar/events/:id/occurrence`. Existing callers omit it and keep current behavior; the phone sync
+   - Add optional `expectedSyncVersion` (`*int64`) to `PUT /api/v1/calendar/events/:id` and
+     `PUT /api/v1/calendar/events/:id/occurrence`. Existing callers omit it and keep current behavior; the phone sync
      engine passes the last-synced `syncVersion` and receives `409 Conflict` with the current `EventJSON` when the
      server moved ahead, triggering the three-way merge cleanly.
 4. **Idempotent creates:**
-   - Add optional `clientUid` (`string`, max 255 chars, prefixed/namespaced per client) to `POST /api/v0/calendar/events`,
+   - Add optional `clientUid` (`string`, max 255 chars, prefixed/namespaced per client) to `POST /api/v1/calendar/events`,
      stored in the existing `external_uid` column (which already has the live-event unique index
      `idx_calendar_events_external_uid`, migration `102_calendar_soft_delete.up.sql`). Re-sending the same `clientUid`
      returns `200 OK` with the existing event instead of creating a duplicate.
@@ -426,7 +426,7 @@ Stacked backend-first so each pull request is small, testable, and independently
 
 1. **`backend: add calendar delta-sync endpoint, idempotent client UIDs, and optimistic concurrency checks`** —
    **Size: M.**
-   Add the `sync_version` column/sequence and 30-day sync tombstone tracking migration, `GET /api/v0/calendar/sync`
+   Add the `sync_version` column/sequence and 30-day sync tombstone tracking migration, `GET /api/v1/calendar/sync`
    (scoped by `Event.VisibleTo`, `includeEveryone`, `includePrivate`, never followed calendars, with `reset` fallback
    past 30 days), optional `expectedSyncVersion` (`409 Conflict` with current `EventJSON`) on
    `PUT /calendar/events/:id` and `/occurrence`, and optional idempotent `clientUid` on `POST /calendar/events`.

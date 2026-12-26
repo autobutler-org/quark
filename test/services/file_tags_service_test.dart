@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/file_tags_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -25,7 +26,7 @@ void main() {
     final tags = await FileTagsService.listTags();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/files/tags');
+    expect(requests.single.url.path, '$apiBasePath/files/tags');
     expect(tags.map((t) => (t.id, t.name, t.count)), [
       (1, 'Taxes', 3),
       (2, 'House', 0),
@@ -36,20 +37,20 @@ void main() {
     answer(201, {'id': 4, 'name': 'Receipts', 'createdAt': '2026-12-09'});
     final created = await FileTagsService.createTag('Receipts');
     expect(requests.last.method, 'POST');
-    expect(requests.last.url.path, '/api/v0/files/tags');
+    expect(requests.last.url.path, '$apiBasePath/files/tags');
     expect(jsonDecode(requests.last.body), {'name': 'Receipts'});
     expect((created.id, created.name), (4, 'Receipts'));
 
     answer(200, {'id': 4, 'name': '2026 Receipts', 'createdAt': '2026-12-09'});
     final renamed = await FileTagsService.renameTag(4, '2026 Receipts');
     expect(requests.last.method, 'PATCH');
-    expect(requests.last.url.path, '/api/v0/files/tags/4');
+    expect(requests.last.url.path, '$apiBasePath/files/tags/4');
     expect(renamed.name, '2026 Receipts');
 
     answer(204, null);
     await FileTagsService.deleteTag(4);
     expect(requests.last.method, 'DELETE');
-    expect(requests.last.url.path, '/api/v0/files/tags/4');
+    expect(requests.last.url.path, '$apiBasePath/files/tags/4');
   });
 
   test('applies and removes tags on files and folders', () async {
@@ -68,7 +69,7 @@ void main() {
     );
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/files/tags/apply');
+    expect(requests.single.url.path, '$apiBasePath/files/tags/apply');
     expect(jsonDecode(requests.single.body), {
       'files': [
         {'deviceSerial': '', 'relPath': 'tax.pdf'},
@@ -92,7 +93,7 @@ void main() {
     ));
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/files/tags/item');
+    expect(requests.single.url.path, '$apiBasePath/files/tags/item');
     expect(requests.single.url.queryParameters, {
       'serial': 'USB1',
       'relPath': 'docs/my tax.pdf',
@@ -119,7 +120,7 @@ void main() {
     );
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/files/by-tag');
+    expect(requests.single.url.path, '$apiBasePath/files/by-tag');
     expect(requests.single.url.queryParametersAll, {
       'tag': ['1', '3'],
       'serial': ['', 'USB1'],

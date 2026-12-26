@@ -832,7 +832,7 @@ func (r *router) putThumbnail(c *gin.Context) *serverutil.Response {
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
 
-// Deps holds the dependencies for the /api/v0/thumbnails router.
+// Deps holds the dependencies for the /api/v1/thumbnails router.
 type Deps struct {
 	Database    *db.DatabaseSqlc
 	IOSemaphore *iosemutil.Semaphore
@@ -844,7 +844,7 @@ type Deps struct {
 	VFSRegistry  vfs.Registry
 }
 
-// NewRouter returns the router for /api/v0/thumbnails.
+// NewRouter returns the router for /api/v1/thumbnails.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.IOSemaphore == nil {
 		deps.IOSemaphore = iosemutil.New()

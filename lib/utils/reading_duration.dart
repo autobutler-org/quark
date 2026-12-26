@@ -1,8 +1,8 @@
 /// Formatting helpers for reading insights dates and durations (#4918).
 library;
 
-/// Formats [date] in local `YYYY-MM-DD` form as `POST /api/v0/reading/time`
-/// and `GET /api/v0/reading/stats` expect (#4917).
+/// Formats [date] in local `YYYY-MM-DD` form as `POST /api/v1/reading/time`
+/// and `GET /api/v1/reading/stats` expect (#4917).
 String formatReadingDay(DateTime date) {
   final year = date.year.toString().padLeft(4, '0');
   final month = date.month.toString().padLeft(2, '0');

@@ -21,7 +21,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 )
 
-const collectionsURL = "/api/v0/books/collections"
+const collectionsURL = "/api/v1/books/collections"
 
 // shelves is the seeded library with two readers who can read earthsea/
 // and nothing else.

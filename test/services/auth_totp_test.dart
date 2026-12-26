@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -49,7 +50,7 @@ void main() {
 
   test('getTotpStatus parses enabled and disabled responses', () async {
     authHttpClientFactory = () => MockClient((request) async {
-      expect(request.url.path, '/api/v0/auth/totp');
+      expect(request.url.path, '$apiBasePath/auth/totp');
       expect(request.headers['Authorization'], 'Bearer session-token');
       return http.Response(
         jsonEncode({'enabled': true, 'enabledAt': '2026-12-17T10:00:00Z'}),
@@ -66,7 +67,7 @@ void main() {
     Map<String, dynamic>? sentBody;
     authHttpClientFactory = () => AuthSaltClient(
       MockClient((request) async {
-        expect(request.url.path, '/api/v0/auth/totp/setup');
+        expect(request.url.path, '$apiBasePath/auth/totp/setup');
         sentBody = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response(
           jsonEncode({
@@ -134,7 +135,7 @@ void main() {
 
   test('verifyTotp sends code and maps 400 to invalidTotpCode', () async {
     authHttpClientFactory = () => MockClient((request) async {
-      expect(request.url.path, '/api/v0/auth/totp/verify');
+      expect(request.url.path, '$apiBasePath/auth/totp/verify');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       if (body['code'] == '000000') {
         return http.Response(
@@ -166,7 +167,7 @@ void main() {
   test('disableTotp sends auth key + code and maps 403 errors', () async {
     authHttpClientFactory = () => AuthSaltClient(
       MockClient((request) async {
-        expect(request.url.path, '/api/v0/auth/totp/disable');
+        expect(request.url.path, '$apiBasePath/auth/totp/disable');
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         if (body['code'] == '999999') {
           return http.Response(
@@ -204,7 +205,7 @@ void main() {
 
       authHttpClientFactory = () => AuthSaltClient(
         MockClient((request) async {
-          expect(request.url.path, '/api/v0/auth/login');
+          expect(request.url.path, '$apiBasePath/auth/login');
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           receivedTotpCode = body['totpCode'] as String?;
           if (receivedTotpCode == null) {

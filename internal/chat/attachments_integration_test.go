@@ -57,7 +57,7 @@ func TestAttachment_PutGetAndDelete(t *testing.T) {
 	if code != http.StatusOK || body != "hello" {
 		t.Fatalf("get = %d %q, want 200 hello", code, body)
 	}
-	req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/api/v0"+generalPath+"?as=bob", nil)
+	req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/api/v1"+generalPath+"?as=bob", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

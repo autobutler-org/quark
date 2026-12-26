@@ -52,7 +52,7 @@ func TestExportXlsx_StreamsEveryTabAsADownload(t *testing.T) {
 	h := newAccessHarness(t, true)
 	writeQsheet(t, h.filesDir, "money/Budget.qsheet")
 
-	w := h.get("/api/v0/files/export/xlsx?filePath=money/Budget.qsheet")
+	w := h.get("/api/v1/files/export/xlsx?filePath=money/Budget.qsheet")
 	if w.Code != http.StatusOK {
 		t.Fatalf("export = %d: %s", w.Code, w.Body.String())
 	}
@@ -78,12 +78,12 @@ func TestExportXlsx_RejectsBadRequests(t *testing.T) {
 	writeFixture(t, h.filesDir, "Broken.qsheet")
 
 	bad := map[string]*httptest.ResponseRecorder{
-		"no path":       h.get("/api/v0/files/export/xlsx"),
-		"not a qsheet":  h.get("/api/v0/files/export/xlsx?filePath=notes.txt"),
-		"broken qsheet": h.get("/api/v0/files/export/xlsx?filePath=Broken.qsheet"),
+		"no path":       h.get("/api/v1/files/export/xlsx"),
+		"not a qsheet":  h.get("/api/v1/files/export/xlsx?filePath=notes.txt"),
+		"broken qsheet": h.get("/api/v1/files/export/xlsx?filePath=Broken.qsheet"),
 	}
 	missing := map[string]*httptest.ResponseRecorder{
-		"missing": h.get("/api/v0/files/export/xlsx?filePath=Missing.qsheet"),
+		"missing": h.get("/api/v1/files/export/xlsx?filePath=Missing.qsheet"),
 	}
 	expectCodes(t, http.StatusBadRequest, bad)
 	expectCodes(t, http.StatusNotFound, missing)
@@ -104,10 +104,10 @@ func TestExportXlsx_NeedsOnlyReadAccess(t *testing.T) {
 	writeQsheet(t, h.filesDir, "other/Budget.qsheet")
 	h.grant(t, "shared", accessutil.Read)
 
-	if w := h.get("/api/v0/files/export/xlsx?filePath=shared/Budget.qsheet"); w.Code != http.StatusOK {
+	if w := h.get("/api/v1/files/export/xlsx?filePath=shared/Budget.qsheet"); w.Code != http.StatusOK {
 		t.Fatalf("export in a read share = %d: %s", w.Code, w.Body.String())
 	}
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"no share": h.get("/api/v0/files/export/xlsx?filePath=other/Budget.qsheet"),
+		"no share": h.get("/api/v1/files/export/xlsx?filePath=other/Budget.qsheet"),
 	})
 }

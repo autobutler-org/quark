@@ -23,8 +23,8 @@ numbered follow-up build tickets. No application code or NixOS module is changed
    Sink) for a phone — is out of scope for #3019 and #3442.
 2. **Two real display targets, two matching audio paths:**
    - **Repurposed Android frames and tablets running `/frame` (PF1007L / Android 6+):** Add a lazy-loaded ES5
-     `<audio>` player (`player.js`) to `/frame` that streams direct-play tracks from `/api/v0/files/download` and
-     browses the now-shipped `/api/v0/music/*` library once display sessions gain read-only audio access. Android
+     `<audio>` player (`player.js`) to `/frame` that streams direct-play tracks from `/api/v1/files/download` and
+     browses the now-shipped `/api/v1/music/*` library once display sessions gain read-only audio access. Android
      handles Bluetooth A2DP pairing and routing; **zero `nix/` changes** and **zero server-side Bluetooth code**
      are needed. Pairing stays a one-time touch step in Android's Bluetooth settings (per the owner's 2026-10-17
      decision on #3442).
@@ -59,8 +59,8 @@ Several pieces assumed missing when #3019 and #3442 were opened in October 2026 
 | **PF1007L hardware baseline (#3017, #3018)** | AiMOR 10.1" (`PF1007L`): Allwinner A33 quad Cortex-A7 @ 1.008 GHz (`armeabi-v7a`), 1,027,068 kB (~1 GB) RAM, Mali-400 (GLES 2.0), Android 6.0.1 (API 23, kernel 3.4.39), 16 GB eMMC, single USB-C port, on-board Wi-Fi/BT radio. Flutter Android APK requires `minSdk = 24` and crashes on API 23; Flutter web build (~15–17 MB, 590 MB RSS) is too slow on A33. Android 7.0+ is the shortlist target; PF1007L stays the low-end test unit. | Issues #3017, #3018; owner-safety guide at [`docs/guides/frame-owner-safety.md`](../guides/frame-owner-safety.md) |
 | **`/frame` light display page (#3021, #3435, #3438, #4719, #4720, #4721, #4722, #4730, #4855)** | Plain HTML/CSS/ES5 JS served by Go with no framework: QR phone sign-in (view-only display session), typed password fallback (`sodium.js`), multi-person shared-screen picker, multi-album slideshow, night dim + clock, calendar agenda (`agenda.js`), reminder banner, and phone-unlock guard for switching modes or signing out. | `internal/server/frame/frame.go`, `assets/index.html`, `assets/frame.js`, `assets/frame.css`, `assets/manifest.webmanifest` |
 | **`/frame` weight and ES5 gates** | Pre-sign-in assets total **63,511 bytes** (`index.html` 5,338 + `frame.js` 39,370 + `qr.js` 9,717 + `frame.css` 8,620 + `manifest.webmanifest` 466) against a **65,536-byte (64 KiB)** test ceiling — **2,025 bytes of headroom**. `agenda.js` (14,199 B) and `now-playing.js` (3,237 B) are lazy-loaded only when opened. Plain ES5 + `Promise` + `fetch` is test-enforced. | `internal/server/frame/frame_test.go:118-137` |
-| **Music on `/frame` today (#4720, #4730)** | **Remote control for the phone only — no local audio playback on the frame.** `now-playing.js` polls `GET /api/v0/music/now-playing` every 5 s, replaces the photo layers (`layer-a` / `layer-b` cleared), and posts `toggle` / `next` to `POST /api/v0/music/now-playing/command`, which relays `EventMusicCommand` over SSE to the phone's `MusicPlayerController`. | `internal/server/frame/assets/now-playing.js`, `internal/server/frame/assets/frame.js:870-926`, `internal/music/now_playing.go` |
-| **Music library and playlists (#2982, #4371)** | **Fully shipped** (unlike October 2026 when #3442 assumed folder-only fallback). Indexes MP3, FLAC, Ogg/Opus, M4A/AAC, WAV, and WMA; exposes `/api/v0/music/albums`, `/artists`, `/genres`, `/tracks`, `/playlists`, `/playlists/:name`, `/gain` (ReplayGain/R128 tags), `/lyrics`, and cover thumbnails. No server-side transcoding (#2378). | `internal/music/routes.go`, `docs/architecture/music-library.md` |
+| **Music on `/frame` today (#4720, #4730)** | **Remote control for the phone only — no local audio playback on the frame.** `now-playing.js` polls `GET /api/v1/music/now-playing` every 5 s, replaces the photo layers (`layer-a` / `layer-b` cleared), and posts `toggle` / `next` to `POST /api/v1/music/now-playing/command`, which relays `EventMusicCommand` over SSE to the phone's `MusicPlayerController`. | `internal/server/frame/assets/now-playing.js`, `internal/server/frame/assets/frame.js:870-926`, `internal/music/now_playing.go` |
+| **Music library and playlists (#2982, #4371)** | **Fully shipped** (unlike October 2026 when #3442 assumed folder-only fallback). Indexes MP3, FLAC, Ogg/Opus, M4A/AAC, WAV, and WMA; exposes `/api/v1/music/albums`, `/artists`, `/genres`, `/tracks`, `/playlists`, `/playlists/:name`, `/gain` (ReplayGain/R128 tags), `/lyrics`, and cover thumbnails. No server-side transcoding (#2378). | `internal/music/routes.go`, `docs/architecture/music-library.md` |
 | **Display-session security boundary (concrete gap)** | View-only display sessions (`authutil.NewDisplaySession`) are only allowed on routes marked `serverutil.WithDisplayAccess()`. Today that covers `/albums`, `/albums/:id/items`, `/calendar/events`, `/music/now-playing`, `/music/now-playing/command`, `/auth/logout`, `/thumbnails/*`, and `/files/download`. However, **`apiutil.RefuseForDisplay` (`internal/apiutil/apiutil.go:169-187`) rejects every file that is not an image** (except the single track currently playing on the phone's cover via `NowPlayingStore.Playing` at `internal/thumbnails/routes.go:66`), and `/music/albums`, `/artists`, `/tracks`, `/playlists`, and `/gain` do **not** yet carry `WithDisplayAccess()`. | `internal/apiutil/apiutil.go:154-187`, `internal/files/handlers_transfer.go:31`, `internal/thumbnails/routes.go:66-72`, `internal/music/routes.go:430-455` |
 | **Flutter music engines (#2983, #4179, #4766, #4802, #4804)** | Native builds (Linux, Android 7+, iOS) use `MediaKitMusicEngine` (`libmpv` via `media_kit`: gapless, ReplayGain, 10-band EQ, MPRIS / lock-screen controls via `audio_service`). Flutter Web uses `WebMusicEngine` (`HTMLAudioElement` + Web Audio graph). Flutter slideshow background music uses `VideoPlayerSlideshowMusic` (`video_player`). None of them touches Bluetooth directly. | `lib/services/music_engine.dart`, `lib/services/media_kit_music_engine.dart`, `lib/services/music_engine_web.dart`, `lib/services/slideshow_music_player.dart`, `lib/services/music_audio_handler.dart` |
 | **NixOS headless appliance (`nix/modules/appliance.nix`)** | Runs `quark.service` as unprivileged user `quark` (`NoNewPrivileges = true`, `CAP_NET_BIND_SERVICE` only, `MemoryHigh = 80%`, `MemoryMax = 90%`). Talks to host services over system D-Bus (`godbus/dbus/v5` in `go.mod:23`) for `hostname1`, `systemd1`, `Avahi`, and `UDisks2` under narrow Polkit rules. **No PipeWire, no WirePlumber, no BlueZ**, and `enforcePatentFreeClosure = true` (`ffmpeg`, `x265` forbidden). | `nix/modules/appliance.nix:70-75`, `nix/modules/appliance.nix:254-281`, `nix/modules/appliance.nix:353-356`, `internal/system/hostname_platform_linux.go`, `internal/system/ssh_platform_linux.go` |
@@ -185,13 +185,13 @@ To stay cleanly inside that ceiling while keeping plain ES5 (`TestScriptSticksTo
 - **No Web Audio graph on `/frame`:** unlike `WebMusicEngine` (`lib/services/music_engine_web.dart:28`), `/frame`
   does not include a 10-band equalizer (explicitly out of scope in #3442). Avoiding `AudioContext` avoids extra CPU
   work on the 1 GHz Allwinner A33 and avoids CORS silence traps.
-- **Optional ReplayGain leveling:** when a track opens, `player.js` can fetch `GET /api/v0/music/gain` (already
+- **Optional ReplayGain leveling:** when a track opens, `player.js` can fetch `GET /api/v1/music/gain` (already
   computed from tags on the server with zero decoding) and apply negative track gain as a linear scale factor on
   `audio.volume` (clamped to `[0, 1]`, never boosting above `1.0` to avoid clipping).
 - **Clean coexistence with `#4720` phone-remote Now Playing:**
   - Today `#4720` (`now-playing.js`) shows what the person is playing **on their phone**.
   - When the frame is playing music **locally** via `player.js`, the frame does **not** overwrite the phone's
-    `PUT /api/v0/music/now-playing` status (and does not need write access on `/music/now-playing`).
+    `PUT /api/v1/music/now-playing` status (and does not need write access on `/music/now-playing`).
   - If the person opens the full-screen **Now playing** view while local frame playback is active, it controls the
     frame's own player; when local playback is stopped, **Now playing** continues to show whatever the person is
     playing on their phone, unchanged.
@@ -217,7 +217,7 @@ entirely from an admin's signed-in phone in plain language:
    flashes."*
 2. **Open the Quark app on your phone:** go to **Settings → System → Display speaker** (visible only to admins, and
    only when the Quark has a Bluetooth adapter).
-3. **Tap *Find speakers*:** The phone asks Quark (`POST /api/v0/system/bluetooth/scan`) to scan for **30 seconds**,
+3. **Tap *Find speakers*:** The phone asks Quark (`POST /api/v1/system/bluetooth/scan`) to scan for **30 seconds**,
    filtering strictly to Bluetooth audio speakers (`UUID 0000110b-0000-1000-8000-00805f9b34fb`, A2DP Sink).
    Neighbors' phones, watches, and BLE tags never clutter the list.
 4. **Tap the speaker's name** (for example, *Kitchen Speaker* or *JBL Flip 6*). The app never shows raw MAC
@@ -283,7 +283,7 @@ speaker's own buttons), or shock a room by jumping to 100% on reconnect.
   at a default of 70%). The owner sets the speaker's comfortable room ceiling once using the speaker's physical
   buttons or Android's Bluetooth volume, and uses the frame's `−` / `+` buttons for day-to-day adjustment.
 - **Volume leveling across tracks:** `MediaKitMusicEngine` already applies ReplayGain on NixOS kiosks and Android
-  7+ (`#4765`). On `/frame`, reading `GET /api/v0/music/gain` lets `player.js` apply negative ReplayGain attenuation
+  7+ (`#4765`). On `/frame`, reading `GET /api/v1/music/gain` lets `player.js` apply negative ReplayGain attenuation
   with a few lines of ES5 so a quiet acoustic album and a loud pop track play at a steady room level.
 
 ### Latency
@@ -347,7 +347,7 @@ type, >= 56–72 px touch targets, reduced-motion support).
 
 ### On the phone app (for NixOS kiosks)
 
-- **Settings → System → Display speaker** (admin only; completely hidden when `GET /api/v0/system/bluetooth`
+- **Settings → System → Display speaker** (admin only; completely hidden when `GET /api/v1/system/bluetooth`
   reports `available: false`):
   - **Paired speaker card:** friendly name (*Kitchen Speaker*), plain-language badge (**Connected** or **Off**),
     battery level if reported (*80% battery*), **Test sound** button (plays the 1-second chime), and **Forget**
@@ -383,8 +383,8 @@ neighbor's wall. Bluetooth pairing must assume untrusted radio neighbors exist:
   kiosk is not actively pairing. No `org.bluez.Agent1` is registered at rest, so any unsolicited inbound pairing
   request from a neighbor's phone or laptop is rejected outright.
 - **Short, admin-only outbound window:** Only an authenticated **admin** session on the phone app can start a
-  discovery scan (`POST /api/v0/system/bluetooth/scan`, auto-stopped after 30 s) or initiate pairing
-  (`POST /api/v0/system/bluetooth/pair`, auto-closed after 60 s). View-only display sessions (`WithDisplayAccess`)
+  discovery scan (`POST /api/v1/system/bluetooth/scan`, auto-stopped after 30 s) or initiate pairing
+  (`POST /api/v1/system/bluetooth/pair`, auto-closed after 60 s). View-only display sessions (`WithDisplayAccess`)
   and ordinary non-admin accounts are denied (`403`). Endpoints are rate-limited to prevent radio-scan abuse.
 - **Outbound target pinning:** While the temporary `org.bluez.Agent1` is registered during the 60-second pairing
   window, it **only** accepts callbacks for the exact Bluetooth device address (`BD_ADDR`) the admin just selected
@@ -418,11 +418,11 @@ calendar events, and phone now-playing metadata (`apiutil.RefuseForDisplay` at `
 Letting `/frame` play music from the signed-in person's Quark library requires a narrow, audited expansion:
 
 - **Read-only music routes with `serverutil.WithDisplayAccess()`:**
-  - `GET /api/v0/music/albums`
-  - `GET /api/v0/music/artists`
-  - `GET /api/v0/music/tracks`
-  - `GET /api/v0/music/playlists` and `GET /api/v0/music/playlists/:name`
-  - `GET /api/v0/music/gain`
+  - `GET /api/v1/music/albums`
+  - `GET /api/v1/music/artists`
+  - `GET /api/v1/music/tracks`
+  - `GET /api/v1/music/playlists` and `GET /api/v1/music/playlists/:name`
+  - `GET /api/v1/music/gain`
   - Every one of these routes already filters strictly by `apiutil.LoadAccess` to files the signed-in account can
     read; mutating routes (`POST`/`PUT`/`DELETE /music/playlists`, `PATCH /music/tags`, `POST /music/rescan`,
     `PUT /music/now-playing`) stay **forbidden** to display sessions.
@@ -494,7 +494,7 @@ NixOS desktop kiosks (`rpi4b-desktop` / `odroidn2-desktop`).
    outbound pairing window with an in-process `org.bluez.Agent1` pinned to the chosen `BD_ADDR` (rejecting
    unsolicited requests, HID keyboards, and HFP/HSP), `ConnectProfile(A2DP)` / disconnect / forget (`RemoveDevice`),
    optional 1-second chime trigger, `org.bluez.Battery1` reporting, SSE `EventBus` state updates, and Huma-documented
-   admin-only `/api/v0/system/bluetooth/*` endpoints (strictly denied to display sessions and non-admins). Waits for
+   admin-only `/api/v1/system/bluetooth/*` endpoints (strictly denied to display sessions and non-admins). Waits for
    Ticket 4.
    **Difficulty: hard (D-Bus agent lifecycle, Bluetooth pairing security invariants, profile allowlisting, and cross-platform build-tag isolation).**
    **Shipped in #5465:** `internal/system/bluetooth.go` and `bluetooth_platform_{linux,other}.go`; the chime is the

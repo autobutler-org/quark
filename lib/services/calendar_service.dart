@@ -11,17 +11,18 @@ import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/deleted_calendar_event.dart';
 import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/models/ical_import_result.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/local_time_zone.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Calls `/api/v0/calendar/events`: the household calendar's events, listed by
+/// Calls `/api/v1/calendar/events`: the household calendar's events, listed by
 /// range, created, updated, moved and deleted (#1144, #3215), and
-/// `/api/v0/calendar/ical`: the subscription link other calendar apps poll, the
+/// `/api/v1/calendar/ical`: the subscription link other calendar apps poll, the
 /// same feed as a one-time download, and the .ics import (#1151), and
-/// `/api/v0/calendar/followed`: the calendars the household follows from a
+/// `/api/v1/calendar/followed`: the calendars the household follows from a
 /// link (#4882, #4885).
 class CalendarService with AuthenticatedService {
   static final CalendarService _instance = CalendarService._();
@@ -29,7 +30,8 @@ class CalendarService with AuthenticatedService {
   static CalendarService get instance => _instance;
 
   /// api: none
-  static Uri _apiUri(String path) => apiBaseUri.replace(path: '/api/v0$path');
+  static Uri _apiUri(String path) =>
+      apiBaseUri.replace(path: '$apiBasePath$path');
 
   /// Fetches the initial full in-scope household calendar snapshot or the
   /// incremental delta since [cursor] for two-way phone calendar sync
@@ -38,7 +40,7 @@ class CalendarService with AuthenticatedService {
   /// Omit [cursor] (and [sinceSyncVersion]) on the first sync; pass the
   /// previous [CalendarSyncDelta.cursor] on subsequent syncs.
   ///
-  /// api: GET /api/v0/calendar/sync
+  /// api: GET /api/v1/calendar/sync
   static Future<CalendarSyncDelta> fetchSyncDelta({
     String? cursor,
     int? sinceSyncVersion,
@@ -66,7 +68,7 @@ class CalendarService with AuthenticatedService {
   /// The events with an occurrence that may fall in [from, to): one-off events
   /// overlapping it, and every repeating series that starts before [to].
   ///
-  /// api: GET /api/v0/calendar/events
+  /// api: GET /api/v1/calendar/events
   static Future<List<CalendarEvent>> listEvents(
     DateTime from,
     DateTime to,
@@ -91,7 +93,7 @@ class CalendarService with AuthenticatedService {
   /// whose title, location or notes contain [query], ignoring case (#4825),
   /// plus matching enabled public holidays (#4887).
   ///
-  /// api: GET /api/v0/calendar/events/search
+  /// api: GET /api/v1/calendar/events/search
   static Future<CalendarSearchResponse> searchCalendar(String query) async {
     final uri = _apiUri(
       '/calendar/events/search',
@@ -116,14 +118,14 @@ class CalendarService with AuthenticatedService {
   /// Searches the household calendar and every followed calendar for events
   /// whose title, location or notes contain [query], ignoring case (#4825).
   ///
-  /// api: GET /api/v0/calendar/events/search
+  /// api: GET /api/v1/calendar/events/search
   static Future<List<CalendarSearchResult>> searchEvents(String query) async =>
       (await searchCalendar(query)).results;
 
   /// The supported public holiday countries, regional subdivisions, and
   /// bundled year range (#4887).
   ///
-  /// api: GET /api/v0/calendar/holidays/catalog
+  /// api: GET /api/v1/calendar/holidays/catalog
   static Future<CalendarHolidayCatalog> holidayCatalog() async {
     final response = await instance.authenticatedGet(
       _apiUri('/calendar/holidays/catalog'),
@@ -140,7 +142,7 @@ class CalendarService with AuthenticatedService {
   /// regions in `[from, to)` (#4887). Sends plain `YYYY-MM-DD` calendar dates
   /// so time zones never shift a holiday off its date.
   ///
-  /// api: GET /api/v0/calendar/holidays
+  /// api: GET /api/v1/calendar/holidays
   static Future<List<CalendarHoliday>> listHolidays(
     DateTime from,
     DateTime to,
@@ -164,7 +166,7 @@ class CalendarService with AuthenticatedService {
   /// Creates a new household calendar event from [draft], with an optional
   /// idempotency [clientUid] for offline mobile retries (#4890, #5484).
   ///
-  /// api: POST /api/v0/calendar/events
+  /// api: POST /api/v1/calendar/events
   static Future<CalendarEvent> createEvent(
     CalendarEventDraft draft, {
     List<DateTime> excludedStarts = const [],
@@ -176,7 +178,7 @@ class CalendarService with AuthenticatedService {
   ///
   /// Throws [CalendarSyncConflictException] when the server responds `409`.
   ///
-  /// api: PUT /api/v0/calendar/events/{id}
+  /// api: PUT /api/v1/calendar/events/{id}
   static Future<CalendarEvent> updateEvent(
     int id,
     CalendarEventDraft draft, {
@@ -197,8 +199,8 @@ class CalendarService with AuthenticatedService {
   /// provided on update, a `409 Conflict` throws
   /// [CalendarSyncConflictException] (#4890, #5484).
   ///
-  /// api: POST /api/v0/calendar/events
-  /// api: PUT /api/v0/calendar/events/{id}
+  /// api: POST /api/v1/calendar/events
+  /// api: PUT /api/v1/calendar/events/{id}
   static Future<CalendarEvent> saveEvent(
     CalendarEventDraft draft, {
     int? id,
@@ -247,7 +249,7 @@ class CalendarService with AuthenticatedService {
   /// Creates a synced UTC [CalendarEvent] directly without local-clock
   /// conversion, using optional [clientUid] for idempotent retries (#5484).
   ///
-  /// api: POST /api/v0/calendar/events
+  /// api: POST /api/v1/calendar/events
   static Future<CalendarEvent> createSyncedEvent(
     CalendarEvent event, {
     String? clientUid,
@@ -273,7 +275,7 @@ class CalendarService with AuthenticatedService {
   ///
   /// Throws [CalendarSyncConflictException] on `409 Conflict`.
   ///
-  /// api: PUT /api/v0/calendar/events/{id}
+  /// api: PUT /api/v1/calendar/events/{id}
   static Future<CalendarEvent> updateSyncedEvent(
     CalendarEvent event, {
     int? expectedSyncVersion,
@@ -300,7 +302,7 @@ class CalendarService with AuthenticatedService {
   /// synced UTC [replacement] event, checking [expectedSyncVersion] when
   /// provided (#5484).
   ///
-  /// api: PUT /api/v0/calendar/events/{id}/occurrence
+  /// api: PUT /api/v1/calendar/events/{id}/occurrence
   static Future<CalendarOccurrenceChange> updateSyncedEventOccurrence({
     required int id,
     required CalendarSeriesScope scope,
@@ -341,7 +343,7 @@ class CalendarService with AuthenticatedService {
   /// clock. [scope] says whether that one, that one and every one after it,
   /// or the whole series moves.
   ///
-  /// api: POST /api/v0/calendar/events/{id}/move
+  /// api: POST /api/v1/calendar/events/{id}/move
   static Future<CalendarMoveResult> moveEvent({
     required int id,
     required CalendarMoveScope scope,
@@ -377,7 +379,7 @@ class CalendarService with AuthenticatedService {
   /// When [expectedSyncVersion] is provided, passes it to the server and throws
   /// [CalendarSyncConflictException] if the server answers `409` (#5484).
   ///
-  /// api: DELETE /api/v0/calendar/events/{id}
+  /// api: DELETE /api/v1/calendar/events/{id}
   static Future<void> deleteEvent(int id, {int? expectedSyncVersion}) async {
     final base = _apiUri('/calendar/events/$id');
     final uri = expectedSyncVersion == null
@@ -424,7 +426,7 @@ class CalendarService with AuthenticatedService {
   /// how [occurrenceStart] is encoded even when [draft] switches all-day on or
   /// off.
   ///
-  /// api: PUT /api/v0/calendar/events/{id}/occurrence
+  /// api: PUT /api/v1/calendar/events/{id}/occurrence
   static Future<CalendarOccurrenceChange> updateEventOccurrence({
     required int id,
     required CalendarSeriesScope scope,
@@ -472,7 +474,7 @@ class CalendarService with AuthenticatedService {
   ///
   /// [occurrenceAllDay] is whether the stored series is all-day.
   ///
-  /// api: DELETE /api/v0/calendar/events/{id}/occurrence
+  /// api: DELETE /api/v1/calendar/events/{id}/occurrence
   static Future<CalendarOccurrenceChange> deleteEventOccurrence({
     required int id,
     required CalendarSeriesScope scope,
@@ -506,7 +508,7 @@ class CalendarService with AuthenticatedService {
   /// Soft-deleted calendar events kept for the 30-day recovery window, newest
   /// deleted first (#4828).
   ///
-  /// api: GET /api/v0/calendar/events/deleted
+  /// api: GET /api/v1/calendar/events/deleted
   static Future<List<DeletedCalendarEvent>> listDeletedEvents() async {
     final response = await instance.authenticatedGet(
       _apiUri('/calendar/events/deleted'),
@@ -522,7 +524,7 @@ class CalendarService with AuthenticatedService {
 
   /// Restores soft-deleted event [id] exactly as it was (#4828).
   ///
-  /// api: POST /api/v0/calendar/events/{id}/restore
+  /// api: POST /api/v1/calendar/events/{id}/restore
   static Future<CalendarEvent> restoreEvent(int id) async {
     final response = await instance.authenticatedPost(
       _apiUri('/calendar/events/$id/restore'),
@@ -538,7 +540,7 @@ class CalendarService with AuthenticatedService {
   /// The state of the link Apple Calendar, Google Calendar or Thunderbird
   /// subscribes to (#4872). It never carries the link itself.
   ///
-  /// api: GET /api/v0/calendar/ical/link
+  /// api: GET /api/v1/calendar/ical/link
   static Future<CalendarLink> calendarLink() async {
     final response = await instance.authenticatedGet(
       _apiUri('/calendar/ical/link'),
@@ -554,7 +556,7 @@ class CalendarService with AuthenticatedService {
   /// Makes a new calendar link, which stops the old one at once, and returns
   /// it with its [CalendarLink.url]: the only time it can be shown.
   ///
-  /// api: POST /api/v0/calendar/ical/link
+  /// api: POST /api/v1/calendar/ical/link
   static Future<CalendarLink> makeCalendarLink() async {
     final response = await instance.authenticatedPost(
       _apiUri('/calendar/ical/link'),
@@ -569,7 +571,7 @@ class CalendarService with AuthenticatedService {
 
   /// Turns off the calendar link; apps that used it stop getting updates.
   ///
-  /// api: DELETE /api/v0/calendar/ical/link
+  /// api: DELETE /api/v1/calendar/ical/link
   static Future<void> turnOffCalendarLink() async {
     final response = await instance.authenticatedDelete(
       _apiUri('/calendar/ical/link'),
@@ -582,7 +584,7 @@ class CalendarService with AuthenticatedService {
   /// The calendar as one .ics file, for a one-time import into an app that
   /// cannot reach the Quark. Small: it holds what the household typed in.
   ///
-  /// api: GET /api/v0/calendar/ical
+  /// api: GET /api/v1/calendar/ical
   static Future<Uint8List> downloadICal() async {
     final response = await instance.authenticatedGet(_apiUri('/calendar/ical'));
     if (response.statusCode != 200) {
@@ -596,7 +598,7 @@ class CalendarService with AuthenticatedService {
   /// removed, and the ones the calendar cannot hold are left out and come
   /// back counted by reason, some of them named (#4880).
   ///
-  /// api: POST /api/v0/calendar/ical
+  /// api: POST /api/v1/calendar/ical
   static Future<ICalImportResult> importICal(Uint8List bytes) async {
     final response = await instance.authenticatedPost(
       _apiUri('/calendar/ical'),
@@ -613,7 +615,7 @@ class CalendarService with AuthenticatedService {
 
   /// The calendars the household follows, by name.
   ///
-  /// api: GET /api/v0/calendar/followed
+  /// api: GET /api/v1/calendar/followed
   static Future<List<FollowedCalendar>> listFollowed() async {
     final response = await instance.authenticatedGet(
       _apiUri('/calendar/followed'),
@@ -631,7 +633,7 @@ class CalendarService with AuthenticatedService {
   /// by its own name. The Quark reads it once first; a refusal is a
   /// [FollowCalendarRefused] saying why.
   ///
-  /// api: POST /api/v0/calendar/followed
+  /// api: POST /api/v1/calendar/followed
   static Future<FollowedCalendar> follow(
     String link,
     String name, {
@@ -686,7 +688,7 @@ class CalendarService with AuthenticatedService {
   /// The household's active accounts with each one's calendar color
   /// (#4838), by username. Any signed-in account may list them.
   ///
-  /// api: GET /api/v0/calendar/people
+  /// api: GET /api/v1/calendar/people
   static Future<List<CalendarPerson>> listPeople() async {
     final response = await instance.authenticatedGet(
       _apiUri('/calendar/people'),
@@ -703,7 +705,7 @@ class CalendarService with AuthenticatedService {
   /// Sets [username]'s calendar color to [colorIndex] (#4838): the caller's
   /// own, or, for an admin, anyone's.
   ///
-  /// api: PUT /api/v0/calendar/people/{username}/color
+  /// api: PUT /api/v1/calendar/people/{username}/color
   static Future<CalendarPerson> setPersonColor(
     String username,
     int colorIndex,
@@ -722,7 +724,7 @@ class CalendarService with AuthenticatedService {
   /// Renames followed calendar [id] to [name] or recolors it to
   /// [colorIndex]; a null one keeps its value.
   ///
-  /// api: PATCH /api/v0/calendar/followed/{id}
+  /// api: PATCH /api/v1/calendar/followed/{id}
   static Future<FollowedCalendar> updateFollowed(
     int id, {
     String? name,
@@ -741,7 +743,7 @@ class CalendarService with AuthenticatedService {
 
   /// Stops following calendar [id]; the Quark removes its events.
   ///
-  /// api: DELETE /api/v0/calendar/followed/{id}
+  /// api: DELETE /api/v1/calendar/followed/{id}
   static Future<void> unfollow(int id) async {
     final response = await instance.authenticatedDelete(
       _apiUri('/calendar/followed/$id'),

@@ -10,6 +10,7 @@ import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/auth_service.dart';
@@ -52,10 +53,10 @@ class _FakeQuark {
 
   late final http.Client client = MockClient((request) async {
     final path = request.url.path;
-    if (path == '/api/v0/identity') {
+    if (path == '$apiBasePath/identity') {
       return http.Response('{"error":"not found"}', 404);
     }
-    if (path == '/api/v0/auth/salt') {
+    if (path == '$apiBasePath/auth/salt') {
       requests.add(request);
       final body =
           saltBody ??
@@ -71,30 +72,30 @@ class _FakeQuark {
         ? const <String, dynamic>{}
         : jsonDecode(request.body) as Map<String, dynamic>;
     switch (path) {
-      case '/api/v0/auth/login':
+      case '$apiBasePath/auth/login':
         if (sent.containsKey('password')) legacy = false;
         return http.Response(
           jsonEncode({'token': 'session', 'legacyRecovery': ?legacyRecovery}),
           200,
         );
-      case '/api/v0/auth/recover':
+      case '$apiBasePath/auth/recover':
         chatKeys = sent['chatKeys'] as Map<String, dynamic>?;
         if (sent.containsKey('newRecoveryKey')) legacyRecovery = false;
         return http.Response('{"token":"session"}', 200);
-      case '/api/v0/auth/recover/keys':
+      case '$apiBasePath/auth/recover/keys':
         return chatKeys == null
             ? http.Response('{}', 404)
             : http.Response(jsonEncode(chatKeys), 200);
-      case '/api/v0/auth/recovery-key':
+      case '$apiBasePath/auth/recovery-key':
         if (rotationStatus == 204) {
           chatKeys = sent['chatKeys'] as Map<String, dynamic>? ?? chatKeys;
           legacyRecovery = false;
         }
         return http.Response('', rotationStatus);
       // An account with no vault (#3461).
-      case '/api/v0/vault/key' || '/api/v0/auth/recover/vault-key':
+      case '$apiBasePath/vault/key' || '$apiBasePath/auth/recover/vault-key':
         return http.Response('{}', 404);
-      case '/api/v0/chat/keys/me':
+      case '$apiBasePath/chat/keys/me':
         if (request.method == 'PUT') {
           chatKeys = sent;
           return http.Response('', 204);
@@ -102,11 +103,11 @@ class _FakeQuark {
         return chatKeys == null
             ? http.Response('{}', 404)
             : http.Response(jsonEncode(chatKeys), 200);
-      case '/api/v0/auth/setup':
+      case '$apiBasePath/auth/setup':
         return http.Response('{"token":"session"}', 200);
-      case '/api/v0/auth/request-account':
+      case '$apiBasePath/auth/request-account':
         return http.Response('{}', 201);
-      case '/api/v0/admin/users':
+      case '$apiBasePath/admin/users':
         return http.Response(
           jsonEncode({
             'id': 2,
@@ -117,7 +118,7 @@ class _FakeQuark {
           }),
           201,
         );
-      case '/api/v0/storage/devices/snapshot-backup':
+      case '$apiBasePath/storage/devices/snapshot-backup':
         return http.Response('{"jobId":"1"}', 202);
       default:
         return http.Response('{}', 200);
@@ -126,7 +127,7 @@ class _FakeQuark {
 
   /// Everything but the salt lookups.
   List<http.Request> get sent =>
-      requests.where((r) => r.url.path != '/api/v0/auth/salt').toList();
+      requests.where((r) => r.url.path != '$apiBasePath/auth/salt').toList();
 
   Map<String, dynamic> get lastBody =>
       jsonDecode(sent.last.body) as Map<String, dynamic>;
@@ -229,7 +230,7 @@ void main() {
     await unlocked.future;
 
     final login = quark.sent.single;
-    expect(login.url.path, '/api/v0/auth/login');
+    expect(login.url.path, '$apiBasePath/auth/login');
     expect(jsonDecode(login.body), {'username': 'grace', 'authKey': authKey});
     for (final request in quark.requests) {
       expect(request.url.toString(), isNot(contains(_password)));
@@ -338,10 +339,10 @@ void main() {
     final p1Key = await testRecoveryKey(p1);
     final p2Key = await testRecoveryKey(p2);
     final secondKey = await testAuthKey(second);
-    expect(bodies('/api/v0/auth/recover/keys'), [
+    expect(bodies('$apiBasePath/auth/recover/keys'), [
       {'username': 'grace', 'recoveryKey': p1Key},
     ]);
-    final recovery = bodies('/api/v0/auth/recover').single;
+    final recovery = bodies('$apiBasePath/auth/recover').single;
     expect(recovery.keys, {
       'username',
       'recoveryKey',
@@ -350,7 +351,7 @@ void main() {
     });
     expect(recovery['recoveryKey'], p1Key);
     expect(recovery['newAuthKey'], secondKey);
-    final rotations = bodies('/api/v0/auth/recovery-key');
+    final rotations = bodies('$apiBasePath/auth/recovery-key');
     expect([for (final r in rotations) r['password']], [authKey, secondKey]);
     expect([for (final r in rotations) r['recoveryKey']], [p1Key, p2Key]);
     expect(rotations.last['chatKeys'], quark.chatKeys);
@@ -364,7 +365,7 @@ void main() {
       }
       // The re-confirmation's field is named password, and carries a key.
       if (request.body.isNotEmpty &&
-          request.url.path != '/api/v0/auth/recovery-key') {
+          request.url.path != '$apiBasePath/auth/recovery-key') {
         expect(
           (jsonDecode(request.body) as Map).keys,
           isNot(anyOf(contains('password'), contains('newPassword'))),
@@ -438,7 +439,7 @@ void main() {
     setUp(() => quark.legacyRecovery = true);
 
     List<http.Request> rotations() => quark.sent
-        .where((r) => r.url.path == '/api/v0/auth/recovery-key')
+        .where((r) => r.url.path == '$apiBasePath/auth/recovery-key')
         .toList();
 
     test('registers a phrase the app made after the chat keys, and returns it '
@@ -991,7 +992,7 @@ void main() {
         password: _password,
       );
 
-      expect(quark.sent.single.url.path, '/api/v0/auth/setup');
+      expect(quark.sent.single.url.path, '$apiBasePath/auth/setup');
       expect(quark.lastBody, {
         'username': 'grace',
         'authKey': authKey,
@@ -1013,7 +1014,7 @@ void main() {
         password: _password,
       );
 
-      expect(quark.sent.single.url.path, '/api/v0/auth/request-account');
+      expect(quark.sent.single.url.path, '$apiBasePath/auth/request-account');
       expect(quark.lastBody, {
         'username': 'grace',
         'authKey': authKey,
@@ -1029,7 +1030,7 @@ void main() {
 
       await UsersService.create(username: 'grace', password: _password);
 
-      expect(quark.sent.single.url.path, '/api/v0/admin/users');
+      expect(quark.sent.single.url.path, '$apiBasePath/admin/users');
       expect(quark.lastBody, {'username': 'grace', 'authKey': authKey});
       // The salt was asked for the new account, not the admin.
       expect(quark.requests.first.url.queryParameters, {'username': 'grace'});
@@ -1055,7 +1056,7 @@ void main() {
     test(
       'deleting the account',
       () => expectAuthKey(
-        '/api/v0/auth/account',
+        '$apiBasePath/auth/account',
         () => AuthService.deleteAccount(password: _password),
       ),
     );
@@ -1063,7 +1064,7 @@ void main() {
     test(
       "a drive's role",
       () => expectAuthKey(
-        '/api/v0/storage/devices/role',
+        '$apiBasePath/storage/devices/role',
         () => StorageService.setDeviceRole(
           serial: 'S1',
           role: 'default-storage',

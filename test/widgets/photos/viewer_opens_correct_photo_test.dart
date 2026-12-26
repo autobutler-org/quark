@@ -21,6 +21,7 @@ import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart' as app;
 import 'package:quark/router.dart' show AppRoutes;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/demo_photos_service.dart';
@@ -149,7 +150,7 @@ void main() {
         }
       }
       switch (url.path) {
-        case '/api/v0/storage/devices/status':
+        case '$apiBasePath/storage/devices/status':
           return http.Response(
             jsonEncode({
               'devices': [device('A'), device('B', serial: 'B')],
@@ -157,12 +158,12 @@ void main() {
             200,
           );
         // Files lists trip/ on B; A's photo.jpg sits at the same path.
-        case '/api/v0/files':
+        case '$apiBasePath/files':
           return http.Response(
             jsonEncode([onB('z.jpg'), onB('photo.jpg'), onB('a.jpg')]),
             200,
           );
-        case '/api/v0/files/download':
+        case '$apiBasePath/files/download':
           try {
             final bytes = read(
               url.queryParameters['serial'],
@@ -172,10 +173,10 @@ void main() {
           } on ApiException catch (e) {
             return http.Response('', e.statusCode);
           }
-        case '/api/v0/photos/favorite':
+        case '$apiBasePath/photos/favorite':
           favorites.add(jsonDecode(request.body) as Map<String, Object?>);
           return http.Response('{"isFavorite": true}', 200);
-        case '/api/v0/photos/metadata':
+        case '$apiBasePath/photos/metadata':
           return http.Response('{}', 404);
       }
       return http.Response(url.path.endsWith('/health') ? '{}' : '[]', 200);

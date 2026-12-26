@@ -52,7 +52,7 @@ func TestGetIdentity_SignsTheChallenge(t *testing.T) {
 	engine := identityEngine(t, deps, nil)
 	challenge, encoded := challengeOf('a')
 
-	w := testkit.DoGet(engine, "/api/v0/identity?challenge="+encoded)
+	w := testkit.DoGet(engine, "/api/v1/identity?challenge="+encoded)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /identity = %d %s", w.Code, w.Body)
 	}
@@ -84,7 +84,7 @@ func TestGetIdentity_RefusesABadChallenge(t *testing.T) {
 		"too short":     "?challenge=" + base64.RawURLEncoding.EncodeToString([]byte("short")),
 		"too long":      "?challenge=" + base64.RawURLEncoding.EncodeToString(make([]byte, identityutil.MaxChallengeBytes+1)),
 	} {
-		if w := testkit.DoGet(engine, "/api/v0/identity"+query); w.Code != http.StatusBadRequest {
+		if w := testkit.DoGet(engine, "/api/v1/identity"+query); w.Code != http.StatusBadRequest {
 			t.Errorf("%s challenge: GET /identity = %d, want 400", name, w.Code)
 		}
 	}
@@ -96,7 +96,7 @@ func TestGetIdentity_RateLimited(t *testing.T) {
 	_, encoded := challengeOf('b')
 	codes := make([]int, 3)
 	for i := range codes {
-		codes[i] = testkit.DoGet(engine, "/api/v0/identity?challenge="+encoded).Code
+		codes[i] = testkit.DoGet(engine, "/api/v1/identity?challenge="+encoded).Code
 	}
 	if codes[0] != http.StatusOK || codes[1] != http.StatusOK || codes[2] != http.StatusTooManyRequests {
 		t.Errorf("codes = %v, want 200, 200, 429", codes)
@@ -109,7 +109,7 @@ func TestIdentityRoutes_WithoutAKey(t *testing.T) {
 		testkit.WithRouter(system.NewIdentityRouter(system.IdentityDeps{})),
 	)
 	_, encoded := challengeOf('c')
-	for _, path := range []string{"/api/v0/identity?challenge=" + encoded, "/api/v0/identity/connect"} {
+	for _, path := range []string{"/api/v1/identity?challenge=" + encoded, "/api/v1/identity/connect"} {
 		if w := testkit.DoGet(engine, path); w.Code != http.StatusServiceUnavailable {
 			t.Errorf("GET %s with no key = %d, want 503", path, w.Code)
 		}
@@ -122,7 +122,7 @@ func TestGetConnect(t *testing.T) {
 	deps := identityDeps(t)
 	engine := testkit.NewTestEngine(testkit.WithUser(1, "alice"), testkit.WithRouter(system.NewIdentityRouter(deps)))
 
-	w := testkit.DoGet(engine, "/api/v0/identity/connect")
+	w := testkit.DoGet(engine, "/api/v1/identity/connect")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /identity/connect = %d %s", w.Code, w.Body)
 	}

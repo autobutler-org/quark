@@ -12,6 +12,7 @@ import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -592,9 +593,9 @@ class AuthService {
   /// Checks whether initial setup has been completed on the quark and, when
   /// this app holds a session, who is signed in.
   ///
-  /// api: GET /api/v0/auth/status
+  /// api: GET /api/v1/auth/status
   static Future<AuthStatus> checkStatus() async {
-    final uri = _baseUri.resolve('/api/v0/auth/status');
+    final uri = _baseUri.resolve('$apiBasePath/auth/status');
     final token = AppSettings.instance.bearerToken;
     final response = await authHttpClientFactory()
         .get(
@@ -616,12 +617,12 @@ class AuthService {
   /// Throws whatever the attempt threw; the caller decides what unreachable
   /// means for it.
   ///
-  /// api: GET /api/v0/auth/status
+  /// api: GET /api/v1/auth/status
   static Future<AuthStatus> checkStatusAt(String hostAddress) async {
     final client = hostProbeHttpClientFactory(hostAddress);
     try {
       final response = await client
-          .get(Uri.parse(hostAddress).resolve('/api/v0/auth/status'))
+          .get(Uri.parse(hostAddress).resolve('$apiBasePath/auth/status'))
           .timeout(kAuthRequestTimeout);
       return _readStatus(response);
     } finally {
@@ -904,12 +905,12 @@ class AuthService {
   /// phrase the app generated, which is shown exactly once — the caller must
   /// surface it.
   ///
-  /// api: POST /api/v0/auth/setup
+  /// api: POST /api/v1/auth/setup
   static Future<SetupResult> setup({
     required String username,
     required String password,
   }) async {
-    final uri = _baseUri.resolve('/api/v0/auth/setup');
+    final uri = _baseUri.resolve('$apiBasePath/auth/setup');
     final secret = await AuthSecret.resolve(
       username: username,
       password: password,
@@ -955,14 +956,14 @@ class AuthService {
   /// authentication enabled and [totpCode] is omitted, throws
   /// [TotpRequiredException] (#1341).
   ///
-  /// api: POST /api/v0/auth/login
+  /// api: POST /api/v1/auth/login
   static Future<LoginResult> login({
     required String username,
     required String password,
     String? totpCode,
     bool allowLegacyDowngrade = false,
   }) async {
-    final uri = _baseUri.resolve('/api/v0/auth/login');
+    final uri = _baseUri.resolve('$apiBasePath/auth/login');
     final secret = await AuthSecret.resolve(
       username: username,
       password: password,
@@ -1095,7 +1096,7 @@ class AuthService {
   /// the stored one (a cookie session sends none). A 403 `incorrect password`
   /// throws [Errors.wrongCurrentPassword].
   ///
-  /// api: PUT /api/v0/auth/recovery-key
+  /// api: PUT /api/v1/auth/recovery-key
   static Future<String> _putNewRecoveryPhrase({
     required String password,
     required AuthSecret secret,
@@ -1144,7 +1145,7 @@ class AuthService {
   /// [Errors.wrongRecoveryPhrase] when [recoveryPhrase] does not match the
   /// account's stored recovery key before anything is written.
   ///
-  /// api: PUT /api/v0/auth/recovery-key
+  /// api: PUT /api/v1/auth/recovery-key
   static Future<void> addRecoveryPhraseWrap({
     required String password,
     required String recoveryPhrase,
@@ -1205,7 +1206,7 @@ class AuthService {
   }) async {
     final response = await authHttpClientFactory()
         .put(
-          _baseUri.resolve('/api/v0/auth/recovery-key'),
+          _baseUri.resolve('$apiBasePath/auth/recovery-key'),
           headers: {
             'Authorization': ?(sessionToken == null
                 ? _authorization
@@ -1238,11 +1239,11 @@ class AuthService {
   /// A code the Quark no longer honors — run out, used, or its browser signed
   /// out — throws [MessageException] with [Errors.connectCodeExpired].
   ///
-  /// api: POST /api/v0/auth/connect-code/redeem
+  /// api: POST /api/v1/auth/connect-code/redeem
   static Future<void> redeemConnectCode(String code) async {
     final response = await _sendNoRedirect(
       'POST',
-      _baseUri.resolve('/api/v0/auth/connect-code/redeem'),
+      _baseUri.resolve('$apiBasePath/auth/connect-code/redeem'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'code': code}),
     );
@@ -1296,7 +1297,7 @@ class AuthService {
   /// recovery key on this Quark is refused with
   /// [UnexpectedLegacyClaimException] (#2784).
   ///
-  /// api: POST /api/v0/auth/recover
+  /// api: POST /api/v1/auth/recover
   static Future<LoginResult> recover({
     required String username,
     required String recoveryPhrase,
@@ -1349,7 +1350,7 @@ class AuthService {
       );
       response = await _sendNoRedirect(
         'POST',
-        _baseUri.resolve('/api/v0/auth/recover'),
+        _baseUri.resolve('$apiBasePath/auth/recover'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'username': username,
@@ -1406,14 +1407,14 @@ class AuthService {
   /// A wrong phrase throws the Quark's own text; a pending or disabled
   /// account is refused as a sign-in is.
   ///
-  /// api: POST /api/v0/auth/recover/keys
+  /// api: POST /api/v1/auth/recover/keys
   static Future<WrappedChatKeys?> fetchRecoveryChatKeys({
     required String username,
     String? recoveryPhrase,
     String? recoveryKey,
   }) async {
     final json = await _postRecoveryCheck(
-      '/api/v0/auth/recover/keys',
+      '$apiBasePath/auth/recover/keys',
       username: username,
       recoveryPhrase: recoveryPhrase,
       recoveryKey: recoveryKey,
@@ -1425,14 +1426,14 @@ class AuthService {
   /// of [fetchRecoveryChatKeys], checked and answered the same way. Null when
   /// the account has no vault.
   ///
-  /// api: POST /api/v0/auth/recover/vault-key
+  /// api: POST /api/v1/auth/recover/vault-key
   static Future<WrappedVaultKey?> fetchRecoveryVaultKey({
     required String username,
     String? recoveryPhrase,
     String? recoveryKey,
   }) async {
     final json = await _postRecoveryCheck(
-      '/api/v0/auth/recover/vault-key',
+      '$apiBasePath/auth/recover/vault-key',
       username: username,
       recoveryPhrase: recoveryPhrase,
       recoveryKey: recoveryKey,
@@ -1479,12 +1480,12 @@ class AuthService {
   /// 404, which reads as [Errors.accessRequestsOff]. Any other refusal, such
   /// as a taken username, passes on the Quark's own text.
   ///
-  /// api: POST /api/v0/auth/request-account
+  /// api: POST /api/v1/auth/request-account
   static Future<String> requestAccount({
     required String username,
     required String password,
   }) async {
-    final uri = _baseUri.resolve('/api/v0/auth/request-account');
+    final uri = _baseUri.resolve('$apiBasePath/auth/request-account');
     final secret = await AuthSecret.resolve(
       username: username,
       password: password,
@@ -1554,7 +1555,7 @@ class AuthService {
   /// unknown API path with a 401, and before setup its web fallback answers
   /// 200 with the app's `index.html`, so a 2xx with no salt in it counts too.
   ///
-  /// api: GET /api/v0/auth/salt
+  /// api: GET /api/v1/auth/salt
   static Future<({Uint8List salt, bool legacy, bool? legacyRecovery})?>
   fetchAuthSalt(String username) async {
     // Verify the Quark's server identity before sending the username to
@@ -1565,7 +1566,7 @@ class AuthService {
     final response = await _sendNoRedirect(
       'GET',
       _baseUri
-          .resolve('/api/v0/auth/salt')
+          .resolve('$apiBasePath/auth/salt')
           .replace(queryParameters: {'username': username}),
     );
     final status = response.statusCode;
@@ -1605,7 +1606,7 @@ class AuthService {
   /// A wrong current password throws [Errors.wrongCurrentPassword], and
   /// nothing changed.
   ///
-  /// api: PUT /api/v0/auth/password
+  /// api: PUT /api/v1/auth/password
   static Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -1635,7 +1636,7 @@ class AuthService {
     );
     final response = await authHttpClientFactory()
         .put(
-          _baseUri.resolve('/api/v0/auth/password'),
+          _baseUri.resolve('$apiBasePath/auth/password'),
           headers: {
             'Authorization': ?session.authorization,
             'Content-Type': 'application/json',
@@ -1674,7 +1675,7 @@ class AuthService {
   /// A 204 stores it. A 403, an auth key that is not the account's, throws
   /// [ApiException] with that status. The caller decides what to tell the user.
   ///
-  /// api: PUT /api/v0/auth/password
+  /// api: PUT /api/v1/auth/password
   static Future<void> replaceVaultKeyWrap(
     WrappedVaultKey wrapped,
     String authKey,
@@ -1682,7 +1683,7 @@ class AuthService {
     final session = await _sessionAccount();
     final response = await authHttpClientFactory()
         .put(
-          _baseUri.resolve('/api/v0/auth/password'),
+          _baseUri.resolve('$apiBasePath/auth/password'),
           headers: {
             'Authorization': ?session.authorization,
             'Content-Type': 'application/json',
@@ -1733,7 +1734,7 @@ class AuthService {
   /// account's photos cached (#4221) and unsaved document drafts kept (#5390)
   /// on this device.
   ///
-  /// api: POST /api/v0/auth/logout
+  /// api: POST /api/v1/auth/logout
   static Future<void> logout() async {
     final signedIn = AppSettings.instance.sessionToken != null;
     final authorization = _authorization;
@@ -1748,7 +1749,7 @@ class AuthService {
     await _forgetDevice();
     if (!signedIn) return;
     try {
-      final uri = _baseUri.resolve('/api/v0/auth/logout');
+      final uri = _baseUri.resolve('$apiBasePath/auth/logout');
       await authHttpClientFactory()
           .post(uri, headers: {'Authorization': ?authorization})
           .timeout(kAuthRequestTimeout);
@@ -1816,7 +1817,7 @@ class AuthService {
   /// success and the caller routes the user out. Failure keeps it: nothing was
   /// destroyed and the session still works.
   ///
-  /// api: DELETE /api/v0/auth/account
+  /// api: DELETE /api/v1/auth/account
   static Future<DeleteAccountResult> _deleteAspects({
     required String password,
     required Map<String, String> aspects,
@@ -1829,7 +1830,7 @@ class AuthService {
       use: AuthSecretUse.reconfirm,
     );
     final uri = _baseUri
-        .resolve('/api/v0/auth/account')
+        .resolve('$apiBasePath/auth/account')
         .replace(queryParameters: aspects);
     final response = await authHttpClientFactory()
         .delete(
@@ -1989,12 +1990,12 @@ class AuthService {
   /// Fetches whether TOTP two-factor authentication is enabled for the
   /// signed-in account (#1341).
   ///
-  /// api: GET /api/v0/auth/totp
+  /// api: GET /api/v1/auth/totp
   static Future<TotpStatus> getTotpStatus() async {
     final session = await _sessionAccount();
     final response = await authHttpClientFactory()
         .get(
-          _baseUri.resolve('/api/v0/auth/totp'),
+          _baseUri.resolve('$apiBasePath/auth/totp'),
           headers: {'Authorization': ?session.authorization},
         )
         .timeout(kAuthRequestTimeout);
@@ -2006,7 +2007,7 @@ class AuthService {
   /// Starts TOTP two-factor authentication enrollment by verifying [password]
   /// and returning the one-time setup secret and `otpauth://` URI (#1341).
   ///
-  /// api: POST /api/v0/auth/totp/setup
+  /// api: POST /api/v1/auth/totp/setup
   static Future<TotpSetupData> setupTotp({required String password}) async {
     final session = await _sessionAccount();
     final secret = await AuthSecret.resolve(
@@ -2016,7 +2017,7 @@ class AuthService {
     );
     final response = await authHttpClientFactory()
         .post(
-          _baseUri.resolve('/api/v0/auth/totp/setup'),
+          _baseUri.resolve('$apiBasePath/auth/totp/setup'),
           headers: {
             'Authorization': ?session.authorization,
             'Content-Type': 'application/json',
@@ -2046,12 +2047,12 @@ class AuthService {
   /// Verifies the 6-digit [code] from the authenticator app and activates TOTP
   /// two-factor authentication for the signed-in account (#1341).
   ///
-  /// api: POST /api/v0/auth/totp/verify
+  /// api: POST /api/v1/auth/totp/verify
   static Future<TotpStatus> verifyTotp({required String code}) async {
     final session = await _sessionAccount();
     final response = await authHttpClientFactory()
         .post(
-          _baseUri.resolve('/api/v0/auth/totp/verify'),
+          _baseUri.resolve('$apiBasePath/auth/totp/verify'),
           headers: {
             'Authorization': ?session.authorization,
             'Content-Type': 'application/json',
@@ -2073,7 +2074,7 @@ class AuthService {
   /// Disables TOTP two-factor authentication after confirming [password] and a
   /// valid 6-digit [code] (#1341).
   ///
-  /// api: POST /api/v0/auth/totp/disable
+  /// api: POST /api/v1/auth/totp/disable
   static Future<TotpStatus> disableTotp({
     required String password,
     required String code,
@@ -2086,7 +2087,7 @@ class AuthService {
     );
     final response = await authHttpClientFactory()
         .post(
-          _baseUri.resolve('/api/v0/auth/totp/disable'),
+          _baseUri.resolve('$apiBasePath/auth/totp/disable'),
           headers: {
             'Authorization': ?session.authorization,
             'Content-Type': 'application/json',

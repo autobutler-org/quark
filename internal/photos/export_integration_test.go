@@ -87,7 +87,7 @@ func (h photoHarness) export(t *testing.T, request map[string]any) (int, map[str
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := h.do(http.MethodPost, "/api/v0/photos/export", string(body))
+	w := h.do(http.MethodPost, "/api/v1/photos/export", string(body))
 	var got map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &got)
 	return w.Code, got
@@ -208,7 +208,7 @@ func TestPhotoExport_EditedPhotoExportsTheEdit(t *testing.T) {
 func TestPhotoExport_Download(t *testing.T) {
 	h := newPhotoHarness(t)
 	q := url.Values{"relPath": {"shared/a.jpg"}, "format": {"png"}, "longEdge": {"16"}}
-	w := h.do(http.MethodGet, "/api/v0/photos/export?"+q.Encode(), "")
+	w := h.do(http.MethodGet, "/api/v1/photos/export?"+q.Encode(), "")
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("download = %d %q", w.Code, w.Header().Get("Content-Type"))
 	}
@@ -223,12 +223,12 @@ func TestPhotoExport_Download(t *testing.T) {
 	}
 
 	q.Set("format", "webp")
-	if w := h.do(http.MethodGet, "/api/v0/photos/export?"+q.Encode(), ""); w.Code != http.StatusUnprocessableEntity {
+	if w := h.do(http.MethodGet, "/api/v1/photos/export?"+q.Encode(), ""); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("webp download = %d, want 422", w.Code)
 	}
 	q.Set("format", "jpeg")
 	q.Set("relPath", "shared/missing.jpg")
-	if w := h.do(http.MethodGet, "/api/v0/photos/export?"+q.Encode(), ""); w.Code != http.StatusNotFound || w.Header().Get("Content-Disposition") != "" {
+	if w := h.do(http.MethodGet, "/api/v1/photos/export?"+q.Encode(), ""); w.Code != http.StatusNotFound || w.Header().Get("Content-Disposition") != "" {
 		t.Fatalf("missing photo download = %d %q, want a 404 with no attachment", w.Code, w.Header().Get("Content-Disposition"))
 	}
 }
@@ -280,7 +280,7 @@ func TestPhotoExport_DecodeSemaphoreBusy(t *testing.T) {
 
 	getCtx, getCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer getCancel()
-	getReq := httptest.NewRequest(http.MethodGet, "/api/v0/photos/export?relPath=shared/a.jpg&format=jpeg", nil).WithContext(getCtx)
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/photos/export?relPath=shared/a.jpg&format=jpeg", nil).WithContext(getCtx)
 	getW := httptest.NewRecorder()
 	h.engine.ServeHTTP(getW, getReq)
 	if getW.Code != http.StatusServiceUnavailable || getW.Header().Get("Retry-After") == "" {
@@ -289,7 +289,7 @@ func TestPhotoExport_DecodeSemaphoreBusy(t *testing.T) {
 
 	postCtx, postCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer postCancel()
-	postReq := httptest.NewRequest(http.MethodPost, "/api/v0/photos/export",
+	postReq := httptest.NewRequest(http.MethodPost, "/api/v1/photos/export",
 		strings.NewReader(`{"photos":[{"relPath":"shared/a.jpg"}],"options":{"format":"jpeg"}}`)).WithContext(postCtx)
 	postReq.Header.Set("Content-Type", "application/json")
 	postW := httptest.NewRecorder()

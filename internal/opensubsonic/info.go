@@ -26,7 +26,7 @@ type SetupGuide struct {
 	Steps  string `json:"steps"`
 }
 
-// SetupInfo is what GET /api/v0/opensubsonic/info returns for connecting
+// SetupInfo is what GET /api/v1/opensubsonic/info returns for connecting
 // OpenSubsonic music players such as Symfonium and Amperfy.
 type SetupInfo struct {
 	RestPath  string          `json:"restPath"`

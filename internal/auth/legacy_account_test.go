@@ -17,13 +17,13 @@ func TestLoginUser_Upgrade(t *testing.T) {
 	salt, _, _ := saltFor(t, engine, "old")
 	key := dbtest.AuthKey("old-password")
 	login := func(body map[string]string) int {
-		return postJSON(engine, "/api/v0/auth/login", body).Code
+		return postJSON(engine, "/api/v1/auth/login", body).Code
 	}
 
 	if code := login(map[string]string{"username": "old", "password": "wrong-password", "authKey": key}); code != http.StatusUnauthorized {
 		t.Errorf("wrong password beside a key = %d, want 401", code)
 	}
-	w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "old", "password": "old-password", "authKey": key})
+	w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "old", "password": "old-password", "authKey": key})
 	if token, _ := decodeBody(t, w)["token"].(string); w.Code != http.StatusOK || token == "" {
 		t.Fatalf("upgrade = %d %s, want 200 and a token", w.Code, w.Body)
 	}
@@ -50,7 +50,7 @@ func TestLoginUser_Upgrade(t *testing.T) {
 func TestLoginUser_UpgradeWriteFails(t *testing.T) {
 	engine, database := newAuthKeyEngine(t)
 	dbtest.RefuseWrite(t, database.Db, "refuse_upgrade", "UPDATE OF auth_key_hash", "users", "", "disk full")
-	w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "old", "password": "old-password", "authKey": dbtest.AuthKey("old-password")})
+	w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "old", "password": "old-password", "authKey": dbtest.AuthKey("old-password")})
 	if _, hasToken := decodeBody(t, w)["token"]; w.Code != http.StatusInternalServerError || hasToken {
 		t.Errorf("failed upgrade = %d %s, want 500 and no token", w.Code, w.Body)
 	}
@@ -67,7 +67,7 @@ func TestRecover_LegacyPhrase(t *testing.T) {
 	engine, database := newAuthKeyEngine(t)
 	newKey, newRecoveryKey := authKeyOf(5), authKeyOf(6)
 	phraseKeys := func(phrase string) int {
-		return postJSON(engine, "/api/v0/auth/recover/keys", map[string]string{"username": "old", "recoveryPhrase": phrase}).Code
+		return postJSON(engine, "/api/v1/auth/recover/keys", map[string]string{"username": "old", "recoveryPhrase": phrase}).Code
 	}
 
 	// old has no chat keys, so the right phrase is a 404 and a wrong one a 400.
@@ -78,7 +78,7 @@ func TestRecover_LegacyPhrase(t *testing.T) {
 		t.Errorf("recover/keys with a wrong phrase = %d, want 400", code)
 	}
 
-	w := postJSON(engine, "/api/v0/auth/recover", map[string]string{
+	w := postJSON(engine, "/api/v1/auth/recover", map[string]string{
 		"username": "old", "recoveryPhrase": "old-phrase", "newAuthKey": newKey, "newRecoveryKey": newRecoveryKey,
 	})
 	if token, _ := decodeBody(t, w)["token"].(string); w.Code != http.StatusOK || token == "" {
@@ -91,16 +91,16 @@ func TestRecover_LegacyPhrase(t *testing.T) {
 	if code := phraseKeys("old-phrase"); code != http.StatusBadRequest {
 		t.Errorf("recover/keys with the phrase after the recovery = %d, want 400", code)
 	}
-	again := postJSON(engine, "/api/v0/auth/recover", map[string]string{
+	again := postJSON(engine, "/api/v1/auth/recover", map[string]string{
 		"username": "old", "recoveryPhrase": "old-phrase", "newAuthKey": authKeyOf(7), "newRecoveryKey": authKeyOf(8),
 	})
 	if again.Code != http.StatusBadRequest {
 		t.Errorf("the phrase again = %d %s, want 400", again.Code, again.Body)
 	}
-	if code := postJSON(engine, "/api/v0/auth/recover/keys", map[string]string{"username": "old", "recoveryKey": newRecoveryKey}).Code; code != http.StatusNotFound {
+	if code := postJSON(engine, "/api/v1/auth/recover/keys", map[string]string{"username": "old", "recoveryKey": newRecoveryKey}).Code; code != http.StatusNotFound {
 		t.Errorf("recover/keys with the new recovery key = %d, want 404 for no chat keys", code)
 	}
-	if code := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "old", "authKey": newKey}).Code; code != http.StatusOK {
+	if code := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "old", "authKey": newKey}).Code; code != http.StatusOK {
 		t.Errorf("the new auth key = %d, want 200", code)
 	}
 }

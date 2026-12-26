@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart';
 /// `identityutil.SignatureContext` on the Quark (#3217, #4873).
 const String quarkIdentitySignatureContext = 'quark-server-identity-v1\n';
 
-/// Minimum and maximum challenge lengths accepted by `GET /api/v0/identity`.
+/// Minimum and maximum challenge lengths accepted by `GET /api/v1/identity`.
 const int quarkIdentityMinChallengeBytes = 16;
 const int quarkIdentityMaxChallengeBytes = 64;
 
@@ -96,12 +96,12 @@ Uint8List signedIdentityMessage(Uint8List challenge) {
   return out;
 }
 
-/// Encodes [challenge] as base64url without padding, as `GET /api/v0/identity`
+/// Encodes [challenge] as base64url without padding, as `GET /api/v1/identity`
 /// expects in its `challenge` query parameter.
 String encodeIdentityChallenge(Uint8List challenge) =>
     base64Url.encode(challenge).replaceAll('=', '');
 
-/// A verified answer from `GET /api/v0/identity` (#4873).
+/// A verified answer from `GET /api/v1/identity` (#4873).
 @immutable
 class ServerIdentity {
   /// Creates a verified server identity.

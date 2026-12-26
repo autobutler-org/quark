@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies for the /api/v0/storage routers.
+// Deps holds the dependencies for the /api/v1/storage routers.
 type Deps struct {
 	Database      *db.DatabaseSqlc
 	EventBus      *eventbus.Bus
@@ -52,7 +52,7 @@ func (r *adminRouter) dataDir() string {
 	return storageutil.GetDataDir()
 }
 
-// NewRouter returns the read-only router for /api/v0/storage.
+// NewRouter returns the read-only router for /api/v1/storage.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps}
 }

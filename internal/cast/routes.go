@@ -22,7 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Deps holds the dependencies for the /api/v0/cast router.
+// Deps holds the dependencies for the /api/v1/cast router.
 type Deps struct {
 	Database *db.DatabaseSqlc
 	Manager  *Manager
@@ -36,7 +36,7 @@ type Deps struct {
 	Thumbnails serverutil.Router
 }
 
-// NewRouter returns the router for /api/v0/cast.
+// NewRouter returns the router for /api/v1/cast.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps, source: thumbnailSource(deps)}
 }
@@ -273,11 +273,11 @@ func thumbnailSource(deps Deps) PhotoSource {
 		ctxutil.With(c, "principal", caller.principal)
 		ctxutil.With(c, "privateUnlocked", caller.privateUnlocked)
 	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), deps.Thumbnails)
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), deps.Thumbnails)
 
 	fetch := func(ctx context.Context, photo Photo, size string) ([]byte, error) {
 		target := url.URL{
-			Path:     "/api/v0/thumbnails/" + photo.RelPath,
+			Path:     "/api/v1/thumbnails/" + photo.RelPath,
 			RawQuery: url.Values{"serial": {photo.Serial}, "size": {size}}.Encode(),
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)

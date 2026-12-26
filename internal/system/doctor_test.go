@@ -63,9 +63,9 @@ func TestGetDoctor_CachesAndRefreshes(t *testing.T) {
 		Doctor: cache,
 	})))
 
-	w1 := testkit.DoGet(engine, "/api/v0/doctor")
+	w1 := testkit.DoGet(engine, "/api/v1/doctor")
 	if w1.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/doctor status = %d, want 200: %s", w1.Code, w1.Body.String())
+		t.Fatalf("GET /api/v1/doctor status = %d, want 200: %s", w1.Code, w1.Body.String())
 	}
 	var r1 doctorutil.Report
 	if err := json.Unmarshal(w1.Body.Bytes(), &r1); err != nil {
@@ -79,9 +79,9 @@ func TestGetDoctor_CachesAndRefreshes(t *testing.T) {
 	}
 
 	// Second call without refresh=true returns cached report without re-probing.
-	w2 := testkit.DoGet(engine, "/api/v0/doctor")
+	w2 := testkit.DoGet(engine, "/api/v1/doctor")
 	if w2.Code != http.StatusOK {
-		t.Fatalf("second GET /api/v0/doctor status = %d, want 200", w2.Code)
+		t.Fatalf("second GET /api/v1/doctor status = %d, want 200", w2.Code)
 	}
 	var r2 doctorutil.Report
 	if err := json.Unmarshal(w2.Body.Bytes(), &r2); err != nil {
@@ -95,9 +95,9 @@ func TestGetDoctor_CachesAndRefreshes(t *testing.T) {
 	}
 
 	// ?refresh=true forces a fresh probe.
-	w3 := testkit.DoGet(engine, "/api/v0/doctor?refresh=true")
+	w3 := testkit.DoGet(engine, "/api/v1/doctor?refresh=true")
 	if w3.Code != http.StatusOK {
-		t.Fatalf("refresh GET /api/v0/doctor status = %d, want 200", w3.Code)
+		t.Fatalf("refresh GET /api/v1/doctor status = %d, want 200", w3.Code)
 	}
 	var r3 doctorutil.Report
 	if err := json.Unmarshal(w3.Body.Bytes(), &r3); err != nil {
@@ -113,7 +113,7 @@ func TestGetDoctor_CachesAndRefreshes(t *testing.T) {
 
 // TestHealthRemainsHealthyWhenOptionalDependenciesAbsent verifies the design
 // invariant that missing optional host software (empty PATH) never sets
-// /api/v0/health's healthy flag to false.
+// /api/v1/health's healthy flag to false.
 func TestHealthRemainsHealthyWhenOptionalDependenciesAbsent(t *testing.T) {
 	// Empty PATH simulates a host missing every optional binary (dcraw, exiftool,
 	// restic, pg_dump, pg_restore, etc.).
@@ -137,9 +137,9 @@ func TestHealthRemainsHealthyWhenOptionalDependenciesAbsent(t *testing.T) {
 		testkit.WithRouter(system.NewDoctorRouter(system.DoctorDeps{})),
 	)
 
-	w := testkit.DoGet(engine, "/api/v0/health")
+	w := testkit.DoGet(engine, "/api/v1/health")
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/health status = %d, want 200", w.Code)
+		t.Fatalf("GET /api/v1/health status = %d, want 200", w.Code)
 	}
 	var health system.HealthJSON
 	if err := json.Unmarshal(w.Body.Bytes(), &health); err != nil {

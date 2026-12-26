@@ -103,7 +103,7 @@ func (h harness) do(t *testing.T, method, path, as, body string) (int, string) {
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	req, err := http.NewRequest(method, h.srv.URL+"/api/v0"+path+sep+"as="+as, strings.NewReader(body))
+	req, err := http.NewRequest(method, h.srv.URL+"/api/v1"+path+sep+"as="+as, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

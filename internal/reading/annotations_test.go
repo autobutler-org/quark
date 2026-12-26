@@ -22,8 +22,8 @@ import (
 const (
 	bookmarkID  = "6f1c2a40-0d2b-4c55-9a51-0b7c1d6e2f01"
 	highlightID = "6f1c2a40-0d2b-4c55-9a51-0b7c1d6e2f02"
-	marksURL    = "/api/v0/reading/annotations/"
-	listNovel   = "/api/v0/reading/annotations?relPath=shared/novel.epub"
+	marksURL    = "/api/v1/reading/annotations/"
+	listNovel   = "/api/v1/reading/annotations?relPath=shared/novel.epub"
 )
 
 // markBody is a highlight on the novel at progress, with a note.
@@ -49,7 +49,7 @@ func (h harness) mark(t *testing.T, id, body string) reading.Annotation {
 // marks lists the caller's marks in a book by id.
 func (h harness) marks(t *testing.T, relPath string) []reading.Annotation {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/reading/annotations?relPath="+relPath, "")
+	w := h.do(http.MethodGet, "/api/v1/reading/annotations?relPath="+relPath, "")
 	var list []reading.Annotation
 	if err := json.Unmarshal(w.Body.Bytes(), &list); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET marks in %s = %d %s: %v", relPath, w.Code, w.Body.String(), err)
@@ -159,7 +159,7 @@ func TestAnnotations_NeedReadAccess(t *testing.T) {
 		if w := h.do(http.MethodPut, marksURL+highlightID, markBody(relPath, 0.5, "")); w.Code != http.StatusNotFound {
 			t.Errorf("PUT a mark on %s as %s = %d %s, want 404", relPath, who, w.Code, w.Body.String())
 		}
-		if w := h.do(http.MethodGet, "/api/v0/reading/annotations?relPath="+relPath, ""); w.Code != http.StatusNotFound {
+		if w := h.do(http.MethodGet, "/api/v1/reading/annotations?relPath="+relPath, ""); w.Code != http.StatusNotFound {
 			t.Errorf("GET marks on %s as %s = %d %s, want 404", relPath, who, w.Code, w.Body.String())
 		}
 	}
@@ -318,7 +318,7 @@ func TestAnnotations_GoWithADeletedBook(t *testing.T) {
 // markedBooks lists the caller's marked books.
 func (h harness) markedBooks(t *testing.T) []reading.MarkedBook {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/reading/annotations/books", "")
+	w := h.do(http.MethodGet, "/api/v1/reading/annotations/books", "")
 	var list []reading.MarkedBook
 	if err := json.Unmarshal(w.Body.Bytes(), &list); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET marked books = %d %s: %v", w.Code, w.Body.String(), err)
@@ -328,7 +328,7 @@ func (h harness) markedBooks(t *testing.T) []reading.MarkedBook {
 
 func TestMarkedBooks_CountsEachBookNewestFirst(t *testing.T) {
 	h := newHarness(t)
-	if w := h.do(http.MethodGet, "/api/v0/reading/annotations/books", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+	if w := h.do(http.MethodGet, "/api/v1/reading/annotations/books", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
 		t.Fatalf("marked books with nothing stored = %d %s, want an empty list", w.Code, w.Body.String())
 	}
 

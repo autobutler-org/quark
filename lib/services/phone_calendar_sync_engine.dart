@@ -31,7 +31,7 @@ class PhoneCalendarRemoteApi {
     this.restoreEvent = CalendarService.restoreEvent,
   });
 
-  /// Fetches full or incremental sync deltas from `GET /api/v0/calendar/sync`.
+  /// Fetches full or incremental sync deltas from `GET /api/v1/calendar/sync`.
   final Future<CalendarSyncDelta> Function({
     String? cursor,
     int? sinceSyncVersion,

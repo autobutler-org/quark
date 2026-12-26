@@ -74,7 +74,7 @@ func dumpLibraryState(t *testing.T, database *db.DatabaseSqlc) []string {
 // restoreLibraryBody restores the library from the request body as the admin.
 func restoreLibraryBody(engine restoreEngine, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/storage/devices/snapshot-backup/restore-library",
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-library",
 		strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(w, req)

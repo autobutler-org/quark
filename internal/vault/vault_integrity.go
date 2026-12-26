@@ -17,7 +17,7 @@ const (
 	// MaxManifestBytes caps a stored binary manifest at 1 MiB (covering over
 	// 26,000 items at 92 + 40*n bytes).
 	MaxManifestBytes = 1 << 20
-	// MaxCommitRequestBytes caps one POST /api/v0/vault/commit request body.
+	// MaxCommitRequestBytes caps one POST /api/v1/vault/commit request body.
 	MaxCommitRequestBytes = 16 << 20
 	// MaxCommitOps caps the combined number of put and delete operations in a
 	// single commit so large imports commit in bounded batches.
@@ -39,7 +39,7 @@ var (
 	// this account.
 	ErrItemIDExists error = serverutil.NewHttpError(http.StatusConflict, "vault item id already exists")
 	// ErrCommitConflict reports a compare-and-swap counter mismatch on
-	// POST /api/v0/vault/commit because another device committed first.
+	// POST /api/v1/vault/commit because another device committed first.
 	ErrCommitConflict error = serverutil.NewHttpError(http.StatusConflict, "vault changed on another device")
 	// ErrTooManyCommitOps reports a commit exceeding MaxCommitOps changes.
 	ErrTooManyCommitOps error = serverutil.NewHttpError(http.StatusBadRequest, "vault commit has too many changes")
@@ -48,7 +48,7 @@ var (
 	ErrDuplicateCommitID error = serverutil.NewHttpError(http.StatusBadRequest, "vault commit names the same item more than once")
 )
 
-// State is the snapshot returned by GET /api/v0/vault/state: the account's
+// State is the snapshot returned by GET /api/v1/vault/state: the account's
 // opaque manifest, its plaintext compare-and-swap counter, and every stored
 // item read inside one repeatable-read transaction.
 type State struct {
@@ -63,7 +63,7 @@ type CommitItem struct {
 	ItemFields
 }
 
-// CommitRequest is the body of POST /api/v0/vault/commit.
+// CommitRequest is the body of POST /api/v1/vault/commit.
 type CommitRequest struct {
 	ExpectedCounter int64        `json:"expectedCounter"`
 	Manifest        []byte       `json:"manifest"`
@@ -71,7 +71,7 @@ type CommitRequest struct {
 	Delete          []int64      `json:"delete,omitempty"`
 }
 
-// CommitResult is returned by POST /api/v0/vault/commit on success.
+// CommitResult is returned by POST /api/v1/vault/commit on success.
 type CommitResult struct {
 	Counter int64 `json:"counter"`
 }

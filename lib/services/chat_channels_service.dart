@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -39,7 +40,7 @@ class ChatChannelsService with AuthenticatedService {
   /// [anonymous] makes it an anonymous channel for good (#2949). [areaId]
   /// optionally places it in an existing household area (#3560).
   ///
-  /// api: POST /api/v0/chat/channels
+  /// api: POST /api/v1/chat/channels
   static Future<ChatChannel> createChannel(
     String name,
     String topic, {
@@ -65,13 +66,13 @@ class ChatChannelsService with AuthenticatedService {
   /// the direct message people are being added to, which marks a new one as
   /// forked from it.
   ///
-  /// api: POST /api/v0/chat/dms
+  /// api: POST /api/v1/chat/dms
   static Future<ChatChannel> openDirectMessage(
     List<int> userIds, {
     int? fromChannelId,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/chat/dms'),
+      apiBaseUri.resolve('$apiBasePath/chat/dms'),
       headers: _jsonHeaders,
       body: jsonEncode({'userIds': userIds, 'fromChannelId': ?fromChannelId}),
     );
@@ -85,7 +86,7 @@ class ChatChannelsService with AuthenticatedService {
   /// members on or off (#4426). [areaId] moves the channel into a household
   /// area, and [clearArea] moves it back to ungrouped (#3560).
   ///
-  /// api: PATCH /api/v0/chat/channels/{id}
+  /// api: PATCH /api/v1/chat/channels/{id}
   static Future<ChatChannel> updateChannel(
     int channelId, {
     required String name,
@@ -118,7 +119,7 @@ class ChatChannelsService with AuthenticatedService {
   /// channel as it now stands with the `retention_set` event to sign, null
   /// when [days] was already the period.
   ///
-  /// api: PUT /api/v0/chat/channels/{id}/retention
+  /// api: PUT /api/v1/chat/channels/{id}/retention
   static Future<(ChatChannel, ChatChannelEvent?)> setRetention(
     int channelId,
     int days,
@@ -139,7 +140,7 @@ class ChatChannelsService with AuthenticatedService {
 
   /// Deletes channel [channelId] with its messages and keys.
   ///
-  /// api: DELETE /api/v0/chat/channels/{id}
+  /// api: DELETE /api/v1/chat/channels/{id}
   static Future<void> deleteChannel(int channelId) async {
     final response = await instance.authenticatedDelete(_uri('/$channelId'));
     throwUnlessOk(response, 'delete chat channel $channelId');
@@ -147,7 +148,7 @@ class ChatChannelsService with AuthenticatedService {
 
   /// Channel [channelId]'s members: accounts, and groups with their accounts.
   ///
-  /// api: GET /api/v0/chat/channels/{id}/members
+  /// api: GET /api/v1/chat/channels/{id}/members
   static Future<List<ChatMember>> listMembers(int channelId) async {
     final response = await instance.authenticatedGet(
       _uri('/$channelId/members'),
@@ -159,7 +160,7 @@ class ChatChannelsService with AuthenticatedService {
   /// Gives account [userId] or group [groupId] the set [permissions] on
   /// channel [channelId], replacing its row's.
   ///
-  /// api: PUT /api/v0/chat/channels/{id}/members
+  /// api: PUT /api/v1/chat/channels/{id}/members
   static Future<ChatMembersChange> setMember(
     int channelId, {
     int? userId,
@@ -185,7 +186,7 @@ class ChatChannelsService with AuthenticatedService {
   /// Removes account [userId]'s or group [groupId]'s row from channel
   /// [channelId]. The signed-in account removing its own row leaves.
   ///
-  /// api: DELETE /api/v0/chat/channels/{id}/members
+  /// api: DELETE /api/v1/chat/channels/{id}/members
   static Future<ChatMembersChange> removeMember(
     int channelId, {
     int? userId,
@@ -206,7 +207,7 @@ class ChatChannelsService with AuthenticatedService {
   /// alias someone else in the channel has is thrown as its bare 409, for
   /// `Errors.chatAlias` to phrase.
   ///
-  /// api: PUT /api/v0/chat/channels/{id}/members/alias
+  /// api: PUT /api/v1/chat/channels/{id}/members/alias
   static Future<List<ChatMember>> setAlias(
     int channelId, {
     required int userId,
@@ -225,7 +226,7 @@ class ChatChannelsService with AuthenticatedService {
   /// message [messageId]. The Quark never moves it backward: an id at or
   /// before the marker answers with the marker as it stands.
   ///
-  /// api: PUT /api/v0/chat/channels/{id}/read
+  /// api: PUT /api/v1/chat/channels/{id}/read
   static Future<ChatReadMarker> markRead(int channelId, int messageId) async {
     final response = await instance.authenticatedPut(
       _uri('/$channelId/read'),
@@ -241,10 +242,10 @@ class ChatChannelsService with AuthenticatedService {
   /// catch up after the events socket reconnects. `chat_presence_changed`
   /// keeps it current in between.
   ///
-  /// api: GET /api/v0/chat/presence
+  /// api: GET /api/v1/chat/presence
   static Future<Set<int>> listPresence() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/chat/presence'),
+      apiBaseUri.resolve('$apiBasePath/chat/presence'),
     );
     throwUnlessOk(response, 'list chat presence');
     return {
@@ -253,7 +254,7 @@ class ChatChannelsService with AuthenticatedService {
     };
   }
 
-  /// api: GET /api/v0/chat/channels
+  /// api: GET /api/v1/chat/channels
   static Future<List<ChatChannel>> _list({required bool all}) async {
     final uri = _uri('');
     final response = await instance.authenticatedGet(
@@ -270,7 +271,7 @@ class ChatChannelsService with AuthenticatedService {
 
   /// api: none
   static Uri _uri(String suffix) =>
-      apiBaseUri.resolve('/api/v0/chat/channels$suffix');
+      apiBaseUri.resolve('$apiBasePath/chat/channels$suffix');
 
   static Map<String, dynamic> _json(http.Response response) =>
       jsonDecode(response.body) as Map<String, dynamic>;

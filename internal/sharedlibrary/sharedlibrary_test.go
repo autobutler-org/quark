@@ -34,7 +34,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const settingsPath = "/api/v0/settings/shared-library"
+const settingsPath = "/api/v1/settings/shared-library"
 
 // harness is a Quark with ann and bob, each with a home, an admin named root,
 // and everyone's group folder. Requests name the account they act as.
@@ -149,7 +149,7 @@ func (h harness) move(t *testing.T, user, action string, paths ...string) shared
 	for i, p := range paths {
 		refs[i] = fmt.Sprintf(`{"serial":"","relPath":%q}`, p)
 	}
-	w := h.do(user, http.MethodPost, "/api/v0/photos/shared-library",
+	w := h.do(user, http.MethodPost, "/api/v1/photos/shared-library",
 		fmt.Sprintf(`{"action":%q,"photos":[%s]}`, action, strings.Join(refs, ",")))
 	if w.Code != http.StatusOK {
 		t.Fatalf("%s as %s = %d %s", action, user, w.Code, w.Body)
@@ -169,7 +169,7 @@ func (h harness) moveOne(t *testing.T, user, action, p string) string {
 
 func (h harness) list(t *testing.T, user, query string) photos.PaginatedPhotosResponse {
 	t.Helper()
-	w := h.do(user, http.MethodGet, "/api/v0/photos?sort=name&order=asc&"+query, nil)
+	w := h.do(user, http.MethodGet, "/api/v1/photos?sort=name&order=asc&"+query, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list %q as %s = %d %s", query, user, w.Code, w.Body)
 	}
@@ -302,12 +302,12 @@ func TestMembersSeeWhatTheOthersAdded(t *testing.T) {
 		t.Errorf("one page = %d of %d, want 1 of 2", len(page.Photos), page.Total)
 	}
 
-	w := h.do("bob", http.MethodGet, "/api/v0/photos/timeline?under=shared&sort=added", nil)
+	w := h.do("bob", http.MethodGet, "/api/v1/photos/timeline?under=shared&sort=added", nil)
 	if got := testkit.DecodeJSON[photos.PhotoTimelineResponse](t, w); got.Total != 2 || len(got.Months) != 1 {
 		t.Errorf("timeline = %+v, want both photos in one month", got)
 	}
 	for _, target := range []string{"/photos", "/photos/timeline", "/photos/kinds"} {
-		if w := h.do("bob", http.MethodGet, "/api/v0"+target+"?under=elsewhere", nil); w.Code != http.StatusBadRequest {
+		if w := h.do("bob", http.MethodGet, "/api/v1"+target+"?under=elsewhere", nil); w.Code != http.StatusBadRequest {
 			t.Errorf("%s with an unknown under = %d, want 400", target, w.Code)
 		}
 	}
@@ -339,7 +339,7 @@ func TestNonMemberLearnsNothing(t *testing.T) {
 		}
 	}
 	for _, action := range []string{"add", "remove"} {
-		w := h.do("bob", http.MethodPost, "/api/v0/photos/shared-library",
+		w := h.do("bob", http.MethodPost, "/api/v1/photos/shared-library",
 			fmt.Sprintf(`{"action":%q,"photos":[{"relPath":"users/bob/b.jpg"}]}`, action))
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s by a non-member = %d, want 404", action, w.Code)
@@ -449,7 +449,7 @@ func TestConcurrentAddsKeepEveryPhoto(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
-			h.do("ann", http.MethodPost, "/api/v0/photos/shared-library",
+			h.do("ann", http.MethodPost, "/api/v1/photos/shared-library",
 				fmt.Sprintf(`{"action":"add","photos":[{"relPath":"users/ann/%d/a.jpg"}]}`, i))
 		})
 	}
@@ -472,7 +472,7 @@ func TestConcurrentAddsOfOnePhoto(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			h.do("ann", http.MethodPost, "/api/v0/photos/shared-library",
+			h.do("ann", http.MethodPost, "/api/v1/photos/shared-library",
 				`{"action":"add","photos":[{"relPath":"users/ann/a.jpg"}]}`)
 		})
 	}
@@ -499,7 +499,7 @@ func TestAPhotoOnAnotherDriveMovesToTheInternalOne(t *testing.T) {
 	if err := os.WriteFile(photo, []byte(exifJPEG(t, "2023:07:04 10:00:00")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	w := h.do("root", http.MethodPost, "/api/v0/photos/shared-library",
+	w := h.do("root", http.MethodPost, "/api/v1/photos/shared-library",
 		`{"action":"add","photos":[{"serial":"USB1","relPath":"a.jpg"}]}`)
 	got := testkit.DecodeJSON[sharedlibrary.MoveResponse](t, w)
 	want := sharedlibrary.MovedPhoto{Serial: "USB1", RelPath: "a.jpg", NewPath: on.Path + "/2023/07/a.jpg"}
@@ -563,7 +563,7 @@ func TestSkipReasons(t *testing.T) {
 
 func TestRequestsThatAreRefusedWhole(t *testing.T) {
 	h := newHarness(t)
-	const target = "/api/v0/photos/shared-library"
+	const target = "/api/v1/photos/shared-library"
 	one := `{"action":"add","photos":[{"relPath":"users/ann/a.jpg"}]}`
 	if w := h.do("ann", http.MethodPost, target, one); w.Code != http.StatusNotFound {
 		t.Errorf("while the library is off = %d, want 404", w.Code)
@@ -654,7 +654,7 @@ func TestUnderSharedIgnoresThePhotoFolders(t *testing.T) {
 	if len(page.Photos) != 1 || page.Photos[0].RelPath != photo || page.FolderFilter {
 		t.Errorf("under=shared = %+v, want %s with no filter", page, photo)
 	}
-	w := h.do("ann", http.MethodGet, "/api/v0/photos/kinds?"+url.Values{"under": {"shared"}}.Encode(), nil)
+	w := h.do("ann", http.MethodGet, "/api/v1/photos/kinds?"+url.Values{"under": {"shared"}}.Encode(), nil)
 	if w.Code != http.StatusOK {
 		t.Errorf("kinds under=shared = %d %s", w.Code, w.Body)
 	}

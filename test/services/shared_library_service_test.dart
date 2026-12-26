@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/shared_library_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -26,7 +27,7 @@ void main() {
     final library = await SharedLibraryService.get();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/settings/shared-library');
+    expect(requests.single.url.path, '$apiBasePath/settings/shared-library');
     expect(library.enabled, isTrue);
     expect(library.path, 'groups/everyone/Shared library');
     expect(library.groupId, 1);
@@ -62,7 +63,7 @@ void main() {
 
     expect(requests.map((r) => r.method), everyElement('PUT'));
     expect(requests.map((r) => r.url.path).toSet(), {
-      '/api/v0/settings/shared-library',
+      '$apiBasePath/settings/shared-library',
     });
     expect(requests.map((r) => jsonDecode(r.body)), [
       {'enabled': true, 'groupId': 7},
@@ -95,7 +96,7 @@ void main() {
     );
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/photos/shared-library');
+    expect(requests.single.url.path, '$apiBasePath/photos/shared-library');
     expect(jsonDecode(requests.single.body), {
       'action': 'add',
       'photos': [

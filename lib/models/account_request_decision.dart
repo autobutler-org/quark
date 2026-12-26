@@ -1,5 +1,5 @@
 /// One decision an admin made about an account request, as
-/// `GET /api/v0/admin/account-requests/history` lists it (#2730).
+/// `GET /api/v1/admin/account-requests/history` lists it (#2730).
 class AccountRequestDecision {
   const AccountRequestDecision({
     required this.username,

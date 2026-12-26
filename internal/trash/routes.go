@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies for the /api/v0/trash router.
+// Deps holds the dependencies for the /api/v1/trash router.
 type Deps struct {
 	Database     *db.DatabaseSqlc
 	EventBus     *eventbus.Bus

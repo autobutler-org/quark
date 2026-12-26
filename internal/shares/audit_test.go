@@ -17,7 +17,7 @@ func TestRevokeByAdminReachesTheAuditLog(t *testing.T) {
 	ctx := context.Background()
 	revoke := func(as string, id int64) {
 		t.Helper()
-		if rec := h.do(http.MethodDelete, "/api/v0/shares/"+strconv.FormatInt(id, 10)+"?as="+as, ""); rec.Code != http.StatusNoContent {
+		if rec := h.do(http.MethodDelete, "/api/v1/shares/"+strconv.FormatInt(id, 10)+"?as="+as, ""); rec.Code != http.StatusNoContent {
 			t.Fatalf("revoke as %s = %d: %s", as, rec.Code, rec.Body)
 		}
 	}

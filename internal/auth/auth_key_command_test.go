@@ -54,7 +54,7 @@ func TestAuthKeyCommand_SignsInAScript(t *testing.T) {
 		t.Fatalf("the key changed once the account existed: %q, then %q", key, again)
 	}
 
-	if w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "script", "authKey": key}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "script", "authKey": key}); w.Code != http.StatusOK {
 		t.Errorf("login with the printed key = %d: %s", w.Code, w.Body)
 	}
 	for _, tc := range []struct {
@@ -64,7 +64,7 @@ func TestAuthKeyCommand_SignsInAScript(t *testing.T) {
 		{"the printed key", key, http.StatusOK},
 		{"the raw password", "script-password", http.StatusUpgradeRequired},
 	} {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/sessions", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/sessions", nil)
 		req.SetBasicAuth("script", tc.password)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, req)

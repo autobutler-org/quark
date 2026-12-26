@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/photo_locations.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -18,10 +19,10 @@ class PhotoLocationsService with AuthenticatedService {
   /// Every photo the account can read that has a GPS position, and the
   /// library's counts.
   ///
-  /// api: GET /api/v0/photos/locations
+  /// api: GET /api/v1/photos/locations
   static Future<PhotoLocations> fetch() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/photos/locations'),
+      apiBaseUri.resolve('$apiBasePath/photos/locations'),
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'Failed to list locations');
@@ -34,9 +35,9 @@ class PhotoLocationsService with AuthenticatedService {
   /// The URL template of the Quark's offline tile pack, in flutter_map's
   /// `{z}/{x}/{y}` form.
   ///
-  /// api: GET /api/v0/photos/map-tiles/{z}/{x}/{y}
+  /// api: GET /api/v1/photos/map-tiles/{z}/{x}/{y}
   static String quarkTileUrlTemplate() =>
-      '${apiBaseUri.resolve('/api/v0/photos/map-tiles/')}{z}/{x}/{y}';
+      '${apiBaseUri.resolve('$apiBasePath/photos/map-tiles/')}{z}/{x}/{y}';
 
   /// The session headers a request for one of the Quark's own tiles
   /// carries. Never sent to any other tile server.

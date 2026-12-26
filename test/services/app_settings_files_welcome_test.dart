@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -165,7 +166,8 @@ void main() {
         );
         authHttpClientFactory = () => AuthSaltClient(
           MockClient(
-            (request) async => request.url.path == '/api/v0/auth/recovery-key'
+            (request) async =>
+                request.url.path == '$apiBasePath/auth/recovery-key'
                 ? http.Response('', 204)
                 : http.Response(
                     jsonEncode({'token': 't', 'legacyRecovery': true}),

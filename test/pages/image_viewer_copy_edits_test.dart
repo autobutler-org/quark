@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/photo_edit_clipboard.dart';
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -57,7 +58,7 @@ void main() {
   /// A Quark holding Trip/beach.png, with [adjustments] recorded beside it.
   void fakeQuark({Map<String, dynamic>? adjustments}) {
     answerWith((request) {
-      if (request.url.path == '/api/v0/photos/metadata') {
+      if (request.url.path == '$apiBasePath/photos/metadata') {
         return http.Response(
           jsonEncode({
             'fileName': 'beach.png',

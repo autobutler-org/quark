@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/pages/login_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -382,7 +383,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('login_submit')));
       await tester.pumpAndSettle();
 
-      expect(requests, ['/api/v0/identity']);
+      expect(requests, ['$apiBasePath/identity']);
       expect(find.textContaining(idA), findsOneWidget);
       expect(find.textContaining(idB), findsOneWidget);
       expect(find.textContaining('Continue anyway'), findsNothing);

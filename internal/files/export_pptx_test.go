@@ -66,7 +66,7 @@ func TestExportPptx_StreamsThePresentationAsADownload(t *testing.T) {
 	h := newAccessHarness(t, true)
 	writeQslide(t, h.filesDir, "shared/Talk.qslide")
 
-	w := h.get("/api/v0/files/export/pptx?filePath=shared/Talk.qslide")
+	w := h.get("/api/v1/files/export/pptx?filePath=shared/Talk.qslide")
 	if w.Code != http.StatusOK {
 		t.Fatalf("export = %d: %s", w.Code, w.Body.String())
 	}
@@ -97,12 +97,12 @@ func TestExportPptx_RejectsBadRequests(t *testing.T) {
 	writeFixture(t, h.filesDir, "Broken.qslide")
 
 	bad := map[string]*httptest.ResponseRecorder{
-		"no path":       h.get("/api/v0/files/export/pptx"),
-		"not a qslide":  h.get("/api/v0/files/export/pptx?filePath=notes.txt"),
-		"broken qslide": h.get("/api/v0/files/export/pptx?filePath=Broken.qslide"),
+		"no path":       h.get("/api/v1/files/export/pptx"),
+		"not a qslide":  h.get("/api/v1/files/export/pptx?filePath=notes.txt"),
+		"broken qslide": h.get("/api/v1/files/export/pptx?filePath=Broken.qslide"),
 	}
 	missing := map[string]*httptest.ResponseRecorder{
-		"missing": h.get("/api/v0/files/export/pptx?filePath=Missing.qslide"),
+		"missing": h.get("/api/v1/files/export/pptx?filePath=Missing.qslide"),
 	}
 	expectCodes(t, http.StatusBadRequest, bad)
 	expectCodes(t, http.StatusNotFound, missing)
@@ -122,7 +122,7 @@ func TestExportPptx_NeedsReadAccessAndEmbedsOnlyReadablePictures(t *testing.T) {
 	writeQslide(t, h.filesDir, "shared/Talk.qslide")
 	h.grant(t, "shared", accessutil.Read)
 
-	w := h.get("/api/v0/files/export/pptx?filePath=shared/Talk.qslide")
+	w := h.get("/api/v1/files/export/pptx?filePath=shared/Talk.qslide")
 	if w.Code != http.StatusOK {
 		t.Fatalf("export in a read share = %d: %s", w.Code, w.Body.String())
 	}
@@ -137,6 +137,6 @@ func TestExportPptx_NeedsReadAccessAndEmbedsOnlyReadablePictures(t *testing.T) {
 		t.Errorf("media = %v, want only the shared picture", media)
 	}
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"no share": h.get("/api/v0/files/export/pptx?filePath=other/Talk.qslide"),
+		"no share": h.get("/api/v1/files/export/pptx?filePath=other/Talk.qslide"),
 	})
 }

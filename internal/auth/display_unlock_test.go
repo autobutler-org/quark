@@ -17,7 +17,7 @@ import (
 // startUnlock asks for an unlock code as the screen holding screenToken.
 func startUnlock(t *testing.T, engine *gin.Engine, screenToken string) (code, pollToken string) {
 	t.Helper()
-	w := testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/display-sign-in", screenToken, map[string]bool{"unlock": true})
+	w := testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/display-sign-in", screenToken, map[string]bool{"unlock": true})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("start unlock = %d, want 201: %s", w.Code, w.Body.String())
 	}
@@ -28,11 +28,11 @@ func startUnlock(t *testing.T, engine *gin.Engine, screenToken string) (code, po
 }
 
 func approveUnlock(engine *gin.Engine, phoneToken, code string) *httptest.ResponseRecorder {
-	return testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/display-sign-in/approve", phoneToken, map[string]any{"code": code, "unlock": true})
+	return testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/display-sign-in/approve", phoneToken, map[string]any{"code": code, "unlock": true})
 }
 
 func claimUnlock(engine *gin.Engine, screenToken, pollToken string) *httptest.ResponseRecorder {
-	return testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/display-sign-in/claim", screenToken, map[string]string{"pollToken": pollToken})
+	return testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/display-sign-in/claim", screenToken, map[string]string{"pollToken": pollToken})
 }
 
 // The phone of the account on the screen unlocks it. Collecting the unlock
@@ -147,7 +147,7 @@ func TestDisplayUnlock_TypedSignInClaimsWithItsCookie(t *testing.T) {
 		t.Fatalf("approve = %d, want 204", w.Code)
 	}
 	cookie := &http.Cookie{Name: "session", Value: phone}
-	w := testkit.DoCookie(engine, http.MethodPost, "/api/v0/auth/display-sign-in/claim", cookie, map[string]string{"pollToken": pollToken})
+	w := testkit.DoCookie(engine, http.MethodPost, "/api/v1/auth/display-sign-in/claim", cookie, map[string]string{"pollToken": pollToken})
 	if w.Code != http.StatusOK || decodeBody(t, w)["unlocked"] != true {
 		t.Fatalf("claim with the cookie = %d %s, want 200 unlocked", w.Code, w.Body.String())
 	}

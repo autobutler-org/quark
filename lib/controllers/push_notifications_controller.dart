@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Manages iOS zero-knowledge APNs wake registration (#5526).
 ///
 /// Registers this iOS install's APNs device token with the signed-in Quark
-/// (`PUT /api/v0/push/tokens`), stores the returned narrow `wakeToken` (along
+/// (`PUT /api/v1/push/tokens`), stores the returned narrow `wakeToken` (along
 /// with the Quark's direct URL and optional TLS certificate SHA-256 pin) in the
 /// push-isolated Keychain group for `NotificationServiceExtension`, and
 /// unregisters + wipes the wake context immediately on sign-out.

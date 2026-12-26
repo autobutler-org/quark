@@ -66,7 +66,7 @@ func newSharedStream(t *testing.T) sharedStream {
 
 func (s sharedStream) dial(ctx context.Context, t *testing.T) *websocket.Conn {
 	t.Helper()
-	conn, _, err := websocket.Dial(ctx, wsURL(s.srv, "/api/v0/events"), nil)
+	conn, _, err := websocket.Dial(ctx, wsURL(s.srv, "/api/v1/events"), nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestStreamEvents_CrossInstanceAccessGrantAndRevoke(t *testing.T) {
 		})),
 	)
 	srvB := testkit.NewServer(t, engineB)
-	conn, _, err := websocket.Dial(ctx, wsURL(srvB, "/api/v0/events"), nil)
+	conn, _, err := websocket.Dial(ctx, wsURL(srvB, "/api/v1/events"), nil)
 	if err != nil {
 		t.Fatalf("dial instance B: %v", err)
 	}

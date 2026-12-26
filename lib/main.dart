@@ -99,7 +99,7 @@ void notificationSyncBackgroundMain() => AppLog.instance.guard(() async {
 
 /// Headless Android entrypoint started by `ChatAlertsForegroundService.kt`
 /// when the user opts into zero-Google instant chat alerts while Quark is
-/// closed (#5525). Keeps `/api/v0/events` and `ChatAlertsController` running
+/// closed (#5525). Keeps `/api/v1/events` and `ChatAlertsController` running
 /// until the main UI takes over or the user turns the service off.
 @pragma('vm:entry-point')
 void chatAlertsForegroundMain() => AppLog.instance.guard(() async {
@@ -119,7 +119,7 @@ void chatAlertsForegroundMain() => AppLog.instance.guard(() async {
 /// the user saves a new login from Android autofill while Quark is closed
 /// (#3602). Loads saved settings, trusts the local Quark's certificate, and
 /// handles the save through the existing Dart vault crypto and
-/// `POST /api/v0/vault/items` path.
+/// `POST /api/v1/vault/items` path.
 @pragma('vm:entry-point')
 void vaultAutofillSaveBackgroundMain() => AppLog.instance.guard(() async {
   WidgetsFlutterBinding.ensureInitialized();

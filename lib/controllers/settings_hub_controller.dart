@@ -5,7 +5,7 @@ import 'package:quark/utils/connection_error.dart';
 
 /// Drives the Settings hub's cheap summary overview and search query (#5170).
 ///
-/// Loads `GET /api/v0/settings/summary` in one lightweight call rather than
+/// Loads `GET /api/v1/settings/summary` in one lightweight call rather than
 /// fetching every section's data to draw the list. Service calls arrive as
 /// injectable function parameters defaulting to the real static methods so
 /// unit tests pass fakes without a mocking library.

@@ -76,11 +76,11 @@ func newRunsEngine(t *testing.T, backupDrive vfs.VFS) runsEngine {
 }
 
 func (e runsEngine) list(query string) *httptest.ResponseRecorder {
-	return testkit.DoGet(e.Engine, "/api/v0/storage/devices/snapshot-backup/runs"+query)
+	return testkit.DoGet(e.Engine, "/api/v1/storage/devices/snapshot-backup/runs"+query)
 }
 
 func (e runsEngine) delete(serial, run string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(e.Engine, http.MethodDelete, "/api/v0/storage/devices/snapshot-backup/runs",
+	return testkit.DoJSON(e.Engine, http.MethodDelete, "/api/v1/storage/devices/snapshot-backup/runs",
 		map[string]string{"deviceSerial": serial, "run": run})
 }
 

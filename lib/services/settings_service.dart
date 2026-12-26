@@ -10,12 +10,13 @@ import 'package:quark/models/photo_map.dart';
 import 'package:quark/models/reader_style.dart';
 import 'package:quark/models/reading_goals.dart';
 import 'package:quark/models/settings_summary.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart' show PhotoMapTileSource;
 
-/// Calls `/api/v0/settings` for the Quark's settings and the signed-in user's
+/// Calls `/api/v1/settings` for the Quark's settings and the signed-in user's
 /// own, such as the theme color (#2740) and the personal preferences that
 /// follow the account across devices (#1914).
 class SettingsService with AuthenticatedService {
@@ -30,10 +31,10 @@ class SettingsService with AuthenticatedService {
   /// Returns null when the Quark answers 404 (such as an older Quark that does
   /// not serve this endpoint yet).
   ///
-  /// api: GET /api/v0/settings/summary
+  /// api: GET /api/v1/settings/summary
   static Future<SettingsSummary?> getSummary() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/settings/summary'),
+      apiBaseUri.resolve('$apiBasePath/settings/summary'),
     );
     if (response.statusCode == 404) return null;
     return SettingsSummary.fromJson(
@@ -45,10 +46,10 @@ class SettingsService with AuthenticatedService {
   /// has not chosen one. `GET /settings/public` needs no session, so the
   /// sign-in page can ask.
   ///
-  /// api: GET /api/v0/settings/public
+  /// api: GET /api/v1/settings/public
   static Future<String> getQuarkThemeColor() async {
     final response = await instance.httpClient.get(
-      apiBaseUri.resolve('/api/v0/settings/public'),
+      apiBaseUri.resolve('$apiBasePath/settings/public'),
     );
     return _themeColorOf(
       _readSettings(response, 'Failed to fetch public settings'),
@@ -59,10 +60,10 @@ class SettingsService with AuthenticatedService {
   /// from their own phone (#3438). Off until an admin turns it on. Read from
   /// `GET /settings/public`, which needs no session.
   ///
-  /// api: GET /api/v0/settings/public
+  /// api: GET /api/v1/settings/public
   static Future<bool> getSharedScreens() async {
     final response = await instance.httpClient.get(
-      apiBaseUri.resolve('/api/v0/settings/public'),
+      apiBaseUri.resolve('$apiBasePath/settings/public'),
     );
     return _readSettings(
           response,
@@ -74,10 +75,10 @@ class SettingsService with AuthenticatedService {
   /// Lets several people use one photo frame, or not, and returns what the
   /// Quark saved. Admin-only.
   ///
-  /// api: PUT /api/v0/settings/shared-screens
+  /// api: PUT /api/v1/settings/shared-screens
   static Future<bool> setSharedScreens(bool enabled) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/settings/shared-screens'),
+      apiBaseUri.resolve('$apiBasePath/settings/shared-screens'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'enabled': enabled}),
     );
@@ -91,10 +92,10 @@ class SettingsService with AuthenticatedService {
   /// Sets the Quark's default theme color to the storage string [themeColor]; empty
   /// clears it. Admin-only.
   ///
-  /// api: PUT /api/v0/settings/theme-color
+  /// api: PUT /api/v1/settings/theme-color
   static Future<void> setQuarkThemeColor(String themeColor) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/settings/theme-color'),
+      apiBaseUri.resolve('$apiBasePath/settings/theme-color'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'themeColor': themeColor}),
     );
@@ -135,7 +136,7 @@ class SettingsService with AuthenticatedService {
   /// request, returning a shallow copy per caller so mutating the map cannot
   /// affect other readers.
   ///
-  /// api: GET /api/v0/settings/me
+  /// api: GET /api/v1/settings/me
   static Future<Map<String, dynamic>> getMySettings() async {
     final key =
         '${AppSettings.instance.activeHost ?? ''}|'
@@ -169,7 +170,7 @@ class SettingsService with AuthenticatedService {
   /// notification type back on (#2493). Writes are serialized in order so two
   /// concurrent toggles cannot read the same snapshot and clobber each other.
   ///
-  /// api: PUT /api/v0/settings/me
+  /// api: PUT /api/v1/settings/me
   static Future<Map<String, dynamic>> updateMySettings(
     Map<String, dynamic> Function(Map<String, dynamic> current) change,
   ) {
@@ -195,7 +196,7 @@ class SettingsService with AuthenticatedService {
     }();
   }
 
-  static const _mySettingsPath = '/api/v0/settings/me';
+  static const _mySettingsPath = '$apiBasePath/settings/me';
 
   static String _themeColorOf(Map<String, dynamic> settings) =>
       settings['themeColor'] is String ? settings['themeColor'] as String : '';
@@ -289,7 +290,7 @@ class SettingsService with AuthenticatedService {
   /// The photo map the signed-in account gets (#4277): its own choices with
   /// the Quark's defaults applied, and those defaults.
   ///
-  /// api: GET /api/v0/settings/photo-map
+  /// api: GET /api/v1/settings/photo-map
   static Future<PhotoMap> getMyPhotoMap() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.resolve(_photoMapPath),
@@ -320,7 +321,7 @@ class SettingsService with AuthenticatedService {
 
   /// Sets the photo map's defaults for the whole Quark (#4277). Admin-only.
   ///
-  /// api: PUT /api/v0/settings/photo-map
+  /// api: PUT /api/v1/settings/photo-map
   static Future<PhotoMapDefaults> setPhotoMapDefaults(
     PhotoMapDefaults defaults,
   ) async {
@@ -334,12 +335,12 @@ class SettingsService with AuthenticatedService {
     );
   }
 
-  static const _photoMapPath = '/api/v0/settings/photo-map';
+  static const _photoMapPath = '$apiBasePath/settings/photo-map';
 
   /// The household's enabled public holiday countries/regions and the bundled
   /// year horizon (#4887). Open to any signed-in account.
   ///
-  /// api: GET /api/v0/settings/calendar-holidays
+  /// api: GET /api/v1/settings/calendar-holidays
   static Future<CalendarHolidaySettings> getCalendarHolidays() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.resolve(_calendarHolidaysPath),
@@ -352,7 +353,7 @@ class SettingsService with AuthenticatedService {
   /// Replaces the household's public holiday countries/regions (#4887).
   /// Admin-only.
   ///
-  /// api: PUT /api/v0/settings/calendar-holidays
+  /// api: PUT /api/v1/settings/calendar-holidays
   static Future<CalendarHolidaySettings> setCalendarHolidays(
     CalendarHolidaySettings settings,
   ) async {
@@ -366,7 +367,8 @@ class SettingsService with AuthenticatedService {
     );
   }
 
-  static const _calendarHolidaysPath = '/api/v0/settings/calendar-holidays';
+  static const _calendarHolidaysPath =
+      '$apiBasePath/settings/calendar-holidays';
 
   /// Fetches the photo map the signed-in account gets into [AppSettings]
   /// (#4277), which gates Locations, the viewer's preview, and every tile

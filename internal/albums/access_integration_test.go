@@ -95,12 +95,12 @@ func TestAlbums_Access(t *testing.T) {
 		}
 		return w.Code
 	}
-	tripPath := "/api/v0/albums/" + strconv.FormatInt(trip.Album.ID, 10)
-	dayPath := "/api/v0/albums/" + strconv.FormatInt(day.Album.ID, 10)
+	tripPath := "/api/v1/albums/" + strconv.FormatInt(trip.Album.ID, 10)
+	dayPath := "/api/v1/albums/" + strconv.FormatInt(day.Album.ID, 10)
 	counts := func() map[string]int64 {
 		t.Helper()
 		var albums []albums.AlbumJSON
-		do(http.MethodGet, "/api/v0/albums", "", &albums)
+		do(http.MethodGet, "/api/v1/albums", "", &albums)
 		got := map[string]int64{}
 		for _, a := range albums {
 			got[a.Name] = a.ItemCount

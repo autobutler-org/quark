@@ -35,7 +35,7 @@ const (
 const MaxAlbumListLimit = 500
 
 // CatalogTrack extends Track with file size, mtime, and cover metadata needed
-// by OpenSubsonic handlers without altering /api/v0/music JSON responses.
+// by OpenSubsonic handlers without altering /api/v1/music JSON responses.
 type CatalogTrack struct {
 	Track
 	Size        int64

@@ -23,7 +23,7 @@ class CodeViewerService {
   /// either way. A refused request throws an [ApiException], a
   /// [DriveNotConnected] when the file's drive is unplugged.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<CodeViewerRange> readRange(
     String path, {
     required int start,

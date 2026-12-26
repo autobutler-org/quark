@@ -180,11 +180,11 @@ func newClient(t *testing.T) *client {
 	return c
 }
 
-// requireBackend fails the test when /api/v0/auth/status is unreachable, so a
+// requireBackend fails the test when /api/v1/auth/status is unreachable, so a
 // backend that never started cannot pass as a run of skipped tests.
 func (c *client) requireBackend(t *testing.T) {
 	t.Helper()
-	resp, err := c.do(http.MethodGet, "/api/v0/auth/status", nil, nil)
+	resp, err := c.do(http.MethodGet, "/api/v1/auth/status", nil, nil)
 	if err != nil {
 		t.Fatalf("backend unreachable at %s (%v); start with `make watch/backend` or `quark serve`", c.base, err)
 	}
@@ -192,10 +192,10 @@ func (c *client) requireBackend(t *testing.T) {
 	io.Copy(io.Discard, resp.Body) //nolint:errcheck
 }
 
-// setupComplete reports whether /api/v0/auth/status says setup has run.
+// setupComplete reports whether /api/v1/auth/status says setup has run.
 func (c *client) setupComplete(t *testing.T) bool {
 	t.Helper()
-	resp, err := c.do(http.MethodGet, "/api/v0/auth/status", nil, nil)
+	resp, err := c.do(http.MethodGet, "/api/v1/auth/status", nil, nil)
 	if err != nil {
 		t.Fatalf("auth/status: %v", err)
 	}
@@ -262,7 +262,7 @@ func (c *client) loginWithRetry(maxAttempts int) (token, cookie string, err erro
 	backoff := 200 * time.Millisecond
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		payload := bytes.NewReader(body)
-		resp, reqErr := c.do(http.MethodPost, "/api/v0/auth/login", payload, map[string]string{
+		resp, reqErr := c.do(http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
 			"Content-Type": "application/json",
 		})
 		if reqErr != nil {
@@ -316,7 +316,7 @@ func (c *client) loginWithRetry(maxAttempts int) (token, cookie string, err erro
 // account's salt from GET /auth/salt, and authutil.DeriveKey over the password
 // with it, the derivation quark auth-key runs (#2713).
 func (c *client) deriveAuthKey() (string, error) {
-	resp, err := c.do(http.MethodGet, "/api/v0/auth/salt?username="+url.QueryEscape(c.user), nil, nil)
+	resp, err := c.do(http.MethodGet, "/api/v1/auth/salt?username="+url.QueryEscape(c.user), nil, nil)
 	if err != nil {
 		return "", fmt.Errorf("salt request failed: %w", err)
 	}

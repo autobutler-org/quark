@@ -14,7 +14,7 @@ class AudiobookTrack {
     this.duration = Duration.zero,
   });
 
-  /// Reads one track from `GET /api/v0/playback/audiobook`.
+  /// Reads one track from `GET /api/v1/playback/audiobook`.
   factory AudiobookTrack.fromJson(Map<String, dynamic> json) => AudiobookTrack(
     relPath: json['relPath']?.toString() ?? '',
     title: json['title']?.toString() ?? '',
@@ -62,7 +62,7 @@ class AudiobookChapter {
     this.duration = Duration.zero,
   });
 
-  /// Reads one chapter from `GET /api/v0/playback/audiobook`.
+  /// Reads one chapter from `GET /api/v1/playback/audiobook`.
   factory AudiobookChapter.fromJson(Map<String, dynamic> json) =>
       AudiobookChapter(
         title: json['title']?.toString() ?? '',
@@ -106,7 +106,7 @@ class AudiobookChapter {
 }
 
 /// Playback manifest for a single-file audiobook (`.m4b` or audio file) or a
-/// one-book-per-folder audiobook from `GET /api/v0/playback/audiobook` (#4932).
+/// one-book-per-folder audiobook from `GET /api/v1/playback/audiobook` (#4932).
 ///
 /// Resume state and bookmarks for a folder audiobook are stored against
 /// [relPath] (the folder) using aggregate offsets across [tracks]: [locate]
@@ -128,7 +128,7 @@ class AudiobookManifest {
     this.chapters = const [],
   });
 
-  /// Reads a manifest from `GET /api/v0/playback/audiobook`.
+  /// Reads a manifest from `GET /api/v1/playback/audiobook`.
   factory AudiobookManifest.fromJson(Map<String, dynamic> json) =>
       AudiobookManifest(
         relPath: (json['relPath']?.toString() ?? '').replaceAll(

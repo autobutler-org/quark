@@ -35,7 +35,7 @@ typedef RemoveChatMemberFn =
 
 /// A chat channel's members through the share sheet (#2422): users or groups,
 /// each with a set of permissions (#2415), under
-/// `/api/v0/chat/channels/:id/members`.
+/// `/api/v1/chat/channels/:id/members`.
 ///
 /// A holder of `manage_members`, or an admin, manages; they may grant only
 /// what they hold ([heldPermissions]), and a row they may not change under

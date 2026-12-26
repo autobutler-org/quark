@@ -1,6 +1,6 @@
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// A stored event of the household calendar, as `/api/v0/calendar/events`
+/// A stored event of the household calendar, as `/api/v1/calendar/events`
 /// returns it: a one-off event, or a repeating event's series.
 ///
 /// The Quark stores times in UTC. A timed event's [start] and [end] are

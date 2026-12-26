@@ -1,4 +1,4 @@
-/// A track's lyrics as `GET /api/v0/music/lyrics` answers them: read from the
+/// A track's lyrics as `GET /api/v1/music/lyrics` answers them: read from the
 /// Quark's own files (a `.lrc` or `.txt` beside the track, or its tags), never
 /// looked up online.
 class MusicLyrics {
@@ -10,7 +10,7 @@ class MusicLyrics {
     this.canEmbed = false,
   });
 
-  /// Reads the full `GET /api/v0/music/lyrics` response (`lyrics`, `editable`,
+  /// Reads the full `GET /api/v1/music/lyrics` response (`lyrics`, `editable`,
   /// `canEmbed`). When the track has no lyrics, [source] is empty, [synced] is
   /// false, and [lines] is empty, while [editable] and [canEmbed] still reflect
   /// the caller's permissions on the track.
@@ -34,7 +34,7 @@ class MusicLyrics {
     );
   }
 
-  /// Reads the `lyrics` object of `GET /api/v0/music/lyrics`.
+  /// Reads the `lyrics` object of `GET /api/v1/music/lyrics`.
   factory MusicLyrics.fromJson(
     Map<String, dynamic> json, {
     bool editable = false,

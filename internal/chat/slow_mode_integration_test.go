@@ -29,7 +29,7 @@ func TestChatChannels_SlowMode(t *testing.T) {
 	}
 
 	h.expect(t, http.StatusCreated, http.MethodPost, messages, "carol", messageBody('a', 64, 1), nil)
-	req, err := http.NewRequest(http.MethodPost, h.srv.URL+"/api/v0"+messages+"?as=carol", strings.NewReader(messageBody('b', 64, 1)))
+	req, err := http.NewRequest(http.MethodPost, h.srv.URL+"/api/v1"+messages+"?as=carol", strings.NewReader(messageBody('b', 64, 1)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -27,7 +28,7 @@ void main() {
     );
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/playback');
+    expect(requests.single.url.path, '$apiBasePath/playback');
     expect(requests.single.url.queryParameters, {
       'relPath': 'Movies/clip.mp4',
       'deviceSerial': 'USB1',
@@ -45,7 +46,7 @@ void main() {
     );
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/playback');
+    expect(requests.single.url.path, '$apiBasePath/playback');
     expect(jsonDecode(requests.single.body), {
       'relPath': 'Movies/clip.mp4',
       'deviceSerial': '',
@@ -66,7 +67,7 @@ void main() {
     );
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/playback/watched');
+    expect(requests.single.url.path, '$apiBasePath/playback/watched');
     expect(jsonDecode(requests.single.body), {
       'relPath': 'Movies/clip.mp4',
       'deviceSerial': 'USB1',
@@ -98,7 +99,7 @@ void main() {
     final videos = await PlaybackPositionService.listInProgress(limit: 5);
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/playback/in-progress');
+    expect(requests.single.url.path, '$apiBasePath/playback/in-progress');
     expect(requests.single.url.queryParameters, {
       'limit': '5',
       'kind': 'video',
@@ -132,7 +133,7 @@ void main() {
         limit: 10,
       );
 
-      expect(requests.single.url.path, '/api/v0/playback/in-progress');
+      expect(requests.single.url.path, '$apiBasePath/playback/in-progress');
       expect(requests.single.url.queryParameters, {
         'limit': '10',
         'kind': 'audio',
@@ -176,7 +177,7 @@ void main() {
     );
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/playback/audiobook');
+    expect(requests.single.url.path, '$apiBasePath/playback/audiobook');
     expect(requests.single.url.queryParameters, {
       'relPath': 'Audiobooks/Dune',
       'deviceSerial': 'USB1',

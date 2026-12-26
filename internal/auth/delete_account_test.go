@@ -91,7 +91,7 @@ func deleteAccountRequest(engine *gin.Engine, query string) *httptest.ResponseRe
 // deleteAccountRequestWithBody sends body as the JSON request body, so a test
 // can send a wrong password or none.
 func deleteAccountRequestWithBody(engine *gin.Engine, query, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodDelete, "/api/v0/auth/account?"+query, strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/account?"+query, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, req)

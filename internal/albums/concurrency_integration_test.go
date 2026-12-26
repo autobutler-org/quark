@@ -53,7 +53,7 @@ func TestAlbums_ConcurrentClientsSurviveCanceledNeighbors(t *testing.T) {
 	))
 
 	list := func(ctx context.Context) (int, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/v0/albums", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/v1/albums", nil)
 		if err != nil {
 			return 0, err
 		}

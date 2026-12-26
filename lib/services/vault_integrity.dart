@@ -83,7 +83,7 @@ class AccountCryptoVaultIntegrityHasher implements VaultIntegrityHasher {
       crypto.sodium.crypto.genericHash(message: message, outLen: 32);
 }
 
-/// Wire snapshot returned by `GET /api/v0/vault/state` (#3617, #3703).
+/// Wire snapshot returned by `GET /api/v1/vault/state` (#3617, #3703).
 @immutable
 class VaultIntegrityState {
   /// Creates a vault state snapshot.
@@ -104,7 +104,7 @@ class VaultIntegrityState {
   /// Every encrypted item stored for this account in the same snapshot.
   final List<VaultCiphertext> items;
 
-  /// Decodes the JSON response of `GET /api/v0/vault/state`.
+  /// Decodes the JSON response of `GET /api/v1/vault/state`.
   factory VaultIntegrityState.fromJson(Map<String, dynamic> json) {
     final rawManifest = json['manifest'];
     final Uint8List? manifestBytes;
@@ -127,7 +127,7 @@ class VaultIntegrityState {
   }
 }
 
-/// Atomic write payload for `POST /api/v0/vault/commit` (#3617, #3703).
+/// Atomic write payload for `POST /api/v1/vault/commit` (#3617, #3703).
 @immutable
 class VaultIntegrityCommit {
   /// Creates an atomic vault commit request.
@@ -151,7 +151,7 @@ class VaultIntegrityCommit {
   /// Item IDs to delete atomically.
   final List<int> delete;
 
-  /// Encodes this commit as the JSON body of `POST /api/v0/vault/commit`.
+  /// Encodes this commit as the JSON body of `POST /api/v1/vault/commit`.
   Map<String, dynamic> toJson() => {
     'expectedCounter': expectedCounter,
     'manifest': base64Encode(manifest),

@@ -4,20 +4,21 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/services/upload_sessions_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Where the session endpoints live, under the same `/api/v0` group and behind
+/// Where the session endpoints live, under the same `/api/v1` group and behind
 /// the same bearer token as every other files call.
 ///
 /// A sibling of `/files/upload` rather than a child of it: the multipart route
 /// is registered as a catch-all wildcard over everything under `/files/upload/`
 /// (that is how a nested rootDir travels), so the router refuses any static
 /// path beneath it.
-const String _sessionEndpoint = '/api/v0/files/upload-session';
+const String _sessionEndpoint = '$apiBasePath/files/upload-session';
 
 /// The four verbs of the resumable upload protocol (#1629).
 ///
@@ -75,7 +76,7 @@ abstract interface class ResumableUploadClient {
   Future<bool> wasCanceled(String sessionId);
 }
 
-/// Calls `/api/v0/files/upload-session` to upload a large file in chunks: create a session, send each chunk, ask
+/// Calls `/api/v1/files/upload-session` to upload a large file in chunks: create a session, send each chunk, ask
 /// what the Quark has committed, and abandon it.
 class ResumableUploadService
     with AuthenticatedService
@@ -91,7 +92,7 @@ class ResumableUploadService
     return apiBaseUri.resolve(path);
   }
 
-  /// api: POST /api/v0/files/upload-session
+  /// api: POST /api/v1/files/upload-session
   @override
   Future<UploadSession> createSession({
     required String rootDir,
@@ -131,7 +132,7 @@ class ResumableUploadService
     return UploadSession.fromJson(_decode(response));
   }
 
-  /// api: PUT /api/v0/files/upload-session/{sessionId}
+  /// api: PUT /api/v1/files/upload-session/{sessionId}
   @override
   Future<ChunkUploadOutcome> putChunk({
     required String sessionId,
@@ -181,7 +182,7 @@ class ResumableUploadService
   /// (exclusive) of [totalSize], for an uploader outside the app that sends
   /// the request itself: the phone's background uploader (#4164).
   ///
-  /// api: PUT /api/v0/files/upload-session/{sessionId}
+  /// api: PUT /api/v1/files/upload-session/{sessionId}
   ({Uri uri, Map<String, String> headers}) chunkRequest({
     required String sessionId,
     required int start,
@@ -196,7 +197,7 @@ class ResumableUploadService
     },
   );
 
-  /// api: GET /api/v0/files/upload-session/{sessionId}
+  /// api: GET /api/v1/files/upload-session/{sessionId}
   @override
   Future<UploadSessionStatus?> getSession(String sessionId) async {
     final response = await authenticatedGet(_sessionUri(sessionId));
@@ -212,7 +213,7 @@ class ResumableUploadService
     return UploadSessionStatus.fromJson(_decode(response));
   }
 
-  /// api: DELETE /api/v0/files/upload-session/{sessionId}
+  /// api: DELETE /api/v1/files/upload-session/{sessionId}
   @override
   Future<void> deleteSession(String sessionId) async {
     try {

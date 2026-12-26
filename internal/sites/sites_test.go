@@ -85,7 +85,7 @@ func (h harness) change(t *testing.T, method, as, rel string) (int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := h.do(method, "/api/v0/sites?as="+as, string(body))
+	rec := h.do(method, "/api/v1/sites?as="+as, string(body))
 	var got struct {
 		Path string `json:"path"`
 	}
@@ -126,7 +126,7 @@ func TestPublishServesTheFolderUntilUnpublished(t *testing.T) {
 	if again := h.publish(t, blog); again != site {
 		t.Errorf("publishing twice = %q, want %q", again, site)
 	}
-	rec := h.do(http.MethodGet, "/api/v0/sites?as=bob&relPath=users/bob/My%20Blog", "")
+	rec := h.do(http.MethodGet, "/api/v1/sites?as=bob&relPath=users/bob/My%20Blog", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), site) {
 		t.Errorf("status = %d %s", rec.Code, rec.Body)
 	}
@@ -170,7 +170,7 @@ func TestOnlyAnOwnerPublishes(t *testing.T) {
 				t.Errorf("%s as %s = %d, want %d", method, as, code, want)
 			}
 		}
-		if rec := h.do(http.MethodGet, "/api/v0/sites?as="+as+"&relPath=users/bob/My%20Blog", ""); rec.Code != want {
+		if rec := h.do(http.MethodGet, "/api/v1/sites?as="+as+"&relPath=users/bob/My%20Blog", ""); rec.Code != want {
 			t.Errorf("GET as %s = %d, want %d", as, rec.Code, want)
 		}
 	}

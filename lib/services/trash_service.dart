@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/trash_item.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The trash API: `/api/v0/trash`. Every call addresses one device's trash;
+/// The trash API: `/api/v1/trash`. Every call addresses one device's trash;
 /// the empty serial is the internal disk.
 ///
 /// A refusal throws [ApiException] rather than going through [throwApiError]:
@@ -18,13 +19,13 @@ class TrashService with AuthenticatedService {
 
   /// Lists [serial]'s trash, stamping each item with the device it came from.
   ///
-  /// api: GET /api/v0/trash
+  /// api: GET /api/v1/trash
   static Future<TrashListing> listTrash(
     String serial, {
     String deviceName = '',
   }) async {
     final uri = apiBaseUri.replace(
-      path: '/api/v0/trash',
+      path: '$apiBasePath/trash',
       queryParameters: {'serial': serial},
     );
     final response = await instance.authenticatedGet(uri);
@@ -49,10 +50,10 @@ class TrashService with AuthenticatedService {
   /// Lists the photos in [serial]'s trash, trashed folders' included, most
   /// recently trashed first, stamping each with the device (#4180).
   ///
-  /// api: GET /api/v0/trash/photos
+  /// api: GET /api/v1/trash/photos
   static Future<List<TrashPhoto>> listPhotos(String serial) async {
     final uri = apiBaseUri.replace(
-      path: '/api/v0/trash/photos',
+      path: '$apiBasePath/trash/photos',
       queryParameters: {'serial': serial},
     );
     final response = await instance.authenticatedGet(uri);
@@ -67,14 +68,14 @@ class TrashService with AuthenticatedService {
   /// Lists a folder in [serial]'s trash: the trashed item [trashName] when
   /// [path] is empty, or the folder at [path] inside it.
   ///
-  /// api: GET /api/v0/trash/contents
+  /// api: GET /api/v1/trash/contents
   static Future<TrashContents> listContents(
     String serial,
     String trashName,
     String path,
   ) async {
     final uri = apiBaseUri.replace(
-      path: '/api/v0/trash/contents',
+      path: '$apiBasePath/trash/contents',
       queryParameters: {'serial': serial, 'trashName': trashName, 'path': path},
     );
     final response = await instance.authenticatedGet(uri);
@@ -89,12 +90,12 @@ class TrashService with AuthenticatedService {
   /// folder. All or nothing: a 409 means one of them has something in its
   /// way, and none were restored.
   ///
-  /// api: POST /api/v0/trash/restore
+  /// api: POST /api/v1/trash/restore
   static Future<List<String>> restore(
     String serial,
     List<TrashRef> items,
   ) async {
-    final body = await _post('/api/v0/trash/restore', {
+    final body = await _post('$apiBasePath/trash/restore', {
       'serial': serial,
       'items': items,
     }, 'restore from the trash');
@@ -105,12 +106,12 @@ class TrashService with AuthenticatedService {
 
   /// Deletes [items] for good and returns how many went.
   ///
-  /// api: POST /api/v0/trash/delete
+  /// api: POST /api/v1/trash/delete
   static Future<int> deletePermanently(
     String serial,
     List<TrashRef> items,
   ) async {
-    final body = await _post('/api/v0/trash/delete', {
+    final body = await _post('$apiBasePath/trash/delete', {
       'serial': serial,
       'items': items,
     }, 'delete from the trash');
@@ -119,9 +120,9 @@ class TrashService with AuthenticatedService {
 
   /// Deletes everything in [serial]'s trash and returns how many went.
   ///
-  /// api: POST /api/v0/trash/empty
+  /// api: POST /api/v1/trash/empty
   static Future<int> empty(String serial) async {
-    final body = await _post('/api/v0/trash/empty', {
+    final body = await _post('$apiBasePath/trash/empty', {
       'serial': serial,
     }, 'empty the trash');
     return (body['deleted'] as num?)?.toInt() ?? 0;

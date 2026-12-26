@@ -185,8 +185,8 @@ type TickResult struct {
 	JobID  int64
 }
 
-// UpdateStatusResponse is returned by GET /api/v0/updates/status and
-// PUT /api/v0/updates/settings.
+// UpdateStatusResponse is returned by GET /api/v1/updates/status and
+// PUT /api/v1/updates/settings.
 type UpdateStatusResponse struct {
 	Available           bool   `json:"available"`
 	Reason              string `json:"reason,omitempty"`

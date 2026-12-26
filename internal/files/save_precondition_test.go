@@ -26,13 +26,13 @@ func baseOf(content string) string {
 // saveFrom uploads content over docs/name as an edit of the copy base.
 func saveFrom(t *testing.T, target uploadTarget, engine *gin.Engine, name, base, content string) *httptest.ResponseRecorder {
 	t.Helper()
-	return uploadFile(t, engine, target.on("/api/v0/files/upload/docs?overwrite=true&baseSha256="+base), name, content)
+	return uploadFile(t, engine, target.on("/api/v1/files/upload/docs?overwrite=true&baseSha256="+base), name, content)
 }
 
 // seedDocs puts one file in docs through the upload endpoint.
 func seedDocs(t *testing.T, target uploadTarget, engine *gin.Engine, name, content string) {
 	t.Helper()
-	if w := uploadFile(t, engine, target.on("/api/v0/files/upload/docs"), name, content); w.Code != http.StatusOK {
+	if w := uploadFile(t, engine, target.on("/api/v1/files/upload/docs"), name, content); w.Code != http.StatusOK {
 		t.Fatalf("seed %s returned %d: %s", name, w.Code, w.Body.String())
 	}
 }
@@ -81,7 +81,7 @@ func TestSaveFromACopy(t *testing.T) {
 				}
 				assertContent(t, file, "third")
 
-				if w := uploadFile(t, e, target.on("/api/v0/files/upload/docs?overwrite=true"), name, "fourth"); w.Code != http.StatusOK {
+				if w := uploadFile(t, e, target.on("/api/v1/files/upload/docs?overwrite=true"), name, "fourth"); w.Code != http.StatusOK {
 					t.Fatalf("save without baseSha256 returned %d: %s", w.Code, w.Body.String())
 				}
 				assertContent(t, file, "fourth")
@@ -151,7 +151,7 @@ func TestSaveFromACopyRefusesMisuse(t *testing.T) {
 		"with keepBoth":     "keepBoth=true&baseSha256=" + base,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if w := uploadFile(t, e, "/api/v0/files/upload/docs?"+query, "notes.qdoc", "second"); w.Code != http.StatusBadRequest {
+			if w := uploadFile(t, e, "/api/v1/files/upload/docs?"+query, "notes.qdoc", "second"); w.Code != http.StatusBadRequest {
 				t.Errorf("returned %d, want 400: %s", w.Code, w.Body.String())
 			}
 			assertContent(t, filepath.Join(filesDir, "docs", "notes.qdoc"), "first")
@@ -178,7 +178,7 @@ func TestSaveFromACopyTakesOneFile(t *testing.T) {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	w := doRequest(e, http.MethodPost, "/api/v0/files/upload/docs?overwrite=true&baseSha256="+baseOf("first"), &body, mw.FormDataContentType())
+	w := doRequest(e, http.MethodPost, "/api/v1/files/upload/docs?overwrite=true&baseSha256="+baseOf("first"), &body, mw.FormDataContentType())
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("returned %d, want 400: %s", w.Code, w.Body.String())
 	}

@@ -1,7 +1,7 @@
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Embedded metadata tags read directly from an audio file by
-/// `GET /api/v0/music/tags`, without library fallbacks (#4370).
+/// `GET /api/v1/music/tags`, without library fallbacks (#4370).
 class MusicTrackTags {
   /// Creates a live tag snapshot for the audio file at [relPath].
   const MusicTrackTags({
@@ -18,7 +18,7 @@ class MusicTrackTags {
     this.editable = false,
   });
 
-  /// Parses the JSON object returned by `GET /api/v0/music/tags`.
+  /// Parses the JSON object returned by `GET /api/v1/music/tags`.
   factory MusicTrackTags.fromJson(Map<String, dynamic> json) => MusicTrackTags(
     serial: json['serial']?.toString() ?? '',
     relPath: json['relPath']?.toString() ?? '',

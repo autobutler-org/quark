@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -50,8 +51,8 @@ void main() {
       MockClient((request) async {
         requests.add(request);
         return switch (request.url.path) {
-          '/api/v0/auth/recovery-key' => rotation,
-          '/api/v0/auth/status' => http.Response(
+          '$apiBasePath/auth/recovery-key' => rotation,
+          '$apiBasePath/auth/status' => http.Response(
             jsonEncode({
               'setup': true,
               'username': 'grace',
@@ -100,7 +101,7 @@ void main() {
 
     expect(phrase.split('-'), hasLength(16));
     final put = requests.singleWhere(
-      (r) => r.url.path == '/api/v0/auth/recovery-key',
+      (r) => r.url.path == '$apiBasePath/auth/recovery-key',
     );
     expect(put.method, 'PUT');
     expect(put.headers['Authorization'], 'Bearer session-token');

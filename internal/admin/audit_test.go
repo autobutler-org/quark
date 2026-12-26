@@ -42,15 +42,15 @@ func TestAdminActionsReachTheAuditLog(t *testing.T) {
 			t.Fatalf("status = %d, want %d: %s", w.Code, want, w.Body.String())
 		}
 	}
-	ok(h.postJSON("/api/v0/admin/users", map[string]any{"username": "member", "authKey": dbtest.AuthKey("member-password")}), http.StatusCreated)
-	ok(h.do(http.MethodPut, "/api/v0/admin/approve/asker"), http.StatusOK)
-	ok(h.do(http.MethodPut, "/api/v0/admin/deny/refused"), http.StatusOK)
-	ok(h.do(http.MethodPut, "/api/v0/admin/promote/member"), http.StatusOK)
-	ok(h.do(http.MethodPut, "/api/v0/admin/demote/member"), http.StatusOK)
-	ok(h.do(http.MethodPut, "/api/v0/admin/disable/member"), http.StatusOK)
-	ok(h.do(http.MethodPut, "/api/v0/admin/enable/member"), http.StatusOK)
-	ok(h.putJSON("/api/v0/admin/users/member/apps", map[string]any{"apps": []string{"files"}}), http.StatusOK)
-	ok(h.do(http.MethodDelete, "/api/v0/admin/users/member/apps"), http.StatusOK)
+	ok(h.postJSON("/api/v1/admin/users", map[string]any{"username": "member", "authKey": dbtest.AuthKey("member-password")}), http.StatusCreated)
+	ok(h.do(http.MethodPut, "/api/v1/admin/approve/asker"), http.StatusOK)
+	ok(h.do(http.MethodPut, "/api/v1/admin/deny/refused"), http.StatusOK)
+	ok(h.do(http.MethodPut, "/api/v1/admin/promote/member"), http.StatusOK)
+	ok(h.do(http.MethodPut, "/api/v1/admin/demote/member"), http.StatusOK)
+	ok(h.do(http.MethodPut, "/api/v1/admin/disable/member"), http.StatusOK)
+	ok(h.do(http.MethodPut, "/api/v1/admin/enable/member"), http.StatusOK)
+	ok(h.putJSON("/api/v1/admin/users/member/apps", map[string]any{"apps": []string{"files"}}), http.StatusOK)
+	ok(h.do(http.MethodDelete, "/api/v1/admin/users/member/apps"), http.StatusOK)
 
 	member, err := h.database.Queries.GetUserByUsername(ctx, "member")
 	if err != nil {
@@ -60,18 +60,18 @@ func TestAdminActionsReachTheAuditLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := decodeGroup(t, h.doJSON(http.MethodPost, "/api/v0/admin/groups", `{"name":"Parents"}`))
-	membership := fmt.Sprintf("/api/v0/admin/groups/%d/members/%d", group.ID, member.ID)
+	group := decodeGroup(t, h.doJSON(http.MethodPost, "/api/v1/admin/groups", `{"name":"Parents"}`))
+	membership := fmt.Sprintf("/api/v1/admin/groups/%d/members/%d", group.ID, member.ID)
 	ok(h.do(http.MethodPut, membership), http.StatusNoContent)
 	// Adding a member again changes nothing, so it records nothing.
 	ok(h.do(http.MethodPut, membership), http.StatusNoContent)
 	ok(h.do(http.MethodDelete, membership), http.StatusNoContent)
 
 	// Refused: the admin's own account, and an account that does not exist.
-	ok(h.do(http.MethodPut, "/api/v0/admin/disable/admin"), http.StatusBadRequest)
-	ok(h.do(http.MethodPut, "/api/v0/admin/promote/nobody"), http.StatusNotFound)
+	ok(h.do(http.MethodPut, "/api/v1/admin/disable/admin"), http.StatusBadRequest)
+	ok(h.do(http.MethodPut, "/api/v1/admin/promote/nobody"), http.StatusNotFound)
 
-	ok(h.do(http.MethodDelete, "/api/v0/admin/users/member"), http.StatusOK)
+	ok(h.do(http.MethodDelete, "/api/v1/admin/users/member"), http.StatusOK)
 
 	admin := audit.Account{ID: h.adminID, Username: "admin"}
 	// The account is deleted by now, so its earlier events keep only its name.
@@ -118,7 +118,7 @@ func TestAdminActionsReachTheAuditLog(t *testing.T) {
 	}
 
 	// The request history from before the audit log is still written.
-	history := h.do(http.MethodGet, "/api/v0/admin/account-requests/history")
+	history := h.do(http.MethodGet, "/api/v1/admin/account-requests/history")
 	var decisions []map[string]any
 	if err := json.Unmarshal(history.Body.Bytes(), &decisions); err != nil || history.Code != http.StatusOK || len(decisions) != 2 {
 		t.Errorf("account request history = %d %s, want the approval and the denial", history.Code, history.Body.String())

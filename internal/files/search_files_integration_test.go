@@ -16,14 +16,14 @@ func TestSearchFiles_OtherHomeAndEmptyQuery(t *testing.T) {
 	}
 	h.grant(t, "users/bob", accessutil.Owner)
 
-	if got := h.paths(t, "/api/v0/files/search?query=.txt"); !slices.Equal(got, []string{"users/bob/notes.txt"}) {
+	if got := h.paths(t, "/api/v1/files/search?query=.txt"); !slices.Equal(got, []string{"users/bob/notes.txt"}) {
 		t.Errorf("search .txt = %v, want only bob's own file", got)
 	}
-	if got := h.paths(t, "/api/v0/files/search?query=secret"); len(got) != 0 {
+	if got := h.paths(t, "/api/v1/files/search?query=secret"); len(got) != 0 {
 		t.Errorf("search secret = %v, want nothing from carol's home", got)
 	}
 	for _, query := range []string{"", "%20"} {
-		if got := h.paths(t, "/api/v0/files/search?query="+query); len(got) != 0 {
+		if got := h.paths(t, "/api/v1/files/search?query="+query); len(got) != 0 {
 			t.Errorf("search %q = %v, want nothing", query, got)
 		}
 	}

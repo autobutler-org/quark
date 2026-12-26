@@ -71,14 +71,14 @@ func allShared(paths []string) bool {
 
 func TestSearchAccess_NonAdminSeesOnlyReadableAndFullPages(t *testing.T) {
 	h := searchHarness(t)
-	byType := "/api/v0/files/by-type?fileType=" + url.QueryEscape(string(storageutil.DetermineFileTypeFromPath("x.txt")))
+	byType := "/api/v1/files/by-type?fileType=" + url.QueryEscape(string(storageutil.DetermineFileTypeFromPath("x.txt")))
 
 	for path, want := range map[string]int{
-		"/api/v0/files/search?query=.txt": 3,
-		"/api/v0/files/recent?limit=2":    2,
+		"/api/v1/files/search?query=.txt": 3,
+		"/api/v1/files/recent?limit=2":    2,
 		byType:                            3,
-		"/api/v0/files/search/content?q=needle&limit=2":  2,
-		"/api/v0/files/search/content?q=needle&limit=50": 3,
+		"/api/v1/files/search/content?q=needle&limit=2":  2,
+		"/api/v1/files/search/content?q=needle&limit=50": 3,
 	} {
 		if got := h.paths(t, path); len(got) != want || !allShared(got) {
 			t.Errorf("GET %s = %v, want %d files, all in shared/", path, got, want)
@@ -89,18 +89,18 @@ func TestSearchAccess_NonAdminSeesOnlyReadableAndFullPages(t *testing.T) {
 func TestSearchAccess_AdminUnchanged(t *testing.T) {
 	h := searchHarness(t)
 	*h.principal = accessutil.System
-	byType := "/api/v0/files/by-type?fileType=" + url.QueryEscape(string(storageutil.DetermineFileTypeFromPath("x.txt")))
+	byType := "/api/v1/files/by-type?fileType=" + url.QueryEscape(string(storageutil.DetermineFileTypeFromPath("x.txt")))
 
 	for path, want := range map[string]int{
-		"/api/v0/files/search?query=.txt": 8,
+		"/api/v1/files/search?query=.txt": 8,
 		byType:                            8,
-		"/api/v0/files/search/content?q=needle&limit=50": 8,
+		"/api/v1/files/search/content?q=needle&limit=50": 8,
 	} {
 		if got := h.paths(t, path); len(got) != want {
 			t.Errorf("admin GET %s = %v, want %d", path, got, want)
 		}
 	}
-	if got := h.paths(t, "/api/v0/files/recent?limit=2"); len(got) != 2 || allShared(got) {
+	if got := h.paths(t, "/api/v1/files/recent?limit=2"); len(got) != 2 || allShared(got) {
 		t.Errorf("admin recent = %v, want the two newest, from private/", got)
 	}
 }

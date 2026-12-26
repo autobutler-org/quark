@@ -16,7 +16,7 @@ import (
 func (h musicHarness) putNowPlaying(t *testing.T, body string) int {
 	t.Helper()
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/music/now-playing", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/music/now-playing", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	h.engine.ServeHTTP(w, req)
 	return w.Code
@@ -26,7 +26,7 @@ func (h musicHarness) putNowPlaying(t *testing.T, body string) int {
 func (h musicHarness) nowPlaying(t *testing.T) *music.NowPlaying {
 	t.Helper()
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/music/now-playing", nil))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/music/now-playing", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET now-playing = %d: %s", w.Code, w.Body.String())
 	}
@@ -81,7 +81,7 @@ func TestNowPlaying(t *testing.T) {
 		t.Errorf("a refused report replaced the track: %+v", got)
 	}
 
-	if code := h.send(t, http.MethodDelete, "/api/v0/music/now-playing", nil); code != http.StatusNoContent {
+	if code := h.send(t, http.MethodDelete, "/api/v1/music/now-playing", nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d, want 204", code)
 	}
 	if got := h.nowPlaying(t); got != nil {
@@ -94,7 +94,7 @@ func TestNowPlaying(t *testing.T) {
 func (h musicHarness) command(t *testing.T, body string) int {
 	t.Helper()
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/music/now-playing/command", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/music/now-playing/command", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	h.engine.ServeHTTP(w, req)
 	return w.Code

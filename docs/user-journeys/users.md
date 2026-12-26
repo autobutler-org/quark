@@ -578,7 +578,7 @@ changes there apply to the whole household (#5166). Folder access is still set f
 **Notes:**
 
 - No new backend endpoint is used: the Quark's home address, ID, and `/connect?id=` link come from
-  `GET /api/v0/identity/connect`, and its name comes from `GET /api/v0/hostname` when available.
+  `GET /api/v1/identity/connect`, and its name comes from `GET /api/v1/hostname` when available.
 - Keys: `household_sheet_tile`, `household_sheet_one_admin_notice`, `household_sheet_name_second_adult`,
   `household_sheet_quark_location`, `household_sheet_backup_drives`, `household_sheet_recovery_phrase`,
   `household_sheet_internet_contract`, `household_sheet_internet_box`, `household_sheet_custom_domain`,
@@ -658,7 +658,7 @@ changed who can open one of its folders.
 
 **Notes:**
 
-- The list is `GET /api/v0/account/activity`, which only ever returns events whose target is the caller (#5448).
+- The list is `GET /api/v1/account/activity`, which only ever returns events whose target is the caller (#5448).
   It is the audit log of `docs/design/admin-access-to-accounts.md`; nobody can edit or delete an entry, an admin
   included.
 - Events older than 365 days are removed, though the newest 10,000 on the Quark are always kept.
@@ -686,7 +686,7 @@ changed who can open one of its folders.
 
 **Notes:**
 
-- The list is `GET /api/v0/admin/activity`, admin-only, which also takes `category` (`accounts`, `security` or
+- The list is `GET /api/v1/admin/activity`, admin-only, which also takes `category` (`accounts`, `security` or
   `sharing`) and `account`; the app does not offer those filters yet (#5448).
 - A non-admin has no People section (JN-USR-002), and the route answers them 403.
 - Keys: `activity_row_<id>`, `activity_show_older`.

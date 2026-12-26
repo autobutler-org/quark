@@ -157,21 +157,21 @@ func TestAccessRowsFollowTheTrash(t *testing.T) {
 	}
 	expectRows("trashing", ".trash/"+notes, ".trash/"+album, ".trash/"+album+"/one.jpg")
 
-	if w := h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(notes)}); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(notes)}); w.Code != http.StatusOK {
 		t.Fatalf("restore returned %d: %s", w.Code, w.Body.String())
 	}
 	expectRows("restoring", "docs/notes.txt", ".trash/"+album, ".trash/"+album+"/one.jpg")
 
 	h.deleteFile(t, "docs", "notes.txt")
 	notes = h.trashNameOf(t, "docs/notes.txt")
-	if w := h.do(http.MethodPost, "/api/v0/trash/delete", map[string]any{"items": refs(notes)}); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/trash/delete", map[string]any{"items": refs(notes)}); w.Code != http.StatusOK {
 		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
 	}
 	expectRows("deleting for good", ".trash/"+album, ".trash/"+album+"/one.jpg")
 
 	// A new file at the old path starts with nothing.
 	h.write(t, "docs/notes.txt", "again")
-	if w := h.do(http.MethodPost, "/api/v0/trash/empty", map[string]any{"serial": ""}); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/trash/empty", map[string]any{"serial": ""}); w.Code != http.StatusOK {
 		t.Fatalf("empty returned %d: %s", w.Code, w.Body.String())
 	}
 	expectRows("emptying")
@@ -186,14 +186,14 @@ func TestTrashWritesNoAccessRowsForAnAdmin(t *testing.T) {
 	h.deleteFile(t, "", "a.txt")
 	h.deleteFile(t, "", "dir")
 
-	if w := h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(h.trashNameOf(t, "a.txt"))}); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(h.trashNameOf(t, "a.txt"))}); w.Code != http.StatusOK {
 		t.Fatalf("restore returned %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/trash/delete", map[string]any{"items": refs(h.trashNameOf(t, "dir"))}); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/trash/delete", map[string]any{"items": refs(h.trashNameOf(t, "dir"))}); w.Code != http.StatusOK {
 		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
 	}
 	h.deleteFile(t, "", "a.txt")
-	if w := h.do(http.MethodPost, "/api/v0/trash/empty", map[string]any{"serial": ""}); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/trash/empty", map[string]any{"serial": ""}); w.Code != http.StatusOK {
 		t.Fatalf("empty returned %d: %s", w.Code, w.Body.String())
 	}
 	if got := h.rows(t); len(got) != 0 {
@@ -278,11 +278,11 @@ func TestTrashIsPerUser(t *testing.T) {
 
 	h.as(eve)
 	expectTrashCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"eve restoring bob's file": h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(bobFile)}),
-		"eve deleting bob's file":  h.do(http.MethodPost, "/api/v0/trash/delete", map[string]any{"items": refs(bobFile)}),
-		"eve opening bob's folder": h.do(http.MethodGet, "/api/v0/trash/contents?trashName="+url.QueryEscape(bobDir), nil),
+		"eve restoring bob's file": h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(bobFile)}),
+		"eve deleting bob's file":  h.do(http.MethodPost, "/api/v1/trash/delete", map[string]any{"items": refs(bobFile)}),
+		"eve opening bob's folder": h.do(http.MethodGet, "/api/v1/trash/contents?trashName="+url.QueryEscape(bobDir), nil),
 	})
-	w := h.do(http.MethodPost, "/api/v0/trash/empty", map[string]any{"serial": ""})
+	w := h.do(http.MethodPost, "/api/v1/trash/empty", map[string]any{"serial": ""})
 	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"deleted":1`)) {
 		t.Fatalf("eve's empty returned %d: %s", w.Code, w.Body.String())
 	}
@@ -294,8 +294,8 @@ func TestTrashIsPerUser(t *testing.T) {
 
 	h.as(bob)
 	expectTrashCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
-		"bob opening his folder": h.do(http.MethodGet, "/api/v0/trash/contents?trashName="+url.QueryEscape(bobDir), nil),
-		"bob restoring his file": h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(bobFile)}),
+		"bob opening his folder": h.do(http.MethodGet, "/api/v1/trash/contents?trashName="+url.QueryEscape(bobDir), nil),
+		"bob restoring his file": h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(bobFile)}),
 	})
 }
 
@@ -328,21 +328,21 @@ func TestTrashInASharedFolder(t *testing.T) {
 		t.Errorf("the reader sees %v, want %v", got, want)
 	}
 	expectTrashCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
-		"the reader restoring": h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(c)}),
-		"the reader deleting":  h.do(http.MethodPost, "/api/v0/trash/delete", map[string]any{"items": refs(c)}),
+		"the reader restoring": h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(c)}),
+		"the reader deleting":  h.do(http.MethodPost, "/api/v1/trash/delete", map[string]any{"items": refs(c)}),
 	})
 	expectTrashCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"the reader restoring the legacy item": h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(legacy)}),
+		"the reader restoring the legacy item": h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(legacy)}),
 	})
-	if w := h.do(http.MethodPost, "/api/v0/trash/empty", map[string]any{"serial": ""}); w.Code != http.StatusOK ||
+	if w := h.do(http.MethodPost, "/api/v1/trash/empty", map[string]any{"serial": ""}); w.Code != http.StatusOK ||
 		!bytes.Contains(w.Body.Bytes(), []byte(`"deleted":0`)) {
 		t.Errorf("the reader's empty returned %d: %s", w.Code, w.Body.String())
 	}
 
 	h.as(dave)
 	expectTrashCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
-		"a writer restoring someone else's item": h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(c)}),
-		"a writer deleting someone else's item":  h.do(http.MethodPost, "/api/v0/trash/delete", map[string]any{"items": refs(d)}),
+		"a writer restoring someone else's item": h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(c)}),
+		"a writer deleting someone else's item":  h.do(http.MethodPost, "/api/v1/trash/delete", map[string]any{"items": refs(d)}),
 	})
 
 	h.as(bob)
@@ -390,7 +390,7 @@ func (h harness) write(t *testing.T, rel, content string) {
 // one of them.
 func (h harness) deleteFile(t *testing.T, rootDir, name string) {
 	t.Helper()
-	w := h.do(http.MethodDelete, "/api/v0/files?rootDir="+rootDir+"&filePaths="+name, nil)
+	w := h.do(http.MethodDelete, "/api/v1/files?rootDir="+rootDir+"&filePaths="+name, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
 	}
@@ -399,7 +399,7 @@ func (h harness) deleteFile(t *testing.T, rootDir, name string) {
 
 func (h harness) list(t *testing.T) listResponse {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/trash", nil)
+	w := h.do(http.MethodGet, "/api/v1/trash", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list trash returned %d: %s", w.Code, w.Body.String())
 	}
@@ -464,7 +464,7 @@ func TestDeleteOnInternalStorageGoesToTrash(t *testing.T) {
 	}
 
 	// The trash never shows up in a listing, even of the root.
-	w := h.do(http.MethodGet, "/api/v0/files", nil)
+	w := h.do(http.MethodGet, "/api/v1/files", nil)
 	if bytes.Contains(w.Body.Bytes(), []byte(".trash")) {
 		t.Errorf("file listing exposes the trash: %s", w.Body.String())
 	}
@@ -472,7 +472,7 @@ func TestDeleteOnInternalStorageGoesToTrash(t *testing.T) {
 
 func TestListTrash_EmptyIsAnArray(t *testing.T) {
 	h := newHarness(t)
-	w := h.do(http.MethodGet, "/api/v0/trash", nil)
+	w := h.do(http.MethodGet, "/api/v1/trash", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list returned %d: %s", w.Code, w.Body.String())
 	}
@@ -483,7 +483,7 @@ func TestListTrash_EmptyIsAnArray(t *testing.T) {
 
 func TestListTrash_UnknownSerialIs404(t *testing.T) {
 	h := newHarness(t)
-	w := h.do(http.MethodGet, "/api/v0/trash?serial=NOPE", nil)
+	w := h.do(http.MethodGet, "/api/v1/trash?serial=NOPE", nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}
@@ -500,7 +500,7 @@ func TestRestore(t *testing.T) {
 	for _, item := range h.list(t).Items {
 		names = append(names, item.TrashName)
 	}
-	w := h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"serial": "", "items": refs(names...)})
+	w := h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"serial": "", "items": refs(names...)})
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore returned %d: %s", w.Code, w.Body.String())
 	}
@@ -535,7 +535,7 @@ func TestRestore_OccupiedPathIs409(t *testing.T) {
 	h.write(t, "a.txt", "new")
 	name := h.list(t).Items[0].TrashName
 
-	w := h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": refs(name)})
+	w := h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": refs(name)})
 	if w.Code != http.StatusConflict {
 		t.Fatalf("expected 409, got %d: %s", w.Code, w.Body.String())
 	}
@@ -557,7 +557,7 @@ func TestRestoreAndDelete_BadNames(t *testing.T) {
 		{[]string{".."}, http.StatusBadRequest},
 		{[]string{"unknown"}, http.StatusNotFound},
 	}
-	for _, route := range []string{"/api/v0/trash/restore", "/api/v0/trash/delete"} {
+	for _, route := range []string{"/api/v1/trash/restore", "/api/v1/trash/delete"} {
 		for _, tc := range cases {
 			w := h.do(http.MethodPost, route, map[string]any{"items": refs(tc.names...)})
 			if w.Code != tc.want {
@@ -587,7 +587,7 @@ func TestDeletePermanently(t *testing.T) {
 			target = item.TrashName
 		}
 	}
-	w := h.do(http.MethodPost, "/api/v0/trash/delete", map[string]any{"items": refs(target)})
+	w := h.do(http.MethodPost, "/api/v1/trash/delete", map[string]any{"items": refs(target)})
 	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"deleted":1`)) {
 		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
 	}
@@ -606,7 +606,7 @@ func TestEmpty(t *testing.T) {
 	h.deleteFile(t, "", "a.txt")
 	h.deleteFile(t, "", "dir")
 
-	w := h.do(http.MethodPost, "/api/v0/trash/empty", map[string]any{"serial": ""})
+	w := h.do(http.MethodPost, "/api/v1/trash/empty", map[string]any{"serial": ""})
 	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"deleted":2`)) {
 		t.Fatalf("empty returned %d: %s", w.Code, w.Body.String())
 	}
@@ -615,7 +615,7 @@ func TestEmpty(t *testing.T) {
 		t.Errorf("trash not empty: %+v", items)
 	}
 
-	if w := h.do(http.MethodPost, "/api/v0/trash/empty", nil); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/trash/empty", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("empty with no body: expected 400, got %d", w.Code)
 	}
 }
@@ -644,7 +644,7 @@ func (h harness) trashAlbum(t *testing.T) string {
 
 func (h harness) contents(t *testing.T, trashName, path string) contentsResponse {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/trash/contents?trashName="+url.QueryEscape(trashName)+"&path="+url.QueryEscape(path), nil)
+	w := h.do(http.MethodGet, "/api/v1/trash/contents?trashName="+url.QueryEscape(trashName)+"&path="+url.QueryEscape(path), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("contents returned %d: %s", w.Code, w.Body.String())
 	}
@@ -690,7 +690,7 @@ func TestListTrashContents_Errors(t *testing.T) {
 		{"serial=NOPE&trashName=" + url.QueryEscape(name), http.StatusNotFound},
 	}
 	for _, tc := range cases {
-		w := h.do(http.MethodGet, "/api/v0/trash/contents?"+tc.query, nil)
+		w := h.do(http.MethodGet, "/api/v1/trash/contents?"+tc.query, nil)
 		if w.Code != tc.want {
 			t.Errorf("%s: expected %d, got %d: %s", tc.query, tc.want, w.Code, w.Body.String())
 		}
@@ -701,7 +701,7 @@ func TestRestore_NestedItem(t *testing.T) {
 	h := newHarness(t)
 	name := h.trashAlbum(t)
 
-	w := h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": []map[string]string{
+	w := h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": []map[string]string{
 		{"trashName": name, "path": "2024"},
 		{"trashName": name, "path": "cover.jpg"},
 	}})
@@ -721,7 +721,7 @@ func TestRestore_NestedItem(t *testing.T) {
 	}
 
 	// The child left the trash with the restore.
-	w = h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": []map[string]string{{"trashName": name, "path": "2024"}}})
+	w = h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": []map[string]string{{"trashName": name, "path": "2024"}}})
 	if w.Code != http.StatusNotFound {
 		t.Errorf("restoring a child already restored: expected 404, got %d: %s", w.Code, w.Body.String())
 	}
@@ -738,7 +738,7 @@ func TestRestore_NestedConflictsAre409(t *testing.T) {
 		{{"trashName": name}, {"trashName": name, "path": "2024"}},
 	}
 	for _, batch := range batches {
-		w := h.do(http.MethodPost, "/api/v0/trash/restore", map[string]any{"items": batch})
+		w := h.do(http.MethodPost, "/api/v1/trash/restore", map[string]any{"items": batch})
 		if w.Code != http.StatusConflict {
 			t.Errorf("%v: expected 409, got %d: %s", batch, w.Code, w.Body.String())
 		}
@@ -755,7 +755,7 @@ func TestDeletePermanently_NestedItem(t *testing.T) {
 	h := newHarness(t)
 	name := h.trashAlbum(t)
 
-	w := h.do(http.MethodPost, "/api/v0/trash/delete", map[string]any{"items": []map[string]string{{"trashName": name, "path": "2024/one.jpg"}}})
+	w := h.do(http.MethodPost, "/api/v1/trash/delete", map[string]any{"items": []map[string]string{{"trashName": name, "path": "2024/one.jpg"}}})
 	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"deleted":1`)) {
 		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
 	}
@@ -784,7 +784,7 @@ func TestListTrashPhotos(t *testing.T) {
 
 	photos := func() []string {
 		t.Helper()
-		w := h.do(http.MethodGet, "/api/v0/trash/photos", nil)
+		w := h.do(http.MethodGet, "/api/v1/trash/photos", nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("photos returned %d: %s", w.Code, w.Body.String())
 		}
@@ -849,7 +849,7 @@ func TestListTrashPhotos_PrivateVisibility(t *testing.T) {
 
 	listed := func() []string {
 		t.Helper()
-		w := h.do(http.MethodGet, "/api/v0/trash/photos", nil)
+		w := h.do(http.MethodGet, "/api/v1/trash/photos", nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("photos returned %d: %s", w.Code, w.Body.String())
 		}

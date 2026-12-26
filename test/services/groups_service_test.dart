@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/groups_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -33,7 +34,7 @@ void main() {
     final groups = await GroupsService.list();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/admin/groups');
+    expect(requests.single.url.path, '$apiBasePath/admin/groups');
     expect(groups.map((g) => g.name), ['everyone', 'Family']);
     expect(groups.first.builtin, isTrue);
     expect(groups.first.members, isEmpty);
@@ -47,7 +48,7 @@ void main() {
     await GroupsService.create('Family');
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/admin/groups');
+    expect(requests.single.url.path, '$apiBasePath/admin/groups');
     expect(jsonDecode(requests.single.body), {'name': 'Family'});
   });
 
@@ -57,7 +58,7 @@ void main() {
     await GroupsService.rename(2, 'Kin');
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/admin/groups/2');
+    expect(requests.single.url.path, '$apiBasePath/admin/groups/2');
     expect(jsonDecode(requests.single.body), {'name': 'Kin'});
   });
 
@@ -67,7 +68,7 @@ void main() {
     await GroupsService.delete(2);
 
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/admin/groups/2');
+    expect(requests.single.url.path, '$apiBasePath/admin/groups/2');
   });
 
   test('adds and removes a member by id', () async {
@@ -78,7 +79,7 @@ void main() {
 
     expect(requests.map((r) => r.method), ['PUT', 'DELETE']);
     expect(requests.map((r) => r.url.path).toSet(), {
-      '/api/v0/admin/groups/2/members/5',
+      '$apiBasePath/admin/groups/2/members/5',
     });
   });
 

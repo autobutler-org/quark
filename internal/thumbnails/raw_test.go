@@ -38,8 +38,8 @@ func TestGetThumbnail_RawWithoutTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	expectJPEG(t, get(engine, "/api/v0/thumbnails/photo.cr2?size=sm"), 96, 96)
-	if w := get(engine, "/api/v0/thumbnails/bare.nef?size=sm"); w.Code == http.StatusOK {
+	expectJPEG(t, get(engine, "/api/v1/thumbnails/photo.cr2?size=sm"), 96, 96)
+	if w := get(engine, "/api/v1/thumbnails/bare.nef?size=sm"); w.Code == http.StatusOK {
 		t.Errorf("bare.nef: got 200, want no thumbnail")
 	}
 }

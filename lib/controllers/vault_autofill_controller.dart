@@ -23,7 +23,7 @@ typedef VaultAutofillAccount = ({String host, String username});
 /// Keeps the signed-in account's encrypted vault items and connection info in
 /// the shared native autofill cache (#3596, #3706).
 ///
-/// The cache holds only ciphertext from `GET /api/v0/vault/items` (already
+/// The cache holds only ciphertext from `GET /api/v1/vault/items` (already
 /// encrypted under the 32-byte vault key cached in the platform keystore by
 /// #5291), paired with the non-secret `keyFingerprint`, the Quark address,
 /// the username, and the sync timestamp. Because reading the fingerprint and

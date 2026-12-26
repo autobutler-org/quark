@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/events_config.dart';
@@ -133,7 +134,7 @@ void main() {
           Uri.parse('/'),
           page: Uri.parse('http://127.0.0.1:8087/photos'),
         ),
-        Uri.parse('ws://127.0.0.1:8087/api/v0/events'),
+        Uri.parse('ws://127.0.0.1:8087$apiBasePath/events'),
       );
     });
 
@@ -143,7 +144,7 @@ void main() {
           Uri.parse('/'),
           page: Uri.parse('https://quark.local/files/a'),
         ),
-        Uri.parse('wss://quark.local/api/v0/events'),
+        Uri.parse('wss://quark.local$apiBasePath/events'),
       );
     });
 
@@ -151,14 +152,14 @@ void main() {
       final page = Uri.parse('http://127.0.0.1:8087/photos');
       expect(
         EventsService.eventsUri(Uri.parse('https://quark.local'), page: page),
-        Uri.parse('wss://quark.local/api/v0/events'),
+        Uri.parse('wss://quark.local$apiBasePath/events'),
       );
       expect(
         EventsService.eventsUri(
           Uri.parse('http://192.168.1.5:8080'),
           page: page,
         ),
-        Uri.parse('ws://192.168.1.5:8080/api/v0/events'),
+        Uri.parse('ws://192.168.1.5:8080$apiBasePath/events'),
       );
     });
 
@@ -168,7 +169,7 @@ void main() {
           Uri.parse('https://quark.local'),
           token: 'a-token',
         ),
-        Uri.parse('wss://quark.local/api/v0/events?token=a-token'),
+        Uri.parse('wss://quark.local$apiBasePath/events?token=a-token'),
       );
     });
   });

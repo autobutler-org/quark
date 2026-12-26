@@ -47,7 +47,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 typedef ListBooksFn =
     Future<List<Book>> Function(BookSort sort, BookFilters filters);
 
-/// Fetches the reader's in-progress books from `GET /api/v0/reading/recent`,
+/// Fetches the reader's in-progress books from `GET /api/v1/reading/recent`,
 /// including plain-text files opened as books (#4911).
 typedef ListRecentReadingFn = Future<List<RecentReading>> Function();
 

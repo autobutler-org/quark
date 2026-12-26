@@ -158,18 +158,18 @@ func TestListBooks_SortsAndFilters(t *testing.T) {
 	l.principal = accessutil.Principal{UserID: user.ID, IsAdmin: true}
 
 	for path, want := range map[string][]string{
-		"/api/v0/books":                 {"The Hobbit", "Kindred", "The Tombs of Atuan", "A Wizard of Earthsea"},
-		"/api/v0/books?sort=title":      {"The Hobbit", "Kindred", "The Tombs of Atuan", "A Wizard of Earthsea"},
-		"/api/v0/books?sort=author":     {"Kindred", "The Tombs of Atuan", "A Wizard of Earthsea", "The Hobbit"},
-		"/api/v0/books?sort=added":      {"The Tombs of Atuan", "A Wizard of Earthsea", "Kindred", "The Hobbit"},
-		"/api/v0/books?sort=recent":     {"The Hobbit", "The Tombs of Atuan", "Kindred", "A Wizard of Earthsea"},
-		"/api/v0/books?q=EARTHSEA":      {"The Tombs of Atuan", "A Wizard of Earthsea"},
-		"/api/v0/books?q=butler":        {"Kindred"},
-		"/api/v0/books?q=100%25":        {},
-		"/api/v0/books?format=pdf":      {"Kindred"},
-		"/api/v0/books?status=unread":   {"A Wizard of Earthsea"},
-		"/api/v0/books?status=reading":  {"The Hobbit", "Kindred"},
-		"/api/v0/books?status=finished": {"The Tombs of Atuan"},
+		"/api/v1/books":                 {"The Hobbit", "Kindred", "The Tombs of Atuan", "A Wizard of Earthsea"},
+		"/api/v1/books?sort=title":      {"The Hobbit", "Kindred", "The Tombs of Atuan", "A Wizard of Earthsea"},
+		"/api/v1/books?sort=author":     {"Kindred", "The Tombs of Atuan", "A Wizard of Earthsea", "The Hobbit"},
+		"/api/v1/books?sort=added":      {"The Tombs of Atuan", "A Wizard of Earthsea", "Kindred", "The Hobbit"},
+		"/api/v1/books?sort=recent":     {"The Hobbit", "The Tombs of Atuan", "Kindred", "A Wizard of Earthsea"},
+		"/api/v1/books?q=EARTHSEA":      {"The Tombs of Atuan", "A Wizard of Earthsea"},
+		"/api/v1/books?q=butler":        {"Kindred"},
+		"/api/v1/books?q=100%25":        {},
+		"/api/v1/books?format=pdf":      {"Kindred"},
+		"/api/v1/books?status=unread":   {"A Wizard of Earthsea"},
+		"/api/v1/books?status=reading":  {"The Hobbit", "Kindred"},
+		"/api/v1/books?status=finished": {"The Tombs of Atuan"},
 	} {
 		if got := l.titles(path); !slices.Equal(got, want) {
 			t.Errorf("%s = %v, want %v", path, got, want)
@@ -177,7 +177,7 @@ func TestListBooks_SortsAndFilters(t *testing.T) {
 	}
 
 	var list []books.BookJSON
-	l.get("/api/v0/books?q=kindred", &list)
+	l.get("/api/v1/books?q=kindred", &list)
 	if len(list) != 1 {
 		t.Fatalf("kindred = %+v", list)
 	}
@@ -190,12 +190,12 @@ func TestListBooks_SortsAndFilters(t *testing.T) {
 
 	// Another account has no reading state of its own.
 	l.principal = accessutil.System
-	if got := l.titles("/api/v0/books?status=unread"); len(got) != 4 {
+	if got := l.titles("/api/v1/books?status=unread"); len(got) != 4 {
 		t.Errorf("another account's unread = %v", got)
 	}
 
 	for _, bad := range []string{"sort=bogus", "status=bogus", "format=bogus", "limit=0", "limit=501", "limit=x", "cursor=nope"} {
-		if w := doGet(l.engine, "/api/v0/books?"+bad); w.Code != http.StatusBadRequest {
+		if w := doGet(l.engine, "/api/v1/books?"+bad); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", bad, w.Code)
 		}
 	}
@@ -206,7 +206,7 @@ func TestListBooks_Paging(t *testing.T) {
 	l := newLibrary(t)
 	seed(t, l)
 	for _, sort := range []string{"title", "author", "added", "recent"} {
-		want := l.titles("/api/v0/books?sort=" + sort)
+		want := l.titles("/api/v1/books?sort=" + sort)
 		got := []string{}
 		cursor := ""
 		for page := 0; ; page++ {
@@ -214,7 +214,7 @@ func TestListBooks_Paging(t *testing.T) {
 				t.Fatalf("%s: more pages than books", sort)
 			}
 			var list []books.BookJSON
-			cursor = l.get("/api/v0/books?limit=3&sort="+sort+"&cursor="+cursor, &list)
+			cursor = l.get("/api/v1/books?limit=3&sort="+sort+"&cursor="+cursor, &list)
 			for _, b := range list {
 				got = append(got, b.Title)
 			}
@@ -226,9 +226,9 @@ func TestListBooks_Paging(t *testing.T) {
 			t.Errorf("%s pages = %v, want %v", sort, got, want)
 		}
 	}
-	if w := doGet(l.engine, "/api/v0/books?limit=1&sort=title"); w.Header().Get(books.NextCursorHeader) == "" {
+	if w := doGet(l.engine, "/api/v1/books?limit=1&sort=title"); w.Header().Get(books.NextCursorHeader) == "" {
 		t.Fatal("no cursor")
-	} else if w := doGet(l.engine, "/api/v0/books?sort=added&cursor="+w.Header().Get(books.NextCursorHeader)); w.Code != http.StatusBadRequest {
+	} else if w := doGet(l.engine, "/api/v1/books?sort=added&cursor="+w.Header().Get(books.NextCursorHeader)); w.Code != http.StatusBadRequest {
 		t.Errorf("a title cursor under added = %d, want 400", w.Code)
 	}
 }
@@ -237,7 +237,7 @@ func TestListBookGroups(t *testing.T) {
 	l := newLibrary(t)
 	seed(t, l)
 	var authors []books.GroupJSON
-	l.get("/api/v0/books/authors", &authors)
+	l.get("/api/v1/books/authors", &authors)
 	want := []books.GroupJSON{
 		{Name: "J. R. R. Tolkien", BookCount: 1, Cover: &books.CoverRefJSON{BookRefJSON: books.BookRefJSON{RelPath: "hobbit.epub"}}},
 		{Name: "Octavia E. Butler", BookCount: 1},
@@ -247,7 +247,7 @@ func TestListBookGroups(t *testing.T) {
 		t.Errorf("authors = %s", groupsString(authors))
 	}
 	var series []books.GroupJSON
-	l.get("/api/v0/books/series", &series)
+	l.get("/api/v1/books/series", &series)
 	if !groupsEqual(series, []books.GroupJSON{{Name: "Earthsea", BookCount: 2, Cover: &books.CoverRefJSON{BookRefJSON: books.BookRefJSON{RelPath: "earthsea/tombs.epub"}}}}) {
 		t.Errorf("series = %s", groupsString(series))
 	}
@@ -260,21 +260,21 @@ func TestListBooks_BeforeBackfill(t *testing.T) {
 	l.write("shelf/Moby Dick.epub")
 	l.write("shelf/Notes.pdf")
 	var list []books.BookJSON
-	l.get("/api/v0/books?format=epub&q=moby", &list)
+	l.get("/api/v1/books?format=epub&q=moby", &list)
 	if len(list) != 1 || list[0].Title != "Moby Dick" || list[0].Format != "epub" || list[0].RelPath != "shelf/Moby Dick.epub" {
 		t.Errorf("before backfill = %+v", list)
 	}
-	if got := l.titles("/api/v0/books?status=reading"); len(got) != 0 {
+	if got := l.titles("/api/v1/books?status=reading"); len(got) != 0 {
 		t.Errorf("reading before backfill = %v", got)
 	}
 	var authors []books.GroupJSON
-	l.get("/api/v0/books/authors", &authors)
+	l.get("/api/v1/books/authors", &authors)
 	if len(authors) != 0 {
 		t.Errorf("authors before backfill = %v", authors)
 	}
 
 	l.backfill()
-	if got := l.titles("/api/v0/books"); !slices.Equal(got, []string{"Moby Dick", "Notes"}) {
+	if got := l.titles("/api/v1/books"); !slices.Equal(got, []string{"Moby Dick", "Notes"}) {
 		t.Errorf("after backfill = %v", got)
 	}
 }

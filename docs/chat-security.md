@@ -27,7 +27,7 @@ kemSeed = HKDF-Expand(HKDF-Extract(boxSeed), "quark-chat-kem-v1", 32)
 ```
 
 An account whose keys were stored before #5244 has no X-Wing key on the Quark. The app publishes it with
-`PUT /api/v0/chat/keys/me`, wraps unchanged, the next time it unlocks the identity, and until then the account is
+`PUT /api/v1/chat/keys/me`, wraps unchanged, the next time it unlocks the identity, and until then the account is
 not pending for any grant.
 
 The two seeds, 64 bytes, leave the device only encrypted, and they
@@ -45,7 +45,7 @@ it) in the browser.
 
 The app never sends the Quark a secret that opens a wrap, apart from the one move of a legacy account to keys (see
 [The legacy claim](#what-it-doesnt-protect-against)). Each secret goes through one Argon2id run over the
-account's 16-byte auth salt (`GET /api/v0/auth/salt`), and HKDF-SHA256 splits the result into a key the Quark is
+account's 16-byte auth salt (`GET /api/v1/auth/salt`), and HKDF-SHA256 splits the result into a key the Quark is
 sent and keys that wrap what the account encrypts and stay on the device:
 
 ```text
@@ -116,8 +116,8 @@ stores a weaker one.
 | Setup                         | Generates the phrase and sends only its `recoveryKey`, then generates the identity, wraps it under the password and the phrase it shows, and uploads it |
 | Sign-in, no keys yet          | An account from before chat: generates and uploads, wrapped under the password only; Chat then prompts **Add recovery phrase** until a phrase wrap is added |
 | Sign-in                       | Downloads the wraps and opens the password one with the password from the form. A first-scheme password wrap is re-wrapped under `wrapKey` |
-| Sign-in, no recovery key      | `POST /auth/login` answers `legacyRecovery: true`, as for an admin-created account's first sign-in: the app opens or makes the identity, generates a phrase, wraps the identity under it, and sends `recoveryKey` and the new row to `PUT /api/v0/auth/recovery-key`. Only after its 204 does it show the phrase |
-| Add missing phrase wrap       | Prompts for the password and existing recovery phrase from Chat or Vault; derives `recoveryKey` and re-wrapped `chatKeys` / `vaultKey`, sends `currentRecoveryKey` to `PUT /api/v0/auth/recovery-key`, which verifies the stored key hash before writing anything and leaves the recovery key unchanged |
+| Sign-in, no recovery key      | `POST /auth/login` answers `legacyRecovery: true`, as for an admin-created account's first sign-in: the app opens or makes the identity, generates a phrase, wraps the identity under it, and sends `recoveryKey` and the new row to `PUT /api/v1/auth/recovery-key`. Only after its 204 does it show the phrase |
+| Add missing phrase wrap       | Prompts for the password and existing recovery phrase from Chat or Vault; derives `recoveryKey` and re-wrapped `chatKeys` / `vaultKey`, sends `currentRecoveryKey` to `PUT /api/v1/auth/recovery-key`, which verifies the stored key hash before writing anything and leaves the recovery key unchanged |
 | Recovery                      | Sends `recoveryKey`, never the phrase, to fetch the wraps and to reset the password; opens the phrase wrap with the phrase's `wrapKey`, or an older one with Argon2id of the phrase, and sends both re-wrapped |
 | Recovery, Quark-made phrase   | The Quark answers `legacyRecovery: true`, so the app has to send the phrase, once. Generates a new one, sends its key as `newRecoveryKey` with the reset, wraps the identity under it, and shows it after the reset |
 | Restart on a phone or desktop | Reads the unwrapped seeds back from the platform keystore (`flutter_secure_storage`)  |
@@ -129,7 +129,7 @@ Keys made at a later sign-in start without a phrase wrap, because the app has no
 user confirms it. That covers accounts someone requested (#1908) from an app that generates the phrase (shown at
 request time, before there is a session to upload keys with). When such an identity (or vault key) unlocks without a
 phrase wrap, Chat and Vault surface an **Add recovery phrase** banner; submitting the password and existing recovery
-phrase confirms `currentRecoveryKey` via `PUT /api/v0/auth/recovery-key` and stores both wraps atomically without
+phrase confirms `currentRecoveryKey` via `PUT /api/v1/auth/recovery-key` and stores both wraps atomically without
 rotating the phrase. If recovery runs before that backup is added, chat creates a fresh identity (leaving earlier
 history sealed) and the recovery screen warns that any unwrapped vault could not be carried forward. Accounts from
 setup get their chat keys while the phrase is on screen. An account with no recovery key, an admin-created one or one
@@ -172,18 +172,18 @@ malicious Quark cannot silently substitute a member's public key after first con
 
 ### Routes
 
-- `GET /api/v0/chat/keys/me`: the caller's row, wraps included, or 404 before it has one.
-- `PUT /api/v0/chat/keys/me`: create or replace it. The Quark checks sizes and caps the body at 8 KiB.
-- `GET /api/v0/chat/keys/:userId`: an active account's public keys (`kemPublicKey` only once it has published one), to any signed-in account. Never a wrap.
-- `POST /api/v0/auth/recover/keys`: no session, rate-limited like sign-in. Checks the `recoveryKey`, or for an
+- `GET /api/v1/chat/keys/me`: the caller's row, wraps included, or 404 before it has one.
+- `PUT /api/v1/chat/keys/me`: create or replace it. The Quark checks sizes and caps the body at 8 KiB.
+- `GET /api/v1/chat/keys/:userId`: an active account's public keys (`kemPublicKey` only once it has published one), to any signed-in account. Never a wrap.
+- `POST /api/v1/auth/recover/keys`: no session, rate-limited like sign-in. Checks the `recoveryKey`, or for an
   account that has none yet the raw phrase, and returns the wraps, so the app can open them before it resets the
   password.
-- `POST /api/v0/auth/recover` takes an optional `chatKeys` with the re-wrapped row and stores it in the password
+- `POST /api/v1/auth/recover` takes an optional `chatKeys` with the re-wrapped row and stores it in the password
   reset's transaction.
-- `PUT /api/v0/auth/recovery-key`: with a session and the `authKey` re-confirmed, either stores a new `recoveryKey`
+- `PUT /api/v1/auth/recovery-key`: with a session and the `authKey` re-confirmed, either stores a new `recoveryKey`
   (clearing any Quark-made phrase), or confirms `currentRecoveryKey` against the account's stored hash without
   rotating it (#3530), storing the re-wrapped `chatKeys` and/or `vaultKey` in one transaction.
-- `PUT /api/v0/auth/password`: with a session and the current `authKey` re-confirmed, stores the new password's
+- `PUT /api/v1/auth/password`: with a session and the current `authKey` re-confirmed, stores the new password's
   `authKey` and the row re-wrapped under it in one transaction.
 
 ## Channel keys
@@ -287,7 +287,7 @@ its channel is deleted before the next sweep.
 
 ### Hiding history from new members (#4426)
 
-A holder of `manage_channel`, or an admin, can turn on `hideHistory` (`PATCH /api/v0/chat/channels/:id`). Then
+A holder of `manage_channel`, or an admin, can turn on `hideHistory` (`PATCH /api/v1/chat/channels/:id`). Then
 someone added to the channel reads only what is sent from when they joined, and the keys enforce it, not the app:
 
 - **Join points.** `chat_channel_joins` holds, for each member, the first version they may hold. Turning the
@@ -322,7 +322,7 @@ have to hold the old version. Messages from then on use the new key. The Quark r
 unless `rotationNeeded` is true, with 409, so a member can't bury the channel under versions nobody needs (#2485).
 
 An admin who holds `read_messages` may create the next version anyway, with
-`POST /api/v0/chat/channels/:id/keys/regenerate` (#3455). That is how a channel opens when its only holder has
+`POST /api/v1/chat/channels/:id/keys/regenerate` (#3455). That is how a channel opens when its only holder has
 not been online since the other members published keys. Another member gets 403. The route records the same
 `key_created` event and shares the key-version rate limit, so an admin cannot flood versions either. It does
 not hand anyone the previous version: the admin's client grants only the new key.
@@ -356,16 +356,16 @@ verified out of band.
 
 All need `read_messages`: anyone else gets 404, delegated managers and admins included. Regenerating a key also needs an admin.
 
-- `GET /api/v0/chat/channels/:id/keys` returns the versions, the current one, the caller's own grants, and
+- `GET /api/v1/chat/channels/:id/keys` returns the versions, the current one, the caller's own grants, and
   `rotationNeeded`.
-- `POST /api/v0/chat/channels/:id/keys` creates the next version with the caller's own grant.
-- `POST /api/v0/chat/channels/:id/keys/regenerate` does the same when `rotationNeeded` is false. Admin only;
+- `POST /api/v1/chat/channels/:id/keys` creates the next version with the caller's own grant.
+- `POST /api/v1/chat/channels/:id/keys/regenerate` does the same when `rotationNeeded` is false. Admin only;
   another member with `read_messages` gets 403. It shares the key-version rate limit.
-- `GET /api/v0/chat/channels/:id/keys/pending` returns the grants the caller can fill.
-- `POST /api/v0/chat/channels/:id/keys/grants` uploads grants for versions the caller holds.
-- `DELETE /api/v0/chat/channels/:id/keys/grants/:version?format=2` deletes the caller's own grant of a version.
-- `GET /api/v0/chat/channels/:id/events` returns the channel's events.
-- `PUT /api/v0/chat/channels/:id/events/:eventId/signature` lets the actor sign an event, once.
+- `GET /api/v1/chat/channels/:id/keys/pending` returns the grants the caller can fill.
+- `POST /api/v1/chat/channels/:id/keys/grants` uploads grants for versions the caller holds.
+- `DELETE /api/v1/chat/channels/:id/keys/grants/:version?format=2` deletes the caller's own grant of a version.
+- `GET /api/v1/chat/channels/:id/events` returns the channel's events.
+- `PUT /api/v1/chat/channels/:id/events/:eventId/signature` lets the actor sign an event, once.
 
 ## Messages
 
@@ -464,10 +464,10 @@ database reset deletes the library.
 `chat_emoji_changed` goes to every signed-in app when an emoji is added or removed. It carries no name, only the cue
 to fetch the list again.
 
-- `GET /api/v0/chat/emoji` lists every emoji's name and version.
-- `GET /api/v0/chat/emoji/:name?v=<version>` serves its PNG.
-- `PUT /api/v0/chat/emoji/:name` adds one from the multipart field `file`.
-- `DELETE /api/v0/chat/emoji/:name` removes one. Admins only.
+- `GET /api/v1/chat/emoji` lists every emoji's name and version.
+- `GET /api/v1/chat/emoji/:name?v=<version>` serves its PNG.
+- `PUT /api/v1/chat/emoji/:name` adds one from the multipart field `file`.
+- `DELETE /api/v1/chat/emoji/:name` removes one. Admins only.
 
 ### Side conversations
 
@@ -499,7 +499,7 @@ reply names its root in the clear: `root_id` on the stored row, `rootId` on the 
 - **Deleting the root keeps the branch.** The root becomes a tombstone like any deleted message, and its replies
   stay readable and open to new ones.
 - **Older clients never see a branch.** The channel's message list, its live `chat_message_created` events as the
-  app reads them, and its unread count all leave branch replies out. `GET /api/v0/chat/messages/:id/replies`
+  app reads them, and its unread count all leave branch replies out. `GET /api/v1/chat/messages/:id/replies`
   pages a branch, with the channel route's `before`, `after` and `limit`, and only for holders of
   `read_messages`.
 - **The parent shows a summary.** Each message in a channel page carries `branch`, `{replyCount, lastReplyAt}`,
@@ -507,7 +507,7 @@ reply names its root in the clear: `root_id` on the stored row, `rootId` on the 
   `chat_branch_changed` (`channelId`, `messageId` of the root, `replyCount`, and `lastReplyAt` unless the count is
   0) to the channel's readers, and, like every message event, never to an admin who is not one. The count and the
   time follow from `root_id` and `created_at`, so they reveal nothing the `root_id` column did not.
-- **A channel's branches are listed** (#4351). `GET /api/v0/chat/channels/:id/branches` pages the roots with at
+- **A channel's branches are listed** (#4351). `GET /api/v1/chat/channels/:id/branches` pages the roots with at
   least one live reply, each with its summary, newest last reply first, by a `before` cursor on that reply's id. It
   needs `read_messages`, as the channel's messages do, so a non-member admin of a direct message gets 404. It
   says nothing the summaries on the channel's pages did not. A quiet branch folding away is the app's drawing: no
@@ -552,7 +552,7 @@ Quark or in the app, so the readers see "(edited)" and the text as it is now.
 - **Live.** `chat_message_created` and `chat_message_edited` carry the whole stored row, the edit without its
   reactions, and `chat_message_deleted` carries the id and channel. All three go to the channel's readers, the
   members holding `read_messages`, over the existing
-  `/api/v0/events` socket, and **only** to them. A delegated manager hears neither, and neither does an admin who
+  `/api/v1/events` socket, and **only** to them. A delegated manager hears neither, and neither does an admin who
   isn't a reader, unlike every other event.
 - **Catch-up.** The socket drops events when a client falls behind, and it has no replay. So the app never
   trusts it alone: when a channel opens, and on every reconnect, it fetches `?after=` the newest id it holds.
@@ -562,7 +562,7 @@ Quark or in the app, so the readers see "(edited)" and the text as it is now.
 
 ### Typing
 
-While someone writes, their app tells the channel so (#2426): `POST /api/v0/chat/channels/:id/typing`, with no
+While someone writes, their app tells the channel so (#2426): `POST /api/v1/chat/channels/:id/typing`, with no
 body, at most every few seconds, and the Quark passes `chat_typing` with the channel and the account to the
 channel's other readers. Their apps show it for a few seconds and let it lapse unless another arrives.
 
@@ -578,7 +578,7 @@ channel's other readers. Their apps show it for a few seconds and let it lapse u
 ### Presence (#4636)
 
 The app shows a dot on a person who has Quark open, in a channel's member list and on a direct message. An account
-is **online** while it has at least one live `/api/v0/events` socket, and for about 30 seconds after its last one
+is **online** while it has at least one live `/api/v1/events` socket, and for about 30 seconds after its last one
 closes, so a phone changing networks doesn't flicker offline and back.
 
 - **Who sees it:** an account sees the presence of the accounts it shares at least one channel or direct message
@@ -586,7 +586,7 @@ closes, so a phone changing networks doesn't flicker offline and back.
   isn't a reader, get nothing through that channel.
 - **Never through an anonymous channel.** Sharing one shares no presence, and its member list shows none: a dot
   beside an alias that comes and goes with a known person's dot elsewhere would unmask them.
-- `GET /api/v0/chat/presence` gives the ids of the online accounts the caller may see, for the first paint and to
+- `GET /api/v1/chat/presence` gives the ids of the online accounts the caller may see, for the first paint and to
   catch up after a reconnect. `chat_presence_changed`, with the account and whether it is online, reaches the same
   accounts when someone comes or goes, and no one else.
 - It lives in memory only: no table, nothing logged. A restart starts with everyone offline, and the sockets
@@ -598,8 +598,8 @@ closes, so a phone changing networks doesn't flicker offline and back.
 ### Slow mode (#4434)
 
 A channel's managers can hold each member to one post every so often, from 5 seconds to 6 hours:
-`PATCH /api/v0/chat/channels/:id` with `slowModeSeconds`, 0 for off. It needs `manage_channel`, like the name and
-topic. The Quark enforces it on `POST /api/v0/chat/channels/:id/messages`: a post sooner than that after the
+`PATCH /api/v1/chat/channels/:id` with `slowModeSeconds`, 0 for off. It needs `manage_channel`, like the name and
+topic. The Quark enforces it on `POST /api/v1/chat/channels/:id/messages`: a post sooner than that after the
 poster's previous one in the channel, a side-conversation reply or a deleted message included, is 429 with
 `Retry-After` and is not stored. A retry of a post it already stored is still answered with that post. Reactions,
 poll answers and edits are not posts and never wait. Admins and holders of `manage_channel` or `delete_messages`
@@ -613,13 +613,13 @@ are exempt.
 ### Auto-delete (#4361)
 
 A channel can delete its messages once they are a set number of days old: `PUT
-/api/v0/chat/channels/:id/retention` with `{days}`, 1 to 3650, or 0 to keep them forever, which every channel
+/api/v1/chat/channels/:id/retention` with `{days}`, 1 to 3650, or 0 to keep them forever, which every channel
 starts on. It needs `manage_channel` or an admin, like the name and topic; in a direct message either member may,
 and nobody else. Every member reads the period as `retentionDays` on the channel list. A change records a
 `retention_set` channel event with payload `{"days"}`, which the actor's client signs like any other.
 
 The Quark enforces it, not the clients: an hourly job finds every live message older than its channel's period,
-counted from `created_at`, and deletes it through the same path as `DELETE /api/v0/chat/messages/:id`. The
+counted from `created_at`, and deletes it through the same path as `DELETE /api/v1/chat/messages/:id`. The
 ciphertext is wiped and the row stays as a tombstone, the attachment rows and ciphertext files go, the reactions
 and the poll go with the tombstone, and `chat_message_deleted` tells every open client. A client that was offline
 reads the tombstones on its next fetch. An edit doesn't reset the age.
@@ -736,7 +736,7 @@ and never touches the Quark before its scheduled delivery time:
   browser tab) alongside `scheduledFor`. The Quark holds no scheduled-message table, sees no timer, and cannot read
   or announce a scheduled draft early; editing, **Send now**, or **Cancel** happens purely on the device.
 - **What the Quark sees when it sends.** Once `scheduledFor` arrives and the device is online with chat unlocked,
-  the outbox flushes the entry as an ordinary `POST /api/v0/chat/channels/:id/messages` (re-encrypting under the
+  the outbox flushes the entry as an ordinary `POST /api/v1/chat/channels/:id/messages` (re-encrypting under the
   channel's latest key version first if the channel key rotated while it waited). The Quark sees only the actual
   send timestamp and ciphertext length.
 - **Late delivery while offline.** If the sender's device was offline, asleep, or locked when `scheduledFor` passed
@@ -848,44 +848,44 @@ named, non-anonymous channel (`general` by default).
   `dedupeKey` is non-empty and a 20-notices-per-hour cap per channel so a flapping background job cannot flood
   chat. Notices never carry private file paths, share tokens, passwords, or private calendar titles. The hourly
   retention sweep deletes notices older than 90 days, and sooner in any channel whose `retentionDays` is shorter.
-- **Who reads and who configures.** `GET /api/v0/chat/channels/:id/notices` and `chat_system_notice` events
+- **Who reads and who configures.** `GET /api/v1/chat/channels/:id/notices` and `chat_system_notice` events
   reach only accounts holding `read_messages` on the channel (`404` otherwise, delegated managers and non-member
-  admins included; `400` on direct messages). `GET /api/v0/chat/notices/settings` returns the household notice
+  admins included; `400` on direct messages). `GET /api/v1/chat/notices/settings` returns the household notice
   settings to any signed-in Chat user (omitting `channelName` if a non-admin is not in a private target channel),
-  and `PUT /api/v0/chat/notices/settings` is admin-only (`403` otherwise) and refuses direct messages and
+  and `PUT /api/v1/chat/notices/settings` is admin-only (`403` otherwise) and refuses direct messages and
   anonymous channels (`400`).
 
 ### Routes
 
 All need `read_messages`: anyone else gets 404, delegated managers and admins included.
 
-- `POST /api/v0/chat/channels/:id/messages` takes `{ciphertext, keyVersion}`, and `rootId` for a branch reply,
+- `POST /api/v1/chat/channels/:id/messages` takes `{ciphertext, keyVersion}`, and `rootId` for a branch reply,
   and needs `send_messages`. A reader without it gets 403.
-- `GET /api/v0/chat/channels/:id/messages?before=<id>&limit=50` pages backward, and `?after=<id>` pages forward.
+- `GET /api/v1/chat/channels/:id/messages?before=<id>&limit=50` pages backward, and `?after=<id>` pages forward.
   Branch replies are left out.
-- `GET /api/v0/chat/messages/:id/replies` pages the replies to a message the same way.
-- `PUT /api/v0/chat/messages/:id` takes `{ciphertext, keyVersion}` and is allowed for the author alone, while
+- `GET /api/v1/chat/messages/:id/replies` pages the replies to a message the same way.
+- `PUT /api/v1/chat/messages/:id` takes `{ciphertext, keyVersion}` and is allowed for the author alone, while
   they hold `read_messages`. Another reader gets 403.
-- `DELETE /api/v0/chat/messages/:id` is allowed for the author or a holder of `delete_messages`, while they hold
+- `DELETE /api/v1/chat/messages/:id` is allowed for the author or a holder of `delete_messages`, while they hold
   `read_messages`.
-- `PUT /api/v0/chat/messages/:id/saved` saves a live message to the caller's list. `DELETE` on the same path
+- `PUT /api/v1/chat/messages/:id/saved` saves a live message to the caller's list. `DELETE` on the same path
   takes it off, and needs no access to the channel, since it only touches the caller's own list.
-  `GET /api/v0/chat/saved?before=<save id>&limit=50` pages the list, most recently saved first.
-- `GET /api/v0/chat/channels/:id/pins` lists the channel's live pinned messages, most recently pinned first,
-  capped at 25. `POST /api/v0/chat/channels/:id/pins` with `{messageId}` pins a live message in the channel
-  (`409` at 25 pins), and `DELETE /api/v0/chat/channels/:id/pins/:messageId` unpins it; both writes need
+  `GET /api/v1/chat/saved?before=<save id>&limit=50` pages the list, most recently saved first.
+- `GET /api/v1/chat/channels/:id/pins` lists the channel's live pinned messages, most recently pinned first,
+  capped at 25. `POST /api/v1/chat/channels/:id/pins` with `{messageId}` pins a live message in the channel
+  (`409` at 25 pins), and `DELETE /api/v1/chat/channels/:id/pins/:messageId` unpins it; both writes need
   `send_messages`, `delete_messages` or `manage_channel` alongside `read_messages` (`403` for a read-only
   `Viewer`).
-- `GET /api/v0/chat/channels/:id/resources` lists the channel's standing resources, most recently attached
-  first, capped at 25. `POST /api/v0/chat/channels/:id/resources` with
+- `GET /api/v1/chat/channels/:id/resources` lists the channel's standing resources, most recently attached
+  first, capped at 25. `POST /api/v1/chat/channels/:id/resources` with
   `{keyVersion, ciphertext, nonce, signature?, signingPubKey?}` attaches a sealed resource (`409` at 25
-  resources), and `DELETE /api/v0/chat/channels/:id/resources/:resourceId` removes the link from the channel
+  resources), and `DELETE /api/v1/chat/channels/:id/resources/:resourceId` removes the link from the channel
   without touching the underlying file or album; both writes need `manage_channel` alongside `read_messages`
   (or an admin reading a non-DM channel; `403` for readers without `manage_channel`).
-- `GET /api/v0/chat/channels/:id/notices?before=<id>&limit=50` lists the channel's local system notices, newest
+- `GET /api/v1/chat/channels/:id/notices?before=<id>&limit=50` lists the channel's local system notices, newest
   first, capped at 100, each explicitly marked `encrypted: false`. Needs `read_messages` (`404` otherwise,
-  non-member admins included; `400` on a direct message). `GET /api/v0/chat/notices/settings` reads household
-  system notice settings, and `PUT /api/v0/chat/notices/settings` updates them (admins only, `403` otherwise).
+  non-member admins included; `400` on a direct message). `GET /api/v1/chat/notices/settings` reads household
+  system notice settings, and `PUT /api/v1/chat/notices/settings` updates them (admins only, `403` otherwise).
 
 ## Attachments
 
@@ -912,7 +912,7 @@ how many bytes they are. It does not see the name, the media type, the thumbnail
 
 The ciphertext is one file per attachment, addressed by an id the client chooses (64 lowercase hex characters):
 
-- `PUT /api/v0/chat/channels/:id/attachments/:attachmentId` writes that file. It needs `attach_files`, which the
+- `PUT /api/v1/chat/channels/:id/attachments/:attachmentId` writes that file. It needs `attach_files`, which the
   Member preset carries and which needs `read_messages`. A reader without it gets 403. Anyone without
   `read_messages` gets 404, delegated managers and admins included. The same id a second time is 409.
 - `GET` on the same path serves the ciphertext and honors a `Range` request. While `message_id` is null, only the
@@ -1036,8 +1036,8 @@ the oldest, which also picks up deletions the socket dropped.
 
 ### Routes
 
-- `POST /api/v0/chat/messages/:id/reactions` takes `{ciphertext, keyVersion}`.
-- `DELETE /api/v0/chat/reactions/:id` removes one.
+- `POST /api/v1/chat/messages/:id/reactions` takes `{ciphertext, keyVersion}`.
+- `DELETE /api/v1/chat/reactions/:id` removes one.
 
 ## Polls
 
@@ -1152,11 +1152,11 @@ closed, and the answers the caller may see.
 
 ### Routes
 
-- `POST /api/v0/chat/channels/:id/messages` takes an optional
+- `POST /api/v1/chat/channels/:id/messages` takes an optional
   `poll: {closesAt?, allowChange, anonymous, resultsAfterClose}`.
-- `PUT /api/v0/chat/messages/:id/answer` takes `{ciphertext, keyVersion}`.
-- `GET /api/v0/chat/messages/:id/answers` lists the answers the caller may see.
-- `POST /api/v0/chat/messages/:id/close` closes a poll for its author.
+- `PUT /api/v1/chat/messages/:id/answer` takes `{ciphertext, keyVersion}`.
+- `GET /api/v1/chat/messages/:id/answers` lists the answers the caller may see.
+- `POST /api/v1/chat/messages/:id/close` closes a poll for its author.
 
 ## Read markers
 
@@ -1211,18 +1211,18 @@ account never touched. The Quark still never learns who was mentioned.
 
 ### Routes
 
-- `PUT /api/v0/chat/channels/:id/read` takes `{messageId}` and needs `read_messages`: anyone else gets 404,
+- `PUT /api/v1/chat/channels/:id/read` takes `{messageId}` and needs `read_messages`: anyone else gets 404,
   delegated managers and admins included, and so does an id that names no message in the channel.
-- `PUT /api/v0/chat/messages/:id/read` takes `{messageId}`, a reply in the side conversation of message `:id`,
+- `PUT /api/v1/chat/messages/:id/read` takes `{messageId}`, a reply in the side conversation of message `:id`,
   under the same rules (#4349).
-- `GET /api/v0/chat/channels` carries `unreadCount`, `branchUnreadCount` (involved branches) and
+- `GET /api/v1/chat/channels` carries `unreadCount`, `branchUnreadCount` (involved branches) and
   `otherBranchUnreadCount` (every other branch) on each channel.
 
 ## Direct messages
 
 A direct message (#2423) is a channel of kind `dm`: no name, and a fixed set of accounts, each holding the Member
 set (`read_messages`, `send_messages`, `add_reactions`, `attach_files`). Its keys, grants, events and messages take
-the channel path above unchanged, so everything said there holds. `POST /api/v0/chat/dms` opens the one for a set
+the channel path above unchanged, so everything said there holds. `POST /api/v1/chat/dms` opens the one for a set
 of accounts, or makes it.
 
 ### What the Quark sees
@@ -1267,7 +1267,7 @@ an account is ever served under a pseudonym, or the other way round. A direct me
   points at an account listed by its id in a channel that isn't anonymous. The channel list gives `createdBy` as
   the creator's pseudonym and the caller's own pseudonym as `selfId`.
 - **An admin, and a holder of `manage_members`,** see the account beside its `pseudonymId` and `alias` in the
-  member list, and may rename any alias with `PUT /api/v0/chat/channels/:id/members/alias`, by account id or
+  member list, and may rename any alias with `PUT /api/v1/chat/channels/:id/members/alias`, by account id or
   pseudonym.
 - **Every member may rename themselves** on the same route, naming their own `selfId` (or account id). Naming
   anyone else without `manage_members` is 403, whether or not the id is someone's, so it says nothing about who
@@ -1325,7 +1325,7 @@ The channel identity's X-Wing key comes from `boxSeed'` exactly as the account's
 `ChatCrypto.channelIdentity` is the construction. Every device holding the account's seeds derives the same keys,
 so nothing new is stored, wrapped or synced. Channel ids are never reused, so no two channels share keys.
 
-The app publishes the public halves with `PUT /api/v0/chat/channels/:id/keys/me`
+The app publishes the public halves with `PUT /api/v1/chat/channels/:id/keys/me`
 (`{boxPublicKey, signPublicKey, kemPublicKey}`, 32, 32 and 1216 bytes, base64), which answers the caller's `selfId` and makes the
 pseudonym if it is the first. It publishes for every anonymous channel it lists, once per session, and for a
 channel it manages without being listed in it, as an admin outside a channel does. The Quark keeps the keys on the
@@ -1338,7 +1338,7 @@ In an anonymous channel the Quark then reads those keys wherever it would read t
 `kemPublicKey` is the recipient's channel X-Wing key, and a member is pending only once they have published one. A
 grant, an own grant of a new version, and an event are checked against, and stored with, the caller's channel
 signing key as `granterSignKey` or `signerSignKey`. A caller who has not published gets 404, and a signature made
-with the account key is 400. `GET /api/v0/chat/keys/:userId` is unchanged and serves account keys only, which
+with the account key is 400. `GET /api/v1/chat/keys/:userId` is unchanged and serves account keys only, which
 nothing in an anonymous channel matches.
 
 The app trusts the Quark for this binding exactly as it does for account keys: a grant or event verifies against
@@ -1386,7 +1386,7 @@ an [anonymous channel](#anonymous-channels).
 
 ### Who sees what
 
-- `GET /api/v0/chat/nicknames` gives every active account's nickname, beside its id and username, to anyone with
+- `GET /api/v1/chat/nicknames` gives every active account's nickname, beside its id and username, to anyone with
   Chat. Any signed-in account can already list those ids and usernames. **No other route or event carries a
   nickname**: the app puts them over the ids and usernames it already has.
 - A label comes with its account in the member list of that one channel, so only those who can read the list see it.
@@ -1458,10 +1458,10 @@ An alias must not give its account away, and a nickname must not help. Each path
 
 ### Routes
 
-- `GET /api/v0/chat/nicknames`, and `PUT /api/v0/chat/nickname` with `{nickname}` for one's own; blank clears it.
-- `DELETE /api/v0/chat/nicknames/:userId` clears someone's, for an admin.
-- `PUT /api/v0/chat/channels/:id/label` with `{label}` sets one's own label in a chat one is in; blank clears it.
-- `DELETE /api/v0/chat/channels/:id/labels/:userId` clears someone's, for an admin. A direct message is 404 to an
+- `GET /api/v1/chat/nicknames`, and `PUT /api/v1/chat/nickname` with `{nickname}` for one's own; blank clears it.
+- `DELETE /api/v1/chat/nicknames/:userId` clears someone's, for an admin.
+- `PUT /api/v1/chat/channels/:id/label` with `{label}` sets one's own label in a chat one is in; blank clears it.
+- `DELETE /api/v1/chat/channels/:id/labels/:userId` clears someone's, for an admin. A direct message is 404 to an
   admin outside it.
 
 ## Household admin controls
@@ -1505,13 +1505,13 @@ turning a household admin into a content moderator or breaking end-to-end encryp
 
 All require a household admin (`403` otherwise):
 
-- `GET /api/v0/chat/admin/overview` returns named channel storage, member/owner counts, key health, household
+- `GET /api/v1/chat/admin/overview` returns named channel storage, member/owner counts, key health, household
   totals, and active household members with their direct non-default channel counts.
-- `GET /api/v0/chat/admin/events?before=<id>&limit=50` pages named-channel system events newest first, with
+- `GET /api/v1/chat/admin/events?before=<id>&limit=50` pages named-channel system events newest first, with
   `verified` and `retentionDays: 90`.
-- `POST /api/v0/chat/admin/channels/:id/transfer-ownership` with `{userId}` grants full Owner permissions on a
+- `POST /api/v1/chat/admin/channels/:id/transfer-ownership` with `{userId}` grants full Owner permissions on a
   named channel to an active account under the channel lock and records a visible `member_set` event.
-- `POST /api/v0/chat/admin/users/:userId/remove-from-channels` with `{transferOwnershipToUserId?}` removes the
+- `POST /api/v1/chat/admin/users/:userId/remove-from-channels` with `{transferOwnershipToUserId?}` removes the
   account's direct membership rows, key grants, and join points from all non-default named channels, refusing with
   `409` if any channel would be left without an owner unless `transferOwnershipToUserId` names another active
   account to take ownership first.
@@ -1541,13 +1541,13 @@ ciphertext, the nonce and `formatVersion`, and nothing else about an item.
   Setup sends the login password's auth key beside the wraps, and the Quark re-confirms it before storing the key,
   so the password wrap is always under the login password that these flows re-wrap from. Setup takes the recovery
   phrase as an optional field and, when it is filled in, sends its derived `recoveryKey` beside the phrase wrap with
-  `PUT /api/v0/vault/key`; the Quark verifies that key against the account's stored hash before writing anything,
+  `PUT /api/v1/vault/key`; the Quark verifies that key against the account's stored hash before writing anything,
   refusing a mistyped phrase before any vault key is stored (#3530). A vault set up without the phrase has no phrase
-  wrap until the user adds one from the Vault/Chat **Add recovery phrase** prompt (`PUT /api/v0/auth/recovery-key`
+  wrap until the user adds one from the Vault/Chat **Add recovery phrase** prompt (`PUT /api/v1/auth/recovery-key`
   with `currentRecoveryKey`) or rotates the recovery phrase; until then a recovery cannot open it, and the recovery
   and locked-vault screens warn the user accordingly.
 - **No admin recovery.** Nobody holds a copy of the vault key. An account that loses both its password and its
-  phrase wrap loses the vault, and `DELETE /api/v0/vault` lets it start a new one. That delete re-confirms the
+  phrase wrap loses the vault, and `DELETE /api/v1/vault` lets it start a new one. That delete re-confirms the
   login password's auth key, which the user always knows (after a recovery it is the new one), so a signed-in
   device alone cannot erase the vault (#3615).
 - **Isolation.** Every vault route acts on the caller's own rows, and `vault_changed` reaches only the owner's
@@ -1566,10 +1566,10 @@ whole vault list with a manifest and checks it every time it loads the items, on
   the vault can make one. The byte layout and domain strings are in `VaultIntegrityCodec` in
   `lib/services/vault_integrity.dart`. The manifest does not cover the wrapped vault key itself, the item ETags or
   the timestamps the Quark keeps.
-- **Writes are atomic.** The app writes through `POST /api/v0/vault/commit`: the items to put and delete, the new
+- **Writes are atomic.** The app writes through `POST /api/v1/vault/commit`: the items to put and delete, the new
   manifest, and the counter it expects. The Quark applies all of it in one transaction or, when the counter has
   moved, nothing, and answers 409. It never reads or checks the manifest; it stores the bytes (at most 1 MiB) and
-  hands them back from `GET /api/v0/vault/state` with every item, read in one snapshot. A commit carries at most 250
+  hands them back from `GET /api/v1/vault/state` with every item, read in one snapshot. A commit carries at most 250
   changes, so an import commits in batches.
 - **A pin on each device.** After a check passes, the app keeps a 65-byte head pin for the account: the key
   fingerprint, the counter, a hash of the manifest and its time. It is not secret. On iOS it is a Keychain item
@@ -1605,7 +1605,7 @@ whole vault list with a manifest and checks it every time it loads the items, on
 ### Item ids
 
 New items get a random id from 1 to 2^53 − 1, drawn by the app for a commit and by the Quark (`RandomItemID` in
-`internal/vault/vault_integrity.go`) when `POST /api/v0/vault/items` arrives without one. The primary key of
+`internal/vault/vault_integrity.go`) when `POST /api/v1/vault/items` arrives without one. The primary key of
 `vault_items` is `(user_id, id)`, so two accounts may hold the same id and an id says nothing about how many items
 anyone else made. Items made before #5355 keep the sequential ids they had, because encrypted folder references
 point at them; those still tell the order in which they were made across the household. The column keeps its

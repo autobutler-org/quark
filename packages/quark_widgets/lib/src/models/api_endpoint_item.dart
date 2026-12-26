@@ -25,13 +25,13 @@ class ApiEndpointItem {
   });
 
   /// Identifies the endpoint in callbacks and keys. Keep it key-safe, such as
-  /// `get_api_v0_health`, so a `.probe` script can name it.
+  /// `get_api_v1_health`, so a `.probe` script can name it.
   final String id;
 
   /// The HTTP method, upper case: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
   final String method;
 
-  /// The path template, such as `/api/v0/files/{path}`.
+  /// The path template, such as `/api/v1/files/{path}`.
   final String path;
 
   /// The group the endpoint is listed under, such as its Swagger tag.

@@ -63,7 +63,7 @@ func NewHumaAPI(engine *gin.Engine, cfg HumaConfig) huma.API {
 		cfg.Title = "Quark API"
 	}
 	if cfg.Version == "" {
-		cfg.Version = "v0"
+		cfg.Version = "v1"
 	}
 	humaCfg := huma.DefaultConfig(cfg.Title, cfg.Version)
 	humaCfg.Info.Description = cfg.Description
@@ -73,7 +73,7 @@ func NewHumaAPI(engine *gin.Engine, cfg HumaConfig) huma.API {
 			"BearerAuth": {
 				Type:        "http",
 				Scheme:      "bearer",
-				Description: "A session token from POST /api/v0/auth/login.",
+				Description: "A session token from POST /api/v1/auth/login.",
 			},
 		},
 	}
@@ -91,7 +91,7 @@ func NewHumaAPI(engine *gin.Engine, cfg HumaConfig) huma.API {
 }
 
 func newGroupTestHumaAPI(group *gin.RouterGroup) huma.API {
-	humaCfg := huma.DefaultConfig("Quark API", "v0")
+	humaCfg := huma.DefaultConfig("Quark API", "v1")
 	humaCfg.OpenAPIPath = ""
 	humaCfg.DocsPath = ""
 	humaCfg.SchemasPath = ""
@@ -102,7 +102,7 @@ func newGroupTestHumaAPI(group *gin.RouterGroup) huma.API {
 }
 
 // schemaNamer qualifies Go type names with their package basename so identically
-// named request/response structs in different /api/v0 packages never collide.
+// named request/response structs in different /api/v1 packages never collide.
 func schemaNamer(t reflect.Type, hint string) string {
 	base := huma.DefaultSchemaNamer(t, hint)
 	dt := t

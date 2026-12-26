@@ -2,7 +2,7 @@ import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A chat channel the signed-in account can see, as
-/// `GET /api/v0/chat/channels` lists it (#2415). With `?all=1` an admin also
+/// `GET /api/v1/chat/channels` lists it (#2415). With `?all=1` an admin also
 /// gets the channels they are not in, which carry an empty [permissions] set
 /// (#2422).
 class ChatChannel {
@@ -241,7 +241,7 @@ class ChatChannel {
 
 /// Where the signed-in account's read marker stands in one channel (#2424),
 /// or in one side conversation (#4349), as `PUT
-/// /api/v0/chat/channels/:id/read` or `PUT /api/v0/chat/messages/:id/read`
+/// /api/v1/chat/channels/:id/read` or `PUT /api/v1/chat/messages/:id/read`
 /// answers and a `chat_read_marker_changed` event carries.
 class ChatReadMarker {
   /// Builds a marker explicitly; tests use it.
@@ -283,7 +283,7 @@ Set<ChatPermission> chatPermissionsFromJson(Object? names) => {
 };
 
 /// One row of a channel's members: an account, or a group with its accounts,
-/// as `GET /api/v0/chat/channels/:id/members` lists it. In an anonymous
+/// as `GET /api/v1/chat/channels/:id/members` lists it. In an anonymous
 /// channel (#2949) a caller without `manage_members` who isn't an admin gets
 /// groups without [users], then one account row per person any row reaches,
 /// carrying that account's effective permissions.
@@ -532,7 +532,7 @@ class ChatChannelArea {
     'position': position,
   };
 
-  /// Reads one area from `GET /api/v0/chat/areas` or area write responses.
+  /// Reads one area from `GET /api/v1/chat/areas` or area write responses.
   factory ChatChannelArea.fromJson(Map<String, dynamic> json) =>
       ChatChannelArea(
         id: (json['id'] as num).toInt(),

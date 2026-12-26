@@ -36,18 +36,18 @@ this machine, and prints it. The password is never sent anywhere.
 The password is asked for without echo, or read from stdin when stdin is not a
 terminal. It is never a flag, which would leave it in shell history and ps.
 
-The key is what a script sends as authKey to /api/v0/auth/login, and as the
+The key is what a script sends as authKey to /api/v1/auth/login, and as the
 password of HTTP Basic. With --recovery the secret is the recovery phrase and
-the key is the recoveryKey that /api/v0/auth/recover takes.`,
+the key is the recoveryKey that /api/v1/auth/recover takes.`,
 		Example: `  quark auth-key --host https://quark.local -u ada
 
   # Sign in from a script
   KEY="$(quark auth-key --host "$Q" -u "$U")"
   curl -H 'Content-Type: application/json' \
-    -d "{\"username\":\"$U\",\"authKey\":\"$KEY\"}" "$Q/api/v0/auth/login"
+    -d "{\"username\":\"$U\",\"authKey\":\"$KEY\"}" "$Q/api/v1/auth/login"
 
   # HTTP Basic, the password read from a file
-  curl -u "$U:$(quark auth-key --host "$Q" -u "$U" < password.txt)" "$Q/api/v0/files"`,
+  curl -u "$U:$(quark auth-key --host "$Q" -u "$U" < password.txt)" "$Q/api/v1/files"`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -97,7 +97,7 @@ the key is the recoveryKey that /api/v0/auth/recover takes.`,
 	return cmd
 }
 
-// saltAnswer is what GET /api/v0/auth/salt answers.
+// saltAnswer is what GET /api/v1/auth/salt answers.
 type saltAnswer struct {
 	Salt           string `json:"salt"`
 	Legacy         bool   `json:"legacy"`
@@ -117,7 +117,7 @@ func (s saltAnswer) note(recovery bool) string {
 
 // fetchSalt asks the Quark at base for username's salt. Every failure says which URL it was and what to do next.
 func fetchSalt(base, username string, insecure bool) (saltAnswer, error) {
-	endpoint := base + "/api/v0/auth/salt?username=" + url.QueryEscape(username)
+	endpoint := base + "/api/v1/auth/salt?username=" + url.QueryEscape(username)
 	client := &http.Client{Timeout: 15 * time.Second}
 	if insecure {
 		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
@@ -131,7 +131,7 @@ func fetchSalt(base, username string, insecure bool) (saltAnswer, error) {
 		if _, untrusted := errors.AsType[*tls.CertificateVerificationError](err); untrusted {
 			return saltAnswer{}, fmt.Errorf("%s has a certificate this machine does not trust: %w\nA Quark's own certificate is self-signed; pass -k to skip the check, as curl -k does", base, err)
 		}
-		return saltAnswer{}, fmt.Errorf("could not reach %s: %w\nCheck that the Quark is on and --host is its address: curl %s/api/v0/auth/status", endpoint, err, base)
+		return saltAnswer{}, fmt.Errorf("could not reach %s: %w\nCheck that the Quark is on and --host is its address: curl %s/api/v1/auth/status", endpoint, err, base)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -142,11 +142,11 @@ func fetchSalt(base, username string, insecure bool) (saltAnswer, error) {
 	case http.StatusTooManyRequests:
 		return saltAnswer{}, fmt.Errorf("%s answered 429: too many requests from this address\nWait a minute, then run this again", endpoint)
 	default:
-		return saltAnswer{}, fmt.Errorf("%s answered %d\nCheck that --host is a Quark: curl %s/api/v0/auth/status", endpoint, resp.StatusCode, base)
+		return saltAnswer{}, fmt.Errorf("%s answered %d\nCheck that --host is a Quark: curl %s/api/v1/auth/status", endpoint, resp.StatusCode, base)
 	}
 	var answer saltAnswer
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil || answer.Salt == "" {
-		return saltAnswer{}, fmt.Errorf("%s did not answer with a salt\nCheck that --host is a Quark, and update it if it is an old one: curl %s/api/v0/auth/status", endpoint, base)
+		return saltAnswer{}, fmt.Errorf("%s did not answer with a salt\nCheck that --host is a Quark, and update it if it is an old one: curl %s/api/v1/auth/status", endpoint, base)
 	}
 	return answer, nil
 }

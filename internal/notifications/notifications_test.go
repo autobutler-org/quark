@@ -92,7 +92,7 @@ func (h harness) disable(t *testing.T, userID int64) {
 
 func (h harness) list(t *testing.T, user string) []notifications.Notification {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/notifications", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/notifications", nil)
 	req.Header.Set("X-Test-User", user)
 	w := httptest.NewRecorder()
 	h.engine.ServeHTTP(w, req)
@@ -203,7 +203,7 @@ func TestListNotifications_OneAdminDisabledPerAccount(t *testing.T) {
 func TestListNotifications_RequiresSignIn(t *testing.T) {
 	h := newHarness(t)
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/notifications", nil))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/notifications", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("GET with no caller = %d, want 401: %s", w.Code, w.Body.String())
 	}

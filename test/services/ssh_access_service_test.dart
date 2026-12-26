@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/ssh_access_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -18,7 +19,7 @@ void main() {
       ],
     });
     final status = await SshAccessService.getStatus();
-    expect(requests.single.url.path, '/api/v0/ssh/status');
+    expect(requests.single.url.path, '$apiBasePath/ssh/status');
     expect(status.available, isTrue);
     expect(status.enabled, isTrue);
     expect(status.keys.single.fingerprint, 'SHA256:abc');
@@ -28,7 +29,7 @@ void main() {
     answer(200, {});
     await SshAccessService.removeKey('SHA256:a/b+c');
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/ssh/keys');
+    expect(requests.single.url.path, '$apiBasePath/ssh/keys');
     expect(requests.single.url.queryParameters['fingerprint'], 'SHA256:a/b+c');
   });
 

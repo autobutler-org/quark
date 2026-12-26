@@ -1,21 +1,22 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Calls `/api/v0/favorites`: toggling a photo's favorite state and listing favorites.
+/// Calls `/api/v1/favorites`: toggling a photo's favorite state and listing favorites.
 class FavoritesService with AuthenticatedService {
   static final FavoritesService _instance = FavoritesService._();
   FavoritesService._();
   static FavoritesService get instance => _instance;
 
   /// api: none
-  static Uri _apiUri(String path) => apiBaseUri.resolve('/api/v0$path');
+  static Uri _apiUri(String path) => apiBaseUri.resolve('$apiBasePath$path');
 
   /// Toggles favorite state. Returns the new isFavorite value.
   ///
-  /// api: POST /api/v0/photos/favorite
+  /// api: POST /api/v1/photos/favorite
   static Future<bool> toggle({required String relPath, String? serial}) async {
     final response = await instance.authenticatedPost(
       _apiUri('/photos/favorite'),
@@ -31,7 +32,7 @@ class FavoritesService with AuthenticatedService {
 
   /// Returns all favorited photo keys in the format "deviceSerial:relPath".
   ///
-  /// api: GET /api/v0/photos/favorites
+  /// api: GET /api/v1/photos/favorites
   static Future<Set<String>> listFavoriteKeys() async {
     final uri = _apiUri('/photos/favorites');
     final response = await instance.authenticatedGet(uri);

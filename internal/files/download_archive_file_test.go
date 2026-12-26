@@ -52,7 +52,7 @@ func TestDownloadArchiveFile_FormatJPEG(t *testing.T) {
 		t.Run(target.name, func(t *testing.T) {
 			engine, dir := target.engine(t)
 			original := writeZipWithBMP(t, dir)
-			base := target.on("/api/v0/files/download-archive-file?filePath=photos.zip&entryPath=pics/red.bmp")
+			base := target.on("/api/v1/files/download-archive-file?filePath=photos.zip&entryPath=pics/red.bmp")
 
 			w := doRequest(engine, http.MethodGet, base+"&format=jpeg", nil, "")
 			if w.Code != http.StatusOK {
@@ -87,14 +87,14 @@ func TestDownloadArchiveFile_ReadsTheNamedDevice(t *testing.T) {
 	writeArchive(t, h.usbDir, "bundle.tar.gz", tarGzWith(t, map[string]string{"docs/a.txt": "on the device"}))
 	writeArchive(t, h.internalDir, "bundle.tar.gz", tarGzWith(t, map[string]string{"docs/a.txt": "internal"}))
 
-	const url = "/api/v0/files/download-archive-file?filePath=bundle.tar.gz&entryPath=docs/a.txt"
+	const url = "/api/v1/files/download-archive-file?filePath=bundle.tar.gz&entryPath=docs/a.txt"
 	w := doRequest(h.engine, http.MethodGet, url+"&serial="+testUsbSerial, nil, "")
 	if w.Code != http.StatusOK || w.Body.String() != "on the device" {
 		t.Errorf("device entry = %d %q, want 200 %q", w.Code, w.Body.String(), "on the device")
 	}
 	for _, missing := range []string{
 		url + "&serial=NOPE",
-		"/api/v0/files/download-archive-file?filePath=bundle.tar.gz&entryPath=docs/nope.txt&serial=" + testUsbSerial,
+		"/api/v1/files/download-archive-file?filePath=bundle.tar.gz&entryPath=docs/nope.txt&serial=" + testUsbSerial,
 	} {
 		if w := doRequest(h.engine, http.MethodGet, missing, nil, ""); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", missing, w.Code)

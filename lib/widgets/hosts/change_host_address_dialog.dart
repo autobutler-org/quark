@@ -32,7 +32,7 @@ class ChangeHostAddressResult {
 
 /// Explicit re-pairing dialog for changing a saved Quark's address (#4873).
 ///
-/// Accepts a new address or a pairing link, verifies `/api/v0/identity`
+/// Accepts a new address or a pairing link, verifies `/api/v1/identity`
 /// against the target, and requires an explicit second confirmation step
 /// whenever the Quark ID changes or is absent.
 ///

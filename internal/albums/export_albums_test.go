@@ -77,12 +77,12 @@ func TestExportAlbums(t *testing.T) {
 		`{"albumIds":[999],"deviceSerial":"USB-1"}`:                    http.StatusNotFound,
 		`{"library":true,"deviceSerial":"USB-1","folder":"not/there"}`: http.StatusNotFound,
 	} {
-		if w := serve(http.MethodPost, "/api/v0/albums/exports", body); w.Code != want {
+		if w := serve(http.MethodPost, "/api/v1/albums/exports", body); w.Code != want {
 			t.Errorf("export %s = %d %s, want %d", body, w.Code, w.Body.String(), want)
 		}
 	}
 
-	w := serve(http.MethodPost, "/api/v0/albums/exports", `{"albumIds":[`+strconv.FormatInt(album.Album.ID, 10)+`],"deviceSerial":"USB-1"}`)
+	w := serve(http.MethodPost, "/api/v1/albums/exports", `{"albumIds":[`+strconv.FormatInt(album.Album.ID, 10)+`],"deviceSerial":"USB-1"}`)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("export = %d %s, want 202", w.Code, w.Body.String())
 	}
@@ -113,7 +113,7 @@ func TestExportAlbums(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	w = serve(http.MethodGet, "/api/v0/albums/exports/"+strconv.FormatInt(queued.JobID, 10), "")
+	w = serve(http.MethodGet, "/api/v1/albums/exports/"+strconv.FormatInt(queued.JobID, 10), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("summary = %d %s", w.Code, w.Body.String())
 	}
@@ -124,7 +124,7 @@ func TestExportAlbums(t *testing.T) {
 	if summary.Status != "failed" || summary.Copied != 1 || len(summary.Failures) != 1 || summary.Failures[0].Name != "gone.jpg" {
 		t.Fatalf("summary = %+v, want one copied and gone.jpg failed", summary)
 	}
-	if w := serve(http.MethodGet, "/api/v0/albums/exports/123456", ""); w.Code != http.StatusNotFound {
+	if w := serve(http.MethodGet, "/api/v1/albums/exports/123456", ""); w.Code != http.StatusNotFound {
 		t.Errorf("unknown export = %d, want 404", w.Code)
 	}
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/update_status.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/updates_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -33,7 +34,7 @@ void main() {
 
     final status = await UpdatesService.getStatus();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/updates/status');
+    expect(requests.single.url.path, '$apiBasePath/updates/status');
     expect(status.available, isTrue);
     expect(status.enabled, isTrue);
     expect(status.quietHour, 4);
@@ -63,7 +64,7 @@ void main() {
     );
     final req = requests.single;
     expect(req.method, 'PUT');
-    expect(req.url.path, '/api/v0/updates/settings');
+    expect(req.url.path, '$apiBasePath/updates/settings');
     expect(jsonDecode(req.body), {'enabled': true, 'quietHour': 2});
     expect(status.enabled, isTrue);
     expect(status.quietHour, 2);
@@ -74,7 +75,7 @@ void main() {
 
     await UpdatesService.restartDevice();
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/updates/restart-device');
+    expect(requests.single.url.path, '$apiBasePath/updates/restart-device');
   });
 
   test('queues a manual update check and reads jobId on 202', () async {
@@ -82,7 +83,7 @@ void main() {
 
     final jobId = await UpdatesService.triggerCheck();
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/updates/check');
+    expect(requests.single.url.path, '$apiBasePath/updates/check');
     expect(jobId, 42);
   });
 

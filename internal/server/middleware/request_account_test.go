@@ -19,7 +19,7 @@ func TestRequestAccountPath_ExemptAndRateLimited(t *testing.T) {
 	policies := serverutil.NewRoutePolicies()
 	middleware.Use(engine, middleware.Config{Policies: policies})
 
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 	policies.RegisterRoute(group, serverutil.NewRoute(
 		http.MethodPost, "/auth/request-account",
 		func(c *gin.Context) { c.Status(http.StatusCreated) },
@@ -31,8 +31,8 @@ func TestRequestAccountPath_ExemptAndRateLimited(t *testing.T) {
 		func(c *gin.Context) { c.Status(http.StatusOK) },
 	))
 
-	const path = "/api/v0/auth/request-account"
-	if w := doMiddlewareReq(engine, httptest.NewRequest(http.MethodPost, "/api/v0/protected", nil)); w.Code != http.StatusServiceUnavailable {
+	const path = "/api/v1/auth/request-account"
+	if w := doMiddlewareReq(engine, httptest.NewRequest(http.MethodPost, "/api/v1/protected", nil)); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("control: a non-exempt path = %d, want 503 with no database", w.Code)
 	}
 	if w := doMiddlewareReq(engine, httptest.NewRequest(http.MethodPost, path, nil)); w.Code != http.StatusCreated {
@@ -63,12 +63,12 @@ func TestRouteRateLimit_PerMethod(t *testing.T) {
 			engine := gin.New()
 			policies := serverutil.NewRoutePolicies()
 			middleware.Use(engine, middleware.Config{Policies: policies})
-			group := engine.Group("/api/v0")
+			group := engine.Group("/api/v1")
 			ok := func(c *gin.Context) { c.Status(http.StatusOK) }
 			policies.RegisterRoute(group, serverutil.NewRoute(http.MethodGet, tc.rel, ok))
 			policies.RegisterRoute(group, serverutil.NewRoute(tc.method, tc.rel, ok, serverutil.WithAuthRateLimit()))
 
-			fullPath := "/api/v0" + tc.rel
+			fullPath := "/api/v1" + tc.rel
 			for range 50 {
 				if doMiddlewareReq(engine, httptest.NewRequest(http.MethodGet, fullPath, nil)).Code == http.StatusTooManyRequests {
 					t.Fatalf("GET %s hit the sign-in limit", fullPath)

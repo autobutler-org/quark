@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -37,7 +38,7 @@ void main() {
     expect(saved.version, 'ab12');
     final request = requests.single;
     expect(request.method, 'PUT');
-    expect(request.url.path, '/api/v0/photos/key-frame');
+    expect(request.url.path, '$apiBasePath/photos/key-frame');
     expect(request.url.queryParameters, {
       'relPath': 'Trip/IMG_1.HEIC',
       'serial': 'USB1',
@@ -67,7 +68,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'DELETE');
-    expect(request.url.path, '/api/v0/photos/key-frame');
+    expect(request.url.path, '$apiBasePath/photos/key-frame');
     expect(request.url.queryParameters, {'relPath': 'Trip/IMG_1.HEIC'});
   });
 }

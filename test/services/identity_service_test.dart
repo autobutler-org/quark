@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:quark/models/pairing_link.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/account_crypto.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -111,7 +112,7 @@ void main() {
     test('verifies fresh challenge, Quark ID and Ed25519 signature', () async {
       final challenges = <String>[];
       final client = MockClient((request) async {
-        expect(request.url.path, '/api/v0/identity');
+        expect(request.url.path, '$apiBasePath/identity');
         expect(request.followRedirects, isFalse);
         final ch = request.url.queryParameters['challenge']!;
         challenges.add(ch);
@@ -283,10 +284,10 @@ void main() {
     }) {
       return MockClient((request) async {
         seen.add(request);
-        if (request.url.path == '/api/v0/identity') {
+        if (request.url.path == '$apiBasePath/identity') {
           return onIdentity(request);
         }
-        if (request.url.path == '/api/v0/auth/salt') {
+        if (request.url.path == '$apiBasePath/auth/salt') {
           return http.Response(
             jsonEncode({
               'salt': base64Encode(testAuthSalt),
@@ -296,7 +297,7 @@ void main() {
             200,
           );
         }
-        if (request.url.path == '/api/v0/auth/login') {
+        if (request.url.path == '$apiBasePath/auth/login') {
           return http.Response(
             jsonEncode({'token': 'tok', 'legacyRecovery': false}),
             200,
@@ -329,9 +330,9 @@ void main() {
           realQuark.publicKeyBase64,
         );
         expect(seen.map((r) => r.url.path).toList(), [
-          '/api/v0/identity',
-          '/api/v0/auth/salt',
-          '/api/v0/auth/login',
+          '$apiBasePath/identity',
+          '$apiBasePath/auth/salt',
+          '$apiBasePath/auth/login',
         ]);
         for (final req in seen) {
           expect(req.followRedirects, isFalse, reason: req.url.path);
@@ -350,9 +351,9 @@ void main() {
 
       expect(settings.hasIdentityFor('http://home.local'), isFalse);
       expect(seen.map((r) => r.url.path).toList(), [
-        '/api/v0/identity',
-        '/api/v0/auth/salt',
-        '/api/v0/auth/login',
+        '$apiBasePath/identity',
+        '$apiBasePath/auth/salt',
+        '$apiBasePath/auth/login',
       ]);
     });
 
@@ -385,7 +386,7 @@ void main() {
 
         expect(
           seen.map((r) => r.url.path).toList(),
-          ['/api/v0/identity'],
+          ['$apiBasePath/identity'],
           reason: 'neither /auth/salt nor /auth/login may be sent on mismatch',
         );
         expect(settings.identityChangedFor('http://home.local'), isTrue);
@@ -438,7 +439,7 @@ void main() {
           throwsA(isA<ServerIdentityVerificationException>()),
           reason: bad,
         );
-        expect(seen.map((r) => r.url.path).toList(), ['/api/v0/identity']);
+        expect(seen.map((r) => r.url.path).toList(), ['$apiBasePath/identity']);
       }
     });
 
@@ -472,7 +473,7 @@ void main() {
             ),
           ),
         );
-        expect(seen.map((r) => r.url.path).toList(), ['/api/v0/identity']);
+        expect(seen.map((r) => r.url.path).toList(), ['$apiBasePath/identity']);
         expect(
           settings.pendingIdentityFor('http://home.local'),
           impostor.publicKeyBase64,
@@ -493,7 +494,7 @@ void main() {
     test(
       'sign-in requests do not follow HTTP redirects on real sockets (criterion 6)',
       () async {
-        var redirectPath = '/api/v0/identity';
+        var redirectPath = '$apiBasePath/identity';
         var trappedHits = 0;
 
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -514,7 +515,7 @@ void main() {
             await req.response.close();
             return;
           }
-          if (req.uri.path == '/api/v0/identity') {
+          if (req.uri.path == '$apiBasePath/identity') {
             final ch = req.uri.queryParameters['challenge']!;
             req.response
               ..statusCode = 200
@@ -522,7 +523,7 @@ void main() {
             await req.response.close();
             return;
           }
-          if (req.uri.path == '/api/v0/auth/salt') {
+          if (req.uri.path == '$apiBasePath/auth/salt') {
             req.response
               ..statusCode = 200
               ..write(
@@ -563,9 +564,9 @@ void main() {
         authHttpClientFactory = () => realClient;
 
         for (final path in [
-          '/api/v0/identity',
-          '/api/v0/auth/salt',
-          '/api/v0/auth/login',
+          '$apiBasePath/identity',
+          '$apiBasePath/auth/salt',
+          '$apiBasePath/auth/login',
         ]) {
           redirectPath = path;
           await expectLater(

@@ -142,18 +142,18 @@ func TestThumbnail_ClientRenderMarkerThenPut(t *testing.T) {
 		h := newThumbnailHarness(t)
 		writeUndecodable(t, h.filesDir, rel)
 
-		if !clientRender(t, h.do("/api/v0/thumbnails/"+rel+"?size=sm")) {
+		if !clientRender(t, h.do("/api/v1/thumbnails/"+rel+"?size=sm")) {
 			t.Fatalf("%s: want clientRender on the 404", rel)
 		}
 
-		w := h.put(t, "/api/v0/thumbnails/"+rel, map[string][]byte{"thumbnail": jpegOf(t, 400, 300)})
+		w := h.put(t, "/api/v1/thumbnails/"+rel, map[string][]byte{"thumbnail": jpegOf(t, 400, 300)})
 		if w.Code != http.StatusNoContent {
 			t.Fatalf("PUT %s = %d: %s", rel, w.Code, w.Body.String())
 		}
 
-		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel+"?size=sm"), 96, 96)
-		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel+"?size=md"), 240, 240)
-		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel), 400, 400)
+		expectJPEG(t, h.do("/api/v1/thumbnails/"+rel+"?size=sm"), 96, 96)
+		expectJPEG(t, h.do("/api/v1/thumbnails/"+rel+"?size=md"), 240, 240)
+		expectJPEG(t, h.do("/api/v1/thumbnails/"+rel), 400, 400)
 	}
 }
 
@@ -166,18 +166,18 @@ func TestThumbnail_ModelTakesPNG(t *testing.T) {
 	if err := png.Encode(&thumb, image.NewRGBA(image.Rect(0, 0, 400, 400))); err != nil {
 		t.Fatal(err)
 	}
-	w := h.put(t, "/api/v0/thumbnails/models/part.ply", map[string][]byte{"thumbnail": thumb.Bytes()})
+	w := h.put(t, "/api/v1/thumbnails/models/part.ply", map[string][]byte{"thumbnail": thumb.Bytes()})
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
 	}
-	expectJPEG(t, h.do("/api/v0/thumbnails/models/part.ply?size=md"), 240, 240)
+	expectJPEG(t, h.do("/api/v1/thumbnails/models/part.ply?size=md"), 240, 240)
 }
 
 // TestThumbnail_MissingFileHasNoMarker: a file that is not there is a plain
 // 404, not an invitation to render.
 func TestThumbnail_MissingFileHasNoMarker(t *testing.T) {
 	h := newThumbnailHarness(t)
-	w := h.do("/api/v0/thumbnails/gone.mov")
+	w := h.do("/api/v1/thumbnails/gone.mov")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("got %d, want 404", w.Code)
 	}
@@ -192,10 +192,10 @@ func TestThumbnail_MissingFileHasNoMarker(t *testing.T) {
 func TestThumbnail_TrashedFileAsksAgain(t *testing.T) {
 	h := newThumbnailHarness(t)
 	writeUndecodable(t, h.filesDir, "clip.mov")
-	if w := h.put(t, "/api/v0/thumbnails/clip.mov", map[string][]byte{"thumbnail": jpegOf(t, 400, 300)}); w.Code != http.StatusNoContent {
+	if w := h.put(t, "/api/v1/thumbnails/clip.mov", map[string][]byte{"thumbnail": jpegOf(t, 400, 300)}); w.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
 	}
-	if !clientRender(t, h.do("/api/v0/thumbnails/"+storageutil.TrashPath(h.trash(t, "clip.mov"), "")+"?size=sm")) {
+	if !clientRender(t, h.do("/api/v1/thumbnails/"+storageutil.TrashPath(h.trash(t, "clip.mov"), "")+"?size=sm")) {
 		t.Error("want clientRender for the trashed copy")
 	}
 }
@@ -211,12 +211,12 @@ func TestPutThumbnail_Rejections(t *testing.T) {
 		parts map[string][]byte
 		want  int
 	}{
-		"not a jpeg":      {"/api/v0/thumbnails/clip.mov", map[string][]byte{"thumbnail": []byte("nope")}, http.StatusBadRequest},
-		"too large":       {"/api/v0/thumbnails/clip.mov", map[string][]byte{"thumbnail": jpegOf(t, 3000, 2000)}, http.StatusBadRequest},
-		"no thumbnail":    {"/api/v0/thumbnails/clip.mov", map[string][]byte{"poster": jpegOf(t, 4, 4)}, http.StatusBadRequest},
-		"not media":       {"/api/v0/thumbnails/notes.txt", valid, http.StatusBadRequest},
-		"missing file":    {"/api/v0/thumbnails/gone.mov", valid, http.StatusNotFound},
-		"escapes the dir": {"/api/v0/thumbnails/../clip.mov", valid, http.StatusNotFound},
+		"not a jpeg":      {"/api/v1/thumbnails/clip.mov", map[string][]byte{"thumbnail": []byte("nope")}, http.StatusBadRequest},
+		"too large":       {"/api/v1/thumbnails/clip.mov", map[string][]byte{"thumbnail": jpegOf(t, 3000, 2000)}, http.StatusBadRequest},
+		"no thumbnail":    {"/api/v1/thumbnails/clip.mov", map[string][]byte{"poster": jpegOf(t, 4, 4)}, http.StatusBadRequest},
+		"not media":       {"/api/v1/thumbnails/notes.txt", valid, http.StatusBadRequest},
+		"missing file":    {"/api/v1/thumbnails/gone.mov", valid, http.StatusNotFound},
+		"escapes the dir": {"/api/v1/thumbnails/../clip.mov", valid, http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if w := h.put(t, tc.path, tc.parts); w.Code != tc.want {
@@ -232,15 +232,15 @@ func TestPutThumbnail_NeedsWriteAccess(t *testing.T) {
 	parts := map[string][]byte{"thumbnail": jpegOf(t, 400, 300)}
 	h.asUser()
 
-	if w := h.put(t, "/api/v0/thumbnails/shared/clip.mov", parts); w.Code != http.StatusNotFound {
+	if w := h.put(t, "/api/v1/thumbnails/shared/clip.mov", parts); w.Code != http.StatusNotFound {
 		t.Errorf("no access: got %d, want 404", w.Code)
 	}
 	h.grant(t, "shared", accessutil.Read)
-	if w := h.put(t, "/api/v0/thumbnails/shared/clip.mov", parts); w.Code != http.StatusForbidden {
+	if w := h.put(t, "/api/v1/thumbnails/shared/clip.mov", parts); w.Code != http.StatusForbidden {
 		t.Errorf("read only: got %d, want 403", w.Code)
 	}
 	h.grant(t, "shared", accessutil.Write)
-	if w := h.put(t, "/api/v0/thumbnails/shared/clip.mov", parts); w.Code != http.StatusNoContent {
+	if w := h.put(t, "/api/v1/thumbnails/shared/clip.mov", parts); w.Code != http.StatusNoContent {
 		t.Errorf("writable: got %d, want 204: %s", w.Code, w.Body.String())
 	}
 }
@@ -259,11 +259,11 @@ func TestThumbnail_ClientPreviewThenPreview(t *testing.T) {
 		h := newThumbnailHarness(t)
 		writeUndecodable(t, h.filesDir, rel)
 
-		if !clientRender(t, h.do("/api/v0/thumbnails/"+rel+"?size=preview")) {
+		if !clientRender(t, h.do("/api/v1/thumbnails/"+rel+"?size=preview")) {
 			t.Fatalf("%s: want clientRender on the preview 404", rel)
 		}
 
-		w := h.put(t, "/api/v0/thumbnails/"+rel, map[string][]byte{
+		w := h.put(t, "/api/v1/thumbnails/"+rel, map[string][]byte{
 			"thumbnail": jpegOf(t, 400, 300),
 			"preview":   jpegOf(t, size[0], size[1]),
 		})
@@ -271,8 +271,8 @@ func TestThumbnail_ClientPreviewThenPreview(t *testing.T) {
 			t.Fatalf("PUT %s = %d: %s", rel, w.Code, w.Body.String())
 		}
 
-		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel+"?size=preview"), size[0], size[1])
-		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel), 400, 400)
+		expectJPEG(t, h.do("/api/v1/thumbnails/"+rel+"?size=preview"), size[0], size[1])
+		expectJPEG(t, h.do("/api/v1/thumbnails/"+rel), 400, 400)
 	}
 }
 
@@ -281,11 +281,11 @@ func TestThumbnail_ClientPreviewThenPreview(t *testing.T) {
 func TestThumbnail_ClientPreviewAlone(t *testing.T) {
 	h := newThumbnailHarness(t)
 	writeUndecodable(t, h.filesDir, "photo.heic")
-	if w := h.put(t, "/api/v0/thumbnails/photo.heic", map[string][]byte{"preview": jpegOf(t, 800, 600)}); w.Code != http.StatusNoContent {
+	if w := h.put(t, "/api/v1/thumbnails/photo.heic", map[string][]byte{"preview": jpegOf(t, 800, 600)}); w.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
 	}
-	expectJPEG(t, h.do("/api/v0/thumbnails/photo.heic?size=preview"), 800, 600)
-	if !clientRender(t, h.do("/api/v0/thumbnails/photo.heic?size=sm")) {
+	expectJPEG(t, h.do("/api/v1/thumbnails/photo.heic?size=preview"), 800, 600)
+	if !clientRender(t, h.do("/api/v1/thumbnails/photo.heic?size=sm")) {
 		t.Error("a preview alone is not a thumbnail: want clientRender for size=sm")
 	}
 
@@ -293,7 +293,7 @@ func TestThumbnail_ClientPreviewAlone(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(h.filesDir, "photo.heic"), later, later); err != nil {
 		t.Fatal(err)
 	}
-	if !clientRender(t, h.do("/api/v0/thumbnails/photo.heic?size=preview")) {
+	if !clientRender(t, h.do("/api/v1/thumbnails/photo.heic?size=preview")) {
 		t.Error("a preview older than its file was served")
 	}
 }
@@ -312,11 +312,11 @@ func TestPutThumbnail_PreviewRejections(t *testing.T) {
 		path    string
 		preview []byte
 	}{
-		"not a jpeg":           {"/api/v0/thumbnails/photo.heic", []byte("nope")},
-		"a png":                {"/api/v0/thumbnails/photo.heic", pngPreview.Bytes()},
-		"over 2048":            {"/api/v0/thumbnails/photo.heic", jpegOf(t, 2049, 16)},
-		"a photo it decodes":   {"/api/v0/thumbnails/photo.jpg", jpegOf(t, 800, 600)},
-		"a model has no image": {"/api/v0/thumbnails/models/part.stl", jpegOf(t, 800, 600)},
+		"not a jpeg":           {"/api/v1/thumbnails/photo.heic", []byte("nope")},
+		"a png":                {"/api/v1/thumbnails/photo.heic", pngPreview.Bytes()},
+		"over 2048":            {"/api/v1/thumbnails/photo.heic", jpegOf(t, 2049, 16)},
+		"a photo it decodes":   {"/api/v1/thumbnails/photo.jpg", jpegOf(t, 800, 600)},
+		"a model has no image": {"/api/v1/thumbnails/models/part.stl", jpegOf(t, 800, 600)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := h.put(t, tc.path, map[string][]byte{"preview": tc.preview})
@@ -325,7 +325,7 @@ func TestPutThumbnail_PreviewRejections(t *testing.T) {
 			}
 		})
 	}
-	if !clientRender(t, h.do("/api/v0/thumbnails/photo.heic?size=preview")) {
+	if !clientRender(t, h.do("/api/v1/thumbnails/photo.heic?size=preview")) {
 		t.Error("a refused preview was stored")
 	}
 }
@@ -345,16 +345,16 @@ func TestThumbnail_ClientPeaksThenPeaks(t *testing.T) {
 		h := newThumbnailHarness(t)
 		writeUndecodable(t, h.filesDir, rel)
 
-		if !clientRender(t, h.do("/api/v0/thumbnails/"+rel+"?size=peaks")) {
+		if !clientRender(t, h.do("/api/v1/thumbnails/"+rel+"?size=peaks")) {
 			t.Fatalf("%s: want clientRender on the peaks 404", rel)
 		}
 
 		peaks := []byte{0, 12, 255, 128, 7}
-		if w := h.putPeaks(t, "/api/v0/thumbnails/"+rel, peaks); w.Code != http.StatusNoContent {
+		if w := h.putPeaks(t, "/api/v1/thumbnails/"+rel, peaks); w.Code != http.StatusNoContent {
 			t.Fatalf("PUT %s = %d: %s", rel, w.Code, w.Body.String())
 		}
 
-		w := h.do("/api/v0/thumbnails/" + rel + "?size=peaks")
+		w := h.do("/api/v1/thumbnails/" + rel + "?size=peaks")
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: got %d, want 200: %s", rel, w.Code, w.Body.String())
 		}
@@ -369,7 +369,7 @@ func TestThumbnail_ClientPeaksThenPeaks(t *testing.T) {
 		if err := os.Chtimes(filepath.Join(h.filesDir, filepath.FromSlash(rel)), later, later); err != nil {
 			t.Fatal(err)
 		}
-		if !clientRender(t, h.do("/api/v0/thumbnails/"+rel+"?size=peaks")) {
+		if !clientRender(t, h.do("/api/v1/thumbnails/"+rel+"?size=peaks")) {
 			t.Errorf("%s: peaks older than their file were served", rel)
 		}
 	}
@@ -384,10 +384,10 @@ func TestPutThumbnail_PeaksRejections(t *testing.T) {
 		path  string
 		parts map[string][]byte
 	}{
-		"empty":                   {"/api/v0/thumbnails/memo.wav", map[string][]byte{"peaks": {}}},
-		"over 1024":               {"/api/v0/thumbnails/memo.wav", map[string][]byte{"peaks": make([]byte, 1025)}},
-		"a video has no waveform": {"/api/v0/thumbnails/clip.mov", map[string][]byte{"peaks": {1, 2, 3}}},
-		"audio takes no picture":  {"/api/v0/thumbnails/memo.wav", map[string][]byte{"thumbnail": jpegOf(t, 400, 300)}},
+		"empty":                   {"/api/v1/thumbnails/memo.wav", map[string][]byte{"peaks": {}}},
+		"over 1024":               {"/api/v1/thumbnails/memo.wav", map[string][]byte{"peaks": make([]byte, 1025)}},
+		"a video has no waveform": {"/api/v1/thumbnails/clip.mov", map[string][]byte{"peaks": {1, 2, 3}}},
+		"audio takes no picture":  {"/api/v1/thumbnails/memo.wav", map[string][]byte{"thumbnail": jpegOf(t, 400, 300)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if w := h.put(t, tc.path, tc.parts); w.Code != http.StatusBadRequest {
@@ -395,10 +395,10 @@ func TestPutThumbnail_PeaksRejections(t *testing.T) {
 			}
 		})
 	}
-	if !clientRender(t, h.do("/api/v0/thumbnails/memo.wav?size=peaks")) {
+	if !clientRender(t, h.do("/api/v1/thumbnails/memo.wav?size=peaks")) {
 		t.Error("refused peaks were stored")
 	}
-	if w := h.putPeaks(t, "/api/v0/thumbnails/memo.wav", make([]byte, 1024)); w.Code != http.StatusNoContent {
+	if w := h.putPeaks(t, "/api/v1/thumbnails/memo.wav", make([]byte, 1024)); w.Code != http.StatusNoContent {
 		t.Errorf("1024 peaks: got %d, want 204: %s", w.Code, w.Body.String())
 	}
 }
@@ -408,7 +408,7 @@ func TestPutThumbnail_PeaksRejections(t *testing.T) {
 func TestGetThumbnail_PeaksOnlyForAudio(t *testing.T) {
 	h := newThumbnailHarness(t)
 	writeUndecodable(t, h.filesDir, "clip.mov")
-	if clientRender(t, h.do("/api/v0/thumbnails/clip.mov?size=peaks")) {
+	if clientRender(t, h.do("/api/v1/thumbnails/clip.mov?size=peaks")) {
 		t.Error("a video's peaks carry the marker")
 	}
 }
@@ -421,10 +421,10 @@ func TestPutThumbnail_PeaksNeedWriteAccess(t *testing.T) {
 	writeUndecodable(t, h.filesDir, "shared/memo.wav")
 	h.asUser()
 	h.grant(t, "shared", accessutil.Read)
-	if !clientRender(t, h.do("/api/v0/thumbnails/shared/memo.wav?size=peaks")) {
+	if !clientRender(t, h.do("/api/v1/thumbnails/shared/memo.wav?size=peaks")) {
 		t.Error("a reader should get the marker")
 	}
-	if w := h.putPeaks(t, "/api/v0/thumbnails/shared/memo.wav", []byte{1}); w.Code != http.StatusForbidden {
+	if w := h.putPeaks(t, "/api/v1/thumbnails/shared/memo.wav", []byte{1}); w.Code != http.StatusForbidden {
 		t.Errorf("read only: got %d, want 403", w.Code)
 	}
 }
@@ -443,17 +443,17 @@ func TestThumbnail_HEICFromTheFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if w := h.put(t, "/api/v0/thumbnails/sent.heic", map[string][]byte{
+	if w := h.put(t, "/api/v1/thumbnails/sent.heic", map[string][]byte{
 		"thumbnail": jpegOf(t, 400, 300), "preview": jpegOf(t, 800, 600),
 	}); w.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
 	}
 	for _, rel := range []string{"alone.heic", "sent.heic"} {
-		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel), 400, 400)
+		expectJPEG(t, h.do("/api/v1/thumbnails/"+rel), 400, 400)
 		// Upright, and never larger than the photo.
-		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel+"?size=preview"), 320, 212)
+		expectJPEG(t, h.do("/api/v1/thumbnails/"+rel+"?size=preview"), 320, 212)
 	}
-	if alone, sent := h.do("/api/v0/thumbnails/alone.heic?size=sm"), h.do("/api/v0/thumbnails/sent.heic?size=sm"); !bytes.Equal(alone.Body.Bytes(), sent.Body.Bytes()) {
+	if alone, sent := h.do("/api/v1/thumbnails/alone.heic?size=sm"), h.do("/api/v1/thumbnails/sent.heic?size=sm"); !bytes.Equal(alone.Body.Bytes(), sent.Body.Bytes()) {
 		t.Error("the thumbnail a client sent was served, want the one made from the file")
 	}
 }

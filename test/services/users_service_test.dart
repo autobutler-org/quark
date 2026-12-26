@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/models/user_account.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/users_service.dart';
@@ -58,7 +59,7 @@ void main() {
     final users = await UsersService.list();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/admin/users');
+    expect(requests.single.url.path, '$apiBasePath/admin/users');
     expect(users.map((u) => u.username), ['ada', 'cy']);
     expect(users.first.isAdmin, isTrue);
     expect(users.first.createdAt, DateTime.utc(2026, 9, 1, 12));
@@ -99,11 +100,11 @@ void main() {
   );
 
   for (final (name, call, path) in [
-    ('promotes', UsersService.promote, '/api/v0/admin/promote/bob.smith'),
-    ('approves', UsersService.approve, '/api/v0/admin/approve/bob.smith'),
-    ('denies', UsersService.deny, '/api/v0/admin/deny/bob.smith'),
-    ('turns off', UsersService.disable, '/api/v0/admin/disable/bob.smith'),
-    ('turns on', UsersService.enable, '/api/v0/admin/enable/bob.smith'),
+    ('promotes', UsersService.promote, '$apiBasePath/admin/promote/bob.smith'),
+    ('approves', UsersService.approve, '$apiBasePath/admin/approve/bob.smith'),
+    ('denies', UsersService.deny, '$apiBasePath/admin/deny/bob.smith'),
+    ('turns off', UsersService.disable, '$apiBasePath/admin/disable/bob.smith'),
+    ('turns on', UsersService.enable, '$apiBasePath/admin/enable/bob.smith'),
   ]) {
     test('$name through the account route', () async {
       answer(200, {});
@@ -128,7 +129,7 @@ void main() {
         ),
       ),
     );
-    expect(requests.single.url.path, '/api/v0/admin/demote/ada');
+    expect(requests.single.url.path, '$apiBasePath/admin/demote/ada');
   });
 
   test("a refusal the Quark explains passes the Quark's text on", () async {
@@ -165,7 +166,7 @@ void main() {
       expect(saved, isFalse);
       final request = requests.single;
       expect(request.method, 'PUT');
-      expect(request.url.path, '/api/v0/settings/access-requests');
+      expect(request.url.path, '$apiBasePath/settings/access-requests');
       expect(jsonDecode(request.body), {'enabled': false});
     },
   );
@@ -187,7 +188,7 @@ void main() {
     expect(created.username, 'bob');
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/admin/users');
+    expect(request.url.path, '$apiBasePath/admin/users');
     // #2430: the auth key derived from the password, never the password.
     expect(jsonDecode(request.body), {
       'username': 'bob',
@@ -245,7 +246,7 @@ void main() {
       await UsersService.approve('bob.smith', apps: const ['photos', 'chat']);
 
       expect(requests.single.method, 'PUT');
-      expect(requests.single.url.path, '/api/v0/admin/approve/bob.smith');
+      expect(requests.single.url.path, '$apiBasePath/admin/approve/bob.smith');
       expect(requests.single.headers['content-type'], 'application/json');
       expect(jsonDecode(requests.single.body), {
         'apps': ['photos', 'chat'],
@@ -300,7 +301,7 @@ void main() {
 
     expect(saved, ['files', 'vault']);
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/admin/users/bob.smith/apps');
+    expect(requests.single.url.path, '$apiBasePath/admin/users/bob.smith/apps');
     expect(requests.single.headers['content-type'], 'application/json');
     expect(jsonDecode(requests.single.body), {
       'apps': ['vault', 'files'],
@@ -332,7 +333,7 @@ void main() {
     });
     expect(await UsersService.defaultApps(), ['files', 'chat']);
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/admin/apps/default');
+    expect(requests.single.url.path, '$apiBasePath/admin/apps/default');
 
     requests.clear();
     answer(200, {
@@ -343,7 +344,7 @@ void main() {
       'vault',
     ]);
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/admin/apps/default');
+    expect(requests.single.url.path, '$apiBasePath/admin/apps/default');
     expect(jsonDecode(requests.single.body), {
       'apps': ['vault', 'files'],
     });
@@ -355,7 +356,7 @@ void main() {
     await UsersService.resetApps('bob.smith');
 
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/admin/users/bob.smith/apps');
+    expect(requests.single.url.path, '$apiBasePath/admin/users/bob.smith/apps');
   });
 
   test('reads appsCustomized, false when an older Quark leaves it out', () {
@@ -392,7 +393,7 @@ void main() {
 
     expect(await UsersService.delete('bob'), 3);
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/admin/users/bob');
+    expect(requests.single.url.path, '$apiBasePath/admin/users/bob');
   });
 
   for (final (name, call) in [
@@ -434,13 +435,13 @@ void main() {
     answer(200, {'setup': true, 'accessRequestsEnabled': true});
 
     expect(await UsersService.accessRequestsEnabled(), isTrue);
-    expect(requests.single.url.path, '/api/v0/auth/status');
+    expect(requests.single.url.path, '$apiBasePath/auth/status');
   });
 
   group('profile pictures', () {
     test('avatarUrl carries the version and nothing else when signed out', () {
       final url = UsersService.avatarUrl(4, version: 1790000000000);
-      expect(url.path, '/api/v0/users/4/avatar');
+      expect(url.path, '$apiBasePath/users/4/avatar');
       expect(url.queryParameters['v'], '1790000000000');
       expect(
         UsersService.avatarUrl(4).queryParameters.containsKey('v'),
@@ -469,7 +470,7 @@ void main() {
 
       expect(version, 1790000000000);
       expect(sent.single.method, 'PUT');
-      expect(sent.single.url.path, '/api/v0/users/me/avatar');
+      expect(sent.single.url.path, '$apiBasePath/users/me/avatar');
       expect(
         sent.single.headers['content-type'],
         startsWith('multipart/form-data'),
@@ -532,7 +533,7 @@ void main() {
       await UsersService.removeAvatar();
 
       expect(requests.single.method, 'DELETE');
-      expect(requests.single.url.path, '/api/v0/users/me/avatar');
+      expect(requests.single.url.path, '$apiBasePath/users/me/avatar');
     });
   });
 
@@ -645,7 +646,7 @@ void main() {
         answer(200, {'landingApp': 'chat'});
         expect(await UsersService.setMyLandingApp('chat'), 'chat');
         expect(requests.single.method, 'PUT');
-        expect(requests.single.url.path, '/api/v0/users/me/landing-app');
+        expect(requests.single.url.path, '$apiBasePath/users/me/landing-app');
         expect(jsonDecode(requests.single.body), {'landingApp': 'chat'});
         expect(AppSettings.instance.landingApp.value, 'chat');
 
@@ -702,7 +703,7 @@ void main() {
           'chat',
         ]);
         expect(requests.single.method, 'PUT');
-        expect(requests.single.url.path, '/api/v0/users/me/landing-app');
+        expect(requests.single.url.path, '$apiBasePath/users/me/landing-app');
         expect(jsonDecode(requests.single.body), {
           'pinnedApps': ['photos', 'chat'],
         });

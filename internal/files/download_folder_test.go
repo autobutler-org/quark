@@ -32,7 +32,7 @@ func TestDownloadFolder_ZipFileName(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=my%20photos", nil))
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=my%20photos", nil))
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200", w.Code)
@@ -61,7 +61,7 @@ func TestDownloadFolder_IgnoresRange(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=album", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=album", nil)
 	req.Header.Set("Range", "bytes=10-")
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, req)
@@ -118,7 +118,7 @@ func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
 		testkit.WithRouter(files.NewRouter(deps)),
 	)
 	request := func() *http.Request {
-		return httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=big", nil)
+		return httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=big", nil)
 	}
 
 	w := &failingWriter{ResponseRecorder: httptest.NewRecorder()}
@@ -152,7 +152,7 @@ func TestDownloadFolder_InternalDriveOnly(t *testing.T) {
 	writeFixture(t, usbFiles, "Photos/both.txt")
 	writeFixture(t, usbFiles, "Photos/usb.txt")
 
-	w := h.get("/api/v0/files/download?filePath=Photos")
+	w := h.get("/api/v1/files/download?filePath=Photos")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200", w.Code)
 	}

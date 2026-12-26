@@ -1,5 +1,5 @@
 /// The state of the account's calendar link (#4872), as
-/// `/api/v0/calendar/ical/link` reports it: whether it is on, when it was
+/// `/api/v1/calendar/ical/link` reports it: whether it is on, when it was
 /// made and last read, and whether the old link stopped working. [url] is
 /// set only in the answer to the request that made the link, the one time
 /// the Quark can show it.

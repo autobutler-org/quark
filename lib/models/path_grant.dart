@@ -1,7 +1,7 @@
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Who has access to one file or folder, and whether the signed-in account
-/// may change that, as `/api/v0/access` answers (#1911).
+/// may change that, as `/api/v1/access` answers (#1911).
 class PathAccess {
   const PathAccess({
     required this.deviceSerial,
@@ -85,7 +85,7 @@ class PathGrant {
 }
 
 /// Every account and group a path can be shared with, as
-/// `GET /api/v0/access/principals` lists them.
+/// `GET /api/v1/access/principals` lists them.
 class SharePrincipals {
   const SharePrincipals({this.users = const [], this.groups = const []});
 
@@ -119,7 +119,7 @@ class SharePrincipals {
       );
 }
 
-/// The root of one ad-hoc share, as `GET /api/v0/access/mine` lists them
+/// The root of one ad-hoc share, as `GET /api/v1/access/mine` lists them
 /// (#2139).
 ///
 /// The Quark leaves out everything the file browser already reaches another

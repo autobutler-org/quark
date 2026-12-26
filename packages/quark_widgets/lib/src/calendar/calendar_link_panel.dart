@@ -25,7 +25,7 @@ import '../theme/quark_tokens.dart';
 /// ```dart
 /// CalendarLinkPanel(
 ///   enabled: true,
-///   url: 'https://quark.local/api/v0/calendar/ical?calendarKey=…',
+///   url: 'https://quark.local/api/v1/calendar/ical?calendarKey=…',
 ///   lastRead: 'Never used',
 ///   onGetLink: controller.make,
 ///   onMakeNewLink: confirmAndMake,

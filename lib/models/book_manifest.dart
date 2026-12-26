@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Why the reader cannot show a book's pages, as `GET /api/v0/books/manifest`
+/// Why the reader cannot show a book's pages, as `GET /api/v1/books/manifest`
 /// names it in `unreadable.code` and a refused chapter in its 422's `code`.
 enum BookRefusalCode {
   /// Locked by the store it was bought from (DRM).
@@ -42,7 +42,7 @@ class BookManifest {
     this.unreadable,
   });
 
-  /// Reads the body of `GET /api/v0/books/manifest`.
+  /// Reads the body of `GET /api/v1/books/manifest`.
   factory BookManifest.fromJson(Map<String, dynamic> json) {
     final metadata = json['metadata'];
     final spine = json['spine'];

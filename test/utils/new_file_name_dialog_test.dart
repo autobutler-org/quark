@@ -10,7 +10,7 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 ///
 /// The invariant these tests pin: the dialog can only ever hand back a flat
 /// name, which is exactly what the backend writes. See
-/// internal/server/api/v0/files/upload_files_test.go for the other half.
+/// internal/server/api/v1/files/upload_files_test.go for the other half.
 void main() {
   /// Holds what the dialog handed back, so a test can read it after the
   /// dialog closes without awaiting inside the tester's pump loop.

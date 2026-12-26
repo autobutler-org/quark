@@ -1,5 +1,5 @@
 // Package sites publishes folders as websites (#1754). The owner of a folder
-// turns it on through /api/v0/sites, and the folder is then served to anyone
+// turns it on through /api/v1/sites, and the folder is then served to anyone
 // who can reach the Quark, with no sign-in, at /sites/<slug>/.
 package sites
 
@@ -11,14 +11,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Deps holds what the /api/v0/sites router and the public site routes use.
+// Deps holds what the /api/v1/sites router and the public site routes use.
 type Deps struct {
 	Database    *db.DatabaseSqlc
 	Storage     *storageutil.StorageService
 	VFSRegistry vfs.Registry
 }
 
-// NewRouter serves the /api/v0/sites routes, which publish and unpublish.
+// NewRouter serves the /api/v1/sites routes, which publish and unpublish.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps}
 }

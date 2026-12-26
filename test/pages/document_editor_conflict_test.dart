@@ -11,6 +11,7 @@ import 'package:quark/models/document_draft.dart';
 import 'package:quark/models/document_save.dart';
 import 'package:quark/pages/document_editor_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/document_draft_store.dart';
@@ -56,7 +57,7 @@ void main() {
     uploads.add(request.url);
     final query = request.url.queryParameters;
     final folder = Uri.decodeComponent(
-      request.url.path.substring('/api/v0/files/upload'.length),
+      request.url.path.substring('$apiBasePath/files/upload'.length),
     ).replaceAll(RegExp(r'^/+|/+$'), '');
     final name = RegExp('filename="([^"]*)"').firstMatch(request.body)![1]!;
     final content = RegExp(

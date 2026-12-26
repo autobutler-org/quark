@@ -15,7 +15,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Opt-in instant chat alerts without Google/FCM (#5525): keeps the
-         /api/v0/events socket open behind a quiet status notification. -->
+         /api/v1/events socket open behind a quiet status notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <!-- Music keeps playing with the app in the background (#4802): a
          mediaPlayback foreground service behind the media notification, and

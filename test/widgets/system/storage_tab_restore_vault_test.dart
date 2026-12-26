@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/restore_vault_controller.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -47,7 +48,7 @@ void main() {
     StorageService.invalidateDeviceCache();
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path == '/api/v0/storage/devices/status') {
+      if (request.url.path == '$apiBasePath/storage/devices/status') {
         return http.Response(
           jsonEncode({
             'devices': [

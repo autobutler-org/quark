@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// Outcome of `POST /api/v0/reading/time` (#4917): how many seconds were
+/// Outcome of `POST /api/v1/reading/time` (#4917): how many seconds were
 /// stored for a book on one local day after clamping, and whether history
 /// recording was on.
 @immutable
@@ -17,7 +17,7 @@ class RecordedReadingTime {
     this.recorded = true,
   });
 
-  /// Reads the JSON body returned by `POST /api/v0/reading/time`.
+  /// Reads the JSON body returned by `POST /api/v1/reading/time`.
   factory RecordedReadingTime.fromJson(Map<String, dynamic> json) =>
       RecordedReadingTime(
         day: json['day']?.toString() ?? '',
@@ -56,13 +56,13 @@ class RecordedReadingTime {
 }
 
 /// One local calendar day's total reading seconds from
-/// `GET /api/v0/reading/stats` (#4917).
+/// `GET /api/v1/reading/stats` (#4917).
 @immutable
 class ReadingDayTotal {
   /// Creates a day total.
   const ReadingDayTotal({required this.day, required this.seconds});
 
-  /// Reads one entry of `days` in `GET /api/v0/reading/stats`.
+  /// Reads one entry of `days` in `GET /api/v1/reading/stats`.
   factory ReadingDayTotal.fromJson(Map<String, dynamic> json) =>
       ReadingDayTotal(
         day: json['day']?.toString() ?? '',
@@ -88,7 +88,7 @@ class ReadingBookTotal {
     this.deleted = false,
   });
 
-  /// Reads one entry of `books` in `GET /api/v0/reading/stats`.
+  /// Reads one entry of `books` in `GET /api/v1/reading/stats`.
   factory ReadingBookTotal.fromJson(Map<String, dynamic> json) =>
       ReadingBookTotal(
         deviceSerial: json['deviceSerial']?.toString() ?? '',
@@ -134,7 +134,7 @@ class FinishedBookEntry {
     this.finishedAt,
   });
 
-  /// Reads one entry of `finishedBooks` in `GET /api/v0/reading/stats`.
+  /// Reads one entry of `finishedBooks` in `GET /api/v1/reading/stats`.
   factory FinishedBookEntry.fromJson(Map<String, dynamic> json) =>
       FinishedBookEntry(
         deviceSerial: json['deviceSerial']?.toString() ?? '',
@@ -170,7 +170,7 @@ class FinishedBookEntry {
 }
 
 /// The caller's reading statistics for `[from, to]` alongside overall streaks,
-/// returned by `GET /api/v0/reading/stats` (#4917).
+/// returned by `GET /api/v1/reading/stats` (#4917).
 @immutable
 class ReadingStats {
   /// Creates a stats snapshot.
@@ -184,7 +184,7 @@ class ReadingStats {
     this.finishedBooks = const [],
   });
 
-  /// Reads the JSON body of `GET /api/v0/reading/stats`.
+  /// Reads the JSON body of `GET /api/v1/reading/stats`.
   factory ReadingStats.fromJson(Map<String, dynamic> json) => ReadingStats(
     from: json['from']?.toString() ?? '',
     to: json['to']?.toString() ?? '',

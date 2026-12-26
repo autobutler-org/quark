@@ -171,7 +171,7 @@ func newTheaterHarness(t *testing.T) playbackHarness {
 
 func (h playbackHarness) theater(t *testing.T) playback.Theater {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/playback/theater", "")
+	w := h.do(http.MethodGet, "/api/v1/playback/theater", "")
 	var theater playback.Theater
 	if err := json.Unmarshal(w.Body.Bytes(), &theater); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /playback/theater = %d %s: %v", w.Code, w.Body.String(), err)
@@ -237,8 +237,8 @@ func TestTheater_GroupsMoviesAndShows(t *testing.T) {
 
 func TestTheater_CarriesTheCallersPlaybackState(t *testing.T) {
 	h := newTheaterHarness(t)
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"Media/Movies/Arrival (2016).mp4","positionMs":30000,"durationMs":100000}`)
-	h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"Media/TV Shows/Show/Season 1/Show S01E02.mkv","watched":true}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"Media/Movies/Arrival (2016).mp4","positionMs":30000,"durationMs":100000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback/watched", `{"relPath":"Media/TV Shows/Show/Season 1/Show S01E02.mkv","watched":true}`)
 
 	theater := h.theater(t)
 	if got := theater.Movies[0].State; got.PositionMs != 30000 || got.Watched {

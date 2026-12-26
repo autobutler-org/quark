@@ -11,6 +11,7 @@ import 'package:quark/controllers/code_viewer_controller.dart';
 import 'package:quark/controllers/markdown_viewer_controller.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -278,7 +279,7 @@ void main() {
 
     final image = tester.widget<Image>(find.byType(Image));
     final url = Uri.parse((image.image as NetworkImage).url);
-    expect(url.path, '/api/v0/files/download');
+    expect(url.path, '$apiBasePath/files/download');
     expect(url.queryParameters.values, contains('notes/trip/img/map.png'));
     await tester.pumpAndSettle();
     tester.takeException();
@@ -302,7 +303,7 @@ void main() {
     expect(find.byType(SvgPicture), findsOneWidget);
     expect(find.text('logo'), findsNothing);
     final url = requests.single.url;
-    expect(url.path, '/api/v0/files/download');
+    expect(url.path, '$apiBasePath/files/download');
     expect(url.queryParameters.values, contains('notes/trip/img/Logo.SVG'));
     final loader =
         tester.widget<SvgPicture>(find.byType(SvgPicture)).bytesLoader
@@ -370,7 +371,7 @@ void main() {
     await pumpViewer(
       tester,
       readRange: (path, {required start, required length, serial}) =>
-          throw const ApiException(500, 'GET /api/v0/files/download boom'),
+          throw const ApiException(500, 'GET $apiBasePath/files/download boom'),
     );
 
     expect(

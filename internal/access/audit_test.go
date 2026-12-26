@@ -19,7 +19,7 @@ func TestAdminSharingChangesReachTheAuditLog(t *testing.T) {
 	carol, dave := strconv.FormatInt(h.users["carol"], 10), strconv.FormatInt(h.users["dave"], 10)
 	change := func(method, query, body string, want int) {
 		t.Helper()
-		if code, out := h.do(t, method, "/api/v0/access?"+query, body); code != want {
+		if code, out := h.do(t, method, "/api/v1/access?"+query, body); code != want {
 			t.Fatalf("%s as %s = %d %s, want %d", method, query, code, out, want)
 		}
 	}

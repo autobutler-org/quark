@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_emoji_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -49,7 +50,7 @@ void main() {
     final emoji = await ChatEmojiService.list();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/chat/emoji');
+    expect(requests.single.url.path, '$apiBasePath/chat/emoji');
     expect(emoji, {'our-dog': 12});
   });
 
@@ -73,7 +74,7 @@ void main() {
 
     final bytes = await ChatEmojiService.read('our-dog', 12);
 
-    expect(requests.single.url.path, '/api/v0/chat/emoji/our-dog');
+    expect(requests.single.url.path, '$apiBasePath/chat/emoji/our-dog');
     expect(requests.single.url.queryParameters, {'v': '12'});
     expect(utf8.decode(bytes), 'png');
   });
@@ -84,7 +85,7 @@ void main() {
     await add();
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/chat/emoji/our-dog');
+    expect(requests.single.url.path, '$apiBasePath/chat/emoji/our-dog');
     expect(
       requests.single.headers['content-type'],
       startsWith('multipart/form-data'),
@@ -134,7 +135,7 @@ void main() {
     answer(204, '');
     await ChatEmojiService.remove('our-dog');
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/chat/emoji/our-dog');
+    expect(requests.single.url.path, '$apiBasePath/chat/emoji/our-dog');
 
     answer(404, jsonEncode({'error': 'no emoji has that name'}));
     await ChatEmojiService.remove('our-dog');

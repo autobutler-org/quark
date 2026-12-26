@@ -157,7 +157,7 @@ type formatListPayload struct {
 
 func fetchFormats(t *testing.T, h harness, query string) formatListPayload {
 	t.Helper()
-	w := h.get("/api/v0/videos/transcode/formats" + query)
+	w := h.get("/api/v1/videos/transcode/formats" + query)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /videos/transcode/formats%s = %d: %s", query, w.Code, w.Body.String())
 	}

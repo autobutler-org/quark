@@ -26,7 +26,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies for the /api/v0/photos router.
+// Deps holds the dependencies for the /api/v1/photos router.
 type Deps struct {
 	Background  *sync.WaitGroup
 	Database    *db.DatabaseSqlc
@@ -47,7 +47,7 @@ type Deps struct {
 	VFSRegistry  vfs.Registry
 }
 
-// AdminDeps holds the dependencies for the /api/v0/photos admin index router.
+// AdminDeps holds the dependencies for the /api/v1/photos admin index router.
 type AdminDeps struct {
 	EventBus *eventbus.Bus
 	JobQueue *jobutil.Queue
@@ -57,7 +57,7 @@ type AdminDeps struct {
 	PhotoIndex *IndexControl
 }
 
-// NewRouter returns the router for /api/v0/photos.
+// NewRouter returns the router for /api/v1/photos.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.PhotoEdits == nil {
 		deps.PhotoEdits = NewEditStore()

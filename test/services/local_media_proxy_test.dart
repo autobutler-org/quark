@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/local_trust_overrides_io.dart';
 import 'package:tailnet_flutter/services/tunnel_token_client.dart';
@@ -175,12 +176,14 @@ void main() {
     test('engages for https on a local host', () {
       expect(
         mediaNeedsLocalProxy(
-          Uri.parse('https://brandons-macbook-pro-2.local/api/v0/files'),
+          Uri.parse('https://brandons-macbook-pro-2.local$apiBasePath/files'),
         ),
         isTrue,
       );
       expect(
-        mediaNeedsLocalProxy(Uri.parse('https://192.168.1.42/api/v0/files')),
+        mediaNeedsLocalProxy(
+          Uri.parse('https://192.168.1.42$apiBasePath/files'),
+        ),
         isTrue,
       );
     });
@@ -210,7 +213,9 @@ void main() {
       tunnelProxyCredentials = (port: 43210, token: 'secret-token');
       expect(
         mediaNeedsLocalProxy(
-          Uri.parse('http://127.0.0.1:43210/api/v0/files/download?filePath=a'),
+          Uri.parse(
+            'http://127.0.0.1:43210$apiBasePath/files/download?filePath=a',
+          ),
         ),
         isTrue,
       );

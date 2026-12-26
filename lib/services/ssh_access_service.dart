@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/ssh_access_status.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The admin-only SSH access API: `/api/v0/ssh` (#2131).
+/// The admin-only SSH access API: `/api/v1/ssh` (#2131).
 ///
 /// A 4xx carries the Quark's own hand-written sentence ("that key is already
 /// allowed"), so it goes through [throwApiError]. A 5xx carries a diagnostic,
@@ -19,10 +20,10 @@ class SshAccessService with AuthenticatedService {
 
   /// Whether SSH access can be managed, whether it is on, and the keys.
   ///
-  /// api: GET /api/v0/ssh/status
+  /// api: GET /api/v1/ssh/status
   static Future<SshAccessStatus> getStatus() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/ssh/status'),
+      apiBaseUri.resolve('$apiBasePath/ssh/status'),
     );
     _check(response, 'load SSH access');
     return SshAccessStatus.fromJson(
@@ -32,10 +33,10 @@ class SshAccessService with AuthenticatedService {
 
   /// Turns SSH access on or off.
   ///
-  /// api: PUT /api/v0/ssh/enabled
+  /// api: PUT /api/v1/ssh/enabled
   static Future<void> setEnabled(bool enabled) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/ssh/enabled'),
+      apiBaseUri.resolve('$apiBasePath/ssh/enabled'),
       headers: _json,
       body: jsonEncode({'enabled': enabled}),
     );
@@ -44,10 +45,10 @@ class SshAccessService with AuthenticatedService {
 
   /// Allows [key], one public key line, to sign in.
   ///
-  /// api: POST /api/v0/ssh/keys
+  /// api: POST /api/v1/ssh/keys
   static Future<void> addKey(String key) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/ssh/keys'),
+      apiBaseUri.resolve('$apiBasePath/ssh/keys'),
       headers: _json,
       body: jsonEncode({'key': key}),
     );
@@ -56,11 +57,11 @@ class SshAccessService with AuthenticatedService {
 
   /// Stops the key with [fingerprint] signing in.
   ///
-  /// api: DELETE /api/v0/ssh/keys
+  /// api: DELETE /api/v1/ssh/keys
   static Future<void> removeKey(String fingerprint) async {
     final response = await instance.authenticatedDelete(
       apiBaseUri.replace(
-        path: '/api/v0/ssh/keys',
+        path: '$apiBasePath/ssh/keys',
         queryParameters: {'fingerprint': fingerprint},
       ),
     );

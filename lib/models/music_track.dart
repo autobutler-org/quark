@@ -1,4 +1,4 @@
-/// One song in the Quark's music library, as `GET /api/v0/music/tracks`
+/// One song in the Quark's music library, as `GET /api/v1/music/tracks`
 /// lists it: where its file is, and the tags the Music page shows.
 class MusicTrack {
   const MusicTrack({
@@ -28,7 +28,7 @@ class MusicTrack {
     this.soloist = '',
   });
 
-  /// Reads one entry of `GET /api/v0/music/tracks`' `tracks`.
+  /// Reads one entry of `GET /api/v1/music/tracks`' `tracks`.
   factory MusicTrack.fromJson(Map<String, dynamic> json) => MusicTrack(
     relPath: json['relPath']?.toString() ?? '',
     serial: json['serial']?.toString() ?? '',
@@ -103,7 +103,7 @@ class MusicTrack {
   /// The album title, empty when untagged.
   final String album;
 
-  /// The album's identity, which `GET /api/v0/music/tracks` filters on.
+  /// The album's identity, which `GET /api/v1/music/tracks` filters on.
   final String albumKey;
 
   /// The genre, empty when untagged.

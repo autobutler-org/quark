@@ -21,7 +21,7 @@ func newVersionEngine(t *testing.T) *gin.Engine {
 func TestGetInstalledVersion_ResponseShape(t *testing.T) {
 	engine := newVersionEngine(t)
 
-	w := testkit.DoGet(engine, "/api/v0/version")
+	w := testkit.DoGet(engine, "/api/v1/version")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /version returned %d", w.Code)
 	}
@@ -39,7 +39,7 @@ func TestGetInstalledVersion_ResponseShape(t *testing.T) {
 
 func TestGetInstalledVersion_MultiInstance(t *testing.T) {
 	engine := testkit.NewTestEngine(testkit.WithRouter(system.NewVersionRouter(system.VersionDeps{MultiInstance: true})))
-	w := testkit.DoGet(engine, "/api/v0/version")
+	w := testkit.DoGet(engine, "/api/v1/version")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /version returned %d", w.Code)
 	}
@@ -57,7 +57,7 @@ func TestGetInstalledVersion_MultiInstance(t *testing.T) {
 func TestGetSbom_ResponseShape(t *testing.T) {
 	engine := newVersionEngine(t)
 
-	w := testkit.DoGet(engine, "/api/v0/sbom")
+	w := testkit.DoGet(engine, "/api/v1/sbom")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /sbom returned %d", w.Code)
 	}

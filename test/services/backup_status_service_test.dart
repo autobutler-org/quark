@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/photo_backup_device.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/photo_backup_service.dart';
 import 'package:quark/services/photo_hashes_service.dart';
 
@@ -24,7 +25,7 @@ void main() {
     final res = await PhotoHashesService.knownHashesStatus(['aaa', 'bbb']);
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/photos/known-hashes');
+    expect(requests.single.url.path, '$apiBasePath/photos/known-hashes');
     expect(res.known, {'aaa'});
     expect(res.unavailable, {'bbb'});
     expect(res.indexComplete, isFalse);

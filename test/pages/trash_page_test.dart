@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/trash_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
@@ -30,16 +31,17 @@ void main() {
   /// [contents] is what a folder listing returns, when the page is inside one.
   void serve(List<Map<String, Object>> items, {Map<String, Object>? contents}) {
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path.startsWith('/api/v0/storage/devices')) {
+      if (request.url.path.startsWith('$apiBasePath/storage/devices')) {
         return http.Response(jsonEncode({'devices': <Object>[]}), 200);
       }
-      if (request.url.path == '/api/v0/trash') {
+      if (request.url.path == '$apiBasePath/trash') {
         return http.Response(
           jsonEncode({'retentionDays': 30, 'items': items}),
           200,
         );
       }
-      if (request.url.path == '/api/v0/trash/contents' && contents != null) {
+      if (request.url.path == '$apiBasePath/trash/contents' &&
+          contents != null) {
         return http.Response(jsonEncode(contents), 200);
       }
       return http.Response('{}', 200);

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/widgets/image_viewer/key_photo_layer.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,7 +34,7 @@ void main() {
 
   Future<void> open(WidgetTester tester, Map<String, Object> extra) async {
     answerWith((request) {
-      if (request.url.path == '/api/v0/photos/metadata') {
+      if (request.url.path == '$apiBasePath/photos/metadata') {
         return http.Response(
           jsonEncode({
             'fileName': 'MVIMG_1.png',

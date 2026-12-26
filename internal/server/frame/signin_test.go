@@ -37,7 +37,7 @@ func TestServerAcceptsTheKeyThePageDerives(t *testing.T) {
 	}
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
-	serverutil.RegisterRouterWithGroup(e.Group("/api/v0"), auth.NewRouter(auth.Deps{
+	serverutil.RegisterRouterWithGroup(e.Group("/api/v1"), auth.NewRouter(auth.Deps{
 		Database:    database,
 		Settings:    settingsutil.NewStore(database.Queries),
 		VFSRegistry: registry,
@@ -46,7 +46,7 @@ func TestServerAcceptsTheKeyThePageDerives(t *testing.T) {
 
 	// The salt a username gets is the same before and after the account exists.
 	salt := func() string {
-		rec := get(e, "/api/v0/auth/salt?username=owner")
+		rec := get(e, "/api/v1/auth/salt?username=owner")
 		var body struct {
 			Salt string `json:"salt"`
 		}
@@ -57,10 +57,10 @@ func TestServerAcceptsTheKeyThePageDerives(t *testing.T) {
 	}
 	keys := pageDerive(t, salt(), "a long enough password", "some other password")
 
-	if rec := post(e, "/api/v0/auth/setup", map[string]string{"username": "owner", "authKey": keys[0]}); rec.Code != http.StatusOK {
+	if rec := post(e, "/api/v1/auth/setup", map[string]string{"username": "owner", "authKey": keys[0]}); rec.Code != http.StatusOK {
 		t.Fatalf("setup with the page's key = %d: %s", rec.Code, rec.Body.String())
 	}
-	rec := post(e, "/api/v0/auth/login", map[string]string{"username": "owner", "authKey": keys[0]})
+	rec := post(e, "/api/v1/auth/login", map[string]string{"username": "owner", "authKey": keys[0]})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login with the page's key = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -73,7 +73,7 @@ func TestServerAcceptsTheKeyThePageDerives(t *testing.T) {
 	if cookies := rec.Result().Cookies(); len(cookies) == 0 || cookies[0].Name != "session" {
 		t.Errorf("login set no session cookie, which the page depends on: %v", cookies)
 	}
-	if rec := post(e, "/api/v0/auth/login", map[string]string{"username": "owner", "authKey": keys[1]}); rec.Code != http.StatusUnauthorized {
+	if rec := post(e, "/api/v1/auth/login", map[string]string{"username": "owner", "authKey": keys[1]}); rec.Code != http.StatusUnauthorized {
 		t.Errorf("login with another password's key = %d, want 401", rec.Code)
 	}
 }

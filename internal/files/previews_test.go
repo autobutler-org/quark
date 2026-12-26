@@ -113,7 +113,7 @@ func (h harness) get(route string, query map[string]string) *httptest.ResponseRe
 		q.Set(k, v)
 	}
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/previews/"+route+"?"+q.Encode(), nil))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/previews/"+route+"?"+q.Encode(), nil))
 	return w
 }
 

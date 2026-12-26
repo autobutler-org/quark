@@ -58,23 +58,23 @@ func TestAppGrants_BookCovers(t *testing.T) {
 		}
 	}
 
-	if w := h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/moby.epub?size=sm", booksOnly.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/moby.epub?size=sm", booksOnly.token, nil); w.Code != http.StatusOK {
 		t.Errorf("books GET EPUB cover = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/thumbnails/private/secret.epub?size=sm", booksOnly.token, nil); w.Code != http.StatusNotFound {
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/private/secret.epub?size=sm", booksOnly.token, nil); w.Code != http.StatusNotFound {
 		t.Errorf("books GET unreadable EPUB cover = %d, want 404", w.Code)
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/paper.pdf?size=sm", booksOnly.token, nil); w.Code != http.StatusNotFound {
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/paper.pdf?size=sm", booksOnly.token, nil); w.Code != http.StatusNotFound {
 		t.Errorf("books GET unrendered PDF cover = %d, want 404", w.Code)
 	}
-	if w := h.doMultipart(http.MethodPut, "/api/v0/thumbnails/shared/paper.pdf", booksOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)); w.Code != http.StatusNoContent {
+	if w := h.doMultipart(http.MethodPut, "/api/v1/thumbnails/shared/paper.pdf", booksOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)); w.Code != http.StatusNoContent {
 		t.Fatalf("books PUT PDF cover = %d, want 204; body = %s", w.Code, w.Body.String())
 	}
-	if w := h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/paper.pdf?size=sm", booksOnly.token, nil); w.Code != http.StatusOK {
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/paper.pdf?size=sm", booksOnly.token, nil); w.Code != http.StatusOK {
 		t.Errorf("books GET rendered PDF cover = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
 
-	assertAppRefused(t, "books GET photo thumbnail", h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/photo.jpg?size=sm", booksOnly.token, nil))
-	assertAppRefused(t, "photos GET EPUB cover", h.doJSON(http.MethodGet, "/api/v0/thumbnails/shared/moby.epub?size=sm", photosOnly.token, nil))
-	assertAppRefused(t, "photos PUT PDF cover", h.doMultipart(http.MethodPut, "/api/v0/thumbnails/shared/paper.pdf", photosOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)))
+	assertAppRefused(t, "books GET photo thumbnail", h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/photo.jpg?size=sm", booksOnly.token, nil))
+	assertAppRefused(t, "photos GET EPUB cover", h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/moby.epub?size=sm", photosOnly.token, nil))
+	assertAppRefused(t, "photos PUT PDF cover", h.doMultipart(http.MethodPut, "/api/v1/thumbnails/shared/paper.pdf", photosOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)))
 }

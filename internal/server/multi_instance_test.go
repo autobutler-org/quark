@@ -117,7 +117,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	}
 
 	// 1. Version endpoint reports multiInstance and updatesDisabled.
-	w := do(http.MethodGet, "/api/v0/version", "")
+	w := do(http.MethodGet, "/api/v1/version", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /version = %d: %s", w.Code, w.Body.String())
 	}
@@ -127,7 +127,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	}
 
 	// 2. Remote access status and diagnostics report unavailable; mutations return 409.
-	w = do(http.MethodGet, "/api/v0/settings/remote-access", "")
+	w = do(http.MethodGet, "/api/v1/settings/remote-access", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/remote-access = %d: %s", w.Code, w.Body.String())
 	}
@@ -136,7 +136,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 		t.Errorf("GET /settings/remote-access = %v, want available=false, reason=multi_instance, enabled=false", ra)
 	}
 
-	w = do(http.MethodGet, "/api/v0/settings/remote-access/diagnostics", "")
+	w = do(http.MethodGet, "/api/v1/settings/remote-access/diagnostics", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/remote-access/diagnostics = %d: %s", w.Code, w.Body.String())
 	}
@@ -146,10 +146,10 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	}
 
 	for _, req := range []struct{ method, path, body string }{
-		{http.MethodPost, "/api/v0/settings/remote-access", `{}`},
-		{http.MethodDelete, "/api/v0/settings/remote-access", ``},
-		{http.MethodPost, "/api/v0/settings/remote-access/devices", ``},
-		{http.MethodGet, "/api/v0/settings/remote-access/paths", ``},
+		{http.MethodPost, "/api/v1/settings/remote-access", `{}`},
+		{http.MethodDelete, "/api/v1/settings/remote-access", ``},
+		{http.MethodPost, "/api/v1/settings/remote-access/devices", ``},
+		{http.MethodGet, "/api/v1/settings/remote-access/paths", ``},
 	} {
 		w := do(req.method, req.path, req.body)
 		if w.Code != http.StatusConflict {
@@ -159,7 +159,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 
 	// 3. Storage exposes only the root filesystem with multiInstance=true and
 	// refuses hardware USB/role/camera-card endpoints with 409.
-	w = do(http.MethodGet, "/api/v0/storage/devices/status", "")
+	w = do(http.MethodGet, "/api/v1/storage/devices/status", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /storage/devices/status = %d: %s", w.Code, w.Body.String())
 	}
@@ -172,11 +172,11 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	}
 
 	for _, req := range []struct{ method, path, body string }{
-		{http.MethodPost, "/api/v0/storage/devices/usb/SN123", ``},
-		{http.MethodDelete, "/api/v0/storage/devices/usb/SN123", ``},
-		{http.MethodPut, "/api/v0/storage/devices/role", `{"serial":"SN123","role":"snapshot-backup","username":"admin","password":"x"}`},
-		{http.MethodGet, "/api/v0/storage/devices/camera-card?deviceSerial=SN123", ``},
-		{http.MethodPost, "/api/v0/storage/devices/camera-card/import", `{"deviceSerial":"SN123"}`},
+		{http.MethodPost, "/api/v1/storage/devices/usb/SN123", ``},
+		{http.MethodDelete, "/api/v1/storage/devices/usb/SN123", ``},
+		{http.MethodPut, "/api/v1/storage/devices/role", `{"serial":"SN123","role":"snapshot-backup","username":"admin","password":"x"}`},
+		{http.MethodGet, "/api/v1/storage/devices/camera-card?deviceSerial=SN123", ``},
+		{http.MethodPost, "/api/v1/storage/devices/camera-card/import", `{"deviceSerial":"SN123"}`},
 	} {
 		w := do(req.method, req.path, req.body)
 		if w.Code != http.StatusConflict {
@@ -185,7 +185,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	}
 
 	// 4. SSH reports unavailable with multi_instance and refuses mutations with 409.
-	w = do(http.MethodGet, "/api/v0/ssh/status", "")
+	w = do(http.MethodGet, "/api/v1/ssh/status", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /ssh/status = %d: %s", w.Code, w.Body.String())
 	}
@@ -194,9 +194,9 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 		t.Errorf("GET /ssh/status = %v, want available=false, reason=multi_instance", sshBody)
 	}
 	for _, req := range []struct{ method, path, body string }{
-		{http.MethodPut, "/api/v0/ssh/enabled", `{"enabled":true}`},
-		{http.MethodPost, "/api/v0/ssh/keys", `{"key":"ssh-ed25519 mock-key test@host"}`},
-		{http.MethodDelete, "/api/v0/ssh/keys?fingerprint=SHA256:abc", ``},
+		{http.MethodPut, "/api/v1/ssh/enabled", `{"enabled":true}`},
+		{http.MethodPost, "/api/v1/ssh/keys", `{"key":"ssh-ed25519 mock-key test@host"}`},
+		{http.MethodDelete, "/api/v1/ssh/keys?fingerprint=SHA256:abc", ``},
 	} {
 		w := do(req.method, req.path, req.body)
 		if w.Code != http.StatusConflict {
@@ -206,7 +206,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 
 	// 5. Hostname reports unavailable with multi_instance, omits Avahi name,
 	// and refuses PUT with 409.
-	w = do(http.MethodGet, "/api/v0/hostname", "")
+	w = do(http.MethodGet, "/api/v1/hostname", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /hostname = %d: %s", w.Code, w.Body.String())
 	}
@@ -217,7 +217,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	if _, hasAdvertised := hostBody["advertisedHostname"]; hasAdvertised {
 		t.Errorf("GET /hostname included advertisedHostname in multi-instance mode: %v", hostBody)
 	}
-	w = do(http.MethodPut, "/api/v0/hostname", `{"hostname":"kitchen"}`)
+	w = do(http.MethodPut, "/api/v1/hostname", `{"hostname":"kitchen"}`)
 	if w.Code != http.StatusConflict {
 		t.Errorf("PUT /hostname = %d (%s), want 409", w.Code, w.Body.String())
 	}
@@ -226,7 +226,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	t.Setenv(admin.SupervisedEnv, "1")
 	var exits atomic.Int32
 	t.Cleanup(admin.SetRestartExitForTest(func(int) { exits.Add(1) }))
-	w = do(http.MethodGet, "/api/v0/admin/restart", "")
+	w = do(http.MethodGet, "/api/v1/admin/restart", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /admin/restart = %d: %s", w.Code, w.Body.String())
 	}
@@ -234,7 +234,7 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 	if restartBody["available"] != false || restartBody["reason"] != "multi_instance" {
 		t.Errorf("GET /admin/restart = %v, want available=false, reason=multi_instance", restartBody)
 	}
-	w = do(http.MethodPost, "/api/v0/admin/restart", "")
+	w = do(http.MethodPost, "/api/v1/admin/restart", "")
 	if w.Code != http.StatusConflict {
 		t.Errorf("POST /admin/restart = %d (%s), want 409", w.Code, w.Body.String())
 	}

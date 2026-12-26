@@ -51,7 +51,7 @@ func newAdminEngine(deps admin.Deps) *gin.Engine {
 
 func serveRestart(engine *gin.Engine, method string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(method, "/api/v0/admin/restart", nil))
+	engine.ServeHTTP(w, httptest.NewRequest(method, "/api/v1/admin/restart", nil))
 	return w
 }
 

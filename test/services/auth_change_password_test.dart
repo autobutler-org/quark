@@ -8,6 +8,7 @@ import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -127,7 +128,7 @@ void main() {
 
     final request = client.requests.single;
     expect(request.method, 'PUT');
-    expect(request.url.path, '/api/v0/auth/password');
+    expect(request.url.path, '$apiBasePath/auth/password');
     expect(request.headers['Authorization'], 'Bearer session-token');
     expect(jsonDecode(request.body), {
       'password': await testAuthKey('the-old-password'),

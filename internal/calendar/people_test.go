@@ -53,7 +53,7 @@ func event(title, extra string) string {
 
 func create(t *testing.T, engine *gin.Engine, body string) EventJSON {
 	t.Helper()
-	w := do(engine, http.MethodPost, "/api/v0/calendar/events", body)
+	w := do(engine, http.MethodPost, "/api/v1/calendar/events", body)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s, want 201", w.Code, w.Body.String())
 	}
@@ -62,7 +62,7 @@ func create(t *testing.T, engine *gin.Engine, body string) EventJSON {
 
 func fetch(t *testing.T, engine *gin.Engine, id int64) EventJSON {
 	t.Helper()
-	w := do(engine, http.MethodGet, "/api/v0/calendar/events/"+strconv.FormatInt(id, 10), "")
+	w := do(engine, http.MethodGet, "/api/v1/calendar/events/"+strconv.FormatInt(id, 10), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("get = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -122,7 +122,7 @@ func TestUpdateKeepsOrReplacesPeople(t *testing.T) {
 	if !slices.Equal(practice.People, []string{"child", "sibling"}) {
 		t.Fatalf("people = %v, want each name once, by name", practice.People)
 	}
-	path := "/api/v0/calendar/events/" + strconv.FormatInt(practice.ID, 10)
+	path := "/api/v1/calendar/events/" + strconv.FormatInt(practice.ID, 10)
 
 	// An app that does not know about people keeps them.
 	if w := do(h.asChild, http.MethodPut, path, event("Practice moved", "")); w.Code != http.StatusOK {
@@ -148,10 +148,10 @@ func TestUpdateKeepsOrReplacesPeople(t *testing.T) {
 	if got := fetch(t, h.asChild, practice.ID); got.Title != "Practice" || len(got.People) != 0 {
 		t.Errorf("after a refused update = %q %v, want it unchanged", got.Title, got.People)
 	}
-	if w := do(h.asChild, http.MethodPost, "/api/v0/calendar/events", event("X", `,"people":["nobody"]`)); w.Code != http.StatusBadRequest {
+	if w := do(h.asChild, http.MethodPost, "/api/v1/calendar/events", event("X", `,"people":["nobody"]`)); w.Code != http.StatusBadRequest {
 		t.Errorf("create naming nobody real = %d, want 400", w.Code)
 	}
-	if w := do(h.asChild, http.MethodPost, "/api/v0/calendar/events", event("X", `,"people":"child"`)); w.Code != http.StatusBadRequest {
+	if w := do(h.asChild, http.MethodPost, "/api/v1/calendar/events", event("X", `,"people":"child"`)); w.Code != http.StatusBadRequest {
 		t.Errorf("people as a string = %d, want 400", w.Code)
 	}
 }
@@ -212,7 +212,7 @@ func TestImportNamesNobody(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w := do(h.asChild, http.MethodGet, "/api/v0/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-02T00:00:00Z", "")
+	w := do(h.asChild, http.MethodGet, "/api/v1/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-02T00:00:00Z", "")
 	events := decode[EventListJSON](t, w).Events
 	if len(events) != 1 || len(events[0].People) != 0 || events[0].Household || !events[0].ForMe {
 		t.Errorf("imported = %+v, want one event naming nobody, the importer's", events)
@@ -226,7 +226,7 @@ func TestListPeople(t *testing.T) {
 	if _, err := h.database.Queries.CreatePendingUser(context.Background(), db.CreatePendingUserParams{Username: "waiting"}); err != nil {
 		t.Fatal(err)
 	}
-	w := do(h.asChild, http.MethodGet, "/api/v0/calendar/people", "")
+	w := do(h.asChild, http.MethodGet, "/api/v1/calendar/people", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("people = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -279,7 +279,7 @@ func TestDisplaySessionListsEventsForItsAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := testkit.NewAuthEngine(t, middleware.Config{Database: database}, NewRouter(Deps{Database: database}))
-	w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z", display, nil)
+	w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z", display, nil)
 	var titles []string
 	for _, e := range decode[EventListJSON](t, w).Events {
 		titles = append(titles, e.Title)
@@ -288,7 +288,7 @@ func TestDisplaySessionListsEventsForItsAccount(t *testing.T) {
 	if !slices.Equal(titles, []string{"Ann's lesson", "Family dinner"}) {
 		t.Errorf("display lists %v, want ann's lesson and the household's dinner", titles)
 	}
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/calendar/people", display, nil); w.Code != http.StatusForbidden {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/calendar/people", display, nil); w.Code != http.StatusForbidden {
 		t.Errorf("display lists people = %d, want 403", w.Code)
 	}
 }

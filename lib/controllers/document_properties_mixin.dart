@@ -18,7 +18,7 @@ mixin DocumentPropertiesMixin on ChangeNotifier {
   /// The device the file is on, null for the internal drive.
   String? get serial;
 
-  /// Fetches the saved properties from `GET /api/v0/previews/properties`.
+  /// Fetches the saved properties from `GET /api/v1/previews/properties`.
   LoadDocumentPropertiesFn get readProperties;
 
   DocumentProperties? _savedProperties;

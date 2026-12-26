@@ -1,6 +1,6 @@
 // Package opensubsonic serves an OpenSubsonic v1.16.1-compatible music API at
 // /rest/* (supporting both /rest/<method> and /rest/<method>.view) and setup
-// info at /api/v0/opensubsonic/info so third-party music players (such as
+// info at /api/v1/opensubsonic/info so third-party music players (such as
 // Symfonium, Amperfy, DSub, and play:Sub) can browse, search, stream audio
 // directly without transcoding, view cached covers, scrobble, and read
 // playlists using scoped per-device passwords (#3003).
@@ -26,7 +26,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// RestPrefix is the standard OpenSubsonic mount path outside /api/v0.
+// RestPrefix is the standard OpenSubsonic mount path outside /api/v1.
 const RestPrefix = "/rest"
 
 // Rate limits, body caps, and concurrency bounds from docs/design/opensubsonic.md.
@@ -44,7 +44,7 @@ const (
 )
 
 // Deps holds the narrow dependencies required by the OpenSubsonic /rest/*
-// handlers and the /api/v0/opensubsonic/info setup router.
+// handlers and the /api/v1/opensubsonic/info setup router.
 type Deps struct {
 	Database    *db.DatabaseSqlc
 	IOSemaphore *iosemutil.Semaphore
@@ -116,7 +116,7 @@ func (d Deps) withDefaults() Deps {
 	return d
 }
 
-// NewRouter serves the authenticated /api/v0/opensubsonic/info setup endpoint
+// NewRouter serves the authenticated /api/v1/opensubsonic/info setup endpoint
 // with Huma OpenAPI 3.1 coverage.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps.withDefaults()}
@@ -124,7 +124,7 @@ func NewRouter(deps Deps) serverutil.Router {
 
 // Register mounts the OpenSubsonic REST API at /rest/:method (supporting both
 // /rest/<method> and /rest/<method>.view via GET, POST formPost, and HEAD)
-// directly on engine outside /api/v0, protected by its own dedicated middleware
+// directly on engine outside /api/v1, protected by its own dedicated middleware
 // stack (private-network guard, token+salt / apiKey device-password auth,
 // isolated lockout, per-credential rate limits, and accessutil visibility).
 func Register(engine *gin.Engine, deps Deps) {

@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -24,7 +25,7 @@ void main() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
-      final Object body = request.url.path == '/api/v0/access/principals'
+      final Object body = request.url.path == '$apiBasePath/access/principals'
           ? {'users': <Object>[], 'groups': <Object>[]}
           : {
               'deviceSerial': 'usb1',
@@ -78,7 +79,9 @@ void main() {
 
     expect(find.byType(ShareSheet), findsOneWidget);
     expect(find.text('Share Family'), findsOneWidget);
-    final load = requests.firstWhere((r) => r.url.path == '/api/v0/access');
+    final load = requests.firstWhere(
+      (r) => r.url.path == '$apiBasePath/access',
+    );
     expect(load.url.queryParameters, {
       'serial': 'usb1',
       'relPath': 'Docs/Family',

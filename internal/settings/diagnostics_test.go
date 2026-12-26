@@ -150,7 +150,7 @@ func TestGetRemoteAccessDiagnostics_LeaksNothing(t *testing.T) {
 	})))
 
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/settings/remote-access/diagnostics?test=true", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/settings/remote-access/diagnostics?test=true", nil)
 	engine.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d; body %s", w.Code, w.Body.String())

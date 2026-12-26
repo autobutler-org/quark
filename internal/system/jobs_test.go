@@ -134,7 +134,7 @@ func wait(t *testing.T, ch <-chan struct{}, what string) {
 
 func TestListJobsStartsEmpty(t *testing.T) {
 	h := newHarness(t)
-	w := h.do(http.MethodGet, "/api/v0/jobs?kind="+testKind)
+	w := h.do(http.MethodGet, "/api/v1/jobs?kind="+testKind)
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
 		t.Fatalf("GET /jobs = %d %s, want 200 []", w.Code, w.Body.String())
 	}
@@ -154,7 +154,7 @@ func TestListJobsRequiresKnownKinds(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			w := h.do(http.MethodGet, "/api/v0/jobs"+c.query)
+			w := h.do(http.MethodGet, "/api/v1/jobs"+c.query)
 			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), c.wantText) {
 				t.Errorf("GET /jobs%s = %d %s, want 400 mentioning %q", c.query, w.Code, w.Body.String(), c.wantText)
 			}
@@ -179,7 +179,7 @@ func TestListJobsFiltersByRepeatedKind(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.query, func(t *testing.T) {
-			w := h.do(http.MethodGet, "/api/v0/jobs"+c.query)
+			w := h.do(http.MethodGet, "/api/v1/jobs"+c.query)
 			if w.Code != http.StatusOK {
 				t.Fatalf("GET /jobs%s returned %d: %s", c.query, w.Code, w.Body.String())
 			}
@@ -200,7 +200,7 @@ func TestListGetAndCancelJobs(t *testing.T) {
 	first := h.enqueue(t, "first", nil)
 	h.enqueue(t, "second", nil)
 
-	w := h.do(http.MethodGet, "/api/v0/jobs?kind="+testKind)
+	w := h.do(http.MethodGet, "/api/v1/jobs?kind="+testKind)
 	jobs := decode[[]map[string]any](t, w)
 	if w.Code != http.StatusOK || len(jobs) != 2 || jobs[0]["name"] != "second" {
 		t.Fatalf("GET /jobs = %d %s, want two jobs newest first", w.Code, w.Body.String())
@@ -224,14 +224,14 @@ func TestListGetAndCancelJobs(t *testing.T) {
 		t.Errorf("pending job = %v", jobs[0])
 	}
 
-	firstPath := fmt.Sprintf("/api/v0/jobs/%d", first.ID)
+	firstPath := fmt.Sprintf("/api/v1/jobs/%d", first.ID)
 	if w := h.do(http.MethodGet, firstPath); w.Code != http.StatusOK || decode[map[string]any](t, w)["name"] != "first" {
 		t.Errorf("GET %s = %d %s", firstPath, w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodGet, "/api/v0/jobs/999"); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodGet, "/api/v1/jobs/999"); w.Code != http.StatusNotFound {
 		t.Errorf("GET unknown job returned %d, want 404", w.Code)
 	}
-	if w := h.do(http.MethodGet, "/api/v0/jobs/abc"); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodGet, "/api/v1/jobs/abc"); w.Code != http.StatusBadRequest {
 		t.Errorf("GET malformed job id returned %d, want 400", w.Code)
 	}
 
@@ -243,7 +243,7 @@ func TestListGetAndCancelJobs(t *testing.T) {
 	if w := h.do(http.MethodDelete, firstPath); w.Code != http.StatusConflict {
 		t.Errorf("second DELETE returned %d, want 409", w.Code)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/jobs/999"); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodDelete, "/api/v1/jobs/999"); w.Code != http.StatusNotFound {
 		t.Errorf("DELETE unknown job returned %d, want 404", w.Code)
 	}
 }
@@ -254,7 +254,7 @@ func TestCancelRunningJob(t *testing.T) {
 	h.runWorker(t)
 	wait(t, h.handler.started, "the job to start")
 
-	path := fmt.Sprintf("/api/v0/jobs/%d", job.ID)
+	path := fmt.Sprintf("/api/v1/jobs/%d", job.ID)
 	w := h.do(http.MethodDelete, path)
 	if w.Code != http.StatusOK || decode[map[string]any](t, w)["status"] != "canceled" {
 		t.Fatalf("DELETE %s = %d %s, want 200 canceled", path, w.Code, w.Body.String())
@@ -297,7 +297,7 @@ func TestRetryJob(t *testing.T) {
 	// The worker is busy with running, so these stay pending.
 	pending := h.enqueue(t, "pending", nil)
 
-	retryPath := fmt.Sprintf("/api/v0/jobs/%d/retry", failed.ID)
+	retryPath := fmt.Sprintf("/api/v1/jobs/%d/retry", failed.ID)
 	w := h.do(http.MethodPost, retryPath)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("retry of a failed job returned %d, want 202: %s", w.Code, w.Body.String())
@@ -305,7 +305,7 @@ func TestRetryJob(t *testing.T) {
 	if id := decode[map[string]int64](t, w)["jobId"]; id != failed.ID {
 		t.Fatalf("retry jobId = %d, want the same job %d", id, failed.ID)
 	}
-	after := decode[jobutil.Job](t, h.do(http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", failed.ID)))
+	after := decode[jobutil.Job](t, h.do(http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", failed.ID)))
 	if before.Error == "" || before.Attempts != 1 || before.StartedAt == nil || before.FinishedAt == nil {
 		t.Fatalf("failed job before retry = %+v, want its run recorded", before)
 	}
@@ -321,13 +321,13 @@ func TestRetryJob(t *testing.T) {
 		want int
 	}{
 		{"the same job again, now pending", retryPath, http.StatusConflict},
-		{"a canceled job", fmt.Sprintf("/api/v0/jobs/%d/retry", canceled.ID), http.StatusConflict},
-		{"a completed job", fmt.Sprintf("/api/v0/jobs/%d/retry", completed.ID), http.StatusConflict},
-		{"a running job", fmt.Sprintf("/api/v0/jobs/%d/retry", running.ID), http.StatusConflict},
-		{"a pending job", fmt.Sprintf("/api/v0/jobs/%d/retry", pending.ID), http.StatusConflict},
-		{"an unknown job", "/api/v0/jobs/999/retry", http.StatusNotFound},
-		{"a job whose inputs are gone", fmt.Sprintf("/api/v0/jobs/%d/retry", gone.ID), http.StatusUnprocessableEntity},
-		{"a malformed id", "/api/v0/jobs/abc/retry", http.StatusBadRequest},
+		{"a canceled job", fmt.Sprintf("/api/v1/jobs/%d/retry", canceled.ID), http.StatusConflict},
+		{"a completed job", fmt.Sprintf("/api/v1/jobs/%d/retry", completed.ID), http.StatusConflict},
+		{"a running job", fmt.Sprintf("/api/v1/jobs/%d/retry", running.ID), http.StatusConflict},
+		{"a pending job", fmt.Sprintf("/api/v1/jobs/%d/retry", pending.ID), http.StatusConflict},
+		{"an unknown job", "/api/v1/jobs/999/retry", http.StatusNotFound},
+		{"a job whose inputs are gone", fmt.Sprintf("/api/v1/jobs/%d/retry", gone.ID), http.StatusUnprocessableEntity},
+		{"a malformed id", "/api/v1/jobs/abc/retry", http.StatusBadRequest},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -117,9 +117,9 @@ Covers the Docs page (`/docs`), the document editor for `.qdoc` files, and the r
 
 **Expected result:**
 
-- The read-only document viewer (`DocumentViewerPage`) opens at `/document/<path>` (keeping `?serial=<device-serial>` for another drive) and renders headings, styled runs, lists, tables, and embedded images streamed via `GET /api/v0/previews/document` and `GET /api/v0/previews/part`.
+- The read-only document viewer (`DocumentViewerPage`) opens at `/document/<path>` (keeping `?serial=<device-serial>` for another drive) and renders headings, styled runs, lists, tables, and embedded images streamed via `GET /api/v1/previews/document` and `GET /api/v1/previews/part`.
 - `http`, `https`, and `mailto` links open outside the app; other link schemes do nothing.
-- **Properties** opens a bottom sheet showing saved metadata from `GET /api/v0/previews/properties` (such as title, author, subject, dates, saved page count, and application) with the viewer's parsed word and character counts taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
+- **Properties** opens a bottom sheet showing saved metadata from `GET /api/v1/previews/properties` (such as title, author, subject, dates, saved page count, and application) with the viewer's parsed word and character counts taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
 - **Open as Quark doc** writes a sibling `<name>.qdoc` without modifying the original and opens it in the editor (back returns to `/document/<path>`). If that `.qdoc` already exists, a dialog offers **Open existing**, **Replace**, or **Cancel**; if anything was left out or truncated, a summary dialog offers **Open** or **Not now** first.
 - **Download** saves the original file.
 

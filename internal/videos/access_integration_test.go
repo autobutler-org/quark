@@ -127,13 +127,13 @@ func (h videoHarness) do(t *testing.T, method, path, body string) (int, string) 
 // need read, and of trim, which needs write too, on one video.
 func (h videoHarness) expect(t *testing.T, rel string, read, edit int) {
 	t.Helper()
-	if code, _ := h.do(t, http.MethodGet, "/api/v0/videos/metadata?relPath="+rel, ""); code != read {
+	if code, _ := h.do(t, http.MethodGet, "/api/v1/videos/metadata?relPath="+rel, ""); code != read {
 		t.Errorf("metadata %s = %d, want %d", rel, code, read)
 	}
-	if code, _ := h.do(t, http.MethodGet, "/api/v0/videos/transcode/formats?relPath="+rel, ""); code != read {
+	if code, _ := h.do(t, http.MethodGet, "/api/v1/videos/transcode/formats?relPath="+rel, ""); code != read {
 		t.Errorf("transcode formats %s = %d, want %d", rel, code, read)
 	}
-	if code, _ := h.do(t, http.MethodPost, "/api/v0/videos/trim", `{"relPath":"`+rel+`","startMs":0,"endMs":500}`); code != edit {
+	if code, _ := h.do(t, http.MethodPost, "/api/v1/videos/trim", `{"relPath":"`+rel+`","startMs":0,"endMs":500}`); code != edit {
 		t.Errorf("trim %s = %d, want %d", rel, code, edit)
 	}
 }
@@ -168,7 +168,7 @@ func (h videoHarness) runJobs(t *testing.T) {
 func (h videoHarness) trimmed(t *testing.T, rel string) string {
 	t.Helper()
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v0/videos/trim", strings.NewReader(`{"relPath":"`+rel+`","startMs":0,"endMs":500}`)))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/videos/trim", strings.NewReader(`{"relPath":"`+rel+`","startMs":0,"endMs":500}`)))
 	var queued struct {
 		JobID int64 `json:"jobId"`
 	}
@@ -235,7 +235,7 @@ func TestTranscodeAccess_NonAdmin(t *testing.T) {
 	h := newVideoHarness(t)
 	*h.principal = accessutil.Principal{UserID: h.userID}
 	transcode := func(rel string) int {
-		code, _ := h.do(t, http.MethodPost, "/api/v0/videos/transcode", `{"relPath":"`+rel+`","format":"mkv","quality":"original"}`)
+		code, _ := h.do(t, http.MethodPost, "/api/v1/videos/transcode", `{"relPath":"`+rel+`","format":"mkv","quality":"original"}`)
 		return code
 	}
 

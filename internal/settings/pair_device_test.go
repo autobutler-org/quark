@@ -90,7 +90,7 @@ func fakeProvisioner(t *testing.T) *int {
 	return &calls
 }
 
-const pairPath = "/api/v0/settings/remote-access/devices"
+const pairPath = "/api/v1/settings/remote-access/devices"
 
 func TestPairDevice_NonAdminGetsKey(t *testing.T) {
 	h := newPairHarness(t, "alice")

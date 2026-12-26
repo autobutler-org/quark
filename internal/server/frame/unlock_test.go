@@ -53,9 +53,9 @@ global.window = {
   clearTimeout() {},
   QuarkQr: { svg: (text) => text },
   fetch: (url, init) => {
-    calls.push(init.method + ' ' + url.replace('/api/v0', '') + (init.body ? ' ' + init.body : ''));
+    calls.push(init.method + ' ' + url.replace('/api/v1', '') + (init.body ? ' ' + init.body : ''));
     let status = 200, body = {};
-    if (url === '/api/v0/albums') body = [{ id: 5, name: 'Home', itemCount: 1 }];
+    if (url === '/api/v1/albums') body = [{ id: 5, name: 'Home', itemCount: 1 }];
     else if (url.indexOf('/items') > 0) body = [{ relPath: 'a.jpg' }];
     else if (url.endsWith('/auth/display-sign-in')) { status = 201; body = { code: 'c0de', pollToken: 'p0ll' }; }
     else if (url.endsWith('/claim')) { status = CLAIM; body = status === 200 ? { unlocked: true } : {}; }

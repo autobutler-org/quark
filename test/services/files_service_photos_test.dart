@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_filter.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/files_service.dart';
 
 import '../support/fake_quark_http.dart';
@@ -18,7 +19,7 @@ void main() {
 
     await FilesService.getPhotos();
 
-    expect(requests.single.url.path, '/api/v0/photos');
+    expect(requests.single.url.path, '$apiBasePath/photos');
     expect(requests.single.url.queryParameters['includeVideos'], 'true');
   });
 
@@ -40,7 +41,7 @@ void main() {
     await FilesService.getPhotoTimeline(filter: filter);
 
     final months = requests.single.url;
-    expect(months.path, '/api/v0/photos/timeline');
+    expect(months.path, '$apiBasePath/photos/timeline');
     expect(months.queryParametersAll['tag'], ['3', '1']);
     expect(months.queryParameters['favorite'], 'true');
   });

@@ -8,7 +8,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// spacing, margins, alignment and page color.
 ///
 /// Built-in presets ([builtIns]) ship with the app; user-saved styles are
-/// stored in the account's settings (`GET` / `PUT /api/v0/settings/me` under
+/// stored in the account's settings (`GET` / `PUT /api/v1/settings/me` under
 /// [settingsKey]) so they travel across devices while each device keeps its
 /// own active [ReaderSettings] locally.
 ///
@@ -346,7 +346,7 @@ class ReaderStyle {
     isBuiltIn: isBuiltIn,
   );
 
-  /// Serializes this style to the JSON format `PUT /api/v0/settings/me` expects.
+  /// Serializes this style to the JSON format `PUT /api/v1/settings/me` expects.
   Map<String, Object> toJson() => {
     'id': id,
     'name': name,

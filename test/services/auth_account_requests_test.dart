@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -121,7 +122,7 @@ void main() {
 
       final request = client.requests.single;
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/v0/auth/request-account');
+      expect(request.url.path, '$apiBasePath/auth/request-account');
       // #2430: the auth key derived from the password, never the password,
       // and the recovery key of a phrase the app made, never the phrase.
       expect(phrase.split('-'), hasLength(16));

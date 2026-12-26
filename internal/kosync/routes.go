@@ -1,5 +1,5 @@
 // Package kosync implements KOReader's Progress sync HTTP protocol (kosync) at
-// /kosync/* and setup info at /api/v0/kosync/info so e-readers running
+// /kosync/* and setup info at /api/v1/kosync/info so e-readers running
 // KOReader can keep reading position in step with Quark's reading_state using
 // scoped per-device passwords (#4922).
 package kosync
@@ -21,7 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// SyncPrefix is the short root URL mounted outside /api/v0 that KOReader's
+// SyncPrefix is the short root URL mounted outside /api/v1 that KOReader's
 // Custom sync server setting points at.
 const SyncPrefix = "/kosync"
 
@@ -44,7 +44,7 @@ const (
 )
 
 // Deps holds the narrow dependencies required by the /kosync/* handlers and
-// the /api/v0/kosync/info setup router.
+// the /api/v1/kosync/info setup router.
 type Deps struct {
 	Database *db.DatabaseSqlc
 	// LoginGuard tracks failed kosync auth attempts in an isolated key
@@ -90,14 +90,14 @@ func (d Deps) withDefaults() Deps {
 	return d
 }
 
-// NewRouter serves the authenticated /api/v0/kosync/info setup endpoint
+// NewRouter serves the authenticated /api/v1/kosync/info setup endpoint
 // mounted under the Books app grant with Huma OpenAPI 3.1 coverage.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps.withDefaults()}
 }
 
 // Register mounts KOReader's kosync HTTP protocol at /kosync/* directly on
-// engine outside /api/v0 ahead of setupStaticRoutes, protected by its own
+// engine outside /api/v1 ahead of setupStaticRoutes, protected by its own
 // dedicated middleware (private-network guard, x-auth-user / x-auth-key
 // device-password verification, isolated lockout, AppBooks grant, and
 // per-account accessutil visibility).

@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Deps holds the dependencies for the /api/v0/photos/takeout-imports router.
+// Deps holds the dependencies for the /api/v1/photos/takeout-imports router.
 type Deps struct {
 	Database    *db.DatabaseSqlc
 	JobQueue    *jobutil.Queue
@@ -20,7 +20,7 @@ type Deps struct {
 	VFSRegistry vfs.Registry
 }
 
-// NewRouter returns the router for /api/v0/photos/takeout-imports.
+// NewRouter returns the router for /api/v1/photos/takeout-imports.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps}
 }

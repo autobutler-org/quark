@@ -41,7 +41,7 @@ func newHomeHarness(t *testing.T, admin bool) accessHarness {
 
 func (h accessHarness) delMany(serial, rootDir string, names ...string) *httptest.ResponseRecorder {
 	q := url.Values{"rootDir": {rootDir}, "filePaths": names, "serial": {serial}}
-	return doRequest(h.engine, http.MethodDelete, "/api/v0/files?"+q.Encode(), nil, "")
+	return doRequest(h.engine, http.MethodDelete, "/api/v1/files?"+q.Encode(), nil, "")
 }
 
 func (h accessHarness) moveOn(serial, oldPath, newPath string) *httptest.ResponseRecorder {
@@ -49,7 +49,7 @@ func (h accessHarness) moveOn(serial, oldPath, newPath string) *httptest.Respons
 		"oldFilePath": oldPath, "newFilePath": newPath,
 		"oldDeviceSerial": serial, "newDeviceSerial": serial,
 	})
-	return doRequest(h.engine, http.MethodPut, "/api/v0/files", bytes.NewReader(body), "application/json")
+	return doRequest(h.engine, http.MethodPut, "/api/v1/files", bytes.NewReader(body), "application/json")
 }
 
 func TestHome_MemberCannotDeleteOrMoveTheirHome(t *testing.T) {

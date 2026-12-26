@@ -25,7 +25,7 @@ func TestStartStopStatus_ProxiesThroughInjectedDial(t *testing.T) {
 	body := bytes.Repeat([]byte("abc"), 350000)
 	var dialed string
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v0/version" || r.URL.RawQuery != "q=1" {
+		if r.URL.Path != "/api/v1/version" || r.URL.RawQuery != "q=1" {
 			t.Errorf("url = %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
 		if r.Header.Get("Range") != "bytes=0-4" {
@@ -89,7 +89,7 @@ func TestStartStopStatus_ProxiesThroughInjectedDial(t *testing.T) {
 	// Repeating the exchange makes that race fail the test instead of slipping
 	// through one lucky run.
 	for try := 0; try < 24; try++ {
-		req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v0/version?q=1", strings.NewReader("ping"))
+		req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v1/version?q=1", strings.NewReader("ping"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +191,7 @@ func TestProxy_HTTPSUpstreamNegotiatesPostQuantumTLS(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = Stop() })
 
-			req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v0/version", nil)
+			req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v1/version", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -293,7 +293,7 @@ func TestProxy_ForwardsUpgrade(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = Stop() })
 
-	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v0/events", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v1/events", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestProxy_RejectsMissingTokenWrongTokenAndForeignHost(t *testing.T) {
 		{name: "no port", host: "127.0.0.1", token: token},
 	}
 	for _, tc := range cases {
-		req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v0/version", nil)
+		req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/version", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -407,7 +407,7 @@ func shortTunnelTimeouts(t *testing.T, dial, header time.Duration) {
 // proxyGet sends one tokened GET through the proxy on port and times it.
 func proxyGet(t *testing.T, port int, token string) (*http.Response, time.Duration) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v0/files", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v1/files", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,9 +476,9 @@ func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 	release := make(chan struct{})
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v0/files":
+		case "/api/v1/files":
 			<-release
-		case "/api/v0/stream":
+		case "/api/v1/stream":
 			w.WriteHeader(http.StatusOK)
 			for i := 0; i < 5; i++ {
 				_, _ = w.Write([]byte("chunk"))
@@ -511,7 +511,7 @@ func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 		t.Fatalf("silent: status %d, %s = %q", resp.StatusCode, UnavailableHeader, resp.Header.Get(UnavailableHeader))
 	}
 
-	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v0/stream", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v1/stream", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 		t.Fatalf("slow body = %q, err %v", got, err)
 	}
 
-	req, err = http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v0/broken", nil)
+	req, err = http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v1/broken", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

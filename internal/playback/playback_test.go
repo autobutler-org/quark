@@ -76,7 +76,7 @@ func (h playbackHarness) state(t *testing.T, method, path, body string) playback
 	return state
 }
 
-const getShared = "/api/v0/playback?relPath=shared/clip.mp4"
+const getShared = "/api/v1/playback?relPath=shared/clip.mp4"
 
 func TestPlayback_RoundTrip(t *testing.T) {
 	h := newPlaybackHarness(t)
@@ -86,7 +86,7 @@ func TestPlayback_RoundTrip(t *testing.T) {
 		t.Fatalf("GET with nothing stored = %d %s, want the zero state without updatedAt", w.Code, w.Body.String())
 	}
 
-	saved := h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","deviceSerial":"","positionMs":30000,"durationMs":100000}`)
+	saved := h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","deviceSerial":"","positionMs":30000,"durationMs":100000}`)
 	if saved.PositionMs != 30000 || saved.DurationMs != 100000 || saved.Watched || saved.UpdatedAt == "" {
 		t.Errorf("PUT = %+v, want 30000 of 100000, unwatched, with updatedAt", saved)
 	}
@@ -94,19 +94,19 @@ func TestPlayback_RoundTrip(t *testing.T) {
 		t.Errorf("GET after PUT = %+v, want %+v", got, saved)
 	}
 
-	if got := h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":96000,"durationMs":100000}`); !got.Watched || got.PositionMs != 0 {
+	if got := h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":96000,"durationMs":100000}`); !got.Watched || got.PositionMs != 0 {
 		t.Errorf("PUT near the end = %+v, want watched at 0", got)
 	}
 
-	if got := h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"shared/clip.mp4","watched":false}`); got != (playback.State{}) {
+	if got := h.state(t, http.MethodPut, "/api/v1/playback/watched", `{"relPath":"shared/clip.mp4","watched":false}`); got != (playback.State{}) {
 		t.Errorf("PUT watched=false = %+v, want the zero state", got)
 	}
 	if got := h.state(t, http.MethodGet, getShared, ""); got != (playback.State{}) {
 		t.Errorf("GET after marking unwatched = %+v, want the zero state", got)
 	}
 
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":30000,"durationMs":100000}`)
-	marked := h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"shared/clip.mp4","watched":true}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	marked := h.state(t, http.MethodPut, "/api/v1/playback/watched", `{"relPath":"shared/clip.mp4","watched":true}`)
 	if !marked.Watched || marked.PositionMs != 0 || marked.DurationMs != 100000 {
 		t.Errorf("PUT watched=true = %+v, want watched at 0 of 100000", marked)
 	}
@@ -114,13 +114,13 @@ func TestPlayback_RoundTrip(t *testing.T) {
 
 func TestPlayback_StateIsPerUser(t *testing.T) {
 	h := newPlaybackHarness(t)
-	saved := h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	saved := h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":30000,"durationMs":100000}`)
 
 	*h.principal = h.user
 	if got := h.state(t, http.MethodGet, getShared, ""); got != (playback.State{}) {
 		t.Errorf("another user sees %+v, want the zero state", got)
 	}
-	h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"shared/clip.mp4","watched":true}`)
+	h.state(t, http.MethodPut, "/api/v1/playback/watched", `{"relPath":"shared/clip.mp4","watched":true}`)
 
 	*h.principal = h.founder
 	if got := h.state(t, http.MethodGet, getShared, ""); got != saved {
@@ -131,14 +131,14 @@ func TestPlayback_StateIsPerUser(t *testing.T) {
 func TestPlayback_BadRequest(t *testing.T) {
 	h := newPlaybackHarness(t)
 	for name, req := range map[string][3]string{
-		"get without relPath":     {http.MethodGet, "/api/v0/playback", ""},
-		"save without relPath":    {http.MethodPut, "/api/v0/playback", `{"positionMs":1,"durationMs":2}`},
-		"save with a bad body":    {http.MethodPut, "/api/v0/playback", `{"relPath":`},
-		"save with a string":      {http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":"1"}`},
-		"negative position":       {http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":-1,"durationMs":100}`},
-		"negative duration":       {http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":1,"durationMs":-100}`},
-		"watched without relPath": {http.MethodPut, "/api/v0/playback/watched", `{"watched":true}`},
-		"watched with a bad body": {http.MethodPut, "/api/v0/playback/watched", `nope`},
+		"get without relPath":     {http.MethodGet, "/api/v1/playback", ""},
+		"save without relPath":    {http.MethodPut, "/api/v1/playback", `{"positionMs":1,"durationMs":2}`},
+		"save with a bad body":    {http.MethodPut, "/api/v1/playback", `{"relPath":`},
+		"save with a string":      {http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":"1"}`},
+		"negative position":       {http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":-1,"durationMs":100}`},
+		"negative duration":       {http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":1,"durationMs":-100}`},
+		"watched without relPath": {http.MethodPut, "/api/v1/playback/watched", `{"watched":true}`},
+		"watched with a bad body": {http.MethodPut, "/api/v1/playback/watched", `nope`},
 	} {
 		if w := h.do(req[0], req[1], req[2]); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s, want 400", name, w.Code, w.Body.String())
@@ -154,9 +154,9 @@ func TestPlayback_NotFound(t *testing.T) {
 	notFound := func(who string, relPath string) {
 		t.Helper()
 		for name, req := range map[string][3]string{
-			"get":     {http.MethodGet, "/api/v0/playback?relPath=" + relPath, ""},
-			"save":    {http.MethodPut, "/api/v0/playback", `{"relPath":"` + relPath + `","positionMs":1,"durationMs":100}`},
-			"watched": {http.MethodPut, "/api/v0/playback/watched", `{"relPath":"` + relPath + `","watched":true}`},
+			"get":     {http.MethodGet, "/api/v1/playback?relPath=" + relPath, ""},
+			"save":    {http.MethodPut, "/api/v1/playback", `{"relPath":"` + relPath + `","positionMs":1,"durationMs":100}`},
+			"watched": {http.MethodPut, "/api/v1/playback/watched", `{"relPath":"` + relPath + `","watched":true}`},
 		} {
 			if w := h.do(req[0], req[1], req[2]); w.Code != http.StatusNotFound {
 				t.Errorf("%s %s as %s = %d %s, want 404", name, relPath, who, w.Code, w.Body.String())
@@ -180,7 +180,7 @@ func TestPlayback_NotFound(t *testing.T) {
 		t.Errorf("a readable video = %+v, want the zero state", got)
 	}
 	*h.principal = h.founder
-	if got := h.state(t, http.MethodGet, "/api/v0/playback?relPath=private/clip.mp4", ""); got != (playback.State{}) {
+	if got := h.state(t, http.MethodGet, "/api/v1/playback?relPath=private/clip.mp4", ""); got != (playback.State{}) {
 		t.Errorf("refused writes left %+v behind, want none", got)
 	}
 }
@@ -188,7 +188,7 @@ func TestPlayback_NotFound(t *testing.T) {
 // inProgress lists the caller's in-progress videos by relPath.
 func (h playbackHarness) inProgress(t *testing.T) []string {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/playback/in-progress", "")
+	w := h.do(http.MethodGet, "/api/v1/playback/in-progress", "")
 	var entries []playback.InProgress
 	if err := json.Unmarshal(w.Body.Bytes(), &entries); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET in-progress = %d %s: %v", w.Code, w.Body.String(), err)
@@ -202,19 +202,19 @@ func (h playbackHarness) inProgress(t *testing.T) []string {
 
 func TestPlayback_InProgress(t *testing.T) {
 	h := newPlaybackHarness(t)
-	if w := h.do(http.MethodGet, "/api/v0/playback/in-progress", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+	if w := h.do(http.MethodGet, "/api/v1/playback/in-progress", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
 		t.Fatalf("GET in-progress with nothing stored = %d %s, want []", w.Code, w.Body.String())
 	}
 
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"private/clip.mp4","positionMs":30000,"durationMs":100000}`)
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"private/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":30000,"durationMs":100000}`)
 	got := h.inProgress(t)
 	if len(got) != 2 {
 		t.Fatalf("founder's in-progress = %v, want both clips", got)
 	}
 
 	// Finishing a video takes it off the row.
-	h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"private/clip.mp4","watched":true}`)
+	h.state(t, http.MethodPut, "/api/v1/playback/watched", `{"relPath":"private/clip.mp4","watched":true}`)
 	if got := h.inProgress(t); len(got) != 1 || got[0] != "shared/clip.mp4" {
 		t.Errorf("in-progress after watching private/clip.mp4 = %v, want [shared/clip.mp4]", got)
 	}
@@ -235,13 +235,13 @@ func TestPlayback_InProgress(t *testing.T) {
 	}
 
 	// Each account sees its own row, and only what it can still read.
-	h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"private/clip.mp4","watched":false}`)
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"private/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback/watched", `{"relPath":"private/clip.mp4","watched":false}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"private/clip.mp4","positionMs":30000,"durationMs":100000}`)
 	*h.principal = h.user
 	if got := h.inProgress(t); len(got) != 0 {
 		t.Errorf("bob's in-progress = %v, want none", got)
 	}
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":5000,"durationMs":100000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/clip.mp4","positionMs":5000,"durationMs":100000}`)
 	err := h.queries.UpsertPlaybackState(context.Background(), db.UpsertPlaybackStateParams{
 		UserID: h.user.UserID, RelPath: "private/clip.mp4", PositionMs: 1_000, DurationMs: 100_000, UpdatedAt: time.Now(),
 	})

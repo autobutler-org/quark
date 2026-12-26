@@ -8,6 +8,7 @@ import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -138,7 +139,7 @@ void main() {
     );
 
     final request = client.requests.single;
-    expect(request.url.path, '/api/v0/auth/recover');
+    expect(request.url.path, '$apiBasePath/auth/recover');
     final recoveryKey = await testRecoveryKey(phrase);
     // #2430: the keys derived from the phrase and the new password, never
     // either one.
@@ -389,7 +390,7 @@ void main() {
         ),
         isNull,
       );
-      expect(requests.single.url.path, '/api/v0/auth/recover/vault-key');
+      expect(requests.single.url.path, '$apiBasePath/auth/recover/vault-key');
       expect(jsonDecode(requests.single.body), {
         'username': 'grace',
         'recoveryKey': 'k',
@@ -418,7 +419,7 @@ void main() {
         ),
       ),
     );
-    expect(requests.single.url.path, '/api/v0/auth/recover/keys');
+    expect(requests.single.url.path, '$apiBasePath/auth/recover/keys');
     expect(requests.single.headers.containsKey('Authorization'), isFalse);
   });
 }

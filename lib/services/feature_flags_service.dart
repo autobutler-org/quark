@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/feature_flag.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The beta feature flags API, `/api/v0/settings/features` (#2542). Any
+/// The beta feature flags API, `/api/v1/settings/features` (#2542). Any
 /// signed-in user may list the flags; only an admin may flip one.
 class FeatureFlagsService with AuthenticatedService {
   FeatureFlagsService._();
@@ -16,10 +17,10 @@ class FeatureFlagsService with AuthenticatedService {
 
   /// Every flag in the Quark's registry and whether it is on.
   ///
-  /// api: GET /api/v0/settings/features
+  /// api: GET /api/v1/settings/features
   static Future<List<FeatureFlag>> list() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/settings/features'),
+      apiBaseUri.resolve('$apiBasePath/settings/features'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to list features');
@@ -34,11 +35,11 @@ class FeatureFlagsService with AuthenticatedService {
   /// Turns the flag [key] on or off for everyone and returns it as the Quark
   /// saved it. Admin-only.
   ///
-  /// api: PUT /api/v0/settings/features/{key}
+  /// api: PUT /api/v1/settings/features/{key}
   static Future<FeatureFlag> setFlag(String key, bool enabled) async {
     final response = await instance.authenticatedPut(
       apiBaseUri.resolve(
-        '/api/v0/settings/features/${Uri.encodeComponent(key)}',
+        '$apiBasePath/settings/features/${Uri.encodeComponent(key)}',
       ),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'enabled': enabled}),

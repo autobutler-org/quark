@@ -13,7 +13,7 @@ const _endpoints = [
   ApiEndpointItem(
     id: 'get_health',
     method: 'GET',
-    path: '/api/v0/health',
+    path: '/api/v1/health',
     tag: 'health',
     summary: 'Report whether the server is up',
     callers: ['HealthService.getHealth'],
@@ -21,13 +21,13 @@ const _endpoints = [
   ApiEndpointItem(
     id: 'post_users',
     method: 'POST',
-    path: '/api/v0/users',
+    path: '/api/v1/users',
     tag: 'users',
   ),
   ApiEndpointItem(
     id: 'delete_trash',
     method: 'DELETE',
-    path: '/api/v0/files/trash',
+    path: '/api/v1/files/trash',
     tag: 'health',
     callers: ['TrashService.empty'],
     inSwagger: false,
@@ -137,7 +137,7 @@ void main() {
             ApiEndpointItem(
               id: '$i',
               method: 'DELETE',
-              path: '/api/v0/${'segment/' * 20}{id}',
+              path: '/api/v1/${'segment/' * 20}{id}',
               tag: 'tag ${i % 5}',
               summary: 'A summary long enough to wrap ' * 4,
               inSwagger: false,

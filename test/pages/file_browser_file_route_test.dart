@@ -12,6 +12,7 @@ import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/router.dart' as app;
 import 'package:quark/router.dart' show AppRoutes;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,7 +29,7 @@ FakeIoQuark _recordingQuark() => FakeIoQuark((method, url) async {
   // lot of files is exactly when the empty-state flash was visible — so hold
   // it open long enough for a test to pump inside the window. Recorded first,
   // so a test asserting the request was issued does not have to wait for it.
-  if (url.path.endsWith('/api/v0/files')) {
+  if (url.path.endsWith('$apiBasePath/files')) {
     await Future<void>.delayed(const Duration(milliseconds: 200));
   }
   return (status: _statusFor(url), body: _bodyFor(url));
@@ -57,7 +58,7 @@ int _statusFor(Uri url) {
 /// Enough of a backend for the deep-link flow to run for real: the page has
 /// to reach the qsheet branch and push the editor itself.
 String _bodyFor(Uri url) {
-  if (url.path.endsWith('/api/v0/files/stat')) {
+  if (url.path.endsWith('$apiBasePath/files/stat')) {
     final path = url.queryParameters['filePath'] ?? '';
     final isFile = _statNamesAFile(path);
     return jsonEncode({
@@ -66,7 +67,7 @@ String _bodyFor(Uri url) {
       'name': path.split('/').last,
     });
   }
-  if (url.path.endsWith('/api/v0/files')) {
+  if (url.path.endsWith('$apiBasePath/files')) {
     final rootDir = url.queryParameters['rootDir'] ?? '';
     if (rootDir == 'work') {
       return jsonEncode([
@@ -194,7 +195,7 @@ void main() {
   List<Uri> listingsOf(List<Uri> all, String path) => all
       .where(
         (u) =>
-            u.path.endsWith('/api/v0/files') &&
+            u.path.endsWith('$apiBasePath/files') &&
             u.queryParameters['rootDir'] == path,
       )
       .toList();
@@ -267,7 +268,7 @@ void main() {
         listingsOf(overrides.requested, 'report.pdf'),
         isEmpty,
         reason:
-            'GET /api/v0/files?rootDir=report.pdf can only 404 — the path '
+            'GET $apiBasePath/files?rootDir=report.pdf can only 404 — the path '
             'names a file, not a directory',
       );
     }, createHttpClient: overrides.createHttpClient);

@@ -44,7 +44,7 @@ func newPhotoCommentFixture(t *testing.T) *photoCommentFixture {
 	writeTestJPEG(t, h.storage.FilesPath, commentReceiptPhoto, color.RGBA{R: 220, G: 20, B: 20, A: 255})
 
 	h.actAs(h.alice, false)
-	w := h.do(http.MethodPost, "/api/v0/albums", `{"name":"Family Trip"}`)
+	w := h.do(http.MethodPost, "/api/v1/albums", `{"name":"Family Trip"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create album = %d (%s), want 201", w.Code, w.Body.String())
 	}
@@ -52,7 +52,7 @@ func newPhotoCommentFixture(t *testing.T) *photoCommentFixture {
 	f := &photoCommentFixture{
 		shareTestHarness: h,
 		albumID:          album.ID,
-		albumPath:        "/api/v0/albums/" + strconv.FormatInt(album.ID, 10),
+		albumPath:        "/api/v1/albums/" + strconv.FormatInt(album.ID, 10),
 	}
 	f.beach = f.addPhoto(f.albumPath, commentBeachPhoto)
 	f.receipt = f.addPhoto(f.albumPath, commentReceiptPhoto)
@@ -324,9 +324,9 @@ func TestPhotoComments_BelongToThePhotoInThatAlbum(t *testing.T) {
 	f.actAs(f.alice, false)
 	comment := f.comment(f.beachPath, "Only here").Comments[0]
 
-	w := f.do(http.MethodPost, "/api/v0/albums", `{"name":"Other"}`)
+	w := f.do(http.MethodPost, "/api/v1/albums", `{"name":"Other"}`)
 	other := testkit.DecodeJSON[albums.AlbumJSON](t, w)
-	otherPath := "/api/v0/albums/" + strconv.FormatInt(other.ID, 10)
+	otherPath := "/api/v1/albums/" + strconv.FormatInt(other.ID, 10)
 	otherItem := f.addPhoto(otherPath, commentBeachPhoto)
 
 	// The same photo in another album has its own, empty, thread.
@@ -354,12 +354,12 @@ func TestPhotoComments_BelongToThePhotoInThatAlbum(t *testing.T) {
 	}
 
 	// Favorites cannot be shared, so it has no comments.
-	listed := testkit.DecodeJSON[[]albums.AlbumJSON](t, f.do(http.MethodGet, "/api/v0/albums", ""))
+	listed := testkit.DecodeJSON[[]albums.AlbumJSON](t, f.do(http.MethodGet, "/api/v1/albums", ""))
 	favorites := slices.IndexFunc(listed, func(a albums.AlbumJSON) bool { return a.SmartType != nil })
 	if favorites < 0 {
 		t.Fatal("no system album listed")
 	}
-	favoritesPath := "/api/v0/albums/" + strconv.FormatInt(listed[favorites].ID, 10)
+	favoritesPath := "/api/v1/albums/" + strconv.FormatInt(listed[favorites].ID, 10)
 	if w := f.do(http.MethodGet, favoritesPath+"/comments", ""); w.Code != http.StatusForbidden {
 		t.Errorf("comments on a system album = %d, want 403", w.Code)
 	}

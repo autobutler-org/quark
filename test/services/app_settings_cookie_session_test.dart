@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -163,7 +164,7 @@ void main() {
       expect(settings.sessionToken, isNull);
       final request = client.requests.single;
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/v0/auth/logout');
+      expect(request.url.path, '$apiBasePath/auth/logout');
       expect(request.headers, isNot(contains('Authorization')));
       expect(request.headers, isNot(contains('authorization')));
     });

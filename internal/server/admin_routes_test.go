@@ -92,73 +92,73 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	}
 
 	gated := []struct{ method, path string }{
-		{http.MethodPost, "/api/v0/storage/devices/usb/serial-1"},
-		{http.MethodDelete, "/api/v0/storage/devices/usb/serial-1"},
-		{http.MethodPut, "/api/v0/storage/devices/role"},
-		{http.MethodPatch, "/api/v0/storage/devices/rename"},
-		{http.MethodPost, "/api/v0/storage/devices/snapshot-backup"},
-		{http.MethodPost, "/api/v0/storage/devices/snapshot-backup/verify"},
-		{http.MethodDelete, "/api/v0/devices/1"},
+		{http.MethodPost, "/api/v1/storage/devices/usb/serial-1"},
+		{http.MethodDelete, "/api/v1/storage/devices/usb/serial-1"},
+		{http.MethodPut, "/api/v1/storage/devices/role"},
+		{http.MethodPatch, "/api/v1/storage/devices/rename"},
+		{http.MethodPost, "/api/v1/storage/devices/snapshot-backup"},
+		{http.MethodPost, "/api/v1/storage/devices/snapshot-backup/verify"},
+		{http.MethodDelete, "/api/v1/devices/1"},
 		// No body, so the admin stops at a 400 and the setting is untouched.
-		{http.MethodPut, "/api/v0/settings/access-requests"},
-		{http.MethodPut, "/api/v0/settings/theme-color"},
-		{http.MethodGet, "/api/v0/settings/custom-domain"},
-		{http.MethodPut, "/api/v0/settings/custom-domain"},
-		{http.MethodDelete, "/api/v0/settings/custom-domain"},
+		{http.MethodPut, "/api/v1/settings/access-requests"},
+		{http.MethodPut, "/api/v1/settings/theme-color"},
+		{http.MethodGet, "/api/v1/settings/custom-domain"},
+		{http.MethodPut, "/api/v1/settings/custom-domain"},
+		{http.MethodDelete, "/api/v1/settings/custom-domain"},
 		// No body, so the admin stops at a 400 and no account is created.
-		{http.MethodPost, "/api/v0/admin/users"},
+		{http.MethodPost, "/api/v1/admin/users"},
 		// Nobody has requested an account, so the admin gets a 404.
-		{http.MethodPut, "/api/v0/admin/approve/nobody"},
-		{http.MethodPut, "/api/v0/admin/deny/nobody"},
+		{http.MethodPut, "/api/v1/admin/approve/nobody"},
+		{http.MethodPut, "/api/v1/admin/deny/nobody"},
 		// No account has that name, so the admin gets a 404.
-		{http.MethodPut, "/api/v0/admin/disable/nobody"},
-		{http.MethodPut, "/api/v0/admin/enable/nobody"},
-		{http.MethodDelete, "/api/v0/admin/users/nobody"},
-		{http.MethodGet, "/api/v0/admin/groups"},
+		{http.MethodPut, "/api/v1/admin/disable/nobody"},
+		{http.MethodPut, "/api/v1/admin/enable/nobody"},
+		{http.MethodDelete, "/api/v1/admin/users/nobody"},
+		{http.MethodGet, "/api/v1/admin/groups"},
 		// No body, so the admin stops at a 400 and no group is created.
-		{http.MethodPost, "/api/v0/admin/groups"},
+		{http.MethodPost, "/api/v1/admin/groups"},
 		// No group has that id, so the admin gets a 404.
-		{http.MethodPut, "/api/v0/admin/groups/999"},
-		{http.MethodDelete, "/api/v0/admin/groups/999"},
-		{http.MethodPut, "/api/v0/admin/groups/999/members/1"},
-		{http.MethodDelete, "/api/v0/admin/groups/999/members/1"},
+		{http.MethodPut, "/api/v1/admin/groups/999"},
+		{http.MethodDelete, "/api/v1/admin/groups/999"},
+		{http.MethodPut, "/api/v1/admin/groups/999/members/1"},
+		{http.MethodDelete, "/api/v1/admin/groups/999/members/1"},
 		// No password in the body, so the admin stops at a 400 after the gate
 		// and nothing is deleted.
-		{http.MethodDelete, "/api/v0/auth/account?database=true"},
-		{http.MethodDelete, "/api/v0/auth/account?files=true"},
-		{http.MethodDelete, "/api/v0/auth/account?devices=true"},
-		{http.MethodGet, "/api/v0/ssh/status"},
+		{http.MethodDelete, "/api/v1/auth/account?database=true"},
+		{http.MethodDelete, "/api/v1/auth/account?files=true"},
+		{http.MethodDelete, "/api/v1/auth/account?devices=true"},
+		{http.MethodGet, "/api/v1/ssh/status"},
 		// No body or no fingerprint, so the admin stops at a 400.
-		{http.MethodPut, "/api/v0/ssh/enabled"},
-		{http.MethodPost, "/api/v0/ssh/keys"},
-		{http.MethodDelete, "/api/v0/ssh/keys"},
-		{http.MethodGet, "/api/v0/hostname"},
+		{http.MethodPut, "/api/v1/ssh/enabled"},
+		{http.MethodPost, "/api/v1/ssh/keys"},
+		{http.MethodDelete, "/api/v1/ssh/keys"},
+		{http.MethodGet, "/api/v1/hostname"},
 		// No body, so the admin stops at a 400 and nothing is renamed.
-		{http.MethodPut, "/api/v0/hostname"},
-		{http.MethodGet, "/api/v0/updates/status"},
+		{http.MethodPut, "/api/v1/hostname"},
+		{http.MethodGet, "/api/v1/updates/status"},
 		// No body, so the admin stops at a 400 and settings are untouched.
-		{http.MethodPut, "/api/v0/updates/settings"},
+		{http.MethodPut, "/api/v1/updates/settings"},
 		// OTASystem reports unavailable, so the admin stops at a 409.
-		{http.MethodPost, "/api/v0/updates/check"},
-		{http.MethodPost, "/api/v0/updates/restart-device"},
+		{http.MethodPost, "/api/v1/updates/check"},
+		{http.MethodPost, "/api/v1/updates/restart-device"},
 		// The graph has no job queue, so the admin's scan is never queued.
-		{http.MethodPost, "/api/v0/music/rescan"},
+		{http.MethodPost, "/api/v1/music/rescan"},
 		// The photo index status names failed files on every device, and
 		// pausing the pass is a device-wide setting (#3556).
-		{http.MethodGet, "/api/v0/photos/index-status"},
-		{http.MethodPost, "/api/v0/photos/index/pause"},
-		{http.MethodPost, "/api/v0/photos/index/resume"},
+		{http.MethodGet, "/api/v1/photos/index-status"},
+		{http.MethodPost, "/api/v1/photos/index/pause"},
+		{http.MethodPost, "/api/v1/photos/index/resume"},
 	}
 	// Bluetooth reports no adapter, so the admin stops at a 409 or 400 and
 	// the radio is never touched (#5465).
 	bluetooth := []struct{ method, path string }{
-		{http.MethodGet, "/api/v0/system/bluetooth"},
-		{http.MethodPost, "/api/v0/system/bluetooth/scan"},
-		{http.MethodPost, "/api/v0/system/bluetooth/pair"},
-		{http.MethodPost, "/api/v0/system/bluetooth/chime"},
-		{http.MethodPost, "/api/v0/system/bluetooth/devices/AA:BB:CC:DD:EE:01/connect"},
-		{http.MethodPost, "/api/v0/system/bluetooth/devices/AA:BB:CC:DD:EE:01/disconnect"},
-		{http.MethodDelete, "/api/v0/system/bluetooth/devices/AA:BB:CC:DD:EE:01"},
+		{http.MethodGet, "/api/v1/system/bluetooth"},
+		{http.MethodPost, "/api/v1/system/bluetooth/scan"},
+		{http.MethodPost, "/api/v1/system/bluetooth/pair"},
+		{http.MethodPost, "/api/v1/system/bluetooth/chime"},
+		{http.MethodPost, "/api/v1/system/bluetooth/devices/AA:BB:CC:DD:EE:01/connect"},
+		{http.MethodPost, "/api/v1/system/bluetooth/devices/AA:BB:CC:DD:EE:01/disconnect"},
+		{http.MethodDelete, "/api/v1/system/bluetooth/devices/AA:BB:CC:DD:EE:01"},
 	}
 	gated = append(gated, bluetooth...)
 	for _, r := range gated {
@@ -191,22 +191,22 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	}
 
 	open := []struct{ method, path string }{
-		{http.MethodGet, "/api/v0/settings/me"},
-		{http.MethodGet, "/api/v0/version"},
-		{http.MethodGet, "/api/v0/devices"},
-		{http.MethodGet, "/api/v0/storage/devices/status"},
+		{http.MethodGet, "/api/v1/settings/me"},
+		{http.MethodGet, "/api/v1/version"},
+		{http.MethodGet, "/api/v1/devices"},
+		{http.MethodGet, "/api/v1/storage/devices/status"},
 		// Anyone who can share needs to know who they can share with.
-		{http.MethodGet, "/api/v0/access/principals"},
+		{http.MethodGet, "/api/v1/access/principals"},
 		// The library lists only what the caller can read.
-		{http.MethodGet, "/api/v0/music/status"},
+		{http.MethodGet, "/api/v1/music/status"},
 		// Account-only deletion stays self-service; with no password the
 		// member's account stays in place.
-		{http.MethodDelete, "/api/v0/auth/account?account=true"},
+		{http.MethodDelete, "/api/v1/auth/account?account=true"},
 		// Every account has a vault of its own (#3459). The member has none
 		// yet, so these list nothing or stop at a 400 or 409.
-		{http.MethodGet, "/api/v0/vault/items"},
-		{http.MethodPut, "/api/v0/vault/key"},
-		{http.MethodPost, "/api/v0/vault/items"},
+		{http.MethodGet, "/api/v1/vault/items"},
+		{http.MethodPut, "/api/v1/vault/key"},
+		{http.MethodPost, "/api/v1/vault/items"},
 	}
 	for _, r := range open {
 		if got := do(r.method, r.path, member.SessionToken); got == http.StatusUnauthorized || got == http.StatusForbidden || got == http.StatusNotFound {
@@ -222,24 +222,24 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		engine.ServeHTTP(w, httptest.NewRequest(method, path, nil))
 		return w.Code
 	}
-	if got := anonymous(http.MethodGet, "/api/v0/settings/public"); got != http.StatusOK {
-		t.Errorf("anonymous GET /api/v0/settings/public = %d, want 200", got)
+	if got := anonymous(http.MethodGet, "/api/v1/settings/public"); got != http.StatusOK {
+		t.Errorf("anonymous GET /api/v1/settings/public = %d, want 200", got)
 	}
 	for _, r := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v0/settings/me"},
-		{http.MethodPut, "/api/v0/settings/me"},
-		{http.MethodPut, "/api/v0/settings/theme-color"},
-		{http.MethodGet, "/api/v0/settings/features"},
-		{http.MethodGet, "/api/v0/settings/remote-access"},
-		{http.MethodGet, "/api/v0/settings/public/"},
-		{http.MethodGet, "/api/v0/settings/public/extra"},
-		{http.MethodPut, "/api/v0/settings/public"},
+		{http.MethodGet, "/api/v1/settings/me"},
+		{http.MethodPut, "/api/v1/settings/me"},
+		{http.MethodPut, "/api/v1/settings/theme-color"},
+		{http.MethodGet, "/api/v1/settings/features"},
+		{http.MethodGet, "/api/v1/settings/remote-access"},
+		{http.MethodGet, "/api/v1/settings/public/"},
+		{http.MethodGet, "/api/v1/settings/public/extra"},
+		{http.MethodPut, "/api/v1/settings/public"},
 	} {
 		if got := anonymous(r.method, r.path); got == http.StatusOK {
 			t.Errorf("anonymous %s %s = 200, want it refused", r.method, r.path)
 		}
 	}
-	for _, path := range []string{"/api/v0/settings/me", "/api/v0/settings/features"} {
+	for _, path := range []string{"/api/v1/settings/me", "/api/v1/settings/features"} {
 		if got := anonymous(http.MethodGet, path); got != http.StatusUnauthorized {
 			t.Errorf("anonymous GET %s = %d, want 401", path, got)
 		}

@@ -31,7 +31,7 @@ func TestRemoteAccess_MultiInstance(t *testing.T) {
 		testkit.WithRouter(settings.NewRouter(deps), settings.NewAdminRouter(deps)),
 	)
 
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/settings/remote-access", "")
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/settings/remote-access", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/remote-access = %d: %s", w.Code, w.Body.String())
 	}
@@ -43,7 +43,7 @@ func TestRemoteAccess_MultiInstance(t *testing.T) {
 		t.Errorf("status = %+v, want unavailable with reason multi_instance", status)
 	}
 
-	w = testkit.DoJSON(engine, http.MethodGet, "/api/v0/settings/remote-access/diagnostics?test=true", "")
+	w = testkit.DoJSON(engine, http.MethodGet, "/api/v1/settings/remote-access/diagnostics?test=true", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/remote-access/diagnostics = %d: %s", w.Code, w.Body.String())
 	}
@@ -56,10 +56,10 @@ func TestRemoteAccess_MultiInstance(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ method, path, body string }{
-		{http.MethodPost, "/api/v0/settings/remote-access", `{}`},
-		{http.MethodDelete, "/api/v0/settings/remote-access", ``},
-		{http.MethodPost, "/api/v0/settings/remote-access/devices", ``},
-		{http.MethodGet, "/api/v0/settings/remote-access/paths", ``},
+		{http.MethodPost, "/api/v1/settings/remote-access", `{}`},
+		{http.MethodDelete, "/api/v1/settings/remote-access", ``},
+		{http.MethodPost, "/api/v1/settings/remote-access/devices", ``},
+		{http.MethodGet, "/api/v1/settings/remote-access/paths", ``},
 	} {
 		w := testkit.DoJSON(engine, tc.method, tc.path, tc.body)
 		if w.Code != http.StatusConflict {

@@ -165,7 +165,7 @@ func awaitLimiter(call func() (int, []byte, error)) (int, []byte, error) {
 // with it, the derivation quark auth-key runs (#2713).
 func (a api) authKey(username, password string) (string, error) {
 	status, raw, err := awaitLimiter(func() (int, []byte, error) {
-		resp, err := a.http.Get(a.base + "/api/v0/auth/salt?username=" + url.QueryEscape(username))
+		resp, err := a.http.Get(a.base + "/api/v1/auth/salt?username=" + url.QueryEscape(username))
 		if err != nil {
 			return 0, nil, err
 		}
@@ -189,7 +189,7 @@ func (a api) authKey(username, password string) (string, error) {
 // login signs in with an auth key.
 func (a api) login(username, authKey string) (string, error) {
 	status, raw, err := awaitLimiter(func() (int, []byte, error) {
-		return a.postJSON("/api/v0/auth/login", "", map[string]string{"username": username, "authKey": authKey})
+		return a.postJSON("/api/v1/auth/login", "", map[string]string{"username": username, "authKey": authKey})
 	})
 	if err != nil {
 		return "", err
@@ -217,7 +217,7 @@ func ensureAccounts(a api, adminToken string, n int) ([]account, error) {
 		if err != nil {
 			return nil, err
 		}
-		status, raw, err := a.postJSON("/api/v0/admin/users", adminToken, map[string]string{"username": username, "authKey": authKey})
+		status, raw, err := a.postJSON("/api/v1/admin/users", adminToken, map[string]string{"username": username, "authKey": authKey})
 		if err != nil {
 			return nil, err
 		}
@@ -360,19 +360,19 @@ func (c *client) send(ctx context.Context, route string, req *http.Request) {
 func (c *client) refresh(ctx context.Context) {
 	c.counts.refreshes.Add(1)
 	c.bg.Add(2)
-	go func() { defer c.bg.Done(); c.get(ctx, "health", "/api/v0/health") }()
-	go func() { defer c.bg.Done(); c.get(ctx, "access/mine", "/api/v0/access/mine") }()
+	go func() { defer c.bg.Done(); c.get(ctx, "health", "/api/v1/health") }()
+	go func() { defer c.bg.Done(); c.get(ctx, "access/mine", "/api/v1/access/mine") }()
 	if time.Since(c.lastDevices) >= 10*time.Second {
-		c.get(ctx, "storage/devices/status", "/api/v0/storage/devices/status")
+		c.get(ctx, "storage/devices/status", "/api/v1/storage/devices/status")
 		c.lastDevices = time.Now()
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		c.get(ctx, "files (list home)", "/api/v0/files?rootDir="+url.QueryEscape("users/"+c.account.username))
+		c.get(ctx, "files (list home)", "/api/v1/files?rootDir="+url.QueryEscape("users/"+c.account.username))
 	}()
-	go func() { defer wg.Done(); c.get(ctx, "files/recent", "/api/v0/files/recent?limit=20") }()
+	go func() { defer wg.Done(); c.get(ctx, "files/recent", "/api/v1/files/recent?limit=20") }()
 	wg.Wait()
 }
 
@@ -405,7 +405,7 @@ func (c *client) pollLoop(ctx context.Context) {
 // eventLoop holds the events socket, asks for a refresh on every listing
 // event as the Files page does, and reconnects after 2 s when dropped.
 func (c *client) eventLoop(ctx context.Context) {
-	wsURL := strings.Replace(c.base, "http", "ws", 1) + "/api/v0/events?token=" + url.QueryEscape(c.account.token)
+	wsURL := strings.Replace(c.base, "http", "ws", 1) + "/api/v1/events?token=" + url.QueryEscape(c.account.token)
 	for ctx.Err() == nil {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		conn, _, err := websocket.Dial(dialCtx, wsURL, &websocket.DialOptions{
@@ -480,7 +480,7 @@ func (c *client) uploadLoop(ctx context.Context, id int) {
 		_, _ = part.Write(payload)
 		_ = form.Close()
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-			c.base+"/api/v0/files/upload/"+c.cfg.uploadDir+"?keepBoth=true", &body)
+			c.base+"/api/v1/files/upload/"+c.cfg.uploadDir+"?keepBoth=true", &body)
 		if err != nil {
 			return
 		}
@@ -604,7 +604,7 @@ func awaitIdle(base string) {
 	probe := &http.Client{Timeout: time.Second}
 	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
-		resp, err := probe.Get(base + "/api/v0/auth/status")
+		resp, err := probe.Get(base + "/api/v1/auth/status")
 		if err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()

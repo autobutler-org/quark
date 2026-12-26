@@ -82,11 +82,11 @@ func castBody(names ...string) startRequest {
 func TestCastRoutes(t *testing.T) {
 	h := newCastHarness(t, false)
 
-	w := testkit.DoGet(h.engine, "/api/v0/cast/targets")
+	w := testkit.DoGet(h.engine, "/api/v1/cast/targets")
 	if w.Code != http.StatusOK || w.Body.String() != `{"targets":[{"id":"uuid:tv-1","name":"Living room TV"}]}` {
 		t.Fatalf("targets = %d %s", w.Code, w.Body)
 	}
-	if w = testkit.DoGet(h.engine, "/api/v0/cast"); w.Body.String() != `{"cast":null}` {
+	if w = testkit.DoGet(h.engine, "/api/v1/cast"); w.Body.String() != `{"cast":null}` {
 		t.Errorf("idle cast = %s", w.Body)
 	}
 
@@ -102,7 +102,7 @@ func TestCastRoutes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/cast", castBody("clip.mp4", "alice.jpg", "private.jpg", "wide.jpg"))
+	w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/cast", castBody("clip.mp4", "alice.jpg", "private.jpg", "wide.jpg"))
 	var state State
 	if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
@@ -117,13 +117,13 @@ func TestCastRoutes(t *testing.T) {
 		t.Errorf("the TV got a %dx%d photo (%v), want it turned to 20x40", config.Width, config.Height, err)
 	}
 
-	if w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/cast/command", commandRequest{Action: "louder"}); w.Code != http.StatusBadRequest {
+	if w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/cast/command", commandRequest{Action: "louder"}); w.Code != http.StatusBadRequest {
 		t.Errorf("an unknown command = %d", w.Code)
 	}
-	if w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/cast/command", commandRequest{Action: CommandPause}); w.Code != http.StatusOK {
+	if w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/cast/command", commandRequest{Action: CommandPause}); w.Code != http.StatusOK {
 		t.Errorf("pause = %d %s", w.Code, w.Body)
 	}
-	if w = testkit.DoJSON(h.engine, http.MethodDelete, "/api/v0/cast", nil); w.Code != http.StatusNoContent {
+	if w = testkit.DoJSON(h.engine, http.MethodDelete, "/api/v1/cast", nil); w.Code != http.StatusNoContent {
 		t.Errorf("stop = %d", w.Code)
 	}
 	if resp, err := http.Get(uri); err == nil {
@@ -144,21 +144,21 @@ func TestCastRefusals(t *testing.T) {
 		"too fast":         {startRequest{TargetID: "uuid:tv-1", IntervalSeconds: 1}, http.StatusBadRequest},
 		"not JSON":         {"nope", http.StatusBadRequest},
 	} {
-		if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/cast", tc.body); w.Code != tc.want {
+		if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/cast", tc.body); w.Code != tc.want {
 			t.Errorf("%s = %d %s, want %d", name, w.Code, w.Body, tc.want)
 		}
 	}
-	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/cast/command", commandRequest{Action: CommandNext}); w.Code != http.StatusNotFound {
+	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/cast/command", commandRequest{Action: CommandNext}); w.Code != http.StatusNotFound {
 		t.Errorf("a command with no cast = %d", w.Code)
 	}
 }
 
 func TestCastIsOffInMultiInstanceMode(t *testing.T) {
 	h := newCastHarness(t, true)
-	if w := testkit.DoGet(h.engine, "/api/v0/cast/targets"); w.Body.String() != `{"targets":[]}` {
+	if w := testkit.DoGet(h.engine, "/api/v1/cast/targets"); w.Body.String() != `{"targets":[]}` {
 		t.Errorf("targets = %s", w.Body)
 	}
-	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/cast", castBody("wide.jpg")); w.Code != http.StatusConflict {
+	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/cast", castBody("wide.jpg")); w.Code != http.StatusConflict {
 		t.Errorf("start = %d", w.Code)
 	}
 }

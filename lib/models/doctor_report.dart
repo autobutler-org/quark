@@ -1,6 +1,6 @@
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Availability status reported by `GET /api/v0/doctor`.
+/// Availability status reported by `GET /api/v1/doctor`.
 enum DoctorStatus {
   /// The capability or check is working.
   ok,
@@ -64,7 +64,7 @@ class DoctorFix {
       FeatureFixItem(summary: summary, command: command, url: url);
 }
 
-/// One host check returned by `GET /api/v0/doctor`.
+/// One host check returned by `GET /api/v1/doctor`.
 class DoctorCheck {
   /// Creates a [DoctorCheck].
   const DoctorCheck({
@@ -117,7 +117,7 @@ class DoctorCheck {
   );
 }
 
-/// One user-facing capability reported by `GET /api/v0/doctor`.
+/// One user-facing capability reported by `GET /api/v1/doctor`.
 class DoctorFeature {
   /// Creates a [DoctorFeature].
   const DoctorFeature({
@@ -202,7 +202,7 @@ class DoctorSummary {
   final int unavailable;
 }
 
-/// Complete capability diagnostic report returned by `GET /api/v0/doctor`.
+/// Complete capability diagnostic report returned by `GET /api/v1/doctor`.
 class DoctorReport {
   /// Creates a [DoctorReport].
   const DoctorReport({

@@ -1,7 +1,7 @@
 import 'package:quark_widgets/quark_widgets.dart' show BookEditValue;
 
 /// A book's title, authors and series as they read, any correction applied,
-/// beside what the book itself says, from `/api/v0/books/edits` (#5228), and
+/// beside what the book itself says, from `/api/v1/books/edits` (#5228), and
 /// the cover it is shown with (#5229).
 class BookEdit {
   /// The details [current], and the book's [own].

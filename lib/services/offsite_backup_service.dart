@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/offsite_backup.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -13,11 +14,11 @@ import 'package:quark/utils/local_time_zone.dart';
 class OffsiteBackupService {
   OffsiteBackupService._();
 
-  static const _path = '/api/v0/storage/offsite';
+  static const _path = '$apiBasePath/storage/offsite';
 
   /// Where the off-site copy goes and how the last one went.
   ///
-  /// api: GET /api/v0/storage/offsite
+  /// api: GET /api/v1/storage/offsite
   static Future<OffsiteBackupStatus> getStatus() async {
     final response = await StorageService.instance.authenticatedGet(
       apiBaseUri.resolve(_path),
@@ -33,7 +34,7 @@ class OffsiteBackupService {
   /// which can take most of a minute. A 4xx whose body carries `error` is a
   /// [MessageException] with a sentence written for the admin.
   ///
-  /// api: PUT /api/v0/storage/offsite
+  /// api: PUT /api/v1/storage/offsite
   static Future<OffsiteBackupStatus> save(
     OffsiteBackupSettings settings, {
     required String password,
@@ -67,7 +68,7 @@ class OffsiteBackupService {
   /// Turns the off-site copy off. The Quark forgets the bucket and its keys;
   /// what is already in the bucket stays there.
   ///
-  /// api: DELETE /api/v0/storage/offsite
+  /// api: DELETE /api/v1/storage/offsite
   static Future<void> remove() async {
     final response = await StorageService.instance.authenticatedDelete(
       apiBaseUri.resolve(_path),
@@ -81,7 +82,7 @@ class OffsiteBackupService {
 
   /// Starts a copy now, whatever the schedule says.
   ///
-  /// api: POST /api/v0/storage/offsite/backup
+  /// api: POST /api/v1/storage/offsite/backup
   static Future<void> backUpNow() async {
     final response = await StorageService.instance.authenticatedPost(
       apiBaseUri.resolve('$_path/backup'),

@@ -97,17 +97,17 @@ func TestPlayback_InProgressSeparatesVideosFromAudio(t *testing.T) {
 	})
 
 	// Save playback state for a video, an .m4b, and a folder audiobook.
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/movie.mp4","positionMs":15000,"durationMs":120000}`)
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/HailMary.m4b","positionMs":20000,"durationMs":300000}`)
-	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/Audiobooks/Dune","positionMs":75000,"durationMs":150000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/movie.mp4","positionMs":15000,"durationMs":120000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/HailMary.m4b","positionMs":20000,"durationMs":300000}`)
+	h.state(t, http.MethodPut, "/api/v1/playback", `{"relPath":"shared/Audiobooks/Dune","positionMs":75000,"durationMs":150000}`)
 
 	// Ordinary non-audiobook folders are still refused with 404.
-	if w := h.do(http.MethodPut, "/api/v0/playback", `{"relPath":"shared/OrdinaryFolder","positionMs":1000,"durationMs":5000}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPut, "/api/v1/playback", `{"relPath":"shared/OrdinaryFolder","positionMs":1000,"durationMs":5000}`); w.Code != http.StatusNotFound {
 		t.Fatalf("PUT playback on non-audiobook folder = %d, want 404", w.Code)
 	}
 
 	// Default (kind omitted) and kind=video return ONLY videos (Continue watching).
-	for _, target := range []string{"/api/v0/playback/in-progress", "/api/v0/playback/in-progress?kind=video"} {
+	for _, target := range []string{"/api/v1/playback/in-progress", "/api/v1/playback/in-progress?kind=video"} {
 		w := h.do(http.MethodGet, target, "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET %s = %d %s", target, w.Code, w.Body.String())
@@ -122,7 +122,7 @@ func TestPlayback_InProgressSeparatesVideosFromAudio(t *testing.T) {
 	}
 
 	// kind=audio returns ONLY audiobooks/audio (Continue listening), marking folder books with isFolder=true.
-	w := h.do(http.MethodGet, "/api/v0/playback/in-progress?kind=audio", "")
+	w := h.do(http.MethodGet, "/api/v1/playback/in-progress?kind=audio", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET in-progress?kind=audio = %d %s", w.Code, w.Body.String())
 	}
@@ -145,7 +145,7 @@ func TestPlayback_InProgressSeparatesVideosFromAudio(t *testing.T) {
 	}
 
 	// Invalid kind is 400.
-	if w := h.do(http.MethodGet, "/api/v0/playback/in-progress?kind=podcast", ""); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodGet, "/api/v1/playback/in-progress?kind=podcast", ""); w.Code != http.StatusBadRequest {
 		t.Errorf("invalid kind = %d, want 400", w.Code)
 	}
 }
@@ -160,7 +160,7 @@ func TestPlayback_AudiobookManifestAndFolderChapters(t *testing.T) {
 	})
 
 	// Folder audiobook manifest orders tracks naturally and accumulates startMs.
-	w := h.do(http.MethodGet, "/api/v0/playback/audiobook?relPath="+url.QueryEscape("shared/Audiobooks/Dune"), "")
+	w := h.do(http.MethodGet, "/api/v1/playback/audiobook?relPath="+url.QueryEscape("shared/Audiobooks/Dune"), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET audiobook folder = %d %s", w.Code, w.Body.String())
 	}
@@ -200,14 +200,14 @@ func TestPlayback_AudiobookManifestAndFolderChapters(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w = h.do(http.MethodGet, "/api/v0/playback/audiobook?relPath="+url.QueryEscape("shared/Audiobooks/Dune"), "")
+	w = h.do(http.MethodGet, "/api/v1/playback/audiobook?relPath="+url.QueryEscape("shared/Audiobooks/Dune"), "")
 	var corrected playback.AudiobookManifest
 	if err := json.Unmarshal(w.Body.Bytes(), &corrected); err != nil || corrected.Title != "Dune, read aloud" || !slices.Equal(corrected.Authors, []string{"F. Herbert"}) {
 		t.Errorf("corrected manifest = %d %+v, %v", w.Code, corrected, err)
 	}
 
 	// Opening a chapter file inside the folder promotes to the enclosing folder audiobook.
-	w2 := h.do(http.MethodGet, "/api/v0/playback/audiobook?relPath="+url.QueryEscape("shared/Audiobooks/Dune/Chapter 2.flac"), "")
+	w2 := h.do(http.MethodGet, "/api/v1/playback/audiobook?relPath="+url.QueryEscape("shared/Audiobooks/Dune/Chapter 2.flac"), "")
 	if w2.Code != http.StatusOK {
 		t.Fatalf("GET audiobook via chapter file = %d %s", w2.Code, w2.Body.String())
 	}
@@ -220,7 +220,7 @@ func TestPlayback_AudiobookManifestAndFolderChapters(t *testing.T) {
 	}
 
 	// GET /playback/chapters on the folder audiobook returns unified chapters in natural order.
-	chResp := h.do(http.MethodGet, "/api/v0/playback/chapters?relPath="+url.QueryEscape("shared/Audiobooks/Dune"), "")
+	chResp := h.do(http.MethodGet, "/api/v1/playback/chapters?relPath="+url.QueryEscape("shared/Audiobooks/Dune"), "")
 	if chResp.Code != http.StatusOK {
 		t.Fatalf("GET folder chapters = %d %s", chResp.Code, chResp.Body.String())
 	}
@@ -233,7 +233,7 @@ func TestPlayback_AudiobookManifestAndFolderChapters(t *testing.T) {
 	}
 
 	// Single-file .m4b audiobook manifest returns its embedded chapters.
-	m4bResp := h.do(http.MethodGet, "/api/v0/playback/audiobook?relPath="+url.QueryEscape("shared/Books/Tagged.m4b"), "")
+	m4bResp := h.do(http.MethodGet, "/api/v1/playback/audiobook?relPath="+url.QueryEscape("shared/Books/Tagged.m4b"), "")
 	if m4bResp.Code != http.StatusOK {
 		t.Fatalf("GET m4b audiobook = %d %s", m4bResp.Code, m4bResp.Body.String())
 	}

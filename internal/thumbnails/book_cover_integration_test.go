@@ -125,7 +125,7 @@ func TestGetThumbnail_EPUBCover(t *testing.T) {
 		size          string
 		width, height int
 	}{{"sm", 96, 96}, {"md", 240, 240}, {"lg", 400, 400}, {"preview", 300, 450}} {
-		w := h.do("/api/v0/thumbnails/Books/moby.epub?size=" + tier.size)
+		w := h.do("/api/v1/thumbnails/Books/moby.epub?size=" + tier.size)
 		expectJPEG(t, w, tier.width, tier.height)
 		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 			t.Errorf("%s: X-Content-Type-Options = %q, want nosniff", tier.size, got)
@@ -160,7 +160,7 @@ func TestGetThumbnail_CBZCover(t *testing.T) {
 	}
 	h.writeBooks(t, map[string][]byte{"Comics/space.cbz": buf.Bytes()})
 
-	w := h.do("/api/v0/thumbnails/Comics/space.cbz?size=md")
+	w := h.do("/api/v1/thumbnails/Comics/space.cbz?size=md")
 	expectJPEG(t, w, 240, 240)
 	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
@@ -211,7 +211,7 @@ func TestGetThumbnail_ComicArchiveCovers(t *testing.T) {
 
 	for _, rel := range []string{"Comics/issue.cbr", "Comics/issue.cb7", "Comics/issue.cbt"} {
 		t.Run(rel, func(t *testing.T) {
-			w := h.do("/api/v0/thumbnails/" + rel + "?size=md")
+			w := h.do("/api/v1/thumbnails/" + rel + "?size=md")
 			expectJPEG(t, w, 240, 240)
 			if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
@@ -276,7 +276,7 @@ func TestGetThumbnail_SidecarCover(t *testing.T) {
 		"Calibre/Jane Eyre/cover.jpg":     coverOf(t, 200, 300, color.White),
 		"Calibre/Jane Eyre/Jane Eyre.pdf": []byte("%PDF-1.7 not much of one"),
 	})
-	expectJPEG(t, h.do("/api/v0/thumbnails/Calibre/Jane%20Eyre/Jane%20Eyre.pdf?size=md"), 240, 240)
+	expectJPEG(t, h.do("/api/v1/thumbnails/Calibre/Jane%20Eyre/Jane%20Eyre.pdf?size=md"), 240, 240)
 }
 
 // TestGetThumbnail_OversizedCoverRefused: a cover over books.MaxCoverBytes is
@@ -286,7 +286,7 @@ func TestGetThumbnail_OversizedCoverRefused(t *testing.T) {
 	h := newThumbnailHarness(t)
 	h.writeBooks(t, map[string][]byte{"Books/huge.epub": epubWithCover(t, make([]byte, books.MaxCoverBytes+1))})
 
-	w := h.do("/api/v0/thumbnails/Books/huge.epub")
+	w := h.do("/api/v1/thumbnails/Books/huge.epub")
 	if clientRender(t, w) {
 		t.Error("an EPUB's missing cover is the client's to draw, not to render")
 	}
@@ -297,11 +297,11 @@ func TestGetThumbnail_OversizedCoverRefused(t *testing.T) {
 func TestGetThumbnail_BookWithoutCover(t *testing.T) {
 	h := newThumbnailHarness(t)
 	h.writeBooks(t, map[string][]byte{"Books/broken.epub": epubWithCover(t, []byte("<svg onload=alert(1)/>"))})
-	if clientRender(t, h.do("/api/v0/thumbnails/Books/broken.epub")) {
+	if clientRender(t, h.do("/api/v1/thumbnails/Books/broken.epub")) {
 		t.Error("an undecodable EPUB cover should not ask for a client render")
 	}
 	writeUndecodable(t, h.filesDir, "Books/unindexed.epub")
-	if clientRender(t, h.do("/api/v0/thumbnails/Books/unindexed.epub")) {
+	if clientRender(t, h.do("/api/v1/thumbnails/Books/unindexed.epub")) {
 		t.Error("an EPUB the index has no row for should not ask for a client render")
 	}
 }
@@ -313,20 +313,20 @@ func TestGetThumbnail_PDFNeedsClientRender(t *testing.T) {
 	h := newThumbnailHarness(t)
 	h.writeBooks(t, map[string][]byte{"Books/paper.pdf": []byte("%PDF-1.7 not much of one")})
 
-	if !clientRender(t, h.do("/api/v0/thumbnails/Books/paper.pdf?size=sm")) {
+	if !clientRender(t, h.do("/api/v1/thumbnails/Books/paper.pdf?size=sm")) {
 		t.Fatal("want clientRender on a PDF's 404")
 	}
-	if clientRender(t, h.do("/api/v0/thumbnails/Books/paper.pdf?size=preview")) {
+	if clientRender(t, h.do("/api/v1/thumbnails/Books/paper.pdf?size=preview")) {
 		t.Error("a PDF's preview should be a plain 404")
 	}
-	w := h.put(t, "/api/v0/thumbnails/Books/paper.pdf", map[string][]byte{"thumbnail": jpegOf(t, 300, 400)})
+	w := h.put(t, "/api/v1/thumbnails/Books/paper.pdf", map[string][]byte{"thumbnail": jpegOf(t, 300, 400)})
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
 	}
-	expectJPEG(t, h.do("/api/v0/thumbnails/Books/paper.pdf?size=sm"), 96, 96)
-	expectJPEG(t, h.do("/api/v0/thumbnails/Books/paper.pdf"), 400, 400)
+	expectJPEG(t, h.do("/api/v1/thumbnails/Books/paper.pdf?size=sm"), 96, 96)
+	expectJPEG(t, h.do("/api/v1/thumbnails/Books/paper.pdf"), 400, 400)
 
-	w = h.put(t, "/api/v0/thumbnails/Books/paper.pdf", map[string][]byte{"preview": jpegOf(t, 300, 400)})
+	w = h.put(t, "/api/v1/thumbnails/Books/paper.pdf", map[string][]byte{"preview": jpegOf(t, 300, 400)})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("PUT a PDF preview = %d, want 400", w.Code)
 	}
@@ -338,7 +338,7 @@ func TestGetThumbnail_ReplacedBookGetsNewCover(t *testing.T) {
 	h := newThumbnailHarness(t)
 	rel := "Books/moby.epub"
 	h.writeBooks(t, map[string][]byte{rel: epubWithCover(t, coverOf(t, 200, 300, color.White))})
-	if got := centerGray(t, h.do("/api/v0/thumbnails/"+rel+"?size=sm").Body.Bytes()); got < 200 {
+	if got := centerGray(t, h.do("/api/v1/thumbnails/"+rel+"?size=sm").Body.Bytes()); got < 200 {
 		t.Fatalf("first cover is %d gray, want white", got)
 	}
 
@@ -359,7 +359,7 @@ func TestGetThumbnail_ReplacedBookGetsNewCover(t *testing.T) {
 	if _, err := books.IndexBook(context.Background(), h.database.Db, fsys, "", rel); err != nil {
 		t.Fatal(err)
 	}
-	if got := centerGray(t, h.do("/api/v0/thumbnails/"+rel+"?size=sm").Body.Bytes()); got > 50 {
+	if got := centerGray(t, h.do("/api/v1/thumbnails/"+rel+"?size=sm").Body.Bytes()); got > 50 {
 		t.Errorf("replaced cover is %d gray, want black", got)
 	}
 }
@@ -398,7 +398,7 @@ func TestGetThumbnail_FolderAudiobookCover(t *testing.T) {
 	if _, err := books.BackfillDevice(context.Background(), h.database.Db, fsys, ""); err != nil {
 		t.Fatalf("BackfillDevice: %v", err)
 	}
-	expectJPEG(t, h.do("/api/v0/thumbnails/Audiobooks/Dune?size=md"), 240, 240)
+	expectJPEG(t, h.do("/api/v1/thumbnails/Audiobooks/Dune?size=md"), 240, 240)
 }
 
 // fb2WithCover is an FB2 file whose <coverpage> names cover.png holding cover.
@@ -432,6 +432,6 @@ func TestGetThumbnail_FB2Cover(t *testing.T) {
 		"Books/story.fb2.zip": zipBuf.Bytes(),
 	})
 
-	expectJPEG(t, h.do("/api/v0/thumbnails/Books/story.fb2?size=md"), 240, 240)
-	expectJPEG(t, h.do("/api/v0/thumbnails/Books/story.fb2.zip?size=sm"), 96, 96)
+	expectJPEG(t, h.do("/api/v1/thumbnails/Books/story.fb2?size=md"), 240, 240)
+	expectJPEG(t, h.do("/api/v1/thumbnails/Books/story.fb2.zip?size=sm"), 96, 96)
 }

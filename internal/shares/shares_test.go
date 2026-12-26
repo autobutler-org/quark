@@ -148,7 +148,7 @@ func (h *harness) createLink(t *testing.T, as string, payload map[string]any) (i
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := h.do(http.MethodPost, "/api/v0/shares?as="+as, string(raw), "Content-Type", "application/json")
+	rec := h.do(http.MethodPost, "/api/v1/shares?as="+as, string(raw), "Content-Type", "application/json")
 	var link shares.ShareLink
 	if rec.Code == http.StatusCreated {
 		if err := json.Unmarshal(rec.Body.Bytes(), &link); err != nil {
@@ -255,7 +255,7 @@ func TestCreateServeExpireExtendAndRevoke(t *testing.T) {
 	}
 
 	// List shows expired=true and accessCount=2 (GET + Range GET, not HEAD).
-	listRec := h.do(http.MethodGet, "/api/v0/shares?as=bob", "")
+	listRec := h.do(http.MethodGet, "/api/v1/shares?as=bob", "")
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET /shares = %d", listRec.Code)
 	}
@@ -269,7 +269,7 @@ func TestCreateServeExpireExtendAndRevoke(t *testing.T) {
 
 	// Extend the expired link by 30 days -> revives it and publishes event.
 	patchBody := `{"expiresInSeconds":2592000}`
-	patchRec := h.do(http.MethodPatch, "/api/v0/shares/"+itoa(link.ID)+"?as=bob", patchBody, "Content-Type", "application/json")
+	patchRec := h.do(http.MethodPatch, "/api/v1/shares/"+itoa(link.ID)+"?as=bob", patchBody, "Content-Type", "application/json")
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /shares = %d: %s", patchRec.Code, patchRec.Body.String())
 	}
@@ -293,7 +293,7 @@ func TestCreateServeExpireExtendAndRevoke(t *testing.T) {
 	}
 
 	// Extend to never (0) clears expiresAt.
-	neverRec := h.do(http.MethodPatch, "/api/v0/shares/"+itoa(link.ID)+"?as=bob", `{"expiresInSeconds":0}`, "Content-Type", "application/json")
+	neverRec := h.do(http.MethodPatch, "/api/v1/shares/"+itoa(link.ID)+"?as=bob", `{"expiresInSeconds":0}`, "Content-Type", "application/json")
 	if neverRec.Code != http.StatusOK {
 		t.Fatalf("PATCH never = %d: %s", neverRec.Code, neverRec.Body.String())
 	}
@@ -307,7 +307,7 @@ func TestCreateServeExpireExtendAndRevoke(t *testing.T) {
 	<-ch // drain extend event
 
 	// Revoke deletes immediately and publishes event.
-	delRec := h.do(http.MethodDelete, "/api/v0/shares/"+itoa(link.ID)+"?as=bob", "")
+	delRec := h.do(http.MethodDelete, "/api/v1/shares/"+itoa(link.ID)+"?as=bob", "")
 	if delRec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE /shares = %d, want 204", delRec.Code)
 	}
@@ -461,19 +461,19 @@ func TestPermissionsValidationAndRateLimit(t *testing.T) {
 	}
 
 	// Dave cannot see bob's links, extend, or revoke them.
-	daveList := h.do(http.MethodGet, "/api/v0/shares?as=dave", "")
+	daveList := h.do(http.MethodGet, "/api/v1/shares?as=dave", "")
 	if !strings.Contains(daveList.Body.String(), `"items":[]`) {
 		t.Errorf("dave saw bob's links: %s", daveList.Body.String())
 	}
-	if rec := h.do(http.MethodPatch, "/api/v0/shares/"+itoa(link.ID)+"?as=dave", `{"expiresInSeconds":3600}`, "Content-Type", "application/json"); rec.Code != http.StatusForbidden {
+	if rec := h.do(http.MethodPatch, "/api/v1/shares/"+itoa(link.ID)+"?as=dave", `{"expiresInSeconds":3600}`, "Content-Type", "application/json"); rec.Code != http.StatusForbidden {
 		t.Errorf("dave patch = %d, want 403", rec.Code)
 	}
-	if rec := h.do(http.MethodDelete, "/api/v0/shares/"+itoa(link.ID)+"?as=dave", ""); rec.Code != http.StatusForbidden {
+	if rec := h.do(http.MethodDelete, "/api/v1/shares/"+itoa(link.ID)+"?as=dave", ""); rec.Code != http.StatusForbidden {
 		t.Errorf("dave delete = %d, want 403", rec.Code)
 	}
 
 	// Admin sees all links and can revoke bob's link.
-	adminList := h.do(http.MethodGet, "/api/v0/shares?as=admin", "")
+	adminList := h.do(http.MethodGet, "/api/v1/shares?as=admin", "")
 	if !strings.Contains(adminList.Body.String(), link.Path) {
 		t.Errorf("admin list missing bob's link: %s", adminList.Body.String())
 	}

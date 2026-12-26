@@ -101,7 +101,7 @@ func openSession(t *testing.T, engine *gin.Engine, body map[string]any) *httptes
 	if err != nil {
 		t.Fatalf("encode session request: %v", err)
 	}
-	return doRequest(engine, http.MethodPost, "/api/v0/files/upload-session",
+	return doRequest(engine, http.MethodPost, "/api/v1/files/upload-session",
 		bytes.NewReader(encoded), "application/json")
 }
 
@@ -138,7 +138,7 @@ func putChunk(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPut,
-		"/api/v0/files/upload-session/"+sessionID, bytes.NewReader(body))
+		"/api/v1/files/upload-session/"+sessionID, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, declaredEnd, totalSize))
 	w := httptest.NewRecorder()
@@ -160,7 +160,7 @@ func putSlice(
 
 func getSession(t *testing.T, engine *gin.Engine, sessionID string) *httptest.ResponseRecorder {
 	t.Helper()
-	return doRequest(engine, http.MethodGet, "/api/v0/files/upload-session/"+sessionID, nil, "")
+	return doRequest(engine, http.MethodGet, "/api/v1/files/upload-session/"+sessionID, nil, "")
 }
 
 func decodeSession(t *testing.T, w *httptest.ResponseRecorder) sessionResponse {
@@ -383,7 +383,7 @@ func TestResumableUploadRejectsUnusableChunks(t *testing.T) {
 			sessionID := openSessionOK(t, engine, "", "bad.bin", totalSize)
 
 			req := httptest.NewRequest(http.MethodPut,
-				"/api/v0/files/upload-session/"+sessionID, bytes.NewReader(tc.body))
+				"/api/v1/files/upload-session/"+sessionID, bytes.NewReader(tc.body))
 			if tc.contentRange != "" {
 				req.Header.Set("Content-Range", tc.contentRange)
 			}
@@ -416,7 +416,7 @@ func TestUnknownUploadSessionIsNotFound(t *testing.T) {
 	if w := getSession(t, engine, unknown); w.Code != http.StatusNotFound {
 		t.Errorf("GET of an unknown session returned %d, want %d", w.Code, http.StatusNotFound)
 	}
-	w := doRequest(engine, http.MethodDelete, "/api/v0/files/upload-session/"+unknown, nil, "")
+	w := doRequest(engine, http.MethodDelete, "/api/v1/files/upload-session/"+unknown, nil, "")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("DELETE of an unknown session returned %d, want %d", w.Code, http.StatusNotFound)
 	}
@@ -460,7 +460,7 @@ func TestPartialUploadIsNeverVisibleAsAFile(t *testing.T) {
 			t.Errorf("a partial upload is listed as %q", name)
 		}
 	}
-	listing := doRequest(engine, http.MethodGet, "/api/v0/files?rootDir="+rootDir, nil, "")
+	listing := doRequest(engine, http.MethodGet, "/api/v1/files?rootDir="+rootDir, nil, "")
 	if listing.Code == http.StatusOK {
 		for _, node := range decodeFilePaths(t, listing.Body.Bytes()) {
 			t.Errorf("a partial upload put %q in the destination folder", node)
@@ -513,7 +513,7 @@ func TestDeleteUploadSessionRemovesStagedBytes(t *testing.T) {
 		t.Fatalf("chunk returned %d: %s", w.Code, w.Body.String())
 	}
 
-	w := doRequest(engine, http.MethodDelete, "/api/v0/files/upload-session/"+sessionID, nil, "")
+	w := doRequest(engine, http.MethodDelete, "/api/v1/files/upload-session/"+sessionID, nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
 	}
@@ -676,7 +676,7 @@ func TestNewRouterCarriesDefaultUploadSessionStore(t *testing.T) {
 	t.Parallel()
 
 	engine := newEngineForDeps(files.Deps{})
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/upload-sessions", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/upload-sessions", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /files/upload-sessions with default deps returned %d: %s", w.Code, w.Body.String())
 	}
@@ -728,7 +728,7 @@ func TestUploadSession_FullSizeChunkRefusalReturnsStatusOverTCP(t *testing.T) {
 			remaining:  uploadChunkSize,
 			pauseAfter: 512 << 10,
 		}
-		req, err := http.NewRequest(http.MethodPut, srv.URL+"/api/v0/files/upload-session/"+id, bodyReader)
+		req, err := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/files/upload-session/"+id, bodyReader)
 		if err != nil {
 			t.Fatalf("NewRequest: %v", err)
 		}
@@ -803,7 +803,7 @@ func TestUploadSession_RefusedChunkDrainIsBounded(t *testing.T) {
 
 	engine, _, _ := newUploadSessionEngine(t)
 	body := &countingReader{remaining: 20 << 20}
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/files/upload-session/unknown-session-id", body)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/files/upload-session/unknown-session-id", body)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", uploadChunkSize-1, 3*uploadChunkSize))
 	w := httptest.NewRecorder()

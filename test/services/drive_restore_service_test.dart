@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/models/drive_restore.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/drive_restore_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -85,7 +86,7 @@ void main() {
     expect(drives[1].lastBackupAt, isNull);
     final request = requests.single;
     expect(request.method, 'GET');
-    expect(request.url.path, '/api/v0/setup/backup-drives');
+    expect(request.url.path, '$apiBasePath/setup/backup-drives');
     expect(request.headers.containsKey('Authorization'), isFalse);
   });
 
@@ -104,7 +105,7 @@ void main() {
     expect(got.hasMissingDrives, isTrue);
     expect(got.folders.last.name, 'Photos');
     final request = requests.single;
-    expect(request.url.path, '/api/v0/setup/backup-drives/inspect');
+    expect(request.url.path, '$apiBasePath/setup/backup-drives/inspect');
     expect(jsonDecode(request.body), {
       'serial': 'USB1',
       'backupKey': 'abandon ability',
@@ -124,7 +125,7 @@ void main() {
 
     expect(got.run, '2026-11-02 09.00');
     final request = requests.single;
-    expect(request.url.path, '/api/v0/setup/backup-drives/restore');
+    expect(request.url.path, '$apiBasePath/setup/backup-drives/restore');
     expect(jsonDecode(request.body), {
       'serial': 'USB1',
       'backupKey': 'abandon ability',
@@ -204,6 +205,6 @@ void main() {
     expect(status.progress, 0.25);
     expect(status.jobId, '7');
     expect(status.leftOut, ['Photos']);
-    expect(requests.single.url.path, '/api/v0/storage/drive-restore');
+    expect(requests.single.url.path, '$apiBasePath/storage/drive-restore');
   });
 }

@@ -11392,7 +11392,7 @@ final List<GalleryEntry> registry = [
           '2026-12-15T09:00:01.000Z INFO Startup: first frame 812ms after main\n'
           '2026-12-15T09:00:02.000Z ERROR Uncaught error in quark\n'
           'ApiException(500): load photos\n'
-          'GET https://quark.local/api/v0/photos/[path] failed\n',
+          'GET https://quark.local/api/v1/photos/[path] failed\n',
       supportAddress: 'support@autobutler.org',
       onSend: (_) => log('AppLogPreviewDialog.onSend'),
       onSave: () => log('AppLogPreviewDialog.onSave'),
@@ -14000,7 +14000,7 @@ final List<GalleryEntry> registry = [
           (false, null, false, null),
           (
             true,
-            'https://quark.local/api/v0/calendar/ical?calendarKey=AbCdEfGh.IjKl',
+            'https://quark.local/api/v1/calendar/ical?calendarKey=AbCdEfGh.IjKl',
             true,
             'Never used',
           ),
@@ -14915,9 +14915,9 @@ final List<GalleryEntry> registry = [
 /// Fake endpoints for the API explorer entries: one per marker.
 const List<ApiEndpointItem> _galleryApiEndpoints = [
   ApiEndpointItem(
-    id: 'get_api_v0_health',
+    id: 'get_api_v1_health',
     method: 'GET',
-    path: '/api/v0/health',
+    path: '/api/v1/health',
     tag: 'health',
     summary: 'Report whether the server is up',
     description: 'Answers 200 with the server version while it is running.',
@@ -14931,9 +14931,9 @@ const List<ApiEndpointItem> _galleryApiEndpoints = [
     callers: ['HealthService.getHealth'],
   ),
   ApiEndpointItem(
-    id: 'get_api_v0_files_path',
+    id: 'get_api_v1_files_path',
     method: 'GET',
-    path: '/api/v0/files/{path}',
+    path: '/api/v1/files/{path}',
     tag: 'files',
     summary: 'List a folder',
     parameters: [
@@ -14955,18 +14955,18 @@ const List<ApiEndpointItem> _galleryApiEndpoints = [
     callers: ['FilesService.list'],
   ),
   ApiEndpointItem(
-    id: 'post_api_v0_users',
+    id: 'post_api_v1_users',
     method: 'POST',
-    path: '/api/v0/users',
+    path: '/api/v1/users',
     tag: 'users',
     summary: 'Create a user',
     requestSchema: '{\n  "username": "string",\n  "password": "string"\n}',
     bodySkeleton: '{\n  "username": "",\n  "password": ""\n}',
   ),
   ApiEndpointItem(
-    id: 'delete_api_v0_files_trash',
+    id: 'delete_api_v1_files_trash',
     method: 'DELETE',
-    path: '/api/v0/files/trash',
+    path: '/api/v1/files/trash',
     tag: 'files',
     summary: 'Empty the trash',
     callers: ['TrashService.empty'],

@@ -4,6 +4,7 @@ import 'package:quark/models/kept_album.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/services/album_service.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/kept_albums_store.dart';
 import 'package:quark/utils/error_text.dart';
@@ -100,7 +101,7 @@ void main() {
     );
 
     final url = requests.single.url;
-    expect(url.path, '/api/v0/albums/7/items');
+    expect(url.path, '$apiBasePath/albums/7/items');
     expect(url.queryParametersAll['tag'], ['2']);
     expect(url.queryParameters['favorite'], 'true');
     expect(url.queryParameters['q'], 'beach');

@@ -185,11 +185,11 @@ func newKosyncFixture(t *testing.T) *kosyncFixture {
 	}, authRouter, readingRouter)
 
 	// Mount kosync info router under AppBooks just like internal/server/routes.go.
-	booksGroup := engine.Group("/api/v0", middleware.RequireApp(database, authutil.AppBooks))
+	booksGroup := engine.Group("/api/v1", middleware.RequireApp(database, authutil.AppBooks))
 	for _, r := range kosync.NewRouter(kosyncDeps).Routes() {
 		booksGroup.Handle(r.Method, r.Path, r.Handler)
 	}
-	// Mount third-party protocol handlers outside /api/v0.
+	// Mount third-party protocol handlers outside /api/v1.
 	kosync.Register(engine, kosyncDeps)
 	opds.Register(engine, opdsDeps)
 	f.engine = engine
@@ -412,7 +412,7 @@ func TestKosyncSecurityPerimeterAndSetupInfo(t *testing.T) {
 	}
 
 	// Isolated KosyncLoginGuard: 5 bad attempts lock out kosync (429) without
-	// locking out /api/v0/auth/login.
+	// locking out /api/v1/auth/login.
 	badKey := md5Hex("0000-0000-0000-0000-0000")
 	for range 5 {
 		w := f.doKosync(http.MethodGet, "/kosync/users/auth", "bob", badKey, nil, "192.168.1.99:4444")
@@ -425,7 +425,7 @@ func TestKosyncSecurityPerimeterAndSetupInfo(t *testing.T) {
 		t.Fatalf("locked kosync status = %d Retry-After=%q, want 429", locked.Code, locked.Header().Get("Retry-After"))
 	}
 	// Main Quark login for bob from the exact same IP still succeeds!
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/v0/auth/login", strings.NewReader(
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(
 		fmt.Sprintf(`{"username":"bob","authKey":%q}`, dbtest.AuthKey("bob-pw")),
 	))
 	loginReq.Header.Set("Content-Type", "application/json")
@@ -461,9 +461,9 @@ func TestKosyncSecurityPerimeterAndSetupInfo(t *testing.T) {
 	}
 
 	// Setup info endpoint returns addresses, username, scopes, and plain-language guides.
-	infoRec := testkit.DoBearer(f.engine, http.MethodGet, "/api/v0/kosync/info", f.aliceToken, nil)
+	infoRec := testkit.DoBearer(f.engine, http.MethodGet, "/api/v1/kosync/info", f.aliceToken, nil)
 	if infoRec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/kosync/info status = %d, want 200 (%s)", infoRec.Code, infoRec.Body.String())
+		t.Fatalf("GET /api/v1/kosync/info status = %d, want 200 (%s)", infoRec.Code, infoRec.Body.String())
 	}
 	info := testkit.DecodeJSON[kosync.SetupInfo](t, infoRec)
 	if info.SyncPath != "/kosync" || info.Username != "alice" || info.Scope != authutil.ScopeBooksKOReader || info.CombinedScope != authutil.ScopeBooksOPDSAndKOReader {
@@ -473,7 +473,7 @@ func TestKosyncSecurityPerimeterAndSetupInfo(t *testing.T) {
 		t.Fatalf("unexpected addresses/guides: %+v", info)
 	}
 
-	// Removing Books app grant immediately blocks both /kosync and /api/v0/kosync/info.
+	// Removing Books app grant immediately blocks both /kosync and /api/v1/kosync/info.
 	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
 		Database: f.database,
 		Username: "bob",
@@ -485,9 +485,9 @@ func TestKosyncSecurityPerimeterAndSetupInfo(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("bob without Books grant /kosync/users/auth = %d, want 403", w.Code)
 	}
-	infoBob := testkit.DoBearer(f.engine, http.MethodGet, "/api/v0/kosync/info", f.bobToken, nil)
+	infoBob := testkit.DoBearer(f.engine, http.MethodGet, "/api/v1/kosync/info", f.bobToken, nil)
 	if infoBob.Code != http.StatusForbidden {
-		t.Fatalf("bob without Books grant /api/v0/kosync/info = %d, want 403", infoBob.Code)
+		t.Fatalf("bob without Books grant /api/v1/kosync/info = %d, want 403", infoBob.Code)
 	}
 }
 
@@ -545,16 +545,16 @@ func TestKosyncConversionAndCloseEchoGuard(t *testing.T) {
 		t.Fatalf("KOReader->KOReader GET = %+v", getResp)
 	}
 
-	// Quark writes a newer exact BookLocator via /api/v0/reading.
+	// Quark writes a newer exact BookLocator via /api/v1/reading.
 	f.clockUnix.Add(60)
-	quarkSave := testkit.DoBearer(f.engine, http.MethodPut, "/api/v0/reading", f.aliceToken, map[string]any{
+	quarkSave := testkit.DoBearer(f.engine, http.MethodPut, "/api/v1/reading", f.aliceToken, map[string]any{
 		"relPath":    "shared/Dune.epub",
 		"locator":    `{"chapter":6,"block":18,"offset":42}`,
 		"progress":   0.6120,
 		"deviceName": "Dana's iPhone",
 	})
 	if quarkSave.Code != http.StatusOK {
-		t.Fatalf("PUT /api/v0/reading = %d (%s)", quarkSave.Code, quarkSave.Body.String())
+		t.Fatalf("PUT /api/v1/reading = %d (%s)", quarkSave.Code, quarkSave.Body.String())
 	}
 	afterQuark, _ := reading.Get(ctx, reading.GetParams{
 		Queries: f.database.Queries, UserID: f.alice.ID, DeviceSerial: "", RelPath: "shared/Dune.epub",

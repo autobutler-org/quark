@@ -41,7 +41,7 @@ func newHealthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 // cpuCoreCount, and a non-empty hostname.
 func TestGetHealth_ResponseShape(t *testing.T) {
 	engine := newHealthEngine(t, nil)
-	w := testkit.DoGet(engine, "/api/v0/health")
+	w := testkit.DoGet(engine, "/api/v1/health")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -108,7 +108,7 @@ func TestGetHealth_ReportsTheDatabase(t *testing.T) {
 				Healthy bool     `json:"healthy"`
 				Alerts  []string `json:"alerts"`
 			}
-			if err := json.Unmarshal(testkit.DoGet(engine, "/api/v0/health").Body.Bytes(), &body); err != nil {
+			if err := json.Unmarshal(testkit.DoGet(engine, "/api/v1/health").Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
 			if got := slices.Contains(body.Alerts, alert); got != tc.closed {
@@ -123,13 +123,13 @@ func TestGetHealth_ReportsTheDatabase(t *testing.T) {
 	}
 }
 
-// TestHealthProbes verifies GET /api/v0/health/live and /api/v0/health/ready
+// TestHealthProbes verifies GET /api/v1/health/live and /api/v1/health/ready
 // across startup, ready, draining, and database-down states (#2970).
 func TestHealthProbes(t *testing.T) {
 	t.Run("live answers 200 even when unready and without a database", func(t *testing.T) {
 		var ready atomic.Bool
 		engine := newHealthEngineWithReady(t, nil, &ready)
-		w := testkit.DoGet(engine, "/api/v0/health/live")
+		w := testkit.DoGet(engine, "/api/v1/health/live")
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET /health/live = %d: %s", w.Code, w.Body.String())
 		}
@@ -145,13 +145,13 @@ func TestHealthProbes(t *testing.T) {
 		engine := newHealthEngineWithReady(t, database, &ready)
 
 		// Startup: not yet ready -> 503.
-		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+		if w := testkit.DoGet(engine, "/api/v1/health/ready"); w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("GET /health/ready before ready = %d, want 503", w.Code)
 		}
 
 		// Startup complete + DB reachable -> 200.
 		ready.Store(true)
-		w := testkit.DoGet(engine, "/api/v0/health/ready")
+		w := testkit.DoGet(engine, "/api/v1/health/ready")
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET /health/ready when ready = %d: %s", w.Code, w.Body.String())
 		}
@@ -162,14 +162,14 @@ func TestHealthProbes(t *testing.T) {
 
 		// SIGTERM drain starts -> 503 immediately.
 		ready.Store(false)
-		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+		if w := testkit.DoGet(engine, "/api/v1/health/ready"); w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("GET /health/ready while draining = %d, want 503", w.Code)
 		}
 
 		// Ready flag true again, but DB closed -> 503.
 		ready.Store(true)
 		database.Db.Close()
-		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+		if w := testkit.DoGet(engine, "/api/v1/health/ready"); w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("GET /health/ready with closed DB = %d, want 503", w.Code)
 		}
 	})
@@ -178,7 +178,7 @@ func TestHealthProbes(t *testing.T) {
 		var ready atomic.Bool
 		ready.Store(true)
 		engine := newHealthEngineWithReady(t, nil, &ready)
-		if w := testkit.DoGet(engine, "/api/v0/health/ready"); w.Code != http.StatusServiceUnavailable {
+		if w := testkit.DoGet(engine, "/api/v1/health/ready"); w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("GET /health/ready with nil DB = %d, want 503", w.Code)
 		}
 	})

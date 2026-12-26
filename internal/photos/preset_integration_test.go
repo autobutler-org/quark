@@ -31,7 +31,7 @@ func (h photoHarness) signIn(t *testing.T, username string) {
 
 func (h photoHarness) presets(t *testing.T) []presetJSON {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/presets", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/presets", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list presets = %d %s", w.Code, w.Body.String())
 	}
@@ -50,7 +50,7 @@ func TestPhotoPresets_PerAccount(t *testing.T) {
 	h := newPhotoHarness(t)
 	h.signIn(t, "ada")
 
-	w := h.do(http.MethodPost, "/api/v0/photos/presets", adjustBody(t, map[string]any{
+	w := h.do(http.MethodPost, "/api/v1/photos/presets", adjustBody(t, map[string]any{
 		"name": "Warm", "adjustments": map[string]any{"shadows": 0.3, "tint": 0.1},
 	}))
 	if w.Code != http.StatusCreated {
@@ -61,12 +61,12 @@ func TestPhotoPresets_PerAccount(t *testing.T) {
 	if listed := h.presets(t); len(listed) != 1 || listed[0].ID != created.ID || listed[0].Adjustments["shadows"] != 0.3 {
 		t.Fatalf("ada's presets = %+v", listed)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/presets", adjustBody(t, map[string]any{
+	if w := h.do(http.MethodPost, "/api/v1/photos/presets", adjustBody(t, map[string]any{
 		"name": "warm", "adjustments": map[string]any{"tint": 0.5},
 	})); w.Code != http.StatusConflict {
 		t.Fatalf("a taken name = %d, want 409", w.Code)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/presets", adjustBody(t, map[string]any{"name": "Plain"})); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/photos/presets", adjustBody(t, map[string]any{"name": "Plain"})); w.Code != http.StatusBadRequest {
 		t.Fatalf("a preset that changes nothing = %d, want 400", w.Code)
 	}
 
@@ -74,19 +74,19 @@ func TestPhotoPresets_PerAccount(t *testing.T) {
 	if listed := h.presets(t); len(listed) != 0 {
 		t.Fatalf("bob sees %+v, want none", listed)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/photos/presets/"+created.ID, ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/presets/"+created.ID, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("bob deleting ada's preset = %d, want 404", w.Code)
 	}
 
 	h.signIn(t, "ada")
-	w = h.do(http.MethodPatch, "/api/v0/photos/presets/"+created.ID, `{"name":"Golden"}`)
+	w = h.do(http.MethodPatch, "/api/v1/photos/presets/"+created.ID, `{"name":"Golden"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("rename = %d %s", w.Code, w.Body.String())
 	}
 	if listed := h.presets(t); listed[0].Name != "Golden" {
 		t.Fatalf("after rename = %+v", listed)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/photos/presets/"+created.ID, ""); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/presets/"+created.ID, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d %s", w.Code, w.Body.String())
 	}
 	if listed := h.presets(t); len(listed) != 0 {
@@ -94,7 +94,7 @@ func TestPhotoPresets_PerAccount(t *testing.T) {
 	}
 
 	*h.username = ""
-	if w := h.do(http.MethodGet, "/api/v0/photos/presets", ""); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodGet, "/api/v1/photos/presets", ""); w.Code != http.StatusForbidden {
 		t.Fatalf("no account = %d, want 403", w.Code)
 	}
 }
@@ -122,7 +122,7 @@ func TestPhotoPresets_ApplyToSelection(t *testing.T) {
 		sums[p] = h.fileSHA(t, p)
 		photos = append(photos, map[string]string{"relPath": p})
 	}
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/adjust/batch", adjustBody(t, map[string]any{
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/adjust/batch", adjustBody(t, map[string]any{
 		"photos": photos, "mode": "replace", "presetName": "Lift", "adjustments": map[string]any{"blacks": 1},
 	}))
 	if w.Code != http.StatusAccepted {
@@ -158,7 +158,7 @@ func TestPhotoPresets_ApplyToSelection(t *testing.T) {
 		}
 	}
 	// Each reverts on its own.
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"shared/a.jpg"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"shared/a.jpg"}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 	}
 	if h.fileSHA(t, "shared/a.jpg") != sums["shared/a.jpg"] {
@@ -182,7 +182,7 @@ func TestPhotoPresets_ApplyRefusals(t *testing.T) {
 		{"bad mode", map[string]any{"photos": one, "mode": "over", "adjustments": lift}, http.StatusBadRequest},
 		{"nothing to apply", map[string]any{"photos": one, "mode": "replace"}, http.StatusBadRequest},
 	} {
-		if w := h.do(http.MethodPost, "/api/v0/photos/edit/adjust/batch", adjustBody(t, tc.body)); w.Code != tc.want {
+		if w := h.do(http.MethodPost, "/api/v1/photos/edit/adjust/batch", adjustBody(t, tc.body)); w.Code != tc.want {
 			t.Errorf("%s = %d %s, want %d", tc.name, w.Code, w.Body.String(), tc.want)
 		}
 	}
@@ -191,12 +191,12 @@ func TestPhotoPresets_ApplyRefusals(t *testing.T) {
 	// and a photo they cannot see at all is 404.
 	h.grant(t, "shared", accessutil.Read)
 	*h.principal = accessutil.Principal{UserID: h.userID}
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/adjust/batch", adjustBody(t, map[string]any{
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/adjust/batch", adjustBody(t, map[string]any{
 		"photos": one, "mode": "replace", "adjustments": lift,
 	})); w.Code != http.StatusForbidden {
 		t.Fatalf("read-only save over = %d, want 403", w.Code)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/adjust/batch", adjustBody(t, map[string]any{
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/adjust/batch", adjustBody(t, map[string]any{
 		"photos": []map[string]string{{"relPath": "private/c.jpg"}}, "mode": "copy", "adjustments": lift,
 	})); w.Code != http.StatusNotFound {
 		t.Fatalf("unreadable photo = %d, want 404", w.Code)

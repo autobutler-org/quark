@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/deck_font_registry.dart';
@@ -30,7 +31,7 @@ void main() {
   http.Client quark() => MockClient.streaming((request, body) async {
     requests.add(request);
     final bytes = await body.toBytes();
-    const upload = '/api/v0/files/upload';
+    const upload = '$apiBasePath/files/upload';
     if (!request.url.path.startsWith(upload)) {
       return http.StreamedResponse(
         Stream.value(downloadBytes ?? utf8.encode(download)),
@@ -81,7 +82,7 @@ void main() {
     await AppSettings.instance.setUsername('ann');
     final path = await withQuark(() => SlidesService.create('Pitch'));
     expect(path, 'users/ann/Pitch.qslide');
-    expect(requests.single.url.path, '/api/v0/files/upload/users/ann');
+    expect(requests.single.url.path, '$apiBasePath/files/upload/users/ann');
     expect(uploads.single, contains('filename="Pitch.qslide"'));
     expect(uploads.single, contains('"schemaVersion"'));
   });
@@ -169,7 +170,7 @@ void main() {
       ),
     );
     final upload = requests.single;
-    expect(upload.url.path, '/api/v0/files/upload/talks');
+    expect(upload.url.path, '$apiBasePath/files/upload/talks');
     expect(upload.url.queryParameters['overwrite'], 'true');
     expect(upload.url.queryParameters['serial'], 'usb1');
     expect(uploads.single, contains('filename="Pitch.qslide"'));
@@ -202,7 +203,7 @@ void main() {
       );
 
       final upload = requests.single;
-      expect(upload.url.path, '/api/v0/files/upload/talks');
+      expect(upload.url.path, '$apiBasePath/files/upload/talks');
       expect(upload.url.queryParameters['keepBoth'], 'true');
       expect(upload.url.queryParameters['serial'], 'usb1');
       expect(upload.url.queryParameters.containsKey('overwrite'), isFalse);
@@ -225,7 +226,7 @@ void main() {
             length: 64,
           ),
         );
-        expect(requests.single.url.path, '/api/v0/files/upload');
+        expect(requests.single.url.path, '$apiBasePath/files/upload');
         expect(picture.size, isNull);
       },
     );
@@ -241,7 +242,7 @@ void main() {
 
         expect(size, (width: 640.0, height: 480.0));
         final request = requests.single;
-        expect(request.url.path, '/api/v0/files/download');
+        expect(request.url.path, '$apiBasePath/files/download');
         expect(request.url.queryParameters['filePath'], 'photos/dog.png');
         expect(request.url.queryParameters['serial'], 'usb1');
         expect(request.headers['range'], 'bytes=0-${imageHeadLimit - 1}');
@@ -273,7 +274,7 @@ void main() {
     });
 
     test(
-      'importOdp posts to /api/v0/files/import/odp and reads warnings',
+      'importOdp posts to $apiBasePath/files/import/odp and reads warnings',
       () async {
         download = jsonEncode({
           'path': 'talks/Roadmap.qslide',
@@ -291,7 +292,7 @@ void main() {
 
         final request = requests.single;
         expect(request.method, 'POST');
-        expect(request.url.path, '/api/v0/files/import/odp');
+        expect(request.url.path, '$apiBasePath/files/import/odp');
         expect(request.url.queryParameters['filePath'], 'talks/Roadmap.odp');
         expect(request.url.queryParameters['serial'], 'usb1');
         expect(result.path, 'talks/Roadmap.qslide');
@@ -315,10 +316,10 @@ void main() {
         await SlidesService.importPresentation('talks/Deck.pptx', serial: 's2');
 
         expect(requests, hasLength(2));
-        expect(requests[0].url.path, '/api/v0/files/import/odp');
+        expect(requests[0].url.path, '$apiBasePath/files/import/odp');
         expect(requests[0].url.queryParameters['filePath'], 'talks/Deck.ODP');
         expect(requests[0].url.queryParameters['serial'], 's1');
-        expect(requests[1].url.path, '/api/v0/files/import/pptx');
+        expect(requests[1].url.path, '$apiBasePath/files/import/pptx');
         expect(requests[1].url.queryParameters['filePath'], 'talks/Deck.pptx');
         expect(requests[1].url.queryParameters['serial'], 's2');
       },
@@ -345,7 +346,7 @@ void main() {
 
       final request = requests.single;
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/v0/files/import/pptx');
+      expect(request.url.path, '$apiBasePath/files/import/pptx');
       expect(request.url.queryParameters['filePath'], 'talks/Talk.pptx');
       expect(request.url.queryParameters['serial'], 'usb1');
       expect(request.url.queryParameters.containsKey('rootDir'), isFalse);
@@ -388,7 +389,7 @@ void main() {
         )),
       );
       final request = requests.single;
-      expect(request.url.path, '/api/v0/files/upload/users/ann');
+      expect(request.url.path, '$apiBasePath/files/upload/users/ann');
       expect(request.url.queryParameters['keepBoth'], 'true');
       expect(uploads.single, contains('filename="Talk.pptx"'));
       // The fake Quark answers every upload with the same landed name.

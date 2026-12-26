@@ -123,7 +123,7 @@ func (c *cancelingVFS) Write(ctx context.Context, p string, r io.Reader, opts vf
 	if _, err := io.ReadFull(r, first); err != nil {
 		return err
 	}
-	if w := c.h.send(http.MethodDelete, fmt.Sprintf("/api/v0/jobs/%d", jobutil.JobID(ctx)), ""); w.Code != http.StatusOK {
+	if w := c.h.send(http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", jobutil.JobID(ctx)), ""); w.Code != http.StatusOK {
 		c.t.Errorf("cancel returned %d: %s", w.Code, w.Body.String())
 	}
 	defer close(c.done)

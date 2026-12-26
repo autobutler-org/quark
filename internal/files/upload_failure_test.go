@@ -41,10 +41,10 @@ func TestUploadConflictReportsLandedFiles(t *testing.T) {
 		t.Run(eng.name, func(t *testing.T) {
 			t.Parallel()
 			e, filesDir := eng.engine(t)
-			if w := uploadFile(t, e, eng.on("/api/v0/files/upload/notes"), "b.txt", "original"); w.Code != http.StatusOK {
+			if w := uploadFile(t, e, eng.on("/api/v1/files/upload/notes"), "b.txt", "original"); w.Code != http.StatusOK {
 				t.Fatalf("first upload returned %d: %s", w.Code, w.Body.String())
 			}
-			w := postUpload(t, e, eng.on("/api/v0/files/upload/notes"), func(t *testing.T, mw *multipart.Writer) {
+			w := postUpload(t, e, eng.on("/api/v1/files/upload/notes"), func(t *testing.T, mw *multipart.Writer) {
 				writeUploadPart(t, mw, "files", "a.txt", "a")
 				writeUploadPart(t, mw, "files", "b.txt", "b")
 				writeUploadPart(t, mw, "files", "c.txt", "c")
@@ -84,7 +84,7 @@ func TestUploadCutBodyReportsLandedFiles(t *testing.T) {
 			}
 			cut := io.LimitReader(&buf, int64(at+5))
 
-			w := doRequest(e, http.MethodPost, eng.on("/api/v0/files/upload/notes"), cut, mw.FormDataContentType())
+			w := doRequest(e, http.MethodPost, eng.on("/api/v1/files/upload/notes"), cut, mw.FormDataContentType())
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("cut batch returned %d, want 400: %s", w.Code, w.Body.String())
 			}
@@ -104,10 +104,10 @@ func TestUploadFailureBeforeAnyFileReportsNoneLanded(t *testing.T) {
 	t.Parallel()
 
 	e, _ := newStorageVFSTestEngine(t)
-	if w := uploadFile(t, e, "/api/v0/files/upload/notes", "a.txt", "original"); w.Code != http.StatusOK {
+	if w := uploadFile(t, e, "/api/v1/files/upload/notes", "a.txt", "original"); w.Code != http.StatusOK {
 		t.Fatalf("first upload returned %d: %s", w.Code, w.Body.String())
 	}
-	w := uploadFile(t, e, "/api/v0/files/upload/notes", "a.txt", "again")
+	w := uploadFile(t, e, "/api/v1/files/upload/notes", "a.txt", "again")
 	if w.Code != http.StatusConflict {
 		t.Fatalf("upload returned %d, want 409: %s", w.Code, w.Body.String())
 	}

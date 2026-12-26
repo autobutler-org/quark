@@ -1,11 +1,12 @@
 import 'dart:convert';
 
 import 'package:quark/models/job.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The long-running job API: `/api/v0/jobs`.
+/// The long-running job API: `/api/v1/jobs`.
 ///
 /// A refusal throws [ApiException] rather than going through [throwApiError]:
 /// a job's error text is a diagnostic, not copy for a user, so the status code
@@ -18,7 +19,7 @@ class JobsService with AuthenticatedService {
   /// The jobs of the given [kinds] (see `JobKinds`), newest first. [kinds]
   /// must not be empty: the Quark rejects a listing that names no kind.
   ///
-  /// api: GET /api/v0/jobs
+  /// api: GET /api/v1/jobs
   static Future<List<Job>> listJobs({required List<String> kinds}) async {
     final uri = listJobsUri(apiBaseUri, kinds);
     final response = await instance.authenticatedGet(uri);
@@ -29,7 +30,7 @@ class JobsService with AuthenticatedService {
     return data.whereType<Map<String, dynamic>>().map(Job.fromJson).toList();
   }
 
-  /// `GET /api/v0/jobs` on [base], with one repeated `kind` parameter per
+  /// `GET /api/v1/jobs` on [base], with one repeated `kind` parameter per
   /// entry in [kinds]: `?kind=a&kind=b`. Throws [ArgumentError] when [kinds] is
   /// empty, which the Quark would answer with a 400.
   ///
@@ -39,7 +40,7 @@ class JobsService with AuthenticatedService {
       throw ArgumentError.value(kinds, 'kinds', 'must name at least one kind');
     }
     return base
-        .resolve('/api/v0/jobs')
+        .resolve('$apiBasePath/jobs')
         .replace(queryParameters: {'kind': kinds});
   }
 
@@ -49,9 +50,9 @@ class JobsService with AuthenticatedService {
   /// reads as one (#4255), and a 404 that the Quark doesn't know it. Show a
   /// failure with `Errors.retryJob`.
   ///
-  /// api: POST /api/v0/jobs/{id}/retry
+  /// api: POST /api/v1/jobs/{id}/retry
   static Future<void> retryJob(int id) async {
-    final uri = apiBaseUri.resolve('/api/v0/jobs/$id/retry');
+    final uri = apiBaseUri.resolve('$apiBasePath/jobs/$id/retry');
     final response = await instance.authenticatedPost(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throwVideoApiError(
@@ -65,9 +66,9 @@ class JobsService with AuthenticatedService {
   /// Cancels job [id] and returns it as it now stands. A 409 means it had
   /// already finished.
   ///
-  /// api: DELETE /api/v0/jobs/{id}
+  /// api: DELETE /api/v1/jobs/{id}
   static Future<Job> cancelJob(int id) async {
-    final uri = apiBaseUri.resolve('/api/v0/jobs/$id');
+    final uri = apiBaseUri.resolve('$apiBasePath/jobs/$id');
     final response = await instance.authenticatedDelete(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to cancel job');

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/drive_restore.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/auth_service.dart';
@@ -31,10 +32,10 @@ class DriveRestoreService with AuthenticatedService {
   /// Lists the backup drives plugged into a Quark with no account. A Quark
   /// that has one answers 409, which is a [DriveRestoreRefusedException].
   ///
-  /// api: GET /api/v0/setup/backup-drives
+  /// api: GET /api/v1/setup/backup-drives
   static Future<List<DriveRestoreDrive>> listDrives() async {
     final response = await sharedHttpClient
-        .get(apiBaseUri.resolve('/api/v0/setup/backup-drives'))
+        .get(apiBaseUri.resolve('$apiBasePath/setup/backup-drives'))
         .timeout(kAuthRequestTimeout);
     final body = _read(response, 'look for a backup drive');
     return [
@@ -47,7 +48,7 @@ class DriveRestoreService with AuthenticatedService {
   /// would bring back. Nothing is written, on the drive or the Quark. [run]
   /// picks a backup other than the newest.
   ///
-  /// api: POST /api/v0/setup/backup-drives/inspect
+  /// api: POST /api/v1/setup/backup-drives/inspect
   static Future<DriveRestoreSummary> inspect({
     required String serial,
     required String backupKey,
@@ -68,7 +69,7 @@ class DriveRestoreService with AuthenticatedService {
   /// copies the files of a drive that is not plugged in onto built-in
   /// storage instead of leaving them on the backup drive.
   ///
-  /// api: POST /api/v0/setup/backup-drives/restore
+  /// api: POST /api/v1/setup/backup-drives/restore
   static Future<DriveRestoreSummary> restore({
     required String serial,
     required String backupKey,
@@ -92,20 +93,20 @@ class DriveRestoreService with AuthenticatedService {
   /// Whether this Quark came back from a backup drive, and how the copy of
   /// its files is going.
   ///
-  /// api: GET /api/v0/storage/drive-restore
+  /// api: GET /api/v1/storage/drive-restore
   static Future<DriveRestoreStatus> status() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/storage/drive-restore'),
+      apiBaseUri.resolve('$apiBasePath/storage/drive-restore'),
     );
     return DriveRestoreStatus.fromJson(_read(response, 'check the restore'));
   }
 
   /// Stops [status] from reporting a restore whose files are all back.
   ///
-  /// api: POST /api/v0/storage/drive-restore/dismiss
+  /// api: POST /api/v1/storage/drive-restore/dismiss
   static Future<void> dismiss() async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/storage/drive-restore/dismiss'),
+      apiBaseUri.resolve('$apiBasePath/storage/drive-restore/dismiss'),
     );
     _read(response, 'dismiss the restore');
   }
@@ -114,7 +115,7 @@ class DriveRestoreService with AuthenticatedService {
   /// [password]. The words are a secret: the caller shows them and keeps
   /// them nowhere.
   ///
-  /// api: POST /api/v0/storage/backup-key
+  /// api: POST /api/v1/storage/backup-key
   static Future<List<String>> backupKey({required String password}) async {
     final username = AppSettings.instance.username;
     if (username == null) throw const UnauthorizedException();
@@ -124,7 +125,7 @@ class DriveRestoreService with AuthenticatedService {
       use: AuthSecretUse.reconfirm,
     );
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/storage/backup-key'),
+      apiBaseUri.resolve('$apiBasePath/storage/backup-key'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'password': secret.authKey}),
     );
@@ -150,7 +151,7 @@ class DriveRestoreService with AuthenticatedService {
   }) async {
     final response = await sharedHttpClient
         .post(
-          apiBaseUri.resolve('/api/v0/setup/backup-drives/$route'),
+          apiBaseUri.resolve('$apiBasePath/setup/backup-drives/$route'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
             'serial': serial,

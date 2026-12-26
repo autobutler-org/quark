@@ -36,7 +36,7 @@ down (`Media/Movies`, or the account's own `users/<name>/Movies`), with `Heist (
 - A poster is `poster.jpg` or `folder.jpg` (or `.jpeg`, `.png`) in the film's own folder; one loose in
   `Movies` itself is not any film's. Without one, the app renders a frame on this device and uploads it as the
   video's thumbnail, as Files does; the Quark decodes no video itself.
-- The listing is `GET /api/v0/playback/theater`. Folders and files the account cannot read are left out, on
+- The listing is `GET /api/v1/playback/theater`. Folders and files the account cannot read are left out, on
   every attached drive.
 
 ---
@@ -148,7 +148,7 @@ CHAPTER03=00:30:00.000
 - From the XML, only the default edition's chapters that are not hidden or disabled count, and each chapter's
   first name. Sub-chapters are left out.
 - A chapter file over 1 MiB, with over 1000 chapters, or that does not read as its format gives no chapters,
-  as does one the account cannot read. The list is `GET /api/v0/playback/chapters`.
+  as does one the account cannot read. The list is `GET /api/v1/playback/chapters`.
 - A video with no chapter file the account can read shows the chapters stored inside it: an MP4's QuickTime
   chapter track, else its Nero chapter list, or a Matroska or WebM file's chapters, picked as the XML's are.
   A chapter file beside the video always wins, so a user can correct the chapters a file carries. Chapters
@@ -184,7 +184,7 @@ CHAPTER03=00:30:00.000
 - A video is an episode when a folder above it, at the top of a drive or up to two folders down, is a TV
   folder (JN-VID-001's names). It does not matter whether it was opened from Videos or from Files.
 - The order is the theater's (JN-VID-002), read from the show's own folder only. An episode the account cannot
-  read is skipped. The lookup is `GET /api/v0/playback/next`.
+  read is skipped. The lookup is `GET /api/v1/playback/next`.
 - Under reduced motion the card's bar steps with each second instead of gliding.
 - Opened from full screen, the next episode plays in the viewer rather than full screen.
 - A video under a minute long never counts down.

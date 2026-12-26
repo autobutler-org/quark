@@ -168,7 +168,7 @@ final _fileNamePattern = RegExp(
 ///   a bare `Bearer …`, and the `user:pass@` of a URL become `[redacted]`;
 /// - quoted text, which is how errors carry a message, a file name or a
 ///   response body, becomes `"[text]"`;
-/// - a URL keeps its scheme, its host and the `/api/v0/<area>` it called,
+/// - a URL keeps its scheme, its host and the `/api/v1/<area>` it called,
 ///   and the rest becomes `/[path]`;
 /// - a folder path, `/home/ada/…` or `C:\Users\…`, becomes `[path]`;
 /// - a file name with a known extension, `IMG_1234.jpg`, becomes `[file]`.

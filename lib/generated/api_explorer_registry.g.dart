@@ -18,7 +18,7 @@ import 'package:quark/models/api_endpoint.dart';
 const List<ApiEndpoint> apiEndpoints = [
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/access',
+    path: '/api/v1/access',
     inSwagger: true,
     tags: ['access'],
     summary: 'List who can reach a file or folder',
@@ -74,7 +74,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/access',
+    path: '/api/v1/access',
     inSwagger: true,
     tags: ['access'],
     summary: 'Share a file or folder',
@@ -125,7 +125,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/access',
+    path: '/api/v1/access',
     inSwagger: true,
     tags: ['access'],
     summary: 'Stop sharing a file or folder',
@@ -181,7 +181,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/access/mine',
+    path: '/api/v1/access/mine',
     inSwagger: true,
     tags: ['access'],
     summary: 'List what has been shared with you',
@@ -207,7 +207,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/access/principals',
+    path: '/api/v1/access/principals',
     inSwagger: true,
     tags: ['access'],
     summary: 'List who a file or folder can be shared with',
@@ -233,7 +233,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/account/activity',
+    path: '/api/v1/account/activity',
     inSwagger: true,
     tags: ['audit'],
     summary: 'List what was done to your account',
@@ -278,7 +278,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/account/activity/seen',
+    path: '/api/v1/account/activity/seen',
     inSwagger: true,
     tags: ['audit'],
     summary: 'Mark your account activity as seen',
@@ -318,7 +318,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/account-requests/history',
+    path: '/api/v1/admin/account-requests/history',
     inSwagger: true,
     tags: ['admin'],
     summary: 'List account request decisions',
@@ -349,7 +349,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/activity',
+    path: '/api/v1/admin/activity',
     inSwagger: true,
     tags: ['audit'],
     summary: 'List every account\'s audit events',
@@ -411,7 +411,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/activity/seen',
+    path: '/api/v1/admin/activity/seen',
     inSwagger: true,
     tags: ['audit'],
     summary: 'Mark the activity log as seen',
@@ -456,7 +456,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/approve/{username}',
+    path: '/api/v1/admin/approve/{username}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Approve an account request',
@@ -512,7 +512,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/apps/default',
+    path: '/api/v1/admin/apps/default',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Get the default apps',
@@ -543,7 +543,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/apps/default',
+    path: '/api/v1/admin/apps/default',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Set the default apps',
@@ -589,7 +589,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/demote/{username}',
+    path: '/api/v1/admin/demote/{username}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Demote admin to regular user',
@@ -643,7 +643,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/deny/{username}',
+    path: '/api/v1/admin/deny/{username}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Deny an account request',
@@ -687,7 +687,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/disable/{username}',
+    path: '/api/v1/admin/disable/{username}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Turn an account off',
@@ -741,7 +741,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/enable/{username}',
+    path: '/api/v1/admin/enable/{username}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Turn an account back on',
@@ -785,7 +785,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/groups',
+    path: '/api/v1/admin/groups',
     inSwagger: true,
     tags: ['admin'],
     summary: 'List groups',
@@ -816,7 +816,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/admin/groups',
+    path: '/api/v1/admin/groups',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Create a group',
@@ -867,7 +867,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/groups/{id}',
+    path: '/api/v1/admin/groups/{id}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Rename a group',
@@ -930,7 +930,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/admin/groups/{id}',
+    path: '/api/v1/admin/groups/{id}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Delete a group',
@@ -979,7 +979,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/groups/{id}/members/{userId}',
+    path: '/api/v1/admin/groups/{id}/members/{userId}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Add an account to a group',
@@ -1035,7 +1035,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/admin/groups/{id}/members/{userId}',
+    path: '/api/v1/admin/groups/{id}/members/{userId}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Take an account out of a group',
@@ -1091,7 +1091,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/invitations',
+    path: '/api/v1/admin/invitations',
     inSwagger: true,
     tags: ['admin'],
     summary: 'List pending invitations',
@@ -1122,7 +1122,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/admin/invitations',
+    path: '/api/v1/admin/invitations',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Create a family member invitation',
@@ -1178,7 +1178,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/admin/invitations/{id}',
+    path: '/api/v1/admin/invitations/{id}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Cancel a pending invitation',
@@ -1222,7 +1222,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/promote/{username}',
+    path: '/api/v1/admin/promote/{username}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Promote user to admin',
@@ -1271,7 +1271,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/restart',
+    path: '/api/v1/admin/restart',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Get whether Quark can restart itself',
@@ -1302,7 +1302,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/admin/restart',
+    path: '/api/v1/admin/restart',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Restart Quark',
@@ -1337,7 +1337,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/users',
+    path: '/api/v1/admin/users',
     inSwagger: true,
     tags: ['admin'],
     summary: 'List all users',
@@ -1368,7 +1368,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/admin/users',
+    path: '/api/v1/admin/users',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Add an account',
@@ -1424,7 +1424,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/admin/users/{username}',
+    path: '/api/v1/admin/users/{username}',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Delete an account',
@@ -1479,7 +1479,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/admin/users/{username}/apps',
+    path: '/api/v1/admin/users/{username}/apps',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Set an account\'s granted apps',
@@ -1537,7 +1537,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/admin/users/{username}/apps',
+    path: '/api/v1/admin/users/{username}/apps',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Reset an account\'s apps to the default',
@@ -1582,7 +1582,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums',
+    path: '/api/v1/albums',
     inSwagger: true,
     tags: ['albums'],
     summary: 'List all photo albums',
@@ -1611,7 +1611,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/albums',
+    path: '/api/v1/albums',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Create a photo album or a rule-based collection',
@@ -1662,7 +1662,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/albums/exports',
+    path: '/api/v1/albums/exports',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Export albums, or the photo library, as copied files',
@@ -1708,7 +1708,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/exports/{jobId}',
+    path: '/api/v1/albums/exports/{jobId}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Summarize a photo export',
@@ -1748,7 +1748,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/{id}',
+    path: '/api/v1/albums/{id}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Get a photo album by ID',
@@ -1787,7 +1787,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}',
+    path: '/api/v1/albums/{id}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Delete a photo album',
@@ -1831,7 +1831,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/albums/{id}/auto-add',
+    path: '/api/v1/albums/{id}/auto-add',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Set an album\'s auto-add rule',
@@ -1879,7 +1879,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}/auto-add',
+    path: '/api/v1/albums/{id}/auto-add',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Remove an album\'s auto-add rule',
@@ -1919,7 +1919,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/{id}/comments',
+    path: '/api/v1/albums/{id}/comments',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Count the comments and reactions on an album\'s photos',
@@ -1964,7 +1964,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/albums/{id}/convert',
+    path: '/api/v1/albums/{id}/convert',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Convert a collection into an ordinary album',
@@ -2009,7 +2009,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/albums/{id}/cover',
+    path: '/api/v1/albums/{id}/cover',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Choose an album\'s cover photo',
@@ -2062,7 +2062,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/{id}/exclusions',
+    path: '/api/v1/albums/{id}/exclusions',
     inSwagger: true,
     tags: ['albums'],
     summary: 'List the photos taken out of a collection',
@@ -2102,7 +2102,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}/exclusions',
+    path: '/api/v1/albums/{id}/exclusions',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Put a photo back in a collection',
@@ -2149,7 +2149,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/{id}/guest-upload-links',
+    path: '/api/v1/albums/{id}/guest-upload-links',
     inSwagger: true,
     tags: ['albums'],
     summary: 'List guest upload links for a photo album',
@@ -2194,7 +2194,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/albums/{id}/guest-upload-links',
+    path: '/api/v1/albums/{id}/guest-upload-links',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Create a guest upload link for a photo album',
@@ -2247,7 +2247,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/albums/{id}/guest-upload-links/{linkId}',
+    path: '/api/v1/albums/{id}/guest-upload-links/{linkId}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Change or extend a guest upload link\'s expiry',
@@ -2307,7 +2307,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}/guest-upload-links/{linkId}',
+    path: '/api/v1/albums/{id}/guest-upload-links/{linkId}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Revoke a guest upload link',
@@ -2358,7 +2358,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/{id}/items',
+    path: '/api/v1/albums/{id}/items',
     inSwagger: true,
     tags: ['albums'],
     summary: 'List photos in an album',
@@ -2434,7 +2434,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/albums/{id}/items',
+    path: '/api/v1/albums/{id}/items',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Add a photo to an album',
@@ -2492,7 +2492,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}/items',
+    path: '/api/v1/albums/{id}/items',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Remove a photo from an album',
@@ -2544,7 +2544,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/{id}/items/{itemId}/comments',
+    path: '/api/v1/albums/{id}/items/{itemId}/comments',
     inSwagger: true,
     tags: ['albums'],
     summary: 'List the comments and reactions on a photo in an album',
@@ -2596,7 +2596,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/albums/{id}/items/{itemId}/comments',
+    path: '/api/v1/albums/{id}/items/{itemId}/comments',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Comment on a photo in an album',
@@ -2656,7 +2656,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/albums/{id}/items/{itemId}/comments/seen',
+    path: '/api/v1/albums/{id}/items/{itemId}/comments/seen',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Mark a photo\'s comments seen',
@@ -2707,7 +2707,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/albums/{id}/items/{itemId}/comments/{commentId}',
+    path: '/api/v1/albums/{id}/items/{itemId}/comments/{commentId}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Edit a comment on a photo',
@@ -2774,7 +2774,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}/items/{itemId}/comments/{commentId}',
+    path: '/api/v1/albums/{id}/items/{itemId}/comments/{commentId}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Delete a comment on a photo',
@@ -2833,7 +2833,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/albums/{id}/items/{itemId}/reaction',
+    path: '/api/v1/albums/{id}/items/{itemId}/reaction',
     inSwagger: true,
     tags: ['albums'],
     summary: 'React to a photo in an album',
@@ -2893,7 +2893,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}/items/{itemId}/reaction',
+    path: '/api/v1/albums/{id}/items/{itemId}/reaction',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Take a reaction off a photo in an album',
@@ -2945,7 +2945,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/albums/{id}/move',
+    path: '/api/v1/albums/{id}/move',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Move a photo album to a new parent',
@@ -3002,7 +3002,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/albums/{id}/order',
+    path: '/api/v1/albums/{id}/order',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Put an album\'s photos in a custom order',
@@ -3054,7 +3054,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/albums/{id}/rename',
+    path: '/api/v1/albums/{id}/rename',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Rename a photo album',
@@ -3112,7 +3112,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/albums/{id}/rules',
+    path: '/api/v1/albums/{id}/rules',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Replace a collection\'s rules',
@@ -3160,7 +3160,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/albums/{id}/shares',
+    path: '/api/v1/albums/{id}/shares',
     inSwagger: true,
     tags: ['albums'],
     summary: 'List who a photo album is shared with',
@@ -3205,7 +3205,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/albums/{id}/shares',
+    path: '/api/v1/albums/{id}/shares',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Share a photo album with a household account',
@@ -3258,7 +3258,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/albums/{id}/shares/{userId}',
+    path: '/api/v1/albums/{id}/shares/{userId}',
     inSwagger: true,
     tags: ['albums'],
     summary: 'Stop sharing a photo album with a household account',
@@ -3310,7 +3310,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/auth/account',
+    path: '/api/v1/auth/account',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Delete account data (factory reset)',
@@ -3395,7 +3395,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/connect-code',
+    path: '/api/v1/auth/connect-code',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Make a code that signs a phone in',
@@ -3431,7 +3431,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/connect-code/redeem',
+    path: '/api/v1/auth/connect-code/redeem',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Sign a phone in with a connect code',
@@ -3477,7 +3477,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/auth/device-passwords',
+    path: '/api/v1/auth/device-passwords',
     inSwagger: true,
     tags: ['auth'],
     summary: 'List active device passwords',
@@ -3521,7 +3521,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/device-passwords',
+    path: '/api/v1/auth/device-passwords',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Create a scoped per-device password',
@@ -3582,7 +3582,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/auth/device-passwords',
+    path: '/api/v1/auth/device-passwords',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Revoke all device passwords',
@@ -3625,7 +3625,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/auth/device-passwords/{id}',
+    path: '/api/v1/auth/device-passwords/{id}',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Revoke a device password by ID',
@@ -3674,7 +3674,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/display-sign-in',
+    path: '/api/v1/auth/display-sign-in',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Start signing in a screen from a phone',
@@ -3713,7 +3713,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/display-sign-in/approve',
+    path: '/api/v1/auth/display-sign-in/approve',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Approve a screen\'s sign-in',
@@ -3763,7 +3763,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/display-sign-in/claim',
+    path: '/api/v1/auth/display-sign-in/claim',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Collect a screen\'s session',
@@ -3813,7 +3813,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/invitations/accept',
+    path: '/api/v1/auth/invitations/accept',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Accept a family member invitation',
@@ -3869,7 +3869,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/invitations/check',
+    path: '/api/v1/auth/invitations/check',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Check a family member invitation',
@@ -3915,7 +3915,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/login',
+    path: '/api/v1/auth/login',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Login',
@@ -3976,7 +3976,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/logout',
+    path: '/api/v1/auth/logout',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Logout',
@@ -3992,7 +3992,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/auth/password',
+    path: '/api/v1/auth/password',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Change the caller\'s password',
@@ -4047,7 +4047,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/recover',
+    path: '/api/v1/auth/recover',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Recover account',
@@ -4088,7 +4088,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/recover/keys',
+    path: '/api/v1/auth/recover/keys',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Fetch chat keys for account recovery',
@@ -4139,7 +4139,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/recover/vault-key',
+    path: '/api/v1/auth/recover/vault-key',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Fetch the vault key for account recovery',
@@ -4190,7 +4190,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/auth/recovery-key',
+    path: '/api/v1/auth/recovery-key',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Set the caller\'s recovery key or confirm it for phrase wraps',
@@ -4250,7 +4250,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/request-account',
+    path: '/api/v1/auth/request-account',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Request an account',
@@ -4306,7 +4306,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/auth/salt',
+    path: '/api/v1/auth/salt',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Get the salt for an auth key',
@@ -4346,7 +4346,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/auth/sessions',
+    path: '/api/v1/auth/sessions',
     inSwagger: true,
     tags: ['auth'],
     summary: 'List active sessions',
@@ -4372,7 +4372,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/auth/sessions',
+    path: '/api/v1/auth/sessions',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Revoke all other sessions (sign out everywhere else)',
@@ -4398,7 +4398,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/auth/sessions/{id}',
+    path: '/api/v1/auth/sessions/{id}',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Revoke a session by ID',
@@ -4438,7 +4438,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/setup',
+    path: '/api/v1/auth/setup',
     inSwagger: true,
     tags: ['auth'],
     summary: 'First-boot user setup',
@@ -4474,7 +4474,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/auth/status',
+    path: '/api/v1/auth/status',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Check auth setup status',
@@ -4490,7 +4490,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/auth/totp',
+    path: '/api/v1/auth/totp',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Get two-factor authentication status',
@@ -4516,7 +4516,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/totp/disable',
+    path: '/api/v1/auth/totp/disable',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Disable two-factor authentication',
@@ -4577,7 +4577,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/totp/setup',
+    path: '/api/v1/auth/totp/setup',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Start two-factor authentication setup',
@@ -4638,7 +4638,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/auth/totp/verify',
+    path: '/api/v1/auth/totp/verify',
     inSwagger: true,
     tags: ['auth'],
     summary: 'Verify and enable two-factor authentication',
@@ -4689,7 +4689,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books',
+    path: '/api/v1/books',
     inSwagger: true,
     tags: ['books'],
     summary: 'List books',
@@ -4753,7 +4753,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/authors',
+    path: '/api/v1/books/authors',
     inSwagger: true,
     tags: ['books'],
     summary: 'List book authors',
@@ -4774,7 +4774,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/books/authors/rename',
+    path: '/api/v1/books/authors/rename',
     inSwagger: true,
     tags: ['books'],
     summary: 'Rename an author, or merge two spellings',
@@ -4815,7 +4815,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/books/authors/rename/undo',
+    path: '/api/v1/books/authors/rename/undo',
     inSwagger: true,
     tags: ['books'],
     summary: 'Undo a rename of an author',
@@ -4856,7 +4856,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/chapter',
+    path: '/api/v1/books/chapter',
     inSwagger: true,
     tags: ['books'],
     summary: 'Stream a book chapter',
@@ -4919,7 +4919,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/collections',
+    path: '/api/v1/books/collections',
     inSwagger: true,
     tags: ['books'],
     summary: 'List the caller\'s book collections',
@@ -4940,7 +4940,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/books/collections',
+    path: '/api/v1/books/collections',
     inSwagger: true,
     tags: ['books'],
     summary: 'Create a book collection',
@@ -4981,7 +4981,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/books/collections/{id}',
+    path: '/api/v1/books/collections/{id}',
     inSwagger: true,
     tags: ['books'],
     summary: 'Rename a book collection',
@@ -5034,7 +5034,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/books/collections/{id}',
+    path: '/api/v1/books/collections/{id}',
     inSwagger: true,
     tags: ['books'],
     summary: 'Delete a book collection',
@@ -5068,7 +5068,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/collections/{id}/books',
+    path: '/api/v1/books/collections/{id}/books',
     inSwagger: true,
     tags: ['books'],
     summary: 'List the books in a book collection',
@@ -5103,7 +5103,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/books/collections/{id}/books',
+    path: '/api/v1/books/collections/{id}/books',
     inSwagger: true,
     tags: ['books'],
     summary: 'Add books to a book collection',
@@ -5156,7 +5156,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/books/collections/{id}/books',
+    path: '/api/v1/books/collections/{id}/books',
     inSwagger: true,
     tags: ['books'],
     summary: 'Remove books from a book collection',
@@ -5204,7 +5204,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/comic',
+    path: '/api/v1/books/comic',
     inSwagger: true,
     tags: ['books'],
     summary: 'Get a comic\'s manifest',
@@ -5260,7 +5260,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/comic/page',
+    path: '/api/v1/books/comic/page',
     inSwagger: true,
     tags: ['books'],
     summary: 'Stream a page image from a comic',
@@ -5323,7 +5323,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/books/cover',
+    path: '/api/v1/books/cover',
     inSwagger: true,
     tags: ['books'],
     summary: 'Choose a book\'s cover',
@@ -5396,7 +5396,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/books/cover',
+    path: '/api/v1/books/cover',
     inSwagger: true,
     tags: ['books'],
     summary: 'Use a book\'s own cover',
@@ -5452,7 +5452,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/details',
+    path: '/api/v1/books/details',
     inSwagger: true,
     tags: ['books'],
     summary: 'Get what a book says about itself',
@@ -5498,7 +5498,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/dictionaries',
+    path: '/api/v1/books/dictionaries',
     inSwagger: true,
     tags: ['books'],
     summary: 'List installed local dictionary packs',
@@ -5519,7 +5519,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/books/dictionaries',
+    path: '/api/v1/books/dictionaries',
     inSwagger: true,
     tags: ['books'],
     summary: 'Install a dictionary pack',
@@ -5564,7 +5564,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/dictionaries/catalog',
+    path: '/api/v1/books/dictionaries/catalog',
     inSwagger: true,
     tags: ['books'],
     summary: 'List downloadable dictionary packs and installed packs',
@@ -5589,7 +5589,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/books/dictionaries/{lang}',
+    path: '/api/v1/books/dictionaries/{lang}',
     inSwagger: true,
     tags: ['books'],
     summary: 'Remove an installed dictionary pack',
@@ -5623,7 +5623,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/books/dictionary/lookup',
+    path: '/api/v1/books/dictionary/lookup',
     inSwagger: true,
     tags: ['books'],
     summary: 'Look up a word in an installed local dictionary',
@@ -5664,7 +5664,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/edits',
+    path: '/api/v1/books/edits',
     inSwagger: true,
     tags: ['books'],
     summary: 'Get a book\'s details as corrected and as the book gives them',
@@ -5720,7 +5720,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/books/edits',
+    path: '/api/v1/books/edits',
     inSwagger: true,
     tags: ['books'],
     summary: 'Correct a book\'s title, authors and series',
@@ -5771,7 +5771,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/books/edits',
+    path: '/api/v1/books/edits',
     inSwagger: true,
     tags: ['books'],
     summary: 'Use a book\'s own details',
@@ -5827,7 +5827,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/manifest',
+    path: '/api/v1/books/manifest',
     inSwagger: true,
     tags: ['books'],
     summary: 'Get a book\'s manifest',
@@ -5883,7 +5883,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/part',
+    path: '/api/v1/books/part',
     inSwagger: true,
     tags: ['books'],
     summary: 'Get a picture from inside a book',
@@ -5946,7 +5946,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/search',
+    path: '/api/v1/books/search',
     inSwagger: true,
     tags: ['books'],
     summary: 'Search inside a book',
@@ -6020,7 +6020,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/books/series',
+    path: '/api/v1/books/series',
     inSwagger: true,
     tags: ['books'],
     summary: 'List book series',
@@ -6041,7 +6041,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/events',
+    path: '/api/v1/calendar/events',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'List calendar events in a range',
@@ -6083,7 +6083,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/calendar/events',
+    path: '/api/v1/calendar/events',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Create a calendar event',
@@ -6119,7 +6119,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/events/deleted',
+    path: '/api/v1/calendar/events/deleted',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'List recently deleted calendar events',
@@ -6140,7 +6140,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/events/search',
+    path: '/api/v1/calendar/events/search',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Search calendar events',
@@ -6175,7 +6175,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/events/{id}',
+    path: '/api/v1/calendar/events/{id}',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Get a calendar event',
@@ -6214,7 +6214,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/calendar/events/{id}',
+    path: '/api/v1/calendar/events/{id}',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Update a calendar event',
@@ -6272,7 +6272,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/calendar/events/{id}',
+    path: '/api/v1/calendar/events/{id}',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Delete a calendar event',
@@ -6316,7 +6316,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/calendar/events/{id}/move',
+    path: '/api/v1/calendar/events/{id}/move',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Move a calendar event\'s occurrence',
@@ -6369,7 +6369,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/calendar/events/{id}/occurrence',
+    path: '/api/v1/calendar/events/{id}/occurrence',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Update a calendar event with a recurrence scope',
@@ -6439,7 +6439,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/calendar/events/{id}/occurrence',
+    path: '/api/v1/calendar/events/{id}/occurrence',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Delete a calendar event with a recurrence scope',
@@ -6496,7 +6496,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/calendar/events/{id}/restore',
+    path: '/api/v1/calendar/events/{id}/restore',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Restore a deleted calendar event',
@@ -6536,7 +6536,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/followed',
+    path: '/api/v1/calendar/followed',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'List followed calendars',
@@ -6557,7 +6557,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/calendar/followed',
+    path: '/api/v1/calendar/followed',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Follow a calendar from its address',
@@ -6598,7 +6598,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/calendar/followed/{id}',
+    path: '/api/v1/calendar/followed/{id}',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Rename or recolor a followed calendar',
@@ -6646,7 +6646,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/calendar/followed/{id}',
+    path: '/api/v1/calendar/followed/{id}',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Stop following a calendar',
@@ -6685,7 +6685,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/holidays',
+    path: '/api/v1/calendar/holidays',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'List public holidays in a range',
@@ -6727,7 +6727,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/holidays/catalog',
+    path: '/api/v1/calendar/holidays/catalog',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'List supported public holiday countries and regions',
@@ -6748,7 +6748,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/ical',
+    path: '/api/v1/calendar/ical',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Export the calendar as iCalendar',
@@ -6787,7 +6787,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/calendar/ical',
+    path: '/api/v1/calendar/ical',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Import an iCalendar file',
@@ -6827,7 +6827,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/ical/link',
+    path: '/api/v1/calendar/ical/link',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Get the state of the caller\'s calendar link',
@@ -6848,7 +6848,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/calendar/ical/link',
+    path: '/api/v1/calendar/ical/link',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Make a new calendar link',
@@ -6869,7 +6869,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/calendar/ical/link',
+    path: '/api/v1/calendar/ical/link',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Turn off the calendar link',
@@ -6889,7 +6889,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/people',
+    path: '/api/v1/calendar/people',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'List the people an event can be for',
@@ -6910,7 +6910,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/calendar/people/{username}/color',
+    path: '/api/v1/calendar/people/{username}/color',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Set a person\'s calendar color',
@@ -6968,7 +6968,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/calendar/sync',
+    path: '/api/v1/calendar/sync',
     inSwagger: true,
     tags: ['calendar'],
     summary: 'Sync household calendar events incrementally',
@@ -7019,7 +7019,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/cast',
+    path: '/api/v1/cast',
     inSwagger: true,
     tags: ['cast'],
     summary: 'Get what the caller is casting',
@@ -7040,7 +7040,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/cast',
+    path: '/api/v1/cast',
     inSwagger: true,
     tags: ['cast'],
     summary: 'Cast photos to a TV',
@@ -7101,7 +7101,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/cast',
+    path: '/api/v1/cast',
     inSwagger: true,
     tags: ['cast'],
     summary: 'Stop the caller\'s cast',
@@ -7121,7 +7121,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/cast/command',
+    path: '/api/v1/cast/command',
     inSwagger: true,
     tags: ['cast'],
     summary: 'Move, pause or resume the caller\'s cast',
@@ -7172,7 +7172,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/cast/targets',
+    path: '/api/v1/cast/targets',
     inSwagger: true,
     tags: ['cast'],
     summary: 'List the TVs to cast photos to',
@@ -7198,7 +7198,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/admin/channels/{id}/transfer-ownership',
+    path: '/api/v1/chat/admin/channels/{id}/transfer-ownership',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Transfer or assign ownership of a named chat channel',
@@ -7256,7 +7256,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/admin/events',
+    path: '/api/v1/chat/admin/events',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List recent household chat channel events',
@@ -7301,7 +7301,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/admin/overview',
+    path: '/api/v1/chat/admin/overview',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Get the household chat admin overview',
@@ -7332,7 +7332,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/admin/users/{userId}/remove-from-channels',
+    path: '/api/v1/chat/admin/users/{userId}/remove-from-channels',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Remove an account from all non-default named chat channels',
@@ -7394,7 +7394,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/areas',
+    path: '/api/v1/chat/areas',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List the household\'s chat channel areas',
@@ -7425,7 +7425,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/areas',
+    path: '/api/v1/chat/areas',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create a household chat channel area',
@@ -7481,7 +7481,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/areas/order',
+    path: '/api/v1/chat/areas/order',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Reorder the household\'s chat channel areas',
@@ -7532,7 +7532,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/chat/areas/{areaId}',
+    path: '/api/v1/chat/areas/{areaId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Rename a household chat channel area',
@@ -7600,7 +7600,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/areas/{areaId}',
+    path: '/api/v1/chat/areas/{areaId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Delete a household chat channel area',
@@ -7649,7 +7649,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels',
+    path: '/api/v1/chat/channels',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List the caller\'s chat channels',
@@ -7688,7 +7688,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels',
+    path: '/api/v1/chat/channels',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create a chat channel',
@@ -7739,7 +7739,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/chat/channels/{id}',
+    path: '/api/v1/chat/channels/{id}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Rename a chat channel, change its topic, set its slow mode, hide its history, or move its area',
@@ -7802,7 +7802,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/channels/{id}',
+    path: '/api/v1/chat/channels/{id}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Delete a chat channel',
@@ -7851,7 +7851,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/attachments/{attachmentId}',
+    path: '/api/v1/chat/channels/{id}/attachments/{attachmentId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Download a chat attachment\'s ciphertext',
@@ -7908,7 +7908,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/attachments/{attachmentId}',
+    path: '/api/v1/chat/channels/{id}/attachments/{attachmentId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Upload a chat attachment\'s ciphertext',
@@ -7982,7 +7982,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/branches',
+    path: '/api/v1/chat/channels/{id}/branches',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Page a chat channel\'s side conversations',
@@ -8034,7 +8034,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/events',
+    path: '/api/v1/chat/channels/{id}/events',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List a chat channel\'s system events',
@@ -8086,7 +8086,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/events/{eventId}/signature',
+    path: '/api/v1/chat/channels/{id}/events/{eventId}/signature',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Sign a chat channel event the caller made',
@@ -8151,7 +8151,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/keys',
+    path: '/api/v1/chat/channels/{id}/keys',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Get a chat channel\'s key versions and the caller\'s grants',
@@ -8191,7 +8191,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels/{id}/keys',
+    path: '/api/v1/chat/channels/{id}/keys',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create the next version of a chat channel\'s key',
@@ -8254,7 +8254,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels/{id}/keys/grants',
+    path: '/api/v1/chat/channels/{id}/keys/grants',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Upload key grants for other members',
@@ -8317,7 +8317,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/channels/{id}/keys/grants/{version}',
+    path: '/api/v1/chat/channels/{id}/keys/grants/{version}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Reject your own key grant',
@@ -8376,7 +8376,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/keys/me',
+    path: '/api/v1/chat/channels/{id}/keys/me',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Publish the caller\'s keys for an anonymous chat channel',
@@ -8434,7 +8434,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/keys/pending',
+    path: '/api/v1/chat/channels/{id}/keys/pending',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List the key grants the caller can fill',
@@ -8474,7 +8474,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels/{id}/keys/regenerate',
+    path: '/api/v1/chat/channels/{id}/keys/regenerate',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Regenerate a chat channel\'s key',
@@ -8542,7 +8542,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/label',
+    path: '/api/v1/chat/channels/{id}/label',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Set your label in a chat',
@@ -8600,7 +8600,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/channels/{id}/labels/{userId}',
+    path: '/api/v1/chat/channels/{id}/labels/{userId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Clear someone\'s label in a chat',
@@ -8656,7 +8656,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/members',
+    path: '/api/v1/chat/channels/{id}/members',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List a chat channel\'s members',
@@ -8696,7 +8696,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/members',
+    path: '/api/v1/chat/channels/{id}/members',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Add a chat channel member or change its permissions',
@@ -8759,7 +8759,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/channels/{id}/members',
+    path: '/api/v1/chat/channels/{id}/members',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Remove a chat channel member',
@@ -8817,7 +8817,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/members/alias',
+    path: '/api/v1/chat/channels/{id}/members/alias',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Set a member\'s alias in an anonymous chat channel',
@@ -8880,7 +8880,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/messages',
+    path: '/api/v1/chat/channels/{id}/messages',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Page a chat channel\'s encrypted messages',
@@ -8938,7 +8938,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels/{id}/messages',
+    path: '/api/v1/chat/channels/{id}/messages',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Post an encrypted message to a chat channel',
@@ -9016,7 +9016,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/notices',
+    path: '/api/v1/chat/channels/{id}/notices',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List a chat channel\'s local system notices',
@@ -9077,7 +9077,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/pins',
+    path: '/api/v1/chat/channels/{id}/pins',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List a chat channel\'s pinned messages',
@@ -9117,7 +9117,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels/{id}/pins',
+    path: '/api/v1/chat/channels/{id}/pins',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Pin a chat message in its channel',
@@ -9185,7 +9185,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/channels/{id}/pins/{messageId}',
+    path: '/api/v1/chat/channels/{id}/pins/{messageId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Unpin a chat message in its channel',
@@ -9241,7 +9241,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/read',
+    path: '/api/v1/chat/channels/{id}/read',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Mark a chat channel read up to a message',
@@ -9299,7 +9299,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/channels/{id}/resources',
+    path: '/api/v1/chat/channels/{id}/resources',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List a chat channel\'s standing resources',
@@ -9339,7 +9339,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels/{id}/resources',
+    path: '/api/v1/chat/channels/{id}/resources',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Attach a sealed standing resource to a chat channel',
@@ -9412,7 +9412,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/channels/{id}/resources/{resourceId}',
+    path: '/api/v1/chat/channels/{id}/resources/{resourceId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Remove a standing resource from a chat channel',
@@ -9468,7 +9468,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/channels/{id}/retention',
+    path: '/api/v1/chat/channels/{id}/retention',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Set how long a chat channel keeps its messages',
@@ -9526,7 +9526,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/channels/{id}/typing',
+    path: '/api/v1/chat/channels/{id}/typing',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Say the caller is typing in a chat channel',
@@ -9575,7 +9575,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/dms',
+    path: '/api/v1/chat/dms',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Open a direct message',
@@ -9626,7 +9626,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/emoji',
+    path: '/api/v1/chat/emoji',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List the household\'s emoji',
@@ -9657,7 +9657,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/emoji/{name}',
+    path: '/api/v1/chat/emoji/{name}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Get a household emoji\'s picture',
@@ -9713,7 +9713,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/emoji/{name}',
+    path: '/api/v1/chat/emoji/{name}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Add a household emoji',
@@ -9775,7 +9775,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/emoji/{name}',
+    path: '/api/v1/chat/emoji/{name}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Remove a household emoji',
@@ -9819,7 +9819,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/keys/me',
+    path: '/api/v1/chat/keys/me',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Get the caller\'s chat identity',
@@ -9850,7 +9850,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/keys/me',
+    path: '/api/v1/chat/keys/me',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create or replace the caller\'s chat identity',
@@ -9891,7 +9891,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/keys/{userId}',
+    path: '/api/v1/chat/keys/{userId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Get an account\'s public chat keys',
@@ -9931,7 +9931,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/messages/{id}',
+    path: '/api/v1/chat/messages/{id}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Edit a chat message',
@@ -10004,7 +10004,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/messages/{id}',
+    path: '/api/v1/chat/messages/{id}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Delete a chat message',
@@ -10049,7 +10049,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/messages/{id}/answer',
+    path: '/api/v1/chat/messages/{id}/answer',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Answer a chat poll',
@@ -10112,7 +10112,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/messages/{id}/answers',
+    path: '/api/v1/chat/messages/{id}/answers',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List the answers to a chat poll the caller may see',
@@ -10152,7 +10152,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/messages/{id}/close',
+    path: '/api/v1/chat/messages/{id}/close',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Close a chat poll',
@@ -10197,7 +10197,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/chat/messages/{id}/reactions',
+    path: '/api/v1/chat/messages/{id}/reactions',
     inSwagger: true,
     tags: ['chat'],
     summary: 'React to a chat message',
@@ -10260,7 +10260,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/messages/{id}/read',
+    path: '/api/v1/chat/messages/{id}/read',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Mark a chat message\'s side conversation read up to a reply',
@@ -10318,7 +10318,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/messages/{id}/replies',
+    path: '/api/v1/chat/messages/{id}/replies',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Page the encrypted replies in a chat message\'s side conversation',
@@ -10376,7 +10376,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/messages/{id}/saved',
+    path: '/api/v1/chat/messages/{id}/saved',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Save a chat message to the caller\'s private list',
@@ -10420,7 +10420,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/messages/{id}/saved',
+    path: '/api/v1/chat/messages/{id}/saved',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Take a chat message off the caller\'s saved list',
@@ -10464,7 +10464,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/nickname',
+    path: '/api/v1/chat/nickname',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Set your chat nickname',
@@ -10520,7 +10520,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/nicknames',
+    path: '/api/v1/chat/nicknames',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List everyone\'s chat nickname',
@@ -10551,7 +10551,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/nicknames/{userId}',
+    path: '/api/v1/chat/nicknames/{userId}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Clear someone\'s chat nickname',
@@ -10590,7 +10590,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/notices/settings',
+    path: '/api/v1/chat/notices/settings',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Get household chat system notice settings',
@@ -10620,7 +10620,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/chat/notices/settings',
+    path: '/api/v1/chat/notices/settings',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Update household chat system notice settings',
@@ -10670,11 +10670,11 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/presence',
+    path: '/api/v1/chat/presence',
     inSwagger: true,
     tags: ['chat'],
     summary: 'List the online accounts the caller shares a chat with',
-    description: 'Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v0/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account\'s channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.',
+    description: 'Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v1/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account\'s channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.',
     responses: [
       ApiResponse(
         status: '200',
@@ -10696,7 +10696,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/chat/reactions/{id}',
+    path: '/api/v1/chat/reactions/{id}',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Remove a reaction from a chat message',
@@ -10741,7 +10741,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/chat/saved',
+    path: '/api/v1/chat/saved',
     inSwagger: true,
     tags: ['chat'],
     summary: 'Page the caller\'s saved chat messages',
@@ -10781,7 +10781,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/devices',
+    path: '/api/v1/devices',
     inSwagger: true,
     tags: ['devices'],
     summary: 'List connected devices',
@@ -10802,7 +10802,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/devices/{id}',
+    path: '/api/v1/devices/{id}',
     inSwagger: true,
     tags: ['devices'],
     summary: 'Remove a connected device record',
@@ -10836,7 +10836,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/doctor',
+    path: '/api/v1/doctor',
     inSwagger: true,
     tags: ['health'],
     summary: 'Get optional dependency and feature diagnostics',
@@ -10870,7 +10870,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/events',
+    path: '/api/v1/events',
     inSwagger: true,
     tags: ['events'],
     summary: 'Stream real-time file/device events',
@@ -10891,7 +10891,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/feeds',
+    path: '/api/v1/feeds',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'List the caller\'s feeds',
@@ -10917,7 +10917,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds',
+    path: '/api/v1/feeds',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Subscribe to a feed, or publish one to groups',
@@ -10973,7 +10973,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/feeds/entries',
+    path: '/api/v1/feeds/entries',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'List the caller\'s feed entries',
@@ -11042,7 +11042,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds/entries/state/reconcile',
+    path: '/api/v1/feeds/entries/state/reconcile',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Reconcile queued offline entry state edits',
@@ -11088,7 +11088,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/feeds/entries/{id}',
+    path: '/api/v1/feeds/entries/{id}',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Get one feed entry',
@@ -11128,7 +11128,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/feeds/entries/{id}/images/{key}',
+    path: '/api/v1/feeds/entries/{id}/images/{key}',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Proxy a sanitized feed entry image',
@@ -11195,7 +11195,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/feeds/entries/{id}/state',
+    path: '/api/v1/feeds/entries/{id}/state',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Update an entry\'s read or starred state',
@@ -11253,7 +11253,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds/mark-read',
+    path: '/api/v1/feeds/mark-read',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Mark matching feed entries read',
@@ -11303,7 +11303,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds/notifications/dismiss',
+    path: '/api/v1/feeds/notifications/dismiss',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Dismiss active feed entry notifications',
@@ -11348,7 +11348,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/feeds/opml',
+    path: '/api/v1/feeds/opml',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Export the caller\'s feed subscriptions as OPML 2.0',
@@ -11374,7 +11374,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds/opml/import',
+    path: '/api/v1/feeds/opml/import',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Import feed subscriptions from OPML',
@@ -11419,7 +11419,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds/opml/preview',
+    path: '/api/v1/feeds/opml/preview',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Preview an OPML feed subscription import',
@@ -11464,7 +11464,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds/sync',
+    path: '/api/v1/feeds/sync',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Sync the caller\'s feed subscriptions',
@@ -11490,7 +11490,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/feeds/{id}',
+    path: '/api/v1/feeds/{id}',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Get one of the caller\'s feeds',
@@ -11530,7 +11530,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/feeds/{id}',
+    path: '/api/v1/feeds/{id}',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Rename a feed, file it in a folder, set notification mode, or set the groups it is published to',
@@ -11598,7 +11598,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/feeds/{id}',
+    path: '/api/v1/feeds/{id}',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Unsubscribe from a feed, or remove a published feed',
@@ -11642,7 +11642,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/feeds/{id}/hidden',
+    path: '/api/v1/feeds/{id}/hidden',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Hide a published feed',
@@ -11681,7 +11681,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/feeds/{id}/hidden',
+    path: '/api/v1/feeds/{id}/hidden',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Show a hidden published feed again',
@@ -11720,7 +11720,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/feeds/{id}/sync',
+    path: '/api/v1/feeds/{id}/sync',
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Sync one feed subscription',
@@ -11765,7 +11765,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files',
+    path: '/api/v1/files',
     inSwagger: true,
     tags: ['files'],
     summary: 'Lists files',
@@ -11810,7 +11810,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/files',
+    path: '/api/v1/files',
     inSwagger: true,
     tags: ['files'],
     summary: 'Move or rename a file',
@@ -11855,7 +11855,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/files',
+    path: '/api/v1/files',
     inSwagger: true,
     tags: ['files'],
     summary: 'Delete files',
@@ -11911,7 +11911,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/by-tag',
+    path: '/api/v1/files/by-tag',
     inSwagger: true,
     tags: ['files', 'file-tags'],
     summary: 'List files and folders carrying tags',
@@ -11962,7 +11962,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/by-type',
+    path: '/api/v1/files/by-type',
     inSwagger: true,
     tags: ['files'],
     summary: 'List all files of a given type',
@@ -12003,7 +12003,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/convert/document',
+    path: '/api/v1/files/convert/document',
     inSwagger: true,
     tags: ['files'],
     summary: 'Convert a document to a Quark document',
@@ -12065,7 +12065,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/convert/xlsx',
+    path: '/api/v1/files/convert/xlsx',
     inSwagger: true,
     tags: ['files'],
     summary: 'Convert a spreadsheet to a Quark spreadsheet',
@@ -12127,7 +12127,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/download',
+    path: '/api/v1/files/download',
     inSwagger: true,
     tags: ['files'],
     summary: 'Download a file or folder',
@@ -12206,7 +12206,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/download-archive-file',
+    path: '/api/v1/files/download-archive-file',
     inSwagger: true,
     tags: ['files'],
     summary: 'Download a single file from inside an archive',
@@ -12281,7 +12281,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/download-selection',
+    path: '/api/v1/files/download-selection',
     inSwagger: true,
     tags: ['files'],
     summary: 'Download a selection of files as one zip',
@@ -12350,7 +12350,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/download-selection-token',
+    path: '/api/v1/files/download-selection-token',
     inSwagger: true,
     tags: ['files'],
     summary: 'Issue a download token for a selection',
@@ -12391,7 +12391,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/download-token',
+    path: '/api/v1/files/download-token',
     inSwagger: true,
     tags: ['files'],
     summary: 'Issue a download token',
@@ -12437,7 +12437,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/export/pptx',
+    path: '/api/v1/files/export/pptx',
     inSwagger: true,
     tags: ['files'],
     summary: 'Download a Quark presentation as a PowerPoint file',
@@ -12483,7 +12483,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/export/xlsx',
+    path: '/api/v1/files/export/xlsx',
     inSwagger: true,
     tags: ['files'],
     summary: 'Download a Quark spreadsheet as an Excel workbook',
@@ -12529,7 +12529,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/extract',
+    path: '/api/v1/files/extract',
     inSwagger: true,
     tags: ['files'],
     summary: 'Extract an archive in place',
@@ -12579,7 +12579,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/folder/{folderDir}',
+    path: '/api/v1/files/folder/{folderDir}',
     inSwagger: true,
     tags: ['files'],
     summary: 'Create a new folder',
@@ -12636,7 +12636,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/import/odp',
+    path: '/api/v1/files/import/odp',
     inSwagger: true,
     tags: ['files'],
     summary: 'Import an OpenDocument presentation as a Quark presentation',
@@ -12693,7 +12693,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/import/pptx',
+    path: '/api/v1/files/import/pptx',
     inSwagger: true,
     tags: ['files'],
     summary: 'Import a PowerPoint file as a Quark presentation',
@@ -12750,7 +12750,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/list-archive',
+    path: '/api/v1/files/list-archive',
     inSwagger: true,
     tags: ['files'],
     summary: 'List contents of an archive file at a given virtual path',
@@ -12802,7 +12802,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/files/modified-time',
+    path: '/api/v1/files/modified-time',
     inSwagger: true,
     tags: ['files'],
     summary: 'Set a file\'s modification time',
@@ -12853,7 +12853,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/recent',
+    path: '/api/v1/files/recent',
     inSwagger: true,
     tags: ['files'],
     summary: 'List recently uploaded files',
@@ -12888,7 +12888,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/search',
+    path: '/api/v1/files/search',
     inSwagger: true,
     tags: ['files'],
     summary: 'Searches for files',
@@ -12923,7 +12923,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/search/content',
+    path: '/api/v1/files/search/content',
     inSwagger: true,
     tags: ['files'],
     summary: 'Search file contents',
@@ -12964,7 +12964,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/stat',
+    path: '/api/v1/files/stat',
     inSwagger: true,
     tags: ['files'],
     summary: 'Stat a file or directory',
@@ -13005,7 +13005,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/tags',
+    path: '/api/v1/files/tags',
     inSwagger: true,
     tags: ['file-tags'],
     summary: 'List the caller\'s file tags',
@@ -13031,7 +13031,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/tags',
+    path: '/api/v1/files/tags',
     inSwagger: true,
     tags: ['file-tags'],
     summary: 'Create a file tag',
@@ -13082,7 +13082,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/tags/apply',
+    path: '/api/v1/files/tags/apply',
     inSwagger: true,
     tags: ['file-tags'],
     summary: 'Add and remove tags on files or folders',
@@ -13138,7 +13138,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/tags/item',
+    path: '/api/v1/files/tags/item',
     inSwagger: true,
     tags: ['file-tags'],
     summary: 'List the caller\'s tags on one file or folder',
@@ -13189,7 +13189,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/files/tags/{id}',
+    path: '/api/v1/files/tags/{id}',
     inSwagger: true,
     tags: ['file-tags'],
     summary: 'Rename a file tag',
@@ -13252,7 +13252,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/files/tags/{id}',
+    path: '/api/v1/files/tags/{id}',
     inSwagger: true,
     tags: ['file-tags'],
     summary: 'Delete a file tag',
@@ -13291,7 +13291,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/upload',
+    path: '/api/v1/files/upload',
     inSwagger: true,
     tags: ['files'],
     summary: 'Upload files to the top-level directory',
@@ -13382,7 +13382,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/upload-session',
+    path: '/api/v1/files/upload-session',
     inSwagger: true,
     tags: ['files'],
     summary: 'Open a resumable upload session',
@@ -13438,7 +13438,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/upload-session/{sessionId}',
+    path: '/api/v1/files/upload-session/{sessionId}',
     inSwagger: true,
     tags: ['files'],
     summary: 'Ask what a resumable upload has committed',
@@ -13468,7 +13468,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/files/upload-session/{sessionId}',
+    path: '/api/v1/files/upload-session/{sessionId}',
     inSwagger: true,
     tags: ['files'],
     summary: 'Send one chunk of a resumable upload',
@@ -13520,7 +13520,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/files/upload-session/{sessionId}',
+    path: '/api/v1/files/upload-session/{sessionId}',
     inSwagger: true,
     tags: ['files'],
     summary: 'Abandon a resumable upload session',
@@ -13549,7 +13549,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/files/upload-sessions',
+    path: '/api/v1/files/upload-sessions',
     inSwagger: true,
     tags: ['files'],
     summary: 'List the caller\'s resumable uploads',
@@ -13570,7 +13570,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/files/upload/{rootDir}',
+    path: '/api/v1/files/upload/{rootDir}',
     inSwagger: true,
     tags: ['files'],
     summary: 'Upload files to a nested directory',
@@ -13668,7 +13668,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/gdrive/auth/start',
+    path: '/api/v1/gdrive/auth/start',
     inSwagger: true,
     tags: ['gdrive'],
     summary: 'Start Google Drive PKCE OAuth authorization',
@@ -13714,7 +13714,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/gdrive/config',
+    path: '/api/v1/gdrive/config',
     inSwagger: true,
     tags: ['gdrive'],
     summary: 'Get Google Drive import configuration and destination drives',
@@ -13745,7 +13745,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/gdrive/imports',
+    path: '/api/v1/gdrive/imports',
     inSwagger: true,
     tags: ['gdrive'],
     summary: 'List Google Drive import jobs',
@@ -13776,7 +13776,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/gdrive/imports',
+    path: '/api/v1/gdrive/imports',
     inSwagger: true,
     tags: ['gdrive'],
     summary: 'Start a Google Drive library import',
@@ -13837,7 +13837,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/gdrive/imports/{id}/cancel',
+    path: '/api/v1/gdrive/imports/{id}/cancel',
     inSwagger: true,
     tags: ['gdrive'],
     summary: 'Cancel a Google Drive import and revoke its credential',
@@ -13887,7 +13887,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/gdrive/imports/{id}/resume',
+    path: '/api/v1/gdrive/imports/{id}/resume',
     inSwagger: true,
     tags: ['gdrive'],
     summary: 'Resume a paused or failed Google Drive import',
@@ -13942,7 +13942,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/health',
+    path: '/api/v1/health',
     inSwagger: true,
     tags: ['health'],
     summary: 'Get system health status',
@@ -13963,7 +13963,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/health/live',
+    path: '/api/v1/health/live',
     inSwagger: true,
     tags: ['health'],
     summary: 'Liveness probe',
@@ -13983,7 +13983,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/health/ready',
+    path: '/api/v1/health/ready',
     inSwagger: true,
     tags: ['health'],
     summary: 'Readiness probe',
@@ -14008,7 +14008,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/hostname',
+    path: '/api/v1/hostname',
     inSwagger: true,
     tags: ['hostname'],
     summary: 'Get the device hostname',
@@ -14039,7 +14039,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/hostname',
+    path: '/api/v1/hostname',
     inSwagger: true,
     tags: ['hostname'],
     summary: 'Rename the device',
@@ -14090,7 +14090,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/identity',
+    path: '/api/v1/identity',
     inSwagger: true,
     tags: ['identity'],
     summary: 'Prove this is the Quark a client paired with',
@@ -14130,7 +14130,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/identity/connect',
+    path: '/api/v1/identity/connect',
     inSwagger: true,
     tags: ['identity'],
     summary: 'Get how a device connects to this Quark',
@@ -14156,7 +14156,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/jobs',
+    path: '/api/v1/jobs',
     inSwagger: true,
     tags: ['jobs'],
     summary: 'List background jobs',
@@ -14191,7 +14191,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/jobs/{id}',
+    path: '/api/v1/jobs/{id}',
     inSwagger: true,
     tags: ['jobs'],
     summary: 'Get a background job',
@@ -14230,7 +14230,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/jobs/{id}',
+    path: '/api/v1/jobs/{id}',
     inSwagger: true,
     tags: ['jobs'],
     summary: 'Cancel a background job',
@@ -14275,7 +14275,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/jobs/{id}/retry',
+    path: '/api/v1/jobs/{id}/retry',
     inSwagger: true,
     tags: ['jobs'],
     summary: 'Retry a background job',
@@ -14330,7 +14330,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/kosync/info',
+    path: '/api/v1/kosync/info',
     inSwagger: true,
     tags: ['kosync'],
     summary: 'Get KOReader Progress sync setup info',
@@ -14360,7 +14360,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/albums',
+    path: '/api/v1/music/albums',
     inSwagger: true,
     tags: ['music'],
     summary: 'List music albums',
@@ -14406,7 +14406,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/artists',
+    path: '/api/v1/music/artists',
     inSwagger: true,
     tags: ['music'],
     summary: 'List music artists',
@@ -14446,7 +14446,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/composers',
+    path: '/api/v1/music/composers',
     inSwagger: true,
     tags: ['music'],
     summary: 'List classical music composers',
@@ -14486,7 +14486,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/gain',
+    path: '/api/v1/music/gain',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get a track\'s ReplayGain values',
@@ -14532,7 +14532,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/genres',
+    path: '/api/v1/music/genres',
     inSwagger: true,
     tags: ['music'],
     summary: 'List music genres',
@@ -14553,7 +14553,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/history',
+    path: '/api/v1/music/history',
     inSwagger: true,
     tags: ['music'],
     summary: 'List the caller\'s music play history',
@@ -14598,7 +14598,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/lyrics',
+    path: '/api/v1/music/lyrics',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get a track\'s lyrics',
@@ -14644,7 +14644,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/music/lyrics',
+    path: '/api/v1/music/lyrics',
     inSwagger: true,
     tags: ['music'],
     summary: 'Save a track\'s lyrics',
@@ -14700,7 +14700,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/music/lyrics',
+    path: '/api/v1/music/lyrics',
     inSwagger: true,
     tags: ['music'],
     summary: 'Remove a track\'s lyrics file',
@@ -14755,7 +14755,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/lyrics/lookup',
+    path: '/api/v1/music/lyrics/lookup',
     inSwagger: true,
     tags: ['music'],
     summary: 'Look one song\'s lyrics up online',
@@ -14821,7 +14821,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/lyrics/lookup/save',
+    path: '/api/v1/music/lyrics/lookup/save',
     inSwagger: true,
     tags: ['music'],
     summary: 'Save looked-up lyrics beside a track',
@@ -14877,7 +14877,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/lyrics/lookup/settings',
+    path: '/api/v1/music/lyrics/lookup/settings',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get the online lyrics lookup switch',
@@ -14903,7 +14903,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/music/lyrics/lookup/settings',
+    path: '/api/v1/music/lyrics/lookup/settings',
     inSwagger: true,
     tags: ['music'],
     summary: 'Turn the online lyrics lookup on or off',
@@ -14949,7 +14949,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/now-playing',
+    path: '/api/v1/music/now-playing',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get what the caller is playing',
@@ -14974,7 +14974,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/music/now-playing',
+    path: '/api/v1/music/now-playing',
     inSwagger: true,
     tags: ['music'],
     summary: 'Report what the caller is playing',
@@ -15020,7 +15020,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/music/now-playing',
+    path: '/api/v1/music/now-playing',
     inSwagger: true,
     tags: ['music'],
     summary: 'Report that the caller stopped playing',
@@ -15040,11 +15040,11 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/now-playing/command',
+    path: '/api/v1/music/now-playing/command',
     inSwagger: true,
     tags: ['music'],
     summary: 'Play, pause or skip what the caller is playing',
-    description: 'Asks the caller\'s own player to play or pause (toggle), or to move on to its next track (next), and answers 202 once the command is on its way. The body names the track the caller sees playing, from GET /music/now-playing; a track that is not playing now, because the player stopped or moved on, is a 409. The command goes to the caller\'s own sessions over /api/v0/events as music_command, never to another account\'s, an admin\'s included, and only the player playing that track acts on it. Its next report says what it did. A photo frame\'s display session may call it, as the account it is signed in as (#4730). Rate limited per address.',
+    description: 'Asks the caller\'s own player to play or pause (toggle), or to move on to its next track (next), and answers 202 once the command is on its way. The body names the track the caller sees playing, from GET /music/now-playing; a track that is not playing now, because the player stopped or moved on, is a 409. The command goes to the caller\'s own sessions over /api/v1/events as music_command, never to another account\'s, an admin\'s included, and only the player playing that track acts on it. Its next report says what it did. A photo frame\'s display session may call it, as the account it is signed in as (#4730). Rate limited per address.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -15084,7 +15084,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/people/{name}',
+    path: '/api/v1/music/people/{name}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get a musician\'s roles, works, recordings, and albums',
@@ -15119,7 +15119,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/playlists',
+    path: '/api/v1/music/playlists',
     inSwagger: true,
     tags: ['music'],
     summary: 'List the caller\'s music playlists',
@@ -15145,7 +15145,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/playlists',
+    path: '/api/v1/music/playlists',
     inSwagger: true,
     tags: ['music'],
     summary: 'Create a music playlist',
@@ -15201,7 +15201,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/playlists/import',
+    path: '/api/v1/music/playlists/import',
     inSwagger: true,
     tags: ['music'],
     summary: 'Import a music playlist file',
@@ -15275,7 +15275,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/playlists/{name}',
+    path: '/api/v1/music/playlists/{name}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get one of the caller\'s music playlists',
@@ -15325,7 +15325,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/music/playlists/{name}',
+    path: '/api/v1/music/playlists/{name}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Rename or update a music playlist',
@@ -15388,7 +15388,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/music/playlists/{name}',
+    path: '/api/v1/music/playlists/{name}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Delete a music playlist',
@@ -15432,7 +15432,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/playlists/{name}/export',
+    path: '/api/v1/music/playlists/{name}/export',
     inSwagger: true,
     tags: ['music'],
     summary: 'Export a music playlist',
@@ -15488,7 +15488,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/playlists/{name}/tracks',
+    path: '/api/v1/music/playlists/{name}/tracks',
     inSwagger: true,
     tags: ['music'],
     summary: 'Add tracks to a music playlist',
@@ -15546,7 +15546,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/plays',
+    path: '/api/v1/music/plays',
     inSwagger: true,
     tags: ['music'],
     summary: 'Record a track play',
@@ -15591,7 +15591,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/rescan',
+    path: '/api/v1/music/rescan',
     inSwagger: true,
     tags: ['music'],
     summary: 'Rescan the music library',
@@ -15617,7 +15617,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/search',
+    path: '/api/v1/music/search',
     inSwagger: true,
     tags: ['music'],
     summary: 'Search the music library',
@@ -15658,7 +15658,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/smart-playlists',
+    path: '/api/v1/music/smart-playlists',
     inSwagger: true,
     tags: ['music'],
     summary: 'Create a smart playlist',
@@ -15709,7 +15709,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/smart-playlists/preview',
+    path: '/api/v1/music/smart-playlists/preview',
     inSwagger: true,
     tags: ['music'],
     summary: 'Preview unsaved smart playlist rules',
@@ -15750,7 +15750,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/smart-playlists/{name}',
+    path: '/api/v1/music/smart-playlists/{name}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Evaluate one of the caller\'s smart playlists',
@@ -15818,7 +15818,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/music/smart-playlists/{name}',
+    path: '/api/v1/music/smart-playlists/{name}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Rename or update a smart playlist',
@@ -15881,7 +15881,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/music/smart-playlists/{name}',
+    path: '/api/v1/music/smart-playlists/{name}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Delete a smart playlist',
@@ -15925,7 +15925,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/music/smart-playlists/{name}/snapshot',
+    path: '/api/v1/music/smart-playlists/{name}/snapshot',
     inSwagger: true,
     tags: ['music'],
     summary: 'Save a smart playlist\'s current tracks as a static playlist',
@@ -15988,7 +15988,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/status',
+    path: '/api/v1/music/status',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get the music library\'s status',
@@ -16009,7 +16009,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/tags',
+    path: '/api/v1/music/tags',
     inSwagger: true,
     tags: ['music'],
     summary: 'Read a track\'s embedded tags',
@@ -16060,7 +16060,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/music/tags',
+    path: '/api/v1/music/tags',
     inSwagger: true,
     tags: ['music'],
     summary: 'Edit embedded tags on one or more tracks',
@@ -16111,7 +16111,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/tracks',
+    path: '/api/v1/music/tracks',
     inSwagger: true,
     tags: ['music'],
     summary: 'List music tracks',
@@ -16199,7 +16199,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/music/tracks/rating',
+    path: '/api/v1/music/tracks/rating',
     inSwagger: true,
     tags: ['music'],
     summary: 'Set or clear a track\'s rating and favorite flag',
@@ -16245,7 +16245,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/works',
+    path: '/api/v1/music/works',
     inSwagger: true,
     tags: ['music'],
     summary: 'List classical musical works',
@@ -16291,7 +16291,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/music/works/{workKey}',
+    path: '/api/v1/music/works/{workKey}',
     inSwagger: true,
     tags: ['music'],
     summary: 'Get a classical work and its recordings',
@@ -16326,7 +16326,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/notifications',
+    path: '/api/v1/notifications',
     inSwagger: true,
     tags: ['notifications'],
     summary: 'List your notifications',
@@ -16352,7 +16352,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/opds/info',
+    path: '/api/v1/opds/info',
     inSwagger: true,
     tags: ['opds'],
     summary: 'Get OPDS book catalog setup info',
@@ -16383,7 +16383,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/opensubsonic/info',
+    path: '/api/v1/opensubsonic/info',
     inSwagger: true,
     tags: ['opensubsonic'],
     summary: 'Get OpenSubsonic music player setup info',
@@ -16409,7 +16409,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos',
+    path: '/api/v1/photos',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List photos',
@@ -16543,7 +16543,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/animation',
+    path: '/api/v1/photos/animation',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Make an animated GIF from photos',
@@ -16604,7 +16604,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/backup-devices',
+    path: '/api/v1/photos/backup-devices',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List the devices the account copies photos from',
@@ -16625,7 +16625,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/photos/backup-devices/{id}',
+    path: '/api/v1/photos/backup-devices/{id}',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Report what a device\'s own photo library holds',
@@ -16672,7 +16672,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/photos/backup-devices/{id}',
+    path: '/api/v1/photos/backup-devices/{id}',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Forget a device the account copied photos from',
@@ -16706,7 +16706,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/backup-devices/{id}/uploads',
+    path: '/api/v1/photos/backup-devices/{id}/uploads',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Record the photos a device just copied to the Quark',
@@ -16754,7 +16754,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/photos/caption',
+    path: '/api/v1/photos/caption',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Save the caption of a photo',
@@ -16800,7 +16800,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/cleanup',
+    path: '/api/v1/photos/cleanup',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List the cleanup review: bursts, screenshots and very large videos',
@@ -16821,7 +16821,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/collage',
+    path: '/api/v1/photos/collage',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Make a collage from photos',
@@ -16882,7 +16882,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/copy',
+    path: '/api/v1/photos/copy',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Duplicate a photo file',
@@ -16928,7 +16928,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/date',
+    path: '/api/v1/photos/date',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Correct, shift or revert the capture date of photos',
@@ -16974,7 +16974,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/duplicates',
+    path: '/api/v1/photos/duplicates',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List duplicate photos',
@@ -17003,7 +17003,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/duplicates/merge',
+    path: '/api/v1/photos/duplicates/merge',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Delete a duplicate copy, keeping what was done with it',
@@ -17048,7 +17048,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit',
+    path: '/api/v1/photos/edit',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Finish a photo edit: save over the photo, or save as a copy',
@@ -17134,7 +17134,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/adjust',
+    path: '/api/v1/photos/edit/adjust',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Adjust a photo\'s light, color, levels, curves, color bands, detail and effects, and save it over the photo or as a copy',
@@ -17205,7 +17205,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/adjust/auto',
+    path: '/api/v1/photos/edit/adjust/auto',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Choose levels that auto-fix a photo\'s exposure and color',
@@ -17261,7 +17261,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/adjust/batch',
+    path: '/api/v1/photos/edit/adjust/batch',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Apply one set of adjustments, a preset\'s, to many photos as one job',
@@ -17307,7 +17307,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/adjust/preview',
+    path: '/api/v1/photos/edit/adjust/preview',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Draw a small copy of a photo with light, color, levels, curves, color band, detail and effects adjustments',
@@ -17363,7 +17363,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/geometry',
+    path: '/api/v1/photos/edit/geometry',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Correct a photo\'s perspective and lens, and save it over the photo or as a copy',
@@ -17434,7 +17434,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/geometry/preview',
+    path: '/api/v1/photos/edit/geometry/preview',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Draw a small copy of a photo with its perspective and lens corrected',
@@ -17490,7 +17490,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/edit/markup',
+    path: '/api/v1/photos/edit/markup',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get the marks kept on a photo, for the markup editor to reopen',
@@ -17536,7 +17536,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/markup',
+    path: '/api/v1/photos/edit/markup',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Draw pen and highlighter lines, arrows, rectangles, ellipses and text on a photo, and save it over the photo or as a copy',
@@ -17607,7 +17607,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/edit/markup/base',
+    path: '/api/v1/photos/edit/markup/base',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Preview what the markup editor draws over',
@@ -17674,7 +17674,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/edit/raw-develop',
+    path: '/api/v1/photos/edit/raw-develop',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Read a camera RAW photo\'s saved development recipe',
@@ -17725,7 +17725,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/photos/edit/raw-develop',
+    path: '/api/v1/photos/edit/raw-develop',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Save or clear a camera RAW photo\'s development recipe',
@@ -17776,7 +17776,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/raw-develop/auto',
+    path: '/api/v1/photos/edit/raw-develop/auto',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Compute automatic development settings for a camera RAW photo',
@@ -17832,7 +17832,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/raw-develop/export',
+    path: '/api/v1/photos/edit/raw-develop/export',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Export a full-size developed JPEG copy from a camera RAW photo',
@@ -17898,7 +17898,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/raw-develop/preview',
+    path: '/api/v1/photos/edit/raw-develop/preview',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Draw a small developed JPEG preview from a camera RAW photo',
@@ -17954,7 +17954,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/retouch',
+    path: '/api/v1/photos/edit/retouch',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Blur, pixelate, remove red eye in, clone over or heal regions of a photo, and save it over the photo or as a copy',
@@ -18025,7 +18025,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/edit/revert',
+    path: '/api/v1/photos/edit/revert',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Revert a photo to its original',
@@ -18075,7 +18075,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/export',
+    path: '/api/v1/photos/export',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Download a photo exported with a size, format, quality and metadata',
@@ -18161,7 +18161,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/export',
+    path: '/api/v1/photos/export',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Export photos as new files: size, format, quality and metadata',
@@ -18232,7 +18232,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/export-clip',
+    path: '/api/v1/photos/export-clip',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Export a paired photo\'s clip',
@@ -18278,7 +18278,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/favorite',
+    path: '/api/v1/photos/favorite',
     inSwagger: true,
     tags: ['favorites'],
     summary: 'Check if a photo is favorited',
@@ -18323,7 +18323,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/favorite',
+    path: '/api/v1/photos/favorite',
     inSwagger: true,
     tags: ['favorites'],
     summary: 'Toggle a photo favorite',
@@ -18364,7 +18364,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/favorites',
+    path: '/api/v1/photos/favorites',
     inSwagger: true,
     tags: ['favorites'],
     summary: 'List all favorited photos',
@@ -18385,7 +18385,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/index-status',
+    path: '/api/v1/photos/index-status',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get the photo library index status',
@@ -18411,7 +18411,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/index/pause',
+    path: '/api/v1/photos/index/pause',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Pause the photo library index pass',
@@ -18437,7 +18437,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/index/resume',
+    path: '/api/v1/photos/index/resume',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Resume the photo library index pass',
@@ -18463,7 +18463,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/photos/key-frame',
+    path: '/api/v1/photos/key-frame',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Choose a Live Photo\'s key photo',
@@ -18528,7 +18528,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/photos/key-frame',
+    path: '/api/v1/photos/key-frame',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Put a Live Photo back to the camera\'s still',
@@ -18578,7 +18578,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/kinds',
+    path: '/api/v1/photos/kinds',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Count the library by media kind',
@@ -18623,7 +18623,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/known-hashes',
+    path: '/api/v1/photos/known-hashes',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Report which photo and video content hashes are safely stored for the account',
@@ -18664,7 +18664,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/location',
+    path: '/api/v1/photos/location',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Set, remove or revert where photos were taken',
@@ -18709,7 +18709,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/locations',
+    path: '/api/v1/photos/locations',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List where photos were taken',
@@ -18738,7 +18738,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/look-back',
+    path: '/api/v1/photos/look-back',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Look back at photos from this day in earlier years',
@@ -18801,7 +18801,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/look-back/dismiss',
+    path: '/api/v1/photos/look-back/dismiss',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Dismiss a photo from the look-back',
@@ -18846,7 +18846,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/map-pack',
+    path: '/api/v1/photos/map-pack',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get the installed offline map tile pack',
@@ -18867,7 +18867,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/map-pack',
+    path: '/api/v1/photos/map-pack',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Install or update the offline map tile pack',
@@ -18918,7 +18918,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/photos/map-pack',
+    path: '/api/v1/photos/map-pack',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Remove the offline map tile pack',
@@ -18944,7 +18944,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/map-packs',
+    path: '/api/v1/photos/map-packs',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List the offline map tile packs an admin can install',
@@ -18975,7 +18975,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/map-tiles/{z}/{x}/{y}',
+    path: '/api/v1/photos/map-tiles/{z}/{x}/{y}',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get a map tile',
@@ -19024,7 +19024,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/markup/signature',
+    path: '/api/v1/photos/markup/signature',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Read the caller\'s saved signature',
@@ -19050,7 +19050,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/photos/markup/signature',
+    path: '/api/v1/photos/markup/signature',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Save the caller\'s signature',
@@ -19096,7 +19096,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/photos/markup/signature',
+    path: '/api/v1/photos/markup/signature',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Forget the caller\'s saved signature',
@@ -19120,7 +19120,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/metadata',
+    path: '/api/v1/photos/metadata',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get metadata for a single photo',
@@ -19166,7 +19166,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/motion-video',
+    path: '/api/v1/photos/motion-video',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Play the video embedded in a motion photo',
@@ -19217,7 +19217,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/presets',
+    path: '/api/v1/photos/presets',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List the caller\'s photo edit presets',
@@ -19243,7 +19243,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/presets',
+    path: '/api/v1/photos/presets',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Save the editor\'s adjustments as a named preset',
@@ -19294,7 +19294,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/photos/presets/{id}',
+    path: '/api/v1/photos/presets/{id}',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Rename one of the caller\'s photo edit presets',
@@ -19352,7 +19352,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/photos/presets/{id}',
+    path: '/api/v1/photos/presets/{id}',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Delete one of the caller\'s photo edit presets',
@@ -19391,7 +19391,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/private',
+    path: '/api/v1/photos/private',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Whether the private photo collection is open',
@@ -19412,7 +19412,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/private/lock',
+    path: '/api/v1/photos/private/lock',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Close the private photo collection',
@@ -19433,7 +19433,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/private/unlock',
+    path: '/api/v1/photos/private/unlock',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Open the private photo collection',
@@ -19484,7 +19484,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/rotate',
+    path: '/api/v1/photos/rotate',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Save the rotation for a photo',
@@ -19529,7 +19529,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/shared-library',
+    path: '/api/v1/photos/shared-library',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Move photos into or out of the shared library',
@@ -19580,7 +19580,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/storage',
+    path: '/api/v1/photos/storage',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Space used by photos and videos',
@@ -19601,7 +19601,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/tags',
+    path: '/api/v1/photos/tags',
     inSwagger: true,
     tags: ['photo-tags'],
     summary: 'List the caller\'s photo tags',
@@ -19627,7 +19627,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/tags',
+    path: '/api/v1/photos/tags',
     inSwagger: true,
     tags: ['photo-tags'],
     summary: 'Create a photo tag',
@@ -19678,7 +19678,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/tags/apply',
+    path: '/api/v1/photos/tags/apply',
     inSwagger: true,
     tags: ['photo-tags'],
     summary: 'Add and remove photo tags on photos',
@@ -19734,7 +19734,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/tags/photo',
+    path: '/api/v1/photos/tags/photo',
     inSwagger: true,
     tags: ['photo-tags'],
     summary: 'List every account\'s tags on one photo',
@@ -19785,7 +19785,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/photos/tags/{id}',
+    path: '/api/v1/photos/tags/{id}',
     inSwagger: true,
     tags: ['photo-tags'],
     summary: 'Rename a photo tag',
@@ -19848,7 +19848,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/photos/tags/{id}',
+    path: '/api/v1/photos/tags/{id}',
     inSwagger: true,
     tags: ['photo-tags'],
     summary: 'Delete a photo tag',
@@ -19887,7 +19887,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/takeout-imports',
+    path: '/api/v1/photos/takeout-imports',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Import a Google Takeout photo export',
@@ -19933,7 +19933,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/timeline',
+    path: '/api/v1/photos/timeline',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Count the photo library per month',
@@ -20055,7 +20055,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/trips',
+    path: '/api/v1/photos/trips',
     inSwagger: true,
     tags: ['photos'],
     summary: 'List trips',
@@ -20076,7 +20076,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/photos/trips/{id}',
+    path: '/api/v1/photos/trips/{id}',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get a trip and its photos',
@@ -20111,7 +20111,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/photos/visibility',
+    path: '/api/v1/photos/visibility',
     inSwagger: true,
     tags: ['photos'],
     summary: 'Archive photos, or put them in the private collection',
@@ -20156,7 +20156,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback',
+    path: '/api/v1/playback',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Get the caller\'s playback state for a video or audio file',
@@ -20202,7 +20202,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/playback',
+    path: '/api/v1/playback',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Save the caller\'s resume position for a video or audio file',
@@ -20243,7 +20243,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/audiobook',
+    path: '/api/v1/playback/audiobook',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Get an audiobook\'s ordered tracks and unified chapters',
@@ -20289,7 +20289,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/bookmarks',
+    path: '/api/v1/playback/bookmarks',
     inSwagger: true,
     tags: ['playback'],
     summary: 'List the caller\'s bookmarks in an audio file',
@@ -20335,7 +20335,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/playback/bookmarks',
+    path: '/api/v1/playback/bookmarks',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Bookmark a position in an audio file for the caller',
@@ -20376,7 +20376,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/playback/bookmarks/{id}',
+    path: '/api/v1/playback/bookmarks/{id}',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Delete one of the caller\'s bookmarks',
@@ -20415,7 +20415,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/chapters',
+    path: '/api/v1/playback/chapters',
     inSwagger: true,
     tags: ['playback'],
     summary: 'List a video\'s or audiobook\'s chapters',
@@ -20461,7 +20461,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/in-progress',
+    path: '/api/v1/playback/in-progress',
     inSwagger: true,
     tags: ['playback'],
     summary: 'List the videos or audiobooks the caller has started and not finished',
@@ -20501,7 +20501,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/next',
+    path: '/api/v1/playback/next',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Get the episode after a video in its show',
@@ -20547,7 +20547,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/subtitles',
+    path: '/api/v1/playback/subtitles',
     inSwagger: true,
     tags: ['playback'],
     summary: 'List the subtitle tracks for a video',
@@ -20593,7 +20593,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/subtitles/file',
+    path: '/api/v1/playback/subtitles/file',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Stream a subtitle file or embedded subtitle track',
@@ -20645,7 +20645,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/playback/theater',
+    path: '/api/v1/playback/theater',
     inSwagger: true,
     tags: ['playback'],
     summary: 'List the films and shows in the caller\'s theater libraries',
@@ -20666,7 +20666,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/playback/watched',
+    path: '/api/v1/playback/watched',
     inSwagger: true,
     tags: ['playback'],
     summary: 'Mark a video watched or unwatched for the caller',
@@ -20707,7 +20707,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/previews/document',
+    path: '/api/v1/previews/document',
     inSwagger: true,
     tags: ['previews'],
     summary: 'Preview a word-processing document',
@@ -20764,7 +20764,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/previews/part',
+    path: '/api/v1/previews/part',
     inSwagger: true,
     tags: ['previews'],
     summary: 'Get an image from inside a document',
@@ -20823,7 +20823,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/previews/properties',
+    path: '/api/v1/previews/properties',
     inSwagger: true,
     tags: ['previews'],
     summary: 'Get a document\'s properties',
@@ -20869,7 +20869,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/previews/sheet',
+    path: '/api/v1/previews/sheet',
     inSwagger: true,
     tags: ['previews'],
     summary: 'Preview a workbook',
@@ -20926,7 +20926,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/previews/slides',
+    path: '/api/v1/previews/slides',
     inSwagger: true,
     tags: ['previews'],
     summary: 'Preview a presentation',
@@ -20983,7 +20983,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/push/status',
+    path: '/api/v1/push/status',
     inSwagger: true,
     tags: ['push'],
     summary: 'Get push wake status for the caller',
@@ -21009,7 +21009,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/push/tokens',
+    path: '/api/v1/push/tokens',
     inSwagger: true,
     tags: ['push'],
     summary: 'Register or refresh a device push wake token',
@@ -21049,7 +21049,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/push/tokens/{deviceId}',
+    path: '/api/v1/push/tokens/{deviceId}',
     inSwagger: true,
     tags: ['push'],
     summary: 'Unregister a device push wake token',
@@ -21088,7 +21088,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/push/wake-summary',
+    path: '/api/v1/push/wake-summary',
     inSwagger: true,
     tags: ['push'],
     summary: 'Fetch a minimal wake notification summary',
@@ -21118,7 +21118,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/reading',
+    path: '/api/v1/reading',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Get the caller\'s place in a book',
@@ -21164,7 +21164,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/reading',
+    path: '/api/v1/reading',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Save the caller\'s place in a book',
@@ -21205,7 +21205,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/reading/annotations',
+    path: '/api/v1/reading/annotations',
     inSwagger: true,
     tags: ['reading'],
     summary: 'List the caller\'s bookmarks and highlights in a book',
@@ -21251,7 +21251,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/reading/annotations/books',
+    path: '/api/v1/reading/annotations/books',
     inSwagger: true,
     tags: ['reading'],
     summary: 'List the books the caller has marked',
@@ -21272,7 +21272,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/reading/annotations/{id}',
+    path: '/api/v1/reading/annotations/{id}',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Create or replace one of the caller\'s bookmarks or highlights',
@@ -21325,7 +21325,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/reading/annotations/{id}',
+    path: '/api/v1/reading/annotations/{id}',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Delete one of the caller\'s bookmarks or highlights',
@@ -21359,7 +21359,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/reading/finished',
+    path: '/api/v1/reading/finished',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Mark a book finished or unread for the caller',
@@ -21400,7 +21400,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/reading/history',
+    path: '/api/v1/reading/history',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Clear the caller\'s reading history',
@@ -21420,7 +21420,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/reading/recent',
+    path: '/api/v1/reading/recent',
     inSwagger: true,
     tags: ['reading'],
     summary: 'List the books the caller has started and not finished',
@@ -21449,7 +21449,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/reading/stats',
+    path: '/api/v1/reading/stats',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Get the caller\'s reading statistics for a date range',
@@ -21491,7 +21491,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/reading/time',
+    path: '/api/v1/reading/time',
     inSwagger: true,
     tags: ['reading'],
     summary: 'Record daily reading time for a book',
@@ -21532,7 +21532,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/sbom',
+    path: '/api/v1/sbom',
     inSwagger: true,
     tags: ['version'],
     summary: 'Get software bill of materials',
@@ -21553,7 +21553,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/access-requests',
+    path: '/api/v1/settings/access-requests',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Turn account requests on or off',
@@ -21599,7 +21599,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/calendar-holidays',
+    path: '/api/v1/settings/calendar-holidays',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get household public holiday settings',
@@ -21625,7 +21625,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/calendar-holidays',
+    path: '/api/v1/settings/calendar-holidays',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Set household public holiday settings',
@@ -21671,7 +21671,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/custom-domain',
+    path: '/api/v1/settings/custom-domain',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get custom domain status and verify DNS CNAME',
@@ -21702,7 +21702,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/custom-domain',
+    path: '/api/v1/settings/custom-domain',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Set custom domain for remote access',
@@ -21748,7 +21748,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/settings/custom-domain',
+    path: '/api/v1/settings/custom-domain',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Clear custom domain for remote access',
@@ -21779,7 +21779,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/features',
+    path: '/api/v1/settings/features',
     inSwagger: true,
     tags: ['settings'],
     summary: 'List the beta feature flags',
@@ -21800,7 +21800,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/features/{key}',
+    path: '/api/v1/settings/features/{key}',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Turn a beta feature flag on or off',
@@ -21852,7 +21852,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/me',
+    path: '/api/v1/settings/me',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get your own settings',
@@ -21878,7 +21878,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/me',
+    path: '/api/v1/settings/me',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Replace your own settings',
@@ -21919,7 +21919,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/network-drive',
+    path: '/api/v1/settings/network-drive',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Turn the network drive on or off',
@@ -21965,7 +21965,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/photo-map',
+    path: '/api/v1/settings/photo-map',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get your photo map',
@@ -21991,7 +21991,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/photo-map',
+    path: '/api/v1/settings/photo-map',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Set the photo map\'s defaults',
@@ -22037,7 +22037,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/public',
+    path: '/api/v1/settings/public',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get the Quark\'s public settings',
@@ -22058,7 +22058,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/remote-access',
+    path: '/api/v1/settings/remote-access',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access status',
@@ -22074,7 +22074,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/settings/remote-access',
+    path: '/api/v1/settings/remote-access',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Enable remote access via Tailscale',
@@ -22119,7 +22119,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/settings/remote-access',
+    path: '/api/v1/settings/remote-access',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Disable remote access',
@@ -22150,7 +22150,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/settings/remote-access/devices',
+    path: '/api/v1/settings/remote-access/devices',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Pair a device for remote access',
@@ -22191,7 +22191,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/remote-access/diagnostics',
+    path: '/api/v1/settings/remote-access/diagnostics',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access diagnostics',
@@ -22225,7 +22225,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/remote-access/measure',
+    path: '/api/v1/settings/remote-access/measure',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Download a payload to time the connection',
@@ -22259,7 +22259,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/remote-access/paths',
+    path: '/api/v1/settings/remote-access/paths',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access paths',
@@ -22293,7 +22293,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/shared-library',
+    path: '/api/v1/settings/shared-library',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get the shared photo library',
@@ -22319,7 +22319,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/shared-library',
+    path: '/api/v1/settings/shared-library',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Turn the shared photo library on or off',
@@ -22370,7 +22370,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/shared-screens',
+    path: '/api/v1/settings/shared-screens',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Let several people share one screen',
@@ -22416,7 +22416,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/settings/summary',
+    path: '/api/v1/settings/summary',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get a lightweight overview for the Settings hub',
@@ -22437,7 +22437,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/settings/theme-color',
+    path: '/api/v1/settings/theme-color',
     inSwagger: true,
     tags: ['settings'],
     summary: 'Set the Quark\'s theme color',
@@ -22483,7 +22483,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/setup/backup-drives',
+    path: '/api/v1/setup/backup-drives',
     inSwagger: true,
     tags: ['setup'],
     summary: 'List the backup drives a new Quark can restore from',
@@ -22509,7 +22509,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/setup/backup-drives/inspect',
+    path: '/api/v1/setup/backup-drives/inspect',
     inSwagger: true,
     tags: ['setup'],
     summary: 'Check a backup drive before restoring from it',
@@ -22575,7 +22575,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/setup/backup-drives/restore',
+    path: '/api/v1/setup/backup-drives/restore',
     inSwagger: true,
     tags: ['setup'],
     summary: 'Restore this Quark from a backup drive',
@@ -22641,7 +22641,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/shares',
+    path: '/api/v1/shares',
     inSwagger: true,
     tags: ['shares'],
     summary: 'List expiring public share links',
@@ -22696,7 +22696,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/shares',
+    path: '/api/v1/shares',
     inSwagger: true,
     tags: ['shares'],
     summary: 'Create an expiring public share link',
@@ -22747,7 +22747,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/shares/{id}',
+    path: '/api/v1/shares/{id}',
     inSwagger: true,
     tags: ['shares'],
     summary: 'Change or extend a share link\'s expiry',
@@ -22805,7 +22805,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/shares/{id}',
+    path: '/api/v1/shares/{id}',
     inSwagger: true,
     tags: ['shares'],
     summary: 'Revoke a public share link',
@@ -22854,7 +22854,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/sites',
+    path: '/api/v1/sites',
     inSwagger: true,
     tags: ['sites'],
     summary: 'Where a folder is published',
@@ -22910,7 +22910,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/sites',
+    path: '/api/v1/sites',
     inSwagger: true,
     tags: ['sites'],
     summary: 'Publish a folder as a website',
@@ -22961,7 +22961,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/sites',
+    path: '/api/v1/sites',
     inSwagger: true,
     tags: ['sites'],
     summary: 'Stop publishing a folder',
@@ -23012,7 +23012,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/ssh/enabled',
+    path: '/api/v1/ssh/enabled',
     inSwagger: true,
     tags: ['ssh'],
     summary: 'Turn SSH access on or off',
@@ -23062,7 +23062,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/ssh/keys',
+    path: '/api/v1/ssh/keys',
     inSwagger: true,
     tags: ['ssh'],
     summary: 'Allow a public key to sign in over SSH',
@@ -23113,7 +23113,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/ssh/keys',
+    path: '/api/v1/ssh/keys',
     inSwagger: true,
     tags: ['ssh'],
     summary: 'Stop a public key signing in over SSH',
@@ -23167,7 +23167,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/ssh/status',
+    path: '/api/v1/ssh/status',
     inSwagger: true,
     tags: ['ssh'],
     summary: 'Get SSH access status',
@@ -23198,7 +23198,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/backup-key',
+    path: '/api/v1/storage/backup-key',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Show this Quark\'s Backup Key',
@@ -23259,7 +23259,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/devices/camera-card',
+    path: '/api/v1/storage/devices/camera-card',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Read what a camera card offers to import',
@@ -23304,7 +23304,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/camera-card/import',
+    path: '/api/v1/storage/devices/camera-card/import',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Import the photos and videos on a camera card',
@@ -23355,7 +23355,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PATCH',
-    path: '/api/v0/storage/devices/rename',
+    path: '/api/v1/storage/devices/rename',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Rename a storage device',
@@ -23397,7 +23397,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/storage/devices/role',
+    path: '/api/v1/storage/devices/role',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Set the role of a storage device',
@@ -23448,7 +23448,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/snapshot-backup',
+    path: '/api/v1/storage/devices/snapshot-backup',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Start a snapshot backup to a device',
@@ -23489,7 +23489,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/snapshot-backup/restore-chat',
+    path: '/api/v1/storage/devices/snapshot-backup/restore-chat',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Restore the chat from a snapshot backup',
@@ -23560,7 +23560,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/snapshot-backup/restore-files',
+    path: '/api/v1/storage/devices/snapshot-backup/restore-files',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Restore files from a snapshot backup',
@@ -23611,7 +23611,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/snapshot-backup/restore-library',
+    path: '/api/v1/storage/devices/snapshot-backup/restore-library',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Restore albums, favorites and account settings from a snapshot backup',
@@ -23682,7 +23682,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/snapshot-backup/restore-vault',
+    path: '/api/v1/storage/devices/snapshot-backup/restore-vault',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Restore every account\'s vault from a snapshot backup',
@@ -23753,7 +23753,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/devices/snapshot-backup/runs',
+    path: '/api/v1/storage/devices/snapshot-backup/runs',
     inSwagger: true,
     tags: ['storage'],
     summary: 'List the backups on a backup drive',
@@ -23797,7 +23797,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/storage/devices/snapshot-backup/runs',
+    path: '/api/v1/storage/devices/snapshot-backup/runs',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Delete a backup from a backup drive',
@@ -23848,7 +23848,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/devices/snapshot-backup/schedule',
+    path: '/api/v1/storage/devices/snapshot-backup/schedule',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Read a backup drive\'s schedule',
@@ -23887,7 +23887,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/storage/devices/snapshot-backup/schedule',
+    path: '/api/v1/storage/devices/snapshot-backup/schedule',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Set a backup drive\'s schedule',
@@ -23928,7 +23928,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/devices/snapshot-backup/status/{jobId}',
+    path: '/api/v1/storage/devices/snapshot-backup/status/{jobId}',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Get snapshot backup job status',
@@ -23958,7 +23958,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/snapshot-backup/verify',
+    path: '/api/v1/storage/devices/snapshot-backup/verify',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Verify integrity of a snapshot backup',
@@ -24004,7 +24004,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/devices/status',
+    path: '/api/v1/storage/devices/status',
     inSwagger: true,
     tags: ['storage'],
     summary: 'List storage device statuses',
@@ -24025,7 +24025,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/devices/usb/{serial}',
+    path: '/api/v1/storage/devices/usb/{serial}',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Enable (mount) a USB storage device',
@@ -24070,7 +24070,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/storage/devices/usb/{serial}',
+    path: '/api/v1/storage/devices/usb/{serial}',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Disable (unmount) a USB storage device',
@@ -24115,7 +24115,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/drive-restore',
+    path: '/api/v1/storage/drive-restore',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Read the restore this Quark came back from',
@@ -24141,7 +24141,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/drive-restore/dismiss',
+    path: '/api/v1/storage/drive-restore/dismiss',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Dismiss the finished restore',
@@ -24172,7 +24172,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/offsite',
+    path: '/api/v1/storage/offsite',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Read the off-site backup',
@@ -24193,7 +24193,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/storage/offsite',
+    path: '/api/v1/storage/offsite',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Set up or change the off-site backup',
@@ -24259,7 +24259,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/storage/offsite',
+    path: '/api/v1/storage/offsite',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Turn the off-site backup off',
@@ -24290,7 +24290,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/storage/offsite/backup',
+    path: '/api/v1/storage/offsite/backup',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Start an off-site copy now',
@@ -24321,7 +24321,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/storage/protection',
+    path: '/api/v1/storage/protection',
     inSwagger: true,
     tags: ['storage'],
     summary: 'Get data protection status',
@@ -24342,7 +24342,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/system/bluetooth',
+    path: '/api/v1/system/bluetooth',
     inSwagger: true,
     tags: ['bluetooth'],
     summary: 'Get Bluetooth speaker status',
@@ -24373,7 +24373,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/system/bluetooth/chime',
+    path: '/api/v1/system/bluetooth/chime',
     inSwagger: true,
     tags: ['bluetooth'],
     summary: 'Play the test chime on the speaker',
@@ -24413,7 +24413,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/system/bluetooth/devices/{address}',
+    path: '/api/v1/system/bluetooth/devices/{address}',
     inSwagger: true,
     tags: ['bluetooth'],
     summary: 'Forget a Bluetooth device',
@@ -24472,7 +24472,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/system/bluetooth/devices/{address}/connect',
+    path: '/api/v1/system/bluetooth/devices/{address}/connect',
     inSwagger: true,
     tags: ['bluetooth'],
     summary: 'Connect a paired speaker',
@@ -24530,7 +24530,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/system/bluetooth/devices/{address}/disconnect',
+    path: '/api/v1/system/bluetooth/devices/{address}/disconnect',
     inSwagger: true,
     tags: ['bluetooth'],
     summary: 'Disconnect a speaker',
@@ -24588,7 +24588,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/system/bluetooth/pair',
+    path: '/api/v1/system/bluetooth/pair',
     inSwagger: true,
     tags: ['bluetooth'],
     summary: 'Pair a Bluetooth speaker',
@@ -24648,7 +24648,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/system/bluetooth/scan',
+    path: '/api/v1/system/bluetooth/scan',
     inSwagger: true,
     tags: ['bluetooth'],
     summary: 'Scan for Bluetooth speakers',
@@ -24688,7 +24688,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/thumbnails/{filePath}',
+    path: '/api/v1/thumbnails/{filePath}',
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
@@ -24746,7 +24746,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/thumbnails/{filePath}',
+    path: '/api/v1/thumbnails/{filePath}',
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Upload a client-rendered thumbnail, preview or waveform for a file',
@@ -24814,7 +24814,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/trash',
+    path: '/api/v1/trash',
     inSwagger: true,
     tags: ['trash'],
     summary: 'List the trash',
@@ -24848,7 +24848,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/trash/contents',
+    path: '/api/v1/trash/contents',
     inSwagger: true,
     tags: ['trash'],
     summary: 'List a folder in the trash',
@@ -24900,7 +24900,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/trash/delete',
+    path: '/api/v1/trash/delete',
     inSwagger: true,
     tags: ['trash'],
     summary: 'Delete items from the trash permanently',
@@ -24946,7 +24946,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/trash/empty',
+    path: '/api/v1/trash/empty',
     inSwagger: true,
     tags: ['trash'],
     summary: 'Empty the trash',
@@ -24987,7 +24987,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/trash/photos',
+    path: '/api/v1/trash/photos',
     inSwagger: true,
     tags: ['trash'],
     summary: 'List the photos in the trash',
@@ -25021,7 +25021,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/trash/restore',
+    path: '/api/v1/trash/restore',
     inSwagger: true,
     tags: ['trash'],
     summary: 'Restore items from the trash',
@@ -25072,7 +25072,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/updates/check',
+    path: '/api/v1/updates/check',
     inSwagger: true,
     tags: ['updates'],
     summary: 'Check for updates now',
@@ -25108,7 +25108,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/updates/restart-device',
+    path: '/api/v1/updates/restart-device',
     inSwagger: true,
     tags: ['updates'],
     summary: 'Restart the device to finish an update',
@@ -25143,7 +25143,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/updates/settings',
+    path: '/api/v1/updates/settings',
     inSwagger: true,
     tags: ['updates'],
     summary: 'Update automatic update settings',
@@ -25194,7 +25194,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/updates/status',
+    path: '/api/v1/updates/status',
     inSwagger: true,
     tags: ['updates'],
     summary: 'Get automatic update status',
@@ -25225,7 +25225,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/users/me/avatar',
+    path: '/api/v1/users/me/avatar',
     inSwagger: true,
     tags: ['users'],
     summary: 'Set your profile picture',
@@ -25270,7 +25270,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/users/me/avatar',
+    path: '/api/v1/users/me/avatar',
     inSwagger: true,
     tags: ['users'],
     summary: 'Remove your profile picture',
@@ -25295,7 +25295,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/users/me/landing-app',
+    path: '/api/v1/users/me/landing-app',
     inSwagger: true,
     tags: ['users'],
     summary: 'Set your opening and pinned drawer apps',
@@ -25336,7 +25336,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/users/{id}/avatar',
+    path: '/api/v1/users/{id}/avatar',
     inSwagger: true,
     tags: ['users'],
     summary: 'Get a user\'s profile picture',
@@ -25387,7 +25387,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/vault',
+    path: '/api/v1/vault',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Delete the caller\'s vault',
@@ -25447,7 +25447,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/vault/commit',
+    path: '/api/v1/vault/commit',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Atomically commit vault item changes and a new manifest',
@@ -25498,7 +25498,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/vault/items',
+    path: '/api/v1/vault/items',
     inSwagger: true,
     tags: ['vault'],
     summary: 'List the caller\'s vault items',
@@ -25524,7 +25524,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/vault/items',
+    path: '/api/v1/vault/items',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Add an item to the caller\'s vault',
@@ -25575,7 +25575,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/vault/items/{id}',
+    path: '/api/v1/vault/items/{id}',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Get one of the caller\'s vault items',
@@ -25615,7 +25615,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/vault/items/{id}',
+    path: '/api/v1/vault/items/{id}',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Replace one of the caller\'s vault items',
@@ -25684,7 +25684,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/vault/items/{id}',
+    path: '/api/v1/vault/items/{id}',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Delete one of the caller\'s vault items',
@@ -25723,7 +25723,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/vault/key',
+    path: '/api/v1/vault/key',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Get the caller\'s wrapped vault key',
@@ -25754,7 +25754,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/vault/key',
+    path: '/api/v1/vault/key',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Set up the caller\'s vault',
@@ -25820,7 +25820,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/vault/state',
+    path: '/api/v1/vault/state',
     inSwagger: true,
     tags: ['vault'],
     summary: 'Get the caller\'s vault state and manifest',
@@ -25851,7 +25851,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/version',
+    path: '/api/v1/version',
     inSwagger: true,
     tags: ['version'],
     summary: 'Get installed version',
@@ -25872,7 +25872,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/versions',
+    path: '/api/v1/versions',
     inSwagger: true,
     tags: ['versions'],
     summary: 'List a file\'s versions',
@@ -25912,7 +25912,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/versions',
+    path: '/api/v1/versions',
     inSwagger: true,
     tags: ['versions'],
     summary: 'Snapshot a file',
@@ -25963,7 +25963,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/versions/retention',
+    path: '/api/v1/versions/retention',
     inSwagger: true,
     tags: ['versions'],
     summary: 'Get a folder\'s version retention',
@@ -26003,7 +26003,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
-    path: '/api/v0/versions/retention',
+    path: '/api/v1/versions/retention',
     inSwagger: true,
     tags: ['versions'],
     summary: 'Set a folder\'s version retention',
@@ -26049,7 +26049,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/versions/retention/preview',
+    path: '/api/v1/versions/retention/preview',
     inSwagger: true,
     tags: ['versions'],
     summary: 'Preview a folder\'s version retention',
@@ -26103,7 +26103,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'DELETE',
-    path: '/api/v0/versions/{id}',
+    path: '/api/v1/versions/{id}',
     inSwagger: true,
     tags: ['versions'],
     summary: 'Delete a named version',
@@ -26154,7 +26154,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/versions/{id}/content',
+    path: '/api/v1/versions/{id}/content',
     inSwagger: true,
     tags: ['versions'],
     summary: 'Download a version',
@@ -26207,7 +26207,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/versions/{id}/restore',
+    path: '/api/v1/versions/{id}/restore',
     inSwagger: true,
     tags: ['versions'],
     summary: 'Restore a version',
@@ -26259,7 +26259,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/videos/edit',
+    path: '/api/v1/videos/edit',
     inSwagger: true,
     tags: ['videos'],
     summary: 'Get saved edit state for a video',
@@ -26310,7 +26310,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/videos/edit',
+    path: '/api/v1/videos/edit',
     inSwagger: true,
     tags: ['videos'],
     summary: 'Queue a video edit (rotate, flip, crop, color)',
@@ -26361,7 +26361,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/videos/edit/revert',
+    path: '/api/v1/videos/edit/revert',
     inSwagger: true,
     tags: ['videos'],
     summary: 'Revert a video clip to its original',
@@ -26412,7 +26412,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/videos/metadata',
+    path: '/api/v1/videos/metadata',
     inSwagger: true,
     tags: ['videos'],
     summary: 'Get metadata for a single video file',
@@ -26462,7 +26462,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/videos/transcode',
+    path: '/api/v1/videos/transcode',
     inSwagger: true,
     tags: ['videos'],
     summary: 'Queue a video transcode',
@@ -26513,7 +26513,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/videos/transcode/formats',
+    path: '/api/v1/videos/transcode/formats',
     inSwagger: true,
     tags: ['videos'],
     summary: 'List transcode formats',
@@ -26563,7 +26563,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/videos/trim',
+    path: '/api/v1/videos/trim',
     inSwagger: true,
     tags: ['videos'],
     summary: 'Queue a video trim',
@@ -26614,7 +26614,7 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/webdav/info',
+    path: '/api/v1/webdav/info',
     inSwagger: true,
     tags: ['webdav'],
     summary: 'Get network drive setup info',

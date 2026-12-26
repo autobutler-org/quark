@@ -196,7 +196,7 @@ type SendNowPlayingCommandParams struct {
 // when it is playing the track the command names. The caller can only name a
 // track it may already see, the one GET /music/now-playing shows it, so a
 // photo frame controls what it shows and nothing else. The player is on the
-// account's phone, which hears the command over /api/v0/events; the Quark only
+// account's phone, which hears the command over /api/v1/events; the Quark only
 // passes it on, and the player's next report says what it did.
 func SendNowPlayingCommand(params SendNowPlayingCommandParams) error {
 	if params.Action != CommandToggle && params.Action != CommandNext {

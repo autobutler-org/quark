@@ -161,7 +161,7 @@ func TestMultipartUploadFollowsTheCollisionRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	query := url.Values{"keepBoth": {"true"}, "groupNames": {"IMG_0001.HEIC", "IMG_0001.MOV"}}
-	w := doRequest(engine, http.MethodPost, "/api/v0/files/upload/photos?"+query.Encode(), &buf, mw.FormDataContentType())
+	w := doRequest(engine, http.MethodPost, "/api/v1/files/upload/photos?"+query.Encode(), &buf, mw.FormDataContentType())
 	if w.Code != http.StatusOK {
 		t.Fatalf("upload = %d: %s", w.Code, w.Body.String())
 	}

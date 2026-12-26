@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/takeout_import_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -51,7 +52,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/photos/takeout-imports');
+    expect(request.url.path, '$apiBasePath/photos/takeout-imports');
     expect(jsonDecode(request.body), {
       'deviceSerial': 'USB1',
       'archivePath': 'Downloads/takeout-20241201T101010Z-002.zip',

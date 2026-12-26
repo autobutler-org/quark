@@ -13,7 +13,7 @@ wait for sign-off from Brandon, James, and Elrond before follow-up tickets are f
 lookup against `lrclib.net` after the person confirms what is sent, and saving to a `.lrc` file only on **Save**
 (`docs/user-journeys/music.md`, JN-MU-027). The custom server URL from Option L1 is not built; the host is fixed.
 
-**Update (#5445):** The sidecar half of Tickets 3 and 4 is built: `PUT` and `DELETE /api/v0/music/lyrics` save and
+**Update (#5445):** The sidecar half of Tickets 3 and 4 is built: `PUT` and `DELETE /api/v1/music/lyrics` save and
 trash the `.lrc` beside a track, and the player has an editor for typing, pasting, fixing and removing lyrics
 (JN-MU-029). The request carries the lyrics as `text` rather than `lines`, so the Quark's one LRC parser reads what
 a person pastes. Still open from those tickets: the **Sync timing** tab, saving inside the audio file (`target`,
@@ -89,8 +89,8 @@ roughly half of the local lyrics foundation is already shipped and tested.
 
 | Area | Shipped on `origin/main` | Where it lives | Gaps found in audit |
 | --- | --- | --- | --- |
-| **Lyrics resolution & parser** (#4767) | `GET /api/v0/music/lyrics` calls `FindLyrics`: checks `.lrc`/`.LRC` sidecar, then embedded tags (ID3 `SYLT`/`SLT` ms format, `USLT`, Vorbis `LYRICS`/`UNSYNCEDLYRICS`, MP4 `©lyr`, WAV `id3 ` chunk), then `.txt`/`.TXT` sidecar. Parses `[mm:ss.xx]`, repeated timestamps, `[offset:]`, strips `<mm:ss.xx>` word timestamps, decodes UTF-8/UTF-16 BOM/Latin-1, enforces `accessutil.Read`, `MaxLyricsBytes` (256 KiB), and `maxLyricLines` (2000). | `internal/music/lyrics.go`, `internal/music/routes.go:240,716`, `internal/music/lyrics_test.go`, `docs/user-journeys/music.md` (JN-MU-013) | (1) WMA/ASF (`readASF` / `asfExtendedTags`, `tags_formats.go:110-163`) does not read `WM/Lyrics` or `WM/Lyrics_Synchronised`. (2) `libraryLyrics` (`lyrics.go:193-205`) reads only `m.Lyrics()` and the first `SYLT` key via `dhowden/tag`, ignoring secondary `USLT`/`SYLT` frames when the first is empty or uses MPEG-frame timestamps. (3) Response does not tell the client whether the caller can edit (`accessutil.Write`) or embed (`CanWriteTags`). |
-| **In-place tag reading & writing** (#2982, #5067) | `GET /api/v0/music/tags` and `PATCH /api/v0/music/tags` rewrite title, artist, album artist, album, genre, track/disc, and year in MP3 (ID3v2.2/2.3/2.4 + ID3v1 seeding), FLAC, Ogg Vorbis/Opus, and M4A/M4B (`moov/udta/meta/ilst` + `stco`/`co64` offset adjustment). Validates all targets before writing, snapshots internal-drive files via `versions.Store.BeforeSave(..., Force: true)`, streams untouched audio via `io.ReaderAt` + `vfs.Write`, reindexes, and publishes `music_library_changed`. Preserves untouched lyrics/ReplayGain/cover frames byte-for-byte. | `internal/music/tags_write.go`, `tags_write_formats.go`, `tags_edit.go`, `lib/controllers/music_tag_editor_controller.dart`, `lib/widgets/music/music_tag_editor_dialog_host.dart`, `packages/quark_widgets/lib/src/music/music_tag_editor_dialog.dart` | `TagPatch` does not include lyrics (intentionally scoped to short tags capped at `maxTextBytes = 1024`). WAV, WMA, and raw ADTS AAC are read-only (`CanWriteTags` returns false). |
+| **Lyrics resolution & parser** (#4767) | `GET /api/v1/music/lyrics` calls `FindLyrics`: checks `.lrc`/`.LRC` sidecar, then embedded tags (ID3 `SYLT`/`SLT` ms format, `USLT`, Vorbis `LYRICS`/`UNSYNCEDLYRICS`, MP4 `©lyr`, WAV `id3 ` chunk), then `.txt`/`.TXT` sidecar. Parses `[mm:ss.xx]`, repeated timestamps, `[offset:]`, strips `<mm:ss.xx>` word timestamps, decodes UTF-8/UTF-16 BOM/Latin-1, enforces `accessutil.Read`, `MaxLyricsBytes` (256 KiB), and `maxLyricLines` (2000). | `internal/music/lyrics.go`, `internal/music/routes.go:240,716`, `internal/music/lyrics_test.go`, `docs/user-journeys/music.md` (JN-MU-013) | (1) WMA/ASF (`readASF` / `asfExtendedTags`, `tags_formats.go:110-163`) does not read `WM/Lyrics` or `WM/Lyrics_Synchronised`. (2) `libraryLyrics` (`lyrics.go:193-205`) reads only `m.Lyrics()` and the first `SYLT` key via `dhowden/tag`, ignoring secondary `USLT`/`SYLT` frames when the first is empty or uses MPEG-frame timestamps. (3) Response does not tell the client whether the caller can edit (`accessutil.Write`) or embed (`CanWriteTags`). |
+| **In-place tag reading & writing** (#2982, #5067) | `GET /api/v1/music/tags` and `PATCH /api/v1/music/tags` rewrite title, artist, album artist, album, genre, track/disc, and year in MP3 (ID3v2.2/2.3/2.4 + ID3v1 seeding), FLAC, Ogg Vorbis/Opus, and M4A/M4B (`moov/udta/meta/ilst` + `stco`/`co64` offset adjustment). Validates all targets before writing, snapshots internal-drive files via `versions.Store.BeforeSave(..., Force: true)`, streams untouched audio via `io.ReaderAt` + `vfs.Write`, reindexes, and publishes `music_library_changed`. Preserves untouched lyrics/ReplayGain/cover frames byte-for-byte. | `internal/music/tags_write.go`, `tags_write_formats.go`, `tags_edit.go`, `lib/controllers/music_tag_editor_controller.dart`, `lib/widgets/music/music_tag_editor_dialog_host.dart`, `packages/quark_widgets/lib/src/music/music_tag_editor_dialog.dart` | `TagPatch` does not include lyrics (intentionally scoped to short tags capped at `maxTextBytes = 1024`). WAV, WMA, and raw ADTS AAC are read-only (`CanWriteTags` returns false). |
 | **Music library index & search** (#2982, #4606) | `music_tracks` table (migration `036_music_library`) + PostgreSQL `music_search` GIN `tsvector` index (`066_music_search`). `libraryLyrics` stays unparsed on `parsed.lyrics`; `IndexTrack` never parses or stores lyrics. | `internal/music/library.go`, `internal/db/migrations/036_music_library.up.sql`, `066_music_search.up.sql`, `sql/queries/music.sql`, [`docs/architecture/music-library.md`](../architecture/music-library.md) | Clean by design — zero lyrics overhead in PostgreSQL or during `music_rescan`. |
 | **Audio playback engines** (#4766, #4804) | `MediaKitMusicEngine` (libmpv via `media_kit` on iOS, Android, Linux) streams frequent position updates and supports true gapless playback (`setNext`). `WebMusicEngine` uses HTML5 `<audio>` driven by browser `timeupdate` events (~250 ms cadence). | `lib/services/music_engine.dart`, `media_kit_music_engine.dart`, `music_engine_web.dart`, `lib/controllers/music_player_controller.dart` | Web `timeupdate` cadence (~4 Hz) is great for line-level sync but too coarse for word-by-word karaoke without a client-side clock interpolator. |
 | **Now-playing screen & lyrics UI** (#4764, #4767) | `AudioPlayerPage` has a Lyrics toggle (`audio_player_lyrics`) showing `AudioLyricsPanel` -> `MusicLyricsView` below `MusicQueueControls`. `LyricsController` drops stale loads when the queue advances. `MusicLyricsView` highlights active line, centers via `Scrollable.ensureVisible` (300 ms, or instant under `reduceMotionOf`), and seeks on tap with 48 dp targets. | `lib/pages/audio_player_page.dart`, `lib/controllers/lyrics_controller.dart`, `lib/widgets/audio_player/audio_lyrics_panel.dart`, `packages/quark_widgets/lib/src/music/music_lyrics_view.dart`, `packages/quark_widgets/lib/src/models/music_lyric_line.dart` | (1) Manual scrolling is yanked back on the next line change. (2) Fixed `height: 320` scroll box nested inside `AudioPlayerPage`'s `SingleChildScrollView` fights touch scroll on phones and wastes space on desktop. (3) Empty state uses technical jargon (`".lrc"`, `"tags"`). (4) No edit, sync, timing nudge, or clear actions. (5) Linear scan in `_lineAt` (easy to replace with binary search). |
@@ -148,7 +148,7 @@ the superseded sidecar after confirming, so the edit is never shadowed.
 
 Every path honors Quark's decoding and streaming rules (#2378, #2380, #2382, `AGENTS.md`):
 
-- **Per-file access checks:** `GET /api/v0/music/lyrics` checks `accessutil.Read` on the audio file (answering `404`
+- **Per-file access checks:** `GET /api/v1/music/lyrics` checks `accessutil.Read` on the audio file (answering `404`
   when unreadable or missing, never leaking existence) and checks `accessutil.Read` on every candidate `.lrc`/`.txt`
   sidecar before `Stat` or `Open`.
 - **Bounded reads:** Sidecars are checked against `MaxLyricsBytes` (256 KiB) both on `Stat` and via
@@ -225,7 +225,7 @@ Issue #3002 points to Spotify's offline-lyrics request (1,673 likes) as the benc
   download cache yet (only the play queue is saved locally in `SharedPreferences`). A phone in airplane mode cannot
   play a track until offline music downloads ship. When on-device offline music lands, each downloaded track's folder
   in `getApplicationSupportDirectory()` simply stores one companion `lyrics.json` (the normalized `GET
-  /api/v0/music/lyrics` payload, typically **2–8 KiB**, capped at `MaxLyricsBytes = 256 KiB` — about **2–4 MiB** for
+  /api/v1/music/lyrics` payload, typically **2–8 KiB**, capped at `MaxLyricsBytes = 256 KiB` — about **2–4 MiB** for
   500 downloaded songs). `LyricsController` checks the local offline bundle first, so downloaded tracks get instant
   synced lyrics in airplane mode with no extra service or parser in Dart.
 
@@ -315,9 +315,9 @@ All routes carry Huma OpenAPI 3.1 specs in `routeOps` and matching `/// api:` ta
 
 | Route | Auth & access | Request / response |
 | --- | --- | --- |
-| `GET /api/v0/music/lyrics?relPath=&serial=` *(extended, additive)* | Signed-in + `accessutil.Read` | Adds `editable` (`bool`: caller has `accessutil.Write` on the track) and `canEmbed` (`bool`: `editable && CanWriteTags(relPath)`) alongside existing `lyrics`. Old clients ignore the new fields. |
-| `PUT /api/v0/music/lyrics` *(new)* | Signed-in + `accessutil.Write` | Body: `{serial, relPath, synced, lines: [{timeMs, text}], target?: "sidecar"\|"embedded", removeSidecar?: bool}`. Validates UTF-8, `MaxLyricsBytes`, `maxLyricLines`, monotonic non-negative `timeMs` when `synced`. Snapshots internal-drive target via `versions.Store.BeforeSave`, writes atomically via `vfs.Write`, reindexes track if embedded tags changed, publishes `upload` / `music_library_changed`, and returns `LyricsResponse`. |
-| `DELETE /api/v0/music/lyrics?relPath=&serial=&target=` *(new)* | Signed-in + `accessutil.Write` | `target` is `sidecar` (default: trashes sibling `.lrc`), `embedded` (strips embedded lyrics frames via `RewriteTags`), or `all` (both). Returns `204 No Content`. |
+| `GET /api/v1/music/lyrics?relPath=&serial=` *(extended, additive)* | Signed-in + `accessutil.Read` | Adds `editable` (`bool`: caller has `accessutil.Write` on the track) and `canEmbed` (`bool`: `editable && CanWriteTags(relPath)`) alongside existing `lyrics`. Old clients ignore the new fields. |
+| `PUT /api/v1/music/lyrics` *(new)* | Signed-in + `accessutil.Write` | Body: `{serial, relPath, synced, lines: [{timeMs, text}], target?: "sidecar"\|"embedded", removeSidecar?: bool}`. Validates UTF-8, `MaxLyricsBytes`, `maxLyricLines`, monotonic non-negative `timeMs` when `synced`. Snapshots internal-drive target via `versions.Store.BeforeSave`, writes atomically via `vfs.Write`, reindexes track if embedded tags changed, publishes `upload` / `music_library_changed`, and returns `LyricsResponse`. |
+| `DELETE /api/v1/music/lyrics?relPath=&serial=&target=` *(new)* | Signed-in + `accessutil.Write` | `target` is `sidecar` (default: trashes sibling `.lrc`), `embedded` (strips embedded lyrics frames via `RewriteTags`), or `all` (both). Returns `204 No Content`. |
 
 ## 4. Storage and indexing cost
 
@@ -328,7 +328,7 @@ or full-text indexed in PostgreSQL (`music_tracks` / `066_music_search`).
 | --- | --- | --- | --- |
 | **On-demand bounded reads only** *(current + recommended)* | **0 bytes** in PostgreSQL; **0 migrations**. `music_tracks` stays ~10 MiB total. | **0 extra `Stat` calls** during `music_rescan`. One track lookup takes 1–2 `Stat` calls + 1 bounded read (`2–8 KiB` for `.lrc`, or `<= MaxTagBytes` tag header), typically `< 5 ms`, peak heap `<= 256 KiB` for sidecar text. | **Choose.** Zero impact on scan speed, RAM, or DB size; files stay the single source of truth. |
 | **Add a `has_lyrics` boolean column to `music_tracks`** | ~0 bytes extra per row, but requires a migration pair and `ScannerVersion` bump (forcing a one-time re-read of every track on every device). | Adds **20,000–40,000 extra `Stat` calls** per `music_rescan` (checking `.lrc`/`.txt` beside every track on slow USB drives) and forces `music-indexer` to watch `.lrc`/`.txt` upload/delete/move events — all just to dim a Lyrics icon before the user taps it. | **Skip.** Too much scan and event-wiring complexity for negligible UI benefit. |
-| **Store and full-text index lyrics in `music_tracks` (`GIN tsvector`)** | Typical song lyrics are 1.5–4 KiB. Across 20,000 tracks: **~40–80 MiB** table data + **~60–120 MiB** GIN `tsvector` index = **~100–200 MiB** (**10×–20×** the entire existing `music_tracks` table). | Forces reading every `.lrc` and parsing every embedded lyric frame during `music_rescan`; bloats backups (`quark bundle`); and floods song/artist search (`GET /api/v0/music/search`) with noisy word hits (*"love"*, *"night"*, *"time"*). | **Skip in v1.** If *"search by a line you remember"* is ever requested later, build it as a separate opt-in index and a dedicated filter so it never degrades title/artist search or default storage budgets. |
+| **Store and full-text index lyrics in `music_tracks` (`GIN tsvector`)** | Typical song lyrics are 1.5–4 KiB. Across 20,000 tracks: **~40–80 MiB** table data + **~60–120 MiB** GIN `tsvector` index = **~100–200 MiB** (**10×–20×** the entire existing `music_tracks` table). | Forces reading every `.lrc` and parsing every embedded lyric frame during `music_rescan`; bloats backups (`quark bundle`); and floods song/artist search (`GET /api/v1/music/search`) with noisy word hits (*"love"*, *"night"*, *"time"*). | **Skip in v1.** If *"search by a line you remember"* is ever requested later, build it as a separate opt-in index and a dedicated filter so it never degrades title/artist search or default storage budgets. |
 
 **On-disk cost of user-saved lyrics:**
 - Sidecar `.lrc`: **2–8 KiB** per track (~40–160 MiB only if every track in a 20,000-track library had one). Version
@@ -448,7 +448,7 @@ and have no external network dependencies; Tickets 5–6 are filed **only** if O
    `WM/Lyrics_Synchronised` tags from WMA files; update `libraryLyrics` (`internal/music/lyrics.go`) to inspect all
    `SYLT`/`SLT` and `USLT`/`ULT` frames rather than stopping at an empty or frame-counted first frame; and add
    additive `editable` (`accessutil.Write`) and `canEmbed` (`editable && CanWriteTags`) fields to
-   `GET /api/v0/music/lyrics` with unit and route tests.
+   `GET /api/v1/music/lyrics` with unit and route tests.
    **Difficulty: standard (bounded pure-Go tag parsing, access checks, and Go unit/route tests).**
 
 2. **`frontend: upgrade synced lyrics view, expandable layout, and plain copy`** — **Size: Medium.**
@@ -463,7 +463,7 @@ and have no external network dependencies; Tickets 5–6 are filed **only** if O
 
 3. **`backend: save and clear track lyrics (sidecar .lrc and optional embedded tags)`** — **Size: Medium.** Waits for
    Ticket 1; stacked under Ticket 4.
-   Add `PUT /api/v0/music/lyrics` and `DELETE /api/v0/music/lyrics` in `internal/music/` enforcing `accessutil.Write`,
+   Add `PUT /api/v1/music/lyrics` and `DELETE /api/v1/music/lyrics` in `internal/music/` enforcing `accessutil.Write`,
    UTF-8 / `MaxLyricsBytes` / `maxLyricLines` bounds, monotonic timestamp checks, `versions.Store.BeforeSave`
    snapshots, atomic `vfs.Write`, and `vfs.Trasher` deletes for sidecar `.lrc` files. If Option W1 or W2 embedded
    save-back is approved, extend `internal/music/tags_write.go` and `tags_write_formats.go` to write MP3 `USLT` (and
@@ -484,7 +484,7 @@ and have no external network dependencies; Tickets 5–6 are filed **only** if O
 5. **`backend: optional opt-in online lyrics lookup` *(only if Option L1 or L2 is approved)*** — **Size: Medium.**
    Waits for Ticket 3; stacked under Ticket 6.
    Add household setting `music.lyricsLookup` (off by default, optional custom URL) in `pkg/util/settingsutil`,
-   admin `GET`/`PUT /api/v0/settings/music-lyrics-lookup`, and `POST /api/v0/music/lyrics/lookup` calling
+   admin `GET`/`PUT /api/v1/settings/music-lyrics-lookup`, and `POST /api/v1/music/lyrics/lookup` calling
    `<baseUrl>/api/get` with HTTPS/SSRF validation, 5 s timeout, 256 KiB `io.LimitReader`, descriptive `User-Agent`,
    per-user rate limiting, zero info-level query logging, and refusal when the request lacks explicit song title and
    artist. Add mocked HTTP unit and route tests proving zero outbound requests occur when disabled.

@@ -176,7 +176,7 @@ func newJourney(t *testing.T) *journey {
 func (j *journey) login(t *testing.T, username string) string {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"username": username, "authKey": dbtest.AuthKey(username + "-password")})
-	w := j.do(http.MethodPost, "/api/v0/auth/login", "", bytes.NewReader(body), "application/json", nil)
+	w := j.do(http.MethodPost, "/api/v1/auth/login", "", bytes.NewReader(body), "application/json", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("login %s = %d: %s", username, w.Code, w.Body.String())
 	}
@@ -269,7 +269,7 @@ func (j *journey) upload(t *testing.T, dir, query string, parts ...part) {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	w := j.do(http.MethodPost, "/api/v0/files/upload/"+dir+query, j.admin, &buf, mw.FormDataContentType(), nil)
+	w := j.do(http.MethodPost, "/api/v1/files/upload/"+dir+query, j.admin, &buf, mw.FormDataContentType(), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("upload to %s = %d: %s", dir, w.Code, w.Body.String())
 	}
@@ -279,7 +279,7 @@ func (j *journey) upload(t *testing.T, dir, query string, parts ...part) {
 // the way the client sends a large file, and returns where it landed.
 func (j *journey) resumable(t *testing.T, dir, name string, data []byte, chunk int, overwrite bool) string {
 	t.Helper()
-	w := j.json(t, http.MethodPost, "/api/v0/files/upload-session", j.admin, map[string]any{
+	w := j.json(t, http.MethodPost, "/api/v1/files/upload-session", j.admin, map[string]any{
 		"rootDir": dir, "fileName": name, "totalSize": len(data), "sha256": sum(data), "overwrite": overwrite,
 	})
 	if w.Code != http.StatusOK {
@@ -297,7 +297,7 @@ func (j *journey) resumable(t *testing.T, dir, name string, data []byte, chunk i
 	for start := 0; start < len(data); start += chunk {
 		end := min(start+chunk, len(data))
 		header := http.Header{"Content-Range": {fmt.Sprintf("bytes %d-%d/%d", start, end-1, len(data))}}
-		w := j.do(http.MethodPut, "/api/v0/files/upload-session/"+id, j.admin, bytes.NewReader(data[start:end]), "application/octet-stream", header)
+		w := j.do(http.MethodPut, "/api/v1/files/upload-session/"+id, j.admin, bytes.NewReader(data[start:end]), "application/octet-stream", header)
 		if w.Code != http.StatusOK {
 			t.Fatalf("chunk %d-%d of %s = %d: %s", start, end, name, w.Code, w.Body.String())
 		}
@@ -315,7 +315,7 @@ func (j *journey) resumable(t *testing.T, dir, name string, data []byte, chunk i
 // corpus file its bytes are.
 func (j *journey) metadata(t *testing.T, rel, corpus string) videos.VideoMetadataJSON {
 	t.Helper()
-	w := j.get("/api/v0/videos/metadata?relPath=" + url.QueryEscape(rel))
+	w := j.get("/api/v1/videos/metadata?relPath=" + url.QueryEscape(rel))
 	if w.Code != http.StatusOK {
 		t.Fatalf("metadata of %s = %d: %s", rel, w.Code, w.Body.String())
 	}
@@ -344,7 +344,7 @@ type thumb struct {
 
 func (j *journey) thumbnail(t *testing.T, rel, size string) thumb {
 	t.Helper()
-	w := j.get("/api/v0/thumbnails/" + rel + "?size=" + size)
+	w := j.get("/api/v1/thumbnails/" + rel + "?size=" + size)
 	if w.Code >= http.StatusInternalServerError {
 		t.Fatalf("thumbnail of %s = %d: %s", rel, w.Code, w.Body.String())
 	}
@@ -430,7 +430,7 @@ func (j *journey) putThumbnail(t *testing.T, rel string, data []byte) {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got := j.do(http.MethodPut, "/api/v0/thumbnails/"+rel, j.admin, &buf, mw.FormDataContentType(), nil); got.Code != http.StatusNoContent {
+	if got := j.do(http.MethodPut, "/api/v1/thumbnails/"+rel, j.admin, &buf, mw.FormDataContentType(), nil); got.Code != http.StatusNoContent {
 		t.Fatalf("PUT thumbnail of %s = %d: %s", rel, got.Code, got.Body.String())
 	}
 }
@@ -448,7 +448,7 @@ func (j *journey) cacheEntries(t *testing.T) int {
 // listing is the names GET /files lists in dir, with their sizes.
 func (j *journey) listing(t *testing.T, dir string) map[string]int64 {
 	t.Helper()
-	w := j.get("/api/v0/files?rootDir=" + url.QueryEscape(dir))
+	w := j.get("/api/v1/files?rootDir=" + url.QueryEscape(dir))
 	if w.Code != http.StatusOK {
 		t.Fatalf("list %s = %d: %s", dir, w.Code, w.Body.String())
 	}
@@ -472,7 +472,7 @@ func (j *journey) listing(t *testing.T, dir string) map[string]int64 {
 // library is the videos GET /photos lists, by path.
 func (j *journey) library(t *testing.T) map[string]photos.PhotoSummary {
 	t.Helper()
-	w := j.get("/api/v0/photos?includeVideos=true&limit=200")
+	w := j.get("/api/v1/photos?includeVideos=true&limit=200")
 	if w.Code != http.StatusOK {
 		t.Fatalf("photos = %d: %s", w.Code, w.Body.String())
 	}
@@ -494,7 +494,7 @@ func (j *journey) library(t *testing.T) map[string]photos.PhotoSummary {
 func (j *journey) rangeOf(t *testing.T, rel string, want []byte, start, end int) {
 	t.Helper()
 	header := http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", start, end)}}
-	w := j.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(rel), j.admin, nil, "", header)
+	w := j.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(rel), j.admin, nil, "", header)
 	if w.Code != http.StatusPartialContent {
 		t.Fatalf("range %d-%d of %s = %d, want 206", start, end, rel, w.Code)
 	}
@@ -523,7 +523,7 @@ func (j *journey) playsThrough(t *testing.T, rel string) {
 // trim posts a trim as the admin and waits for its job, returning the clip.
 func (j *journey) trim(t *testing.T, rel string, startMs, endMs int64) (int64, string) {
 	t.Helper()
-	w := j.json(t, http.MethodPost, "/api/v0/videos/trim", j.admin, map[string]any{"relPath": rel, "startMs": startMs, "endMs": endMs})
+	w := j.json(t, http.MethodPost, "/api/v1/videos/trim", j.admin, map[string]any{"relPath": rel, "startMs": startMs, "endMs": endMs})
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("trim %s = %d: %s", rel, w.Code, w.Body.String())
 	}
@@ -545,7 +545,7 @@ func (j *journey) waitForJob(t *testing.T, id int64) jobutil.Job {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		w := j.get(fmt.Sprintf("/api/v0/jobs/%d", id))
+		w := j.get(fmt.Sprintf("/api/v1/jobs/%d", id))
 		var job jobutil.Job
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &job) != nil {
 			t.Fatalf("GET /jobs/%d = %d: %s", id, w.Code, w.Body.String())
@@ -656,7 +656,7 @@ func TestVideoJourney(t *testing.T) {
 		if again.etag != first.etag || again.hash != first.hash || j.cacheEntries(t) != entries {
 			t.Errorf("%s: a second request was not a cache hit", rel)
 		}
-		w := j.do(http.MethodGet, "/api/v0/thumbnails/"+rel+"?size=lg", j.admin, nil, "", http.Header{"If-None-Match": {first.etag}})
+		w := j.do(http.MethodGet, "/api/v1/thumbnails/"+rel+"?size=lg", j.admin, nil, "", http.Header{"If-None-Match": {first.etag}})
 		if w.Code != http.StatusNotModified {
 			t.Errorf("%s: revalidating by ETag = %d, want 304", rel, w.Code)
 		}
@@ -728,7 +728,7 @@ func TestVideoJourney(t *testing.T) {
 
 	// The trim jobs are the admin's: the member neither sees them listed
 	// nor can read one.
-	w := j.do(http.MethodGet, "/api/v0/jobs?kind="+videos.TrimKind, j.member, nil, "", nil)
+	w := j.do(http.MethodGet, "/api/v1/jobs?kind="+videos.TrimKind, j.member, nil, "", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("member GET /jobs = %d: %s", w.Code, w.Body.String())
 	}
@@ -740,7 +740,7 @@ func TestVideoJourney(t *testing.T) {
 		t.Errorf("the member sees jobs %+v", memberJobs)
 	}
 	for _, id := range jobs {
-		if w := j.do(http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", id), j.member, nil, "", nil); w.Code != http.StatusNotFound {
+		if w := j.do(http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", id), j.member, nil, "", nil); w.Code != http.StatusNotFound {
 			t.Errorf("member GET /jobs/%d = %d, want 404: %s", id, w.Code, w.Body.String())
 		}
 	}
@@ -801,7 +801,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		// when it was taken (#3973), which is older than any thumbnail.
 		rel := pictured(t, "backup.webm", "av1-opus.webm", av1)
 		j.upload(t, dir, "?overwrite=true", part{"files", "backup.webm", fixture(t, "vp8-vorbis.webm")})
-		w := j.json(t, http.MethodPut, "/api/v0/files/modified-time", j.admin, map[string]any{
+		w := j.json(t, http.MethodPut, "/api/v1/files/modified-time", j.admin, map[string]any{
 			"filePath": rel, "modifiedAt": time.Now().Add(-365 * 24 * time.Hour).UTC().Format(time.RFC3339),
 		})
 		if w.Code != http.StatusOK && w.Code != http.StatusNoContent {
@@ -815,7 +815,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		// a move keeps its modified time.
 		other := pictured(t, "older.webm", "vp8-vorbis.webm", vp8)
 		rel := pictured(t, "moved-onto.webm", "av1-opus.webm", av1)
-		w := j.json(t, http.MethodPut, "/api/v0/files", j.admin, map[string]any{"oldFilePath": other, "newFilePath": rel})
+		w := j.json(t, http.MethodPut, "/api/v1/files", j.admin, map[string]any{"oldFilePath": other, "newFilePath": rel})
 		if w.Code != http.StatusAccepted && w.Code != http.StatusOK {
 			t.Fatalf("move = %d: %s", w.Code, w.Body.String())
 		}
@@ -826,7 +826,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 	t.Run("renamed away and another made in its place", func(t *testing.T) {
 		rel := pictured(t, "renamed.webm", "av1-opus.webm", av1)
 		moved := dir + "/renamed-away.webm"
-		w := j.json(t, http.MethodPut, "/api/v0/files", j.admin, map[string]any{"oldFilePath": rel, "newFilePath": moved})
+		w := j.json(t, http.MethodPut, "/api/v1/files", j.admin, map[string]any{"oldFilePath": rel, "newFilePath": moved})
 		if w.Code != http.StatusAccepted && w.Code != http.StatusOK {
 			t.Fatalf("rename = %d: %s", w.Code, w.Body.String())
 		}
@@ -838,7 +838,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 
 	t.Run("deleted and made again", func(t *testing.T) {
 		rel := pictured(t, "deleted.webm", "av1-opus.webm", av1)
-		w := j.do(http.MethodDelete, "/api/v0/files?filePaths="+url.QueryEscape(rel), j.admin, nil, "", nil)
+		w := j.do(http.MethodDelete, "/api/v1/files?filePaths="+url.QueryEscape(rel), j.admin, nil, "", nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("delete = %d: %s", w.Code, w.Body.String())
 		}
@@ -867,7 +867,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		if err := os.Chtimes(filepath.Join(j.filesDir, filepath.FromSlash(other)), old, old); err != nil {
 			t.Fatal(err)
 		}
-		w := j.json(t, http.MethodPut, "/api/v0/files", j.admin, map[string]any{"oldFilePath": other, "newFilePath": rel})
+		w := j.json(t, http.MethodPut, "/api/v1/files", j.admin, map[string]any{"oldFilePath": other, "newFilePath": rel})
 		if w.Code != http.StatusAccepted && w.Code != http.StatusOK {
 			t.Fatalf("move = %d: %s", w.Code, w.Body.String())
 		}

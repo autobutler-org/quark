@@ -69,7 +69,7 @@ func TestListBooks_Access(t *testing.T) {
 
 	list := func() []string {
 		t.Helper()
-		w := doGet(engine, "/api/v0/books")
+		w := doGet(engine, "/api/v1/books")
 		var books []books.BookJSON
 		if err := json.Unmarshal(w.Body.Bytes(), &books); w.Code != http.StatusOK || err != nil {
 			t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)
@@ -171,7 +171,7 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 		})),
 	)
 
-	w := doGet(engine, "/api/v0/books")
+	w := doGet(engine, "/api/v1/books")
 	var books []books.BookJSON
 	if err := json.Unmarshal(w.Body.Bytes(), &books); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)
@@ -238,32 +238,32 @@ func TestListBooks_IndexedAccess(t *testing.T) {
 		l.get(path, &out)
 		return groupsString(out)
 	}
-	if got := l.titles("/api/v0/books"); !slices.Equal(got, []string{"A", "B", "C"}) {
+	if got := l.titles("/api/v1/books"); !slices.Equal(got, []string{"A", "B", "C"}) {
 		t.Errorf("admin books = %v", got)
 	}
-	if got := groups("/api/v0/books/authors"); got != `[{"name":"Hidden Author","bookCount":1,"cover":{"relPath":"private/c.epub","deviceSerial":""}},`+
+	if got := groups("/api/v1/books/authors"); got != `[{"name":"Hidden Author","bookCount":1,"cover":{"relPath":"private/c.epub","deviceSerial":""}},`+
 		`{"name":"Private Author","bookCount":2,"cover":{"relPath":"private/c.epub","deviceSerial":""}},`+
 		`{"name":"Shared Author","bookCount":2,"cover":{"relPath":"shared/a.epub","deviceSerial":""}}]` {
 		t.Errorf("admin authors = %s", got)
 	}
 
 	l.principal = accessutil.Principal{UserID: user.ID}
-	if got := l.titles("/api/v0/books"); !slices.Equal(got, []string{"A", "B"}) {
+	if got := l.titles("/api/v1/books"); !slices.Equal(got, []string{"A", "B"}) {
 		t.Errorf("member books = %v", got)
 	}
 	var page []books.BookJSON
-	cursor := l.get("/api/v0/books?limit=1&sort=added", &page)
+	cursor := l.get("/api/v1/books?limit=1&sort=added", &page)
 	if len(page) != 1 || page[0].Title != "B" || cursor == "" {
 		t.Fatalf("member page 1 = %+v %q", page, cursor)
 	}
-	if next := l.get("/api/v0/books?limit=1&sort=added&cursor="+cursor, &page); len(page) != 1 || page[0].Title != "A" || next != "" {
+	if next := l.get("/api/v1/books?limit=1&sort=added&cursor="+cursor, &page); len(page) != 1 || page[0].Title != "A" || next != "" {
 		t.Errorf("member page 2 = %+v %q", page, next)
 	}
-	if got := groups("/api/v0/books/authors"); got != `[{"name":"Private Author","bookCount":1},`+
+	if got := groups("/api/v1/books/authors"); got != `[{"name":"Private Author","bookCount":1},`+
 		`{"name":"Shared Author","bookCount":2,"cover":{"relPath":"shared/a.epub","deviceSerial":""}}]` {
 		t.Errorf("member authors = %s", got)
 	}
-	if got := groups("/api/v0/books/series"); got != `[{"name":"Shared Series","bookCount":1,"cover":{"relPath":"shared/a.epub","deviceSerial":""}}]` {
+	if got := groups("/api/v1/books/series"); got != `[{"name":"Shared Series","bookCount":1,"cover":{"relPath":"shared/a.epub","deviceSerial":""}}]` {
 		t.Errorf("member series = %s", got)
 	}
 
@@ -273,10 +273,10 @@ func TestListBooks_IndexedAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.principal = accessutil.Principal{UserID: other.ID}
-	if got := l.titles("/api/v0/books"); len(got) != 0 {
+	if got := l.titles("/api/v1/books"); len(got) != 0 {
 		t.Errorf("no grant books = %v", got)
 	}
-	for _, path := range []string{"/api/v0/books/authors", "/api/v0/books/series"} {
+	for _, path := range []string{"/api/v1/books/authors", "/api/v1/books/series"} {
 		if got := groups(path); got != "[]" {
 			t.Errorf("no grant %s = %s", path, got)
 		}

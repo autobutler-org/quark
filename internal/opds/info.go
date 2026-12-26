@@ -26,7 +26,7 @@ type SetupGuide struct {
 	Steps  string `json:"steps"`
 }
 
-// SetupInfo is what GET /api/v0/opds/info returns for the Reading apps &
+// SetupInfo is what GET /api/v1/opds/info returns for the Reading apps &
 // e-readers setup sheet.
 type SetupInfo struct {
 	CatalogPath string           `json:"catalogPath"`

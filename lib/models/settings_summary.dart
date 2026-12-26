@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// The lightweight overview returned by `GET /api/v0/settings/summary` (#5170)
+/// The lightweight overview returned by `GET /api/v1/settings/summary` (#5170)
 /// for the Settings hub's summary card and live row status lines.
 ///
 /// Health and disk space are returned for every signed-in account. Admin-only
@@ -21,7 +21,7 @@ class SettingsSummary {
     this.stagedVersion = '',
   });
 
-  /// Parses the JSON object returned by `GET /api/v0/settings/summary`.
+  /// Parses the JSON object returned by `GET /api/v1/settings/summary`.
   factory SettingsSummary.fromJson(Map<String, dynamic> json) {
     return SettingsSummary(
       healthy: json['healthy'] as bool? ?? true,

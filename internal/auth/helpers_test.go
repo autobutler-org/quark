@@ -24,7 +24,7 @@ func TestIsTLS_ForwardedProtoNeedsTrustedPeer(t *testing.T) {
 	}
 	for _, tc := range cases {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = httptest.NewRequest(http.MethodPost, "/api/v0/auth/login", nil)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
 		c.Request.RemoteAddr = tc.remoteAddr
 		c.Request.Header.Set("X-Forwarded-Proto", "https")
 		if got := isTLS(c); got != tc.want {

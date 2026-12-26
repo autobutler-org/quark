@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/hostname_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 import '../support/fake_quark_http.dart';
 
-/// #2344: the admin-only `/api/v0/hostname` routes, as the app reads them.
+/// #2344: the admin-only `/api/v1/hostname` routes, as the app reads them.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -30,7 +31,7 @@ void main() {
     });
     final status = await HostnameService.getStatus();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/hostname');
+    expect(requests.single.url.path, '$apiBasePath/hostname');
     expect(status.available, isTrue);
     expect(status.hostname, 'quark');
     expect(status.advertisedHostname, 'quark-2');
@@ -58,7 +59,7 @@ void main() {
     });
     final status = await HostnameService.setHostname('kitchen');
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/hostname');
+    expect(requests.single.url.path, '$apiBasePath/hostname');
     expect(jsonDecode(requests.single.body), {'hostname': 'kitchen'});
     expect(status.hostname, 'kitchen');
     expect(status.networkName, 'kitchen-2');

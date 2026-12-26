@@ -52,7 +52,7 @@ them.
 4. **Two distinct `429` limits exist on the server:**
    - **Per-account write rate limiter (#2485):** burst of 100, then 10 requests/second per route (`ChatWriteRate` and
      `ChatWriteBurst` in `pkg/util/deputil`), in memory, returning `429` with **no** `Retry-After` header.
-   - **Per-channel slow mode (#4434):** `SlowModeError` on `POST /api/v0/chat/channels/:id/messages`, returning `429`
+   - **Per-channel slow mode (#4434):** `SlowModeError` on `POST /api/v1/chat/channels/:id/messages`, returning `429`
      **with** a `Retry-After` header (`handlers_messages.go`), scoped to that channel only.
 5. **The events socket has no replay.** `EventsService` emits a local `resync` on every reconnect, and the Quark emits
    `resync` when a subscriber falls behind. Multi-instance event delivery (#2965) is already shipped. Clients always
@@ -118,7 +118,7 @@ nextAttemptAt     optional UTC timestamp (backoff or slow-mode Retry-After deadl
 ```
 
 Because `ciphertext` is already sealed under the channel key (using `ChatCrypto.messageAad` v1 for channel messages or
-v2 with `rootId` for branch replies), the outbox holds the exact bytes `POST /api/v0/chat/channels/:id/messages` will
+v2 with `rootId` for branch replies), the outbox holds the exact bytes `POST /api/v1/chat/channels/:id/messages` will
 send — including quote-reply `replyTo`, bundled `sticker`, and any already-fetched link `preview` inside the existing
 v1 JSON message payload. The UI reads the row's display text in memory by opening `ciphertext` with the channel key on
 demand (just as it opens cached history rows), so plaintext never sits on disk.
@@ -218,7 +218,7 @@ The backend contract required for duplicate-free reconnect flushing is **already
 2. PostgreSQL enforces `CREATE UNIQUE INDEX idx_chat_messages_client_message_id ON chat_messages (channel_id, author_id, client_message_id)`
    (migration `039_chat_message_client_id`). Different authors or channels never collide; a device's own 128-bit random
    IDs never collide across devices.
-3. On `POST /api/v0/chat/channels/:id/messages`, `internal/chat/service.go` (`PostMessage`) inserts inside a transaction.
+3. On `POST /api/v1/chat/channels/:id/messages`, `internal/chat/service.go` (`PostMessage`) inserts inside a transaction.
    If the unique index triggers, `repeatedPost` looks up `(channel_id, author_id, client_message_id)` first:
    - Returns the existing stored row (including its original `id`, `createdAt`, `ciphertext`, or tombstone if the user
      already deleted it) with `Repeated: true` -> HTTP **`200 OK`**.
@@ -332,7 +332,7 @@ Three distinct cases happen around a connection drop:
 3. **You want to edit or delete an already-stored message while offline:**
    - **Recommendation: disable Edit, Delete, and Reactions on stored messages while offline**, with a clear tooltip or
      notice (*"Connect to your Quark to edit or delete sent messages."*).
-   - Why not queue them in v1? `PUT /api/v0/chat/messages/:id` (`EditMessage`) replaces ciphertext in place with no
+   - Why not queue them in v1? `PUT /api/v1/chat/messages/:id` (`EditMessage`) replaces ciphertext in place with no
      idempotency key or conflict check, so a delayed offline edit could silently overwrite a newer edit made from
      another device or collide with a deletion/auto-delete; deleting a message is a privacy action whose completion
      should be confirmed honestly rather than appearing deleted locally while remaining live on the Quark for hours;

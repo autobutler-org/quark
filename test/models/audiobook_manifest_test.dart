@@ -3,7 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/audiobook_manifest.dart';
 
-/// [AudiobookManifest]: parsing `GET /api/v0/playback/audiobook`, converting
+/// [AudiobookManifest]: parsing `GET /api/v1/playback/audiobook`, converting
 /// between aggregate book offsets and per-file offsets, and producing queue
 /// tracks and unified chapters (#4932).
 void main() {

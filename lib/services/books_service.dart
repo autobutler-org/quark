@@ -11,6 +11,7 @@ import 'package:quark/models/book_edit.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/playback_position_service.dart';
@@ -18,7 +19,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show BookEditValue, BookKindFilter, BookStatusFilter;
 
-/// The books API: `GET /api/v0/books`, every PDF and EPUB on every managed
+/// The books API: `GET /api/v1/books`, every PDF and EPUB on every managed
 /// drive that the signed-in user can read, with its title, authors and the
 /// user's reading progress (#1678, #3712, #4886).
 ///
@@ -36,7 +37,7 @@ class BooksService with AuthenticatedService {
   /// [filters]' search, reading state and kind (#4892). [BookFilters.drive]
   /// is the caller's to apply; the API has no drive filter.
   ///
-  /// api: GET /api/v0/books
+  /// api: GET /api/v1/books
   static Future<List<Book>> list(
     BookSort sort, [
     BookFilters filters = const BookFilters(),
@@ -56,7 +57,7 @@ class BooksService with AuthenticatedService {
     };
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
-        path: '/api/v0/books',
+        path: '$apiBasePath/books',
         queryParameters: {
           'sort': sort.id,
           if (filters.query.isNotEmpty) 'q': filters.query,
@@ -82,11 +83,11 @@ class BooksService with AuthenticatedService {
   /// reader started and finished it. Null when the Quark has not read the
   /// book yet, as while a drive's first scan runs.
   ///
-  /// api: GET /api/v0/books/details
+  /// api: GET /api/v1/books/details
   static Future<BookDetails?> details(Book book) async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
-        path: '/api/v0/books/details',
+        path: '$apiBasePath/books/details',
         queryParameters: {
           'path': book.path,
           if (book.deviceSerial.isNotEmpty) 'serial': book.deviceSerial,
@@ -106,7 +107,7 @@ class BooksService with AuthenticatedService {
   /// [book]'s title, authors and series as they read now, beside what the
   /// book itself says (#5228). For someone who can change the book.
   ///
-  /// api: GET /api/v0/books/edits
+  /// api: GET /api/v1/books/edits
   static Future<BookEdit> getEdit(Book book) async => _edit(
     await instance.authenticatedGet(_editUri(book)),
     'get a book\'s own details',
@@ -115,11 +116,11 @@ class BooksService with AuthenticatedService {
   /// Corrects how [book]'s details read, for everyone who can see it. A
   /// field that matches what the book says is not a correction.
   ///
-  /// api: PUT /api/v0/books/edits
+  /// api: PUT /api/v1/books/edits
   static Future<BookEdit> saveEdit(Book book, BookEditValue value) async =>
       _edit(
         await instance.authenticatedPut(
-          apiBaseUri.replace(path: '/api/v0/books/edits'),
+          apiBaseUri.replace(path: '$apiBasePath/books/edits'),
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode({
             'relPath': book.path,
@@ -136,7 +137,7 @@ class BooksService with AuthenticatedService {
   /// Makes [picture] the cover of [book] for everyone who can see it
   /// (#5229). The Quark keeps its own copy, scaled down.
   ///
-  /// api: PUT /api/v0/books/cover
+  /// api: PUT /api/v1/books/cover
   static Future<BookEdit> saveCover(Book book, Uint8List picture) async {
     final request = http.MultipartRequest('PUT', _editUri(book, 'cover'))
       ..files.add(
@@ -150,7 +151,7 @@ class BooksService with AuthenticatedService {
 
   /// Drops the cover someone chose for [book], so it shows its own.
   ///
-  /// api: DELETE /api/v0/books/cover
+  /// api: DELETE /api/v1/books/cover
   static Future<BookEdit> dropCover(Book book) async => _edit(
     await instance.authenticatedDelete(_editUri(book, 'cover')),
     'use a book\'s own cover',
@@ -158,7 +159,7 @@ class BooksService with AuthenticatedService {
 
   /// Drops every correction to [book], its cover included, so it shows its own details.
   ///
-  /// api: DELETE /api/v0/books/edits
+  /// api: DELETE /api/v1/books/edits
   static Future<BookEdit> dropEdit(Book book) async => _edit(
     await instance.authenticatedDelete(_editUri(book)),
     'use a book\'s own details',
@@ -169,7 +170,7 @@ class BooksService with AuthenticatedService {
   ///
   /// api: none
   static Uri _editUri(Book book, [String what = 'edits']) => apiBaseUri.replace(
-    path: '/api/v0/books/$what',
+    path: '$apiBasePath/books/$what',
     queryParameters: {
       'path': book.path,
       if (book.deviceSerial.isNotEmpty) 'serial': book.deviceSerial,
@@ -190,7 +191,7 @@ class BooksService with AuthenticatedService {
   /// forgets the reader's place in it too. Audiobooks store their progress in
   /// playback state, so they go through [PlaybackPositionService.setWatched].
   ///
-  /// api: PUT /api/v0/reading/finished
+  /// api: PUT /api/v1/reading/finished
   static Future<void> setFinished(Book book, {required bool finished}) async {
     if (book.isAudiobook) {
       await PlaybackPositionService.setWatched(
@@ -201,7 +202,7 @@ class BooksService with AuthenticatedService {
       return;
     }
     final response = await instance.authenticatedPut(
-      apiBaseUri.replace(path: '/api/v0/reading/finished'),
+      apiBaseUri.replace(path: '$apiBasePath/reading/finished'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'relPath': book.path,
@@ -217,18 +218,18 @@ class BooksService with AuthenticatedService {
   /// Lists every author with a book the signed-in reader can read, by name
   /// without case (#4886). Books that name no author are not in it.
   ///
-  /// api: GET /api/v0/books/authors
+  /// api: GET /api/v1/books/authors
   static Future<List<BookGroup>> listAuthors() => _listGroups('authors');
 
   /// Corrects every book by [from] that the reader can change so it is by [to]
   /// (#5230), joining the two when [to] is already an author. All of them
   /// change or none does.
   ///
-  /// api: POST /api/v0/books/authors/rename
+  /// api: POST /api/v1/books/authors/rename
   static Future<AuthorRename> renameAuthor(String from, String to) async =>
       _renamed(
         await instance.authenticatedPost(
-          apiBaseUri.replace(path: '/api/v0/books/authors/rename'),
+          apiBaseUri.replace(path: '$apiBasePath/books/authors/rename'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({'from': from, 'to': to}),
         ),
@@ -237,11 +238,11 @@ class BooksService with AuthenticatedService {
 
   /// Puts back what [rename] changed.
   ///
-  /// api: POST /api/v0/books/authors/rename/undo
+  /// api: POST /api/v1/books/authors/rename/undo
   static Future<AuthorRename> undoRenameAuthor(AuthorRename rename) async =>
       _renamed(
         await instance.authenticatedPost(
-          apiBaseUri.replace(path: '/api/v0/books/authors/rename/undo'),
+          apiBaseUri.replace(path: '$apiBasePath/books/authors/rename/undo'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({'before': rename.before}),
         ),
@@ -265,7 +266,7 @@ class BooksService with AuthenticatedService {
   /// Lists every series with a book the signed-in reader can read, by name
   /// without case (#4886).
   ///
-  /// api: GET /api/v0/books/series
+  /// api: GET /api/v1/books/series
   static Future<List<BookGroup>> listSeries() => _listGroups('series');
 
   /// Lists `/books/<kind>`, the authors or the series.
@@ -273,7 +274,7 @@ class BooksService with AuthenticatedService {
   /// api: none
   static Future<List<BookGroup>> _listGroups(String kind) async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.replace(path: '/api/v0/books/$kind'),
+      apiBaseUri.replace(path: '$apiBasePath/books/$kind'),
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'list book $kind');
@@ -289,10 +290,10 @@ class BooksService with AuthenticatedService {
 
   /// Lists the signed-in reader's collections, by name.
   ///
-  /// api: GET /api/v0/books/collections
+  /// api: GET /api/v1/books/collections
   static Future<List<BookCollection>> listCollections() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.replace(path: '/api/v0/books/collections'),
+      apiBaseUri.replace(path: '$apiBasePath/books/collections'),
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'list book collections');
@@ -308,10 +309,10 @@ class BooksService with AuthenticatedService {
 
   /// Makes an empty collection called [name].
   ///
-  /// api: POST /api/v0/books/collections
+  /// api: POST /api/v1/books/collections
   static Future<BookCollection> createCollection(String name) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.replace(path: '/api/v0/books/collections'),
+      apiBaseUri.replace(path: '$apiBasePath/books/collections'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'name': name}),
     );
@@ -320,10 +321,10 @@ class BooksService with AuthenticatedService {
 
   /// Renames the collection [id] to [name].
   ///
-  /// api: PATCH /api/v0/books/collections/{id}
+  /// api: PATCH /api/v1/books/collections/{id}
   static Future<BookCollection> renameCollection(int id, String name) async {
     final response = await instance.authenticatedPatch(
-      apiBaseUri.replace(path: '/api/v0/books/collections/$id'),
+      apiBaseUri.replace(path: '$apiBasePath/books/collections/$id'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'name': name}),
     );
@@ -332,10 +333,10 @@ class BooksService with AuthenticatedService {
 
   /// Deletes the collection [id]. Its books stay where they are.
   ///
-  /// api: DELETE /api/v0/books/collections/{id}
+  /// api: DELETE /api/v1/books/collections/{id}
   static Future<void> deleteCollection(int id) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.replace(path: '/api/v0/books/collections/$id'),
+      apiBaseUri.replace(path: '$apiBasePath/books/collections/$id'),
     );
     if (response.statusCode != 204 && response.statusCode != 200) {
       throw ApiException(response.statusCode, 'delete a book collection');
@@ -344,10 +345,10 @@ class BooksService with AuthenticatedService {
 
   /// Lists the books in the collection [id], the oldest added first.
   ///
-  /// api: GET /api/v0/books/collections/{id}/books
+  /// api: GET /api/v1/books/collections/{id}/books
   static Future<List<Book>> listCollectionBooks(int id) async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.replace(path: '/api/v0/books/collections/$id/books'),
+      apiBaseUri.replace(path: '$apiBasePath/books/collections/$id/books'),
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, "list a collection's books");
@@ -364,13 +365,13 @@ class BooksService with AuthenticatedService {
   /// Puts [books] in the collection [id]; a book already in it stays where
   /// it is. Answers the collection with its new count.
   ///
-  /// api: POST /api/v0/books/collections/{id}/books
+  /// api: POST /api/v1/books/collections/{id}/books
   static Future<BookCollection> addToCollection(
     int id,
     List<Book> books,
   ) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.replace(path: '/api/v0/books/collections/$id/books'),
+      apiBaseUri.replace(path: '$apiBasePath/books/collections/$id/books'),
       headers: const {'Content-Type': 'application/json'},
       body: _bookRefs(books),
     );
@@ -380,13 +381,13 @@ class BooksService with AuthenticatedService {
   /// Takes [books] out of the collection [id], leaving the files alone.
   /// Answers the collection with its new count.
   ///
-  /// api: DELETE /api/v0/books/collections/{id}/books
+  /// api: DELETE /api/v1/books/collections/{id}/books
   static Future<BookCollection> removeFromCollection(
     int id,
     List<Book> books,
   ) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.replace(path: '/api/v0/books/collections/$id/books'),
+      apiBaseUri.replace(path: '$apiBasePath/books/collections/$id/books'),
       headers: const {'Content-Type': 'application/json'},
       body: _bookRefs(books),
     );

@@ -2,6 +2,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -137,7 +138,7 @@ void main() {
       serial: 'USB1',
     );
 
-    expect(url.path, '/api/v0/photos/motion-video');
+    expect(url.path, '$apiBasePath/photos/motion-video');
     expect(url.queryParameters['relPath'], 'trip/MVIMG 1.jpg');
     expect(url.queryParameters['serial'], 'USB1');
   });

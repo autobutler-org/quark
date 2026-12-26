@@ -50,7 +50,7 @@ class DeviceLibrary {
 }
 
 /// One device an account copies photos from, as
-/// `GET /api/v0/photos/backup-devices` lists it (#3569, #3701): what the Quark
+/// `GET /api/v1/photos/backup-devices` lists it (#3569, #3701): what the Quark
 /// holds from it, beside what the device last said about its own library.
 class PhotoBackupDevice {
   /// Creates a device.
@@ -152,7 +152,7 @@ class PhotoBackupDevice {
       raw is String && raw.isNotEmpty ? DateTime.parse(raw) : null;
 }
 
-/// Full response from `GET /api/v0/photos/backup-devices` (#3701): per-device
+/// Full response from `GET /api/v1/photos/backup-devices` (#3701): per-device
 /// records plus the account-level library index and offline-drive summary.
 class BackupDevicesStatusResponse {
   /// Creates a response.

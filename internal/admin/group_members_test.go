@@ -39,8 +39,8 @@ func TestGroupMembers_Endpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	family := "/api/v0/admin/groups/" + strconv.FormatInt(created.Group.ID, 10) + "/members/"
-	everyone := "/api/v0/admin/groups/" + strconv.FormatInt(groups.Groups[0].ID, 10) + "/members/"
+	family := "/api/v1/admin/groups/" + strconv.FormatInt(created.Group.ID, 10) + "/members/"
+	everyone := "/api/v1/admin/groups/" + strconv.FormatInt(groups.Groups[0].ID, 10) + "/members/"
 	expect := func(step string, method, path string, code int, err error, events ...eventbus.Event) {
 		t.Helper()
 		w := h.do(method, path)
@@ -66,11 +66,11 @@ func TestGroupMembers_Endpoints(t *testing.T) {
 	expect("add again", http.MethodPut, family+userID("member"), http.StatusNoContent, nil)
 	expect("add pending", http.MethodPut, family+userID("waiting"), http.StatusNotFound, authutil.ErrUserNotFound)
 	expect("add missing", http.MethodPut, family+"999", http.StatusNotFound, authutil.ErrUserNotFound)
-	expect("add to missing group", http.MethodPut, "/api/v0/admin/groups/999/members/"+userID("member"), http.StatusNotFound, admin.ErrGroupNotFound)
+	expect("add to missing group", http.MethodPut, "/api/v1/admin/groups/999/members/"+userID("member"), http.StatusNotFound, admin.ErrGroupNotFound)
 	expect("add to everyone", http.MethodPut, everyone+userID("member"), http.StatusBadRequest, admin.ErrBuiltinGroup)
 	expect("remove from everyone", http.MethodDelete, everyone+userID("member"), http.StatusBadRequest, admin.ErrBuiltinGroup)
 
-	w := h.do(http.MethodGet, "/api/v0/admin/groups")
+	w := h.do(http.MethodGet, "/api/v1/admin/groups")
 	if want := `"members":[{"id":` + userID("member") + `,"username":"member"}]`; w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 		t.Errorf("list = %d %s, want %s", w.Code, w.Body.String(), want)
 	}
@@ -127,7 +127,7 @@ func TestGroupChanges_ReloadFeedReaders(t *testing.T) {
 		}
 	}
 	member := strconv.FormatInt(user.ID, 10)
-	path := "/api/v0/admin/groups/" + strconv.FormatInt(family.Group.ID, 10)
+	path := "/api/v1/admin/groups/" + strconv.FormatInt(family.Group.ID, 10)
 
 	if w := h.do(http.MethodPut, path+"/members/"+member); w.Code != http.StatusNoContent {
 		t.Fatalf("add = %d %s", w.Code, w.Body.String())
@@ -138,7 +138,7 @@ func TestGroupChanges_ReloadFeedReaders(t *testing.T) {
 	}
 	feedChanged("remove", drain(), eventbus.FeedChanged{UserID: user.ID})
 
-	if w := h.do(http.MethodPut, "/api/v0/admin/groups/"+strconv.FormatInt(quiet.Group.ID, 10)+"/members/"+member); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodPut, "/api/v1/admin/groups/"+strconv.FormatInt(quiet.Group.ID, 10)+"/members/"+member); w.Code != http.StatusNoContent {
 		t.Fatalf("add to quiet = %d", w.Code)
 	}
 	if got := drain(); len(got) != 1 || got[0].Kind != eventbus.EventAccessChanged {
@@ -195,8 +195,8 @@ func TestAdminChanges_ReloadFeeds(t *testing.T) {
 		}
 	}
 
-	step("promote", "/api/v0/admin/promote/member", false)
-	step("demote", "/api/v0/admin/demote/member", false)
+	step("promote", "/api/v1/admin/promote/member", false)
+	step("demote", "/api/v1/admin/demote/member", false)
 
 	feed, err := h.database.Queries.CreateFeed(ctx, db.CreateFeedParams{UserID: h.adminID, Url: "https://203.0.113.5/town.xml"})
 	if err != nil {
@@ -210,6 +210,6 @@ func TestAdminChanges_ReloadFeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = drain()
-	step("promote", "/api/v0/admin/promote/member", true)
-	step("demote", "/api/v0/admin/demote/member", true)
+	step("promote", "/api/v1/admin/promote/member", true)
+	step("demote", "/api/v1/admin/demote/member", true)
 }

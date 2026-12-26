@@ -74,11 +74,11 @@ PostgreSQL), the `MediaKind` bit set, NULL until the file has been read:
 
 ## API
 
-- **`GET /api/v0/photos?kind=<kind>`** filters the existing listing: `videos`, `live`, `screenshots`, `raw`,
+- **`GET /api/v1/photos?kind=<kind>`** filters the existing listing: `videos`, `live`, `screenshots`, `raw`,
   `panoramas`, `selfies`, `slow-motion`. Sort, paging, search (`q`), tags, favorites and the access filter work
   unchanged. `kind=videos` and `kind=slow-motion` list videos whatever `includeVideos` says. An unknown kind is a
   400. `GET /photos/timeline` takes it too, since it shares the listing's parameters.
-- **`GET /api/v0/photos/kinds`** returns `{counts, pending}`: a count per kind for the calling account, counting
+- **`GET /api/v1/photos/kinds`** returns `{counts, pending}`: a count per kind for the calling account, counting
   only what it can read in its library (folders setting and `collection` apply), and how many files have not had
   their headers read. A file not read yet counts only under the kinds its name and type give it.
 

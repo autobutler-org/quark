@@ -8,7 +8,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
-// Deps holds the dependencies required by the /api/v0/access router.
+// Deps holds the dependencies required by the /api/v1/access router.
 type Deps struct {
 	Database *db.DatabaseSqlc
 	EventBus *eventbus.Bus

@@ -44,7 +44,7 @@ func newCookieEngine(t *testing.T) (*gin.Engine, string) {
 	})
 	t.Cleanup(bg.Wait)
 	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
-	api := engine.Group("/api/v0")
+	api := engine.Group("/api/v1")
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/protected", ok))
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodPost, "/protected", ok))
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/events", ok, serverutil.WithQueryToken()))
@@ -74,7 +74,7 @@ func TestSessionCookie_LoginToLogout(t *testing.T) {
 	engine, _ := newCookieEngine(t)
 
 	body, _ := json.Marshal(map[string]string{"username": "admin", "authKey": dbtest.AuthKey("SecurePass1!")})
-	login := httptest.NewRequest(http.MethodPost, "/api/v0/auth/login", bytes.NewReader(body))
+	login := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(body))
 	login.Header.Set("Content-Type", "application/json")
 	w := doMiddlewareReq(engine, login)
 	if w.Code != http.StatusOK {
@@ -105,18 +105,18 @@ func TestSessionCookie_LoginToLogout(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "session", Value: cookie.Value})
 		return req
 	}
-	if w := doMiddlewareReq(engine, withCookie(http.MethodGet, "/api/v0/protected")); w.Code != http.StatusOK {
+	if w := doMiddlewareReq(engine, withCookie(http.MethodGet, "/api/v1/protected")); w.Code != http.StatusOK {
 		t.Fatalf("cookie alone = %d, want 200", w.Code)
 	}
 
-	w = doMiddlewareReq(engine, withCookie(http.MethodPost, "/api/v0/auth/logout"))
+	w = doMiddlewareReq(engine, withCookie(http.MethodPost, "/api/v1/auth/logout"))
 	if w.Code != http.StatusOK {
 		t.Fatalf("logout = %d: %s", w.Code, w.Body.String())
 	}
 	if cleared := sessionCookie(t, w); cleared.Value != "" || cleared.MaxAge >= 0 || !cleared.HttpOnly {
 		t.Errorf("logout cookie = %+v, want an expired, empty, HttpOnly one", cleared)
 	}
-	if w := doMiddlewareReq(engine, withCookie(http.MethodGet, "/api/v0/protected")); w.Code != http.StatusUnauthorized {
+	if w := doMiddlewareReq(engine, withCookie(http.MethodGet, "/api/v1/protected")); w.Code != http.StatusUnauthorized {
 		t.Errorf("cookie after logout = %d, want 401", w.Code)
 	}
 }
@@ -127,7 +127,7 @@ func TestSessionCookie_SecureOverTLS(t *testing.T) {
 	engine, _ := newCookieEngine(t)
 
 	body, _ := json.Marshal(map[string]string{"username": "admin", "authKey": dbtest.AuthKey("SecurePass1!")})
-	login := httptest.NewRequest(http.MethodPost, "https://quark.local/api/v0/auth/login", bytes.NewReader(body))
+	login := httptest.NewRequest(http.MethodPost, "https://quark.local/api/v1/auth/login", bytes.NewReader(body))
 	login.Header.Set("Content-Type", "application/json")
 	w := doMiddlewareReq(engine, login)
 	if w.Code != http.StatusOK {
@@ -144,14 +144,14 @@ func TestSessionCookie_SecureOverTLS(t *testing.T) {
 func TestLogout_EndsTheCookieSessionBesideAStaleBearer(t *testing.T) {
 	engine, token := newCookieEngine(t)
 
-	logout := httptest.NewRequest(http.MethodPost, "/api/v0/auth/logout", nil)
+	logout := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
 	logout.Header.Set("Authorization", "Bearer stale")
 	logout.AddCookie(&http.Cookie{Name: "session", Value: token})
 	if w := doMiddlewareReq(engine, logout); w.Code != http.StatusOK {
 		t.Fatalf("logout = %d: %s", w.Code, w.Body.String())
 	}
 
-	after := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+	after := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 	after.Header.Set("Authorization", "Bearer "+token)
 	if w := doMiddlewareReq(engine, after); w.Code != http.StatusUnauthorized {
 		t.Errorf("session after logout = %d, want 401", w.Code)
@@ -185,9 +185,9 @@ func TestRequireAuth_CookieRefusesCrossOrigin(t *testing.T) {
 		{name: "same site, another port", method: http.MethodPost, cookie: true, headers: map[string]string{"Origin": "http://example.com:8081"}, want: http.StatusForbidden},
 		{name: "browser says same-site", method: http.MethodPost, cookie: true, headers: map[string]string{"Sec-Fetch-Site": "same-site"}, want: http.StatusForbidden},
 		{name: "cross-origin read", method: http.MethodGet, cookie: true, headers: map[string]string{"Origin": "https://evil.example"}, want: http.StatusOK},
-		{name: "cross-origin WebSocket", method: http.MethodGet, path: "/api/v0/events", cookie: true, headers: map[string]string{"Origin": "https://evil.example", "Upgrade": "websocket"}, want: http.StatusForbidden},
-		{name: "same-origin WebSocket", method: http.MethodGet, path: "/api/v0/events", cookie: true, headers: map[string]string{"Origin": sameOrigin, "Upgrade": "websocket"}, want: http.StatusOK},
-		{name: "cross-origin WebSocket with its own token", method: http.MethodGet, path: "/api/v0/events?token=" + token, cookie: true, headers: map[string]string{"Origin": "http://example.com:8081", "Upgrade": "websocket"}, want: http.StatusOK},
+		{name: "cross-origin WebSocket", method: http.MethodGet, path: "/api/v1/events", cookie: true, headers: map[string]string{"Origin": "https://evil.example", "Upgrade": "websocket"}, want: http.StatusForbidden},
+		{name: "same-origin WebSocket", method: http.MethodGet, path: "/api/v1/events", cookie: true, headers: map[string]string{"Origin": sameOrigin, "Upgrade": "websocket"}, want: http.StatusOK},
+		{name: "cross-origin WebSocket with its own token", method: http.MethodGet, path: "/api/v1/events?token=" + token, cookie: true, headers: map[string]string{"Origin": "http://example.com:8081", "Upgrade": "websocket"}, want: http.StatusOK},
 		{name: "cross-origin bearer", method: http.MethodPost, headers: map[string]string{"Origin": "chrome-extension://abcdefghijklmnop", "Authorization": "Bearer " + token}, want: http.StatusOK},
 		{name: "cross-origin bearer beside the cookie", method: http.MethodPost, cookie: true, headers: map[string]string{"Origin": "http://example.com:8081", "Authorization": "Bearer " + token}, want: http.StatusOK},
 		{name: "cross-origin stale bearer beside the cookie", method: http.MethodPost, cookie: true, headers: map[string]string{"Origin": "https://evil.example", "Authorization": "Bearer stale"}, want: http.StatusForbidden},
@@ -196,7 +196,7 @@ func TestRequireAuth_CookieRefusesCrossOrigin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := tc.path
 			if path == "" {
-				path = "/api/v0/protected"
+				path = "/api/v1/protected"
 			}
 			req := httptest.NewRequest(tc.method, path, nil)
 			for name, value := range tc.headers {

@@ -24,7 +24,7 @@ typedef ApiExplorerResponse = ({
 /// the user out with [UnauthorizedException] like everywhere else.
 ///
 /// The body is streamed and read only up to a cap, then the stream is
-/// canceled, so a file download or the `/api/v0/events` stream costs at most
+/// canceled, so a file download or the `/api/v1/events` stream costs at most
 /// [ApiExplorerConfig.maxResponseBytes] of memory and
 /// [ApiExplorerConfig.maxResponseReadTime] of waiting.
 class ApiExplorerService with AuthenticatedService {

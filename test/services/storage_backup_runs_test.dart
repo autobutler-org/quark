@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -54,7 +55,7 @@ void main() {
     expect(requests.single.method, 'GET');
     expect(
       requests.single.url.path,
-      '/api/v0/storage/devices/snapshot-backup/runs',
+      '$apiBasePath/storage/devices/snapshot-backup/runs',
     );
     expect(requests.single.url.queryParameters, {'deviceSerial': 'USB2'});
     expect(runs.map((r) => r.folder), ['2026-11-02 09.00', '2026-10-26 09.00']);

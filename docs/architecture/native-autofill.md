@@ -12,7 +12,7 @@ pin and answer OS autofill requests offline without booting a Flutter engine or 
 ```mermaid
 flowchart TB
     subgraph Server["Quark server (ciphertext + opaque manifest)"]
-        api["GET /api/v0/vault/state<br/>POST /api/v0/vault/commit"]
+        api["GET /api/v1/vault/state<br/>POST /api/v1/vault/commit"]
     end
 
     subgraph Flutter["Quark Flutter app (Dart + libsodium)"]
@@ -89,8 +89,8 @@ security goals while avoiding third-party native crypto libraries and keeping bo
   unkeyed BLAKE2b-256 for domain-separated item digests and `headHash`). Zero third-party Swift, CocoaPods, or
   Maven/Gradle dependencies were added.
 - **Android save exception (#3602, #5486):** Saving a brand-new login must verify the live vault's signed
-  manifest and head pin (`GET /api/v0/vault/state`), encrypt a new Plaintext Layout 1 item, commit the updated
-  manifest atomically via `POST /api/v0/vault/commit` using the signed-in session (refusing to sign over a
+  manifest and head pin (`GET /api/v1/vault/state`), encrypt a new Plaintext Layout 1 item, commit the updated
+  manifest atomically via `POST /api/v1/vault/commit` using the signed-in session (refusing to sign over a
   rolled-back, forked, or tampered vault), advance the local head pin, and refresh the shared cache. Instead of
   copying session tokens into native code or maintaining an offline outbox, `VaultAutofillSaveBridge` hands the
   confirmed save to the live Flutter engine or starts a short-lived headless Flutter engine
@@ -151,7 +151,7 @@ Managed by `VaultAutofillController` (`lib/controllers/vault_autofill_controller
 
 - **Schema 1 JSON (`vault-autofill/<accountKey>.json`):** Stores `schema` (`1`), normalized `host`,
   `username`, base64 `keyFingerprint`, UTC `syncedAt`, `counter` (`int`, `0` for legacy pre-manifest vaults),
-  nullable base64 `manifest` (the signed binary manifest returned by `GET /api/v0/vault/state`), and `items`
+  nullable base64 `manifest` (the signed binary manifest returned by `GET /api/v1/vault/state`), and `items`
   (exact `id`, `ciphertext`, `nonce`, and `formatVersion`). Pre-#5486 cache files omitting `counter` and
   `manifest` decode with `counter = 0` and `manifest = null`. Never stores plaintext entries, passwords,
   session tokens, `wrappedByPassword`, or `kdfParams`.
@@ -164,7 +164,7 @@ Managed by `VaultAutofillController` (`lib/controllers/vault_autofill_controller
     active account's snapshot file is kept (`write` removes other account snapshots while preserving Android's
     non-secret sidecar files `pending-app-links.json` and `assetlinks-cache.json`).
   - **Web and desktop:** No-op stub.
-- **Refresh, integrity gating, and staleness:** Refreshes from `GET /api/v0/vault/state` on startup, unlock,
+- **Refresh, integrity gating, and staleness:** Refreshes from `GET /api/v1/vault/state` on startup, unlock,
   local edits, and `vault_changed` / `resync` events even while the vault is locked, without prompting for
   biometrics. Before writing the cache, `VaultAutofillController` verifies the served state against
   `VaultIntegrityPinStore` via `VaultIntegrityCodec.verifyUnkeyedState` (plus keyed MAC verification via
@@ -364,9 +364,9 @@ readers wipe key and plaintext buffers on every path and redact secrets from str
     site or app name, and the username — never the password.
   - Confirming requires either per-use `BIOMETRIC_STRONG` `CryptoObject` unlock or Quark password unlock, then
     dispatches over `org.autobutler/vault_autofill_save` to the live Flutter engine or a short-lived headless
-    engine (`vaultAutofillSaveBackgroundMain`), which verifies `GET /api/v0/vault/state` against the stored
+    engine (`vaultAutofillSaveBackgroundMain`), which verifies `GET /api/v1/vault/state` against the stored
     head pin and existing items (rejecting stale keys and rolled-back or tampered vaults), encrypts via
-    `AccountCrypto`, commits atomically via `POST /api/v0/vault/commit`, advances the head pin, and refreshes
+    `AccountCrypto`, commits atomically via `POST /api/v1/vault/commit`, advances the head pin, and refreshes
     the shared ciphertext and manifest cache.
 
 ## Trust boundaries and threat model

@@ -11,6 +11,7 @@ import 'package:quark/models/chat_keys.dart';
 import 'package:quark/pages/login_page.dart';
 import 'package:quark/pages/recover_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -95,7 +96,7 @@ void main() {
 
     authHttpClientFactory = () => AuthSaltClient(
       MockClient((request) async {
-        if (request.url.path == '/api/v0/auth/login') {
+        if (request.url.path == '$apiBasePath/auth/login') {
           bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
           return http.Response(
             jsonEncode({'token': 'session', 'legacyRecovery': false}),

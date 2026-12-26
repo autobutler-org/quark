@@ -16,7 +16,7 @@ import (
 	"sync"
 )
 
-// EventsDeps holds the dependencies required by the /api/v0/events eventsRouter.
+// EventsDeps holds the dependencies required by the /api/v1/events eventsRouter.
 type EventsDeps struct {
 	AccessCache *accessutil.Cache
 	Background  *sync.WaitGroup

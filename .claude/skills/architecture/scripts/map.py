@@ -55,7 +55,7 @@ API_DIR = ROOT / "internal" / "server" / "api"
 ROUTES_GO = ROOT / "internal" / "server" / "routes.go"
 MIDDLEWARE_GO = ROOT / "internal" / "server" / "middleware" / "middleware.go"
 SWAGGER_JSON = ROOT / "docs" / "swagger" / "swagger.json"
-API_PREFIX = "/api/v0"
+API_PREFIX = "/api/v1"
 
 # Routes are declared two ways. Most are a package-level var:
 #     var listAlbumsRoute = serverutil.ApiRoute("GET", "/albums", listAlbums)

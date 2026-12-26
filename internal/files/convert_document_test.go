@@ -56,7 +56,7 @@ func TestConvertDocument_WritesAQdocTheCallerOwns(t *testing.T) {
 	writeDocx(t, h.filesDir, "shared/minutes.docx")
 	h.grant(t, "shared", accessutil.Write)
 
-	w := h.post("/api/v0/files/convert/document?filePath=shared/minutes.docx")
+	w := h.post("/api/v1/files/convert/document?filePath=shared/minutes.docx")
 	if w.Code != http.StatusOK {
 		t.Fatalf("convert = %d: %s", w.Code, w.Body.String())
 	}
@@ -82,10 +82,10 @@ func TestConvertDocument_WritesAQdocTheCallerOwns(t *testing.T) {
 	}
 
 	expectCodes(t, http.StatusConflict, map[string]*httptest.ResponseRecorder{
-		"again": h.post("/api/v0/files/convert/document?filePath=shared/minutes.docx"),
+		"again": h.post("/api/v1/files/convert/document?filePath=shared/minutes.docx"),
 	})
 	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
-		"overwrite": h.post("/api/v0/files/convert/document?filePath=shared/minutes.docx&overwrite=true"),
+		"overwrite": h.post("/api/v1/files/convert/document?filePath=shared/minutes.docx&overwrite=true"),
 	})
 }
 
@@ -97,15 +97,15 @@ func TestConvertDocument_Refusals(t *testing.T) {
 	h.grant(t, "shared", accessutil.Read)
 
 	expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
-		"read-only share": h.post("/api/v0/files/convert/document?filePath=shared/minutes.docx"),
+		"read-only share": h.post("/api/v1/files/convert/document?filePath=shared/minutes.docx"),
 	})
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"no access": h.post("/api/v0/files/convert/document?filePath=other/secret.docx"),
+		"no access": h.post("/api/v1/files/convert/document?filePath=other/secret.docx"),
 	})
 	h.grant(t, "shared", accessutil.Write)
 	expectCodes(t, http.StatusBadRequest, map[string]*httptest.ResponseRecorder{
-		"not what it claims": h.post("/api/v0/files/convert/document?filePath=shared/fake.docx"),
-		"no filePath":        h.post("/api/v0/files/convert/document"),
+		"not what it claims": h.post("/api/v1/files/convert/document?filePath=shared/fake.docx"),
+		"no filePath":        h.post("/api/v1/files/convert/document"),
 	})
 	for _, rel := range []string{"shared/minutes.qdoc", "shared/fake.qdoc", "other/secret.qdoc"} {
 		if _, err := os.Stat(filepath.Join(h.filesDir, filepath.FromSlash(rel))); !os.IsNotExist(err) {
@@ -126,7 +126,7 @@ func TestConvertDocument_ConcurrentConversionsDoNotCollide(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			w := h.post("/api/v0/files/convert/document?filePath=shared/minutes.docx&overwrite=true")
+			w := h.post("/api/v1/files/convert/document?filePath=shared/minutes.docx&overwrite=true")
 			codes[i] = w.Code
 		}()
 	}

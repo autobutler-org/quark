@@ -22,7 +22,7 @@ func TestApproveUser_PendingOnly(t *testing.T) {
 	h.addUser(t, "waiting", authutil.StatusPending, false)
 	h.addUser(t, "off", authutil.StatusDisabled, false)
 
-	if w := h.do(http.MethodPut, "/api/v0/admin/approve/waiting"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/approve/waiting"); w.Code != http.StatusOK {
 		t.Fatalf("approve = %d: %s", w.Code, w.Body.String())
 	}
 	if n := h.drainEvents(); n != 1 {
@@ -44,7 +44,7 @@ func TestApproveUser_PendingOnly(t *testing.T) {
 	}
 
 	for _, name := range []string{"waiting", "off", "admin", "nobody"} {
-		w := h.do(http.MethodPut, "/api/v0/admin/approve/"+name)
+		w := h.do(http.MethodPut, "/api/v1/admin/approve/"+name)
 		if w.Code != http.StatusNotFound {
 			t.Errorf("approve %s = %d, want 404", name, w.Code)
 		} else if got := errorText(t, w); got != authutil.ErrRequestNotFound.Error() {
@@ -65,7 +65,7 @@ func TestDenyUser_PendingOnly(t *testing.T) {
 	h.addUser(t, "asker", authutil.StatusPending, false)
 	h.addUser(t, "off", authutil.StatusDisabled, false)
 
-	if w := h.do(http.MethodPut, "/api/v0/admin/deny/asker"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/deny/asker"); w.Code != http.StatusOK {
 		t.Fatalf("deny = %d: %s", w.Code, w.Body.String())
 	}
 	if n := h.drainEvents(); n != 1 {
@@ -76,7 +76,7 @@ func TestDenyUser_PendingOnly(t *testing.T) {
 	}
 
 	for _, name := range []string{"asker", "off", "admin"} {
-		if w := h.do(http.MethodPut, "/api/v0/admin/deny/"+name); w.Code != http.StatusNotFound {
+		if w := h.do(http.MethodPut, "/api/v1/admin/deny/"+name); w.Code != http.StatusNotFound {
 			t.Errorf("deny %s = %d, want 404", name, w.Code)
 		}
 	}
@@ -97,7 +97,7 @@ func TestListAccountRequestHistory_RecordsDecisions(t *testing.T) {
 
 	history := func() []admin.Entry {
 		t.Helper()
-		w := h.do(http.MethodGet, "/api/v0/admin/account-requests/history")
+		w := h.do(http.MethodGet, "/api/v1/admin/account-requests/history")
 		if w.Code != http.StatusOK {
 			t.Fatalf("history = %d: %s", w.Code, w.Body.String())
 		}
@@ -116,15 +116,15 @@ func TestListAccountRequestHistory_RecordsDecisions(t *testing.T) {
 	}
 
 	before := time.Now().Add(-time.Second)
-	if w := h.do(http.MethodPut, "/api/v0/admin/approve/waiting"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/approve/waiting"); w.Code != http.StatusOK {
 		t.Fatalf("approve = %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPut, "/api/v0/admin/deny/asker"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/deny/asker"); w.Code != http.StatusOK {
 		t.Fatalf("deny = %d: %s", w.Code, w.Body.String())
 	}
 	// Neither names a pending request any more, so neither is a decision.
-	h.do(http.MethodPut, "/api/v0/admin/approve/asker")
-	h.do(http.MethodPut, "/api/v0/admin/deny/waiting")
+	h.do(http.MethodPut, "/api/v1/admin/approve/asker")
+	h.do(http.MethodPut, "/api/v1/admin/deny/waiting")
 
 	entries := history()
 	if len(entries) != 2 {
@@ -152,7 +152,7 @@ func TestApproveUser_StartsFromTheAdminsSettings(t *testing.T) {
 	approve := func(username string) int64 {
 		t.Helper()
 		h.addUser(t, username, authutil.StatusPending, false)
-		if w := h.do(http.MethodPut, "/api/v0/admin/approve/"+username); w.Code != http.StatusOK {
+		if w := h.do(http.MethodPut, "/api/v1/admin/approve/"+username); w.Code != http.StatusOK {
 			t.Fatalf("approve %s = %d: %s", username, w.Code, w.Body.String())
 		}
 		user, err := h.database.Queries.GetUserByUsername(context.Background(), username)

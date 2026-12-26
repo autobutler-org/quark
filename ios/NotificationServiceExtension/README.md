@@ -12,7 +12,7 @@ iOS `NotificationServiceExtension` (`org.autobutler.quark.NotificationServiceExt
   relay ever sees message content, senders, channels, or Quark hostnames.
 - **Strict credential isolation.** The extension holds only the narrow per-device
   `wakeToken` stored in `$(AppIdentifierPrefix)org.autobutler.quark.push`, which
-  is accepted solely by `GET /api/v0/push/wake-summary`. It cannot read
+  is accepted solely by `GET /api/v1/push/wake-summary`. It cannot read
   `Runner`'s session tokens or chat seeds (`org.autobutler.quark`) nor
   `CredentialProvider`'s vault key (`org.autobutler.quark.shared`).
 - **Pinned LAN TLS.** `WakeFetchClient` accepts system-trusted TLS certificates

@@ -36,7 +36,7 @@ func newAuthKeyEngine(t *testing.T) (*gin.Engine, *db.DatabaseSqlc) {
 // saltFor reads GET /auth/salt for username, which must answer 200.
 func saltFor(t *testing.T, engine *gin.Engine, username string) (salt string, legacy, legacyRecovery bool) {
 	t.Helper()
-	w := getPath(engine, "/api/v0/auth/salt?username="+username)
+	w := getPath(engine, "/api/v1/auth/salt?username="+username)
 	if w.Code != http.StatusOK {
 		t.Fatalf("salt for %q = %d: %s", username, w.Code, w.Body.String())
 	}
@@ -57,7 +57,7 @@ func saltFor(t *testing.T, engine *gin.Engine, username string) (salt string, le
 func TestGetAuthSalt(t *testing.T) {
 	engine, _ := newAuthKeyEngine(t)
 
-	for _, path := range []string{"/api/v0/auth/salt", "/api/v0/auth/salt?username="} {
+	for _, path := range []string{"/api/v1/auth/salt", "/api/v1/auth/salt?username="} {
 		if w := getPath(engine, path); w.Code != http.StatusBadRequest {
 			t.Errorf("GET %s = %d, want 400", path, w.Code)
 		}
@@ -88,10 +88,10 @@ func TestLoginUser_AuthKey(t *testing.T) {
 	engine, _ := newAuthKeyEngine(t)
 	key := dbtest.AuthKey("admin-password")
 	post := func(body map[string]string) int {
-		return postJSON(engine, "/api/v0/auth/login", body).Code
+		return postJSON(engine, "/api/v1/auth/login", body).Code
 	}
 
-	withKey := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "admin", "authKey": key})
+	withKey := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "admin", "authKey": key})
 	if token, _ := decodeBody(t, withKey)["token"].(string); withKey.Code != http.StatusOK || token == "" {
 		t.Errorf("auth key login = %d: %s", withKey.Code, withKey.Body.String())
 	}
@@ -105,8 +105,8 @@ func TestLoginUser_AuthKey(t *testing.T) {
 			t.Errorf("%s = %d, want 400", name, code)
 		}
 	}
-	wrong := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "admin", "authKey": authKeyOf(2)})
-	old := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "old", "authKey": key})
+	wrong := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "admin", "authKey": authKeyOf(2)})
+	old := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "old", "authKey": key})
 	if wrong.Code != http.StatusUnauthorized || old.Code != http.StatusUnauthorized || old.Body.String() != wrong.Body.String() {
 		t.Errorf("wrong key = %d %s and an account with no key = %d %s, want the same 401", wrong.Code, wrong.Body.String(), old.Code, old.Body.String())
 	}
@@ -123,12 +123,12 @@ func TestRequestAndRecover_AuthKey(t *testing.T) {
 		"malformed":          {"username": "asker", "authKey": "not-base64"},
 		"malformed recovery": {"username": "asker", "authKey": key, "recoveryKey": "not-base64"},
 	} {
-		if w := postJSON(engine, "/api/v0/auth/request-account", body); w.Code != http.StatusBadRequest {
+		if w := postJSON(engine, "/api/v1/auth/request-account", body); w.Code != http.StatusBadRequest {
 			t.Errorf("request-account %s = %d, want 400: %s", name, w.Code, w.Body.String())
 		}
 	}
 	offered, _, _ := saltFor(t, engine, "asker")
-	requested := postJSON(engine, "/api/v0/auth/request-account", map[string]string{"username": "asker", "authKey": key, "recoveryKey": recoveryKey})
+	requested := postJSON(engine, "/api/v1/auth/request-account", map[string]string{"username": "asker", "authKey": key, "recoveryKey": recoveryKey})
 	if requested.Code != http.StatusCreated || requested.Body.String() != "{}" {
 		t.Fatalf("request-account = %d %s, want 201 and an empty object", requested.Code, requested.Body.String())
 	}
@@ -136,7 +136,7 @@ func TestRequestAndRecover_AuthKey(t *testing.T) {
 	if salt, legacy, legacyRecovery := saltFor(t, engine, "asker"); legacy || legacyRecovery || salt != offered {
 		t.Errorf("salt after request = %q legacy %v legacyRecovery %v, want %q and false, false", salt, legacy, legacyRecovery, offered)
 	}
-	if w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "asker", "authKey": key}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "asker", "authKey": key}); w.Code != http.StatusOK {
 		t.Fatalf("login with the requested key = %d: %s", w.Code, w.Body.String())
 	}
 
@@ -146,17 +146,17 @@ func TestRequestAndRecover_AuthKey(t *testing.T) {
 		"no recovery key":   {"username": "asker", "newAuthKey": newKey},
 		"wrong recovery":    {"username": "asker", "recoveryKey": authKeyOf(8), "newAuthKey": newKey},
 	} {
-		if w := postJSON(engine, "/api/v0/auth/recover", body); w.Code != http.StatusBadRequest {
+		if w := postJSON(engine, "/api/v1/auth/recover", body); w.Code != http.StatusBadRequest {
 			t.Errorf("recover %s = %d, want 400: %s", name, w.Code, w.Body.String())
 		}
 	}
-	if w := postJSON(engine, "/api/v0/auth/recover", map[string]string{"username": "asker", "recoveryKey": recoveryKey, "newAuthKey": newKey}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/recover", map[string]string{"username": "asker", "recoveryKey": recoveryKey, "newAuthKey": newKey}); w.Code != http.StatusOK {
 		t.Fatalf("recover = %d: %s", w.Code, w.Body.String())
 	}
-	if w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "asker", "authKey": key}); w.Code != http.StatusUnauthorized {
+	if w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "asker", "authKey": key}); w.Code != http.StatusUnauthorized {
 		t.Errorf("old key after recovery = %d, want 401", w.Code)
 	}
-	if w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "asker", "authKey": newKey}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "asker", "authKey": newKey}); w.Code != http.StatusOK {
 		t.Errorf("new key after recovery = %d, want 200", w.Code)
 	}
 }

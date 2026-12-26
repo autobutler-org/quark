@@ -1477,7 +1477,7 @@ test/stress/capacity: build/backend ## Simulate STRESS_USERS app clients against
 	HOME="$$STRESS_HOME" PORT=$(PERF_PORT) QUARK_INSECURE=true GIN_MODE=release ./build/quark serve > "$$WORK_DIR/server.log" 2>&1 &
 	SERVER_PID=$$!
 	for _ in $$(seq 1 60); do
-		curl -sSf $(PERF_BASE_URL)/api/v0/auth/status >/dev/null 2>&1 && break
+		curl -sSf $(PERF_BASE_URL)/api/v1/auth/status >/dev/null 2>&1 && break
 		sleep 1
 	done
 	export QUARK_USER=stress QUARK_PASSWORD=stress-password
@@ -1486,7 +1486,7 @@ test/stress/capacity: build/backend ## Simulate STRESS_USERS app clients against
 	AUTH_KEY="$$(./build/quark auth-key --host $(PERF_BASE_URL) -u "$$QUARK_USER" <<< "$$QUARK_PASSWORD")"
 	curl -sSf -o /dev/null -X POST -H 'Content-Type: application/json' \
 		-d "{\"username\":\"$$QUARK_USER\",\"authKey\":\"$$AUTH_KEY\"}" \
-		$(PERF_BASE_URL)/api/v0/auth/setup
+		$(PERF_BASE_URL)/api/v1/auth/setup
 	QUARK_BASE_URL=$(PERF_BASE_URL) QUARK_PID=$$SERVER_PID STRESS_REPORT="$$PWD/$$WORK_DIR/report.md" \
 		STRESS_USERS=$(STRESS_USERS) STRESS_DURATION=$(STRESS_DURATION) \
 		$(GO) test -tags stress -count=1 -timeout 60m -v -run TestCapacity ./internal/server/stress/
@@ -1534,7 +1534,7 @@ test/stress/capacity/instances: build/backend check/docker/compose ## Run test/s
 		BASES+=("http://127.0.0.1:$$port")
 		# One at a time, so the first has migrated before the next connects.
 		for _ in $$(seq 1 60); do
-			curl -sSf "http://127.0.0.1:$$port/api/v0/auth/status" >/dev/null 2>&1 && break
+			curl -sSf "http://127.0.0.1:$$port/api/v1/auth/status" >/dev/null 2>&1 && break
 			sleep 1
 		done
 	done
@@ -1542,7 +1542,7 @@ test/stress/capacity/instances: build/backend check/docker/compose ## Run test/s
 	AUTH_KEY="$$(./build/quark auth-key --host "$${BASES[0]}" -u "$$QUARK_USER" <<< "$$QUARK_PASSWORD")"
 	curl -sSf -o /dev/null -X POST -H 'Content-Type: application/json' \
 		-d "{\"username\":\"$$QUARK_USER\",\"authKey\":\"$$AUTH_KEY\"}" \
-		"$${BASES[0]}/api/v0/auth/setup"
+		"$${BASES[0]}/api/v1/auth/setup"
 	# QUARK_PID samples the first instance only, so the memory figures are per instance.
 	QUARK_BASE_URLS="$$(IFS=,; echo "$${BASES[*]}")" QUARK_PID="$${PIDS[0]}" STRESS_REPORT="$$PWD/$$WORK_DIR/report.md" \
 		STRESS_USERS=$(STRESS_USERS) STRESS_DURATION=$(STRESS_DURATION) \
@@ -1702,10 +1702,10 @@ test/chaos/local: check/db build/backend ## Run the API stress suite against a t
 	HOME="$$STRESS_HOME" PORT=$(PERF_PORT) QUARK_INSECURE=true ./build/quark serve > "$$WORK_DIR/server.log" 2>&1 &
 	SERVER_PID=$$!
 	for _ in $$(seq 1 60); do
-		curl -sSf $(PERF_BASE_URL)/api/v0/auth/status >/dev/null 2>&1 && break
+		curl -sSf $(PERF_BASE_URL)/api/v1/auth/status >/dev/null 2>&1 && break
 		sleep 1
 	done
-	if ! curl -sSf $(PERF_BASE_URL)/api/v0/auth/status >/dev/null; then
+	if ! curl -sSf $(PERF_BASE_URL)/api/v1/auth/status >/dev/null; then
 		echo "backend did not answer on $(PERF_BASE_URL) within 60s; last lines of $$WORK_DIR/server.log:" >&2
 		tail -n 40 "$$WORK_DIR/server.log" >&2
 		exit 1
@@ -1718,7 +1718,7 @@ test/chaos/local: check/db build/backend ## Run the API stress suite against a t
 	AUTH_KEY="$$(./build/quark auth-key --host $(PERF_BASE_URL) -u stress <<< stress-password)"
 	export QUARK_ACCESS_TOKEN="$$(curl -sSf -X POST -H 'Content-Type: application/json' \
 		-d "{\"username\":\"stress\",\"authKey\":\"$$AUTH_KEY\"}" \
-		$(PERF_BASE_URL)/api/v0/auth/setup | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+		$(PERF_BASE_URL)/api/v1/auth/setup | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
 	if [ -z "$$QUARK_ACCESS_TOKEN" ]; then
 		echo "setup on $(PERF_BASE_URL) returned no session token; last lines of $$WORK_DIR/server.log:" >&2
 		tail -n 40 "$$WORK_DIR/server.log" >&2

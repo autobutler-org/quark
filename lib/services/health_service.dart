@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -62,15 +63,15 @@ class HealthStatus {
   final String hostname;
 }
 
-/// Calls `/api/v0/health` for the device metrics the Health page shows.
+/// Calls `/api/v1/health` for the device metrics the Health page shows.
 class HealthService with AuthenticatedService {
   static final HealthService _instance = HealthService._();
   HealthService._();
   static HealthService get instance => _instance;
 
-  /// api: GET /api/v0/health
+  /// api: GET /api/v1/health
   static Future<HealthStatus> getHealth() async {
-    final uri = apiBaseUri.resolve('/api/v0/health');
+    final uri = apiBaseUri.resolve('$apiBasePath/health');
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to fetch health');

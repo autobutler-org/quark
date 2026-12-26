@@ -19,7 +19,7 @@ import (
 // with how many years ago it was.
 func lookBackNames(t *testing.T, h photoHarness) (photos.LookBackResponse, []string) {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/look-back?utcOffset=0", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/look-back?utcOffset=0", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("look-back = %d: %s", w.Code, w.Body.String())
 	}
@@ -71,7 +71,7 @@ func TestLookBack(t *testing.T) {
 	h.grant(t, "shared", accessutil.Read)
 	*h.principal = accessutil.Principal{UserID: h.userID}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/visibility",
+	if w := h.do(http.MethodPost, "/api/v1/photos/visibility",
 		`{"state":"archived","marked":true,"photos":[{"serial":"","relPath":"shared/archived.jpg"}]}`); w.Code != http.StatusOK {
 		t.Fatalf("archive = %d: %s", w.Code, w.Body.String())
 	}
@@ -89,13 +89,13 @@ func TestLookBack(t *testing.T) {
 	}
 
 	// Dismissing is the account's own, and sticks.
-	if w := h.do(http.MethodPost, "/api/v0/photos/look-back/dismiss", `{"relPath":"shared/dismissed.jpg"}`); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodPost, "/api/v1/photos/look-back/dismiss", `{"relPath":"shared/dismissed.jpg"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("dismiss = %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/look-back/dismiss", `{"relPath":"shared/dismissed.jpg"}`); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodPost, "/api/v1/photos/look-back/dismiss", `{"relPath":"shared/dismissed.jpg"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("dismiss again = %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/look-back/dismiss", `{"relPath":"private/not-shared.jpg"}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/look-back/dismiss", `{"relPath":"private/not-shared.jpg"}`); w.Code != http.StatusNotFound {
 		t.Errorf("dismiss an unreadable photo = %d, want 404", w.Code)
 	}
 	if _, names = lookBackNames(t, h); !slices.Equal(names, want[:3]) {
@@ -125,7 +125,7 @@ func TestLookBack(t *testing.T) {
 func TestLookBack_RefusesAnOffsetNoZoneUses(t *testing.T) {
 	h := newPhotoHarness(t)
 	for _, offset := range []string{"900", "east"} {
-		if w := h.do(http.MethodGet, "/api/v0/photos/look-back?utcOffset="+offset, ""); w.Code != http.StatusBadRequest {
+		if w := h.do(http.MethodGet, "/api/v1/photos/look-back?utcOffset="+offset, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("utcOffset=%s = %d, want 400", offset, w.Code)
 		}
 	}

@@ -1,4 +1,4 @@
-// Package takeout serves /api/v0/photos/takeout-imports and imports a Google
+// Package takeout serves /api/v1/photos/takeout-imports and imports a Google
 // Photos export made with Google Takeout (#4446): one or more takeout-*.zip files, read in place, whose photos and
 // videos arrive in the Quark with their capture dates and in their albums.
 //

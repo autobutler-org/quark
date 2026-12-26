@@ -2,7 +2,7 @@ import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_track.dart';
 
 /// One credited composer in the Quark's music library, as
-/// `GET /api/v0/music/composers` lists it.
+/// `GET /api/v1/music/composers` lists it.
 class MusicComposer {
   const MusicComposer({
     required this.name,
@@ -33,7 +33,7 @@ class MusicComposer {
   final String coverPath;
 }
 
-/// One grouped classical composition, as `GET /api/v0/music/works` lists it.
+/// One grouped classical composition, as `GET /api/v1/music/works` lists it.
 class MusicWork {
   const MusicWork({
     required this.workKey,
@@ -118,7 +118,7 @@ class MusicRecording {
   final List<MusicTrack> movements;
 }
 
-/// Full detail for one classical work from `GET /api/v0/music/works/{workKey}`.
+/// Full detail for one classical work from `GET /api/v1/music/works/{workKey}`.
 class MusicWorkDetail {
   const MusicWorkDetail({
     required this.workKey,
@@ -201,7 +201,7 @@ class MusicPersonRecording {
   final String coverPath;
 }
 
-/// Multi-role view for one musician from `GET /api/v0/music/people/{name}`.
+/// Multi-role view for one musician from `GET /api/v1/music/people/{name}`.
 class MusicPersonDetail {
   const MusicPersonDetail({
     required this.name,

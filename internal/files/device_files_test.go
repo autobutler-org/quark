@@ -43,7 +43,7 @@ func (h deviceUploadHarness) moveBetween(oldSerial, oldPath, newSerial, newPath 
 		"oldFilePath": oldPath, "newFilePath": newPath,
 		"oldDeviceSerial": oldSerial, "newDeviceSerial": newSerial,
 	})
-	w := doRequest(h.engine, http.MethodPut, "/api/v0/files", bytes.NewReader(body), "application/json")
+	w := doRequest(h.engine, http.MethodPut, "/api/v1/files", bytes.NewReader(body), "application/json")
 	return w.Code, w.Body.String()
 }
 
@@ -55,17 +55,17 @@ func TestDevice_StatReadsTheNamedDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := doRequest(h.engine, http.MethodGet, "/api/v0/files/stat?filePath=usb-only.qdoc&serial="+testUsbSerial, nil, "")
+	w := doRequest(h.engine, http.MethodGet, "/api/v1/files/stat?filePath=usb-only.qdoc&serial="+testUsbSerial, nil, "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"fileType":"qdoc"`) {
 		t.Errorf("stat on the device = %d %s, want 200 qdoc", w.Code, w.Body.String())
 	}
-	w = doRequest(h.engine, http.MethodGet, "/api/v0/files/stat?filePath=album.jpg&serial="+testUsbSerial, nil, "")
+	w = doRequest(h.engine, http.MethodGet, "/api/v1/files/stat?filePath=album.jpg&serial="+testUsbSerial, nil, "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"fileType":"folder"`) {
 		t.Errorf("stat of a device folder named like an image = %d %s, want 200 folder", w.Code, w.Body.String())
 	}
 	for _, url := range []string{
-		"/api/v0/files/stat?filePath=usb-only.qdoc",
-		"/api/v0/files/stat?filePath=usb-only.qdoc&serial=NOPE",
+		"/api/v1/files/stat?filePath=usb-only.qdoc",
+		"/api/v1/files/stat?filePath=usb-only.qdoc&serial=NOPE",
 	} {
 		if w := doRequest(h.engine, http.MethodGet, url, nil, ""); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", url, w.Code)
@@ -81,7 +81,7 @@ func TestDevice_DownloadServesRanges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.usbDir, "clip.mp4"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	url := "/api/v0/files/download?filePath=clip.mp4&serial=" + testUsbSerial
+	url := "/api/v1/files/download?filePath=clip.mp4&serial=" + testUsbSerial
 
 	w := doRequest(h.engine, http.MethodGet, url, nil, "")
 	if w.Code != http.StatusOK || w.Body.String() != content {
@@ -121,7 +121,7 @@ func TestDownloadDeviceFolderKeepsToWhatTheCallerReads(t *testing.T) {
 	}
 	grantOn(t, h, testUsbSerial, "Photos/shared", accessutil.Read)
 
-	w := h.get("/api/v0/files/download?filePath=Photos/shared&serial=" + testUsbSerial)
+	w := h.get("/api/v1/files/download?filePath=Photos/shared&serial=" + testUsbSerial)
 	if w.Code != http.StatusOK {
 		t.Fatalf("folder download = %d: %s", w.Code, w.Body.String())
 	}
@@ -130,7 +130,7 @@ func TestDownloadDeviceFolderKeepsToWhatTheCallerReads(t *testing.T) {
 	}
 
 	// Photos itself bob only passes through on the way to the share.
-	if w := h.get("/api/v0/files/download?filePath=Photos&serial=" + testUsbSerial); w.Code != http.StatusNotFound {
+	if w := h.get("/api/v1/files/download?filePath=Photos&serial=" + testUsbSerial); w.Code != http.StatusNotFound {
 		t.Errorf("download of a folder bob only passes through = %d, want 404", w.Code)
 	}
 }
@@ -227,7 +227,7 @@ func TestDevice_MoveFolderThatFailsPartwayKeepsTheSource(t *testing.T) {
 // A new folder on a device is made there and announced with its serial.
 func TestDevice_NewFolderPublishesTheSerial(t *testing.T) {
 	h := newDeviceUploadHarness(t)
-	w := doRequest(h.engine, http.MethodPost, "/api/v0/files/folder/?serial="+testUsbSerial,
+	w := doRequest(h.engine, http.MethodPost, "/api/v1/files/folder/?serial="+testUsbSerial,
 		strings.NewReader("folderName=Projects"), "application/x-www-form-urlencoded")
 	if w.Code/100 != 2 {
 		t.Fatalf("new folder = %d %s", w.Code, w.Body.String())

@@ -16,7 +16,7 @@ enum ReadingAnnotationKind {
 }
 
 /// Generates a random RFC 4122 version 4 UUID string accepted by the Quark's
-/// annotation endpoints (`PUT /api/v0/reading/annotations/{id}`).
+/// annotation endpoints (`PUT /api/v1/reading/annotations/{id}`).
 String generateAnnotationId([Random? random]) {
   final rng = random ?? Random.secure();
   final bytes = [for (var i = 0; i < 16; i++) rng.nextInt(256)];
@@ -37,7 +37,7 @@ String clampAnnotationRunes(String text, int maxRunes) {
 }
 
 /// One account's bookmark or highlight in a book, with its optional note, as
-/// `/api/v0/reading/annotations` stores it (#4868, #4870).
+/// `/api/v1/reading/annotations` stores it (#4868, #4870).
 @immutable
 class ReadingAnnotation {
   /// Maximum characters stored for an excerpt (matches `reading.MaxExcerptChars`).
@@ -62,8 +62,8 @@ class ReadingAnnotation {
     this.updatedAt,
   });
 
-  /// Parses one element from `GET /api/v0/reading/annotations` or the body of
-  /// `PUT /api/v0/reading/annotations/{id}`.
+  /// Parses one element from `GET /api/v1/reading/annotations` or the body of
+  /// `PUT /api/v1/reading/annotations/{id}`.
   factory ReadingAnnotation.fromJson(Map<String, dynamic> json) =>
       ReadingAnnotation(
         id: json['id'] as String? ?? '',
@@ -137,7 +137,7 @@ class ReadingAnnotation {
     return BookLocatorRange(start: start, end: end);
   }
 
-  /// Request body for `PUT /api/v0/reading/annotations/{id}`.
+  /// Request body for `PUT /api/v1/reading/annotations/{id}`.
   Map<String, Object> toUpsertJson() => {
     'relPath': relPath,
     'deviceSerial': deviceSerial,

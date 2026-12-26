@@ -11,6 +11,7 @@ import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/privacy_page.dart';
 import 'package:quark/pages/settings_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -163,7 +164,7 @@ void main() {
       var shouldFail = false;
       sharedHttpClientFactory = () => MockClient((request) async {
         requests.add(request);
-        if (request.url.path == '/api/v0/users/me/landing-app') {
+        if (request.url.path == '$apiBasePath/users/me/landing-app') {
           if (shouldFail) {
             return http.Response(
               jsonEncode({'error': 'app is not enabled on your account'}),
@@ -176,7 +177,7 @@ void main() {
             200,
           );
         }
-        if (request.url.path == '/api/v0/auth/sessions') {
+        if (request.url.path == '$apiBasePath/auth/sessions') {
           return http.Response('[]', 200);
         }
         return http.Response('{"packages":[]}', 200);
@@ -204,7 +205,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final saveCalls = requests
-          .where((r) => r.url.path == '/api/v0/users/me/landing-app')
+          .where((r) => r.url.path == '$apiBasePath/users/me/landing-app')
           .toList();
       expect(saveCalls, hasLength(1));
       expect(jsonDecode(saveCalls.single.body), {

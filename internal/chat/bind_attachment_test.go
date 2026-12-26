@@ -112,7 +112,7 @@ func TestAttachment_AccessControlRotationCrossChannelAndRetry(t *testing.T) {
 
 	getRange := func(as, path string, wantCode int) string {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/api/v0"+path+"?as="+as, nil)
+		req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/api/v1"+path+"?as="+as, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

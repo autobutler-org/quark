@@ -9,7 +9,7 @@ handler never touches SQL or the filesystem directly, and business logic never s
 flowchart TB
     subgraph http["HTTP layer — internal/server"]
         mw["middleware/<br/>rate limit · inject deps · auth · device tracking"]
-        routes["routes.go<br/>mounts every router under /api/v0"]
+        routes["routes.go<br/>mounts every router under /api/v1"]
         handlers["api/v0/&lt;segment&gt;/<br/>one handler per file"]
         admin["RequireAdmin group<br/>admin · settings · storage · version · devices"]
     end
@@ -52,7 +52,7 @@ The handler contract, from `AGENTS.md`:
 3. Return a `*serverutil.Response` (`Ok().WithData(…)`, `InternalServerError(err)`, …); return `nil` only when the
    handler streamed the response itself.
 
-Directory names match URL segments (`/api/v0/albums/*` → `api/v0/albums/`), packages are named `v0_<segment>`,
+Directory names match URL segments (`/api/v1/albums/*` → `api/v0/albums/`), packages are named `v0_<segment>`,
 and `scripts/check-go-structure.bash` enforces the file layout and keeps handlers off `os`: file access goes
 through `pkg/vfs` (see [Data](data.md#virtual-filesystem)).
 

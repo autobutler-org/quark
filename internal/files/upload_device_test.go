@@ -160,7 +160,7 @@ func TestUploadToDeviceLandsOnTheDevice(t *testing.T) {
 	t.Parallel()
 	h := newDeviceUploadHarness(t)
 
-	w := uploadFile(t, h.engine, "/api/v0/files/upload/docs?serial="+testUsbSerial, "a.txt", "on usb")
+	w := uploadFile(t, h.engine, "/api/v1/files/upload/docs?serial="+testUsbSerial, "a.txt", "on usb")
 	if w.Code != http.StatusOK {
 		t.Fatalf("upload returned %d: %s", w.Code, w.Body.String())
 	}
@@ -178,7 +178,7 @@ func TestUploadToUnknownDeviceIsNotFound(t *testing.T) {
 	t.Parallel()
 	h := newDeviceUploadHarness(t)
 
-	w := uploadFile(t, h.engine, "/api/v0/files/upload?serial=GONE", "a.txt", "lost")
+	w := uploadFile(t, h.engine, "/api/v1/files/upload?serial=GONE", "a.txt", "lost")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("upload returned %d, want 404: %s", w.Code, w.Body.String())
 	}
@@ -190,7 +190,7 @@ func TestUploadToUnknownDeviceIsNotFound(t *testing.T) {
 func TestUploadToDeviceConflict(t *testing.T) {
 	t.Parallel()
 	h := newDeviceUploadHarness(t)
-	base := "/api/v0/files/upload?serial=" + testUsbSerial
+	base := "/api/v1/files/upload?serial=" + testUsbSerial
 
 	if w := uploadFile(t, h.engine, base, "a.txt", "first"); w.Code != http.StatusOK {
 		t.Fatalf("first upload returned %d: %s", w.Code, w.Body.String())
@@ -265,7 +265,7 @@ func TestUploadTruncatedBodyIsBadRequest(t *testing.T) {
 	// No closing boundary: the connection dropped partway through the file.
 	body := buf.Bytes()[:buf.Len()-10]
 
-	w := doRequest(h.engine, http.MethodPost, "/api/v0/files/upload?serial="+testUsbSerial, bytes.NewReader(body), mw.FormDataContentType())
+	w := doRequest(h.engine, http.MethodPost, "/api/v1/files/upload?serial="+testUsbSerial, bytes.NewReader(body), mw.FormDataContentType())
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("truncated upload returned %d, want 400: %s", w.Code, w.Body.String())
 	}

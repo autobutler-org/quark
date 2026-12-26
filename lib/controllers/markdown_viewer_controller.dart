@@ -71,7 +71,7 @@ class MarkdownViewerController extends ChangeNotifier with SafeNotifier {
   Set<String> get allowedRemoteImages => _allowedRemoteImages;
 
   /// Word and character counts computed on the client from the parsed Markdown
-  /// text already loaded (#3275), making no `/api/v0/previews/properties` call;
+  /// text already loaded (#3275), making no `/api/v1/previews/properties` call;
   /// null while loading or after a read failure.
   DocumentProperties? get properties => _isLoading || _error != null
       ? null

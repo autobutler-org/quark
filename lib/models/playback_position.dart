@@ -1,4 +1,4 @@
-/// Where one user left off in one video, as `/api/v0/playback` describes it.
+/// Where one user left off in one video, as `/api/v1/playback` describes it.
 class PlaybackPosition {
   const PlaybackPosition({
     this.position = Duration.zero,

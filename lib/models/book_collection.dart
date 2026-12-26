@@ -1,5 +1,5 @@
 /// One of the signed-in reader's book collections, from
-/// `GET /api/v0/books/collections` (#4885, #4895): a shelf they made, such
+/// `GET /api/v1/books/collections` (#4885, #4895): a shelf they made, such
 /// as "Book club", with how many of its books they can read and one to show
 /// as its cover.
 class BookCollection {

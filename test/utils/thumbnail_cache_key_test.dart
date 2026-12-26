@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/thumbnail_cache_key.dart';
 
 /// #1777: the disk cache was keyed by the thumbnail's URL, which carries the
@@ -11,7 +12,7 @@ void main() {
     String? size,
     String? version,
     String? token = 'token-a',
-  }) => Uri.parse('$base/api/v0/thumbnails/$path').replace(
+  }) => Uri.parse('$base$apiBasePath/thumbnails/$path').replace(
     queryParameters: {
       'serial': ?serial,
       'size': ?size,

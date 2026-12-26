@@ -3,7 +3,7 @@
 Version history (#1173) keeps earlier copies of a file so a user can look back at one and put it back. It is
 generic: any file on the internal device can carry versions. The slide, sheet and doc editors are the first to
 use it, and they get automatic snapshots on save. `internal/versions` holds the logic and serves it at
-`/api/v0/versions`.
+`/api/v1/versions`.
 
 ## What is stored, and where
 
@@ -187,14 +187,14 @@ caller cannot see answers `404`, one they can see but not change answers `403`. 
 
 | Method   | Route                              | Needs |
 | -------- | ---------------------------------- | ----- |
-| `POST`   | `/api/v0/versions`                 | write |
-| `GET`    | `/api/v0/versions?path=`           | read  |
-| `GET`    | `/api/v0/versions/:id/content?path=` | read |
-| `POST`   | `/api/v0/versions/:id/restore?path=` | write |
-| `DELETE` | `/api/v0/versions/:id?path=`       | write (named versions only) |
-| `GET`    | `/api/v0/versions/retention?path=` | read on the folder |
-| `GET`    | `/api/v0/versions/retention/preview?path=&maxVersions=&maxAgeDays=` | read on the folder |
-| `PUT`    | `/api/v0/versions/retention`       | write on the folder |
+| `POST`   | `/api/v1/versions`                 | write |
+| `GET`    | `/api/v1/versions?path=`           | read  |
+| `GET`    | `/api/v1/versions/:id/content?path=` | read |
+| `POST`   | `/api/v1/versions/:id/restore?path=` | write |
+| `DELETE` | `/api/v1/versions/:id?path=`       | write (named versions only) |
+| `GET`    | `/api/v1/versions/retention?path=` | read on the folder |
+| `GET`    | `/api/v1/versions/retention/preview?path=&maxVersions=&maxAgeDays=` | read on the folder |
+| `PUT`    | `/api/v1/versions/retention`       | write on the folder |
 
 ## In the app
 

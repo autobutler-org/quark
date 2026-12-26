@@ -201,7 +201,7 @@ class FileBrowserController {
   /// The batch delete call, injectable so a test can see the batches.
   final DeleteFilesFn deleteFiles;
 
-  /// One `PUT /api/v0/files`, injectable so a test can see each move.
+  /// One `PUT /api/v1/files`, injectable so a test can see each move.
   final MoveFileFn moveFile;
 
   /// Creates a folder, injectable so a test can refuse a taken name.

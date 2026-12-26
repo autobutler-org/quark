@@ -7,7 +7,7 @@ import 'package:quark_widgets/quark_widgets.dart'
 /// reading state, the kind of book and the drive.
 ///
 /// The Quark applies [query], [status] and [kind] (`q`, `status` and
-/// `format` on `GET /api/v0/books`). It has no drive filter, so [drive] is
+/// `format` on `GET /api/v1/books`). It has no drive filter, so [drive] is
 /// applied to the listing it sends, which is the whole library, not a page.
 @immutable
 class BookFilters {

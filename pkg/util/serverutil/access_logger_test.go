@@ -14,12 +14,12 @@ func TestRedactQuery(t *testing.T) {
 	cases := []struct {
 		name, in, want string
 	}{
-		{"no query", "/api/v0/files", "/api/v0/files"},
-		{"token alone", "/api/v0/videos/stream?token=hunter2", "/api/v0/videos/stream?token=REDACTED"},
+		{"no query", "/api/v1/files", "/api/v1/files"},
+		{"token alone", "/api/v1/videos/stream?token=hunter2", "/api/v1/videos/stream?token=REDACTED"},
 		{
 			"token among others keeps their order and encoding",
-			"/api/v0/files/download?filePath=a%20b.mp4&token=hunter2&serial=X1",
-			"/api/v0/files/download?filePath=a%20b.mp4&token=REDACTED&serial=X1",
+			"/api/v1/files/download?filePath=a%20b.mp4&token=hunter2&serial=X1",
+			"/api/v1/files/download?filePath=a%20b.mp4&token=REDACTED&serial=X1",
 		},
 		{"every copy of the token", "/x?token=a&token=b", "/x?token=REDACTED&token=REDACTED"},
 		{"an empty token", "/x?token=", "/x?token=REDACTED"},
@@ -29,8 +29,8 @@ func TestRedactQuery(t *testing.T) {
 		{"a token value on another key", "/x?q=token", "/x?q=token"},
 		{
 			"a download token",
-			"/api/v0/files/download?filePath=big&downloadToken=I2cAyRit_x",
-			"/api/v0/files/download?filePath=big&downloadToken=REDACTED",
+			"/api/v1/files/download?filePath=big&downloadToken=I2cAyRit_x",
+			"/api/v1/files/download?filePath=big&downloadToken=REDACTED",
 		},
 		{
 			"a screen's sign-in code (#3435)",
@@ -39,8 +39,8 @@ func TestRedactQuery(t *testing.T) {
 		},
 		{
 			"a calendar link key (#4872)",
-			"/api/v0/calendar/ical?calendarKey=sel.secret",
-			"/api/v0/calendar/ical?calendarKey=REDACTED",
+			"/api/v1/calendar/ical?calendarKey=sel.secret",
+			"/api/v1/calendar/ical?calendarKey=REDACTED",
 		},
 		{
 			"an OpenSubsonic API key (#3003)",
@@ -70,10 +70,10 @@ func TestRecoveryRedactsTheRequestLine(t *testing.T) {
 	var out bytes.Buffer
 	engine := gin.New()
 	engine.Use(Recovery(&out))
-	engine.GET("/api/v0/files/download", func(*gin.Context) { panic("boom") })
+	engine.GET("/api/v1/files/download", func(*gin.Context) { panic("boom") })
 
 	engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet,
-		"/api/v0/files/download?filePath=big&downloadToken=secret1&token=secret2", nil))
+		"/api/v1/files/download?filePath=big&downloadToken=secret1&token=secret2", nil))
 
 	logged := out.String()
 	if !strings.Contains(logged, "boom") {
@@ -82,7 +82,7 @@ func TestRecoveryRedactsTheRequestLine(t *testing.T) {
 	if strings.Contains(logged, "secret") {
 		t.Errorf("credential in the recovery log: %q", logged)
 	}
-	if !strings.Contains(logged, "/api/v0/files/download?filePath=big&downloadToken=REDACTED&token=REDACTED HTTP/1.1") {
+	if !strings.Contains(logged, "/api/v1/files/download?filePath=big&downloadToken=REDACTED&token=REDACTED HTTP/1.1") {
 		t.Errorf("request line not redacted in place: %q", logged)
 	}
 }

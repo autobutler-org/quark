@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/models/job.dart';
 
 /// A Google Takeout import the Quark has queued, as
-/// `POST /api/v0/photos/takeout-imports` answers (#4446): the job reading the
+/// `POST /api/v1/photos/takeout-imports` answers (#4446): the job reading the
 /// export, the folder its photos go to, and the zips it reads.
 @immutable
 class QueuedTakeoutImport {

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/document_viewer_config.dart';
@@ -11,7 +12,7 @@ import 'package:quark_slides/quark_slides.dart' show Presentation, QslideCodec;
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The URL one picture inside an office package is fetched from,
-/// `GET /api/v0/previews/part`.
+/// `GET /api/v1/previews/part`.
 ///
 /// [part] is the zip entry (`word/media/image1.png`, `ppt/media/image3.png`,
 /// `Pictures/image1.png`).
@@ -21,7 +22,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// added when the app holds one, so an image widget, which cannot send an
 /// Authorization header, can still authenticate.
 ///
-/// api: GET /api/v0/previews/part
+/// api: GET /api/v1/previews/part
 Uri previewPartUrl(
   String part, {
   required String filePath,
@@ -29,7 +30,7 @@ Uri previewPartUrl(
   String? version,
 }) {
   final token = AppSettings.instance.bearerToken;
-  return _previewUri('/api/v0/previews/part', filePath, serial, version, {
+  return _previewUri('$apiBasePath/previews/part', filePath, serial, version, {
     'part': part,
     if (token != null && token.isNotEmpty) 'token': token,
   });
@@ -83,14 +84,19 @@ class PreviewsService {
   /// as a whole one. A refused request throws an [ApiException], a
   /// [DriveNotConnected] when the file's drive is unplugged.
   ///
-  /// api: GET /api/v0/previews/document
+  /// api: GET /api/v1/previews/document
   static Future<QuarkDocument> document(
     String path, {
     String? serial,
     String? version,
   }) async => compute(
     _parseDocument,
-    (await _read('/api/v0/previews/document', path, serial, version)).bytes,
+    (await _read(
+      '$apiBasePath/previews/document',
+      path,
+      serial,
+      version,
+    )).bytes,
   );
 
   /// Reads the `.pptx`, `.pptm`, `.ppsx` or `.odp` presentation at [path] as
@@ -100,14 +106,14 @@ class PreviewsService {
   ///
   /// Read and refused as [document] is.
   ///
-  /// api: GET /api/v0/previews/slides
+  /// api: GET /api/v1/previews/slides
   static Future<SlidesPreview> slidesPreview(
     String path, {
     String? serial,
     String? version,
   }) async {
     final response = await _read(
-      '/api/v0/previews/slides',
+      '$apiBasePath/previews/slides',
       path,
       serial,
       version,
@@ -126,7 +132,7 @@ class PreviewsService {
   ///
   /// Read and refused as [document] is.
   ///
-  /// api: GET /api/v0/previews/slides
+  /// api: GET /api/v1/previews/slides
   static Future<Presentation> slides(
     String path, {
     String? serial,
@@ -147,14 +153,14 @@ class PreviewsService {
   /// throws a [FormatException] rather than showing part of a workbook as
   /// the whole of it.
   ///
-  /// api: GET /api/v0/previews/sheet
+  /// api: GET /api/v1/previews/sheet
   static Future<Uint8List> sheet(
     String path, {
     String? serial,
     String? version,
   }) async => compute(
     _checkSheet,
-    (await _read('/api/v0/previews/sheet', path, serial, version)).bytes,
+    (await _read('$apiBasePath/previews/sheet', path, serial, version)).bytes,
   );
 
   /// Reads what the office document at [path] says about itself (title, author,
@@ -165,13 +171,13 @@ class PreviewsService {
   /// RTF `\info`), never the body. A refused request throws an [ApiException],
   /// or [DriveNotConnected] when the file's drive is unplugged.
   ///
-  /// api: GET /api/v0/previews/properties
+  /// api: GET /api/v1/previews/properties
   static Future<DocumentProperties> properties(
     String path, {
     String? serial,
   }) async {
     final response = await _read(
-      '/api/v0/previews/properties',
+      '$apiBasePath/previews/properties',
       path,
       serial,
       null,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_names_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -39,7 +40,7 @@ void main() {
     expect(await ChatNamesService.listNicknames(), [
       (userId: 8, username: 'bob', nickname: 'Bobby'),
     ]);
-    expect(requests, ['GET /api/v0/chat/nicknames']);
+    expect(requests, ['GET $apiBasePath/chat/nicknames']);
   });
 
   test('a Quark without the route has no list, and no error', () async {
@@ -53,8 +54,8 @@ void main() {
     answer(204, null);
     await ChatNamesService.clearNickname(8);
     expect(requests, [
-      'PUT /api/v0/chat/nickname {"nickname":"Annie"}',
-      'DELETE /api/v0/chat/nicknames/8',
+      'PUT $apiBasePath/chat/nickname {"nickname":"Annie"}',
+      'DELETE $apiBasePath/chat/nicknames/8',
     ]);
   });
 
@@ -82,8 +83,8 @@ void main() {
     answer(204, null);
     await ChatNamesService.clearLabel(3, 8);
     expect(requests, [
-      'PUT /api/v0/chat/channels/3/label {"label":"Cook"}',
-      'DELETE /api/v0/chat/channels/3/labels/8',
+      'PUT $apiBasePath/chat/channels/3/label {"label":"Cook"}',
+      'DELETE $apiBasePath/chat/channels/3/labels/8',
     ]);
   });
 }

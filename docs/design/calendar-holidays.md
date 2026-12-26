@@ -57,13 +57,13 @@ landed on `origin/main`, including James's calendar PRs (#4982, #5003, #5009, #5
 | Area | Shipped on `origin/main` | Where it lives |
 | --- | --- | --- |
 | Household & followed events | One shared calendar plus followed read-only external calendars (`ReadOnly: true`, up to 20 per account, refreshed on a schedule) | `internal/calendar/events.go`, `followed.go`, `routes.go` |
-| Calendar link & `.ics` export | `GET /api/v0/calendar/ical` exports household events only; followed calendars are explicitly left out (`ExportICal`, `events.go:801`) | `internal/calendar/handlers.go`, `events.go`, `ical.go` |
-| Search | `GET /api/v0/calendar/events/search?q=` (min 2 chars, max 50 events, `nextOccurrence`/`previousOccurrence`); grouped into **Coming up** and **Earlier** | `internal/calendar/search.go`, `lib/controllers/calendar_search_controller.dart`, `packages/quark_widgets/lib/src/calendar/calendar_search_results.dart` |
+| Calendar link & `.ics` export | `GET /api/v1/calendar/ical` exports household events only; followed calendars are explicitly left out (`ExportICal`, `events.go:801`) | `internal/calendar/handlers.go`, `events.go`, `ical.go` |
+| Search | `GET /api/v1/calendar/events/search?q=` (min 2 chars, max 50 events, `nextOccurrence`/`previousOccurrence`); grouped into **Coming up** and **Earlier** | `internal/calendar/search.go`, `lib/controllers/calendar_search_controller.dart`, `packages/quark_widgets/lib/src/calendar/calendar_search_results.dart` |
 | Five calendar views & empty states | List (phone default, `AgendaEmptyWeek` + `nextAfterWeek`), Day (`"Free day"`), Week, Month (wide empty notice; phone dots capped at 3 + `MonthDayList`), Upcoming (`upcomingPageSize = 20`, `"Nothing coming up"`) | `lib/controllers/calendar_controller.dart`, `lib/widgets/calendar/calendar_body.dart`, `packages/quark_widgets/lib/src/calendar/` |
 | Reminders & morning summary | Due reminder bar, notifications bell, phone local alerts, and daily morning summary (skips days with no events) | `internal/calendar/reminders.go`, `lib/controllers/calendar_alerts_controller.dart`, `morning_summary_controller.dart` |
 | Printing | Month grid (landscape) and List (portrait) PDF with Large print, black-and-white friendly | `lib/utils/calendar_print_document.dart`, `lib/widgets/calendar/calendar_print_dialog_host.dart`, `packages/quark_widgets/lib/src/calendar/calendar_print_dialog.dart` |
 | Settings & theme tokens | Household settings in `settings` (`settingsutil`), per-account settings in `user_settings` (`usersettingsutil`), Settings > Apps > Calendar (`SettingsAppsTab`), 6 person colors + `householdEventColor` | `pkg/util/settingsutil/`, `pkg/util/usersettingsutil/`, `lib/widgets/settings/settings_apps_tab.dart`, `packages/quark_widgets/lib/src/theme/quark_tokens.dart` |
-| Photo frame | Display session polls `GET /api/v0/calendar/events` for today and tomorrow | `internal/server/frame/assets/frame.js`, `internal/calendar/handlers.go` |
+| Photo frame | Display session polls `GET /api/v1/calendar/events` for today and tomorrow | `internal/server/frame/assets/frame.js`, `internal/calendar/handlers.go` |
 | Offline embedded data precedent | `scripts/generate-places.bash` builds `internal/photos/places.tsv.gz` (88 KiB), embedded via `//go:embed` and parsed once on first use | `scripts/generate-places.bash`, `internal/photos/locations.go:409` |
 
 ## 1. Where holiday data comes from (no cloud dependency)
@@ -238,7 +238,7 @@ Holidays are **never** stored as rows in `calendar_events` and **never** treated
   - **Close** and **Add an event on this day** (opens the new-event form pre-filled for that date). Unlike a followed
     school calendar (`CalendarFollowedEventView`), holidays do **not** offer **Copy to my calendar** — nobody wants an
     editable duplicate of *"Labor Day"*; they want to add *"Cookout with the neighbors"* on Labor Day.
-- **Never exported in `quark.ics`:** Directly answering #4887, `GET /api/v0/calendar/ical` never includes holidays.
+- **Never exported in `quark.ics`:** Directly answering #4887, `GET /api/v1/calendar/ical` never includes holidays.
   Apple Calendar, Google Calendar, and Thunderbird already have built-in holiday layers, so exporting holidays would
   create duplicate holidays in every subscribed app.
 - **Never fires reminders, bell notices, or empty-day morning summaries:** `ListReminders`,
@@ -273,14 +273,14 @@ Holidays must never compete with a family's own plans or borrow any person's cal
 | **Upcoming (`CalendarUpcomingList`)** | **Does not create cards for empty holiday days.** When a day *already* appears in Upcoming because the household has an event on it, the day header quietly appends the holiday name (e.g., `"Thu, Nov 26 · Thanksgiving Day"`). | Never steals slots from `upcomingPageSize` (20) and never suppresses `"Nothing coming up"`. |
 | **Person filter (`Everyone` / `My events` / `<Person>`)** | Holidays stay visible under every person filter (knowing Monday is a bank holiday still matters when viewing only Sam's week), and hide everywhere when **Show holidays** is off. | Never belongs to a person and never shows person avatars. |
 | **Print (`CalendarPrintDialog` & PDF)** | Adds an **`Include holidays`** switch to `CalendarPrintDialog` (shown only when holidays are enabled and visible; defaults to on when visible, off/hidden when hidden). Prints in smaller italic/muted type with a hairline rule and no solid color bar (black-and-white friendly). | Unchecking **Include holidays** strips holidays completely from the PDF. In List printouts, holiday-only days do not stop `"Nothing planned."` from showing when the household has no events. |
-| **Photo frame (`/frame`)** | Unchanged in v1 because `/frame` reads `GET /api/v0/calendar/events` and holidays live on their own endpoint. | Never crowds the frame's today/tomorrow agenda. A later optional polish can read today's holiday name as a quiet subtitle beside the date. |
+| **Photo frame (`/frame`)** | Unchanged in v1 because `/frame` reads `GET /api/v1/calendar/events` and holidays live on their own endpoint. | Never crowds the frame's today/tomorrow agenda. A later optional polish can read today's holiday name as a quiet subtitle beside the date. |
 
 ## 4. Search behavior
 
 Asking *"when is Thanksgiving this year?"* or *"when is Easter?"* is a natural calendar search. Holidays should answer
 those questions without drowning out household events:
 
-- **API:** `GET /api/v0/calendar/events/search?q=...` gains an optional additive `holidays` field alongside `results`
+- **API:** `GET /api/v1/calendar/events/search?q=...` gains an optional additive `holidays` field alongside `results`
   (old clients ignore unknown JSON fields). When the household has holidays enabled and the caller has not set
   `hideHolidays`, the Quark searches enabled holiday calendars across **`[today - 1 year, today + 2 years]`**,
   matching `q` case-insensitively against the holiday title and region/calendar label.
@@ -312,9 +312,9 @@ those questions without drowning out household events:
   duplicate country+subdivision pairs, known calendar IDs only). Included in Quark's settings export/backup
   automatically alongside the other `settings` rows.
 - **Per-account hide switch:** One optional boolean `hideHolidays` on `usersettingsutil.Settings` (`GET`/`PUT
-  /api/v0/settings/me`, omitted when false). Keeping hide state client-applied (identical to `hiddenCalendars` in
+  /api/v1/settings/me`, omitted when false). Keeping hide state client-applied (identical to `hiddenCalendars` in
   `FollowedCalendarsController`) lets toggling **Show holidays** update the calendar immediately with zero loading
-  spinner while saving behind it; the server also reads `hideHolidays` during `GET /api/v0/calendar/events/search`.
+  spinner while saving behind it; the server also reads `hideHolidays` during `GET /api/v1/calendar/events/search`.
 
 ### Embedded dataset layout (`internal/calendar/holidaysdata/`)
 
@@ -354,11 +354,11 @@ with the frontend PR that consumes them.
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
-| `GET /api/v0/calendar/holidays/catalog` | Signed-in | Returns supported countries, subdivisions, standalone calendars, and bundled `firstYear`–`lastYear`. |
-| `GET /api/v0/calendar/holidays?from=&to=` | Signed-in | Returns holidays in `[from, to)` (max 400-day span, matching `GET /calendar/events`) for the household's active selection. Each item carries `date` (`YYYY-MM-DD`), `title`, `source` (country/region or calendar display name), `category` (`public` or `observance`), and `lunarNote` (optional string). |
-| `GET /api/v0/settings/calendar-holidays` | Signed-in | Returns the household's current `calendar.holidays` selection and bundled `firstYear`–`lastYear`. |
-| `PUT /api/v0/settings/calendar-holidays` | Admin only | Validates and saves the household's selection, then publishes `calendar_changed` over `eventbus`. |
-| `GET /api/v0/calendar/events/search?q=` | Signed-in | Adds optional `holidays: []HolidaySearchResultJSON` alongside existing `results` (skipped when caller has `hideHolidays`). |
+| `GET /api/v1/calendar/holidays/catalog` | Signed-in | Returns supported countries, subdivisions, standalone calendars, and bundled `firstYear`–`lastYear`. |
+| `GET /api/v1/calendar/holidays?from=&to=` | Signed-in | Returns holidays in `[from, to)` (max 400-day span, matching `GET /calendar/events`) for the household's active selection. Each item carries `date` (`YYYY-MM-DD`), `title`, `source` (country/region or calendar display name), `category` (`public` or `observance`), and `lunarNote` (optional string). |
+| `GET /api/v1/settings/calendar-holidays` | Signed-in | Returns the household's current `calendar.holidays` selection and bundled `firstYear`–`lastYear`. |
+| `PUT /api/v1/settings/calendar-holidays` | Admin only | Validates and saves the household's selection, then publishes `calendar_changed` over `eventbus`. |
+| `GET /api/v1/calendar/events/search?q=` | Signed-in | Adds optional `holidays: []HolidaySearchResultJSON` alongside existing `results` (skipped when caller has `hideHolidays`). |
 
 ## 6. Deliberately out of scope
 
@@ -387,9 +387,9 @@ effort bands: **Small** (~0.5–1 day), **Medium** (~1–2 days), **Large** (~2�
 2. **`backend: calendar holidays settings, range endpoint, and search`** — **Size: Medium.** Waits for Ticket 1;
    stacked under Ticket 3.
    Add `calendar.holidays` to `pkg/util/settingsutil`, add `hideHolidays` to `pkg/util/usersettingsutil`
-   (`/settings/me`), and mount `GET /api/v0/calendar/holidays/catalog`, `GET /api/v0/calendar/holidays`,
-   `GET`/`PUT /api/v0/settings/calendar-holidays` (publishing `calendar_changed`), and the additive `holidays` field
-   on `GET /api/v0/calendar/events/search`. Add HTTP and integration tests proving holidays never appear in
+   (`/settings/me`), and mount `GET /api/v1/calendar/holidays/catalog`, `GET /api/v1/calendar/holidays`,
+   `GET`/`PUT /api/v1/settings/calendar-holidays` (publishing `calendar_changed`), and the additive `holidays` field
+   on `GET /api/v1/calendar/events/search`. Add HTTP and integration tests proving holidays never appear in
    `ExportICal`, `ListReminders`, `GET /calendar/events`, or `GET /calendar/events/deleted`.
    **Difficulty: standard (settings persistence, Huma OpenAPI routes, search wiring, and Go HTTP tests).**
 

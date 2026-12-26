@@ -42,7 +42,7 @@ zero cloud guessing and zero clutter for non-classical libraries.
    headers inside `MusicAlbumPage`, and role-grouped credits on `MusicArtistPage`.
 6. **Bulk cleanup of messy titles (`"Bach: Suite - Prelude"`) is explicit, local, and previewed.** Instead of guessing
    silently during a scan, add an opt-in **Split classical titles** action in the existing tag editor (`PATCH
-   /api/v0/music/tags`), showing a side-by-side preview and writing real embedded tags back to the files after taking a
+   /api/v1/music/tags`), showing a side-by-side preview and writing real embedded tags back to the files after taking a
    `FileVersions` snapshot (#4370).
 7. **Defer single-file `.cue` CD rip support to an optional follow-up (Ticket 6).** CUE sheets never split or decode
    audio on the server (#2378); supporting them requires pure-Go `.cue` parsing plus client-side `[startMs, endMs]`
@@ -254,7 +254,7 @@ Quark's UX follows four plain rules: **zero jargon**, **zero clutter for non-cla
 
 ### 1. Progressive disclosure: zero impact on non-classical libraries
 
-- `GET /api/v0/music/status` adds a small boolean `hasClassical` (true when the caller can read at least one track with
+- `GET /api/v1/music/status` adds a small boolean `hasClassical` (true when the caller can read at least one track with
   a `composer` credit or non-empty `work_key`).
 - **When `hasClassical == false`:** The Music page shows its exact five existing tabs (**Songs**, **Albums**,
   **Artists**, **Genres**, **Playlists**). People with pop, jazz, or podcast libraries see zero extra tabs.
@@ -362,7 +362,7 @@ tags are incomplete — which is common for older CD rips — every level degrad
 ### Fixing common bad titles in bulk (#2995 Q5): explicit, previewed tag write-back
 
 Issue #2995 asks how to fix common bad titles like `"Bach: Suite - Prelude"` in bulk. Because Quark already shipped
-safe embedded tag editing (`PATCH /api/v0/music/tags` in `internal/music/tags_edit.go`, backed by `FileVersions`
+safe embedded tag editing (`PATCH /api/v1/music/tags` in `internal/music/tags_edit.go`, backed by `FileVersions`
 snapshots and atomic VFS writes for MP3, FLAC, Ogg, Opus, and M4A), the cleanest, safest solution is **an explicit,
 local-only bulk helper inside the tag editor — never silent database-only overrides**:
 
@@ -379,7 +379,7 @@ local-only bulk helper inside the tag editor — never silent database-only over
 3. **Mandatory side-by-side preview:** Shows a table of every track's **Before** (`Title`) and **Proposed tags**
    (`Composer`, `Work`, `Movement #`, `Movement name`), with every field editable and a checkbox per track so the user
    has 100% control before tapping **Save to files**.
-4. **Safe, reversible write-back:** Calls `PATCH /api/v0/music/tags` (extended in Ticket 5 with classical fields), which
+4. **Safe, reversible write-back:** Calls `PATCH /api/v1/music/tags` (extended in Ticket 5 with classical fields), which
    pre-flights every file, snapshots internal-drive files into `FileVersions`, rewrites the standard embedded tags
    (`COMPOSER`, `WORK`, `MOVEMENTNAME`, `MOVEMENTNUMBER`, `CONDUCTOR`, `ENSEMBLE`, `SOLOIST`) while preserving cover
    art, ReplayGain, lyrics, and unknown frames, reindexes immediately, and broadcasts `music_library_changed`. Because
@@ -522,7 +522,7 @@ CREATE INDEX idx_music_tracks_search_vector ON music_tracks USING GIN ((
 
 ## API sketch (for Tickets 3 and 4)
 
-All endpoints live on the existing authenticated `internal/music` router (`/api/v0/music/...`), enforcing
+All endpoints live on the existing authenticated `internal/music` router (`/api/v1/music/...`), enforcing
 `accessutil.Access` on every response:
 
 | Route | Purpose & key fields |

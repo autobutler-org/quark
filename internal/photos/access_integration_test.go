@@ -99,9 +99,9 @@ func newPhotoHarness(t *testing.T, opts ...func(*photos.Deps)) photoHarness {
 		}
 		c.Next()
 	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), photos.NewRouter(deps))
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), photos.NewRouter(deps))
 	// The files routes serve a kept original's download (#4163).
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), files.NewRouter(files.Deps{
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), files.NewRouter(files.Deps{
 		Database:    database,
 		EventBus:    bus,
 		Storage:     svc,
@@ -109,7 +109,7 @@ func newPhotoHarness(t *testing.T, opts ...func(*photos.Deps)) photoHarness {
 	}))
 	// The thumbnails routes serve what the grid and the viewer show of an
 	// edited photo (#4207).
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), thumbnails.NewRouter(thumbnails.Deps{
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), thumbnails.NewRouter(thumbnails.Deps{
 		Database:    database,
 		Storage:     svc,
 		VFSRegistry: registry,
@@ -161,7 +161,7 @@ func (h photoHarness) do(method, path, body string) *httptest.ResponseRecorder {
 // total lists one photo and returns the page length and the total.
 func (h photoHarness) total(t *testing.T) (int, int) {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos?limit=1", "")
+	w := h.do(http.MethodGet, "/api/v1/photos?limit=1", "")
 	var page photos.PaginatedPhotosResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 		t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)
@@ -172,13 +172,13 @@ func (h photoHarness) total(t *testing.T) (int, int) {
 // expect checks metadata, rotate and copy on one photo.
 func (h photoHarness) expect(t *testing.T, rel string, metadata, rotate, copyCode int) {
 	t.Helper()
-	if w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+rel, ""); w.Code != metadata {
+	if w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+rel, ""); w.Code != metadata {
 		t.Errorf("metadata %s = %d, want %d: %s", rel, w.Code, metadata, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/rotate", `{"relPath":"`+rel+`","rotationQuarters":1}`); w.Code != rotate {
+	if w := h.do(http.MethodPost, "/api/v1/photos/rotate", `{"relPath":"`+rel+`","rotationQuarters":1}`); w.Code != rotate {
 		t.Errorf("rotate %s = %d, want %d: %s", rel, w.Code, rotate, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/copy", `{"relPath":"`+rel+`"}`); w.Code != copyCode {
+	if w := h.do(http.MethodPost, "/api/v1/photos/copy", `{"relPath":"`+rel+`"}`); w.Code != copyCode {
 		t.Errorf("copy %s = %d, want %d: %s", rel, w.Code, copyCode, w.Body.String())
 	}
 }
@@ -195,7 +195,7 @@ func (h photoHarness) level(t *testing.T, rel string) string {
 
 func (h photoHarness) duplicateGroups(t *testing.T) int {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/duplicates", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/duplicates", "")
 	var body struct {
 		Groups []json.RawMessage `json:"groups"`
 	}
@@ -276,7 +276,7 @@ func TestPhotoAccess_MergeDuplicate(t *testing.T) {
 	*h.principal = accessutil.Principal{UserID: h.userID}
 	h.grant(t, "shared", accessutil.Read)
 	merge := func(keep, del string) int {
-		return h.do(http.MethodPost, "/api/v0/photos/duplicates/merge",
+		return h.do(http.MethodPost, "/api/v1/photos/duplicates/merge",
 			`{"keep":{"relPath":"`+keep+`"},"delete":{"relPath":"`+del+`"}}`).Code
 	}
 

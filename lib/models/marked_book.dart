@@ -1,5 +1,5 @@
 /// One book the reader has bookmarked, highlighted or written a note in, as
-/// `GET /api/v0/reading/annotations/books` lists it (#5454): where the book
+/// `GET /api/v1/reading/annotations/books` lists it (#5454): where the book
 /// is, what the library calls it, and how many marks of each sort it holds.
 class MarkedBook {
   /// Describes the marks in the book at [relPath].

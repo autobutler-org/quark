@@ -10,7 +10,7 @@ class SshKey {
     required this.comment,
   });
 
-  /// Reads a key from `GET /api/v0/ssh/status`.
+  /// Reads a key from `GET /api/v1/ssh/status`.
   factory SshKey.fromJson(Map<String, dynamic> json) => SshKey(
     type: json['type'] as String? ?? '',
     fingerprint: json['fingerprint'] as String? ?? '',
@@ -39,7 +39,7 @@ class SshAccessStatus {
     this.reason,
   });
 
-  /// Reads `GET /api/v0/ssh/status`.
+  /// Reads `GET /api/v1/ssh/status`.
   factory SshAccessStatus.fromJson(Map<String, dynamic> json) =>
       SshAccessStatus(
         available: json['available'] as bool? ?? false,

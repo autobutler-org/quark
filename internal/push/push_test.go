@@ -74,7 +74,7 @@ func newPushHarness(t *testing.T, relayURL string) pushHarness {
 
 func (h pushHarness) doJSON(t *testing.T, method, path, user, authHeader, body string, wantStatus int, out any) string {
 	t.Helper()
-	req := httptest.NewRequest(method, "/api/v0"+path, strings.NewReader(body))
+	req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/shared_library.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -21,10 +22,10 @@ class SharedLibraryService with AuthenticatedService {
   /// The library this account can use. Off both when it is turned off and
   /// when the account isn't in it; anything else that isn't an answer throws.
   ///
-  /// api: GET /api/v0/settings/shared-library
+  /// api: GET /api/v1/settings/shared-library
   static Future<SharedLibrary> get() async => _library(
     await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/settings/shared-library'),
+      apiBaseUri.resolve('$apiBasePath/settings/shared-library'),
     ),
   );
 
@@ -32,13 +33,13 @@ class SharedLibraryService with AuthenticatedService {
   /// for null, or off. Turning it off leaves its photos where they are. The
   /// Quark takes this from an admin only.
   ///
-  /// api: PUT /api/v0/settings/shared-library
+  /// api: PUT /api/v1/settings/shared-library
   static Future<SharedLibrary> set({
     required bool enabled,
     int? groupId,
   }) async => _library(
     await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/settings/shared-library'),
+      apiBaseUri.resolve('$apiBasePath/settings/shared-library'),
       headers: _jsonHeaders,
       body: jsonEncode({'enabled': enabled, 'groupId': ?groupId}),
     ),
@@ -48,13 +49,13 @@ class SharedLibraryService with AuthenticatedService {
   /// own photos. At most [maxPhotos] at once. The files that belong to a
   /// photo, such as a Live Photo's video, move with it.
   ///
-  /// api: POST /api/v0/photos/shared-library
+  /// api: POST /api/v1/photos/shared-library
   static Future<SharedLibraryMove> move({
     required bool add,
     required List<({String serial, String relPath})> photos,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/shared-library'),
+      apiBaseUri.resolve('$apiBasePath/photos/shared-library'),
       headers: _jsonHeaders,
       body: jsonEncode({
         'action': add ? 'add' : 'remove',

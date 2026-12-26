@@ -113,14 +113,14 @@ The audience is a household, not an administrator. Nobody should meet the words 
 
 ## API
 
-- **`GET /api/v0/photos?under=shared`** filters the existing listing to the shared library. Sort, paging, search
+- **`GET /api/v1/photos?under=shared`** filters the existing listing to the shared library. Sort, paging, search
   and media type views (see `photo-media-views.md`) compose with it. Each listed photo gains `inSharedLibrary` for
   the badge.
-- **`POST /api/v0/photos/shared-library`** moves a list of photos in or out: `{"photos": [...], "action": "add" |
+- **`POST /api/v1/photos/shared-library`** moves a list of photos in or out: `{"photos": [...], "action": "add" |
   "remove"}`. It runs the existing `fileutil` move per photo, so access checks, bookkeeping and events are the
   ones every move gets. The response lists each photo's new path and any that were skipped, with a reason
   (`read_only`, `already_there`).
-- **`GET` and `PUT /api/v0/settings/shared-library`** (admin only for `PUT`) read and set the group. Turning it on
+- **`GET` and `PUT /api/v1/settings/shared-library`** (admin only for `PUT`) read and set the group. Turning it on
   creates the folder through `grouputil` and grants the group write.
 - **Phone backup** asks the Quark for the destination folder; the shared library is one more answer.
 - **Dedup across members.** #285's "already on the Quark" check asks for hashes the account holds. It must also

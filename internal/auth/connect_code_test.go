@@ -39,11 +39,11 @@ func newConnectEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 }
 
 func issueConnect(engine *gin.Engine, token string) *httptest.ResponseRecorder {
-	return testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/connect-code", token, nil)
+	return testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/connect-code", token, nil)
 }
 
 func redeemConnect(engine *gin.Engine, code string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/connect-code/redeem", map[string]string{"code": code})
+	return testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/connect-code/redeem", map[string]string{"code": code})
 }
 
 // issuedCode asks for a connect code as token and checks what comes with it.
@@ -100,7 +100,7 @@ func TestConnectCode_PhoneRedeemsOnce(t *testing.T) {
 	if cookie := w.Header().Get("Set-Cookie"); cookie != "" {
 		t.Errorf("redeem Set-Cookie = %q, want none", cookie)
 	}
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/auth/sessions", token, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/auth/sessions", token, nil); w.Code != http.StatusOK {
 		t.Errorf("the phone's session lists sessions = %d, want 200", w.Code)
 	}
 
@@ -120,7 +120,7 @@ func TestConnectCode_OnlyASessionIssues(t *testing.T) {
 		t.Errorf("issue with no session = %d, want 401", w.Code)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/auth/connect-code", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/connect-code", nil)
 	req.SetBasicAuth("owner", dbtest.AuthKey("owner-password"))
 	if w := testkit.Serve(engine, req); w.Code != http.StatusForbidden {
 		t.Errorf("issue with Basic = %d, want 403: %s", w.Code, w.Body.String())
@@ -143,7 +143,7 @@ func TestConnectCode_EndsWithItsSession(t *testing.T) {
 	engine := newConnectEngine(t, database)
 
 	code := issuedCode(t, engine, setup.SessionToken)
-	if w := testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/logout", setup.SessionToken, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/logout", setup.SessionToken, nil); w.Code != http.StatusOK {
 		t.Fatalf("logout = %d, want 200: %s", w.Code, w.Body.String())
 	}
 	if w := redeemConnect(engine, code); w.Code != http.StatusNotFound {

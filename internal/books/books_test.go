@@ -42,7 +42,7 @@ func TestListBooks_WithEpub(t *testing.T) {
 		t.Fatalf("failed to write epub: %v", err)
 	}
 
-	w := doGet(engine, "/api/v0/books")
+	w := doGet(engine, "/api/v1/books")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -127,7 +127,7 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 		})),
 	)
 
-	w := doGet(engine, "/api/v0/books")
+	w := doGet(engine, "/api/v1/books")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", w.Code, w.Body.String())
 	}
@@ -162,7 +162,7 @@ func TestListBooks_NoNamespace(t *testing.T) {
 		testkit.WithRouter(books.NewRouter(books.Deps{VFSRegistry: vfs.NewRegistry()})),
 	)
 
-	if w := doGet(engine, "/api/v0/books"); w.Code != http.StatusInternalServerError {
+	if w := doGet(engine, "/api/v1/books"); w.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", w.Code)
 	}
 }
@@ -185,7 +185,7 @@ func TestListBooks_SkipsBackups(t *testing.T) {
 		}
 	}
 
-	w := doGet(engine, "/api/v0/books")
+	w := doGet(engine, "/api/v1/books")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/remote_access_measure_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -43,7 +44,7 @@ void main() {
 
     final timed = await RemoteAccessMeasureService.timeDownload(bytes: 4096);
 
-    expect(asked.path, '/api/v0/settings/remote-access/measure');
+    expect(asked.path, '$apiBasePath/settings/remote-access/measure');
     expect(asked.queryParameters, {'bytes': '4096'});
     expect(timed.bytes, 4096);
   });
@@ -103,7 +104,7 @@ void main() {
 
     final check = await RemoteAccessMeasureService.quarkNetworkCheck();
 
-    expect(asked.path, '/api/v0/settings/remote-access/paths');
+    expect(asked.path, '$apiBasePath/settings/remote-access/paths');
     expect(asked.queryParameters, {'refresh': 'true'});
     expect(
       check,

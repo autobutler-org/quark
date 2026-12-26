@@ -67,7 +67,7 @@ global.window = {
   setTimeout: () => 0,
   clearTimeout() {},
   fetch: (url) => {
-    const body = url === '/api/v0/albums' ? [{ id: 5, name: 'Home', itemCount: 1 }] : url.indexOf('/items') > 0 ? [{ relPath: 'a.jpg' }] : {};
+    const body = url === '/api/v1/albums' ? [{ id: 5, name: 'Home', itemCount: 1 }] : url.indexOf('/items') > 0 ? [{ relPath: 'a.jpg' }] : {};
     return Promise.resolve({ status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(body)) });
   },
 };

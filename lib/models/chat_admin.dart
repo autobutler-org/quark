@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// One named channel's metadata, aggregate storage, and key-grant health from
-/// `GET /api/v0/chat/admin/overview` (#3555, #5553).
+/// `GET /api/v1/chat/admin/overview` (#3555, #5553).
 @immutable
 class ChatAdminChannelOverview {
   /// Creates a named channel overview entry.
@@ -28,7 +28,7 @@ class ChatAdminChannelOverview {
     required this.needsOwner,
   });
 
-  /// Decodes a JSON channel entry from `GET /api/v0/chat/admin/overview`.
+  /// Decodes a JSON channel entry from `GET /api/v1/chat/admin/overview`.
   factory ChatAdminChannelOverview.fromJson(Map<String, dynamic> json) =>
       ChatAdminChannelOverview(
         id: (json['id'] as num).toInt(),
@@ -106,7 +106,7 @@ class ChatAdminChannelOverview {
   final bool needsOwner;
 }
 
-/// One active household account from `GET /api/v0/chat/admin/overview` (#5553).
+/// One active household account from `GET /api/v1/chat/admin/overview` (#5553).
 @immutable
 class ChatAdminMemberOverview {
   /// Creates an active member overview entry.
@@ -116,7 +116,7 @@ class ChatAdminMemberOverview {
     required this.directChannelCount,
   });
 
-  /// Decodes a JSON member entry from `GET /api/v0/chat/admin/overview`.
+  /// Decodes a JSON member entry from `GET /api/v1/chat/admin/overview`.
   factory ChatAdminMemberOverview.fromJson(Map<String, dynamic> json) =>
       ChatAdminMemberOverview(
         userId: (json['userId'] as num).toInt(),
@@ -134,7 +134,7 @@ class ChatAdminMemberOverview {
   final int directChannelCount;
 }
 
-/// Household chat admin overview from `GET /api/v0/chat/admin/overview` (#5553).
+/// Household chat admin overview from `GET /api/v1/chat/admin/overview` (#5553).
 @immutable
 class ChatAdminOverview {
   /// Creates a household chat admin overview.
@@ -147,7 +147,7 @@ class ChatAdminOverview {
     required this.members,
   });
 
-  /// Decodes `GET /api/v0/chat/admin/overview`.
+  /// Decodes `GET /api/v1/chat/admin/overview`.
   factory ChatAdminOverview.fromJson(Map<String, dynamic> json) =>
       ChatAdminOverview(
         channelCount: (json['channelCount'] as num?)?.toInt() ?? 0,
@@ -184,7 +184,7 @@ class ChatAdminOverview {
   final List<ChatAdminMemberOverview> members;
 }
 
-/// One named-channel metadata event from `GET /api/v0/chat/admin/events` (#5553).
+/// One named-channel metadata event from `GET /api/v1/chat/admin/events` (#5553).
 @immutable
 class ChatAdminEvent {
   /// Creates an admin event entry.
@@ -200,7 +200,7 @@ class ChatAdminEvent {
     required this.createdAt,
   });
 
-  /// Decodes one event from `GET /api/v0/chat/admin/events`.
+  /// Decodes one event from `GET /api/v1/chat/admin/events`.
   factory ChatAdminEvent.fromJson(Map<String, dynamic> json) => ChatAdminEvent(
     id: (json['id'] as num).toInt(),
     channelId: (json['channelId'] as num).toInt(),
@@ -292,7 +292,7 @@ class ChatAdminEvent {
   }
 }
 
-/// One page of events from `GET /api/v0/chat/admin/events` (#5553).
+/// One page of events from `GET /api/v1/chat/admin/events` (#5553).
 @immutable
 class ChatAdminEventsPage {
   /// Creates a page of admin events.
@@ -302,7 +302,7 @@ class ChatAdminEventsPage {
     this.nextBefore,
   });
 
-  /// Decodes `GET /api/v0/chat/admin/events`.
+  /// Decodes `GET /api/v1/chat/admin/events`.
   factory ChatAdminEventsPage.fromJson(Map<String, dynamic> json) {
     final next = (json['nextBefore'] as num?)?.toInt();
     return ChatAdminEventsPage(
@@ -325,7 +325,7 @@ class ChatAdminEventsPage {
   final int retentionDays;
 }
 
-/// Result of `POST /api/v0/chat/admin/channels/{id}/transfer-ownership` (#5553).
+/// Result of `POST /api/v1/chat/admin/channels/{id}/transfer-ownership` (#5553).
 @immutable
 class ChatAdminTransferOwnershipResult {
   /// Creates an ownership transfer result.
@@ -334,7 +334,7 @@ class ChatAdminTransferOwnershipResult {
     required this.userId,
   });
 
-  /// Decodes `POST /api/v0/chat/admin/channels/{id}/transfer-ownership`.
+  /// Decodes `POST /api/v1/chat/admin/channels/{id}/transfer-ownership`.
   factory ChatAdminTransferOwnershipResult.fromJson(
     Map<String, dynamic> json,
   ) => ChatAdminTransferOwnershipResult(
@@ -349,7 +349,7 @@ class ChatAdminTransferOwnershipResult {
   final int userId;
 }
 
-/// Result of `POST /api/v0/chat/admin/users/{userId}/remove-from-channels` (#5553).
+/// Result of `POST /api/v1/chat/admin/users/{userId}/remove-from-channels` (#5553).
 @immutable
 class ChatAdminRemoveUserResult {
   /// Creates a multi-channel removal result.
@@ -358,7 +358,7 @@ class ChatAdminRemoveUserResult {
     required this.transferredChannelIds,
   });
 
-  /// Decodes `POST /api/v0/chat/admin/users/{userId}/remove-from-channels`.
+  /// Decodes `POST /api/v1/chat/admin/users/{userId}/remove-from-channels`.
   factory ChatAdminRemoveUserResult.fromJson(Map<String, dynamic> json) =>
       ChatAdminRemoveUserResult(
         removedChannelIds: [

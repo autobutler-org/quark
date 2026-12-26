@@ -93,10 +93,10 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	}
 
 	// Unauthenticated requests fail with 401.
-	if w := req(http.MethodGet, "/api/v0/feeds/entries", "", ""); w.Code != http.StatusUnauthorized {
+	if w := req(http.MethodGet, "/api/v1/feeds/entries", "", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth GET /feeds/entries = %d, want 401", w.Code)
 	}
-	if w := req(http.MethodPost, "/api/v0/feeds/mark-read", "", "{}"); w.Code != http.StatusUnauthorized {
+	if w := req(http.MethodPost, "/api/v1/feeds/mark-read", "", "{}"); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth POST /feeds/mark-read = %d, want 401", w.Code)
 	}
 
@@ -139,18 +139,18 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	}
 
 	// Admin cannot read or mutate member's feed or entries (404).
-	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d", e1ID), admin.SessionToken, ""); w.Code != http.StatusNotFound {
+	if w := req(http.MethodGet, fmt.Sprintf("/api/v1/feeds/entries/%d", e1ID), admin.SessionToken, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("admin GET member entry = %d, want 404", w.Code)
 	}
-	if w := req(http.MethodPatch, fmt.Sprintf("/api/v0/feeds/entries/%d/state", e1ID), admin.SessionToken, `{"read":true}`); w.Code != http.StatusNotFound {
+	if w := req(http.MethodPatch, fmt.Sprintf("/api/v1/feeds/entries/%d/state", e1ID), admin.SessionToken, `{"read":true}`); w.Code != http.StatusNotFound {
 		t.Fatalf("admin PATCH member entry state = %d, want 404", w.Code)
 	}
-	if w := req(http.MethodPost, "/api/v0/feeds/mark-read", admin.SessionToken, fmt.Sprintf(`{"feedId":%d}`, feedRow.ID)); w.Code != http.StatusNotFound {
+	if w := req(http.MethodPost, "/api/v1/feeds/mark-read", admin.SessionToken, fmt.Sprintf(`{"feedId":%d}`, feedRow.ID)); w.Code != http.StatusNotFound {
 		t.Fatalf("admin POST mark-read member feed = %d, want 404", w.Code)
 	}
 
 	// Member sees unreadCount == 2 on GET /feeds.
-	w := req(http.MethodGet, "/api/v0/feeds", member.SessionToken, "")
+	w := req(http.MethodGet, "/api/v1/feeds", member.SessionToken, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("member GET /feeds = %d %s", w.Code, w.Body.String())
 	}
@@ -163,10 +163,10 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	}
 
 	// Member marks e1 read & starred online, then reconciles an offline read:false/starred:false (conflict rule preserves true).
-	if w := req(http.MethodPatch, fmt.Sprintf("/api/v0/feeds/entries/%d/state", e1ID), member.SessionToken, `{"read":true,"starred":true}`); w.Code != http.StatusOK {
+	if w := req(http.MethodPatch, fmt.Sprintf("/api/v1/feeds/entries/%d/state", e1ID), member.SessionToken, `{"read":true,"starred":true}`); w.Code != http.StatusOK {
 		t.Fatalf("PATCH state = %d %s", w.Code, w.Body.String())
 	}
-	w = req(http.MethodPost, "/api/v0/feeds/entries/state/reconcile", member.SessionToken, fmt.Sprintf(`{"items":[{"entryId":%d,"read":false,"starred":false}]}`, e1ID))
+	w = req(http.MethodPost, "/api/v1/feeds/entries/state/reconcile", member.SessionToken, fmt.Sprintf(`{"items":[{"entryId":%d,"read":false,"starred":false}]}`, e1ID))
 	if w.Code != http.StatusOK {
 		t.Fatalf("POST reconcile = %d %s", w.Code, w.Body.String())
 	}
@@ -179,7 +179,7 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	}
 
 	// Member marks remaining entry e2 read via mark-read.
-	w = req(http.MethodPost, "/api/v0/feeds/mark-read", member.SessionToken, `{"folder":"Tech"}`)
+	w = req(http.MethodPost, "/api/v1/feeds/mark-read", member.SessionToken, `{"folder":"Tech"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("POST mark-read = %d %s", w.Code, w.Body.String())
 	}
@@ -190,7 +190,7 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	if markRes.MarkedCount != 1 {
 		t.Fatalf("mark-read = %+v, want markedCount=1", markRes)
 	}
-	w = req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d", e2ID), member.SessionToken, "")
+	w = req(http.MethodGet, fmt.Sprintf("/api/v1/feeds/entries/%d", e2ID), member.SessionToken, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET e2 = %d", w.Code)
 	}
@@ -211,29 +211,29 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d/images/imgKey1", e1ID), "", ""); w.Code != http.StatusUnauthorized {
+	if w := req(http.MethodGet, fmt.Sprintf("/api/v1/feeds/entries/%d/images/imgKey1", e1ID), "", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth GET entry image = %d, want 401", w.Code)
 	}
-	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d/images/imgKey1", e1ID), admin.SessionToken, ""); w.Code != http.StatusNotFound {
+	if w := req(http.MethodGet, fmt.Sprintf("/api/v1/feeds/entries/%d/images/imgKey1", e1ID), admin.SessionToken, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("admin GET member entry image = %d, want 404", w.Code)
 	}
-	if w := req(http.MethodGet, fmt.Sprintf("/api/v0/feeds/entries/%d/images/missing", e1ID), member.SessionToken, ""); w.Code != http.StatusNotFound {
+	if w := req(http.MethodGet, fmt.Sprintf("/api/v1/feeds/entries/%d/images/missing", e1ID), member.SessionToken, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("member GET missing entry image = %d, want 404", w.Code)
 	}
 
 	// OPML routes enforce authentication and per-account isolation (even for admins).
-	if w := req(http.MethodGet, "/api/v0/feeds/opml", "", ""); w.Code != http.StatusUnauthorized {
+	if w := req(http.MethodGet, "/api/v1/feeds/opml", "", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth GET /feeds/opml = %d, want 401", w.Code)
 	}
-	if w := req(http.MethodPost, "/api/v0/feeds/opml/preview", "", `<opml version="2.0"><body/></opml>`); w.Code != http.StatusUnauthorized {
+	if w := req(http.MethodPost, "/api/v1/feeds/opml/preview", "", `<opml version="2.0"><body/></opml>`); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth POST /feeds/opml/preview = %d, want 401", w.Code)
 	}
-	if w := req(http.MethodPost, "/api/v0/feeds/opml/import", "", `<opml version="2.0"><body/></opml>`); w.Code != http.StatusUnauthorized {
+	if w := req(http.MethodPost, "/api/v1/feeds/opml/import", "", `<opml version="2.0"><body/></opml>`); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth POST /feeds/opml/import = %d, want 401", w.Code)
 	}
 
 	// Admin export never includes member's feed URLs.
-	adminOPML := req(http.MethodGet, "/api/v0/feeds/opml", admin.SessionToken, "")
+	adminOPML := req(http.MethodGet, "/api/v1/feeds/opml", admin.SessionToken, "")
 	if adminOPML.Code != http.StatusOK {
 		t.Fatalf("admin GET /feeds/opml = %d %s", adminOPML.Code, adminOPML.Body.String())
 	}
@@ -242,7 +242,7 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	}
 
 	// Member export includes member's feed with private no-store caching and attachment header.
-	memberOPML := req(http.MethodGet, "/api/v0/feeds/opml", member.SessionToken, "")
+	memberOPML := req(http.MethodGet, "/api/v1/feeds/opml", member.SessionToken, "")
 	if memberOPML.Code != http.StatusOK {
 		t.Fatalf("member GET /feeds/opml = %d %s", memberOPML.Code, memberOPML.Body.String())
 	}
@@ -271,7 +271,7 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 			<outline title="Second" xmlUrl="https://203.0.113.6/second.xml" />
 		</outline>
 	</body></opml>`
-	prevW := rawReq("/api/v0/feeds/opml/preview", importDoc)
+	prevW := rawReq("/api/v1/feeds/opml/preview", importDoc)
 	if prevW.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/opml/preview = %d %s", prevW.Code, prevW.Body.String())
 	}
@@ -282,7 +282,7 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	if prevRes.Total != 2 || prevRes.ToAdd != 1 || prevRes.Duplicates != 1 || prevRes.Failed != 0 {
 		t.Fatalf("preview = %+v", prevRes)
 	}
-	impW := rawReq("/api/v0/feeds/opml/import", importDoc)
+	impW := rawReq("/api/v1/feeds/opml/import", importDoc)
 	if impW.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/opml/import = %d %s", impW.Code, impW.Body.String())
 	}
@@ -296,7 +296,7 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 
 	// PATCH /feeds/{id} sets notifyMode, GET /notifications surfaces member's feed batches
 	// (respecting quiet hours), and POST /feeds/notifications/dismiss clears them.
-	if w := req(http.MethodPatch, fmt.Sprintf("/api/v0/feeds/%d", feedRow.ID), member.SessionToken, `{"notifyMode":"all"}`); w.Code != http.StatusOK {
+	if w := req(http.MethodPatch, fmt.Sprintf("/api/v1/feeds/%d", feedRow.ID), member.SessionToken, `{"notifyMode":"all"}`); w.Code != http.StatusOK {
 		t.Fatalf("PATCH notifyMode = %d %s", w.Code, w.Body.String())
 	} else {
 		var updated feeds.Feed
@@ -320,7 +320,7 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w = req(http.MethodGet, "/api/v0/notifications", member.SessionToken, "")
+	w = req(http.MethodGet, "/api/v1/notifications", member.SessionToken, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("member GET /notifications = %d %s", w.Code, w.Body.String())
 	}
@@ -335,11 +335,11 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 		t.Fatalf("member notifications = %+v", notificationRes)
 	}
 
-	// Dismiss via POST /api/v0/feeds/notifications/dismiss clears active batch.
-	if w := req(http.MethodPost, "/api/v0/feeds/notifications/dismiss", member.SessionToken, fmt.Sprintf(`{"feedId":%d}`, feedRow.ID)); w.Code != http.StatusOK {
+	// Dismiss via POST /api/v1/feeds/notifications/dismiss clears active batch.
+	if w := req(http.MethodPost, "/api/v1/feeds/notifications/dismiss", member.SessionToken, fmt.Sprintf(`{"feedId":%d}`, feedRow.ID)); w.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/notifications/dismiss = %d %s", w.Code, w.Body.String())
 	}
-	w = req(http.MethodGet, "/api/v0/notifications", member.SessionToken, "")
+	w = req(http.MethodGet, "/api/v1/notifications", member.SessionToken, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("member GET /notifications after dismiss = %d %s", w.Code, w.Body.String())
 	}

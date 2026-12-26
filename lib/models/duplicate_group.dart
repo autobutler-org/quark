@@ -1,4 +1,4 @@
-/// One group from `GET /api/v0/photos/duplicates` (#1666): photos that are the
+/// One group from `GET /api/v1/photos/duplicates` (#1666): photos that are the
 /// same file ([isExact]) or only look alike.
 class DuplicateGroup {
   const DuplicateGroup({

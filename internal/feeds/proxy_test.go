@@ -157,7 +157,7 @@ func TestProxyEntryImage_AllowsSafeRastersAndStripsReferer(t *testing.T) {
 	// Verify PNG over redirect + query parameter ?url=... ignored + security headers.
 	req, err := http.NewRequest(
 		http.MethodGet,
-		fmt.Sprintf("%s/api/v0/feeds/entries/%d/images/key-png?as=alice&url=http://127.0.0.1/evil", srv.URL, pngEntry),
+		fmt.Sprintf("%s/api/v1/feeds/entries/%d/images/key-png?as=alice&url=http://127.0.0.1/evil", srv.URL, pngEntry),
 		nil,
 	)
 	if err != nil {
@@ -196,7 +196,7 @@ func TestProxyEntryImage_AllowsSafeRastersAndStripsReferer(t *testing.T) {
 	// Verify each remaining allowed raster image format.
 	for _, tc := range cases {
 		eid := seedEntryImage(t, database, alice, tc.key, "http://cdn.example"+tc.path)
-		resp, err := http.Get(fmt.Sprintf("%s/api/v0/feeds/entries/%d/images/%s?as=alice", srv.URL, eid, tc.key))
+		resp, err := http.Get(fmt.Sprintf("%s/api/v1/feeds/entries/%d/images/%s?as=alice", srv.URL, eid, tc.key))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,11 +215,11 @@ func TestProxyEntryImage_AllowsSafeRastersAndStripsReferer(t *testing.T) {
 		name string
 		path string
 	}{
-		{"unknown entry", "/api/v0/feeds/entries/999999/images/key-png?as=alice"},
-		{"unknown key", fmt.Sprintf("/api/v0/feeds/entries/%d/images/missing?as=alice", pngEntry)},
-		{"other user", fmt.Sprintf("/api/v0/feeds/entries/%d/images/key-png?as=bob", pngEntry)},
-		{"admin on other user", fmt.Sprintf("/api/v0/feeds/entries/%d/images/key-png?as=admin", pngEntry)},
-		{"invalid entry id", "/api/v0/feeds/entries/not-an-int/images/key-png?as=alice"},
+		{"unknown entry", "/api/v1/feeds/entries/999999/images/key-png?as=alice"},
+		{"unknown key", fmt.Sprintf("/api/v1/feeds/entries/%d/images/missing?as=alice", pngEntry)},
+		{"other user", fmt.Sprintf("/api/v1/feeds/entries/%d/images/key-png?as=bob", pngEntry)},
+		{"admin on other user", fmt.Sprintf("/api/v1/feeds/entries/%d/images/key-png?as=admin", pngEntry)},
+		{"invalid entry id", "/api/v1/feeds/entries/not-an-int/images/key-png?as=alice"},
 	} {
 		resp, err := http.Get(srv.URL + tc.path)
 		if err != nil {
@@ -310,7 +310,7 @@ func TestProxyEntryImage_RejectsSSRFAndUnsafeTypesAndOversize(t *testing.T) {
 		{"redirect-private", "http://cdn.example/redirect-private?token=redirect-secret", http.StatusBadRequest},
 	} {
 		eid := seedEntryImage(t, database, alice, tc.key, tc.url)
-		resp, err := http.Get(fmt.Sprintf("%s/api/v0/feeds/entries/%d/images/%s", srv.URL, eid, tc.key))
+		resp, err := http.Get(fmt.Sprintf("%s/api/v1/feeds/entries/%d/images/%s", srv.URL, eid, tc.key))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
@@ -36,7 +37,7 @@ class ContentSearchResult {
   }
 }
 
-/// Calls `GET /api/v0/files/search/content?q=<query>` and returns up to 50
+/// Calls `GET /api/v1/files/search/content?q=<query>` and returns up to 50
 /// results (the backend's default limit).
 ///
 /// Remembers the last [ListingCacheConfig.maxSearches] answers for the active
@@ -111,10 +112,10 @@ class ContentSearchService with AuthenticatedService {
   /// API path does not 404 — the server's SPA fallback answers 200 with
   /// `index.html`, so the body must be validated, not just the status code.
   ///
-  /// api: GET /api/v0/files/search/content
+  /// api: GET /api/v1/files/search/content
   static Future<List<ContentSearchResult>?> _fetch(String query) async {
     final uri = apiBaseUri.replace(
-      path: '/api/v0/files/search/content',
+      path: '$apiBasePath/files/search/content',
       queryParameters: {'q': query},
     );
     try {

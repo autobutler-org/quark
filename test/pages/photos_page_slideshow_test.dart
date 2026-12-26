@@ -15,6 +15,7 @@ import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/slideshow_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart' show CastTarget;
@@ -99,7 +100,7 @@ PhotosController _controller(
       ],
   downloadFileBytes: (path, {String? serial, String? fileName}) async => bytes,
   thumbnailUrl: (path, {String? serial, String? size}) =>
-      Uri.parse('https://quark.local/api/v0/thumbnails/$serial/$path'),
+      Uri.parse('https://quark.local$apiBasePath/thumbnails/$serial/$path'),
 );
 
 /// #4179: an album and a selection each play as a slideshow, in the grid's

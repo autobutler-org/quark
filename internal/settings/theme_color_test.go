@@ -92,7 +92,7 @@ func TestGetPublicSettings_ExactKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := h.do("", http.MethodGet, "/api/v0/settings/public", "")
+	w := h.do("", http.MethodGet, "/api/v1/settings/public", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET = %d: %s", w.Code, w.Body.String())
 	}
@@ -108,7 +108,7 @@ func TestGetPublicSettings_ExactKeys(t *testing.T) {
 	if err := h.settings.SetThemeColor("teal"); err != nil {
 		t.Fatal(err)
 	}
-	w = h.do("", http.MethodGet, "/api/v0/settings/public", "")
+	w = h.do("", http.MethodGet, "/api/v1/settings/public", "")
 	if got := publicThemeColorOf(t, w.Body.Bytes()); got != "teal" {
 		t.Errorf("theme color = %q, want teal", got)
 	}
@@ -121,7 +121,7 @@ func TestUpdateThemeColor_AdminPersistsAndPublishes(t *testing.T) {
 	h := newFeaturesHarness(t)
 	for _, themeColor := range []string{"teal", "#0ea5e9", ""} {
 		body, _ := json.Marshal(map[string]string{"themeColor": themeColor})
-		w := h.do("admin", http.MethodPut, "/api/v0/settings/theme-color", string(body))
+		w := h.do("admin", http.MethodPut, "/api/v1/settings/theme-color", string(body))
 		if w.Code != http.StatusOK {
 			t.Fatalf("PUT %q = %d: %s", themeColor, w.Code, w.Body.String())
 		}
@@ -131,7 +131,7 @@ func TestUpdateThemeColor_AdminPersistsAndPublishes(t *testing.T) {
 		if n := h.publishedPublicSettings(); n != 1 {
 			t.Errorf("PUT %q published %d public_settings_changed events; want 1", themeColor, n)
 		}
-		if got := publicThemeColorOf(t, h.do("", http.MethodGet, "/api/v0/settings/public", "").Body.Bytes()); got != themeColor {
+		if got := publicThemeColorOf(t, h.do("", http.MethodGet, "/api/v1/settings/public", "").Body.Bytes()); got != themeColor {
 			t.Errorf("public theme color after PUT %q and a reload = %q", themeColor, got)
 		}
 	}
@@ -160,7 +160,7 @@ func TestUpdateThemeColor_Refusals(t *testing.T) {
 		{"not a string", "admin", `{"themeColor":7}`, http.StatusBadRequest},
 		{"oversized", "admin", `{"themeColor":"` + strings.Repeat("a", int(usersettingsutil.MaxRequestBytes)) + `"}`, http.StatusBadRequest},
 	} {
-		if w := h.do(tc.user, http.MethodPut, "/api/v0/settings/theme-color", tc.body); w.Code != tc.want {
+		if w := h.do(tc.user, http.MethodPut, "/api/v1/settings/theme-color", tc.body); w.Code != tc.want {
 			t.Errorf("%s: PUT = %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())
 		}
 	}
@@ -179,7 +179,7 @@ func TestUpdateThemeColor_Refusals(t *testing.T) {
 func TestMySettings_OwnAccountOnly(t *testing.T) {
 	h := newFeaturesHarness(t)
 	for _, user := range []string{"admin", "member"} {
-		w := h.do(user, http.MethodGet, "/api/v0/settings/me", "")
+		w := h.do(user, http.MethodGet, "/api/v1/settings/me", "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET as %s = %d: %s", user, w.Code, w.Body.String())
 		}
@@ -188,28 +188,28 @@ func TestMySettings_OwnAccountOnly(t *testing.T) {
 		}
 	}
 
-	w := h.do("member", http.MethodPut, "/api/v0/settings/me", `{"themeColor":"teal"}`)
+	w := h.do("member", http.MethodPut, "/api/v1/settings/me", `{"themeColor":"teal"}`)
 	if w.Code != http.StatusOK || themeColorOf(t, w.Body.Bytes()) != "teal" {
 		t.Fatalf("PUT as member = %d: %s", w.Code, w.Body.String())
 	}
-	if got := themeColorOf(t, h.do("member", http.MethodGet, "/api/v0/settings/me", "").Body.Bytes()); got != "teal" {
+	if got := themeColorOf(t, h.do("member", http.MethodGet, "/api/v1/settings/me", "").Body.Bytes()); got != "teal" {
 		t.Errorf("member's theme color = %q, want teal", got)
 	}
-	if got := themeColorOf(t, h.do("admin", http.MethodGet, "/api/v0/settings/me", "").Body.Bytes()); got != "" {
+	if got := themeColorOf(t, h.do("admin", http.MethodGet, "/api/v1/settings/me", "").Body.Bytes()); got != "" {
 		t.Errorf("admin reads %q after the member chose; want their own, empty", got)
 	}
 
 	// A caller cannot aim a write at another account: an id in the query is
 	// ignored and one in the body is an unknown field.
 	adminID, memberID := h.userID(t, "admin"), h.userID(t, "member")
-	target := "/api/v0/settings/me?userId=" + memberID + "&user_id=" + memberID
+	target := "/api/v1/settings/me?userId=" + memberID + "&user_id=" + memberID
 	if w := h.do("admin", http.MethodPut, target, `{"themeColor":"#112233"}`); w.Code != http.StatusOK {
 		t.Fatalf("PUT as admin = %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do("admin", http.MethodPut, "/api/v0/settings/me", `{"themeColor":"red","userId":`+memberID+`}`); w.Code != http.StatusBadRequest {
+	if w := h.do("admin", http.MethodPut, "/api/v1/settings/me", `{"themeColor":"red","userId":`+memberID+`}`); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT naming another account in the body = %d, want 400", w.Code)
 	}
-	if got := themeColorOf(t, h.do("member", http.MethodGet, "/api/v0/settings/me", "").Body.Bytes()); got != "teal" {
+	if got := themeColorOf(t, h.do("member", http.MethodGet, "/api/v1/settings/me", "").Body.Bytes()); got != "teal" {
 		t.Errorf("member's theme color after the admin's writes = %q, want teal", got)
 	}
 	if got := themeColorOf(t, h.do("admin", http.MethodGet, target, "").Body.Bytes()); got != "#112233" {
@@ -230,7 +230,7 @@ func TestMySettings_OwnAccountOnly(t *testing.T) {
 func TestMySettings_Refusals(t *testing.T) {
 	h := newFeaturesHarness(t)
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
-		if w := h.do("", method, "/api/v0/settings/me", `{"themeColor":"teal"}`); w.Code != http.StatusUnauthorized {
+		if w := h.do("", method, "/api/v1/settings/me", `{"themeColor":"teal"}`); w.Code != http.StatusUnauthorized {
 			t.Errorf("%s with no session = %d, want 401", method, w.Code)
 		}
 	}
@@ -243,7 +243,7 @@ func TestMySettings_Refusals(t *testing.T) {
 		"empty":           ``,
 		"oversized":       `{"themeColor":"` + strings.Repeat("a", int(usersettingsutil.MaxRequestBytes)) + `"}`,
 	} {
-		if w := h.do("member", http.MethodPut, "/api/v0/settings/me", body); w.Code != http.StatusBadRequest {
+		if w := h.do("member", http.MethodPut, "/api/v1/settings/me", body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: PUT = %d, want 400: %s", name, w.Code, w.Body.String())
 		}
 	}

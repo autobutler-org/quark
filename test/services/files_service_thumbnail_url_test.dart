@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
@@ -37,7 +38,7 @@ void main() {
 
   test('a version goes in v beside the other parameters', () {
     final url = thumbnail(version: '1700000000.1');
-    expect(url.path, '/api/v0/thumbnails/photos/beach.jpg');
+    expect(url.path, '$apiBasePath/thumbnails/photos/beach.jpg');
     expect(url.queryParameters['v'], '1700000000.1');
     expect(url.queryParameters['size'], 'md');
   });

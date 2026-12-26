@@ -964,7 +964,7 @@ earlier version of it.
 
 - The read-only presentation viewer (`PresentationViewerPage`) opens at `/presentation/<path>` (keeping `?serial=<device-serial>` and optional `?slide=<N>`) and renders the deck on `SlideCanvas.readOnly` with a "Slide N of M" counter, previous/next controls, a thumbnail strip on wide windows, and a speaker notes toggle.
 - When the server reported skipped or simplified items (`X-Quark-Import-Warnings`), a dismissible notice appears at the top.
-- **Properties** opens a bottom sheet showing saved metadata from `GET /api/v0/previews/properties` with the viewer's parsed slide count taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
+- **Properties** opens a bottom sheet showing saved metadata from `GET /api/v1/previews/properties` with the viewer's parsed slide count taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
 - **Present** opens the full-window presenter at `/slides/<path>/present?slide=<N>` using the already-loaded deck, starting on the active slide.
 - **Open as Quark slides** imports the deck into a sibling `.qslide` without changing the original; if anything was left out, a summary dialog offers **Open** or **Not now** before opening the editor (back returns to `/presentation/<path>`).
 - **Download** saves the original file.

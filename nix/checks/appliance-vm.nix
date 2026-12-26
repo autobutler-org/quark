@@ -52,7 +52,7 @@ pkgs.testers.runNixOSTest {
 
     # Quark service serves HTTPS on :443 and reports healthy=true (PostgreSQL reachable).
     machine.wait_until_succeeds(
-        "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+        "curl -skf https://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
         timeout=wait_timeout,
     )
 
@@ -94,7 +94,7 @@ pkgs.testers.runNixOSTest {
     machine.start()
     machine.wait_for_unit("quark.service")
     machine.wait_for_unit("sshd.service")
-    machine.wait_until_succeeds("curl -skf https://127.0.0.1/api/v0/health", timeout=wait_timeout)
+    machine.wait_until_succeeds("curl -skf https://127.0.0.1/api/v1/health", timeout=wait_timeout)
     machine.succeed("test \"$(hostname)\" = kitchen")
     machine.succeed("test \"$(tr -d '\\n' </etc/hostname)\" = kitchen")
 

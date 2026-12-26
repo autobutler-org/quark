@@ -15,6 +15,7 @@ import 'package:quark/controllers/photo_locations_controller.dart';
 import 'package:quark/models/photo_locations.dart';
 import 'package:quark/pages/photo_locations_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/map_pack_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
@@ -140,7 +141,7 @@ void main() {
       ),
       fetchInstalledMapPack: () async => installedMapPack,
       thumbnailUrl: (path, {serial, size}) =>
-          Uri.parse('https://quark.test/api/v0/thumbnails/$path'),
+          Uri.parse('https://quark.test$apiBasePath/thumbnails/$path'),
     );
     addTearDown(controller.dispose);
     setViewport(tester, size);
@@ -220,7 +221,12 @@ void main() {
     for (final r in requests) {
       expect(
         r.url.path,
-        matches(RegExp(r'^/api/v0/photos/map-tiles/\d+/\d+/\d+$')),
+        matches(
+          RegExp(
+            '^$apiBasePath'
+            r'/photos/map-tiles/\d+/\d+/\d+$',
+          ),
+        ),
       );
       expect(r.url.query, isEmpty);
     }

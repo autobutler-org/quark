@@ -27,7 +27,7 @@ func TestLoginUser_NoPhraseFromTheQuark(t *testing.T) {
 	engine := newPublicAuthEngine(t, database)
 	login := func(username, password string) map[string]any {
 		t.Helper()
-		w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": username, "authKey": dbtest.AuthKey(password)})
+		w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": username, "authKey": dbtest.AuthKey(password)})
 		if w.Code != http.StatusOK {
 			t.Fatalf("login %s = %d: %s", username, w.Code, w.Body.String())
 		}

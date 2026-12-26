@@ -155,7 +155,7 @@ func (h bluetoothHarness) do(method, path string, body any) *httptest.ResponseRe
 
 func (h bluetoothHarness) status(t *testing.T) map[string]any {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/system/bluetooth", nil)
+	w := h.do(http.MethodGet, "/api/v1/system/bluetooth", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET status = %d %s", w.Code, w.Body.String())
 	}
@@ -186,17 +186,17 @@ func TestBluetooth_UnavailableDegradesCleanly(t *testing.T) {
 			t.Errorf("%s: status = %v", reason, got)
 		}
 		for _, r := range []struct{ method, path string }{
-			{http.MethodPost, "/api/v0/system/bluetooth/scan"},
-			{http.MethodPost, "/api/v0/system/bluetooth/chime"},
-			{http.MethodPost, "/api/v0/system/bluetooth/devices/" + speakerAddr + "/connect"},
-			{http.MethodPost, "/api/v0/system/bluetooth/devices/" + speakerAddr + "/disconnect"},
-			{http.MethodDelete, "/api/v0/system/bluetooth/devices/" + speakerAddr},
+			{http.MethodPost, "/api/v1/system/bluetooth/scan"},
+			{http.MethodPost, "/api/v1/system/bluetooth/chime"},
+			{http.MethodPost, "/api/v1/system/bluetooth/devices/" + speakerAddr + "/connect"},
+			{http.MethodPost, "/api/v1/system/bluetooth/devices/" + speakerAddr + "/disconnect"},
+			{http.MethodDelete, "/api/v1/system/bluetooth/devices/" + speakerAddr},
 		} {
 			if w := h.do(r.method, r.path, nil); w.Code != http.StatusConflict {
 				t.Errorf("%s: %s %s = %d, want 409", reason, r.method, r.path, w.Code)
 			}
 		}
-		if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/pair", map[string]string{"address": speakerAddr}); w.Code != http.StatusConflict {
+		if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/pair", map[string]string{"address": speakerAddr}); w.Code != http.StatusConflict {
 			t.Errorf("%s: pair = %d, want 409", reason, w.Code)
 		}
 		if calls := h.bus.called(); len(calls) != 0 {
@@ -217,7 +217,7 @@ func TestUnavailableBluetoothBus(t *testing.T) {
 
 func TestBluetoothScan_FiltersToA2DPAndStopsOnItsOwn(t *testing.T) {
 	h := newBluetoothHarness(t, &fakeBluetoothBus{}, nil)
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/scan", nil); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/scan", nil); w.Code != http.StatusOK {
 		t.Fatalf("scan = %d %s", w.Code, w.Body.String())
 	}
 	if !slices.Equal(h.bus.filter, []string{syspkg.A2DPSinkUUID}) {
@@ -284,7 +284,7 @@ func TestBluetoothPair_AgentPinnedToChosenSpeaker(t *testing.T) {
 		}
 	}
 	h := newBluetoothHarness(t, bus, nil)
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/pair", map[string]string{"address": "aa:bb:cc:dd:ee:01"}); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/pair", map[string]string{"address": "aa:bb:cc:dd:ee:01"}); w.Code != http.StatusOK {
 		t.Fatalf("pair = %d %s", w.Code, w.Body.String())
 	}
 	for i, err := range during {
@@ -323,7 +323,7 @@ func TestBluetoothAgent_RefusesOnceWindowExpires(t *testing.T) {
 func TestBluetoothPair_FailureForgetsHalfPairedSpeaker(t *testing.T) {
 	bus := &fakeBluetoothBus{devices: []syspkg.BluetoothDevice{speaker(speakerAddr)}, pairErr: errors.New("org.bluez.Error.AuthenticationFailed")}
 	h := newBluetoothHarness(t, bus, nil)
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/pair", map[string]string{"address": speakerAddr}); w.Code != http.StatusConflict {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/pair", map[string]string{"address": speakerAddr}); w.Code != http.StatusConflict {
 		t.Fatalf("failed pair = %d, want 409", w.Code)
 	}
 	calls := h.bus.called()
@@ -336,7 +336,7 @@ func TestBluetoothPair_FailureForgetsHalfPairedSpeaker(t *testing.T) {
 	paired.Paired = true
 	bus2 := &fakeBluetoothBus{devices: []syspkg.BluetoothDevice{paired}, pairErr: errors.New("boom")}
 	h2 := newBluetoothHarness(t, bus2, nil)
-	h2.do(http.MethodPost, "/api/v0/system/bluetooth/pair", map[string]string{"address": speakerAddr})
+	h2.do(http.MethodPost, "/api/v1/system/bluetooth/pair", map[string]string{"address": speakerAddr})
 	if slices.Contains(h2.bus.called(), "remove:"+speakerAddr) {
 		t.Errorf("an already-paired speaker was removed: %v", h2.bus.called())
 	}
@@ -353,13 +353,13 @@ func TestBluetoothPair_OneWindowAtATime(t *testing.T) {
 	h := newBluetoothHarness(t, bus, nil)
 	done := make(chan int)
 	go func() {
-		done <- h.do(http.MethodPost, "/api/v0/system/bluetooth/pair", map[string]string{"address": speakerAddr}).Code
+		done <- h.do(http.MethodPost, "/api/v1/system/bluetooth/pair", map[string]string{"address": speakerAddr}).Code
 	}()
 	<-entered
 	if got := h.status(t)["pairing"]; got == nil {
 		t.Error("status shows no pairing window while one is open")
 	}
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/pair", map[string]string{"address": neighborAddr}); w.Code != http.StatusConflict {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/pair", map[string]string{"address": neighborAddr}); w.Code != http.StatusConflict {
 		t.Errorf("second pair = %d, want 409", w.Code)
 	}
 	close(release)
@@ -378,7 +378,7 @@ func TestBluetoothPair_RejectsBadOrUnknownAddress(t *testing.T) {
 		// A keyboard is not offered, so it cannot be paired either.
 		neighborAddr: http.StatusNotFound,
 	} {
-		if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/pair", map[string]string{"address": addr}); w.Code != want {
+		if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/pair", map[string]string{"address": addr}); w.Code != want {
 			t.Errorf("pair %q = %d, want %d", addr, w.Code, want)
 		}
 	}
@@ -391,7 +391,7 @@ func TestBluetoothDevices_ConnectDisconnectForget(t *testing.T) {
 	paired := speaker(speakerAddr)
 	paired.Paired = true
 	h := newBluetoothHarness(t, &fakeBluetoothBus{devices: []syspkg.BluetoothDevice{paired, speaker(neighborAddr)}}, nil)
-	base := "/api/v0/system/bluetooth/devices/"
+	base := "/api/v1/system/bluetooth/devices/"
 	for _, r := range []struct {
 		method, path string
 		want         int
@@ -417,12 +417,12 @@ func TestBluetoothDevices_ConnectDisconnectForget(t *testing.T) {
 func TestBluetoothChime_NeedsAConnectedSpeaker(t *testing.T) {
 	bus := &fakeBluetoothBus{devices: []syspkg.BluetoothDevice{speaker(speakerAddr)}}
 	h := newBluetoothHarness(t, bus, nil)
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/chime", nil); w.Code != http.StatusConflict {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/chime", nil); w.Code != http.StatusConflict {
 		t.Errorf("chime with no speaker connected = %d, want 409", w.Code)
 	}
 	bus.devices[0].Connected = true
 	bus.devices[0].Paired = true
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/chime", nil); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/chime", nil); w.Code != http.StatusOK {
 		t.Errorf("chime = %d, want 200", w.Code)
 	}
 	if kinds := h.kinds(); !slices.Contains(kinds, eventbus.EventBluetoothChime) {
@@ -432,10 +432,10 @@ func TestBluetoothChime_NeedsAConnectedSpeaker(t *testing.T) {
 
 func TestBluetooth_RateLimited(t *testing.T) {
 	h := newBluetoothHarness(t, &fakeBluetoothBus{}, ratelimitutil.NewWithRate(rate.Every(time.Hour), 1))
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/scan", nil); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/scan", nil); w.Code != http.StatusOK {
 		t.Fatalf("first scan = %d", w.Code)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/system/bluetooth/scan", nil); w.Code != http.StatusTooManyRequests {
+	if w := h.do(http.MethodPost, "/api/v1/system/bluetooth/scan", nil); w.Code != http.StatusTooManyRequests {
 		t.Errorf("second scan = %d, want 429", w.Code)
 	}
 	// Reading status is not limited.

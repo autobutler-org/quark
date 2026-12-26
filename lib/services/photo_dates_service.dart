@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/photo_date.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -22,13 +23,13 @@ class PhotoDatesService with AuthenticatedService {
   /// Applies [action] to [photos], at most [maxPhotos] of them; a restore
   /// reads its own list instead.
   ///
-  /// api: POST /api/v0/photos/date
+  /// api: POST /api/v1/photos/date
   static Future<PhotoDatesResult> adjust(
     List<({String serial, String relPath})> photos,
     PhotoDateAction action,
   ) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/date'),
+      apiBaseUri.resolve('$apiBasePath/photos/date'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'action': action.kind.apiValue,

@@ -76,7 +76,7 @@ func syncReq(t *testing.T, engine *gin.Engine, cursor string, includeEveryone, i
 	if includePrivate {
 		q.Set("includePrivate", "true")
 	}
-	path := "/api/v0/calendar/sync"
+	path := "/api/v1/calendar/sync"
 	if encoded := q.Encode(); encoded != "" {
 		path += "?" + encoded
 	}
@@ -107,7 +107,7 @@ func TestPhoneSyncScopeAndPrivacy(t *testing.T) {
 	// 4. Alice's private event
 	// 5. Bob's private event
 	// 6. Followed calendar event (must never appear in sync)
-	w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Alice dentist","start":"2026-10-01T10:00:00Z","end":"2026-10-01T11:00:00Z"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create aliceEvent = %d %s", w.Code, w.Body.String())
@@ -117,28 +117,28 @@ func TestPhoneSyncScopeAndPrivacy(t *testing.T) {
 		t.Fatalf("syncVersion = %d, want > 0", aliceEvent.SyncVersion)
 	}
 
-	w = do(h.asBob, http.MethodPost, "/api/v0/calendar/events",
+	w = do(h.asBob, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Family dinner","start":"2026-10-02T18:00:00Z","end":"2026-10-02T20:00:00Z","household":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create householdEvent = %d %s", w.Code, w.Body.String())
 	}
 	householdEvent := decode[EventJSON](t, w)
 
-	w = do(h.asBob, http.MethodPost, "/api/v0/calendar/events",
+	w = do(h.asBob, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Bob haircut","start":"2026-10-03T14:00:00Z","end":"2026-10-03T15:00:00Z","people":["bob"]}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create bobEvent = %d %s", w.Code, w.Body.String())
 	}
 	bobEvent := decode[EventJSON](t, w)
 
-	w = do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w = do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Alice private","start":"2026-10-04T09:00:00Z","end":"2026-10-04T10:00:00Z","private":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create alicePrivate = %d %s", w.Code, w.Body.String())
 	}
 	alicePrivate := decode[EventJSON](t, w)
 
-	w = do(h.asBob, http.MethodPost, "/api/v0/calendar/events",
+	w = do(h.asBob, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Bob private","start":"2026-10-05T09:00:00Z","end":"2026-10-05T10:00:00Z","private":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create bobPrivate = %d %s", w.Code, w.Body.String())
@@ -205,7 +205,7 @@ func TestPhoneSyncScopeAndPrivacy(t *testing.T) {
 	// Bob creating a brand-new private event must not show up in Alice's or Admin's incremental delta at all.
 	aliceCur := syncReq(t, h.asAlice, "", true, true).Cursor
 	adminCur := syncReq(t, h.asAdmin, "", true, true).Cursor
-	w = do(h.asBob, http.MethodPost, "/api/v0/calendar/events",
+	w = do(h.asBob, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Bob secret 2","start":"2026-10-07T09:00:00Z","end":"2026-10-07T10:00:00Z","private":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create bob secret 2 = %d %s", w.Code, w.Body.String())
@@ -219,7 +219,7 @@ func TestPhoneSyncScopeAndPrivacy(t *testing.T) {
 		t.Errorf("admin saw bob's new private event: %+v", delta)
 	}
 	// Soft-deleting Bob's private event must not appear in Alice's or Admin's removedIds either.
-	if w := do(h.asBob, http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d", bobPrivate.ID), ""); w.Code != http.StatusNoContent {
+	if w := do(h.asBob, http.MethodDelete, fmt.Sprintf("/api/v1/calendar/events/%d", bobPrivate.ID), ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete bobPrivate = %d", w.Code)
 	}
 	if delta := syncReq(t, h.asAlice, aliceCur, true, true); len(delta.Events) != 0 || len(delta.RemovedIDs) != 0 {
@@ -239,7 +239,7 @@ func TestPhoneSyncPrivateFlipTombstoneAndRevert(t *testing.T) {
 	h := newPhoneSyncHarness(t)
 
 	// Alice creates a public event visible to everyone.
-	w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Doctor","start":"2026-10-10T10:00:00Z","end":"2026-10-10T11:00:00Z"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", w.Code, w.Body.String())
@@ -257,7 +257,7 @@ func TestPhoneSyncPrivateFlipTombstoneAndRevert(t *testing.T) {
 	}
 
 	// Alice flips the event from public to private.
-	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", ev.ID),
+	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", ev.ID),
 		`{"title":"Doctor (private)","start":"2026-10-10T10:00:00Z","end":"2026-10-10T11:00:00Z","private":true}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("flip to private = %d %s", w.Code, w.Body.String())
@@ -292,7 +292,7 @@ func TestPhoneSyncPrivateFlipTombstoneAndRevert(t *testing.T) {
 	}
 
 	// Alice flips the event BACK to public before Carol syncs.
-	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", ev.ID),
+	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", ev.ID),
 		`{"title":"Doctor (public again)","start":"2026-10-10T10:00:00Z","end":"2026-10-10T11:00:00Z","private":false}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("flip back to public = %d %s", w.Code, w.Body.String())
@@ -309,7 +309,7 @@ func TestPhoneSyncSoftDeleteRestoreAndScopeChange(t *testing.T) {
 	h := newPhoneSyncHarness(t)
 
 	// Create a household event.
-	w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Picnic","start":"2026-10-12T12:00:00Z","end":"2026-10-12T14:00:00Z","household":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", w.Code, w.Body.String())
@@ -322,7 +322,7 @@ func TestPhoneSyncSoftDeleteRestoreAndScopeChange(t *testing.T) {
 	}
 
 	// Soft-delete -> Bob's delta reports removedIds=[ev.ID].
-	if w := do(h.asAlice, http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d", ev.ID), ""); w.Code != http.StatusNoContent {
+	if w := do(h.asAlice, http.MethodDelete, fmt.Sprintf("/api/v1/calendar/events/%d", ev.ID), ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d %s", w.Code, w.Body.String())
 	}
 	afterDel := syncReq(t, h.asBob, bobSync.Cursor, false, false)
@@ -331,7 +331,7 @@ func TestPhoneSyncSoftDeleteRestoreAndScopeChange(t *testing.T) {
 	}
 
 	// Restore -> Bob's delta brings the event back with a higher syncVersion.
-	w = do(h.asAlice, http.MethodPost, fmt.Sprintf("/api/v0/calendar/events/%d/restore", ev.ID), "")
+	w = do(h.asAlice, http.MethodPost, fmt.Sprintf("/api/v1/calendar/events/%d/restore", ev.ID), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore = %d %s", w.Code, w.Body.String())
 	}
@@ -345,7 +345,7 @@ func TestPhoneSyncSoftDeleteRestoreAndScopeChange(t *testing.T) {
 	}
 
 	// Change scope: event is now for Alice only -> Bob (includeEveryone=false) sees ev.ID in removedIds.
-	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", ev.ID),
+	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", ev.ID),
 		`{"title":"Picnic","start":"2026-10-12T12:00:00Z","end":"2026-10-12T14:00:00Z","household":false,"people":["alice"]}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("narrow people = %d %s", w.Code, w.Body.String())
@@ -356,7 +356,7 @@ func TestPhoneSyncSoftDeleteRestoreAndScopeChange(t *testing.T) {
 	}
 
 	// Add Bob back -> Bob receives the event again.
-	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", ev.ID),
+	w = do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", ev.ID),
 		`{"title":"Picnic","start":"2026-10-12T12:00:00Z","end":"2026-10-12T14:00:00Z","people":["alice","bob"]}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("widen people = %d %s", w.Code, w.Body.String())
@@ -371,7 +371,7 @@ func TestPhoneSyncCursorResetsAndErrors(t *testing.T) {
 	h := newPhoneSyncHarness(t)
 	ctx := context.Background()
 
-	w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Checkup","start":"2026-10-15T10:00:00Z","end":"2026-10-15T11:00:00Z","household":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", w.Code, w.Body.String())
@@ -439,10 +439,10 @@ func TestPhoneSyncCursorResetsAndErrors(t *testing.T) {
 
 	// 5. Malformed cursor & bad booleans -> 400.
 	for _, path := range []string{
-		"/api/v0/calendar/sync?cursor=!!!not-valid!!!",
-		"/api/v0/calendar/sync?cursor=e30", // valid base64 JSON "{}" with version 0
-		"/api/v0/calendar/sync?includeEveryone=maybe",
-		"/api/v0/calendar/sync?includePrivate=nope",
+		"/api/v1/calendar/sync?cursor=!!!not-valid!!!",
+		"/api/v1/calendar/sync?cursor=e30", // valid base64 JSON "{}" with version 0
+		"/api/v1/calendar/sync?includeEveryone=maybe",
+		"/api/v1/calendar/sync?includePrivate=nope",
 	} {
 		if w := do(h.asAlice, http.MethodGet, path, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("GET %s = %d %s, want 400", path, w.Code, w.Body.String())
@@ -456,7 +456,7 @@ func TestPhoneSyncICalCancelTombstoneAndPurge(t *testing.T) {
 
 	// Import a public event via iCalendar.
 	icsAdd := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:sync-cancel-1@example.com\r\nDTSTART:20261020T100000Z\r\nDTEND:20261020T110000Z\r\nSUMMARY:Imported\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-	w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/ical", icsAdd)
+	w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/ical", icsAdd)
 	if w.Code != http.StatusOK {
 		t.Fatalf("import add = %d %s", w.Code, w.Body.String())
 	}
@@ -468,7 +468,7 @@ func TestPhoneSyncICalCancelTombstoneAndPurge(t *testing.T) {
 
 	// Cancel that event via iCalendar (hard delete) -> Bob receives tombstone in removedIds.
 	icsCancel := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:sync-cancel-1@example.com\r\nSTATUS:CANCELLED\r\nDTSTART:20261020T100000Z\r\nDTEND:20261020T110000Z\r\nSUMMARY:Imported\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-	w = do(h.asAlice, http.MethodPost, "/api/v0/calendar/ical", icsCancel)
+	w = do(h.asAlice, http.MethodPost, "/api/v1/calendar/ical", icsCancel)
 	if w.Code != http.StatusOK {
 		t.Fatalf("import cancel = %d %s", w.Code, w.Body.String())
 	}
@@ -512,7 +512,7 @@ func TestPhoneSyncOptimisticConcurrency(t *testing.T) {
 	h := newPhoneSyncHarness(t)
 
 	// Create a weekly repeating event so we can test both PUT /events/:id and PUT /events/:id/occurrence.
-	w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Soccer","start":"2026-10-05T15:00:00Z","end":"2026-10-05T16:00:00Z","repeat":"weekly","household":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", w.Code, w.Body.String())
@@ -521,7 +521,7 @@ func TestPhoneSyncOptimisticConcurrency(t *testing.T) {
 	drainEvents(h.events)
 
 	// 1. Update with matching expectedSyncVersion succeeds and bumps syncVersion.
-	path := fmt.Sprintf("/api/v0/calendar/events/%d", ev.ID)
+	path := fmt.Sprintf("/api/v1/calendar/events/%d", ev.ID)
 	w = do(h.asAlice, http.MethodPut, path, fmt.Sprintf(
 		`{"title":"Soccer practice","start":"2026-10-05T15:00:00Z","end":"2026-10-05T16:00:00Z","repeat":"weekly","expectedSyncVersion":%d}`,
 		ev.SyncVersion))
@@ -550,7 +550,7 @@ func TestPhoneSyncOptimisticConcurrency(t *testing.T) {
 	}
 
 	// 3. Stale expectedSyncVersion on PUT /occurrence (scope=one) returns 409 Conflict and rolls back cleanly (no one-off created).
-	occPath := fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-10-12T15:00:00Z", ev.ID)
+	occPath := fmt.Sprintf("/api/v1/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-10-12T15:00:00Z", ev.ID)
 	w = do(h.asBob, http.MethodPut, occPath, fmt.Sprintf(
 		`{"title":"Stale one-off","start":"2026-10-12T17:00:00Z","end":"2026-10-12T18:00:00Z","expectedSyncVersion":%d}`,
 		ev.SyncVersion))
@@ -587,17 +587,17 @@ func TestPhoneSyncOptimisticConcurrency(t *testing.T) {
 	}
 
 	// 6. Another user's private event returns 404 (never 409) even with stale expectedSyncVersion.
-	w = do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w = do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Private appointment","start":"2026-10-20T09:00:00Z","end":"2026-10-20T10:00:00Z","private":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create private = %d", w.Code)
 	}
 	priv := decode[EventJSON](t, w)
-	if w := do(h.asBob, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", priv.ID),
+	if w := do(h.asBob, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", priv.ID),
 		`{"title":"Probe","start":"2026-10-20T09:00:00Z","end":"2026-10-20T10:00:00Z","expectedSyncVersion":0}`); w.Code != http.StatusNotFound {
 		t.Errorf("bob stale PUT on alice private = %d %s, want 404", w.Code, w.Body.String())
 	}
-	if w := do(h.asAdmin, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", priv.ID),
+	if w := do(h.asAdmin, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", priv.ID),
 		`{"title":"Probe","start":"2026-10-20T09:00:00Z","end":"2026-10-20T10:00:00Z","expectedSyncVersion":0}`); w.Code != http.StatusNotFound {
 		t.Errorf("admin stale PUT on alice private = %d %s, want 404", w.Code, w.Body.String())
 	}
@@ -607,7 +607,7 @@ func TestPhoneSyncIdempotentClientUID(t *testing.T) {
 	h := newPhoneSyncHarness(t)
 
 	body := `{"title":"Dentist","start":"2026-11-01T14:00:00Z","end":"2026-11-01T15:00:00Z","clientUid":"iphone-1:evt-abc","private":true}`
-	w1 := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events", body)
+	w1 := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events", body)
 	if w1.Code != http.StatusCreated {
 		t.Fatalf("first create = %d %s, want 201", w1.Code, w1.Body.String())
 	}
@@ -617,7 +617,7 @@ func TestPhoneSyncIdempotentClientUID(t *testing.T) {
 	}
 
 	// Retry by the same account returns 200 OK with the exact same event and does not publish again.
-	w2 := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events", body)
+	w2 := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events", body)
 	if w2.Code != http.StatusOK {
 		t.Fatalf("retry create = %d %s, want 200", w2.Code, w2.Body.String())
 	}
@@ -632,7 +632,7 @@ func TestPhoneSyncIdempotentClientUID(t *testing.T) {
 	}
 
 	// Another user (Bob) sending the EXACT SAME clientUid gets their own 201 event and never collides with or sees Alice's private event.
-	wBob := do(h.asBob, http.MethodPost, "/api/v0/calendar/events",
+	wBob := do(h.asBob, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Bob dentist","start":"2026-11-01T14:00:00Z","end":"2026-11-01T15:00:00Z","clientUid":"iphone-1:evt-abc"}`)
 	if wBob.Code != http.StatusCreated {
 		t.Fatalf("bob same clientUid = %d %s, want 201", wBob.Code, wBob.Body.String())
@@ -643,10 +643,10 @@ func TestPhoneSyncIdempotentClientUID(t *testing.T) {
 	}
 
 	// Soft-deleting the event frees the clientUid for a fresh create.
-	if w := do(h.asAlice, http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d", first.ID), ""); w.Code != http.StatusNoContent {
+	if w := do(h.asAlice, http.MethodDelete, fmt.Sprintf("/api/v1/calendar/events/%d", first.ID), ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d", w.Code)
 	}
-	w3 := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events", body)
+	w3 := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events", body)
 	if w3.Code != http.StatusCreated {
 		t.Fatalf("recreate after soft-delete = %d %s, want 201", w3.Code, w3.Body.String())
 	}
@@ -657,11 +657,11 @@ func TestPhoneSyncIdempotentClientUID(t *testing.T) {
 
 	// Validation: > 255 chars or control characters -> 400.
 	longUID := strings.Repeat("a", MaxClientUIDLength+1)
-	if w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	if w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		fmt.Sprintf(`{"title":"Too long","start":"2026-11-02T10:00:00Z","end":"2026-11-02T11:00:00Z","clientUid":%q}`, longUID)); w.Code != http.StatusBadRequest {
 		t.Errorf("long clientUid = %d, want 400", w.Code)
 	}
-	if w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	if w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Newline","start":"2026-11-02T10:00:00Z","end":"2026-11-02T11:00:00Z","clientUid":"bad\nuid"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("control-char clientUid = %d, want 400", w.Code)
 	}
@@ -677,7 +677,7 @@ func TestPhoneSyncIdempotentClientUID(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			<-start
-			results[idx] = do(h.asAlice, http.MethodPost, "/api/v0/calendar/events", concurrentBody)
+			results[idx] = do(h.asAlice, http.MethodPost, "/api/v1/calendar/events", concurrentBody)
 		}(i)
 	}
 	close(start)

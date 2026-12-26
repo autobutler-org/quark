@@ -623,7 +623,7 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 	h := newUpdateHarness(t)
 
 	// GET /updates/status returns 200 with defaults.
-	w := testkit.DoJSON(h.engine, http.MethodGet, "/api/v0/updates/status", nil)
+	w := testkit.DoJSON(h.engine, http.MethodGet, "/api/v1/updates/status", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /updates/status = %d: %s", w.Code, w.Body.String())
 	}
@@ -637,10 +637,10 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 	assertNoJargon(t, "idle-off", st.Message)
 
 	// PUT /updates/settings rejects invalid quietHour and missing enabled.
-	if w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v0/updates/settings", []byte(`{"enabled":true,"quietHour":25}`)); w.Code != http.StatusBadRequest {
+	if w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v1/updates/settings", []byte(`{"enabled":true,"quietHour":25}`)); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT invalid quietHour = %d; want 400", w.Code)
 	}
-	if w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v0/updates/settings", []byte(`{"quietHour":4}`)); w.Code != http.StatusBadRequest {
+	if w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v1/updates/settings", []byte(`{"quietHour":4}`)); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT missing enabled = %d; want 400", w.Code)
 	}
 
@@ -648,7 +648,7 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 	events, unsub := h.bus.Subscribe("test-http-settings")
 	defer unsub()
 
-	w = testkit.DoJSON(h.engine, http.MethodPut, "/api/v0/updates/settings", []byte(`{"enabled":true,"quietHour":22}`))
+	w = testkit.DoJSON(h.engine, http.MethodPut, "/api/v1/updates/settings", []byte(`{"enabled":true,"quietHour":22}`))
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /updates/settings = %d: %s", w.Code, w.Body.String())
 	}
@@ -671,11 +671,11 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 	}
 
 	// POST /updates/check returns 202 and refuses overlapping requests with 409.
-	w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/updates/check", nil)
+	w = testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/updates/check", nil)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("POST /updates/check = %d: %s", w.Code, w.Body.String())
 	}
-	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/updates/check", nil); w.Code != http.StatusConflict {
+	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/updates/check", nil); w.Code != http.StatusConflict {
 		t.Errorf("overlapping POST /updates/check = %d; want 409", w.Code)
 	}
 
@@ -684,7 +684,7 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 	h.ota.unavailable = system.ReasonOTANotConfigured
 	h.ota.mu.Unlock()
 
-	w = testkit.DoJSON(h.engine, http.MethodGet, "/api/v0/updates/status", nil)
+	w = testkit.DoJSON(h.engine, http.MethodGet, "/api/v1/updates/status", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("unavailable GET /updates/status = %d", w.Code)
 	}
@@ -696,10 +696,10 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 	}
 	assertNoJargon(t, "unavailable", st.Message)
 
-	if w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v0/updates/settings", []byte(`{"enabled":true}`)); w.Code != http.StatusConflict {
+	if w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v1/updates/settings", []byte(`{"enabled":true}`)); w.Code != http.StatusConflict {
 		t.Errorf("unavailable PUT /updates/settings = %d; want 409", w.Code)
 	}
-	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/updates/check", nil); w.Code != http.StatusConflict {
+	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/updates/check", nil); w.Code != http.StatusConflict {
 		t.Errorf("unavailable POST /updates/check = %d; want 409", w.Code)
 	}
 }
@@ -707,7 +707,7 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 // TestUpdatesHTTP_RestartDevice pins when POST /updates/restart-device may
 // reboot the device: only with an update staged, and never mid-update (#5276).
 func TestUpdatesHTTP_RestartDevice(t *testing.T) {
-	const path = "/api/v0/updates/restart-device"
+	const path = "/api/v1/updates/restart-device"
 	stage := func(t *testing.T, h *updateHarness) {
 		t.Helper()
 		pending := []byte(`{"previous_toplevel":"/nix/store/old","target_toplevel":"/nix/store/new","target_version":"0.43.0"}`)

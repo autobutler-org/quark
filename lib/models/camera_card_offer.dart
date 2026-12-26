@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 /// What the Quark offers to import from one camera card, from
-/// `GET /api/v0/storage/devices/camera-card` (#4186).
+/// `GET /api/v1/storage/devices/camera-card` (#4186).
 @immutable
 class CameraCardOffer {
   /// Creates an offer.

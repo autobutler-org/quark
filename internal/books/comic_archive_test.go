@@ -891,13 +891,13 @@ func TestListBooksIncludesAllComicFormatsAndComicFilter(t *testing.T) {
 	l.backfill()
 
 	var all []books.BookJSON
-	l.get("/api/v0/books", &all)
+	l.get("/api/v1/books", &all)
 	if len(all) != 6 {
 		t.Fatalf("all books = %d, want 6", len(all))
 	}
 
 	var comics []books.BookJSON
-	l.get("/api/v0/books?format=comic", &comics)
+	l.get("/api/v1/books?format=comic", &comics)
 	if len(comics) != 4 {
 		t.Fatalf("format=comic returned %d books, want 4: %+v", len(comics), comics)
 	}
@@ -915,7 +915,7 @@ func TestListBooksIncludesAllComicFormatsAndComicFilter(t *testing.T) {
 
 	for _, fmtName := range []string{"cbz", "cbr", "cb7", "cbt"} {
 		var filtered []books.BookJSON
-		l.get("/api/v0/books?format="+fmtName, &filtered)
+		l.get("/api/v1/books?format="+fmtName, &filtered)
 		if len(filtered) != 1 || filtered[0].Format != fmtName {
 			t.Errorf("format=%s returned %+v, want 1 %s book", fmtName, filtered, fmtName)
 		}

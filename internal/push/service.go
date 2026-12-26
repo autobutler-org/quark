@@ -68,7 +68,7 @@ func ResolveRelayURL(raw string) string {
 	}
 }
 
-// RegisterTokenInput is the request payload for PUT /api/v0/push/tokens.
+// RegisterTokenInput is the request payload for PUT /api/v1/push/tokens.
 type RegisterTokenInput struct {
 	DeviceID string `json:"deviceId"`
 	Platform string `json:"platform" enum:"ios"`
@@ -76,21 +76,21 @@ type RegisterTokenInput struct {
 	Sandbox  bool   `json:"sandbox,omitempty"`
 }
 
-// RegisterTokenResult is returned once by PUT /api/v0/push/tokens. WakeToken is
-// the narrow, read-only secret that only GET /api/v0/push/wake-summary accepts.
+// RegisterTokenResult is returned once by PUT /api/v1/push/tokens. WakeToken is
+// the narrow, read-only secret that only GET /api/v1/push/wake-summary accepts.
 type RegisterTokenResult struct {
 	DeviceID  string `json:"deviceId"`
 	Platform  string `json:"platform"`
 	WakeToken string `json:"wakeToken"`
 }
 
-// StatusResult is returned by GET /api/v0/push/status without revealing raw tokens.
+// StatusResult is returned by GET /api/v1/push/status without revealing raw tokens.
 type StatusResult struct {
 	RelayConfigured   bool  `json:"relayConfigured"`
 	RegisteredDevices int64 `json:"registeredDevices"`
 }
 
-// WakeSummaryResult is returned by GET /api/v0/push/wake-summary to an iOS
+// WakeSummaryResult is returned by GET /api/v1/push/wake-summary to an iOS
 // NotificationServiceExtension waking on an empty APNs ping. It carries only
 // display labels (channel or direct-message names) and never message ciphertext.
 type WakeSummaryResult struct {

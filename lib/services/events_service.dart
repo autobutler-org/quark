@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/events_config.dart';
 import 'package:quark/services/ws_connect_stub.dart'
@@ -60,7 +61,7 @@ class FileEvent {
   }.contains(kind);
 }
 
-/// Maintains a WebSocket connection to `GET /api/v0/events` and broadcasts
+/// Maintains a WebSocket connection to `GET /api/v1/events` and broadcasts
 /// incoming [FileEvent]s to listeners.
 ///
 /// Usage:
@@ -158,7 +159,7 @@ class EventsService {
   static WebSocketChannel Function(Uri uri, {Map<String, dynamic>? headers})
   connectChannel = connectLocalTrustWs;
 
-  /// The socket address for the Quark at [base]: `/api/v0/events` with `ws`
+  /// The socket address for the Quark at [base]: `/api/v1/events` with `ws`
   /// for an `http` Quark and `wss` for an `https` one, and [token] in the
   /// query when there is one. [token] is null for a cookie session: the
   /// browser sends the `session` cookie with the handshake.
@@ -166,15 +167,15 @@ class EventsService {
   /// A [base] with no server of its own, the web build's `/`, is resolved
   /// against [page] (the page's own address, [Uri.base] by default) first.
   /// Unlike an HTTP request, a socket address is not resolved by the browser,
-  /// so `/` alone would become `ws://api/v0/events` (#4521).
+  /// so `/` alone would become `ws://api/v1/events` (#4521).
   ///
-  /// api: GET /api/v0/events
+  /// api: GET /api/v1/events
   @visibleForTesting
   static Uri eventsUri(Uri base, {String? token, Uri? page}) {
     final origin = base.hasAuthority
         ? base
         : (page ?? Uri.base).resolveUri(base);
-    final httpUri = origin.resolve('/api/v0/events');
+    final httpUri = origin.resolve('$apiBasePath/events');
     return httpUri.replace(
       scheme: httpUri.scheme == 'https' ? 'wss' : 'ws',
       queryParameters: token == null ? null : {'token': token},
@@ -265,7 +266,7 @@ class EventsService {
     if (activeBaseUrl != _connectedTo) _onTokenChanged();
   }
 
-  /// api: GET /api/v0/events
+  /// api: GET /api/v1/events
   void _connect() {
     if (_disposed) return;
     final host = activeBaseUrl;

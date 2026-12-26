@@ -48,7 +48,7 @@ func TestExportClip_CopiesTheClipIntoTheFolder(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"relPath": "camera/IMG_1.HEIC", "destDir": "/keep"})
 	want := []string{"keep/IMG_1.mov", "keep/IMG_1_(1).mov"}
 	for _, wantPath := range want {
-		w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/export-clip", body)
+		w := doPhotosReq(engine, http.MethodPost, "/api/v1/photos/export-clip", body)
 		if w.Code != http.StatusOK {
 			t.Fatalf("export returned %d: %s", w.Code, w.Body.String())
 		}
@@ -96,7 +96,7 @@ func TestExportClip_Refusals(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			body, _ := json.Marshal(tc.body)
-			w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/export-clip", body)
+			w := doPhotosReq(engine, http.MethodPost, "/api/v1/photos/export-clip", body)
 			if w.Code != tc.want {
 				t.Errorf("got %d, want %d: %s", w.Code, tc.want, w.Body.String())
 			}

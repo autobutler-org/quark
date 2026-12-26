@@ -33,7 +33,7 @@ class HouseholdSheetInput {
   /// The Quark's ID (short fingerprint of its server identity key).
   final String quarkId;
 
-  /// The `/connect?id=` pairing link from `GET /api/v0/identity/connect`.
+  /// The `/connect?id=` pairing link from `GET /api/v1/identity/connect`.
   /// Validated by [householdSheetQrLink] so non-connect or secret links can
   /// never enter the QR code.
   final String pairingLink;

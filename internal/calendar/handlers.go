@@ -244,7 +244,7 @@ func (r *router) makeCalendarLink(c *gin.Context) *serverutil.Response {
 		scheme = "https"
 	}
 	link, err := MakeCalendarLink(c.Request.Context(), r.deps.Database.Queries, caller,
-		url.URL{Scheme: scheme, Host: c.Request.Host, Path: "/api/v0/calendar/ical"})
+		url.URL{Scheme: scheme, Host: c.Request.Host, Path: "/api/v1/calendar/ical"})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}

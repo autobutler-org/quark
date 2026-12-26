@@ -38,7 +38,7 @@ func TestDisplaySessionListsOnlyItsOwnEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := testkit.NewAuthEngine(t, middleware.Config{Database: database}, NewRouter(Deps{Database: database}))
-	const list = "/api/v0/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-16T00:00:00Z"
+	const list = "/api/v1/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-16T00:00:00Z"
 
 	w := testkit.DoBearer(engine, http.MethodGet, list, display, nil)
 	if w.Code != http.StatusOK {
@@ -59,16 +59,16 @@ func TestDisplaySessionListsOnlyItsOwnEvents(t *testing.T) {
 	}
 
 	for _, r := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v0/calendar/events/search?q=dentist"},
-		{http.MethodGet, "/api/v0/calendar/events/deleted"},
-		{http.MethodGet, "/api/v0/calendar/events/1"},
-		{http.MethodPost, "/api/v0/calendar/events"},
-		{http.MethodPost, "/api/v0/calendar/events/1/restore"},
-		{http.MethodDelete, "/api/v0/calendar/events/1"},
-		{http.MethodGet, "/api/v0/calendar/ical"},
-		{http.MethodGet, "/api/v0/calendar/ical/link"},
-		{http.MethodPost, "/api/v0/calendar/ical/link"},
-		{http.MethodDelete, "/api/v0/calendar/ical/link"},
+		{http.MethodGet, "/api/v1/calendar/events/search?q=dentist"},
+		{http.MethodGet, "/api/v1/calendar/events/deleted"},
+		{http.MethodGet, "/api/v1/calendar/events/1"},
+		{http.MethodPost, "/api/v1/calendar/events"},
+		{http.MethodPost, "/api/v1/calendar/events/1/restore"},
+		{http.MethodDelete, "/api/v1/calendar/events/1"},
+		{http.MethodGet, "/api/v1/calendar/ical"},
+		{http.MethodGet, "/api/v1/calendar/ical/link"},
+		{http.MethodPost, "/api/v1/calendar/ical/link"},
+		{http.MethodDelete, "/api/v1/calendar/ical/link"},
 	} {
 		if w := testkit.DoBearer(engine, r.method, r.path, display, nil); w.Code != http.StatusForbidden {
 			t.Errorf("display %s %s = %d, want 403", r.method, r.path, w.Code)

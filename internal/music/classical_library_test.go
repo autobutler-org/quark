@@ -54,7 +54,7 @@ func TestClassicalEndToEnd_IndexingGroupingBrowseSearchAndAccess(t *testing.T) {
 
 	// Non-classical baseline: hasClassical must be false before classical files arrive.
 	h.as(h.admin)
-	st0 := doJSON[music.StatusResult](t, h, "/api/v0/music/status", http.StatusOK)
+	st0 := doJSON[music.StatusResult](t, h, "/api/v1/music/status", http.StatusOK)
 	if st0.HasClassical {
 		t.Fatalf("status.hasClassical = true on pop-only library, want false")
 	}
@@ -142,13 +142,13 @@ func TestClassicalEndToEnd_IndexingGroupingBrowseSearchAndAccess(t *testing.T) {
 	}
 
 	// Admin status reports hasClassical=true.
-	stAdmin := doJSON[music.StatusResult](t, h, "/api/v0/music/status", http.StatusOK)
+	stAdmin := doJSON[music.StatusResult](t, h, "/api/v1/music/status", http.StatusOK)
 	if !stAdmin.HasClassical {
 		t.Fatalf("admin status.hasClassical = false, want true")
 	}
 
 	// Admin composers sorted by COMPOSERSORT: Bach, Beethoven, Bernstein, Chopin, Mahler.
-	compAdmin := doJSON[music.ComposersResponse](t, h, "/api/v0/music/composers", http.StatusOK)
+	compAdmin := doJSON[music.ComposersResponse](t, h, "/api/v1/music/composers", http.StatusOK)
 	wantOrder := []string{"Johann Sebastian Bach", "Ludwig van Beethoven", "Leonard Bernstein", "Frédéric Chopin", "Gustav Mahler"}
 	if len(compAdmin.Composers) != len(wantOrder) {
 		t.Fatalf("admin composers = %+v, want %d", compAdmin.Composers, len(wantOrder))
@@ -175,7 +175,7 @@ func TestClassicalEndToEnd_IndexingGroupingBrowseSearchAndAccess(t *testing.T) {
 	}
 
 	// GET /music/works/mb:<uuid> returns 2 recordings ordered 1963 then 1975.
-	workDetail := doJSON[music.WorkDetail](t, h, "/api/v0/music/works/"+url.PathEscape("mb:"+mbSym5), http.StatusOK)
+	workDetail := doJSON[music.WorkDetail](t, h, "/api/v1/music/works/"+url.PathEscape("mb:"+mbSym5), http.StatusOK)
 	if len(workDetail.Recordings) != 2 {
 		t.Fatalf("Symphony 5 recordings = %d, want 2", len(workDetail.Recordings))
 	}
@@ -187,28 +187,28 @@ func TestClassicalEndToEnd_IndexingGroupingBrowseSearchAndAccess(t *testing.T) {
 	}
 
 	// Multi-role person: Leonard Bernstein is composer, conductor, and albumArtist.
-	person := doJSON[music.PersonDetail](t, h, "/api/v0/music/people/"+url.PathEscape("Leonard Bernstein"), http.StatusOK)
+	person := doJSON[music.PersonDetail](t, h, "/api/v1/music/people/"+url.PathEscape("Leonard Bernstein"), http.StatusOK)
 	if len(person.WorksComposed) != 1 || len(person.RecordingsPerformed) != 2 {
 		t.Errorf("admin Bernstein detail = %+v", person)
 	}
 
 	// Full-text search supports classical fields and column filters.
-	sr := doJSON[music.SearchResponse](t, h, "/api/v0/music/search?q="+url.QueryEscape("composer:beethoven"), http.StatusOK)
+	sr := doJSON[music.SearchResponse](t, h, "/api/v1/music/search?q="+url.QueryEscape("composer:beethoven"), http.StatusOK)
 	if len(sr.Results) != 3 {
 		t.Errorf("search composer:beethoven = %d hits, want 3", len(sr.Results))
 	}
-	srCat := doJSON[music.SearchResponse](t, h, "/api/v0/music/search?q="+url.QueryEscape("catalog:1007"), http.StatusOK)
+	srCat := doJSON[music.SearchResponse](t, h, "/api/v1/music/search?q="+url.QueryEscape("catalog:1007"), http.StatusOK)
 	if len(srCat.Results) != 2 {
 		t.Errorf("search catalog:1007 = %d hits, want 2", len(srCat.Results))
 	}
 
 	// Member access isolation: Mahler is in private/ and MUST NOT leak anywhere!
 	h.as(h.member)
-	stMember := doJSON[music.StatusResult](t, h, "/api/v0/music/status", http.StatusOK)
+	stMember := doJSON[music.StatusResult](t, h, "/api/v1/music/status", http.StatusOK)
 	if !stMember.HasClassical {
 		t.Fatalf("member status.hasClassical = false, want true")
 	}
-	compMember := doJSON[music.ComposersResponse](t, h, "/api/v0/music/composers", http.StatusOK)
+	compMember := doJSON[music.ComposersResponse](t, h, "/api/v1/music/composers", http.StatusOK)
 	for _, c := range compMember.Composers {
 		if c.Name == "Gustav Mahler" {
 			t.Fatalf("member composers leaked private composer Gustav Mahler")
@@ -217,22 +217,22 @@ func TestClassicalEndToEnd_IndexingGroupingBrowseSearchAndAccess(t *testing.T) {
 	if len(compMember.Composers) != 4 {
 		t.Fatalf("member composers = %d, want 4", len(compMember.Composers))
 	}
-	worksAdmin := doJSON[music.WorksResponse](t, h, "/api/v0/music/works", http.StatusOK)
+	worksAdmin := doJSON[music.WorksResponse](t, h, "/api/v1/music/works", http.StatusOK)
 	if len(worksAdmin.Works) != 3 {
 		t.Fatalf("member works = %d, want 3 (no private Mahler work)", len(worksAdmin.Works))
 	}
 	// Member requesting admin-only Mahler work gets 404.
 	h.as(h.admin)
-	mahlerWorks := doJSON[music.WorksResponse](t, h, "/api/v0/music/works?composer="+url.QueryEscape("Gustav Mahler"), http.StatusOK)
+	mahlerWorks := doJSON[music.WorksResponse](t, h, "/api/v1/music/works?composer="+url.QueryEscape("Gustav Mahler"), http.StatusOK)
 	if len(mahlerWorks.Works) != 1 {
 		t.Fatalf("admin Mahler works = %d, want 1", len(mahlerWorks.Works))
 	}
 	mahlerKey := mahlerWorks.Works[0].WorkKey
 	h.as(h.member)
-	doJSON[struct{}](t, h, "/api/v0/music/works/"+url.PathEscape(mahlerKey), http.StatusNotFound)
+	doJSON[struct{}](t, h, "/api/v1/music/works/"+url.PathEscape(mahlerKey), http.StatusNotFound)
 
 	// Member viewing Leonard Bernstein sees only shared recordings (no private Mahler 5).
-	memberBernstein := doJSON[music.PersonDetail](t, h, "/api/v0/music/people/"+url.PathEscape("Leonard Bernstein"), http.StatusOK)
+	memberBernstein := doJSON[music.PersonDetail](t, h, "/api/v1/music/people/"+url.PathEscape("Leonard Bernstein"), http.StatusOK)
 	if len(memberBernstein.RecordingsPerformed) != 1 {
 		t.Fatalf("member Bernstein recordingsPerformed = %d, want 1 (private Mahler hidden)", len(memberBernstein.RecordingsPerformed))
 	}
@@ -254,7 +254,7 @@ func TestClassicalEndToEnd_IndexingGroupingBrowseSearchAndAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("MovePath: %v", err)
 	}
-	mozartWorks := doJSON[music.WorksResponse](t, h, "/api/v0/music/works?composer="+url.QueryEscape("Wolfgang Amadeus Mozart"), http.StatusOK)
+	mozartWorks := doJSON[music.WorksResponse](t, h, "/api/v1/music/works?composer="+url.QueryEscape("Wolfgang Amadeus Mozart"), http.StatusOK)
 	if len(mozartWorks.Works) != 1 || mozartWorks.Works[0].RecordingCount != 1 || mozartWorks.Works[0].TrackCount != 2 {
 		t.Fatalf("after MovePath Mozart opera = %+v, want 1 recording across CD1/CD2", mozartWorks.Works)
 	}
@@ -265,7 +265,7 @@ func TestClassicalEndToEnd_IndexingGroupingBrowseSearchAndAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("DeletePath: %v", err)
 	}
-	afterDel := doJSON[music.WorksResponse](t, h, "/api/v0/music/works?composer="+url.QueryEscape("Wolfgang Amadeus Mozart"), http.StatusOK)
+	afterDel := doJSON[music.WorksResponse](t, h, "/api/v1/music/works?composer="+url.QueryEscape("Wolfgang Amadeus Mozart"), http.StatusOK)
 	if len(afterDel.Works) != 0 {
 		t.Fatalf("after DeletePath Mozart works = %+v, want empty", afterDel.Works)
 	}

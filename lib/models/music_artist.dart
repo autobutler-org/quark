@@ -1,5 +1,5 @@
 /// One album artist in the Quark's music library, as
-/// `GET /api/v0/music/artists` lists it.
+/// `GET /api/v1/music/artists` lists it.
 class MusicArtist {
   const MusicArtist({
     required this.name,

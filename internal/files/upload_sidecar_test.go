@@ -124,7 +124,7 @@ func TestUploadWithThumbnails(t *testing.T) {
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
-			code := uploadParts(t, env.engine, env.target.on("/api/v0/files/upload/album"),
+			code := uploadParts(t, env.engine, env.target.on("/api/v1/files/upload/album"),
 				uploadPart{"files", "clip.mov", []byte("video")},
 				uploadPart{"thumbnail", "clip.mov", sidecarJPEG(t, 400, 225)},
 				uploadPart{"files", "photo.heic", []byte("heic")},
@@ -155,7 +155,7 @@ func TestUploadWithPreviews(t *testing.T) {
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
-			code := uploadParts(t, env.engine, env.target.on("/api/v0/files/upload/album"),
+			code := uploadParts(t, env.engine, env.target.on("/api/v1/files/upload/album"),
 				uploadPart{"files", "clip.mov", []byte("video")},
 				uploadPart{"thumbnail", "clip.mov", sidecarJPEG(t, 400, 225)},
 				uploadPart{"preview", "clip.mov", sidecarJPEG(t, 2048, 1152)},
@@ -193,7 +193,7 @@ func TestUploadThumbnailFollowsKeepBothRename(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
 			writeFixture(t, env.filesDir, "clip.mov")
-			code := uploadParts(t, env.engine, env.target.on("/api/v0/files/upload?keepBoth=true"),
+			code := uploadParts(t, env.engine, env.target.on("/api/v1/files/upload?keepBoth=true"),
 				uploadPart{"files", "clip.mov", []byte("video")},
 				uploadPart{"thumbnail", "clip.mov", sidecarJPEG(t, 400, 225)},
 			)
@@ -217,7 +217,7 @@ func TestUploadIgnoresUnpairedOrBadThumbnails(t *testing.T) {
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
-			code := uploadParts(t, env.engine, env.target.on("/api/v0/files/upload"),
+			code := uploadParts(t, env.engine, env.target.on("/api/v1/files/upload"),
 				uploadPart{"thumbnail", "early.mov", sidecarJPEG(t, 400, 225)},
 				uploadPart{"files", "early.mov", []byte("video")},
 				uploadPart{"files", "bad.mov", []byte("video")},

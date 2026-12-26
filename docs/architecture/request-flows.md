@@ -16,7 +16,7 @@ sequenceDiagram
     participant DB as quark.db
 
     U->>App: username + password
-    App->>MW: POST /api/v0/auth/login
+    App->>MW: POST /api/v1/auth/login
     MW->>MW: auth rate limiter (per client IP)
     MW->>H: exempt path, no session needed
     H->>A: Login(params)
@@ -26,7 +26,7 @@ sequenceDiagram
     H-->>App: 200 + token (+ session cookie)
     App->>App: store token in AppSettings
 
-    App->>MW: GET /api/v0/files?path=… (Authorization: Bearer)
+    App->>MW: GET /api/v1/files?path=… (Authorization: Bearer)
     MW->>DB: session lookup, account enabled?
     MW->>H: handler with deps in context
     Note over H: accessutil.Load(principal) once,<br/>then check every path in memory
@@ -108,7 +108,7 @@ sequenceDiagram
     participant Acc as accessutil
     participant P as any mutating handler
 
-    App->>H: GET /api/v0/events (WebSocket upgrade, ?token=)
+    App->>H: GET /api/v1/events (WebSocket upgrade, ?token=)
     H->>Bus: subscribe
     P->>Bus: Publish(move, path, newPath)
     Bus->>H: event
@@ -140,7 +140,7 @@ stateDiagram-v2
 
 A job is a row in the `jobs` table, so history survives a restart. A running row names the instance that owns
 it, which keeps it with a heartbeat, so several instances can share the queue. Every transition publishes a `job_*` event;
-`GET /api/v0/jobs` remains the source of truth for the Jobs page.
+`GET /api/v1/jobs` remains the source of truth for the Jobs page.
 
 ## Vault unlock
 

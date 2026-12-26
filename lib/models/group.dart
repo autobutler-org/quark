@@ -1,4 +1,4 @@
-/// One group on the Quark, as `GET /api/v0/admin/groups` lists it (#1910).
+/// One group on the Quark, as `GET /api/v1/admin/groups` lists it (#1910).
 class Group {
   const Group({
     required this.id,

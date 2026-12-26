@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/api_explorer_controller.dart';
 import 'package:quark/generated/api_explorer_registry.g.dart';
 import 'package:quark/models/api_endpoint.dart' as model;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/api_explorer_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -13,7 +14,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 void main() {
   const createItem = model.ApiEndpoint(
     method: 'POST',
-    path: '/api/v0/albums/{id}/items',
+    path: '$apiBasePath/albums/{id}/items',
     inSwagger: true,
     tags: ['albums', 'photos'],
     summary: 'Add photos to an album',
@@ -43,20 +44,20 @@ void main() {
   );
   const health = model.ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/health',
+    path: '$apiBasePath/health',
     inSwagger: true,
     tags: ['health'],
     summary: 'Device metrics',
   );
   const untagged = model.ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/secret',
+    path: '$apiBasePath/secret',
     inSwagger: false,
     callers: ['SecretService.read'],
   );
   const access = model.ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/access',
+    path: '$apiBasePath/access',
     inSwagger: true,
     tags: ['access'],
   );
@@ -96,7 +97,7 @@ void main() {
     );
 
     expect(controller.isLoading, isFalse);
-    expect(item.id, 'post_api_v0_albums_id_items');
+    expect(item.id, 'post_api_v1_albums_id_items');
     expect(item.tag, 'albums', reason: 'the first Swagger tag groups it');
     expect(item.parameters.map((p) => p.location), [
       ApiParameterLocation.path,
@@ -127,7 +128,7 @@ void main() {
 
     expect(
       controller.visibleEndpoints
-          .firstWhere((e) => e.path == '/api/v0/health')
+          .firstWhere((e) => e.path == '$apiBasePath/health')
           .bodySkeleton,
       isNull,
     );
@@ -163,16 +164,16 @@ void main() {
         controller.visibleEndpoints.map((e) => e.path).toList();
 
     controller.search('post albums');
-    expect(paths(), ['/api/v0/albums/{id}/items']);
+    expect(paths(), ['$apiBasePath/albums/{id}/items']);
 
     controller.search('photos');
-    expect(paths(), ['/api/v0/albums/{id}/items'], reason: 'second tag');
+    expect(paths(), ['$apiBasePath/albums/{id}/items'], reason: 'second tag');
 
     controller.search('SecretService');
-    expect(paths(), ['/api/v0/secret']);
+    expect(paths(), ['$apiBasePath/secret']);
 
     controller.search('METRICS');
-    expect(paths(), ['/api/v0/health']);
+    expect(paths(), ['$apiBasePath/health']);
 
     controller.search('nothing matches');
     expect(paths(), isEmpty);
@@ -184,13 +185,13 @@ void main() {
   test('toggles one endpoint open at a time', () async {
     final controller = await loaded();
 
-    controller.toggle('get_api_v0_health');
-    expect(controller.expanded?.path, '/api/v0/health');
+    controller.toggle('get_api_v1_health');
+    expect(controller.expanded?.path, '$apiBasePath/health');
 
-    controller.toggle('get_api_v0_access');
-    expect(controller.expandedId, 'get_api_v0_access');
+    controller.toggle('get_api_v1_access');
+    expect(controller.expandedId, 'get_api_v1_access');
 
-    controller.toggle('get_api_v0_access');
+    controller.toggle('get_api_v1_access');
     expect(controller.expanded, isNull);
   });
 
@@ -198,19 +199,19 @@ void main() {
     final controller = await loaded();
     const typed = ApiTryItInput(parameters: {'id': '7'}, body: '{}');
 
-    controller.toggle('post_api_v0_albums_id_items');
-    controller.updateInput('post_api_v0_albums_id_items', typed);
-    controller.toggle('get_api_v0_health');
+    controller.toggle('post_api_v1_albums_id_items');
+    controller.updateInput('post_api_v1_albums_id_items', typed);
+    controller.toggle('get_api_v1_health');
 
-    expect(controller.inputFor('post_api_v0_albums_id_items'), same(typed));
-    expect(controller.inputFor('get_api_v0_health').parameters, isEmpty);
+    expect(controller.inputFor('post_api_v1_albums_id_items'), same(typed));
+    expect(controller.inputFor('get_api_v1_health').parameters, isEmpty);
   });
 
   test('only a GET goes without confirmation', () async {
     final controller = await loaded();
 
-    expect(controller.needsConfirmation('get_api_v0_health'), isFalse);
-    expect(controller.needsConfirmation('post_api_v0_albums_id_items'), isTrue);
+    expect(controller.needsConfirmation('get_api_v1_health'), isFalse);
+    expect(controller.needsConfirmation('post_api_v1_albums_id_items'), isTrue);
   });
 
   test('sends the form as the URL and the body', () async {
@@ -223,23 +224,23 @@ void main() {
     );
 
     await controller.send(
-      'post_api_v0_albums_id_items',
+      'post_api_v1_albums_id_items',
       const ApiTryItInput(parameters: {'id': '7', 'serial': ''}),
     );
 
     final request = sent.single;
     expect(request.method, 'POST');
-    expect(request.uri.path, '/api/v0/albums/7/items');
+    expect(request.uri.path, '$apiBasePath/albums/7/items');
     expect(request.uri.hasQuery, isFalse, reason: 'empty query is left out');
     expect(jsonDecode(request.body!), {
       'paths': [''],
     }, reason: 'an untouched body sends the skeleton');
-    final response = controller.responseFor('post_api_v0_albums_id_items')!;
+    final response = controller.responseFor('post_api_v1_albums_id_items')!;
     expect(response.statusCode, 200);
     expect(response.body, '{\n  "ok": true\n}');
     expect(response.headers['content-type'], 'application/json');
-    expect(controller.isSending('post_api_v0_albums_id_items'), isFalse);
-    expect(controller.errorFor('post_api_v0_albums_id_items'), isNull);
+    expect(controller.isSending('post_api_v1_albums_id_items'), isFalse);
+    expect(controller.errorFor('post_api_v1_albums_id_items'), isNull);
   });
 
   test('shows an error status as a response, not an error', () async {
@@ -251,11 +252,11 @@ void main() {
       truncated: false,
     );
 
-    await controller.send('get_api_v0_health', const ApiTryItInput());
+    await controller.send('get_api_v1_health', const ApiTryItInput());
 
     expect(sent.single.body, isNull, reason: 'a GET sends no body');
-    expect(controller.responseFor('get_api_v0_health')?.statusCode, 403);
-    expect(controller.errorFor('get_api_v0_health'), isNull);
+    expect(controller.responseFor('get_api_v1_health')?.statusCode, 403);
+    expect(controller.errorFor('get_api_v1_health'), isNull);
   });
 
   test('keeps a truncated body as it came', () async {
@@ -267,9 +268,9 @@ void main() {
       truncated: true,
     );
 
-    await controller.send('get_api_v0_health', const ApiTryItInput());
+    await controller.send('get_api_v1_health', const ApiTryItInput());
 
-    final response = controller.responseFor('get_api_v0_health')!;
+    final response = controller.responseFor('get_api_v1_health')!;
     expect(response.body, '{"a":');
     expect(response.truncated, isTrue);
   });
@@ -278,22 +279,22 @@ void main() {
     final controller = await loaded();
     failure = const UnauthorizedException();
 
-    await controller.send('get_api_v0_health', const ApiTryItInput());
+    await controller.send('get_api_v1_health', const ApiTryItInput());
 
     expect(
-      controller.errorFor('get_api_v0_health'),
+      controller.errorFor('get_api_v1_health'),
       Errors.message(const UnauthorizedException(), 'send the request'),
     );
-    expect(controller.responseFor('get_api_v0_health'), isNull);
-    expect(controller.isSending('get_api_v0_health'), isFalse);
+    expect(controller.responseFor('get_api_v1_health'), isNull);
+    expect(controller.isSending('get_api_v1_health'), isFalse);
   });
 
   test('is sending while the request is in flight', () async {
     final controller = await loaded();
-    final pending = controller.send('get_api_v0_health', const ApiTryItInput());
+    final pending = controller.send('get_api_v1_health', const ApiTryItInput());
 
-    expect(controller.isSending('get_api_v0_health'), isTrue);
+    expect(controller.isSending('get_api_v1_health'), isTrue);
     await pending;
-    expect(controller.isSending('get_api_v0_health'), isFalse);
+    expect(controller.isSending('get_api_v1_health'), isFalse);
   });
 }

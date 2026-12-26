@@ -45,7 +45,7 @@ func vaultPasswordWrap(t *testing.T, queries db.Querier, userID int64) []byte {
 // one transaction: a malformed vault key or a failed write changes nothing,
 // the chat keys and the password included.
 func TestChangePassword_VaultKey(t *testing.T) {
-	const path = "/api/v0/auth/password"
+	const path = "/api/v1/auth/password"
 	ctx := context.Background()
 	engine, database := newAuthKeyEngine(t)
 	queries := database.Queries
@@ -93,7 +93,7 @@ func TestChangePassword_VaultKey(t *testing.T) {
 	if !bytes.Equal(vaultPasswordWrap(t, queries, bob.ID), vaultKeyOf(3).WrappedByPassword) {
 		t.Error("change didn't store the re-wrapped vault key")
 	}
-	if code := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "bob", "authKey": newKey}).Code; code != http.StatusOK {
+	if code := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "bob", "authKey": newKey}).Code; code != http.StatusOK {
 		t.Errorf("login with the new password = %d, want 200", code)
 	}
 
@@ -162,7 +162,7 @@ func TestRecover_VaultKey(t *testing.T) {
 		})),
 	)
 	post := func(path string, body any) *httptest.ResponseRecorder {
-		return postJSON(engine, "/api/v0"+path, body)
+		return postJSON(engine, "/api/v1"+path, body)
 	}
 	fetch := map[string]string{"username": "bob", "recoveryKey": dbtest.AuthKey(phrase)}
 	recoverWith := func(newPassword string, vaultKey any) *httptest.ResponseRecorder {

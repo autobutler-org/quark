@@ -70,7 +70,7 @@ func newTagFilterFixture(t *testing.T) tagFilterFixture {
 // list answers GET /photos with query, as file names in the order listed.
 func (f tagFilterFixture) list(t *testing.T, query string) ([]string, int) {
 	t.Helper()
-	w := f.do(http.MethodGet, "/api/v0/photos?"+query, "")
+	w := f.do(http.MethodGet, "/api/v1/photos?"+query, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos?%s = %d %s", query, w.Code, w.Body.String())
 	}
@@ -145,7 +145,7 @@ func TestListPhotos_TagFilterPages(t *testing.T) {
 			t.Errorf("%s: got %v of %d, want %v of 3", tc.page, got, total, tc.want)
 		}
 	}
-	w := f.do(http.MethodGet, "/api/v0/photos/timeline?"+tagQuery(f.summer), "")
+	w := f.do(http.MethodGet, "/api/v1/photos/timeline?"+tagQuery(f.summer), "")
 	var timeline photos.PhotoTimelineResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &timeline); err != nil || timeline.Total != 3 {
 		t.Errorf("timeline with a tag = %d %s, want a total of 3", w.Code, w.Body.String())
@@ -183,7 +183,7 @@ func TestListPhotos_TagFavoriteAndTakenRange(t *testing.T) {
 	if got, total := f.list(t, query); !slices.Equal(got, []string{"b.jpg"}) || total != 1 {
 		t.Errorf("got %v of %d, want [b.jpg] of 1", got, total)
 	}
-	w := f.do(http.MethodGet, "/api/v0/photos/timeline?"+query, "")
+	w := f.do(http.MethodGet, "/api/v1/photos/timeline?"+query, "")
 	var timeline photos.PhotoTimelineResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &timeline); err != nil || timeline.Total != 1 {
 		t.Errorf("timeline = %d %s, want a total of 1", w.Code, w.Body.String())
@@ -195,7 +195,7 @@ func TestListPhotos_TagFavoriteAndTakenRange(t *testing.T) {
 func TestListPhotos_TagFilterRefusals(t *testing.T) {
 	f := newTagFilterFixture(t)
 	for _, query := range []string{tagQuery(f.hers), tagQuery(f.summer, f.hers), tagQuery(999999), "tag=abc"} {
-		for _, path := range []string{"/api/v0/photos?", "/api/v0/photos/timeline?"} {
+		for _, path := range []string{"/api/v1/photos?", "/api/v1/photos/timeline?"} {
 			if w := f.do(http.MethodGet, path+query, ""); w.Code != http.StatusNotFound {
 				t.Errorf("GET %s%s = %d, want 404", path, query, w.Code)
 			}

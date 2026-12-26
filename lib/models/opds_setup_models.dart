@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart';
 
 /// One active reading-app device password returned by
-/// `GET /api/v0/auth/device-passwords` (#4921).
+/// `GET /api/v1/auth/device-passwords` (#4921).
 @immutable
 class OpdsDevicePassword {
   /// Creates a device password metadata record.
@@ -15,7 +15,7 @@ class OpdsDevicePassword {
     this.lastUsedAt,
   });
 
-  /// Decodes one JSON entry from `/api/v0/auth/device-passwords`.
+  /// Decodes one JSON entry from `/api/v1/auth/device-passwords`.
   factory OpdsDevicePassword.fromJson(Map<String, dynamic> json) {
     final lastUsedRaw = json['lastUsedAt'] as String?;
     return OpdsDevicePassword(
@@ -50,7 +50,7 @@ class OpdsDevicePassword {
   final DateTime? lastUsedAt;
 }
 
-/// One-time response returned by `POST /api/v0/auth/device-passwords` (#4921).
+/// One-time response returned by `POST /api/v1/auth/device-passwords` (#4921).
 @immutable
 class OpdsCreatedDevicePassword {
   /// Creates a newly minted device password result.
@@ -59,7 +59,7 @@ class OpdsCreatedDevicePassword {
     required this.password,
   });
 
-  /// Decodes the JSON response from `POST /api/v0/auth/device-passwords`.
+  /// Decodes the JSON response from `POST /api/v1/auth/device-passwords`.
   factory OpdsCreatedDevicePassword.fromJson(Map<String, dynamic> json) {
     return OpdsCreatedDevicePassword(
       device: OpdsDevicePassword.fromJson(json),
@@ -74,7 +74,7 @@ class OpdsCreatedDevicePassword {
   final String password;
 }
 
-/// One copyable OPDS catalog address returned by `GET /api/v0/opds/info`.
+/// One copyable OPDS catalog address returned by `GET /api/v1/opds/info`.
 @immutable
 class OpdsCatalogAddress {
   /// Creates a catalog address entry.
@@ -104,7 +104,7 @@ class OpdsCatalogAddress {
 }
 
 /// Plain-language setup instructions for one reading app returned by
-/// `GET /api/v0/opds/info`.
+/// `GET /api/v1/opds/info`.
 @immutable
 class OpdsSetupGuide {
   /// Creates a reading-app setup guide.
@@ -125,7 +125,7 @@ class OpdsSetupGuide {
   final String steps;
 }
 
-/// Catalog setup details returned by `GET /api/v0/opds/info` (#4921).
+/// Catalog setup details returned by `GET /api/v1/opds/info` (#4921).
 @immutable
 class OpdsSetupInfo {
   /// Creates an OPDS setup info payload.
@@ -138,7 +138,7 @@ class OpdsSetupInfo {
     required this.tlsNote,
   });
 
-  /// Decodes the JSON response from `GET /api/v0/opds/info`.
+  /// Decodes the JSON response from `GET /api/v1/opds/info`.
   factory OpdsSetupInfo.fromJson(Map<String, dynamic> json) {
     return OpdsSetupInfo(
       catalogPath: json['catalogPath'] as String? ?? '/opds',

@@ -139,7 +139,7 @@ func newHarnessWithRemux(t *testing.T, remux videos.RemuxFunc) harness {
 }
 
 func (h harness) post(body string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/videos/transcode", body)
+	return testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/videos/transcode", body)
 }
 
 func (h harness) runWorker(t *testing.T) {
@@ -308,7 +308,7 @@ func TestListTranscodeFormats(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			w := h.get("/api/v0/videos/transcode/formats" + c.query)
+			w := h.get("/api/v1/videos/transcode/formats" + c.query)
 			if w.Code != http.StatusOK {
 				t.Fatalf("GET returned %d, want 200: %s", w.Code, w.Body.String())
 			}
@@ -334,14 +334,14 @@ func TestListTranscodeFormats(t *testing.T) {
 		})
 	}
 	for _, rel := range []string{"gone.mp4", "../../../../etc/passwd"} {
-		if w := h.get("/api/v0/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial); w.Code != http.StatusNotFound && w.Code != http.StatusBadRequest {
+		if w := h.get("/api/v1/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial); w.Code != http.StatusNotFound && w.Code != http.StatusBadRequest {
 			t.Errorf("formats for %s returned %d, want 404 or 400", rel, w.Code)
 		}
 	}
 }
 
 func (h harness) trim(body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/videos/trim", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/videos/trim", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	h.engine.ServeHTTP(w, req)
@@ -460,7 +460,7 @@ func TestTrimVideo(t *testing.T) {
 func TestGetMetadata(t *testing.T) {
 	h := newHarness(t)
 	h.writeClip(t, "clip.mp4")
-	w := h.get("/api/v0/videos/metadata?relPath=clip.mp4&serial=" + testSerial)
+	w := h.get("/api/v1/videos/metadata?relPath=clip.mp4&serial=" + testSerial)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET returned %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -495,8 +495,8 @@ func TestAnUnattachedDeviceIsNotFound(t *testing.T) {
 
 	const gone = "unplugged"
 	for name, w := range map[string]*httptest.ResponseRecorder{
-		"metadata":  h.get("/api/v0/videos/metadata?relPath=clip.mp4&serial=" + gone),
-		"formats":   h.get("/api/v0/videos/transcode/formats?relPath=clip.mp4&serial=" + gone),
+		"metadata":  h.get("/api/v1/videos/metadata?relPath=clip.mp4&serial=" + gone),
+		"formats":   h.get("/api/v1/videos/transcode/formats?relPath=clip.mp4&serial=" + gone),
 		"trim":      h.trim(fmt.Sprintf(`{"relPath":"clip.mp4","serial":%q,"startMs":0,"endMs":1000}`, gone)),
 		"transcode": h.post(fmt.Sprintf(`{"relPath":"clip.mp4","serial":%q,"format":"mkv"}`, gone)),
 	} {
@@ -550,8 +550,8 @@ func TestAnUnreadableVideoIs422(t *testing.T) {
 
 	for _, rel := range []string{"notes.mp4", "cut-short.mp4"} {
 		for name, w := range map[string]*httptest.ResponseRecorder{
-			"metadata":  h.get("/api/v0/videos/metadata?relPath=" + rel + "&serial=" + testSerial),
-			"formats":   h.get("/api/v0/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial),
+			"metadata":  h.get("/api/v1/videos/metadata?relPath=" + rel + "&serial=" + testSerial),
+			"formats":   h.get("/api/v1/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial),
 			"trim":      h.trim(fmt.Sprintf(`{"relPath":%q,"serial":%q,"startMs":0,"endMs":1000}`, rel, testSerial)),
 			"transcode": h.post(transcodeBody(rel, "mkv", "original")),
 		} {

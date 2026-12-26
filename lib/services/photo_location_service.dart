@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -37,7 +38,7 @@ class PhotoLocationService with AuthenticatedService {
   /// Applies [change] to [photos], at most [maxPhotos] of them. [latitude]
   /// and [longitude] are the position for [PhotoLocationChange.set].
   ///
-  /// api: POST /api/v0/photos/location
+  /// api: POST /api/v1/photos/location
   static Future<void> change(
     PhotoLocationChange change, {
     required List<({String serial, String relPath})> photos,
@@ -45,7 +46,7 @@ class PhotoLocationService with AuthenticatedService {
     double? longitude,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/location'),
+      apiBaseUri.resolve('$apiBasePath/photos/location'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'action': change.apiValue,

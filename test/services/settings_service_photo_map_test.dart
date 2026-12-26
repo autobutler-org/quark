@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/photo_map.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark_widgets/quark_widgets.dart' show PhotoMapTileSource;
@@ -45,7 +46,7 @@ void main() {
     final map = await SettingsService.getMyPhotoMap();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/settings/photo-map');
+    expect(requests.single.url.path, '$apiBasePath/settings/photo-map');
     expect(requests.single.headers['Authorization'], 'Bearer token');
     expect(map.enabled, isFalse);
     expect(map.tiles, PhotoMapTileSource.openStreetMap);
@@ -86,7 +87,7 @@ void main() {
     );
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/settings/photo-map');
+    expect(requests.single.url.path, '$apiBasePath/settings/photo-map');
     expect(jsonDecode(requests.single.body), {
       'enabled': false,
       'openStreetMapAllowed': true,

@@ -6,13 +6,14 @@ import 'package:quark/models/in_progress_video.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/models/theater.dart';
 import 'package:quark/models/up_next_episode.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show ChapterItem, MusicBookmarkItem;
 
-/// The video resume API: `/api/v0/playback`, with the chapters and the next
+/// The video resume API: `/api/v1/playback`, with the chapters and the next
 /// episode the player shows. Every call but [listInProgress] and [theater]
 /// addresses one file by its files-relative path and its
 /// device's serial, where a null or empty serial is the internal drive. The state is kept per
@@ -23,13 +24,13 @@ class PlaybackPositionService with AuthenticatedService {
   PlaybackPositionService._();
   static final PlaybackPositionService instance = PlaybackPositionService._();
 
-  static const _path = '/api/v0/playback';
+  static const _path = '$apiBasePath/playback';
   static const _json = {'Content-Type': 'application/json'};
 
   /// The stored state of the video at [relPath]; a zero state when the Quark
   /// holds nothing for it.
   ///
-  /// api: GET /api/v0/playback
+  /// api: GET /api/v1/playback
   static Future<PlaybackPosition> get(String relPath, {String? serial}) async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
@@ -44,7 +45,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// Quark decides whether [position] is near enough the end to count as
   /// watched, so the caller adopts what comes back.
   ///
-  /// api: PUT /api/v0/playback
+  /// api: PUT /api/v1/playback
   static Future<PlaybackPosition> save(
     String relPath, {
     String? serial,
@@ -67,7 +68,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// Marks the video watched or unwatched and returns the state as stored.
   /// Unwatched clears the stored position too.
   ///
-  /// api: PUT /api/v0/playback/watched
+  /// api: PUT /api/v1/playback/watched
   static Future<PlaybackPosition> setWatched(
     String relPath, {
     String? serial,
@@ -89,7 +90,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// `audio`), most recently played first, at most [limit] of them. The Quark
   /// leaves out items that are gone or that the user can no longer read.
   ///
-  /// api: GET /api/v0/playback/in-progress
+  /// api: GET /api/v1/playback/in-progress
   static Future<List<InProgressVideo>> listInProgress({
     int limit = 20,
     String kind = 'video',
@@ -122,7 +123,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// Returns the playback manifest for a single-file or folder audiobook at
   /// [relPath] on [serial] (#4932).
   ///
-  /// api: GET /api/v0/playback/audiobook
+  /// api: GET /api/v1/playback/audiobook
   static Future<AudiobookManifest> audiobook(
     String relPath, {
     String? serial,
@@ -145,7 +146,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// signed-in user can read, grouped by their names, with the user's state
   /// on each video (#4709).
   ///
-  /// api: GET /api/v0/playback/theater
+  /// api: GET /api/v1/playback/theater
   static Future<Theater> theater() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(path: '$_path/theater'),
@@ -160,7 +161,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// chapter file beside it (`Movie.chapters.xml`, `.txt` or `.vtt`); empty
   /// when it has none (#4711).
   ///
-  /// api: GET /api/v0/playback/chapters
+  /// api: GET /api/v1/playback/chapters
   static Future<List<ChapterItem>> chapters(
     String relPath, {
     String? serial,
@@ -191,7 +192,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// is not an episode in a TV library or nothing readable follows it
   /// (#4711).
   ///
-  /// api: GET /api/v0/playback/next
+  /// api: GET /api/v1/playback/next
   static Future<UpNextEpisode?> nextEpisode(
     String relPath, {
     String? serial,
@@ -216,7 +217,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// The signed-in user's bookmarks in the audio file at [relPath], in the
   /// order they come in it (#4931).
   ///
-  /// api: GET /api/v0/playback/bookmarks
+  /// api: GET /api/v1/playback/bookmarks
   static Future<List<MusicBookmarkItem>> bookmarks(
     String relPath, {
     String? serial,
@@ -239,7 +240,7 @@ class PlaybackPositionService with AuthenticatedService {
   /// Bookmarks [position] in the audio file at [relPath] for the signed-in
   /// user, with [note], and returns the bookmark as stored.
   ///
-  /// api: POST /api/v0/playback/bookmarks
+  /// api: POST /api/v1/playback/bookmarks
   static Future<MusicBookmarkItem> addBookmark(
     String relPath, {
     String? serial,
@@ -264,7 +265,7 @@ class PlaybackPositionService with AuthenticatedService {
 
   /// Deletes the signed-in user's bookmark [id].
   ///
-  /// api: DELETE /api/v0/playback/bookmarks/{id}
+  /// api: DELETE /api/v1/playback/bookmarks/{id}
   static Future<void> deleteBookmark(int id) async {
     final response = await instance.authenticatedDelete(
       apiBaseUri.replace(path: '$_path/bookmarks/$id'),

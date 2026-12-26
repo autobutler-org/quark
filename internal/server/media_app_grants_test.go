@@ -20,18 +20,18 @@ func TestAppGrants_MusicVideosFeeds(t *testing.T) {
 	writeFixtureFile(t, filepath.Join(h.filesDir, "shared", "clip.mp4"), []byte("not-a-video"))
 
 	const (
-		song       = "/api/v0/files/download?filePath=shared/song.mp3"
-		clip       = "/api/v0/files/download?filePath=shared/clip.mp4"
-		note       = "/api/v0/files/download?filePath=shared/note.docx"
-		listing    = "/api/v0/files"
-		archive    = "/api/v0/files/download-archive-file?filePath=shared/bundle.zip&entryPath=entry.jpg"
-		tracks     = "/api/v0/music/tracks"
-		songCover  = "/api/v0/thumbnails/shared/song.mp3"
-		clipCover  = "/api/v0/thumbnails/shared/clip.mp4"
-		photoCover = "/api/v0/thumbnails/shared/photo.jpg"
-		formats    = "/api/v0/videos/transcode/formats"
-		theater    = "/api/v0/playback/theater"
-		feedList   = "/api/v0/feeds"
+		song       = "/api/v1/files/download?filePath=shared/song.mp3"
+		clip       = "/api/v1/files/download?filePath=shared/clip.mp4"
+		note       = "/api/v1/files/download?filePath=shared/note.docx"
+		listing    = "/api/v1/files"
+		archive    = "/api/v1/files/download-archive-file?filePath=shared/bundle.zip&entryPath=entry.jpg"
+		tracks     = "/api/v1/music/tracks"
+		songCover  = "/api/v1/thumbnails/shared/song.mp3"
+		clipCover  = "/api/v1/thumbnails/shared/clip.mp4"
+		photoCover = "/api/v1/thumbnails/shared/photo.jpg"
+		formats    = "/api/v1/videos/transcode/formats"
+		theater    = "/api/v1/playback/theater"
+		feedList   = "/api/v1/feeds"
 	)
 	all := []string{song, clip, note, listing, archive, tracks, songCover, clipCover, photoCover, formats, theater, feedList}
 	for _, tc := range []struct {
@@ -70,7 +70,7 @@ func assertAppRefusedUnlessFiles(t *testing.T, h *appGrantHarness, app string, a
 	if app == authutil.AppFiles {
 		return
 	}
-	assertAppRefused(t, "upload", h.doMultipart(http.MethodPost, "/api/v0/files/upload/shared", account.token, "files", "new.mp3", []byte("hi")))
+	assertAppRefused(t, "upload", h.doMultipart(http.MethodPost, "/api/v1/files/upload/shared", account.token, "files", "new.mp3", []byte("hi")))
 }
 
 // TestNotifications_FeedEntriesNeedTheFeedsApp keeps the bell from linking to
@@ -84,7 +84,7 @@ func TestNotifications_FeedEntriesNeedTheFeedsApp(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		w := h.doJSON(http.MethodGet, "/api/v0/notifications", account.token, nil)
+		w := h.doJSON(http.MethodGet, "/api/v1/notifications", account.token, nil)
 		if got := strings.Contains(w.Body.String(), "feed_new_entries"); w.Code != http.StatusOK || got != want {
 			t.Errorf("%s: GET /notifications = %d, has feed_new_entries %v, want %v; body = %s", app, w.Code, got, want, w.Body.String())
 		}

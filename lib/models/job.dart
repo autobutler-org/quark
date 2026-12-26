@@ -80,7 +80,7 @@ enum JobStatus {
   unknown,
 }
 
-/// A long-running task on the Quark, as `GET /api/v0/jobs` and the `job_*`
+/// A long-running task on the Quark, as `GET /api/v1/jobs` and the `job_*`
 /// events describe it.
 ///
 /// The job's `error` field is a server diagnostic and deliberately not read:

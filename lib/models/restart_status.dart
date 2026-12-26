@@ -6,7 +6,7 @@ class RestartStatus {
   /// Creates a status.
   const RestartStatus({required this.available, this.reason = ''});
 
-  /// Reads `GET /api/v0/admin/restart`.
+  /// Reads `GET /api/v1/admin/restart`.
   factory RestartStatus.fromJson(Map<String, dynamic> json) => RestartStatus(
     available: json['available'] as bool? ?? false,
     reason: json['reason'] as String? ?? '',

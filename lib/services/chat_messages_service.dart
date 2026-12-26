@@ -7,6 +7,7 @@ import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -35,7 +36,7 @@ class ChatMessagesService with AuthenticatedService {
   /// the page starts after that id (0 is the beginning); otherwise it ends
   /// before [before], or at the newest.
   ///
-  /// api: GET /api/v0/chat/channels/{id}/messages
+  /// api: GET /api/v1/chat/channels/{id}/messages
   static Future<List<ChatMessage>> fetchMessages(
     int channelId, {
     int? before,
@@ -49,7 +50,7 @@ class ChatMessagesService with AuthenticatedService {
   /// A page of the replies in message [rootId]'s side conversation (#4345),
   /// oldest first, with [before], [after] and [limit] as in [fetchMessages].
   ///
-  /// api: GET /api/v0/chat/messages/{id}/replies
+  /// api: GET /api/v1/chat/messages/{id}/replies
   static Future<List<ChatMessage>> fetchReplies(
     int rootId, {
     int? before,
@@ -71,7 +72,7 @@ class ChatMessagesService with AuthenticatedService {
   /// first, from [before], the `nextBefore` of the page above. `nextBefore`
   /// is null on the last page.
   ///
-  /// api: GET /api/v0/chat/channels/{id}/branches
+  /// api: GET /api/v1/chat/channels/{id}/branches
   static Future<({List<ChatMessage> messages, int? nextBefore})> fetchBranches(
     int channelId, {
     int? before,
@@ -121,7 +122,7 @@ class ChatMessagesService with AuthenticatedService {
   /// [ciphertext]. With [rootId], the message is a reply in that message's
   /// side conversation (#4345), sealed under `ChatCrypto.messageAad`'s v2 tag.
   ///
-  /// api: POST /api/v0/chat/channels/{id}/messages
+  /// api: POST /api/v1/chat/channels/{id}/messages
   static Future<ChatMessage> postMessage(
     int channelId,
     int keyVersion,
@@ -194,12 +195,12 @@ class ChatMessagesService with AuthenticatedService {
   /// Uploads [body] as attachment [id] on channel [channelId].
   ///
   /// [body] is a `Stream<List<int>>` or a `List<int>` of ciphertext.
-  /// `PUT /api/v0/chat/channels/{channelId}/attachments/{id}` with
+  /// `PUT /api/v1/chat/channels/{channelId}/attachments/{id}` with
   /// `application/octet-stream`. A list is sent in slices: a [Uint8List] is
   /// viewed, not copied, and any other list is copied one slice at a time, so
   /// the file is not held in a second buffer. Returns the stored `byteSize`.
   ///
-  /// api: PUT /api/v0/chat/channels/{id}/attachments/{attachmentId}
+  /// api: PUT /api/v1/chat/channels/{id}/attachments/{attachmentId}
   static Future<int> putAttachment(
     int channelId,
     String id,
@@ -240,7 +241,7 @@ class ChatMessagesService with AuthenticatedService {
   /// [sink], the returned stream is the body. The caller must read or drain
   /// it. A test may collect a small file from that stream.
   ///
-  /// api: GET /api/v0/chat/channels/{id}/attachments/{attachmentId}
+  /// api: GET /api/v1/chat/channels/{id}/attachments/{attachmentId}
   static Future<Stream<List<int>>> getAttachment(
     int channelId,
     String id, {
@@ -266,10 +267,10 @@ class ChatMessagesService with AuthenticatedService {
   /// Tells channel [channelId]'s other readers this account is typing
   /// there (#2426). Nothing is stored and nothing of the text is sent.
   ///
-  /// api: POST /api/v0/chat/channels/{id}/typing
+  /// api: POST /api/v1/chat/channels/{id}/typing
   static Future<void> sendTyping(int channelId) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/chat/channels/$channelId/typing'),
+      apiBaseUri.resolve('$apiBasePath/chat/channels/$channelId/typing'),
     );
     throwUnlessOk(response, 'say typing in channel $channelId');
   }
@@ -278,14 +279,14 @@ class ChatMessagesService with AuthenticatedService {
   /// under [keyVersion], and returns the edited row, which carries no
   /// reactions (#2426).
   ///
-  /// api: PUT /api/v0/chat/messages/{id}
+  /// api: PUT /api/v1/chat/messages/{id}
   static Future<ChatMessage> editMessage(
     int messageId,
     int keyVersion,
     Uint8List ciphertext,
   ) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/chat/messages/$messageId'),
+      apiBaseUri.resolve('$apiBasePath/chat/messages/$messageId'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'keyVersion': keyVersion,
@@ -301,7 +302,7 @@ class ChatMessagesService with AuthenticatedService {
   /// it backward: an id at or before the marker answers with the marker as
   /// it stands.
   ///
-  /// api: PUT /api/v0/chat/messages/{id}/read
+  /// api: PUT /api/v1/chat/messages/{id}/read
   static Future<ChatReadMarker> markBranchRead(
     int rootId,
     int messageId,
@@ -319,8 +320,8 @@ class ChatMessagesService with AuthenticatedService {
   /// (#3562), or with [saved] false takes it off. The Quark keeps which
   /// message, never its text.
   ///
-  /// api: PUT /api/v0/chat/messages/{id}/saved
-  /// api: DELETE /api/v0/chat/messages/{id}/saved
+  /// api: PUT /api/v1/chat/messages/{id}/saved
+  /// api: DELETE /api/v1/chat/messages/{id}/saved
   static Future<void> setSaved(int messageId, {required bool saved}) async {
     final uri = _messageUri(messageId, 'saved');
     final response = saved
@@ -334,13 +335,13 @@ class ChatMessagesService with AuthenticatedService {
   /// `nextBefore` is null on the last page; a page may be short and still
   /// have one after it.
   ///
-  /// api: GET /api/v0/chat/saved
+  /// api: GET /api/v1/chat/saved
   static Future<({List<ChatSavedMessage> saved, int? nextBefore})> fetchSaved({
     int? before,
   }) async {
     final response = await instance.authenticatedGet(
       apiBaseUri
-          .resolve('/api/v0/chat/saved')
+          .resolve('$apiBasePath/chat/saved')
           .replace(
             queryParameters: before == null ? null : {'before': '$before'},
           ),
@@ -360,7 +361,7 @@ class ChatMessagesService with AuthenticatedService {
   /// pinned first, up to `maxPins` (25). Each message stays ciphertext for
   /// this device to open under the channel key.
   ///
-  /// api: GET /api/v0/chat/channels/{id}/pins
+  /// api: GET /api/v1/chat/channels/{id}/pins
   static Future<({List<ChatPinnedMessage> pins, int maxPins})> fetchPins(
     int channelId,
   ) async {
@@ -381,7 +382,7 @@ class ChatMessagesService with AuthenticatedService {
   /// Pins message [messageId] in channel [channelId] (#5498) and returns the
   /// stored pinned entry. At 25 pins, the Quark refuses a new pin with 409.
   ///
-  /// api: POST /api/v0/chat/channels/{id}/pins
+  /// api: POST /api/v1/chat/channels/{id}/pins
   static Future<ChatPinnedMessage> pinMessage(
     int channelId,
     int messageId,
@@ -397,7 +398,7 @@ class ChatMessagesService with AuthenticatedService {
 
   /// Unpins message [messageId] in channel [channelId] (#5498).
   ///
-  /// api: DELETE /api/v0/chat/channels/{id}/pins/{messageId}
+  /// api: DELETE /api/v1/chat/channels/{id}/pins/{messageId}
   static Future<void> unpinMessage(int channelId, int messageId) async {
     final response = await instance.authenticatedDelete(
       _channelUri(channelId, null, 'pins/$messageId'),
@@ -409,7 +410,7 @@ class ChatMessagesService with AuthenticatedService {
   /// attached first, up to `maxResources` (25). Each entry stays sealed for
   /// this device to open under the channel key.
   ///
-  /// api: GET /api/v0/chat/channels/{id}/resources
+  /// api: GET /api/v1/chat/channels/{id}/resources
   static Future<({List<ChatChannelResource> resources, int maxResources})>
   listResources(int channelId) async {
     final response = await instance.authenticatedGet(
@@ -429,7 +430,7 @@ class ChatMessagesService with AuthenticatedService {
   /// Attaches a sealed standing resource to channel [channelId] (#5538). At
   /// 25 resources, the Quark refuses a new resource with 409.
   ///
-  /// api: POST /api/v0/chat/channels/{id}/resources
+  /// api: POST /api/v1/chat/channels/{id}/resources
   static Future<ChatChannelResource> addResource(
     int channelId, {
     required int keyVersion,
@@ -456,7 +457,7 @@ class ChatMessagesService with AuthenticatedService {
   /// Removes standing resource [resourceId] from channel [channelId] (#5538)
   /// without modifying or deleting the underlying file or album.
   ///
-  /// api: DELETE /api/v0/chat/channels/{id}/resources/{resourceId}
+  /// api: DELETE /api/v1/chat/channels/{id}/resources/{resourceId}
   static Future<void> removeResource(int channelId, int resourceId) async {
     final response = await instance.authenticatedDelete(
       _channelUri(channelId, null, 'resources/$resourceId'),
@@ -470,11 +471,11 @@ class ChatMessagesService with AuthenticatedService {
   /// Lists the household's chat channel areas (#3560, #5536) in display order
   /// and whether the signed-in account may manage areas.
   ///
-  /// api: GET /api/v0/chat/areas
+  /// api: GET /api/v1/chat/areas
   static Future<({List<ChatChannelArea> areas, bool canManage})>
   fetchAreas() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/chat/areas'),
+      apiBaseUri.resolve('$apiBasePath/chat/areas'),
     );
     if (response.statusCode == 404) {
       return (areas: const <ChatChannelArea>[], canManage: false);
@@ -493,10 +494,10 @@ class ChatMessagesService with AuthenticatedService {
   /// Creates a new household chat channel area (#3560, #5536) at the next
   /// display position.
   ///
-  /// api: POST /api/v0/chat/areas
+  /// api: POST /api/v1/chat/areas
   static Future<ChatChannelArea> createArea(String name) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/chat/areas'),
+      apiBaseUri.resolve('$apiBasePath/chat/areas'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'name': name}),
     );
@@ -509,10 +510,10 @@ class ChatMessagesService with AuthenticatedService {
 
   /// Renames household chat channel area [areaId] (#3560, #5536).
   ///
-  /// api: PATCH /api/v0/chat/areas/{areaId}
+  /// api: PATCH /api/v1/chat/areas/{areaId}
   static Future<ChatChannelArea> renameArea(int areaId, String name) async {
     final response = await instance.authenticatedPatch(
-      apiBaseUri.resolve('/api/v0/chat/areas/$areaId'),
+      apiBaseUri.resolve('$apiBasePath/chat/areas/$areaId'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'name': name}),
     );
@@ -525,10 +526,10 @@ class ChatMessagesService with AuthenticatedService {
 
   /// Reorders the household's chat channel areas atomically (#3560, #5536).
   ///
-  /// api: PUT /api/v0/chat/areas/order
+  /// api: PUT /api/v1/chat/areas/order
   static Future<List<ChatChannelArea>> reorderAreas(List<int> areaIds) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/chat/areas/order'),
+      apiBaseUri.resolve('$apiBasePath/chat/areas/order'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'areaIds': areaIds}),
     );
@@ -542,20 +543,20 @@ class ChatMessagesService with AuthenticatedService {
   /// Deletes household chat channel area [areaId], leaving its channels
   /// ungrouped (#3560, #5536).
   ///
-  /// api: DELETE /api/v0/chat/areas/{areaId}
+  /// api: DELETE /api/v1/chat/areas/{areaId}
   static Future<void> deleteArea(int areaId) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/chat/areas/$areaId'),
+      apiBaseUri.resolve('$apiBasePath/chat/areas/$areaId'),
     );
     throwUnlessOk(response, 'delete chat area $areaId');
   }
 
   /// Deletes message [messageId] and returns its tombstone.
   ///
-  /// api: DELETE /api/v0/chat/messages/{id}
+  /// api: DELETE /api/v1/chat/messages/{id}
   static Future<ChatMessage> deleteMessage(int messageId) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/chat/messages/$messageId'),
+      apiBaseUri.resolve('$apiBasePath/chat/messages/$messageId'),
     );
     throwUnlessOk(response, 'delete message $messageId');
     return ChatMessage.fromJson(_json(response));
@@ -564,7 +565,7 @@ class ChatMessagesService with AuthenticatedService {
   /// Adds [ciphertext], a reaction encrypted under [keyVersion], to message
   /// [messageId] and returns the stored reaction.
   ///
-  /// api: POST /api/v0/chat/messages/{id}/reactions
+  /// api: POST /api/v1/chat/messages/{id}/reactions
   static Future<ChatReaction> addReaction(
     int messageId,
     int keyVersion,
@@ -584,10 +585,10 @@ class ChatMessagesService with AuthenticatedService {
 
   /// Removes reaction [reactionId].
   ///
-  /// api: DELETE /api/v0/chat/reactions/{id}
+  /// api: DELETE /api/v1/chat/reactions/{id}
   static Future<void> deleteReaction(int reactionId) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/chat/reactions/$reactionId'),
+      apiBaseUri.resolve('$apiBasePath/chat/reactions/$reactionId'),
     );
     throwUnlessOk(response, 'remove reaction $reactionId');
   }
@@ -597,7 +598,7 @@ class ChatMessagesService with AuthenticatedService {
   /// Quark refuses a closed poll, and a second answer to one that doesn't
   /// allow changing it, with a 409 and a sentence of its own.
   ///
-  /// api: PUT /api/v0/chat/messages/{id}/answer
+  /// api: PUT /api/v1/chat/messages/{id}/answer
   static Future<ChatPollResponse> answerPoll(
     int messageId,
     int keyVersion,
@@ -618,7 +619,7 @@ class ChatMessagesService with AuthenticatedService {
   /// The answers to poll [messageId] this account may see, oldest first, or
   /// not in arrival order when the poll is anonymous.
   ///
-  /// api: GET /api/v0/chat/messages/{id}/answers
+  /// api: GET /api/v1/chat/messages/{id}/answers
   static Future<List<ChatPollResponse>> fetchPollAnswers(int messageId) async {
     final response = await instance.authenticatedGet(
       _messageUri(messageId, 'answers'),
@@ -633,7 +634,7 @@ class ChatMessagesService with AuthenticatedService {
   /// Closes poll [messageId], which only its author may, and returns its
   /// settings and state, without answers.
   ///
-  /// api: POST /api/v0/chat/messages/{id}/close
+  /// api: POST /api/v1/chat/messages/{id}/close
   static Future<ChatPoll> closePoll(int messageId) async {
     final response = await instance.authenticatedPost(
       _messageUri(messageId, 'close'),
@@ -644,7 +645,7 @@ class ChatMessagesService with AuthenticatedService {
 
   /// api: none
   static Uri _messageUri(int messageId, String action) =>
-      apiBaseUri.resolve('/api/v0/chat/messages/$messageId/$action');
+      apiBaseUri.resolve('$apiBasePath/chat/messages/$messageId/$action');
 
   /// api: none
   static Uri _channelUri(
@@ -652,12 +653,13 @@ class ChatMessagesService with AuthenticatedService {
     Map<String, String>? query,
     String path = 'messages',
   ]) => apiBaseUri
-      .resolve('/api/v0/chat/channels/$channelId/$path')
+      .resolve('$apiBasePath/chat/channels/$channelId/$path')
       .replace(queryParameters: query == null || query.isEmpty ? null : query);
 
   /// api: none
-  static Uri _attachmentUri(int channelId, String id) =>
-      apiBaseUri.resolve('/api/v0/chat/channels/$channelId/attachments/$id');
+  static Uri _attachmentUri(int channelId, String id) => apiBaseUri.resolve(
+    '$apiBasePath/chat/channels/$channelId/attachments/$id',
+  );
 
   static Map<String, dynamic> _json(http.Response response) =>
       jsonDecode(response.body) as Map<String, dynamic>;

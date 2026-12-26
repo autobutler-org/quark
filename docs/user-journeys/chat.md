@@ -746,7 +746,7 @@ waiting for approval; so are the groups its channels are shared with. The caller
 - A drive without the `snapshot-backup` role, or a backup another Quark wrote, or one changed since, is refused, and nothing changes. A drive that holds no backup yet says so and to back up onto it
   first. A wrong password is refused.
 - Attachments are files the snapshot already copies; the restore brings back only the chat's rows.
-- `POST /api/v0/storage/devices/snapshot-backup/restore-chat`, admin-only (#2428).
+- `POST /api/v1/storage/devices/snapshot-backup/restore-chat`, admin-only (#2428).
 
 ---
 
@@ -2228,7 +2228,7 @@ messages from `bob`. She has never opened `garden` on this device.
 
 **Expected result:**
 
-- In step 1 non-admin accounts never see **Household chat** (and `/api/v0/chat/admin/*` refuses non-admins with `403`). Opening **Household chat** as an admin opens the panel as a side sheet on wide screens or bottom sheet on phones.
+- In step 1 non-admin accounts never see **Household chat** (and `/api/v1/chat/admin/*` refuses non-admins with `403`). Opening **Household chat** as an admin opens the panel as a side sheet on wide screens or bottom sheet on phones.
 - In step 2 the notice reads *Admins see channel metadata and key health, never message text, direct messages, or reading activity.* The summary and **Channels** list include `#general`, `#family-budget` (*Waiting for key grant (1)*), and `#old-trip` (*No owner*) with their member counts and formatted storage totals, while `bob` and `carol`'s direct message, message texts, and private read markers never appear.
 - In step 3 `#old-trip` grants `carol` full **Owner** permissions, records a visible `member_set` event in `#old-trip`'s timeline (never a silent join), updates `#old-trip` to *Keys healthy*, and refreshes the admin's channel sidebar.
 - In step 4 the **Activity** tab notes that channel events are kept for 90 days, marks unsigned events explicitly with an **Unverified** badge, and omits actor identity on events from anonymous channels.

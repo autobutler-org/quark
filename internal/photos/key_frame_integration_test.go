@@ -36,7 +36,7 @@ func (h photoHarness) putKeyFrame(t *testing.T, rel, offsetMs string, frame []by
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/photos/key-frame?relPath="+rel+"&offsetMs="+offsetMs, &body)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/photos/key-frame?relPath="+rel+"&offsetMs="+offsetMs, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	h.engine.ServeHTTP(w, req)
 	return w
@@ -46,7 +46,7 @@ func (h photoHarness) putKeyFrame(t *testing.T, rel, offsetMs string, frame []by
 // the camera's still.
 func (h photoHarness) keyFrameOf(t *testing.T, rel string) map[string]any {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+rel, "")
+	w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+rel, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("metadata = %d %s", w.Code, w.Body.String())
 	}
@@ -110,7 +110,7 @@ func TestKeyFrame_Routes(t *testing.T) {
 	}
 
 	// The listing names the key photo, for the thumbnail version.
-	lw := h.do(http.MethodGet, "/api/v0/photos?includeVideos=true", "")
+	lw := h.do(http.MethodGet, "/api/v1/photos?includeVideos=true", "")
 	var page photos.PaginatedPhotosResponse
 	if err := json.Unmarshal(lw.Body.Bytes(), &page); err != nil {
 		t.Fatalf("list = %d %s", lw.Code, lw.Body.String())
@@ -154,7 +154,7 @@ func TestKeyFrame_Routes(t *testing.T) {
 		t.Errorf("reader sees %v, want their own frame at 300", got)
 	}
 	// Reset to original keeps the still for the reader alone.
-	if w := h.do(http.MethodDelete, "/api/v0/photos/key-frame?relPath="+live, ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/key-frame?relPath="+live, ""); w.Code != http.StatusOK {
 		t.Fatalf("reader reset = %d %s", w.Code, w.Body.String())
 	}
 	if got := h.keyFrameOf(t, live); got != nil {
@@ -166,7 +166,7 @@ func TestKeyFrame_Routes(t *testing.T) {
 	}
 
 	// The owner's reset is everyone's.
-	if w := h.do(http.MethodDelete, "/api/v0/photos/key-frame?relPath="+live, ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/key-frame?relPath="+live, ""); w.Code != http.StatusOK {
 		t.Fatalf("owner reset = %d %s", w.Code, w.Body.String())
 	}
 	if got := h.keyFrameOf(t, live); got != nil {

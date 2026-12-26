@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/trip.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/settings_service.dart';
@@ -16,11 +17,11 @@ class TripsService with AuthenticatedService {
   static final TripsService instance = TripsService._();
 
   /// api: none
-  static Uri _apiUri(String path) => apiBaseUri.resolve('/api/v0$path');
+  static Uri _apiUri(String path) => apiBaseUri.resolve('$apiBasePath$path');
 
   /// The account's trips and home.
   ///
-  /// api: GET /api/v0/photos/trips
+  /// api: GET /api/v1/photos/trips
   static Future<TripsOverview> getTrips() async {
     final response = await instance.authenticatedGet(_apiUri('/photos/trips'));
     return TripsOverview.fromJson(
@@ -30,7 +31,7 @@ class TripsService with AuthenticatedService {
 
   /// One trip with its photos.
   ///
-  /// api: GET /api/v0/photos/trips/{id}
+  /// api: GET /api/v1/photos/trips/{id}
   static Future<Trip> getTrip(String id) async {
     final response = await instance.authenticatedGet(
       _apiUri('/photos/trips/${Uri.encodeComponent(id)}'),

@@ -315,7 +315,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /music/now-playing/command": {
 		Summary:         "Play, pause or skip what the caller is playing",
-		Description:     "Asks the caller's own player to play or pause (toggle), or to move on to its next track (next), and answers 202 once the command is on its way. The body names the track the caller sees playing, from GET /music/now-playing; a track that is not playing now, because the player stopped or moved on, is a 409. The command goes to the caller's own sessions over /api/v0/events as music_command, never to another account's, an admin's included, and only the player playing that track acts on it. Its next report says what it did. A photo frame's display session may call it, as the account it is signed in as (#4730). Rate limited per address.",
+		Description:     "Asks the caller's own player to play or pause (toggle), or to move on to its next track (next), and answers 202 once the command is on its way. The body names the track the caller sees playing, from GET /music/now-playing; a track that is not playing now, because the player stopped or moved on, is a 409. The command goes to the caller's own sessions over /api/v1/events as music_command, never to another account's, an admin's included, and only the player playing that track acts on it. Its next report says what it did. A photo frame's display session may call it, as the account it is signed in as (#4730). Rate limited per address.",
 		Tags:            []string{"music"},
 		Request:         nowPlayingCommandRequest{},
 		RequestRequired: true,

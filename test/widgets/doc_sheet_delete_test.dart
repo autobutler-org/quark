@@ -12,6 +12,7 @@ import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/sheets_page.dart';
 import 'package:quark/pages/slides_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/slides_service.dart';
@@ -54,7 +55,7 @@ void main() {
       if (request.method == 'DELETE') {
         return http.Response('', deleteStatus);
       }
-      if (request.url.path != '/api/v0/files/by-type') {
+      if (request.url.path != '$apiBasePath/files/by-type') {
         return http.Response('[]', 200);
       }
       final type = request.url.queryParameters['fileType'];
@@ -104,7 +105,8 @@ void main() {
   http.Request? deletedRequest() => requests
       .where(
         (request) =>
-            request.method == 'DELETE' && request.url.path == '/api/v0/files',
+            request.method == 'DELETE' &&
+            request.url.path == '$apiBasePath/files',
       )
       .firstOrNull;
 

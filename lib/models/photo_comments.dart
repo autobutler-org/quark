@@ -1,7 +1,7 @@
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// One comment under a photo in a shared album, as
-/// `/api/v0/albums/{id}/items/{itemId}/comments` sends it (#4182).
+/// `/api/v1/albums/{id}/items/{itemId}/comments` sends it (#4182).
 class PhotoComment {
   /// Creates a comment.
   const PhotoComment({
@@ -89,7 +89,7 @@ class PhotoCommentThread {
 }
 
 /// How many comments and reactions one album item has gathered, from
-/// `/api/v0/albums/{id}/comments` (#4182).
+/// `/api/v1/albums/{id}/comments` (#4182).
 class PhotoCommentSummary {
   /// Creates a summary for the album item [itemId].
   const PhotoCommentSummary({

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:quark/models/network_drive_models.dart';
 import 'package:quark/models/opds_setup_models.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 
@@ -23,10 +24,10 @@ class NetworkDriveService with AuthenticatedService {
   /// Fetches whether the network drive is on, the caller's username, the
   /// server addresses and the attached USB drives. Needs the Files app.
   ///
-  /// api: GET /api/v0/webdav/info
+  /// api: GET /api/v1/webdav/info
   static Future<NetworkDriveInfo> getInfo() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/webdav/info'),
+      apiBaseUri.resolve('$apiBasePath/webdav/info'),
     );
     throwUnlessOk(response, 'load network drive info', serverText: false);
     return NetworkDriveInfo.fromJson(
@@ -37,7 +38,7 @@ class NetworkDriveService with AuthenticatedService {
   /// [getInfo] in the shape the connected-apps card reads: one full address
   /// per server, ending in the internal drive's path.
   ///
-  /// api: GET /api/v0/webdav/info
+  /// api: GET /api/v1/webdav/info
   static Future<OpdsSetupInfo> getSetupInfo() async {
     final info = await getInfo();
     return OpdsSetupInfo(
@@ -60,10 +61,10 @@ class NetworkDriveService with AuthenticatedService {
   /// Turns the network drive on or off for the whole Quark and returns the
   /// value the Quark kept. Admin only.
   ///
-  /// api: PUT /api/v0/settings/network-drive
+  /// api: PUT /api/v1/settings/network-drive
   static Future<bool> setEnabled(bool enabled) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/settings/network-drive'),
+      apiBaseUri.resolve('$apiBasePath/settings/network-drive'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'enabled': enabled}),
     );

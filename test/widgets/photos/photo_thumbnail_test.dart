@@ -1,3 +1,4 @@
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/cache_manager_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -84,7 +85,7 @@ void main() {
     ('a Quark photo that can backfill', '/photos/t.heic'),
   ]) {
     final url = Uri.parse(
-      'http://quark/api/v0/thumbnails/photos/t.heic?token=secret-token',
+      'http://quark$apiBasePath/thumbnails/photos/t.heic?token=secret-token',
     );
 
     testWidgets('$label is cached on disk under a token-free key', (

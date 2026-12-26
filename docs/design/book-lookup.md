@@ -34,7 +34,7 @@ their home — or is even visible to other accounts or admins on the same Quark.
    `pubspec.yaml` and without touching `.golangci.yml`'s SQLite driver ban.
 4. **"Without leaving the house" — and invisible even inside the house.** By default, looking up a word makes zero
    external requests. To satisfy Epic #4822's rule (*"Nothing a reader marks or looks up is visible to another
-   account, admins included"*), lookups use `POST /api/v0/books/dictionary/lookup` with a JSON body rather than a
+   account, admins included"*), lookups use `POST /api/v1/books/dictionary/lookup` with a JSON body rather than a
    `GET ?word=...` query string — keeping queried words out of `serverutil.AccessLogger()` (`internal/server/server.go:1006`),
    reverse-proxy logs, and PostgreSQL.
 5. **Plain-language lookup card modeled on `QuarkBookNoteSheet`.** Tapping **Look up** in `QuarkBookSelectionMenu`
@@ -55,7 +55,7 @@ Most of the surrounding reader UI, pack-installer plumbing, and license-boundary
 | --- | --- | --- |
 | **Selection menu (#4866, #4870, #4876)** | `QuarkBookSelectionMenu` + `buildBookSelectionActions` already build Highlight, Note, Copy, Search in book, **Search the web** (DuckDuckGo via `url_launcher`), and mobile Share — wired identically in EPUB/reflowable and PDF readers | `lib/utils/book_selection_actions.dart:84`, `packages/quark_widgets/lib/src/books/quark_book_selection_menu.dart`, `lib/pages/book_reader_page.dart:717`, `lib/pages/pdf_viewer_page.dart:612` |
 | **Bottom-sheet reader popup (#4877)** | `QuarkBookNoteSheet` sits over the bottom of the page (`defaultMaxHeightFactor = 0.45`, `maxWidth = 600`) in the reader's `BookReaderStyle` font and palette without moving the text behind it | `packages/quark_widgets/lib/src/books/quark_book_note_sheet.dart`, `lib/widgets/book_reader/book_reader_body.dart:300` |
-| **Book language metadata (#4836, #4839)** | `GET /api/v0/books/manifest` already emits `metadata.language` (BCP-47 or ISO-639 tag) for EPUB, MOBI/AZW3, and FB2; `GET /api/v0/books/details` emits `language` (`BookDetails.language`). `BookManifest.fromJson` just needs to parse it (shared with Read Aloud #4912) | `internal/books/reader.go:604`, `internal/books/metadata.go:170`, `lib/models/book_details.dart:33`, `lib/models/book_manifest.dart:34` |
+| **Book language metadata (#4836, #4839)** | `GET /api/v1/books/manifest` already emits `metadata.language` (BCP-47 or ISO-639 tag) for EPUB, MOBI/AZW3, and FB2; `GET /api/v1/books/details` emits `language` (`BookDetails.language`). `BookManifest.fromJson` just needs to parse it (shared with Read Aloud #4912) | `internal/books/reader.go:604`, `internal/books/metadata.go:170`, `lib/models/book_details.dart:33`, `lib/models/book_manifest.dart:34` |
 | **Admin-installed offline packs (#4278)** | Offline map packs already use a GitHub Releases `catalog.json` (`https://github.com/autobutler-org/quark/releases/download/map-packs/catalog.json`), background `jobutil.Queue` streaming install, exact byte-size + SHA-256 verification, atomic `.staging-` swap under `<data dir>/`, `EventBus` refresh, and a Settings card under **Settings > Maintenance > Keep it running** | `internal/photos/map_packs.go:49`, `internal/photos/handlers_map_packs.go`, `lib/services/map_pack_service.dart`, `lib/widgets/settings/offline_map_section.dart`, `lib/widgets/settings/settings_updates_tab.dart:189` |
 | **External CC-BY-SA data boundary (#4510)** | `lensfun` (CC-BY-SA 3.0) lives on disk outside the Go binary (never `//go:embed`) so Quark's source stays MIT, with an attribution row in **Settings > About > Data & Attributions** and disclosure in `docs/privacy-policy.md` | `docs/architecture/photo-edits.md:287`, `lib/widgets/settings/settings_about_tab.dart:144`, `docs/privacy-policy.md:104` |
 | **Request logging & linter boundaries** | `internal/server/server.go:1006` mounts `serverutil.AccessLogger()` (logs paths and query strings, redacting only `?token=`). `.golangci.yml` restricts `modernc.org/sqlite` to the legacy migrator (`no-direct-sqlite-driver`) and allowlists `<data dir>` files (`no-direct-os-filesystem`) | `internal/server/server.go:1006`, `.golangci.yml:23`, `.golangci.yml:66`, `docs/architecture/multi-instance-audit.md:183` |
@@ -228,9 +228,9 @@ A `.qdict` file is a single immutable binary file laid out for O(log N) lookup w
 | Aspect | On the Quark (primary) | On the phone / native app (optional offline copy) | On the web |
 | --- | --- | --- | --- |
 | **Storage path** | `<data dir>/dictionaries/<lang>.qdict` (instance-local, outside `FilesDir` and outside user backups — same tier as `<data dir>/map-tiles/` in `docs/architecture/multi-instance-audit.md:183`; allowlisted in `.golangci.yml` beside `internal/photos/map_packs.go`) | `<appSupport>/offline_books/dictionaries/<lang>.qdict` (private app storage, excluded from iCloud and Android Auto Backup, matching `docs/design/offline-books.md`) | None (online-only in v1) |
-| **How packs arrive** | Admin taps **Install** -> Quark downloads from GitHub Releases, checks SHA-256, atomically swaps | User opts in under `Settings > Device` -> app downloads `.qdict` **directly from the household's Quark** (`GET /api/v0/books/dictionaries/:lang/pack`, never from GitHub) | N/A |
+| **How packs arrive** | Admin taps **Install** -> Quark downloads from GitHub Releases, checks SHA-256, atomically swaps | User opts in under `Settings > Device` -> app downloads `.qdict` **directly from the household's Quark** (`GET /api/v1/books/dictionaries/:lang/pack`, never from GitHub) | N/A |
 | **Default phone storage** | N/A | **0 MB** (only downloaded if the user opts in for offline reading) | **0 MB** |
-| **How lookups run** | `POST /api/v0/books/dictionary/lookup` (pure Go, < 1 ms server time, ~5–20 ms over LAN) | When a local `.qdict` is present, pure Dart queries it directly in < 2 ms (both offline and online!); otherwise calls the Quark | Calls the Quark over HTTP |
+| **How lookups run** | `POST /api/v1/books/dictionary/lookup` (pure Go, < 1 ms server time, ~5–20 ms over LAN) | When a local `.qdict` is present, pure Dart queries it directly in < 2 ms (both offline and online!); otherwise calls the Quark | Calls the Quark over HTTP |
 
 ## Decision 4: "without leaving the house" — privacy guarantees & opt-in Wikipedia / translation
 
@@ -245,7 +245,7 @@ A `.qdict` file is a single immutable binary file laid out for O(log N) lookup w
    fetch it only from the household's Quark.
 3. **Private even from admins and other household accounts (Epic #4822).** Epic #4822 states: *"Nothing a reader marks
    or looks up is visible to another account, admins included."*
-   - **Why `POST /api/v0/books/dictionary/lookup` instead of `GET ?word=...`:** `internal/server/server.go:1006`
+   - **Why `POST /api/v1/books/dictionary/lookup` instead of `GET ?word=...`:** `internal/server/server.go:1006`
      attaches `serverutil.AccessLogger()`, which logs every request's path and query string (redacting only `?token=`).
      A `GET ?word=embolism` request would record looked-up words in Quark's server logs and any reverse proxy in front
      of it. Sending `{"word": "embolism", "lang": "en"}` in a **`POST` JSON body** keeps the queried word completely
@@ -303,7 +303,7 @@ Implementation PRs will also add a clear disclosure bullet for dictionary packs 
 ### Choosing the right language automatically
 
 1. **Read the book's language (#4836):**
-   - `GET /api/v0/books/manifest` already emits `metadata.language` (`internal/books/reader.go:604`) for EPUB,
+   - `GET /api/v1/books/manifest` already emits `metadata.language` (`internal/books/reader.go:604`) for EPUB,
      MOBI/AZW3, and FB2. Add `language` to `BookManifest` (`lib/models/book_manifest.dart:34`, shared with Read Aloud
      #4912).
    - For PDFs (`PdfViewerPage`), read `BookDetails.language` (`lib/models/book_details.dart:33`) when available.
@@ -387,7 +387,7 @@ footnotes and word definitions feel like one cohesive reader:
 Lookup is designed to pair seamlessly with [Offline books](./offline-books.md) (#4920):
 
 1. **Online (home LAN or Remote Access) — default, 0 MB on phone:**
-   - Every client (Web, iOS, Android, Linux) sends `POST /api/v0/books/dictionary/lookup` to the Quark and gets a
+   - Every client (Web, iOS, Android, Linux) sends `POST /api/v1/books/dictionary/lookup` to the Quark and gets a
      structured answer in ~5–20 ms. No internet connection is required on the Quark itself once the pack is installed.
 2. **Offline without a local copy (Phase 1 / before opting in on device):**
    - If the Quark is unreachable (`isQuarkUnreachableError`), the card first checks a small in-memory recent-lookups
@@ -399,7 +399,7 @@ Lookup is designed to pair seamlessly with [Offline books](./offline-books.md) (
    - In **Settings > Device** (right beside `KeptBooksSetting` from #4920, hidden when `kIsWeb`), a reader can toggle
      **Keep dictionaries on this device** (off by default so phones spend 0 MB unless asked).
    - The app fetches the Quark's installed `.qdict` file directly from the Quark
-     (`GET /api/v0/books/dictionaries/:lang/pack`, verified by SHA-256, respecting `isOnMeteredNetwork()` for packs
+     (`GET /api/v1/books/dictionaries/:lang/pack`, verified by SHA-256, respecting `isOnMeteredNetwork()` for packs
      >= 10 MB) into `<appSupport>/offline_books/dictionaries/<lang>.qdict` (excluded from iCloud and Android Auto
      Backup).
    - Whenever a local `.qdict` exists on the device, **Look up** reads it directly in pure Dart (`RandomAccessFile` +
@@ -416,12 +416,12 @@ All routes mount under `internal/books` (user routes on the authenticated router
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
-| `POST /api/v0/books/dictionary/lookup` | Signed-in (Books access) | Body: `{"word": "running", "lang": "en"}` (no word in URL/logs; `Cache-Control: no-store`). Returns matched headword, `matchedFrom`, `lang`, `ipa`, grouped `entries[]` (`pos`, `senses[]`, `examples`, `synonyms`), `attribution`, or `found: false` / `packMissing: true`. |
-| `GET /api/v0/books/dictionaries` | Signed-in | Lists installed packs on disk (language code, name, version, bytes, attribution) — disk-only, never touches the network. |
-| `GET /api/v0/books/dictionaries/:lang/pack` | Signed-in (native offline sync, Ticket 5) | Streams `<lang>.qdict` with `ETag` / `X-Quark-SHA256` so phones mirror packs from the Quark over LAN without contacting GitHub. |
-| `GET /api/v0/books/dictionaries/catalog` | **Admin only** | Fetches the remote `catalog.json` (30 s timeout, 1 MiB cap) and returns available packs alongside installed packs. `503` if catalog unreachable. |
-| `POST /api/v0/books/dictionaries` | **Admin only** | Body: `{"packId": "en"}`. Queues a `dictionary-pack-install` job (`202 Accepted` + `jobId`), streams to staging, verifies size + SHA-256 + `.qdict` header, atomically swaps, emits `dictionary_packs_changed`. |
-| `DELETE /api/v0/books/dictionaries/:lang` | **Admin only** | Removes an installed `.qdict` pack and emits `dictionary_packs_changed`. |
+| `POST /api/v1/books/dictionary/lookup` | Signed-in (Books access) | Body: `{"word": "running", "lang": "en"}` (no word in URL/logs; `Cache-Control: no-store`). Returns matched headword, `matchedFrom`, `lang`, `ipa`, grouped `entries[]` (`pos`, `senses[]`, `examples`, `synonyms`), `attribution`, or `found: false` / `packMissing: true`. |
+| `GET /api/v1/books/dictionaries` | Signed-in | Lists installed packs on disk (language code, name, version, bytes, attribution) — disk-only, never touches the network. |
+| `GET /api/v1/books/dictionaries/:lang/pack` | Signed-in (native offline sync, Ticket 5) | Streams `<lang>.qdict` with `ETag` / `X-Quark-SHA256` so phones mirror packs from the Quark over LAN without contacting GitHub. |
+| `GET /api/v1/books/dictionaries/catalog` | **Admin only** | Fetches the remote `catalog.json` (30 s timeout, 1 MiB cap) and returns available packs alongside installed packs. `503` if catalog unreachable. |
+| `POST /api/v1/books/dictionaries` | **Admin only** | Body: `{"packId": "en"}`. Queues a `dictionary-pack-install` job (`202 Accepted` + `jobId`), streams to staging, verifies size + SHA-256 + `.qdict` header, atomically swaps, emits `dictionary_packs_changed`. |
+| `DELETE /api/v1/books/dictionaries/:lang` | **Admin only** | Removes an installed `.qdict` pack and emits `dictionary_packs_changed`. |
 
 ## Follow-up build tickets
 
@@ -438,21 +438,21 @@ Ordered in landing order so each pull request is focused, testable, and reviewab
    latencies back into `docs/design/book-lookup.md`, and publish the initial `dictionary-packs` GitHub Release.
    **Difficulty: hard (binary format design, Kaikki schema edge cases across languages, and reproducible pack build).**
 
-2. **`books: pure-Go .qdict reader, admin dictionary pack installer, and POST /api/v0/books/dictionary/lookup`** — **Size: M.**
+2. **`books: pure-Go .qdict reader, admin dictionary pack installer, and POST /api/v1/books/dictionary/lookup`** — **Size: M.**
    *Waits for: Ticket 1 (pack format finalized).*
    Add a pure-Go `.qdict` reader (`pkg/util/dictutil/` or `internal/books/dictionaries.go`) using only Go stdlib
    (`compress/gzip`, `io.ReaderAt`) with Unicode NFC/case normalization, `form_of` resolution, and possessive/diacritic
    fallback; add the catalog fetcher and background `dictionary-pack-install` job mirroring
    `internal/photos/map_packs.go` (allowlisting `<data dir>/dictionaries/` in `.golangci.yml` and updating
-   `docs/architecture/multi-instance-audit.md`); mount `POST /api/v0/books/dictionary/lookup` (verifying in tests that
-   queried words never appear in `serverutil.AccessLogger` or `slog`), `GET /api/v0/books/dictionaries`, and admin
+   `docs/architecture/multi-instance-audit.md`); mount `POST /api/v1/books/dictionary/lookup` (verifying in tests that
+   queried words never appear in `serverutil.AccessLogger` or `slog`), `GET /api/v1/books/dictionaries`, and admin
    catalog/install/delete routes. Include unit and HTTP integration tests using a tiny synthetic `.qdict` fixture.
    **Difficulty: hard (binary reader bounds safety, atomic pack swap, and no-log privacy guarantees).**
 
 3. **`books: add QuarkBookLookupSheet and Look up action in EPUB and PDF readers`** — **Size: M.**
    *Waits for: Ticket 2.*
    Parse `metadata.language` in `BookManifest` (`lib/models/book_manifest.dart`), add `BookDictionaryService` calling
-   `POST /api/v0/books/dictionary/lookup` and `GET /api/v0/books/dictionaries`, build `QuarkBookLookupSheet` in
+   `POST /api/v1/books/dictionary/lookup` and `GET /api/v1/books/dictionaries`, build `QuarkBookLookupSheet` in
    `packages/quark_widgets/lib/src/books/` modeled on `QuarkBookNoteSheet` (headword, `"Form of …"`, IPA, language
    pill, POS + first 2–3 senses, **More** expansion with attribution, **Search in book**, **Search the web**, not-found
    state, and admin vs. member missing-pack states), and wire **Look up** (shown for 1–4 word / <= 60 char selections)
@@ -471,7 +471,7 @@ Ordered in landing order so each pull request is focused, testable, and reviewab
 
 5. **`books: optional on-device .qdict offline lookup synced from the Quark`** — **Size: M.**
    *Waits for: Tickets 2 and 3, and Offline Books storage foundation (#4920).*
-   Add `GET /api/v0/books/dictionaries/:lang/pack` streaming `.qdict` files with `ETag`/SHA-256; build a pure-Dart
+   Add `GET /api/v1/books/dictionaries/:lang/pack` streaming `.qdict` files with `ETag`/SHA-256; build a pure-Dart
    `.qdict` reader (`dart:io` `RandomAccessFile` + `gzip`, zero new dependencies); add **Dictionaries on this device**
    (off by default) under **Settings > Device** storing packs in `<appSupport>/offline_books/dictionaries/` (excluded
    from cloud backups, respecting Wi-Fi guards and cleared on sign-out); and wire `BookDictionaryService` to query

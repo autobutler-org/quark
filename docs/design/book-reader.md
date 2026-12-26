@@ -51,8 +51,8 @@ When #4834 was filed, EPUBs fell through to `GenericFileViewerPage` and `docs/ep
 | Bounded EPUB package reader (#4836) | Opens zip in place via `officezip`, reads OPF metadata, spine sizes, EPUB 3 nav / EPUB 2 NCX table of contents, cover, raster images, fixed-layout flag, and DRM detection (ignoring harmless font obfuscation) | `pkg/util/epubutil/` |
 | Streaming chapter converter (#4837) | Lenient XHTML tokenizer (`golang.org/x/net/html`) with bounded semantic CSS subset, streaming NDJSON blocks with `quote`, `note`, `anchors`, `characters`, `sceneBreak`, `smallCaps`, `locator`, and `noteRef` | `pkg/util/docreadutil/xhtml.go`, `xhtml_css.go`, `docreadutil.go` |
 | Additional text formats (#4907, #4908, #4911) | Kindle (`.mobi`, `.azw3`, `.azw`), FictionBook (`.fb2`, `.fb2.zip`, `.fbz`), and plain text (`.txt`) emit the same manifest and NDJSON block stream | `pkg/util/mobiutil/`, `pkg/util/fb2util/`, `pkg/util/txtbookutil/` |
-| Reader HTTP API & search (#4839, #4874) | `GET /api/v0/books/manifest`, `/chapter`, `/part`, and `/search` under the Books app grant (#4121), bounded by `iosemutil.Decode`, deadlines, search rate limits, and image sandboxing headers | `internal/books/reader.go`, `handlers_reader.go`, `routes.go`, `search.go` |
-| Reading state & annotations (#4847, #4868) | Per-account `reading_state` and `book_annotations` tables (`GET`/`PUT /api/v0/reading`, `GET`/`PUT`/`DELETE /api/v0/reading/annotations`) with opaque 512-byte locators that follow file moves and renames | `internal/reading/reading.go`, `annotations.go`, `routes.go` |
+| Reader HTTP API & search (#4839, #4874) | `GET /api/v1/books/manifest`, `/chapter`, `/part`, and `/search` under the Books app grant (#4121), bounded by `iosemutil.Decode`, deadlines, search rate limits, and image sandboxing headers | `internal/books/reader.go`, `handlers_reader.go`, `routes.go`, `search.go` |
+| Reading state & annotations (#4847, #4868) | Per-account `reading_state` and `book_annotations` tables (`GET`/`PUT /api/v1/reading`, `GET`/`PUT`/`DELETE /api/v1/reading/annotations`) with opaque 512-byte locators that follow file moves and renames | `internal/reading/reading.go`, `annotations.go`, `routes.go` |
 | Scrolling & paged reader widgets (#4841, #4844, #4864) | `QuarkBookView` with `BookPagedView` (default, 2-page spread at >= 900 px, taps/swipes/keys/volume buttons, slide/fade/none respecting reduced motion) and `BookScrollView` | `packages/quark_widgets/lib/src/books/quark_book_view/` |
 | Reader page, navigation & progress (#4842, #4846, #4849, #4851) | `/read/<path>` page, cross-device resume with quiet "Picked up from…" notice and **Go back**, table of contents, whole-book scrubber, jump-back chip, and footer (page, percent, time left, clock) | `lib/pages/book_reader_page.dart`, `lib/controllers/book_reader_controller.dart`, `lib/services/book_reader_service.dart` |
 | Aa "Text and page" panel (#4853, #4854, #4856, #4859, #4863) | 13 text sizes (14–54 px), 4 weights, 5 bundled fonts with true italics (`Newsreader`, `Literata`, `Geist`, `Atkinson Hyperlegible`, `OpenDyslexic`), line height, margins, paragraph gap/indent, alignment, letter/word spacing, 6 page palettes + custom + Dark at night, and account-synced saved styles | `lib/models/reader_settings.dart`, `lib/utils/reader_config.dart`, `packages/quark_widgets/lib/src/books/quark_reader_*` |
@@ -90,7 +90,7 @@ reader's own typography controls are supposed to win over publisher styling anyw
 
 Two native precedents exist in Quark:
 
-- **Option F1 — `docreadutil` NDJSON block stream (chosen & shipped):** `GET /api/v0/books/chapter` streams one JSON
+- **Option F1 — `docreadutil` NDJSON block stream (chosen & shipped):** `GET /api/v1/books/chapter` streams one JSON
   block per line (`application/x-ndjson`), framed by a `meta` line and a mandatory `end` line.
 - **Option F2 — sanitized HTML parsed in Dart (`internal/feeds/sanitize.go` + `lib/utils/feed_html_parser.dart`):**
   The server sanitizes XHTML to an allowlisted HTML subset and sends it to the client, where a pure-Dart parser
@@ -304,18 +304,18 @@ block model or locator format (Ticket 2).
 
 Two route homes were compared in #4834:
 
-- **Option A — `/api/v0/books/*` in `internal/books` (chosen & shipped):**
-  - `GET /api/v0/books/manifest` — metadata, table of contents, spine with byte sizes, layout, cover part, refusal
-  - `GET /api/v0/books/chapter` — NDJSON block stream for one spine index
-  - `GET /api/v0/books/part` — raster image stream (`PNG`, `JPEG`, `GIF`, `WebP` only) with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`
-  - `GET /api/v0/books/search` — paginated full-book text search (2 req/s, burst 20, 10 s per-page deadline)
-  - Paired with `internal/reading` (`/api/v0/reading` and `/api/v0/reading/annotations`) for per-account progress,
+- **Option A — `/api/v1/books/*` in `internal/books` (chosen & shipped):**
+  - `GET /api/v1/books/manifest` — metadata, table of contents, spine with byte sizes, layout, cover part, refusal
+  - `GET /api/v1/books/chapter` — NDJSON block stream for one spine index
+  - `GET /api/v1/books/part` — raster image stream (`PNG`, `JPEG`, `GIF`, `WebP` only) with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`
+  - `GET /api/v1/books/search` — paginated full-book text search (2 req/s, burst 20, 10 s per-page deadline)
+  - Paired with `internal/reading` (`/api/v1/reading` and `/api/v1/reading/annotations`) for per-account progress,
     bookmarks, highlights, notes, and reading time.
 - **Option B — beside `GET /previews/document` in `internal/files/previews.go` (rejected):**
   Putting book endpoints under `/files` would either leak Files permissions to Books-only accounts or require
   special-casing Books app grants inside the Files router.
 
-### Why `/api/v0/books/*` wins
+### Why `/api/v1/books/*` wins
 
 Keeping all book reader endpoints in `internal/books` lets `authorizeReaderAccess` (`internal/books/handlers_reader.go:238`)
 enforce the Books app grant (`#4121`, `apiutil.FileTypeReadApps`) consistently — a Books-only household account can

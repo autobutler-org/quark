@@ -218,7 +218,7 @@ class ChatOutboxEntry {
   final int keyVersion;
 
   /// `nonce(24) || XChaCha20-Poly1305` ciphertext under the channel key — the
-  /// exact bytes posted to `POST /api/v0/chat/channels/{id}/messages`.
+  /// exact bytes posted to `POST /api/v1/chat/channels/{id}/messages`.
   final Uint8List ciphertext;
 
   /// Device UTC timestamp when the user tapped Send, used for display and

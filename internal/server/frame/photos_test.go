@@ -73,28 +73,28 @@ process.stdout.write(JSON.stringify([
 	want := [][]string{
 		// The screen-sized preview first (#3440), and the file itself when the Quark has no preview of it.
 		{
-			"/api/v0/thumbnails/users/ann/a%20b%26c.jpg?size=preview",
-			"/api/v0/files/download?filePath=users" + slash + "ann" + slash + "a%20b%26c.jpg",
+			"/api/v1/thumbnails/users/ann/a%20b%26c.jpg?size=preview",
+			"/api/v1/files/download?filePath=users" + slash + "ann" + slash + "a%20b%26c.jpg",
 		},
 		// Few browsers show a HEIC, so the frame falls back to its thumbnail, never to the file.
 		{
-			"/api/v0/thumbnails/Camera/IMG_1.HEIC?size=preview&serial=ABC%201",
-			"/api/v0/thumbnails/Camera/IMG_1.HEIC?size=lg&serial=ABC%201",
+			"/api/v1/thumbnails/Camera/IMG_1.HEIC?size=preview&serial=ABC%201",
+			"/api/v1/thumbnails/Camera/IMG_1.HEIC?size=lg&serial=ABC%201",
 		},
 		{
-			"/api/v0/thumbnails/x/%C3%BC.png?size=preview&serial=S",
-			"/api/v0/files/download?filePath=" + slash + "x" + slash + "%C3%BC.png&serial=S",
+			"/api/v1/thumbnails/x/%C3%BC.png?size=preview&serial=S",
+			"/api/v1/files/download?filePath=" + slash + "x" + slash + "%C3%BC.png&serial=S",
 		},
 		{
-			"/api/v0/thumbnails/raw/a.dng?size=preview",
-			"/api/v0/files/download?filePath=raw" + slash + "a.dng&format=jpeg",
+			"/api/v1/thumbnails/raw/a.dng?size=preview",
+			"/api/v1/files/download?filePath=raw" + slash + "a.dng&format=jpeg",
 		},
 		{
-			"/api/v0/thumbnails/hdr/a.jxl?size=preview",
-			"/api/v0/files/download?filePath=hdr" + slash + "a.jxl&format=jpeg",
+			"/api/v1/thumbnails/hdr/a.jxl?size=preview",
+			"/api/v1/files/download?filePath=hdr" + slash + "a.jxl&format=jpeg",
 		},
 		// A preview is a still, so a GIF is only ever asked for as it is.
-		{"/api/v0/files/download?filePath=fun" + slash + "cat.GIF"},
+		{"/api/v1/files/download?filePath=fun" + slash + "cat.GIF"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d photos, want %d", len(got), len(want))
@@ -146,7 +146,7 @@ const document = {
   createTextNode: () => ({}),
   documentElement: {},
 };
-const answers = { '/api/v0/albums': [{ id: 1, name: 'A', itemCount: 1 }], '/api/v0/albums/1/items?sort=taken&order=desc': [{ relPath: 'a.jpg', deviceSerial: '' }] };
+const answers = { '/api/v1/albums': [{ id: 1, name: 'A', itemCount: 1 }], '/api/v1/albums/1/items?sort=taken&order=desc': [{ relPath: 'a.jpg', deviceSerial: '' }] };
 global.window = {
   document,
   location: { search: '?album=1' },
@@ -176,7 +176,7 @@ setImmediate(() => setImmediate(() => {
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	want := []string{"/api/v0/thumbnails/a.jpg?size=preview", "/api/v0/files/download?filePath=a.jpg"}
+	want := []string{"/api/v1/thumbnails/a.jpg?size=preview", "/api/v1/files/download?filePath=a.jpg"}
 	if strings.Join(got.Seen, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the layer asked for %q, want %q", got.Seen, want)
 	}

@@ -993,7 +993,7 @@ class ChatOutboxController extends ChangeNotifier
     required Future<void> Function(int uploadedBytes) onProgress,
     required bool Function() isCanceled,
   }) async {
-    // Current Quark attachment route `PUT /api/v0/chat/channels/{id}/attachments/{attachmentId}`
+    // Current Quark attachment route `PUT /api/v1/chat/channels/{id}/attachments/{attachmentId}`
     // stores the whole sealed ciphertext atomically (and answers 409 Conflict
     // if this random 256-bit attachment id is already stored). Stream directly
     // from app storage without buffering the file in memory.

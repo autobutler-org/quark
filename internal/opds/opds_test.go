@@ -346,7 +346,7 @@ func newOPDSFixture(t *testing.T) *opdsFixture {
 	t.Cleanup(bg.Wait)
 
 	opds.Register(engine, opdsDeps)
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 	policies.RegisterRouter(group, auth.NewRouter(auth.Deps{
 		AuthRateLimiter: ratelimitutil.NewWithRate(1000, 1000),
 		Database:        database,
@@ -458,12 +458,12 @@ func TestOPDS_PrivateNetworkAndAuthBoundaries(t *testing.T) {
 		t.Fatalf("session cookie on /opds status = %d, want 401", w.Code)
 	}
 
-	// 4. Device password is NEVER accepted on /api/v0/*.
-	req = httptest.NewRequest(http.MethodGet, "/api/v0/auth/sessions", nil)
+	// 4. Device password is NEVER accepted on /api/v1/*.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/sessions", nil)
 	req.SetBasicAuth("alice", f.aliceOPDSPass)
 	w = testkit.Serve(f.engine, req)
 	if w.Code == http.StatusOK {
-		t.Fatalf("device password must not authenticate /api/v0/* (got 200)")
+		t.Fatalf("device password must not authenticate /api/v1/* (got 200)")
 	}
 
 	// 5. Lowercase unhyphenated device password works.
@@ -507,7 +507,7 @@ func TestOPDS_PrivateNetworkAndAuthBoundaries(t *testing.T) {
 	}
 
 	// 7. Isolated OpdsLoginGuard: repeated OPDS failures lock out /opds (429 + Retry-After)
-	// without locking out /api/v0/auth/login for the same account and IP.
+	// without locking out /api/v1/auth/login for the same account and IP.
 	lockIP := "192.168.1.99:4000"
 	for range 3 {
 		w = f.doOPDS(http.MethodGet, "/opds", lockIP, "bob", "0000-0000-0000-0000-0000", nil)
@@ -519,8 +519,8 @@ func TestOPDS_PrivateNetworkAndAuthBoundaries(t *testing.T) {
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("locked OPDS status = %d Retry-After = %q, want 429 + Retry-After", w.Code, w.Header().Get("Retry-After"))
 	}
-	// Main /api/v0/auth/login from the exact same IP succeeds.
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/v0/auth/login",
+	// Main /api/v1/auth/login from the exact same IP succeeds.
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login",
 		strings.NewReader(fmt.Sprintf(`{"username":"bob","authKey":%q}`, dbtest.AuthKey("bob-pw"))))
 	loginReq.Header.Set("Content-Type", "application/json")
 	loginReq.RemoteAddr = lockIP
@@ -772,10 +772,10 @@ func TestOPDS_CatalogFeedsVisibilityCoversAndStreamingDownloads(t *testing.T) {
 		t.Fatalf("Range bytes mismatch: got %x, want %x", w.Body.Bytes(), f.aliceBookBytes[:16])
 	}
 
-	// Authenticated /api/v0/opds/info returns addresses, username, scope, and plain-language guides.
-	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v0/opds/info", f.aliceToken, nil)
+	// Authenticated /api/v1/opds/info returns addresses, username, scope, and plain-language guides.
+	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v1/opds/info", f.aliceToken, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/opds/info status = %d, want 200 (%s)", w.Code, w.Body.String())
+		t.Fatalf("GET /api/v1/opds/info status = %d, want 200 (%s)", w.Code, w.Body.String())
 	}
 	info := testkit.DecodeJSON[opds.SetupInfo](t, w)
 	if info.CatalogPath != "/opds" || info.Scope != authutil.ScopeBooksOPDS || info.Username != "alice" {

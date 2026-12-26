@@ -85,7 +85,7 @@ func (h harness) expect(t *testing.T, want int, method, path, as, body string, o
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	req, err := http.NewRequest(method, h.srv.URL+"/api/v0"+path+sep+"as="+as, strings.NewReader(body))
+	req, err := http.NewRequest(method, h.srv.URL+"/api/v1"+path+sep+"as="+as, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

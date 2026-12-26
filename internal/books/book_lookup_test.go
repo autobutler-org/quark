@@ -516,7 +516,7 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 		Dictionaries:      source,
 		LookupRateLimiter: ratelimitutil.NewWithRate(100, 100),
 	})
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 	for _, route := range r.Routes() {
 		if route.Path != "/books/dictionary/lookup" && route.Path != "/books/dictionaries" {
 			continue
@@ -528,7 +528,7 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 	const secretWord = "scrimshaw"
 	req := httptest.NewRequest(
 		http.MethodPost,
-		"/api/v0/books/dictionary/lookup",
+		"/api/v1/books/dictionary/lookup",
 		strings.NewReader(`{"word":"`+secretWord+`","lang":"en"}`),
 	)
 	req.Header.Set("Content-Type", "application/json")
@@ -558,7 +558,7 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 	// Missing language returns 200 with PackMissing=true and installedLanguages=["en"].
 	missReq := httptest.NewRequest(
 		http.MethodPost,
-		"/api/v0/books/dictionary/lookup",
+		"/api/v1/books/dictionary/lookup",
 		strings.NewReader(`{"word":"bonjour","lang":"fr"}`),
 	)
 	missReq.Header.Set("Content-Type", "application/json")
@@ -578,7 +578,7 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 	// Invalid query returns 400.
 	badReq := httptest.NewRequest(
 		http.MethodPost,
-		"/api/v0/books/dictionary/lookup",
+		"/api/v1/books/dictionary/lookup",
 		strings.NewReader(`{"word":"one two three four five"}`),
 	)
 	badReq.Header.Set("Content-Type", "application/json")
@@ -589,7 +589,7 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 	}
 
 	// GET /books/dictionaries lists installed packs without network.
-	listReq := httptest.NewRequest(http.MethodGet, "/api/v0/books/dictionaries", nil)
+	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/books/dictionaries", nil)
 	listRec := httptest.NewRecorder()
 	engine.ServeHTTP(listRec, listReq)
 	if listRec.Code != http.StatusOK {

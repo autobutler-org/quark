@@ -27,7 +27,7 @@ const lineSignature = `{"aspect":4,"width":0.05,"strokes":[{"points":[{"x":0,"y"
 // savedSignature is the caller's signature, or nil when they have none.
 func (h photoHarness) savedSignature(t *testing.T) *signatureJSON {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/markup/signature", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/markup/signature", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("get signature = %d %s", w.Code, w.Body.String())
 	}
@@ -48,7 +48,7 @@ func TestMarkupSignature_PerAccount(t *testing.T) {
 	if sig := h.savedSignature(t); sig != nil {
 		t.Fatalf("a new account has %+v, want none", sig)
 	}
-	if w := h.do(http.MethodPut, "/api/v0/photos/markup/signature", lineSignature); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/photos/markup/signature", lineSignature); w.Code != http.StatusOK {
 		t.Fatalf("save = %d %s", w.Code, w.Body.String())
 	}
 	if sig := h.savedSignature(t); sig == nil || sig.Aspect != 4 || len(sig.Strokes) != 1 || len(sig.Strokes[0].Points) != 2 {
@@ -64,10 +64,10 @@ func TestMarkupSignature_PerAccount(t *testing.T) {
 		t.Fatalf("bob reads %+v, want none", sig)
 	}
 	other := `{"aspect":2,"width":0.02,"strokes":[{"points":[{"x":0.5,"y":0.5}]}]}`
-	if w := h.do(http.MethodPut, "/api/v0/photos/markup/signature", other); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/photos/markup/signature", other); w.Code != http.StatusOK {
 		t.Fatalf("bob's save = %d %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/photos/markup/signature", ""); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/markup/signature", ""); w.Code != http.StatusNoContent {
 		t.Fatalf("bob's delete = %d %s", w.Code, w.Body.String())
 	}
 
@@ -75,19 +75,19 @@ func TestMarkupSignature_PerAccount(t *testing.T) {
 	if sig := h.savedSignature(t); sig == nil || sig.Aspect != 4 {
 		t.Fatalf("bob's save and delete reached ada's signature: %+v", sig)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/photos/markup/signature", ""); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/markup/signature", ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d %s", w.Code, w.Body.String())
 	}
 	if sig := h.savedSignature(t); sig != nil {
 		t.Fatalf("after delete = %+v", sig)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/photos/markup/signature", ""); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/markup/signature", ""); w.Code != http.StatusNoContent {
 		t.Fatalf("deleting none = %d, want 204", w.Code)
 	}
 
 	*h.username = ""
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
-		if w := h.do(method, "/api/v0/photos/markup/signature", lineSignature); w.Code != http.StatusForbidden {
+		if w := h.do(method, "/api/v1/photos/markup/signature", lineSignature); w.Code != http.StatusForbidden {
 			t.Errorf("%s with no account = %d, want 403", method, w.Code)
 		}
 	}
@@ -104,13 +104,13 @@ func TestMarkupSignature_Refusals(t *testing.T) {
 		"no width":       `{"aspect":4,"width":0,"strokes":[{"points":[{"x":0.5,"y":0.5}]}]}`,
 		"not JSON":       `{`,
 	} {
-		if w := h.do(http.MethodPut, "/api/v0/photos/markup/signature", body); w.Code != http.StatusBadRequest {
+		if w := h.do(http.MethodPut, "/api/v1/photos/markup/signature", body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", name, w.Code)
 		}
 	}
 	huge := `{"aspect":4,"width":0.05,"strokes":[{"points":[` +
 		strings.Repeat(`{"x":0.5,"y":0.5},`, 1<<16) + `{"x":0.5,"y":0.5}]}]}`
-	if w := h.do(http.MethodPut, "/api/v0/photos/markup/signature", huge); w.Code != http.StatusRequestEntityTooLarge {
+	if w := h.do(http.MethodPut, "/api/v1/photos/markup/signature", huge); w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("an oversized body = %d, want 413", w.Code)
 	}
 	if sig := h.savedSignature(t); sig != nil {
@@ -130,7 +130,7 @@ func TestMarkupSignature_PlacedSavesAndReverts(t *testing.T) {
 	*h.principal = accessutil.Principal{UserID: h.userID}
 	original := h.fileSHA(t, rel)
 
-	if w := h.do(http.MethodPut, "/api/v0/photos/markup/signature", lineSignature); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/photos/markup/signature", lineSignature); w.Code != http.StatusOK {
 		t.Fatalf("save signature = %d %s", w.Code, w.Body.String())
 	}
 	sig := h.savedSignature(t)
@@ -154,7 +154,7 @@ func TestMarkupSignature_PlacedSavesAndReverts(t *testing.T) {
 		})
 	}
 	body, _ := json.Marshal(map[string]any{"relPath": rel, "mode": "replace", "markup": map[string]any{"marks": marks}})
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/markup", string(body)); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/markup", string(body)); w.Code != http.StatusOK {
 		t.Fatalf("save placed signature = %d %s", w.Code, w.Body.String())
 	}
 	data, err := os.ReadFile(filepath.Join(h.filesDir, filepath.FromSlash(rel)))
@@ -168,7 +168,7 @@ func TestMarkupSignature_PlacedSavesAndReverts(t *testing.T) {
 		t.Fatal("the signature reaches outside its box")
 	}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 	}
 	if h.fileSHA(t, rel) != original {

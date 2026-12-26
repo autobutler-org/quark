@@ -8,7 +8,7 @@ const _openApi = '''
 {
   "openapi": "3.1.0",
   "paths": {
-    "/api/v0/widgets/{id}": {
+    "/api/v1/widgets/{id}": {
       "get": {
         "tags": ["widgets"],
         "summary": "Get a widget",
@@ -44,7 +44,7 @@ const _openApi = '''
       },
       "delete": {"tags": ["widgets"], "summary": "Delete a widget"}
     },
-    "/api/v0/widgets/upload": {
+    "/api/v1/widgets/upload": {
       "post": {
         "tags": ["widgets"],
         "summary": "Upload a widget file",
@@ -82,12 +82,12 @@ const _service = r'''
 class WidgetService with AuthenticatedService {
   /// Loads a widget and its parts.
   ///
-  /// api: GET /api/v0/widgets/{id}
-  /// api: GET /api/v0/widgets/{id}/parts
+  /// api: GET /api/v1/widgets/{id}
+  /// api: GET /api/v1/widgets/{id}/parts
   static Future<void> load(int id) async {
-    await instance.authenticatedGet(apiBaseUri.resolve('/api/v0/widgets/$id'));
+    await instance.authenticatedGet(apiBaseUri.resolve('/api/v1/widgets/$id'));
     await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/widgets/$id/parts'),
+      apiBaseUri.resolve('/api/v1/widgets/$id/parts'),
     );
   }
 }
@@ -105,23 +105,23 @@ void main() {
       for (final e in result.endpoints) '${e.method} ${e.path}': e,
     };
     expect(byKey.keys, [
-      'POST /api/v0/widgets/upload',
-      'GET /api/v0/widgets/{id}',
-      'POST /api/v0/widgets/{id}',
-      'DELETE /api/v0/widgets/{id}',
-      'GET /api/v0/widgets/{id}/parts',
+      'POST /api/v1/widgets/upload',
+      'GET /api/v1/widgets/{id}',
+      'POST /api/v1/widgets/{id}',
+      'DELETE /api/v1/widgets/{id}',
+      'GET /api/v1/widgets/{id}/parts',
     ]);
 
     // In both: the spec's entry plus its caller.
-    final both = byKey['GET /api/v0/widgets/{id}']!;
+    final both = byKey['GET /api/v1/widgets/{id}']!;
     expect(both.spec, isNotNull);
     expect(both.callers, ['WidgetService.load']);
     // Spec only: no caller.
-    final specOnly = byKey['DELETE /api/v0/widgets/{id}']!;
+    final specOnly = byKey['DELETE /api/v1/widgets/{id}']!;
     expect(specOnly.spec, isNotNull);
     expect(specOnly.callers, isEmpty);
     // Tag only: not in the spec.
-    final tagOnly = byKey['GET /api/v0/widgets/{id}/parts']!;
+    final tagOnly = byKey['GET /api/v1/widgets/{id}/parts']!;
     expect(tagOnly.spec, isNull);
     expect(tagOnly.callers, ['WidgetService.load']);
 
@@ -148,12 +148,12 @@ void main() {
 class WidgetService with AuthenticatedService {
   /// Deletes a widget.
   static Future<void> delete(int id) =>
-      instance.authenticatedDelete(apiBaseUri.resolve('/api/v0/widgets/$id'));
+      instance.authenticatedDelete(apiBaseUri.resolve('/api/v1/widgets/$id'));
 
   /// Builds a URI; its callers name the endpoint.
   ///
   /// api: none
-  static Uri _uri(String path) => apiBaseUri.resolve('/api/v0$path');
+  static Uri _uri(String path) => apiBaseUri.resolve('/api/v1$path');
 
   /// Fetches a widget.
   ///
@@ -181,5 +181,20 @@ class WidgetService with AuthenticatedService {
         '"api: FETCH /widgets" on WidgetService.fetch.',
       ),
     );
+  });
+
+  test('a member that names apiBasePath needs a tag', () {
+    const untagged = r'''
+class WidgetService {
+  static Uri uri() => apiBaseUri.resolve('$apiBasePath/widgets');
+}
+''';
+    final result = gen.generateRegistry(
+      swaggerJson: _openApi,
+      sources: const {'lib/services/widget_service.dart': untagged},
+    );
+
+    expect(result.errors, hasLength(1));
+    expect(result.errors.single, contains('WidgetService.uri calls the Quark'));
   });
 }

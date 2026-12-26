@@ -15,7 +15,7 @@ func TestCalendarHolidays_RoundTripAndEvent(t *testing.T) {
 	h := newFeaturesHarness(t)
 
 	// Member can read empty default selection and year horizon.
-	w := h.do("member", http.MethodGet, "/api/v0/settings/calendar-holidays", "")
+	w := h.do("member", http.MethodGet, "/api/v1/settings/calendar-holidays", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET as member = %d: %s", w.Code, w.Body.String())
 	}
@@ -32,7 +32,7 @@ func TestCalendarHolidays_RoundTripAndEvent(t *testing.T) {
 	w = h.do(
 		"admin",
 		http.MethodPut,
-		"/api/v0/settings/calendar-holidays",
+		"/api/v1/settings/calendar-holidays",
 		`{"countries":[{"code":"us","subdivision":"CA","observances":true},{"code":"GB","subdivision":"SCT"}],"calendars":["jewish","islamic"]}`,
 	)
 	if w.Code != http.StatusOK {
@@ -58,7 +58,7 @@ func TestCalendarHolidays_RoundTripAndEvent(t *testing.T) {
 	}
 
 	// Member sees the saved selection.
-	w = h.do("member", http.MethodGet, "/api/v0/settings/calendar-holidays", "")
+	w = h.do("member", http.MethodGet, "/api/v1/settings/calendar-holidays", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET after save = %d: %s", w.Code, w.Body.String())
 	}
@@ -87,7 +87,7 @@ func TestCalendarHolidays_RefusalsAndHideHolidays(t *testing.T) {
 		{"unknown calendar", "admin", http.MethodPut, `{"countries":[],"calendars":["bogus"]}`, http.StatusBadRequest},
 		{"duplicate calendar", "admin", http.MethodPut, `{"countries":[],"calendars":["jewish","jewish"]}`, http.StatusBadRequest},
 	} {
-		if w := h.do(tc.user, tc.method, "/api/v0/settings/calendar-holidays", tc.body); w.Code != tc.want {
+		if w := h.do(tc.user, tc.method, "/api/v1/settings/calendar-holidays", tc.body); w.Code != tc.want {
 			t.Errorf("%s: %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())
 		}
 	}
@@ -97,7 +97,7 @@ func TestCalendarHolidays_RefusalsAndHideHolidays(t *testing.T) {
 	}
 
 	// Per-account hideHolidays round-trips via /settings/me and is not copied to new accounts.
-	w := h.do("admin", http.MethodPut, "/api/v0/settings/me", `{"themeColor":"","hideHolidays":true}`)
+	w := h.do("admin", http.MethodPut, "/api/v1/settings/me", `{"themeColor":"","hideHolidays":true}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /settings/me hideHolidays = %d: %s", w.Code, w.Body.String())
 	}

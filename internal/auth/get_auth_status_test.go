@@ -61,7 +61,7 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 
 	status := func(t *testing.T, prepare func(*http.Request)) map[string]any {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/status", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/status", nil)
 		prepare(req)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, req)

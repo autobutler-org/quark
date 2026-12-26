@@ -30,7 +30,7 @@ class GuestUploadContributorRecord {
     totalBytes: totalBytes,
   );
 
-  /// Parses a contributor JSON object from `/api/v0/albums/{id}/guest-upload-links`.
+  /// Parses a contributor JSON object from `/api/v1/albums/{id}/guest-upload-links`.
   factory GuestUploadContributorRecord.fromJson(Map<String, dynamic> json) {
     final rawTime = json['lastUploadedAt'];
     return GuestUploadContributorRecord(
@@ -45,7 +45,7 @@ class GuestUploadContributorRecord {
 }
 
 /// One write-only album guest upload link returned by
-/// `/api/v0/albums/{id}/guest-upload-links` (#4183).
+/// `/api/v1/albums/{id}/guest-upload-links` (#4183).
 class GuestUploadLink {
   /// Creates a guest upload link record.
   const GuestUploadLink({
@@ -157,7 +157,7 @@ class GuestUploadLink {
   }
 }
 
-/// Response wrapper from `GET /api/v0/albums/{id}/guest-upload-links` (#4183).
+/// Response wrapper from `GET /api/v1/albums/{id}/guest-upload-links` (#4183).
 class GuestUploadLinksResult {
   /// Creates a listing result.
   const GuestUploadLinksResult({

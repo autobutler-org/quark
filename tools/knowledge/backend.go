@@ -118,7 +118,7 @@ func collectRoutes(root string, b *builder) error {
 	}
 
 	for fullPath, ops := range spec.Paths {
-		relPath := strings.TrimPrefix(fullPath, "/api/v0")
+		relPath := strings.TrimPrefix(fullPath, "/api/v1")
 		for method, op := range ops {
 			up := strings.ToUpper(method)
 			id := "route:" + up + " " + relPath

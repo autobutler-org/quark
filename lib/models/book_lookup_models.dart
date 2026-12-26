@@ -21,7 +21,7 @@ class BookLookupPack {
     this.installedAt,
   });
 
-  /// Parses one element of `GET /api/v0/books/dictionaries`.
+  /// Parses one element of `GET /api/v1/books/dictionaries`.
   factory BookLookupPack.fromJson(Map<String, dynamic> json) {
     final installedAt = DateTime.tryParse(json['installedAt'] as String? ?? '');
     return BookLookupPack(
@@ -79,7 +79,7 @@ class BookLookupPack {
   final DateTime? installedAt;
 }
 
-/// The parsed response of `POST /api/v0/books/dictionary/lookup` (#4879).
+/// The parsed response of `POST /api/v1/books/dictionary/lookup` (#4879).
 @immutable
 class BookLookupResponseData {
   /// Creates a lookup response.
@@ -96,7 +96,7 @@ class BookLookupResponseData {
     this.installedLanguages = const [],
   });
 
-  /// Parses the JSON body of `POST /api/v0/books/dictionary/lookup`.
+  /// Parses the JSON body of `POST /api/v1/books/dictionary/lookup`.
   factory BookLookupResponseData.fromJson(Map<String, dynamic> json) {
     final rawEntries = json['entries'];
     final entries = <BookLookupEntryItem>[];

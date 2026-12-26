@@ -86,13 +86,13 @@ func TestSharedHost_HidesHostSettingsOnly(t *testing.T) {
 	}
 
 	// What the machine owns: unavailable, with the reason.
-	for _, path := range []string{"/api/v0/ssh/status", "/api/v0/hostname", "/api/v0/system/bluetooth"} {
+	for _, path := range []string{"/api/v1/ssh/status", "/api/v1/hostname", "/api/v1/system/bluetooth"} {
 		code, body := do(http.MethodGet, path, "")
 		if code != http.StatusOK || body["available"] != false || body["reason"] != "shared_host" {
 			t.Errorf("GET %s = %d %v, want 200 with available=false, reason=shared_host", path, code, body)
 		}
 	}
-	code, body := do(http.MethodGet, "/api/v0/storage/devices/status", "")
+	code, body := do(http.MethodGet, "/api/v1/storage/devices/status", "")
 	hardware, _ := body["hardware"].(map[string]any)
 	if code != http.StatusOK || hardware["available"] != false || hardware["reason"] != "shared_host" {
 		t.Errorf("GET /storage/devices/status = %d, hardware %v, want available=false, reason=shared_host", code, hardware)
@@ -102,14 +102,14 @@ func TestSharedHost_HidesHostSettingsOnly(t *testing.T) {
 	}
 
 	for _, req := range []struct{ method, path, body string }{
-		{http.MethodPut, "/api/v0/ssh/enabled", `{"enabled":true}`},
-		{http.MethodPost, "/api/v0/ssh/keys", `{"key":"ssh-ed25519 mock-key test@host"}`},
-		{http.MethodPut, "/api/v0/hostname", `{"hostname":"kitchen"}`},
-		{http.MethodPost, "/api/v0/storage/devices/usb/SN123", ``},
-		{http.MethodDelete, "/api/v0/storage/devices/usb/SN123", ``},
-		{http.MethodPut, "/api/v0/storage/devices/role", `{"serial":"SN123","role":"snapshot-backup","username":"admin","password":"x"}`},
-		{http.MethodGet, "/api/v0/storage/devices/camera-card?deviceSerial=SN123", ``},
-		{http.MethodPost, "/api/v0/storage/devices/camera-card/import", `{"deviceSerial":"SN123"}`},
+		{http.MethodPut, "/api/v1/ssh/enabled", `{"enabled":true}`},
+		{http.MethodPost, "/api/v1/ssh/keys", `{"key":"ssh-ed25519 mock-key test@host"}`},
+		{http.MethodPut, "/api/v1/hostname", `{"hostname":"kitchen"}`},
+		{http.MethodPost, "/api/v1/storage/devices/usb/SN123", ``},
+		{http.MethodDelete, "/api/v1/storage/devices/usb/SN123", ``},
+		{http.MethodPut, "/api/v1/storage/devices/role", `{"serial":"SN123","role":"snapshot-backup","username":"admin","password":"x"}`},
+		{http.MethodGet, "/api/v1/storage/devices/camera-card?deviceSerial=SN123", ``},
+		{http.MethodPost, "/api/v1/storage/devices/camera-card/import", `{"deviceSerial":"SN123"}`},
 	} {
 		if code, body := do(req.method, req.path, req.body); code != http.StatusConflict {
 			t.Errorf("%s %s = %d (%v), want 409", req.method, req.path, code, body)
@@ -118,13 +118,13 @@ func TestSharedHost_HidesHostSettingsOnly(t *testing.T) {
 
 	// What stays Quark's own: none of it answers as multi-instance does.
 	t.Setenv(admin.SupervisedEnv, "1")
-	if code, body := do(http.MethodGet, "/api/v0/admin/restart", ""); code != http.StatusOK || body["available"] != true {
+	if code, body := do(http.MethodGet, "/api/v1/admin/restart", ""); code != http.StatusOK || body["available"] != true {
 		t.Errorf("GET /admin/restart = %d %v, want available=true", code, body)
 	}
-	if code, body := do(http.MethodGet, "/api/v0/settings/remote-access", ""); code != http.StatusOK || body["available"] != true {
+	if code, body := do(http.MethodGet, "/api/v1/settings/remote-access", ""); code != http.StatusOK || body["available"] != true {
 		t.Errorf("GET /settings/remote-access = %d %v, want available=true", code, body)
 	}
-	if code, body := do(http.MethodGet, "/api/v0/version", ""); code != http.StatusOK || body["multiInstance"] != false || body["updatesDisabled"] != false {
+	if code, body := do(http.MethodGet, "/api/v1/version", ""); code != http.StatusOK || body["multiInstance"] != false || body["updatesDisabled"] != false {
 		t.Errorf("GET /version = %d %v, want multiInstance=false and updatesDisabled=false", code, body)
 	}
 }

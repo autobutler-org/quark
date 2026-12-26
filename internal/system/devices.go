@@ -37,7 +37,7 @@ type ConnectedDeviceJSON struct {
 	Current bool `json:"current"`
 }
 
-// DevicesDeps holds the dependencies required by the /api/v0/devices routers.
+// DevicesDeps holds the dependencies required by the /api/v1/devices routers.
 type DevicesDeps struct {
 	Database *db.DatabaseSqlc
 }

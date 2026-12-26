@@ -32,7 +32,7 @@ func TestMediaKinds_Routes(t *testing.T) {
 		})),
 	)
 
-	w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos/kinds", nil)
+	w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos/kinds", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos/kinds returned %d: %s", w.Code, w.Body.String())
 	}
@@ -46,7 +46,7 @@ func TestMediaKinds_Routes(t *testing.T) {
 	}
 
 	for kind, want := range map[string]int{"screenshots": 2, "videos": 1, "raw": 1, "selfies": 0} {
-		w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos?kind="+kind, nil)
+		w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos?kind="+kind, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("kind=%s returned %d: %s", kind, w.Code, w.Body.String())
 		}
@@ -59,7 +59,7 @@ func TestMediaKinds_Routes(t *testing.T) {
 		}
 	}
 
-	if w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos?kind=stickers", nil); w.Code != http.StatusBadRequest {
+	if w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos?kind=stickers", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("kind=stickers returned %d, want 400", w.Code)
 	}
 }

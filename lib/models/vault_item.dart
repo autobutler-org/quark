@@ -664,7 +664,7 @@ class VaultItem {
   final String? etag;
 }
 
-/// One item as the Quark stores it (`/api/v0/vault/items`): ciphertext, its
+/// One item as the Quark stores it (`/api/v1/vault/items`): ciphertext, its
 /// nonce and the plaintext layout's version. Nothing else about the item
 /// leaves the client.
 class VaultCiphertext {
@@ -692,7 +692,7 @@ class VaultCiphertext {
   /// The strong `ETag` response header for this item revision, when present.
   final String? etag;
 
-  /// Reads one item of `GET /api/v0/vault/items` and the item routes.
+  /// Reads one item of `GET /api/v1/vault/items` and the item routes.
   factory VaultCiphertext.fromJson(Map<String, dynamic> json, {String? etag}) =>
       VaultCiphertext(
         id: (json['id'] as num).toInt(),
@@ -702,7 +702,7 @@ class VaultCiphertext {
         etag: etag,
       );
 
-  /// The body of `POST /api/v0/vault/items` and `PUT /api/v0/vault/items/:id`.
+  /// The body of `POST /api/v1/vault/items` and `PUT /api/v1/vault/items/:id`.
   Map<String, dynamic> toJson() => {
     'ciphertext': base64Encode(ciphertext),
     'nonce': base64Encode(nonce),

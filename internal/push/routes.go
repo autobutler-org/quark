@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Deps holds the dependencies for the /api/v0/push router.
+// Deps holds the dependencies for the /api/v1/push router.
 type Deps struct {
 	Database *db.DatabaseSqlc
 	RelayURL string

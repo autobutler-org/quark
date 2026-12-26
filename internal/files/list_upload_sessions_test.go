@@ -24,7 +24,7 @@ type listedSessions struct {
 
 func listSessions(t *testing.T, engine *gin.Engine) listedSessions {
 	t.Helper()
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/upload-sessions", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/upload-sessions", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list returned %d: %s", w.Code, w.Body.String())
 	}
@@ -99,7 +99,7 @@ func TestListUploadSessionsFollowsAnUpload(t *testing.T) {
 func TestDeletingAnUploadSessionListsItAsCanceled(t *testing.T) {
 	engine, _, _ := newUploadSessionEngine(t)
 	id := openSessionOK(t, engine, "", "gone.bin", 1024)
-	if w := doRequest(engine, http.MethodDelete, "/api/v0/files/upload-session/"+id, nil, ""); w.Code != http.StatusOK {
+	if w := doRequest(engine, http.MethodDelete, "/api/v1/files/upload-session/"+id, nil, ""); w.Code != http.StatusOK {
 		t.Fatalf("delete returned %d: %s", w.Code, w.Body.String())
 	}
 	got := listSessions(t, engine)

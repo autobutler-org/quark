@@ -25,7 +25,7 @@ type storageUsage struct {
 
 func (h photoHarness) storageUsage(t *testing.T) storageUsage {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/storage", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/storage", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos/storage = %d: %s", w.Code, w.Body.String())
 	}

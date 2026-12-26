@@ -4,11 +4,12 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_version.dart';
 import 'package:quark/models/version_retention.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The file version history API: `/api/v0/versions`. Every call addresses one
+/// The file version history API: `/api/v1/versions`. Every call addresses one
 /// file by its files-relative path; versions exist on the internal drive
 /// only, so there is no device serial.
 ///
@@ -21,7 +22,7 @@ class FileVersionsService with AuthenticatedService {
 
   /// The saved versions of the file at [path], newest first.
   ///
-  /// api: GET /api/v0/versions
+  /// api: GET /api/v1/versions
   static Future<List<FileVersion>> list(String path) async {
     final response = await instance.authenticatedGet(_uri('', path));
     _check(response, 'list file versions');
@@ -36,7 +37,7 @@ class FileVersionsService with AuthenticatedService {
   /// held in memory, so the caller bounds what it asks for by
   /// [FileVersion.size].
   ///
-  /// api: GET /api/v0/versions/{id}/content
+  /// api: GET /api/v1/versions/{id}/content
   static Future<Uint8List> content(String path, String id) async {
     final response = await instance.authenticatedGet(
       _uri('/$id/content', path),
@@ -50,11 +51,11 @@ class FileVersionsService with AuthenticatedService {
   /// header, and the Quark answers its Range requests, so the player seeks
   /// without downloading the whole version.
   ///
-  /// api: GET /api/v0/versions/{id}/content
+  /// api: GET /api/v1/versions/{id}/content
   static Uri contentUrl(String path, String id) {
     final token = AppSettings.instance.bearerToken;
     return apiBaseUri.replace(
-      path: '/api/v0/versions/$id/content',
+      path: '$apiBasePath/versions/$id/content',
       queryParameters: {
         'path': path,
         if (token != null && token.isNotEmpty) 'token': token,
@@ -65,7 +66,7 @@ class FileVersionsService with AuthenticatedService {
   /// Puts the file at [path] back to version [id]. The Quark saves what the
   /// file held as a "Before restore" version first, and returns that backup.
   ///
-  /// api: POST /api/v0/versions/{id}/restore
+  /// api: POST /api/v1/versions/{id}/restore
   static Future<FileVersion> restore(String path, String id) async {
     final response = await instance.authenticatedPost(
       _uri('/$id/restore', path),
@@ -82,7 +83,7 @@ class FileVersionsService with AuthenticatedService {
   /// Quark copies nothing and gives that version the name instead, so either
   /// way the returned version carries [label].
   ///
-  /// api: POST /api/v0/versions
+  /// api: POST /api/v1/versions
   static Future<FileVersion> createNamed(String path, String label) async {
     final response = await instance.authenticatedPost(
       _uri('', null),
@@ -99,7 +100,7 @@ class FileVersionsService with AuthenticatedService {
   /// Deletes the named version [id] of the file at [path]. The Quark refuses
   /// an automatic version; retention removes those.
   ///
-  /// api: DELETE /api/v0/versions/{id}
+  /// api: DELETE /api/v1/versions/{id}
   static Future<void> delete(String path, String id) async {
     final response = await instance.authenticatedDelete(_uri('/$id', path));
     _check(response, 'delete a file version');
@@ -108,7 +109,7 @@ class FileVersionsService with AuthenticatedService {
   /// How long the folder at [path] keeps automatic versions, and what its
   /// files' versions use. An empty [path] is the root.
   ///
-  /// api: GET /api/v0/versions/retention
+  /// api: GET /api/v1/versions/retention
   static Future<VersionRetention> retention(String path) async {
     final response = await instance.authenticatedGet(_uri('/retention', path));
     _check(response, 'load version retention');
@@ -120,14 +121,14 @@ class FileVersionsService with AuthenticatedService {
   /// What setting [policy] on the folder at [path] would remove. Nothing is
   /// removed.
   ///
-  /// api: GET /api/v0/versions/retention/preview
+  /// api: GET /api/v1/versions/retention/preview
   static Future<VersionUsage> previewRetention(
     String path,
     VersionPolicy policy,
   ) async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
-        path: '/api/v0/versions/retention/preview',
+        path: '$apiBasePath/versions/retention/preview',
         queryParameters: {
           'path': path,
           'maxVersions': '${policy.maxVersions}',
@@ -144,7 +145,7 @@ class FileVersionsService with AuthenticatedService {
   /// Sets [policy] on the folder at [path]. The Quark queues a job that
   /// removes what the folder no longer keeps; the request removes nothing.
   ///
-  /// api: PUT /api/v0/versions/retention
+  /// api: PUT /api/v1/versions/retention
   static Future<void> setRetention(String path, VersionPolicy policy) async {
     final response = await instance.authenticatedPut(
       _uri('/retention', null),
@@ -156,7 +157,7 @@ class FileVersionsService with AuthenticatedService {
 
   /// api: none
   static Uri _uri(String suffix, String? path) => apiBaseUri.replace(
-    path: '/api/v0/versions$suffix',
+    path: '$apiBasePath/versions$suffix',
     queryParameters: path == null ? null : {'path': path},
   );
 

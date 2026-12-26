@@ -346,8 +346,8 @@ which replaced saddle: the `schmeide:` and `saddle:` labels, `<N>_` and `saddle/
 `lib/services/`), build outputs, and generated plugin registrants are all produced by a target. Regenerate them
 and commit the result; do not edit them by hand.
 
-A service method that calls the Quark carries one `/// api: METHOD /api/v0/path` line per endpoint in its doc,
-the path written as the swagger key with `/api/v0` in front, or `/// api: none` when its callers name the
+A service method that calls the Quark carries one `/// api: METHOD /api/v1/path` line per endpoint in its doc,
+the path written as the swagger key with `/api/v1` in front, or `/// api: none` when its callers name the
 endpoint. `make generate/frontend/api-explorer` fails, naming the file and line, on a missing or malformed tag.
 
 ## Golang Backend
@@ -469,7 +469,11 @@ Backend feature domains live under `internal/<domain>/` (`internal/files`, `inte
 - **Handlers return `*serverutil.Response`; they do not write to gin.** `serverutil.Ok().WithContentType(...)`
   `.WithData(...)`, `serverutil.InternalServerError(err)`, and friends. Returning `nil` means "this handler
   wrote the response itself" — the escape hatch streaming endpoints need, not a shortcut for anything else.
-- **Every mounted `/api/v0` route carries a Huma OpenAPI 3.1 operation** registered through `routeOps` / `WithOpenAPI`, verified at runtime by `TestOpenAPICoverageAndSecurity`.
+- **Every mounted `/api/v1` route carries a Huma OpenAPI 3.1 operation** registered through `routeOps` / `WithOpenAPI`, verified at runtime by `TestOpenAPICoverageAndSecurity`.
+- **A new endpoint is `/api/v1` only.** `/api/v0` answers for the endpoints that existed before the move to
+  `/api/v1` (#1355), so installed clients and the browser extension keep working: `internal/server/legacy_api.go`
+  serves the ones listed in `internal/server/legacy_v0_routes.txt` from the same `/api/v1` routes. That list is
+  frozen. Never add to it, and never mount a route under `/api/v0`.
 
 ### Dependencies, not globals
 
@@ -498,7 +502,7 @@ Streaming and memory above.
 
 ### Mutations publish events
 
-`pkg/util/eventbus` feeds the `/api/v0/events` SSE stream that the Flutter client subscribes to. Anything that
+`pkg/util/eventbus` feeds the `/api/v1/events` SSE stream that the Flutter client subscribes to. Anything that
 changes the file tree — upload, move, delete, new folder, conversion, restore — publishes through
 `deps.EventBus()`. A mutating endpoint that does not publish leaves every open client showing stale content.
 
@@ -589,7 +593,8 @@ writing a widget test and those directories are empty, read the sources directly
 - `lib/pages/`: top-level screens.
 - `lib/widgets/`: reusable UI components.
 - `lib/controllers/`: UI-facing coordination/state orchestration.
-- `lib/services/`: API/network and external integration logic.
+- `lib/services/`: API/network and external integration logic. A request path starts with `apiBasePath`
+  (`lib/services/api_base_path.dart`), never a literal `/api/v1`.
 - `lib/models/`: typed data models.
 - `lib/utils/`: small, focused helpers.
 

@@ -8,6 +8,7 @@ import 'package:quark/pages/file_browser_page.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -39,7 +40,7 @@ void main() {
   /// the path itself.
   late int statStatus;
 
-  /// What `/api/v0/access/mine` answers. Nothing is shared by default.
+  /// What `/api/v1/access/mine` answers. Nothing is shared by default.
   late String sharedWithMe;
 
   /// What a folder listing answers. Empty by default.
@@ -61,7 +62,7 @@ void main() {
     sharedWithMe = '{"items":[]}';
     listing = '[]';
     overrides = FakeIoQuark((method, url) async {
-      if (url.path.endsWith('/api/v0/files/stat')) {
+      if (url.path.endsWith('$apiBasePath/files/stat')) {
         return (
           status: statStatus,
           body: jsonEncode({
@@ -71,10 +72,10 @@ void main() {
           }),
         );
       }
-      if (url.path.endsWith('/api/v0/access/mine')) {
+      if (url.path.endsWith('$apiBasePath/access/mine')) {
         return (status: 200, body: sharedWithMe);
       }
-      if (url.path.endsWith('/api/v0/files')) {
+      if (url.path.endsWith('$apiBasePath/files')) {
         return (status: 200, body: listing);
       }
       return (status: 200, body: '[]');
@@ -93,7 +94,7 @@ void main() {
   /// Every listing request, as the `rootDir` each one asked for. A request
   /// with no `rootDir` is the real root, and reads as ''.
   List<String> listedPaths(List<Uri> all) => all
-      .where((u) => u.path.endsWith('/api/v0/files'))
+      .where((u) => u.path.endsWith('$apiBasePath/files'))
       .map((u) => u.queryParameters['rootDir'] ?? '')
       .toList();
 
@@ -335,7 +336,7 @@ void main() {
       EventsService.instance.stop();
       await AppSettings.instance.setSessionToken('session-token');
       authHttpClientFactory = () => MockClient((request) async {
-        if (request.url.path.endsWith('/api/v0/auth/status')) {
+        if (request.url.path.endsWith('$apiBasePath/auth/status')) {
           return status.future;
         }
         return http.Response('{}', 200);
@@ -395,7 +396,7 @@ void main() {
         expect(listedPaths(overrides.requested), ['']);
         expect(
           overrides.requested.where(
-            (u) => u.path.endsWith('/api/v0/files/recent'),
+            (u) => u.path.endsWith('$apiBasePath/files/recent'),
           ),
           hasLength(1),
           reason: 'the recent strip is fetched once, for the root',
@@ -481,7 +482,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       final listings = overrides.requested.where(
-        (u) => u.path.endsWith('/api/v0/files'),
+        (u) => u.path.endsWith('$apiBasePath/files'),
       );
       expect(listings, isNotEmpty, reason: 'the new Quark is listed');
       expect(listings.map((u) => u.host).toSet(), {'cabin.local'});

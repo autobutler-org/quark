@@ -123,7 +123,7 @@ class VideoCropRect {
     return VideoCropRect(left: l, top: t, right: r, bottom: b);
   }
 
-  /// Serializes this crop for `POST /api/v0/videos/edit`.
+  /// Serializes this crop for `POST /api/v1/videos/edit`.
   Map<String, double> toJson() => {
     'left': _round4(left),
     'top': _round4(top),
@@ -229,7 +229,7 @@ class VideoColorValues {
     );
   }
 
-  /// Serializes non-zero adjustments for `POST /api/v0/videos/edit`.
+  /// Serializes non-zero adjustments for `POST /api/v1/videos/edit`.
   Map<String, double> toJson() => {
     if (exposure.abs() >= 1e-4) 'exposure': _round4(exposure),
     if (contrast.abs() >= 1e-4) 'contrast': _round4(contrast),
@@ -427,7 +427,7 @@ class VideoPlaybackEdits {
     color: color ?? this.color,
   );
 
-  /// Parses playback edits from `GET /api/v0/videos/edit`.
+  /// Parses playback edits from `GET /api/v1/videos/edit`.
   factory VideoPlaybackEdits.fromJson(Object? raw) {
     if (raw is! Map) return none;
     final rot = (raw['rotation'] as num?)?.toInt() ?? 0;
@@ -441,7 +441,7 @@ class VideoPlaybackEdits {
     );
   }
 
-  /// Serializes edits for `POST /api/v0/videos/edit`.
+  /// Serializes edits for `POST /api/v1/videos/edit`.
   Map<String, Object?> toJson() => {
     if ((rotation % 360) != 0) 'rotation': ((rotation % 360) + 360) % 360,
     if (flipHorizontal) 'flipHorizontal': true,

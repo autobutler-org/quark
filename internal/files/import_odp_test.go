@@ -28,7 +28,7 @@ func TestImportOdp_WritesAQslideBesideThePresentation(t *testing.T) {
 	h := newAccessHarness(t, true)
 	seedOdp(t, h.filesDir, "shared/Talk.odp")
 
-	got := importOdpResponse(t, h.post("/api/v0/files/import/odp?filePath=shared/Talk.odp"))
+	got := importOdpResponse(t, h.post("/api/v1/files/import/odp?filePath=shared/Talk.odp"))
 	if got.Path != "shared/Talk.qslide" || got.MediaDir != "shared/Talk_media" || got.Slides != 2 ||
 		got.Pictures != 1 || got.Warnings == nil || len(got.Warnings) != 0 {
 		t.Errorf("import = %+v", got)
@@ -41,7 +41,7 @@ func TestImportOdp_WritesAQslideBesideThePresentation(t *testing.T) {
 	}
 
 	// A second import keeps the first.
-	again := importOdpResponse(t, h.post("/api/v0/files/import/odp?filePath=shared/Talk.odp"))
+	again := importOdpResponse(t, h.post("/api/v1/files/import/odp?filePath=shared/Talk.odp"))
 	if again.Path != "shared/Talk_(1).qslide" {
 		t.Errorf("second import = %+v", again)
 	}
@@ -54,7 +54,7 @@ func TestImportOdp_WritesIntoTheFolderAskedForAndReportsWarnings(t *testing.T) {
 		`</draw:page>`
 	seedFile(t, h.filesDir, "inbox/Talk.odp", buildOdpBytes(t, pages, "", nil))
 
-	got := importOdpResponse(t, h.post("/api/v0/files/import/odp?filePath=inbox/Talk.odp&rootDir=decks"))
+	got := importOdpResponse(t, h.post("/api/v1/files/import/odp?filePath=inbox/Talk.odp&rootDir=decks"))
 	if got.Path != "decks/Talk.qslide" || got.MediaDir != "" || got.Pictures != 0 ||
 		len(got.Warnings) != 1 || got.Warnings[0].Slide != 1 {
 		t.Errorf("import = %+v", got)
@@ -63,7 +63,7 @@ func TestImportOdp_WritesIntoTheFolderAskedForAndReportsWarnings(t *testing.T) {
 		t.Errorf("the source folder changed: %v", names)
 	}
 
-	root := importOdpResponse(t, h.post("/api/v0/files/import/odp?filePath=inbox/Talk.odp&rootDir="))
+	root := importOdpResponse(t, h.post("/api/v1/files/import/odp?filePath=inbox/Talk.odp&rootDir="))
 	if root.Path != "Talk.qslide" {
 		t.Errorf("import to the root = %+v", root)
 	}
@@ -80,19 +80,19 @@ func TestImportOdp_RejectsBadRequests(t *testing.T) {
 		nil,
 	))
 
-	enc := h.post("/api/v0/files/import/odp?filePath=Encrypted.odp")
+	enc := h.post("/api/v1/files/import/odp?filePath=Encrypted.odp")
 	expectCodes(t, http.StatusBadRequest, map[string]*httptest.ResponseRecorder{
-		"no path":       h.post("/api/v0/files/import/odp"),
-		"not an odp":    h.post("/api/v0/files/import/odp?filePath=notes.txt"),
-		"broken odp":    h.post("/api/v0/files/import/odp?filePath=Broken.odp"),
+		"no path":       h.post("/api/v1/files/import/odp"),
+		"not an odp":    h.post("/api/v1/files/import/odp?filePath=notes.txt"),
+		"broken odp":    h.post("/api/v1/files/import/odp?filePath=Broken.odp"),
 		"encrypted odp": enc,
-		"climbing out":  h.post("/api/v0/files/import/odp?filePath=Broken.odp&rootDir=../x"),
+		"climbing out":  h.post("/api/v1/files/import/odp?filePath=Broken.odp&rootDir=../x"),
 	})
 	if !strings.Contains(enc.Body.String(), "encrypted") {
 		t.Errorf("encrypted odp body = %q, want encrypted message", enc.Body.String())
 	}
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"missing": h.post("/api/v0/files/import/odp?filePath=Missing.odp"),
+		"missing": h.post("/api/v1/files/import/odp?filePath=Missing.odp"),
 	})
 	if names, want := h.names(t, ""), []string{"Broken.odp", "Encrypted.odp", "notes.txt"}; !slices.Equal(names, want) {
 		t.Errorf("a failed import left files behind: %v", names)
@@ -107,13 +107,13 @@ func TestImportOdp_NeedsReadOnThePresentationAndWriteOnTheFolder(t *testing.T) {
 	h.grant(t, "mine", accessutil.Write)
 
 	expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
-		"read-only folder": h.post("/api/v0/files/import/odp?filePath=shared/Talk.odp"),
+		"read-only folder": h.post("/api/v1/files/import/odp?filePath=shared/Talk.odp"),
 	})
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"unreadable presentation": h.post("/api/v0/files/import/odp?filePath=other/Talk.odp&rootDir=mine"),
+		"unreadable presentation": h.post("/api/v1/files/import/odp?filePath=other/Talk.odp&rootDir=mine"),
 	})
 
-	got := importOdpResponse(t, h.post("/api/v0/files/import/odp?filePath=shared/Talk.odp&rootDir=mine"))
+	got := importOdpResponse(t, h.post("/api/v1/files/import/odp?filePath=shared/Talk.odp&rootDir=mine"))
 	if got.Path != "mine/Talk.qslide" {
 		t.Errorf("import = %+v", got)
 	}

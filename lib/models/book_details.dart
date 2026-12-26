@@ -1,4 +1,4 @@
-/// What `GET /api/v0/books/details` says about one book past the listing
+/// What `GET /api/v1/books/details` says about one book past the listing
 /// (#4896): what the book says about its publication, its description, and
 /// when the signed-in reader started and finished it.
 ///

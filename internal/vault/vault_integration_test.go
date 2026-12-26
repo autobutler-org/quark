@@ -70,7 +70,7 @@ func (h harness) expect(t *testing.T, want int, method, path, as, body string, o
 // decodes JSON into out when non-nil, and returns the response headers.
 func (h harness) expectHeaders(t *testing.T, want int, method, path, as, body string, headers map[string]string, out any) http.Header {
 	t.Helper()
-	req, err := http.NewRequest(method, h.srv.URL+"/api/v0"+path+"?as="+as, strings.NewReader(body))
+	req, err := http.NewRequest(method, h.srv.URL+"/api/v1"+path+"?as="+as, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

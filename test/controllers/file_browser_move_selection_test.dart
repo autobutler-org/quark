@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/models/file_device.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -389,7 +390,8 @@ void main() {
           });
           return http.Response('{}', 200);
         }
-        if (request.url.path == '/api/v0/files' && request.method == 'GET') {
+        if (request.url.path == '$apiBasePath/files' &&
+            request.method == 'GET') {
           final rootDir = request.url.queryParameters['rootDir'] ?? '';
           final rows = [
             for (final paths in folders.values)

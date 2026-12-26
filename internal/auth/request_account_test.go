@@ -31,11 +31,11 @@ func TestRequestAccount_Endpoint(t *testing.T) {
 	)
 	post := func(username, authKey string) int {
 		t.Helper()
-		return postJSON(engine, "/api/v0/auth/request-account", map[string]string{"username": username, "authKey": authKey, "recoveryKey": dbtest.AuthKey(username + "-phrase")}).Code
+		return postJSON(engine, "/api/v1/auth/request-account", map[string]string{"username": username, "authKey": authKey, "recoveryKey": dbtest.AuthKey(username + "-phrase")}).Code
 	}
 	statusBody := func() map[string]any {
 		t.Helper()
-		w := getPath(engine, "/api/v0/auth/status")
+		w := getPath(engine, "/api/v1/auth/status")
 		return decodeBody(t, w)
 	}
 
@@ -51,7 +51,7 @@ func TestRequestAccount_Endpoint(t *testing.T) {
 		t.Errorf("status after setup = %v, want accessRequestsEnabled=true", body)
 	}
 
-	w := postJSON(engine, "/api/v0/auth/request-account", map[string]string{"username": "bob", "authKey": dbtest.AuthKey("bob-password"), "recoveryKey": dbtest.AuthKey("bob-phrase")})
+	w := postJSON(engine, "/api/v1/auth/request-account", map[string]string{"username": "bob", "authKey": dbtest.AuthKey("bob-password"), "recoveryKey": dbtest.AuthKey("bob-phrase")})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("request = %d, want 201: %s", w.Code, w.Body.String())
 	}

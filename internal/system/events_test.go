@@ -41,7 +41,7 @@ func TestStreamEvents_ReceivesPublishedEvent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v0/events"), &websocket.DialOptions{})
+	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v1/events"), &websocket.DialOptions{})
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestStreamEvents_CountsPresence(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v0/events"), &websocket.DialOptions{})
+	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v1/events"), &websocket.DialOptions{})
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestStreamEvents_ClosesWithServiceRestartOnShutdown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v0/events"), &websocket.DialOptions{})
+	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v1/events"), &websocket.DialOptions{})
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}
@@ -147,12 +147,12 @@ func TestStreamEvents_ClosesWithServiceRestartOnShutdown(t *testing.T) {
 	}
 
 	// New connections after shutdown begins get 503 instead of upgrading.
-	resp, err := http.Get(srv.URL + "/api/v0/events")
+	resp, err := http.Get(srv.URL + "/api/v1/events")
 	if err != nil {
-		t.Fatalf("GET /api/v0/events during shutdown: %v", err)
+		t.Fatalf("GET /api/v1/events during shutdown: %v", err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("GET /api/v0/events during shutdown = %d, want 503", resp.StatusCode)
+		t.Fatalf("GET /api/v1/events during shutdown = %d, want 503", resp.StatusCode)
 	}
 }

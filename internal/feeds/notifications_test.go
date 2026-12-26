@@ -92,7 +92,7 @@ func TestFeedNotifyMode_DefaultsOffAndValidatesPatch(t *testing.T) {
 	ts := testkit.NewServer(t, engine)
 
 	patch := func(as string, id int64, body string) (int, []byte) {
-		req, err := http.NewRequest(http.MethodPatch, fmt.Sprintf("%s/api/v0/feeds/%d?as=%s", ts.URL, id, as), strings.NewReader(body))
+		req, err := http.NewRequest(http.MethodPatch, fmt.Sprintf("%s/api/v1/feeds/%d?as=%s", ts.URL, id, as), strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -563,7 +563,7 @@ func TestSyncNotifications_DismissAndMarkRead(t *testing.T) {
 		if body != "" {
 			r = strings.NewReader(body)
 		}
-		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v0/feeds/notifications/dismiss?as="+as, r)
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/feeds/notifications/dismiss?as="+as, r)
 		req.Header.Set("Content-Type", "application/json")
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies required by the /api/v0/calendar router.
+// Deps holds the dependencies required by the /api/v1/calendar router.
 type Deps struct {
 	Database *db.DatabaseSqlc
 	EventBus *eventbus.Bus
@@ -31,7 +31,7 @@ type Deps struct {
 	Follower *Follower
 }
 
-// NewRouter returns the router for /api/v0/calendar.
+// NewRouter returns the router for /api/v1/calendar.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.Follower == nil {
 		deps.Follower = NewFollower(FollowerConfig{Database: deps.Database, EventBus: deps.EventBus})

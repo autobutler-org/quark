@@ -112,19 +112,19 @@ func TestCalendarPhoneSync_EndToEnd(t *testing.T) {
 	}
 
 	// 1. Auth gating: unauthenticated -> 401, display session -> 403, account without calendar app -> 403.
-	if w := req(http.MethodGet, "/api/v0/calendar/sync", "", ""); w.Code != http.StatusUnauthorized {
+	if w := req(http.MethodGet, "/api/v1/calendar/sync", "", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth GET /calendar/sync = %d, want 401", w.Code)
 	}
-	if w := req(http.MethodGet, "/api/v0/calendar/sync", displayTok, ""); w.Code != http.StatusForbidden {
+	if w := req(http.MethodGet, "/api/v1/calendar/sync", displayTok, ""); w.Code != http.StatusForbidden {
 		t.Fatalf("display GET /calendar/sync = %d, want 403", w.Code)
 	}
-	if w := req(http.MethodGet, "/api/v0/calendar/sync", noCalTok, ""); w.Code != http.StatusForbidden {
+	if w := req(http.MethodGet, "/api/v1/calendar/sync", noCalTok, ""); w.Code != http.StatusForbidden {
 		t.Fatalf("no-calendar-app GET /calendar/sync = %d, want 403", w.Code)
 	}
 
 	// 2. Idempotent create with clientUid: 201 then 200 with same ID.
 	createBody := `{"title":"Family lunch","start":"2026-12-05T12:00:00Z","end":"2026-12-05T13:00:00Z","household":true,"clientUid":"phone-alice:1"}`
-	w := req(http.MethodPost, "/api/v0/calendar/events", aliceTok, createBody)
+	w := req(http.MethodPost, "/api/v1/calendar/events", aliceTok, createBody)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s, want 201", w.Code, w.Body.String())
 	}
@@ -133,7 +133,7 @@ func TestCalendarPhoneSync_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w = req(http.MethodPost, "/api/v0/calendar/events", aliceTok, createBody)
+	w = req(http.MethodPost, "/api/v1/calendar/events", aliceTok, createBody)
 	if w.Code != http.StatusOK {
 		t.Fatalf("retry create = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -157,14 +157,14 @@ func TestCalendarPhoneSync_EndToEnd(t *testing.T) {
 		}
 		return out
 	}
-	bobSync := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync", bobTok, ""))
-	adminSync := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync?includeEveryone=true&includePrivate=true", adminTok, ""))
+	bobSync := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync", bobTok, ""))
+	adminSync := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync?includeEveryone=true&includePrivate=true", adminTok, ""))
 	if len(bobSync.Events) != 1 || bobSync.Events[0].ID != created.ID {
 		t.Fatalf("bob initial sync = %+v", bobSync)
 	}
 
 	// 4. Optimistic concurrency: Alice updates, then Bob's stale update receives 409 with current EventJSON.
-	eventPath := fmt.Sprintf("/api/v0/calendar/events/%d", created.ID)
+	eventPath := fmt.Sprintf("/api/v1/calendar/events/%d", created.ID)
 	w = req(http.MethodPut, eventPath, aliceTok, fmt.Sprintf(
 		`{"title":"Family lunch at Noon","start":"2026-12-05T12:00:00Z","end":"2026-12-05T13:00:00Z","household":true,"expectedSyncVersion":%d}`,
 		created.SyncVersion))
@@ -197,35 +197,35 @@ func TestCalendarPhoneSync_EndToEnd(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("alice flip private = %d %s, want 200", w.Code, w.Body.String())
 	}
-	bobAfterPrivate := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync?cursor="+bobSync.Cursor, bobTok, ""))
+	bobAfterPrivate := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync?cursor="+bobSync.Cursor, bobTok, ""))
 	if len(bobAfterPrivate.Events) != 0 || !slices.Equal(bobAfterPrivate.RemovedIDs, []int64{created.ID}) {
 		t.Errorf("bob after private flip = %+v, want removedIds=[%d]", bobAfterPrivate, created.ID)
 	}
-	adminAfterPrivate := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync?includeEveryone=true&includePrivate=true&cursor="+adminSync.Cursor, adminTok, ""))
+	adminAfterPrivate := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync?includeEveryone=true&includePrivate=true&cursor="+adminSync.Cursor, adminTok, ""))
 	if len(adminAfterPrivate.Events) != 0 || !slices.Equal(adminAfterPrivate.RemovedIDs, []int64{created.ID}) {
 		t.Errorf("admin after private flip = %+v, want removedIds=[%d]", adminAfterPrivate, created.ID)
 	}
 
 	// 6. Soft-delete and restore round-trip visible to Alice (owner) via delta sync, invisible to Bob/Admin.
-	aliceSync := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync?includePrivate=true", aliceTok, ""))
+	aliceSync := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync?includePrivate=true", aliceTok, ""))
 	if len(aliceSync.Events) != 1 || !aliceSync.Events[0].Private {
 		t.Fatalf("alice initial includePrivate = %+v", aliceSync)
 	}
 	if w := req(http.MethodDelete, eventPath, aliceTok, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("alice delete = %d", w.Code)
 	}
-	aliceAfterDel := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync?includePrivate=true&cursor="+aliceSync.Cursor, aliceTok, ""))
+	aliceAfterDel := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync?includePrivate=true&cursor="+aliceSync.Cursor, aliceTok, ""))
 	if len(aliceAfterDel.Events) != 0 || !slices.Equal(aliceAfterDel.RemovedIDs, []int64{created.ID}) {
 		t.Errorf("alice after delete = %+v, want removedIds=[%d]", aliceAfterDel, created.ID)
 	}
 	if w := req(http.MethodPost, eventPath+"/restore", aliceTok, ""); w.Code != http.StatusOK {
 		t.Fatalf("alice restore = %d %s", w.Code, w.Body.String())
 	}
-	aliceAfterRestore := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync?includePrivate=true&cursor="+aliceAfterDel.Cursor, aliceTok, ""))
+	aliceAfterRestore := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync?includePrivate=true&cursor="+aliceAfterDel.Cursor, aliceTok, ""))
 	if len(aliceAfterRestore.Events) != 1 || aliceAfterRestore.Events[0].ID != created.ID || len(aliceAfterRestore.RemovedIDs) != 0 {
 		t.Errorf("alice after restore = %+v, want restored private event", aliceAfterRestore)
 	}
-	bobAfterRestore := decodeSync(req(http.MethodGet, "/api/v0/calendar/sync?cursor="+bobAfterPrivate.Cursor, bobTok, ""))
+	bobAfterRestore := decodeSync(req(http.MethodGet, "/api/v1/calendar/sync?cursor="+bobAfterPrivate.Cursor, bobTok, ""))
 	if len(bobAfterRestore.Events) != 0 || len(bobAfterRestore.RemovedIDs) != 0 {
 		t.Errorf("bob saw alice's private delete/restore: %+v", bobAfterRestore)
 	}

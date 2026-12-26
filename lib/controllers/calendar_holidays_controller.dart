@@ -9,21 +9,21 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Injectable loader for `GET /api/v0/calendar/holidays/catalog`.
+/// Injectable loader for `GET /api/v1/calendar/holidays/catalog`.
 typedef LoadHolidayCatalogFn = Future<CalendarHolidayCatalog> Function();
 
-/// Injectable loader for `GET /api/v0/settings/calendar-holidays`.
+/// Injectable loader for `GET /api/v1/settings/calendar-holidays`.
 typedef LoadCalendarHolidaysSettingsFn =
     Future<CalendarHolidaySettings> Function();
 
-/// Injectable saver for `PUT /api/v0/settings/calendar-holidays`.
+/// Injectable saver for `PUT /api/v1/settings/calendar-holidays`.
 typedef SaveCalendarHolidaysSettingsFn =
     Future<CalendarHolidaySettings> Function(CalendarHolidaySettings settings);
 
-/// Injectable reader for `/api/v0/settings/me`.
+/// Injectable reader for `/api/v1/settings/me`.
 typedef LoadMyHolidaySettingsFn = Future<Map<String, dynamic>> Function();
 
-/// Injectable updater for `/api/v0/settings/me`.
+/// Injectable updater for `/api/v1/settings/me`.
 typedef UpdateMyHolidaySettingsFn =
     Future<Map<String, dynamic>> Function(
       Map<String, dynamic> Function(Map<String, dynamic> current) change,

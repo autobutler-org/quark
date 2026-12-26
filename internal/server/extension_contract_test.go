@@ -30,7 +30,15 @@ import (
 // The vault half is the per-account vault of #3459: the extension fetches the
 // account's wrapped vault key, opens it on its own, and reads and writes items
 // the Quark stores as ciphertext.
+//
+// It runs under /api/v1 and under /api/v0, which installed extensions call.
 func TestExtensionContract(t *testing.T) {
+	for _, prefix := range []string{apiPrefix, legacyAPIPrefix} {
+		t.Run(prefix, func(t *testing.T) { testExtensionContract(t, prefix) })
+	}
+}
+
+func testExtensionContract(t *testing.T, prefix string) {
 	t.Setenv("HOME", t.TempDir())
 	ctx := context.Background()
 
@@ -67,6 +75,7 @@ func TestExtensionContract(t *testing.T) {
 	policies := serverutil.NewRoutePolicies()
 	middleware.Use(engine, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
+	handler := legacyAPI(engine)
 	// Requests leave connected-device records running; they land before the
 	// database closes (#2772).
 	t.Cleanup(deps.Background.Wait)
@@ -87,7 +96,7 @@ func TestExtensionContract(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
+		handler.ServeHTTP(w, req)
 		if w.Code >= http.StatusInternalServerError {
 			t.Logf("%s %s: status %d: %s", method, path, w.Code, w.Body.String())
 		}
@@ -113,52 +122,52 @@ func TestExtensionContract(t *testing.T) {
 	// whose error is a sentence to show the user. The password beside the key
 	// is the one-time upgrade of a legacy account, and an account that has a
 	// key is checked by it.
-	code, body := doObject(http.MethodGet, "/api/v0/auth/salt?username=admin", "", nil)
+	code, body := doObject(http.MethodGet, prefix+"/auth/salt?username=admin", "", nil)
 	expectStatus(t, "salt", code, http.StatusOK)
 	expectString(t, "salt", body, "salt")
 	expectBool(t, "salt legacy", body, "legacy")
 	expectBool(t, "salt legacyRecovery", body, "legacyRecovery")
 
 	authKey := dbtest.AuthKey("admin-password")
-	code, body = doObject(http.MethodPost, "/api/v0/auth/login", "", map[string]string{"username": "admin", "authKey": authKey})
+	code, body = doObject(http.MethodPost, prefix+"/auth/login", "", map[string]string{"username": "admin", "authKey": authKey})
 	expectStatus(t, "login with an auth key", code, http.StatusOK)
 	token := expectString(t, "auth key login token", body, "token")
 
-	code, body = doObject(http.MethodPost, "/api/v0/auth/login", "", map[string]string{"username": "admin", "password": "admin-password"})
+	code, body = doObject(http.MethodPost, prefix+"/auth/login", "", map[string]string{"username": "admin", "password": "admin-password"})
 	expectStatus(t, "login with the raw password", code, http.StatusUpgradeRequired)
 	expectString(t, "raw password error", body, "error")
 
-	code, _ = doObject(http.MethodPost, "/api/v0/auth/login", "", map[string]string{"username": "admin", "password": "admin-password", "authKey": authKey})
+	code, _ = doObject(http.MethodPost, prefix+"/auth/login", "", map[string]string{"username": "admin", "password": "admin-password", "authKey": authKey})
 	expectStatus(t, "login with the password beside the auth key", code, http.StatusOK)
 
-	code, _ = doObject(http.MethodPost, "/api/v0/auth/login", "", map[string]string{"username": "admin", "authKey": dbtest.AuthKey("wrong")})
+	code, _ = doObject(http.MethodPost, prefix+"/auth/login", "", map[string]string{"username": "admin", "authKey": dbtest.AuthKey("wrong")})
 	expectStatus(t, "login with a wrong auth key", code, http.StatusUnauthorized)
 
-	code, body = doObject(http.MethodPost, "/api/v0/auth/login", "", map[string]string{"username": "pending", "authKey": dbtest.AuthKey("pending-password")})
+	code, body = doObject(http.MethodPost, prefix+"/auth/login", "", map[string]string{"username": "pending", "authKey": dbtest.AuthKey("pending-password")})
 	expectStatus(t, "login to a pending account", code, http.StatusForbidden)
 	if status := expectString(t, "refusal status", body, "status"); status != authutil.StatusPending {
 		t.Errorf("refusal status = %q, want %q", status, authutil.StatusPending)
 	}
 	expectString(t, "refusal error", body, "error")
 
-	code, body = doObject(http.MethodPost, "/api/v0/auth/login", "", map[string]string{"username": "member", "authKey": dbtest.AuthKey("member-password")})
+	code, body = doObject(http.MethodPost, prefix+"/auth/login", "", map[string]string{"username": "member", "authKey": dbtest.AuthKey("member-password")})
 	expectStatus(t, "member login", code, http.StatusOK)
 	memberToken := expectString(t, "member login token", body, "token")
 
-	code, body = doObject(http.MethodGet, "/api/v0/vault/key", "", nil)
+	code, body = doObject(http.MethodGet, prefix+"/vault/key", "", nil)
 	expectStatus(t, "vault key without a token", code, http.StatusUnauthorized)
 	if msg := expectString(t, "missing-token error", body, "error"); msg != "authentication required" {
 		t.Errorf("missing-token error = %q; the extension tells an expired session from everything else by this text", msg)
 	}
 
 	// An account with no vault: 404 for the key, and items cannot be added.
-	code, body = doObject(http.MethodGet, "/api/v0/vault/key", token, nil)
+	code, body = doObject(http.MethodGet, prefix+"/vault/key", token, nil)
 	expectStatus(t, "vault key before setup", code, http.StatusNotFound)
 	expectString(t, "no vault error", body, "error")
 	item := func(fill byte) map[string]any {
 		return map[string]any{"ciphertext": b64(fill, 48), "nonce": b64(fill, 24), "formatVersion": 1}
 	}
-	code, body = doObject(http.MethodPost, "/api/v0/vault/items", token, item(1))
+	code, body = doObject(http.MethodPost, prefix+"/vault/items", token, item(1))
 	expectStatus(t, "create an item before setup", code, http.StatusConflict)
 	expectString(t, "no vault on create error", body, "error")
 
@@ -170,28 +179,28 @@ func TestExtensionContract(t *testing.T) {
 		"wrappedByPhrase": b64(2, 72), "saltRp": b64(2, 16),
 		"kdfParams": map[string]any{"alg": "argon2id13", "opsLimit": 3, "memLimit": 67108864},
 	}
-	code, body = doObject(http.MethodPut, "/api/v0/vault/key", token, key)
+	code, body = doObject(http.MethodPut, prefix+"/vault/key", token, key)
 	expectStatus(t, "set the vault up with a wrong password", code, http.StatusForbidden)
 	expectString(t, "wrong password error", body, "error")
 	key["password"] = authKey
-	code, body = doObject(http.MethodPut, "/api/v0/vault/key", token, key)
+	code, body = doObject(http.MethodPut, prefix+"/vault/key", token, key)
 	expectStatus(t, "set the vault up", code, http.StatusCreated)
 	expectKey(t, "created key", body, key)
 
-	code, body = doObject(http.MethodPut, "/api/v0/vault/key", token, key)
+	code, body = doObject(http.MethodPut, prefix+"/vault/key", token, key)
 	expectStatus(t, "set the vault up again", code, http.StatusConflict)
 	expectString(t, "vault exists error", body, "error")
 
-	code, body = doObject(http.MethodGet, "/api/v0/vault/key", token, nil)
+	code, body = doObject(http.MethodGet, prefix+"/vault/key", token, nil)
 	expectStatus(t, "vault key", code, http.StatusOK)
 	expectKey(t, "vault key", body, key)
 
-	code, body = doObject(http.MethodPost, "/api/v0/vault/items", token, item(1))
+	code, body = doObject(http.MethodPost, prefix+"/vault/items", token, item(1))
 	expectStatus(t, "create an item", code, http.StatusCreated)
 	expectItem(t, "created item", body, item(1))
-	itemPath := "/api/v0/vault/items/" + jsonNumber(body["id"])
+	itemPath := prefix + "/vault/items/" + jsonNumber(body["id"])
 
-	code, listed := do(http.MethodGet, "/api/v0/vault/items", token, nil)
+	code, listed := do(http.MethodGet, prefix+"/vault/items", token, nil)
 	expectStatus(t, "list items", code, http.StatusOK)
 	items, ok := listed.([]any)
 	if !ok || len(items) != 1 {
@@ -215,7 +224,7 @@ func TestExtensionContract(t *testing.T) {
 		expectString(t, "another account's "+method+" error", body, "error")
 	}
 
-	code, body = doObject(http.MethodGet, "/api/v0/vault/items/999999", token, nil)
+	code, body = doObject(http.MethodGet, prefix+"/vault/items/999999", token, nil)
 	expectStatus(t, "get a missing item", code, http.StatusNotFound)
 	expectString(t, "missing item error", body, "error")
 
@@ -226,13 +235,13 @@ func TestExtensionContract(t *testing.T) {
 
 	// Additive vault integrity contract (#3617, #3703): GET /vault/state and
 	// POST /vault/commit round-trip without altering any existing vault route.
-	code, body = doObject(http.MethodGet, "/api/v0/vault/state", token, nil)
+	code, body = doObject(http.MethodGet, prefix+"/vault/state", token, nil)
 	expectStatus(t, "vault state", code, http.StatusOK)
 	expectNumber(t, "vault state counter", body, "counter")
 	if body["manifest"] != nil {
 		t.Errorf("vault state manifest = %v, want null before first commit", body["manifest"])
 	}
-	code, body = doObject(http.MethodPost, "/api/v0/vault/commit", token, map[string]any{
+	code, body = doObject(http.MethodPost, prefix+"/vault/commit", token, map[string]any{
 		"expectedCounter": 0,
 		"manifest":        b64(9, 132),
 		"put": []map[string]any{
@@ -241,19 +250,19 @@ func TestExtensionContract(t *testing.T) {
 	})
 	expectStatus(t, "vault commit", code, http.StatusOK)
 	expectNumber(t, "vault commit counter", body, "counter")
-	code, body = doObject(http.MethodGet, "/api/v0/vault/key", token, nil)
+	code, body = doObject(http.MethodGet, prefix+"/vault/key", token, nil)
 	expectStatus(t, "vault key shape unchanged after commit", code, http.StatusOK)
 	expectKey(t, "vault key after commit", body, key)
 	if _, leaked := body["manifest"]; leaked {
 		t.Errorf("GET /vault/key leaked manifest field into legacy key response")
 	}
 
-	preflight := httptest.NewRequest(http.MethodOptions, "/api/v0/vault/items", nil)
+	preflight := httptest.NewRequest(http.MethodOptions, prefix+"/vault/items", nil)
 	preflight.Header.Set("Origin", "chrome-extension://abcdefghijklmnop")
 	preflight.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	preflight.Header.Set("Access-Control-Request-Headers", "authorization,content-type")
 	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, preflight)
+	handler.ServeHTTP(w, preflight)
 	if w.Code != http.StatusNoContent && w.Code != http.StatusOK {
 		t.Errorf("CORS preflight = %d, want 204", w.Code)
 	}
@@ -278,9 +287,9 @@ func TestExtensionContract(t *testing.T) {
 		path   string
 		body   any
 	}{
-		{http.MethodGet, "/api/v0/vault/key", nil},
-		{http.MethodGet, "/api/v0/vault/items", nil},
-		{http.MethodPost, "/api/v0/vault/items", item(1)},
+		{http.MethodGet, prefix + "/vault/key", nil},
+		{http.MethodGet, prefix + "/vault/items", nil},
+		{http.MethodPost, prefix + "/vault/items", item(1)},
 	} {
 		code, body = doObject(tc.method, tc.path, memberToken, tc.body)
 		expectStatus(t, "member without vault "+tc.method+" "+tc.path, code, http.StatusForbidden)
@@ -289,9 +298,9 @@ func TestExtensionContract(t *testing.T) {
 		}
 	}
 
-	code, _ = doObject(http.MethodPost, "/api/v0/auth/logout", token, nil)
+	code, _ = doObject(http.MethodPost, prefix+"/auth/logout", token, nil)
 	expectStatus(t, "logout", code, http.StatusOK)
-	code, _ = doObject(http.MethodGet, "/api/v0/vault/key", token, nil)
+	code, _ = doObject(http.MethodGet, prefix+"/vault/key", token, nil)
 	expectStatus(t, "vault key after logout", code, http.StatusUnauthorized)
 }
 

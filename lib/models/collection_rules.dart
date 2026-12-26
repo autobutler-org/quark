@@ -1,6 +1,6 @@
 import 'package:quark/models/photo_folders.dart';
 
-/// The rules of a rule-based collection (#3570), as `/api/v0/albums` sends
+/// The rules of a rule-based collection (#3570), as `/api/v1/albums` sends
 /// and takes them: plain rules over a file's name, type, place, dates, size,
 /// the account's own tags, and how long ago a photo arrived on its own (the
 /// To-Do collection, #978), combined so a photo passes every rule set, or any

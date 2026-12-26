@@ -81,7 +81,7 @@ type PathChange struct {
 type RequestTiming struct {
 	// At is when the request reached the proxy.
 	At time.Time `json:"at"`
-	// Route is the first segment after /api/v0, such as "files" or
+	// Route is the first segment after /api/v1, such as "files" or
 	// "thumbnails". The rest of the path names the user's files and stays out.
 	Route  string `json:"route"`
 	Status int    `json:"status"`
@@ -310,9 +310,9 @@ func pingPath(r *ipnstate.PingResult) string {
 	}
 }
 
-// routeOf is the first path segment after /api/v0, or "other".
+// routeOf is the first path segment after /api/v1, or "other".
 func routeOf(path string) string {
-	rest, ok := strings.CutPrefix(path, "/api/v0/")
+	rest, ok := strings.CutPrefix(path, "/api/v1/")
 	if !ok {
 		return "other"
 	}

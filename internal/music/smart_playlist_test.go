@@ -82,7 +82,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 	// Member rates and favorites a readable shared track, and records a play.
 	h.as(h.member)
 	var rated music.TrackRatingResult
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/tracks/rating", map[string]any{
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/tracks/rating", map[string]any{
 		"serial":  "",
 		"relPath": "shared/mixed/1.flac",
 		"rating":  5,
@@ -95,7 +95,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 	}
 
 	// Member cannot rate an unreadable private track.
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/tracks/rating", map[string]any{
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/tracks/rating", map[string]any{
 		"serial":  "",
 		"relPath": "private/secret/1.flac",
 		"rating":  5,
@@ -103,7 +103,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 		t.Errorf("rate private track = %d, want 404", code)
 	}
 
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/plays", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/plays", map[string]any{
 		"serial":  "",
 		"relPath": "shared/mixed/1.flac",
 	}, nil); code != http.StatusNoContent {
@@ -112,7 +112,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// Preview unsaved rules ("Songs I played in the last month").
 	var preview music.SmartPlaylistPreviewResult
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/smart-playlists/preview", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/smart-playlists/preview", map[string]any{
 		"spec": map[string]any{
 			"version": 1,
 			"match":   "all",
@@ -132,7 +132,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// Create a smart playlist saved to users/member/Playlists/Recent Favorites.nsp.
 	var created music.SmartPlaylistDetail
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/smart-playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/smart-playlists", map[string]any{
 		"name": "Recent Favorites",
 		"spec": map[string]any{
 			"version": 1,
@@ -164,7 +164,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// Unified GET /music/playlists includes the smart playlist with kind="smart" and ruleSummary.
 	var list music.PlaylistsResponse
-	if code := h.get(t, "/api/v0/music/playlists", &list); code != http.StatusOK || len(list.Playlists) != 1 {
+	if code := h.get(t, "/api/v1/music/playlists", &list); code != http.StatusOK || len(list.Playlists) != 1 {
 		t.Fatalf("GET playlists = (%d, %+v), want 1 smart playlist", code, list.Playlists)
 	}
 	if list.Playlists[0].Kind != music.PlaylistKindSmart || list.Playlists[0].RuleSummary == "" {
@@ -172,7 +172,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 	}
 
 	// Creating a static playlist with the same name (ignoring case) returns 409 Conflict.
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists", map[string]any{
 		"name": "recent favorites",
 	}, nil); code != http.StatusConflict {
 		t.Errorf("static duplicate of smart playlist = %d, want 409", code)
@@ -180,7 +180,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// GET smart playlist evaluates paginated results and honors non-admin isolation.
 	var fetched music.SmartPlaylistDetail
-	if code := h.get(t, "/api/v0/music/smart-playlists/"+url.PathEscape("Recent Favorites")+"?offset=0&limit=50", &fetched); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/smart-playlists/"+url.PathEscape("Recent Favorites")+"?offset=0&limit=50", &fetched); code != http.StatusOK {
 		t.Fatalf("GET smart playlist = %d, want 200", code)
 	}
 	if fetched.Total != 1 || fetched.Tracks[0].Title != "Alpha" {
@@ -196,7 +196,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 		{"m3u8", "#EXTM3U\n"},
 	} {
 		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/music/playlists/"+url.PathEscape("Recent Favorites")+"/export?format="+tc.format, nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/music/playlists/"+url.PathEscape("Recent Favorites")+"/export?format="+tc.format, nil)
 		h.engine.ServeHTTP(w, req)
 		if w.Code != http.StatusOK {
 			t.Fatalf("export format=%s status=%d", tc.format, w.Code)
@@ -208,7 +208,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// Snapshot smart playlist into a static .m3u8 playlist.
 	var snap music.Playlist
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/smart-playlists/"+url.PathEscape("Recent Favorites")+"/snapshot", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/smart-playlists/"+url.PathEscape("Recent Favorites")+"/snapshot", map[string]any{
 		"targetName": "Frozen Favorites",
 	}, &snap); code != http.StatusCreated {
 		t.Fatalf("POST snapshot = %d, want 201", code)
@@ -219,7 +219,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// Rename & update smart playlist rules.
 	var updated music.SmartPlaylistDetail
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/smart-playlists/"+url.PathEscape("Recent Favorites"), map[string]any{
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/smart-playlists/"+url.PathEscape("Recent Favorites"), map[string]any{
 		"newName": "All Jazz",
 		"spec": map[string]any{
 			"version": 1,
@@ -235,16 +235,16 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// Another account (admin) cannot see or open member's smart playlist.
 	h.as(h.admin)
-	if code := h.get(t, "/api/v0/music/smart-playlists/"+url.PathEscape("All Jazz"), nil); code != http.StatusNotFound {
+	if code := h.get(t, "/api/v1/music/smart-playlists/"+url.PathEscape("All Jazz"), nil); code != http.StatusNotFound {
 		t.Errorf("admin opening member smart playlist = %d, want 404", code)
 	}
 	var adminList music.PlaylistsResponse
-	if code := h.get(t, "/api/v0/music/playlists", &adminList); code != http.StatusOK || len(adminList.Playlists) != 0 {
+	if code := h.get(t, "/api/v1/music/playlists", &adminList); code != http.StatusOK || len(adminList.Playlists) != 0 {
 		t.Errorf("admin playlists = (%d, %+v), want empty", code, adminList.Playlists)
 	}
 
 	// Invalid rule returns 400.
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/smart-playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/smart-playlists", map[string]any{
 		"name": "Bad",
 		"spec": map[string]any{
 			"version": 1,
@@ -257,7 +257,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 
 	// Member deletes smart playlist without deleting audio files.
 	h.as(h.member)
-	if code := h.sendJSON(t, http.MethodDelete, "/api/v0/music/smart-playlists/"+url.PathEscape("All Jazz"), nil, nil); code != http.StatusNoContent {
+	if code := h.sendJSON(t, http.MethodDelete, "/api/v1/music/smart-playlists/"+url.PathEscape("All Jazz"), nil, nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE smart playlist = %d, want 204", code)
 	}
 	if _, err := h.files.Stat(ctx, "shared/solo/1.flac"); err != nil {
@@ -299,7 +299,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 		t.Fatalf("write dropped .nsp: %v", err)
 	}
 	var afterDrop music.PlaylistsResponse
-	if code := h.get(t, "/api/v0/music/playlists", &afterDrop); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/playlists", &afterDrop); code != http.StatusOK {
 		t.Fatalf("GET playlists after drop = %d", code)
 	}
 	names := make([]string, len(afterDrop.Playlists))

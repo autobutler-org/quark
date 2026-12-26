@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -49,7 +50,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/files/download-selection');
+    expect(request.url.path, '$apiBasePath/files/download-selection');
     expect(
       request.headers['content-type'],
       startsWith('application/x-www-form-urlencoded'),
@@ -88,7 +89,7 @@ void main() {
     expect((token, selection), ('tok', 'selection:abc'));
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/files/download-selection-token');
+    expect(request.url.path, '$apiBasePath/files/download-selection-token');
     expect(jsonDecode(request.body), {'paths': wire});
   });
 

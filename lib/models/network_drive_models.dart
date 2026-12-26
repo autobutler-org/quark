@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 /// One server a network drive can connect to, from
-/// `GET /api/v0/webdav/info` (#5442).
+/// `GET /api/v1/webdav/info` (#5442).
 @immutable
 class NetworkDriveAddress {
   /// Creates a server address entry.
@@ -31,7 +31,7 @@ class NetworkDriveAddress {
   final String origin;
 }
 
-/// What `GET /api/v0/webdav/info` returns for the Network drive section of
+/// What `GET /api/v1/webdav/info` returns for the Network drive section of
 /// Settings (#5442): whether an admin has turned the drive on, who the caller
 /// signs in as, where the drive is reached, and the attached USB drives.
 @immutable
@@ -45,7 +45,7 @@ class NetworkDriveInfo {
     required this.driveSerials,
   });
 
-  /// Decodes the JSON response from `GET /api/v0/webdav/info`.
+  /// Decodes the JSON response from `GET /api/v1/webdav/info`.
   factory NetworkDriveInfo.fromJson(Map<String, dynamic> json) {
     return NetworkDriveInfo(
       enabled: json['enabled'] as bool? ?? false,

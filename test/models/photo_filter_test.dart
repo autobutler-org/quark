@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/photo_filter.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark_widgets/quark_widgets.dart' show PhotoMediaType;
 
 /// The photo listing filter (#3567): which query parameters it sends, and
@@ -22,7 +23,7 @@ void main() {
     });
     expect(
       Uri(
-        path: '/api/v0/photos',
+        path: '$apiBasePath/photos',
         queryParameters: filter.queryParameters,
       ).query,
       'favorite=true&tag=3&tag=1&q=beach',

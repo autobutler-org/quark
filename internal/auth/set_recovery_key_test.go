@@ -21,7 +21,7 @@ import (
 // putRecoveryKey sends PUT /auth/recovery-key as the caller.
 func putRecoveryKey(t *testing.T, database *db.DatabaseSqlc, caller db.User, body any) *httptest.ResponseRecorder {
 	t.Helper()
-	return putAs(t, database, caller, "/api/v0/auth/recovery-key", body)
+	return putAs(t, database, caller, "/api/v1/auth/recovery-key", body)
 }
 
 // putAs sends a PUT to path as the caller, the way requireAuth leaves a
@@ -82,7 +82,7 @@ func TestSetRecoveryKey_Rotation(t *testing.T) {
 	if w := putRecoveryKey(t, database, db.User{}, map[string]string{"password": key, "recoveryKey": recoveryKey}); w.Code != http.StatusUnauthorized {
 		t.Errorf("without a session = %d, want 401", w.Code)
 	}
-	login := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "bob", "authKey": key})
+	login := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "bob", "authKey": key})
 	if login.Code != http.StatusOK || decodeBody(t, login)["legacyRecovery"] != true {
 		t.Fatalf("first login = %d %s, want 200 and legacyRecovery true", login.Code, login.Body)
 	}
@@ -140,7 +140,7 @@ func TestSetRecoveryKey_Rotation(t *testing.T) {
 	if row := userByName(t, queries, "bob"); row.RecoveryKeyHash == "" || row.RecoveryPhraseWords != authutil.RecoveryPhraseWords {
 		t.Errorf("rotation stored key %q with %d words, want a key with %d", row.RecoveryKeyHash, row.RecoveryPhraseWords, authutil.RecoveryPhraseWords)
 	}
-	statusReq := httptest.NewRequest(http.MethodGet, "/api/v0/auth/status", nil)
+	statusReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/status", nil)
 	statusReq.Header.Set("Authorization", "Bearer "+decodeBody(t, login)["token"].(string))
 	status := httptest.NewRecorder()
 	engine.ServeHTTP(status, statusReq)
@@ -154,22 +154,22 @@ func TestSetRecoveryKey_Rotation(t *testing.T) {
 	if _, _, legacyRecovery := saltFor(t, engine, "bob"); legacyRecovery {
 		t.Error("salt after rotation should read legacyRecovery false")
 	}
-	if w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "bob", "authKey": key}); decodeBody(t, w)["legacyRecovery"] != false {
+	if w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "bob", "authKey": key}); decodeBody(t, w)["legacyRecovery"] != false {
 		t.Errorf("login after rotation = %s, want legacyRecovery false", w.Body)
 	}
 
-	wrongKey := postJSON(engine, "/api/v0/auth/recover/keys", map[string]string{"username": "bob", "recoveryKey": authKeyOf(8)})
-	unknown := postJSON(engine, "/api/v0/auth/recover/keys", map[string]string{"username": "nobody", "recoveryKey": recoveryKey})
+	wrongKey := postJSON(engine, "/api/v1/auth/recover/keys", map[string]string{"username": "bob", "recoveryKey": authKeyOf(8)})
+	unknown := postJSON(engine, "/api/v1/auth/recover/keys", map[string]string{"username": "nobody", "recoveryKey": recoveryKey})
 	if wrongKey.Code != http.StatusBadRequest || unknown.Body.String() != wrongKey.Body.String() {
 		t.Errorf("recover/keys with a wrong key = %d %s and an unknown user %s, want the same 400", wrongKey.Code, wrongKey.Body, unknown.Body)
 	}
-	if w := postJSON(engine, "/api/v0/auth/recover/keys", map[string]string{"username": "bob", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/recover/keys", map[string]string{"username": "bob", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
 		t.Errorf("recover/keys with the key = %d %s, want 200", w.Code, w.Body)
 	}
-	if w := postJSON(engine, "/api/v0/auth/recover", map[string]string{"username": "bob", "recoveryKey": recoveryKey, "newAuthKey": authKeyOf(2)}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/recover", map[string]string{"username": "bob", "recoveryKey": recoveryKey, "newAuthKey": authKeyOf(2)}); w.Code != http.StatusOK {
 		t.Fatalf("recover with the key = %d %s, want 200", w.Code, w.Body)
 	}
-	if w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "bob", "authKey": authKeyOf(2)}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "bob", "authKey": authKeyOf(2)}); w.Code != http.StatusOK {
 		t.Errorf("login with the recovered auth key = %d, want 200", w.Code)
 	}
 }
@@ -181,13 +181,13 @@ func TestRequestAccount_RecoveryKey(t *testing.T) {
 	engine, database := newAuthKeyEngine(t)
 	recoveryKey := authKeyOf(9)
 
-	if w := postJSON(engine, "/api/v0/auth/request-account", map[string]string{"username": "asker", "authKey": authKeyOf(1), "recoveryKey": "not-base64"}); w.Code != http.StatusBadRequest {
+	if w := postJSON(engine, "/api/v1/auth/request-account", map[string]string{"username": "asker", "authKey": authKeyOf(1), "recoveryKey": "not-base64"}); w.Code != http.StatusBadRequest {
 		t.Errorf("malformed recovery key = %d %s, want 400", w.Code, w.Body)
 	}
-	if w := postJSON(engine, "/api/v0/auth/request-account", map[string]any{"username": "asker", "authKey": authKeyOf(1), "recoveryKey": recoveryKey, "recoveryPhraseWords": 65}); w.Code != http.StatusBadRequest {
+	if w := postJSON(engine, "/api/v1/auth/request-account", map[string]any{"username": "asker", "authKey": authKeyOf(1), "recoveryKey": recoveryKey, "recoveryPhraseWords": 65}); w.Code != http.StatusBadRequest {
 		t.Errorf("absurd word count = %d %s, want 400", w.Code, w.Body)
 	}
-	requested := postJSON(engine, "/api/v0/auth/request-account", map[string]any{"username": "asker", "authKey": authKeyOf(1), "recoveryKey": recoveryKey, "recoveryPhraseWords": 6})
+	requested := postJSON(engine, "/api/v1/auth/request-account", map[string]any{"username": "asker", "authKey": authKeyOf(1), "recoveryKey": recoveryKey, "recoveryPhraseWords": 6})
 	if requested.Code != http.StatusCreated {
 		t.Fatalf("request-account = %d %s", requested.Code, requested.Body)
 	}
@@ -198,10 +198,10 @@ func TestRequestAccount_RecoveryKey(t *testing.T) {
 		t.Errorf("request-account stored %d words, want 6", row.RecoveryPhraseWords)
 	}
 	setUserStatus(t, database.Queries, "asker", authutil.StatusPending, authutil.StatusActive)
-	if w := getPath(engine, "/api/v0/auth/salt?username=asker"); decodeBody(t, w)["legacyRecovery"] != false {
+	if w := getPath(engine, "/api/v1/auth/salt?username=asker"); decodeBody(t, w)["legacyRecovery"] != false {
 		t.Errorf("salt = %s, want legacyRecovery false", w.Body)
 	}
-	if w := postJSON(engine, "/api/v0/auth/recover", map[string]string{"username": "asker", "recoveryKey": recoveryKey, "newAuthKey": authKeyOf(2)}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/recover", map[string]string{"username": "asker", "recoveryKey": recoveryKey, "newAuthKey": authKeyOf(2)}); w.Code != http.StatusOK {
 		t.Errorf("recover with the requested key = %d %s, want 200", w.Code, w.Body)
 	}
 }
@@ -353,10 +353,10 @@ func TestSetRecoveryKey_ConfirmCurrentKey(t *testing.T) {
 		t.Errorf("vault key not updated: %v", err)
 	}
 
-	if w := postJSON(engine, "/api/v0/auth/recover/keys", map[string]string{"username": "ada", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/recover/keys", map[string]string{"username": "ada", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
 		t.Errorf("recover/keys after confirming phrase wrap = %d %s, want 200", w.Code, w.Body)
 	}
-	if w := postJSON(engine, "/api/v0/auth/recover/vault-key", map[string]string{"username": "ada", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/recover/vault-key", map[string]string{"username": "ada", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
 		t.Errorf("recover/vault-key after confirming phrase wrap = %d %s, want 200", w.Code, w.Body)
 	}
 }

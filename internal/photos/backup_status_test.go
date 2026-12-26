@@ -288,7 +288,7 @@ func TestKnownHashesEndpoint_AdditiveFieldsAndBoundedBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := h.do(http.MethodPost, "/api/v0/photos/known-hashes", string(body))
+	w := h.do(http.MethodPost, "/api/v1/photos/known-hashes", string(body))
 	if w.Code != http.StatusOK {
 		t.Fatalf("known-hashes = %d: %s", w.Code, w.Body.String())
 	}
@@ -316,7 +316,7 @@ func TestKnownHashesEndpoint_AdditiveFieldsAndBoundedBody(t *testing.T) {
 
 	// Oversized JSON body is rejected with 413 before buffering arbitrarily.
 	huge := `{"hashes":["` + strings.Repeat("a", int(photos.MaxKnownHashesBodyBytes)+1024) + `"]}`
-	over := h.do(http.MethodPost, "/api/v0/photos/known-hashes", huge)
+	over := h.do(http.MethodPost, "/api/v1/photos/known-hashes", huge)
 	if over.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("oversized body = %d, want %d: %s", over.Code, http.StatusRequestEntityTooLarge, over.Body.String())
 	}
@@ -350,7 +350,7 @@ func TestBackupDevicesEndpoint_PerPhoneStatusAndRemoteDeletion(t *testing.T) {
 			"newestSafeAt": "2026-12-24T00:55:00Z"
 		}
 	}`
-	if w := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone, reportBody); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodPut, "/api/v1/photos/backup-devices/"+phone, reportBody); w.Code != http.StatusNoContent {
 		t.Fatalf("PUT status = %d: %s", w.Code, w.Body.String())
 	}
 
@@ -362,7 +362,7 @@ func TestBackupDevicesEndpoint_PerPhoneStatusAndRemoteDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/backup-devices", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET backup-devices = %d: %s", w.Code, w.Body.String())
 	}
@@ -422,7 +422,7 @@ func TestBackupDevicesEndpoint_PerPhoneStatusAndRemoteDeletion(t *testing.T) {
 		"oversized body": {`{"platform":"ios","label":"` + strings.Repeat("x", int(photos.MaxBackupDeviceBodyBytes)+1024) + `"}`, http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone, tc.body).Code; got != tc.code {
+			if got := h.do(http.MethodPut, "/api/v1/photos/backup-devices/"+phone, tc.body).Code; got != tc.code {
 				t.Errorf("PUT %s = %d, want %d", name, got, tc.code)
 			}
 		})
@@ -465,7 +465,7 @@ func (h photoHarness) checkKnownHashes(t *testing.T, hashes ...string) struct {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := h.do(http.MethodPost, "/api/v0/photos/known-hashes", string(body))
+	w := h.do(http.MethodPost, "/api/v1/photos/known-hashes", string(body))
 	if w.Code != http.StatusOK {
 		t.Fatalf("known-hashes = %d: %s", w.Code, w.Body.String())
 	}
@@ -533,7 +533,7 @@ func TestBackupStatus_EditAndRevertPreserveOriginalHashAndBumpEpoch(t *testing.T
 	}
 
 	// Revert edit: original stays known, edited hash is dropped, epoch bumps.
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"shared/a.jpg"}`)
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"shared/a.jpg"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("revert = %d: %s", w.Code, w.Body.String())
 	}
@@ -568,7 +568,7 @@ func TestBackupStatus_SynchronousDeleteAndRestoreReindex(t *testing.T) {
 	if got := h.recordUploads(t, "shared/a.jpg"); got != 1 {
 		t.Fatalf("recorded = %d, want 1", got)
 	}
-	if w := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone,
+	if w := h.do(http.MethodPut, "/api/v1/photos/backup-devices/"+phone,
 		`{"platform":"ios","label":"Phone","backupEnabled":true,"library":{"access":"full","count":1,"safeCount":1,"pendingCount":0}}`,
 	); w.Code != http.StatusNoContent {
 		t.Fatalf("PUT report = %d: %s", w.Code, w.Body.String())
@@ -601,7 +601,7 @@ func TestBackupStatus_SynchronousDeleteAndRestoreReindex(t *testing.T) {
 	if afterTrash.HashEpoch <= before.HashEpoch {
 		t.Errorf("epoch after delete = %d, want > %d", afterTrash.HashEpoch, before.HashEpoch)
 	}
-	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/backup-devices", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET backup-devices = %d: %s", w.Code, w.Body.String())
 	}
@@ -658,7 +658,7 @@ func TestBackupStatus_MoveAndDuplicateMergePreserveStatus(t *testing.T) {
 	if got := h.recordUploads(t, "shared/a.jpg"); got != 1 {
 		t.Fatalf("recorded = %d, want 1", got)
 	}
-	if w := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone,
+	if w := h.do(http.MethodPut, "/api/v1/photos/backup-devices/"+phone,
 		`{"platform":"ios","label":"Phone","backupEnabled":true,"library":{"access":"full","count":1,"safeCount":1,"pendingCount":0}}`,
 	); w.Code != http.StatusNoContent {
 		t.Fatalf("PUT report = %d", w.Code)
@@ -830,7 +830,7 @@ func TestBackupStatus_PerLibrarySummaryPersonalSharedLibraryAndSharedAlbum(t *te
 
 	// Query as Alice: sees Personal (2), Shared library (1), and Vacation (1, excluding Bob's private photo).
 	*h.principal = accessutil.Principal{UserID: alice.ID}
-	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/backup-devices", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("alice GET backup-devices = %d: %s", w.Code, w.Body.String())
 	}
@@ -857,7 +857,7 @@ func TestBackupStatus_PerLibrarySummaryPersonalSharedLibraryAndSharedAlbum(t *te
 
 	// Query as Carol: sees only her empty Personal library, never Family or Vacation.
 	*h.principal = accessutil.Principal{UserID: carol.ID}
-	cw := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	cw := h.do(http.MethodGet, "/api/v1/photos/backup-devices", "")
 	if cw.Code != http.StatusOK {
 		t.Fatalf("carol GET backup-devices = %d: %s", cw.Code, cw.Body.String())
 	}
@@ -873,7 +873,7 @@ func TestBackupStatus_PerLibrarySummaryPersonalSharedLibraryAndSharedAlbum(t *te
 }
 
 // Verifies that an account cannot learn whether another account holds a photo
-// by probing POST /api/v0/photos/known-hashes (online files, edited originals,
+// by probing POST /api/v1/photos/known-hashes (online files, edited originals,
 // unplugged USB drives, trashed files, revoked shares) or /backup-devices.
 func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) {
 	h := newPhotoHarness(t)
@@ -965,7 +965,7 @@ func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) 
 	}
 
 	// 5. Alice registers her phone pointing at USB-ALICE.
-	if w := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone,
+	if w := h.do(http.MethodPut, "/api/v1/photos/backup-devices/"+phone,
 		`{"platform":"ios","label":"Alice Phone","backupEnabled":true,"targetSerial":"USB-ALICE","library":{"access":"full","count":3,"safeCount":3,"pendingCount":0}}`,
 	); w.Code != http.StatusNoContent {
 		t.Fatalf("alice PUT backup-device = %d: %s", w.Code, w.Body.String())
@@ -1012,7 +1012,7 @@ func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) 
 	}
 
 	// Bob cannot view, delete, or overwrite Alice's backup device or learn about USB-ALICE.
-	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/backup-devices", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("bob GET backup-devices = %d", w.Code)
 	}
@@ -1026,7 +1026,7 @@ func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) 
 	if len(bobList.Devices) != 0 || (bobList.Library != nil && len(bobList.Library.OfflineDrives) != 0) {
 		t.Errorf("bob backup-devices leaked Alice's devices or drives: %+v", bobList)
 	}
-	if dw := h.do(http.MethodDelete, "/api/v0/photos/backup-devices/"+phone, ""); dw.Code != http.StatusNotFound {
+	if dw := h.do(http.MethodDelete, "/api/v1/photos/backup-devices/"+phone, ""); dw.Code != http.StatusNotFound {
 		t.Errorf("bob DELETE Alice's client_id = %d, want 404", dw.Code)
 	}
 }

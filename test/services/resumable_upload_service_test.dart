@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/upload_session.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 
@@ -43,7 +44,10 @@ void main() {
     expect(source.headers?['Content-Type'], 'application/octet-stream');
     expect(source.start, 0);
     expect(source.end, 8);
-    expect(source.uri.toString(), contains('/api/v0/files/upload-session/abc'));
+    expect(
+      source.uri.toString(),
+      contains('$apiBasePath/files/upload-session/abc'),
+    );
   });
 
   test('a committed chunk reports the new offset', () async {

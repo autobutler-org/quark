@@ -40,7 +40,7 @@ func TestListAlbumItems_SortByNameAscending(t *testing.T) {
 		})),
 	)
 
-	path := "/api/v0/albums/" + strconv.FormatInt(album.Album.ID, 10) + "/items?sort=name&order=asc"
+	path := "/api/v1/albums/" + strconv.FormatInt(album.Album.ID, 10) + "/items?sort=name&order=asc"
 	w := testkit.DoGet(engine, path)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET %s returned %d: %s", path, w.Code, w.Body.String())

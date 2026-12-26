@@ -79,7 +79,7 @@ func newAlbumTagFixture(t *testing.T) albumTagFixture {
 	}
 	*f.principal = accessutil.Principal{UserID: bob}
 	var collection albums.AlbumJSON
-	if code := f.do(http.MethodPost, "/api/v0/albums", `{"name":"Jpegs","rules":{"fileTypes":["jpg"]}}`, &collection); code != http.StatusCreated {
+	if code := f.do(http.MethodPost, "/api/v1/albums", `{"name":"Jpegs","rules":{"fileTypes":["jpg"]}}`, &collection); code != http.StatusCreated {
 		t.Fatalf("create collection = %d, want 201", code)
 	}
 	f.collection = collection.ID

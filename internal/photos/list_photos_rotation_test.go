@@ -39,7 +39,7 @@ func TestListPhotos_CarriesRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos?sort=name&order=asc", nil)
+	w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos?sort=name&order=asc", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list returned %d: %s", w.Code, w.Body.String())
 	}

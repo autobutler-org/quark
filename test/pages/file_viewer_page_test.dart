@@ -19,6 +19,7 @@ import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/pages/svg_viewer_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -399,7 +400,7 @@ void main() {
       resetSharedHttpClient();
       // The viewer's own download of the opened photo, and its metadata.
       sharedHttpClientFactory = () => MockClient((request) async {
-        if (request.url.path == '/api/v0/photos/metadata') {
+        if (request.url.path == '$apiBasePath/photos/metadata') {
           return http.Response('{}', 404);
         }
         return http.Response.bytes(png, 200);

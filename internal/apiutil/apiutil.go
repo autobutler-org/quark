@@ -1,5 +1,5 @@
 // Package apiutil holds the version-0 HTTP API: one handler package per URL segment under
-// /api/v0, each mounted in internal/server/routes.go, plus shared request helpers for
+// /api/v1, each mounted in internal/server/routes.go, plus shared request helpers for
 // caller identity, path access, photo visibility, and query parsing.
 package apiutil
 
@@ -22,7 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Shared HTTP error sentinels used across /api/v0 handler packages.
+// Shared HTTP error sentinels used across /api/v1 handler packages.
 var (
 	// ErrFileNotFound is answered when a file is absent or unreadable by the caller.
 	ErrFileNotFound = errors.New("file not found")

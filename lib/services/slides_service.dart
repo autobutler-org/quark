@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_node.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/deck_font_registry.dart';
 import 'package:quark/services/files_service.dart';
@@ -220,7 +221,7 @@ class SlidesService {
   /// download of its first [imageHeadLimit] bytes, or null when its header
   /// cannot be read. A failed request throws an [ApiException].
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<SlideImageSize?> readImageSize(
     String path, {
     String? serial,
@@ -259,12 +260,12 @@ class SlidesService {
   /// beside it (#1171). The Quark reads the file in place; nothing is
   /// downloaded here. A refused import throws an [ApiException].
   ///
-  /// api: POST /api/v0/files/import/pptx
+  /// api: POST /api/v1/files/import/pptx
   static Future<PowerPointImport> importPowerPoint(
     String path, {
     String? serial,
   }) => _importSlides(
-    '/api/v0/files/import/pptx',
+    '$apiBasePath/files/import/pptx',
     path,
     serial: serial,
     label: 'PowerPoint',
@@ -274,10 +275,10 @@ class SlidesService {
   /// as a `.qslide` beside it (#3274). The Quark reads the file in place;
   /// nothing is downloaded here. A refused import throws an [ApiException].
   ///
-  /// api: POST /api/v0/files/import/odp
+  /// api: POST /api/v1/files/import/odp
   static Future<PowerPointImport> importOdp(String path, {String? serial}) =>
       _importSlides(
-        '/api/v0/files/import/odp',
+        '$apiBasePath/files/import/odp',
         path,
         serial: serial,
         label: 'ODP',

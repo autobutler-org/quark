@@ -24,7 +24,7 @@ func TestConcurrentAuthStatusBurst(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < perWorker; j++ {
-				hist.add(c.exchange(http.MethodGet, "/api/v0/auth/status", nil, nil))
+				hist.add(c.exchange(http.MethodGet, "/api/v1/auth/status", nil, nil))
 			}
 		}()
 	}
@@ -41,10 +41,10 @@ func TestConcurrentAuthenticatedReads(t *testing.T) {
 	c.ensureSession(t)
 
 	paths := []string{
-		"/api/v0/files",
-		"/api/v0/auth/status",
-		"/api/v0/version",
-		"/api/v0/health",
+		"/api/v1/files",
+		"/api/v1/auth/status",
+		"/api/v1/version",
+		"/api/v1/health",
 	}
 	workers := min(concurrency(), 16)
 	perWorker := min(bursts(), 4)

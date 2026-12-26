@@ -9,7 +9,7 @@ import 'package:quark/services/vault_autofill_app_links_io.dart'
 ///
 /// Contains zero secrets — only the account key, server vault item ID, and
 /// verified `(packageName, sha256CertFingerprints, label)`. `VaultController`
-/// drains pending links into the encrypted vault item (`PUT /api/v0/vault/items/:id`)
+/// drains pending links into the encrypted vault item (`PUT /api/v1/vault/items/:id`)
 /// the next time the vault is unlocked in the app.
 @immutable
 class VaultPendingAndroidAppLink {

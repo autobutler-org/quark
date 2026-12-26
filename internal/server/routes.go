@@ -68,6 +68,7 @@ func setupRoutes(engine *gin.Engine, systemCollector *system.Collector, deps *De
 }
 
 func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *Deps, policies *serverutil.RoutePolicies) huma.API {
+	engine.Use(onlyLegacyRoutes)
 	api := newHumaAPI(engine)
 	// What each account is playing (#4720): reported to the music router, and
 	// read by the thumbnail router so a frame can show that one track's cover.
@@ -210,11 +211,15 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		VFSRegistry: deps.VFSRegistry,
 		RemoteURL:   remoteURL,
 	}
-	// OpenSubsonic music API is served outside /api/v0 at /rest/* behind its
+	// OpenSubsonic music API is served outside /api/v1 at /rest/* behind its
 	// own dedicated token+salt / apiKey device-password middleware (#3003).
 	opensubsonic.Register(engine, opensubsonicDeps)
 
-	group := engine.Group("/api/v0")
+	// Every endpoint is mounted here, under /api/v1, and a new one is /api/v1
+	// only. /api/v0 answers for the endpoints that existed before the move, for
+	// installed clients: legacyAPI serves those listed in legacy_v0_routes.txt
+	// from the same /api/v1 routes. Never add a route to that list (#1355).
+	group := engine.Group(apiPrefix)
 	// Routes not tied to a single drawer app stay accessible to every signed-in
 	// account (each handler still enforces its own path, ownership, or admin checks).
 	apiRouters := []serverutil.Router{
@@ -504,7 +509,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		RemoteURL:   remoteURL,
 	}
 	// OPDS 1.2 (/opds) and OPDS 2.0 (/opds/v2) book catalogs are served outside
-	// /api/v0 behind their shared Basic device-password middleware (#4921, #5483).
+	// /api/v1 behind their shared Basic device-password middleware (#4921, #5483).
 	opds.Register(engine, opdsDeps)
 
 	kosyncDeps := kosync.Deps{
@@ -514,7 +519,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		VFSRegistry: deps.VFSRegistry,
 		RemoteURL:   remoteURL,
 	}
-	// KOReader Progress sync (kosync) is served outside /api/v0 at /kosync/*
+	// KOReader Progress sync (kosync) is served outside /api/v1 at /kosync/*
 	// behind its own x-auth-user / x-auth-key device-password middleware (#4922).
 	kosync.Register(engine, kosyncDeps)
 

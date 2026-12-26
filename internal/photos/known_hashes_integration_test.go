@@ -41,7 +41,7 @@ func (h photoHarness) knownHashes(t *testing.T, hashes ...string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := h.do(http.MethodPost, "/api/v0/photos/known-hashes", string(body))
+	w := h.do(http.MethodPost, "/api/v1/photos/known-hashes", string(body))
 	if w.Code != http.StatusOK {
 		t.Fatalf("known-hashes = %d: %s", w.Code, w.Body.String())
 	}
@@ -132,13 +132,13 @@ func TestKnownHashes_RejectsABadRequest(t *testing.T) {
 		"no hashes key":  `{}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if w := h.do(http.MethodPost, "/api/v0/photos/known-hashes", body); w.Code != http.StatusBadRequest {
+			if w := h.do(http.MethodPost, "/api/v1/photos/known-hashes", body); w.Code != http.StatusBadRequest {
 				t.Errorf("returned %d, want %d: %s", w.Code, http.StatusBadRequest, w.Body.String())
 			}
 		})
 	}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/known-hashes", quoted(tooMany[:1000]...)); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/known-hashes", quoted(tooMany[:1000]...)); w.Code != http.StatusOK {
 		t.Errorf("1000 hashes returned %d, want %d: %s", w.Code, http.StatusOK, w.Body.String())
 	}
 }

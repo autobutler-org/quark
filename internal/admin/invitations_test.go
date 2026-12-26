@@ -45,11 +45,11 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
 	middleware.Use(engine, middleware.Config{Database: database, Policies: policies})
-	adminGroup := engine.Group("/api/v0", middleware.RequireAdmin(database))
+	adminGroup := engine.Group("/api/v1", middleware.RequireAdmin(database))
 	policies.RegisterRouter(adminGroup, router)
 
 	// Create invitation.
-	w := testkit.DoBearer(engine, http.MethodPost, "/api/v0/admin/invitations", setup.SessionToken, map[string]any{
+	w := testkit.DoBearer(engine, http.MethodPost, "/api/v1/admin/invitations", setup.SessionToken, map[string]any{
 		"username": "grandma",
 	})
 	if w.Code != http.StatusCreated {
@@ -87,7 +87,7 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 	}
 
 	// List returns the pending invitation without exposing the secret code.
-	w = testkit.DoBearer(engine, http.MethodGet, "/api/v0/admin/invitations", setup.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodGet, "/api/v1/admin/invitations", setup.SessionToken, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list invitations = %d: %s", w.Code, w.Body.String())
 	}
@@ -103,11 +103,11 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 	}
 
 	// Cancel deletes the invitation and announces account_changed.
-	w = testkit.DoBearer(engine, http.MethodDelete, "/api/v0/admin/invitations/"+strconv.FormatInt(created.ID, 10), setup.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodDelete, "/api/v1/admin/invitations/"+strconv.FormatInt(created.ID, 10), setup.SessionToken, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("cancel invitation = %d: %s", w.Code, w.Body.String())
 	}
-	w = testkit.DoBearer(engine, http.MethodDelete, "/api/v0/admin/invitations/"+strconv.FormatInt(created.ID, 10), setup.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodDelete, "/api/v1/admin/invitations/"+strconv.FormatInt(created.ID, 10), setup.SessionToken, nil)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("cancel missing invitation = %d, want 404", w.Code)
 	}
@@ -129,11 +129,11 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w = testkit.DoBearer(engine, http.MethodGet, "/api/v0/admin/invitations", login.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodGet, "/api/v1/admin/invitations", login.SessionToken, nil)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("non-admin list = %d, want 403", w.Code)
 	}
-	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/admin/invitations", login.SessionToken, map[string]any{"username": "carol"})
+	w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/admin/invitations", login.SessionToken, map[string]any{"username": "carol"})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("non-admin create = %d, want 403", w.Code)
 	}

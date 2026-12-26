@@ -1641,7 +1641,7 @@ class AppSettings {
       '${host.toLowerCase()}:$port';
 
   /// [_certificateKey] for a saved or dialed address, whatever its scheme and
-  /// path: `https://quark.local` and `wss://quark.local/api/v0/events` are the
+  /// path: `https://quark.local` and `wss://quark.local/api/v1/events` are the
   /// same server. Null for an address with no host, such as the web build's
   /// `/`.
   static String? _certificateKeyOf(String? address) {

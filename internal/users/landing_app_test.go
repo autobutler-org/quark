@@ -21,7 +21,7 @@ func putLandingApp(t *testing.T, do func(*http.Request) *httptest.ResponseRecord
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/users/me/landing-app", bytes.NewReader(raw))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/users/me/landing-app", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	return do(req)
 }
@@ -43,7 +43,7 @@ func TestSetLandingApp_BadJSON_And_UnknownApp(t *testing.T) {
 	)
 	do := func(req *http.Request) *httptest.ResponseRecorder { return testkit.Serve(engine, req) }
 
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/users/me/landing-app", bytes.NewBufferString("{bad"))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/users/me/landing-app", bytes.NewBufferString("{bad"))
 	req.Header.Set("Content-Type", "application/json")
 	if w := do(req); w.Code != http.StatusBadRequest {
 		t.Errorf("bad JSON = %d, want 400", w.Code)

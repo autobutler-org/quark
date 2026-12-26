@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 
@@ -67,7 +68,7 @@ void main() {
     );
 
     final url = requests.single.url;
-    expect(url.path, '/api/v0/thumbnails/Camera/IMG_1.HEIC');
+    expect(url.path, '$apiBasePath/thumbnails/Camera/IMG_1.HEIC');
     expect(url.queryParameters['size'], 'preview');
     expect(url.queryParameters['serial'], 'S1');
     expect(bytes, Uint8List.fromList([0xff, 0xd8]));

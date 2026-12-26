@@ -47,7 +47,7 @@ func TestStartImportRoute(t *testing.T) {
 		}
 	}
 	start := func(archive string) (int, map[string]any) {
-		w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/photos/takeout-imports", map[string]string{"archivePath": archive})
+		w := testkit.DoJSON(engine, http.MethodPost, "/api/v1/photos/takeout-imports", map[string]string{"archivePath": archive})
 		var body map[string]any
 		if w.Code == http.StatusAccepted {
 			body = testkit.DecodeJSON[map[string]any](t, w)

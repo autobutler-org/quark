@@ -98,7 +98,7 @@ func (h *readerHarness) get(route string, query ...string) *httptest.ResponseRec
 	for i := 0; i+1 < len(query); i += 2 {
 		q.Set(query[i], query[i+1])
 	}
-	return testkit.DoGet(h.engine, "/api/v0/books/"+route+"?"+q.Encode())
+	return testkit.DoGet(h.engine, "/api/v1/books/"+route+"?"+q.Encode())
 }
 
 func (h *readerHarness) manifest(path string) books.ManifestJSON {

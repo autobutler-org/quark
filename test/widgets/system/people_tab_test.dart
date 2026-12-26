@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -31,11 +32,14 @@ void main() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       final Object? body = switch (request.url.path) {
-        '/api/v0/admin/users' => [
+        '$apiBasePath/admin/users' => [
           {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
         ],
-        '/api/v0/auth/status' => {'setup': true, 'accessRequestsEnabled': true},
-        '/api/v0/admin/groups' => [
+        '$apiBasePath/auth/status' => {
+          'setup': true,
+          'accessRequestsEnabled': true,
+        },
+        '$apiBasePath/admin/groups' => [
           {'id': 1, 'name': 'everyone', 'builtin': true, 'members': []},
           {
             'id': 2,
@@ -46,7 +50,7 @@ void main() {
             ],
           },
         ],
-        '/api/v0/admin/account-requests/history' => [
+        '$apiBasePath/admin/account-requests/history' => [
           {
             'username': 'eli',
             'outcome': 'denied',
@@ -54,7 +58,7 @@ void main() {
             'decidedAt': DateTime.now().toUtc().toIso8601String(),
           },
         ],
-        '/api/v0/admin/activity' => {
+        '$apiBasePath/admin/activity' => {
           'events': [
             {
               'id': 4,
@@ -198,12 +202,12 @@ void main() {
       var decided = false;
       sharedHttpClientFactory = () => MockClient((request) async {
         final path = request.url.path;
-        if (path == '/api/v0/admin/$action/grace') {
+        if (path == '$apiBasePath/admin/$action/grace') {
           decided = true;
           return http.Response('{}', 200);
         }
         final Object? body = switch (path) {
-          '/api/v0/admin/users' => [
+          '$apiBasePath/admin/users' => [
             {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
             if (!decided)
               {
@@ -213,12 +217,12 @@ void main() {
                 'status': 'pending',
               },
           ],
-          '/api/v0/auth/status' => {
+          '$apiBasePath/auth/status' => {
             'setup': true,
             'accessRequestsEnabled': true,
           },
-          '/api/v0/admin/groups' => <Object>[],
-          '/api/v0/admin/account-requests/history' => [
+          '$apiBasePath/admin/groups' => <Object>[],
+          '$apiBasePath/admin/account-requests/history' => [
             if (decided)
               {
                 'username': 'grace',
@@ -297,7 +301,7 @@ void main() {
       sharedHttpClientFactory = () => AuthSaltClient(
         MockClient((request) async {
           final path = request.url.path;
-          if (path == '/api/v0/admin/users' && request.method == 'POST') {
+          if (path == '$apiBasePath/admin/users' && request.method == 'POST') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             createBodies.add(body);
             if (returnBadRequest) {
@@ -317,13 +321,13 @@ void main() {
             return http.Response(jsonEncode(users.last), 201);
           }
           final Object? body = switch (path) {
-            '/api/v0/admin/users' => users,
-            '/api/v0/auth/status' => {
+            '$apiBasePath/admin/users' => users,
+            '$apiBasePath/auth/status' => {
               'setup': true,
               'accessRequestsEnabled': true,
             },
-            '/api/v0/admin/groups' => <Object>[],
-            '/api/v0/admin/account-requests/history' => <Object>[],
+            '$apiBasePath/admin/groups' => <Object>[],
+            '$apiBasePath/admin/account-requests/history' => <Object>[],
             _ => null,
           };
           return body == null
@@ -420,7 +424,8 @@ void main() {
       var approved = false;
       sharedHttpClientFactory = () => MockClient((request) async {
         final path = request.url.path;
-        if (path == '/api/v0/admin/approve/grace' && request.method == 'PUT') {
+        if (path == '$apiBasePath/admin/approve/grace' &&
+            request.method == 'PUT') {
           approveBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
           if (returnBadRequest) {
             return http.Response(jsonEncode({'error': 'unknown app id'}), 400);
@@ -429,7 +434,7 @@ void main() {
           return http.Response('{}', 200);
         }
         final Object? body = switch (path) {
-          '/api/v0/admin/users' => [
+          '$apiBasePath/admin/users' => [
             {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
             if (!approved)
               {
@@ -448,12 +453,12 @@ void main() {
                 'appsCustomized': approveBodies.last['apps'] != null,
               },
           ],
-          '/api/v0/auth/status' => {
+          '$apiBasePath/auth/status' => {
             'setup': true,
             'accessRequestsEnabled': true,
           },
-          '/api/v0/admin/groups' => <Object>[],
-          '/api/v0/admin/account-requests/history' => [
+          '$apiBasePath/admin/groups' => <Object>[],
+          '$apiBasePath/admin/account-requests/history' => [
             if (approved)
               {
                 'username': 'grace',
@@ -546,7 +551,8 @@ void main() {
       final putBodies = <Map<String, Object?>>[];
       sharedHttpClientFactory = () => MockClient((request) async {
         final path = request.url.path;
-        if (path == '/api/v0/admin/users/bob/apps' && request.method == 'PUT') {
+        if (path == '$apiBasePath/admin/users/bob/apps' &&
+            request.method == 'PUT') {
           final body = (jsonDecode(request.body) as Map)
               .cast<String, Object?>();
           putBodies.add(body);
@@ -560,7 +566,7 @@ void main() {
           );
         }
         final Object? body = switch (path) {
-          '/api/v0/admin/users' => [
+          '$apiBasePath/admin/users' => [
             {
               'id': 1,
               'username': 'ada',
@@ -576,13 +582,13 @@ void main() {
               'apps': defaults,
             },
           ],
-          '/api/v0/admin/apps/default' => {'apps': defaults},
-          '/api/v0/auth/status' => {
+          '$apiBasePath/admin/apps/default' => {'apps': defaults},
+          '$apiBasePath/auth/status' => {
             'setup': true,
             'accessRequestsEnabled': true,
           },
-          '/api/v0/admin/groups' => <Object>[],
-          '/api/v0/admin/account-requests/history' => <Object>[],
+          '$apiBasePath/admin/groups' => <Object>[],
+          '$apiBasePath/admin/account-requests/history' => <Object>[],
           _ => null,
         };
         return body == null
@@ -669,7 +675,7 @@ void main() {
 
       sharedHttpClientFactory = () => MockClient((request) async {
         final path = request.url.path;
-        if (path.startsWith('/api/v0/admin/users/') &&
+        if (path.startsWith('$apiBasePath/admin/users/') &&
             path.endsWith('/apps') &&
             request.method == 'PUT') {
           final target = path.split('/')[5];
@@ -683,7 +689,7 @@ void main() {
           return http.Response(jsonEncode({'apps': apps}), 200);
         }
         final Object? body = switch (path) {
-          '/api/v0/admin/users' => [
+          '$apiBasePath/admin/users' => [
             {
               'id': 1,
               'username': 'ada',
@@ -703,12 +709,12 @@ void main() {
                   appsByUser['bob']!.length < GrantableApp.values.length,
             },
           ],
-          '/api/v0/auth/status' => {
+          '$apiBasePath/auth/status' => {
             'setup': true,
             'accessRequestsEnabled': true,
           },
-          '/api/v0/admin/groups' => <Object>[],
-          '/api/v0/admin/account-requests/history' => <Object>[],
+          '$apiBasePath/admin/groups' => <Object>[],
+          '$apiBasePath/admin/account-requests/history' => <Object>[],
           _ => null,
         };
         return body == null
@@ -831,16 +837,16 @@ void main() {
       AppSettings.instance.setApps([AppId.files]);
       sharedHttpClientFactory = () => MockClient((request) async {
         final Object? body = switch (request.url.path) {
-          '/api/v0/admin/users' => [
+          '$apiBasePath/admin/users' => [
             {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
             {'id': 2, 'username': 'bob', 'isAdmin': false, 'status': 'active'},
           ],
-          '/api/v0/auth/status' => {
+          '$apiBasePath/auth/status' => {
             'setup': true,
             'accessRequestsEnabled': true,
           },
-          '/api/v0/admin/groups' => <Object>[],
-          '/api/v0/admin/account-requests/history' => <Object>[],
+          '$apiBasePath/admin/groups' => <Object>[],
+          '$apiBasePath/admin/account-requests/history' => <Object>[],
           _ => null,
         };
         return body == null
@@ -921,7 +927,7 @@ void main() {
       sharedHttpClientFactory = () => AuthSaltClient(
         MockClient((request) async {
           final path = request.url.path;
-          if (path == '/api/v0/admin/users' && request.method == 'POST') {
+          if (path == '$apiBasePath/admin/users' && request.method == 'POST') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             createdBodies.add(body);
             final added = {
@@ -935,7 +941,7 @@ void main() {
             users.add(added);
             return http.Response(jsonEncode(added), 201);
           }
-          if (path == '/api/v0/admin/approve/grace' &&
+          if (path == '$apiBasePath/admin/approve/grace' &&
               request.method == 'PUT') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             approveBodies.add(body);
@@ -946,7 +952,7 @@ void main() {
             grace['landingApp'] = body['landingApp'];
             return http.Response('{}', 200);
           }
-          if (path == '/api/v0/admin/users/bob/apps' &&
+          if (path == '$apiBasePath/admin/users/bob/apps' &&
               request.method == 'PUT') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             appsBodies.add(('bob', body));
@@ -964,19 +970,19 @@ void main() {
             );
           }
           final Object? body = switch (path) {
-            '/api/v0/admin/users' => [
+            '$apiBasePath/admin/users' => [
               for (final u in users)
                 if (u['username'] != 'grace' ||
                     gracePending ||
                     u['status'] == 'active')
                   u,
             ],
-            '/api/v0/auth/status' => {
+            '$apiBasePath/auth/status' => {
               'setup': true,
               'accessRequestsEnabled': true,
             },
-            '/api/v0/admin/groups' => <Object>[],
-            '/api/v0/admin/account-requests/history' => <Object>[],
+            '$apiBasePath/admin/groups' => <Object>[],
+            '$apiBasePath/admin/account-requests/history' => <Object>[],
             _ => null,
           };
           return body == null
@@ -1112,7 +1118,7 @@ void main() {
         MockClient((request) async {
           final path = request.url.path;
           final key = '${request.method} $path';
-          if (key == 'PUT /api/v0/admin/apps/default') {
+          if (key == 'PUT $apiBasePath/admin/apps/default') {
             requests.add(key);
             defaults = ((jsonDecode(request.body) as Map)['apps'] as List)
                 .cast<String>();
@@ -1121,14 +1127,14 @@ void main() {
             }
             return http.Response(jsonEncode({'apps': defaults}), 200);
           }
-          if (key == 'DELETE /api/v0/admin/users/bob/apps') {
+          if (key == 'DELETE $apiBasePath/admin/users/bob/apps') {
             requests.add(key);
             users[1]
               ..['apps'] = defaults
               ..['appsCustomized'] = false;
             return http.Response(jsonEncode(users[1]), 200);
           }
-          if (key == 'POST /api/v0/admin/users') {
+          if (key == 'POST $apiBasePath/admin/users') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             createBodies.add(body);
             users.add({
@@ -1141,14 +1147,14 @@ void main() {
             return http.Response(jsonEncode(users.last), 201);
           }
           final Object? body = switch (path) {
-            '/api/v0/admin/users' => users,
-            '/api/v0/admin/apps/default' => {'apps': defaults},
-            '/api/v0/auth/status' => {
+            '$apiBasePath/admin/users' => users,
+            '$apiBasePath/admin/apps/default' => {'apps': defaults},
+            '$apiBasePath/auth/status' => {
               'setup': true,
               'accessRequestsEnabled': true,
             },
-            '/api/v0/admin/groups' => <Object>[],
-            '/api/v0/admin/account-requests/history' => <Object>[],
+            '$apiBasePath/admin/groups' => <Object>[],
+            '$apiBasePath/admin/account-requests/history' => <Object>[],
             _ => null,
           };
           return body == null
@@ -1199,7 +1205,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AccountAppsDialog), findsNothing);
-      expect(requests, ['PUT /api/v0/admin/apps/default']);
+      expect(requests, ['PUT $apiBasePath/admin/apps/default']);
       expect(defaults, ['files', 'chat', 'vault']);
       expect(
         find.descendant(
@@ -1228,7 +1234,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(requests.last, 'DELETE /api/v0/admin/users/bob/apps');
+      expect(requests.last, 'DELETE $apiBasePath/admin/users/bob/apps');
       expect(find.text('bob uses the default apps now.'), findsOneWidget);
       expect(
         find.descendant(
@@ -1288,18 +1294,21 @@ void main() {
     final promoted = <String>[];
     sharedHttpClientFactory = () => MockClient((request) async {
       if (request.method == 'PUT' &&
-          request.url.path.startsWith('/api/v0/admin/promote/')) {
+          request.url.path.startsWith('$apiBasePath/admin/promote/')) {
         promoted.add(request.url.pathSegments.last);
         return http.Response('{}', 200);
       }
       final Object? body = switch (request.url.path) {
-        '/api/v0/admin/users' => [
+        '$apiBasePath/admin/users' => [
           {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
           {'id': 2, 'username': 'bob', 'isAdmin': false, 'status': 'active'},
         ],
-        '/api/v0/auth/status' => {'setup': true, 'accessRequestsEnabled': true},
-        '/api/v0/admin/groups' => <Object>[],
-        '/api/v0/admin/account-requests/history' => <Object>[],
+        '$apiBasePath/auth/status' => {
+          'setup': true,
+          'accessRequestsEnabled': true,
+        },
+        '$apiBasePath/admin/groups' => <Object>[],
+        '$apiBasePath/admin/account-requests/history' => <Object>[],
         _ => null,
       };
       return body == null
@@ -1351,23 +1360,23 @@ void main() {
     (tester) async {
       sharedHttpClientFactory = () => MockClient((request) async {
         final Object? body = switch (request.url.path) {
-          '/api/v0/admin/users' => [
+          '$apiBasePath/admin/users' => [
             {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
             {'id': 2, 'username': 'bob', 'isAdmin': false, 'status': 'active'},
           ],
-          '/api/v0/auth/status' => {
+          '$apiBasePath/auth/status' => {
             'setup': true,
             'accessRequestsEnabled': true,
           },
-          '/api/v0/admin/groups' => <Object>[],
-          '/api/v0/admin/account-requests/history' => <Object>[],
-          '/api/v0/identity/connect' => {
+          '$apiBasePath/admin/groups' => <Object>[],
+          '$apiBasePath/admin/account-requests/history' => <Object>[],
+          '$apiBasePath/identity/connect' => {
             'homeAddress': 'https://miller.local',
             'fingerprint': 'ABCD-EFGH-IJKL-MNOP',
             'pairingLink':
                 'https://miller.local/connect?id=ABCD-EFGH-IJKL-MNOP',
           },
-          '/api/v0/hostname' => {
+          '$apiBasePath/hostname' => {
             'available': true,
             'hostname': 'miller',
             'advertisedHostname': 'miller',

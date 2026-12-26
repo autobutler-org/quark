@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -81,7 +82,7 @@ class RemoteAccessStatus {
 }
 
 /// What the Quark's remote-access node is doing, as
-/// `GET /api/v0/settings/remote-access/diagnostics` names it (#3613).
+/// `GET /api/v1/settings/remote-access/diagnostics` names it (#3613).
 enum QuarkNodeState {
   /// Not running.
   stopped,
@@ -204,7 +205,7 @@ class RemoteAccessDiagnostics {
   }
 }
 
-/// What `POST /api/v0/settings/remote-access/devices` returns so a phone can
+/// What `POST /api/v1/settings/remote-access/devices` returns so a phone can
 /// join this Quark's tailnet (#2359, #1881).
 class PairedDevice {
   /// A single-use pre-auth key in the Quark's household.
@@ -268,7 +269,7 @@ class CustomDomainRecord {
 }
 
 /// Configured custom subdomain, expected MagicDNS target, and live DNS
-/// verification result returned by `/api/v0/settings/custom-domain` (#1558).
+/// verification result returned by `/api/v1/settings/custom-domain` (#1558).
 class CustomDomainStatus {
   /// Creates a custom domain status snapshot.
   const CustomDomainStatus({
@@ -326,15 +327,15 @@ class CustomDomainStatus {
   }
 }
 
-/// Calls `/api/v0/settings/remote-access` and `/api/v0/settings/custom-domain`
+/// Calls `/api/v1/settings/remote-access` and `/api/v1/settings/custom-domain`
 /// to read and manage remote access and custom domains.
 class RemoteAccessService with AuthenticatedService {
   static final RemoteAccessService instance = RemoteAccessService._();
   RemoteAccessService._();
 
-  /// api: GET /api/v0/settings/remote-access
+  /// api: GET /api/v1/settings/remote-access
   static Future<RemoteAccessStatus> getStatus() async {
-    final uri = apiBaseUri.resolve('/api/v0/settings/remote-access');
+    final uri = apiBaseUri.resolve('$apiBasePath/settings/remote-access');
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
@@ -350,12 +351,12 @@ class RemoteAccessService with AuthenticatedService {
   /// checks that it answers on its remote address, which takes up to five
   /// seconds. Admin only.
   ///
-  /// api: GET /api/v0/settings/remote-access/diagnostics
+  /// api: GET /api/v1/settings/remote-access/diagnostics
   static Future<RemoteAccessDiagnostics> getDiagnostics({
     bool test = false,
   }) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/settings/remote-access/diagnostics${test ? '?test=true' : ''}',
+      '$apiBasePath/settings/remote-access/diagnostics${test ? '?test=true' : ''}',
     );
     final response = await instance.authenticatedGet(uri);
     throwUnlessOk(response, 'Failed to get remote access diagnostics');
@@ -365,9 +366,11 @@ class RemoteAccessService with AuthenticatedService {
 
   /// Asks the Quark, over the home network, for a key this phone can join with.
   ///
-  /// api: POST /api/v0/settings/remote-access/devices
+  /// api: POST /api/v1/settings/remote-access/devices
   static Future<PairedDevice> pairDevice() async {
-    final uri = apiBaseUri.resolve('/api/v0/settings/remote-access/devices');
+    final uri = apiBaseUri.resolve(
+      '$apiBasePath/settings/remote-access/devices',
+    );
     final response = await instance.authenticatedPost(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       // The status is the whole signal: 409 and 503 are retried, and every
@@ -378,9 +381,9 @@ class RemoteAccessService with AuthenticatedService {
     return PairedDevice.fromJson(json);
   }
 
-  /// api: POST /api/v0/settings/remote-access
+  /// api: POST /api/v1/settings/remote-access
   static Future<RemoteAccessStatus> enable() async {
-    final uri = apiBaseUri.resolve('/api/v0/settings/remote-access');
+    final uri = apiBaseUri.resolve('$apiBasePath/settings/remote-access');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -391,9 +394,9 @@ class RemoteAccessService with AuthenticatedService {
     return RemoteAccessStatus.fromJson(json);
   }
 
-  /// api: DELETE /api/v0/settings/remote-access
+  /// api: DELETE /api/v1/settings/remote-access
   static Future<RemoteAccessStatus> disable() async {
-    final uri = apiBaseUri.resolve('/api/v0/settings/remote-access');
+    final uri = apiBaseUri.resolve('$apiBasePath/settings/remote-access');
     final response = await instance.authenticatedDelete(uri);
     throwUnlessOk(response, 'Failed to disable remote access');
     final json = jsonDecode(response.body) as Map<String, dynamic>;
@@ -403,9 +406,9 @@ class RemoteAccessService with AuthenticatedService {
   /// Reads the configured custom domain and checks live DNS CNAME propagation.
   /// Admin only (#1558).
   ///
-  /// api: GET /api/v0/settings/custom-domain
+  /// api: GET /api/v1/settings/custom-domain
   static Future<CustomDomainStatus> getCustomDomain() async {
-    final uri = apiBaseUri.resolve('/api/v0/settings/custom-domain');
+    final uri = apiBaseUri.resolve('$apiBasePath/settings/custom-domain');
     final response = await instance.authenticatedGet(uri);
     throwUnlessOk(response, 'Failed to get custom domain', serverText: false);
     final json = jsonDecode(response.body) as Map<String, dynamic>;
@@ -416,9 +419,9 @@ class RemoteAccessService with AuthenticatedService {
   /// returning updated DNS setup instructions and verification status. Admin
   /// only (#1558).
   ///
-  /// api: PUT /api/v0/settings/custom-domain
+  /// api: PUT /api/v1/settings/custom-domain
   static Future<CustomDomainStatus> setCustomDomain(String domain) async {
-    final uri = apiBaseUri.resolve('/api/v0/settings/custom-domain');
+    final uri = apiBaseUri.resolve('$apiBasePath/settings/custom-domain');
     final response = await instance.authenticatedPut(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -435,9 +438,9 @@ class RemoteAccessService with AuthenticatedService {
 
   /// Clears any configured custom remote-access subdomain. Admin only (#1558).
   ///
-  /// api: DELETE /api/v0/settings/custom-domain
+  /// api: DELETE /api/v1/settings/custom-domain
   static Future<CustomDomainStatus> clearCustomDomain() async {
-    final uri = apiBaseUri.resolve('/api/v0/settings/custom-domain');
+    final uri = apiBaseUri.resolve('$apiBasePath/settings/custom-domain');
     final response = await instance.authenticatedDelete(uri);
     throwUnlessOk(response, 'Failed to clear custom domain', serverText: false);
     final json = jsonDecode(response.body) as Map<String, dynamic>;

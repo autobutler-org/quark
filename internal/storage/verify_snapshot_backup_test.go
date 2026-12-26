@@ -90,7 +90,7 @@ func verify(engine *gin.Engine, serial string) *httptest.ResponseRecorder {
 
 func verifyBody(engine *gin.Engine, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/storage/devices/snapshot-backup/verify",
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup/verify",
 		strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(w, req)

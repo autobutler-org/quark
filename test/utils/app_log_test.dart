@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/app_log.dart';
 import 'package:quark/utils/app_log_config.dart';
 import 'package:quark/utils/app_log_sink.dart';
@@ -73,7 +74,7 @@ void main() {
     log.error(
       'Request failed',
       Exception(
-        'GET https://ada:hunter2@quark.local/api/v0/files?token=abc123&path=/a '
+        'GET https://ada:hunter2@quark.local$apiBasePath/files?token=abc123&path=/a '
         'Authorization: Bearer eyJhbGciOi.payload.sig '
         '{"password": "correct horse", "refresh_token":"r3fr3sh"} '
         'Cookie: session=deadbeef',
@@ -94,7 +95,7 @@ void main() {
     // What makes the entry worth reading is still there.
     expect(
       entry,
-      contains('https://[redacted]@quark.local/api/v0/files/[path]'),
+      contains('https://[redacted]@quark.local$apiBasePath/files/[path]'),
     );
   });
 
@@ -103,9 +104,9 @@ void main() {
     // The secret must be gone; the rest says what went wrong.
     const cases = <String, (String, String, String)>{
       'a session token in a query': (
-        'GET https://quark.local/api/v0/photos?token=s3ss10n failed',
+        'GET https://quark.local$apiBasePath/photos?token=s3ss10n failed',
         's3ss10n',
-        'GET https://quark.local/api/v0/photos/[path] failed',
+        'GET https://quark.local$apiBasePath/photos/[path] failed',
       ),
       'a password in a JSON body': (
         '400: {password: hunter2}',
@@ -133,9 +134,9 @@ void main() {
         'loaded private-key=[redacted]',
       ),
       'a file name in a URL path': (
-        'GET https://quark.local/api/v0/files/Family/Grandma.jpg: 404',
+        'GET https://quark.local$apiBasePath/files/Family/Grandma.jpg: 404',
         'Grandma',
-        'GET https://quark.local/api/v0/files/[path]: 404',
+        'GET https://quark.local$apiBasePath/files/[path]: 404',
       ),
       'a folder path on the device': (
         'PathNotFoundException: Cannot open file, path = /home/ada/Taxes/2026',

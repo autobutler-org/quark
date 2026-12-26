@@ -1,4 +1,4 @@
-/// Where the photo and video space went, as `GET /api/v0/photos/storage`
+/// Where the photo and video space went, as `GET /api/v1/photos/storage`
 /// reports it (#4189): the caller's totals per drive, an admin's split by
 /// account, and what each drive's trash holds.
 class PhotoStorageUsage {

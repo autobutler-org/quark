@@ -20,7 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 )
 
-// These tests pin the HTTP contract of /api/v0/videos over sprocket's corpus
+// These tests pin the HTTP contract of /api/v1/videos over sprocket's corpus
 // (#3412): the status codes, the JSON field names and units, and the error
 // mapping are Quark's, and sprocket only returns typed errors and a probe
 // result. A sprocket bump that changes any of them fails here, by field.
@@ -196,7 +196,7 @@ func TestContractMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			w := h.get("/api/v0/videos/metadata?relPath=" + rel + "&serial=" + testSerial)
+			w := h.get("/api/v1/videos/metadata?relPath=" + rel + "&serial=" + testSerial)
 			if w.Code != http.StatusOK {
 				t.Fatalf("metadata = %d, want 200: %s", w.Code, w.Body.String())
 			}
@@ -244,7 +244,7 @@ func TestContractMetadataErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	metadata := func(query string) (int, []byte) {
-		w := h.get("/api/v0/videos/metadata" + query)
+		w := h.get("/api/v1/videos/metadata" + query)
 		return w.Code, w.Body.Bytes()
 	}
 	of := func(name string) string {
@@ -297,7 +297,7 @@ func TestContractMetadataErrors(t *testing.T) {
 // optional drop-disclosure fields when converting drops content.
 func (h harness) formatsOf(t *testing.T, query string) []string {
 	t.Helper()
-	w := h.get("/api/v0/videos/transcode/formats" + query)
+	w := h.get("/api/v1/videos/transcode/formats" + query)
 	if w.Code != http.StatusOK {
 		t.Fatalf("formats = %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -364,12 +364,12 @@ func TestContractTranscodeFormats(t *testing.T) {
 		{"cut.mp4", "damaged"},
 	} {
 		t.Run(c.file, func(t *testing.T) {
-			w := h.get("/api/v0/videos/transcode/formats?relPath=" + contractDir + "/" + c.file + "&serial=" + testSerial)
+			w := h.get("/api/v1/videos/transcode/formats?relPath=" + contractDir + "/" + c.file + "&serial=" + testSerial)
 			refusalBody(t, "formats", w.Code, w.Body.Bytes(), c.reason)
 		})
 	}
 	t.Run("a file that is not there", func(t *testing.T) {
-		w := h.get("/api/v0/videos/transcode/formats?relPath=" + contractDir + "/gone.mp4&serial=" + testSerial)
+		w := h.get("/api/v1/videos/transcode/formats?relPath=" + contractDir + "/gone.mp4&serial=" + testSerial)
 		errorBody(t, "formats", w.Code, http.StatusNotFound, w.Body.Bytes())
 	})
 }

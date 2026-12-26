@@ -26,7 +26,7 @@ import 'package:quark/utils/jpeg_exif.dart';
 /// The fetch, conversion and save are parameters so a test runs without a
 /// Quark, a decoder or a save dialog.
 ///
-/// api: GET /api/v0/files/download
+/// api: GET /api/v1/files/download
 Future<PhotoJpegDownload> downloadPhotoAsJpeg({
   required String path,
   required String? serial,

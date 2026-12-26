@@ -14,7 +14,7 @@ type DoctorDeps struct {
 	Doctor *doctorutil.Cache
 }
 
-// NewDoctorRouter constructs the router serving GET /api/v0/doctor.
+// NewDoctorRouter constructs the router serving GET /api/v1/doctor.
 func NewDoctorRouter(deps DoctorDeps) serverutil.Router {
 	cache := deps.Doctor
 	if cache == nil {

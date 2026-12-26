@@ -54,7 +54,7 @@ func TestListSessions_ReturnsSessions(t *testing.T) {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
-	w := doAuthRequest(engine, http.MethodGet, "/api/v0/auth/sessions")
+	w := doAuthRequest(engine, http.MethodGet, "/api/v1/auth/sessions")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /auth/sessions returned %d: %s", w.Code, w.Body.String())
 	}
@@ -92,7 +92,7 @@ func TestListSessions_EmptyWhenNoActiveSessions(t *testing.T) {
 		testkit.WithRouter(auth.NewRouter(auth.Deps{Database: database})),
 	)
 
-	w := doAuthRequest(engine, http.MethodGet, "/api/v0/auth/sessions")
+	w := doAuthRequest(engine, http.MethodGet, "/api/v1/auth/sessions")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /auth/sessions returned %d: %s", w.Code, w.Body.String())
 	}
@@ -124,7 +124,7 @@ func TestRevokeAllSessions_KeepsCaller(t *testing.T) {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
-	w := doAuthRequest(engine, http.MethodDelete, "/api/v0/auth/sessions")
+	w := doAuthRequest(engine, http.MethodDelete, "/api/v1/auth/sessions")
 	if w.Code != http.StatusOK {
 		t.Fatalf("DELETE /auth/sessions returned %d: %s", w.Code, w.Body.String())
 	}
@@ -172,7 +172,7 @@ func TestRevokeSession_ByID(t *testing.T) {
 	_ = sessions
 
 	// Find the session ID from the list response directly.
-	w := doAuthRequest(engine, http.MethodGet, "/api/v0/auth/sessions")
+	w := doAuthRequest(engine, http.MethodGet, "/api/v1/auth/sessions")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list returned %d", w.Code)
 	}
@@ -188,7 +188,7 @@ func TestRevokeSession_ByID(t *testing.T) {
 	// Pick the last session (the one we added).
 	sessionID := listBody.Sessions[len(listBody.Sessions)-1].ID
 
-	w2 := doAuthRequest(engine, http.MethodDelete, "/api/v0/auth/sessions/"+sessionID)
+	w2 := doAuthRequest(engine, http.MethodDelete, "/api/v1/auth/sessions/"+sessionID)
 	if w2.Code != http.StatusOK {
 		t.Fatalf("DELETE /auth/sessions/%s returned %d: %s", sessionID, w2.Code, w2.Body.String())
 	}
@@ -199,7 +199,7 @@ func TestRevokeSession_ByID(t *testing.T) {
 func TestRevokeSession_NotFound(t *testing.T) {
 	engine, _, _ := newSessionsTestEngine(t)
 
-	w := doAuthRequest(engine, http.MethodDelete, "/api/v0/auth/sessions/nonexistent-session-id")
+	w := doAuthRequest(engine, http.MethodDelete, "/api/v1/auth/sessions/nonexistent-session-id")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}

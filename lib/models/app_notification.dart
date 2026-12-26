@@ -81,7 +81,7 @@ enum NotificationType {
 }
 
 /// One thing the Quark has to tell this account, from
-/// `GET /api/v0/notifications`. It carries no title or body: the app writes
+/// `GET /api/v1/notifications`. It carries no title or body: the app writes
 /// the copy from [type].
 @immutable
 class AppNotification {
@@ -253,7 +253,7 @@ class AppNotification {
   }
 }
 
-/// What `GET /api/v0/notifications` answers: the account's [notifications]
+/// What `GET /api/v1/notifications` answers: the account's [notifications]
 /// and when the list next changes without an event saying so.
 @immutable
 class NotificationList {
@@ -299,7 +299,7 @@ class NotificationQuietHours {
   /// Signed offset from UTC in minutes (-720..840).
   final int utcOffsetMinutes;
 
-  /// Parses quiet hours from `/api/v0/settings/me` JSON.
+  /// Parses quiet hours from `/api/v1/settings/me` JSON.
   factory NotificationQuietHours.fromJson(Object? json) {
     if (json is! Map<String, dynamic>) {
       return const NotificationQuietHours();
@@ -322,7 +322,7 @@ class NotificationQuietHours {
     );
   }
 
-  /// Serializes quiet hours for `PUT /api/v0/settings/me`.
+  /// Serializes quiet hours for `PUT /api/v1/settings/me`.
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
     'startMinute': startMinute,

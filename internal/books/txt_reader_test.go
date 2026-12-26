@@ -162,7 +162,7 @@ func TestPlainTextBook_ExcludedFromLibraryAndShownInContinueReading(t *testing.T
 
 	listBookPaths := func() []string {
 		t.Helper()
-		w := testkit.DoGet(engine, "/api/v0/books")
+		w := testkit.DoGet(engine, "/api/v1/books")
 		var listed []books.BookJSON
 		if err := json.Unmarshal(w.Body.Bytes(), &listed); w.Code != http.StatusOK || err != nil {
 			t.Fatalf("GET /books = %d %s: %v", w.Code, w.Body.String(), err)
@@ -188,9 +188,9 @@ func TestPlainTextBook_ExcludedFromLibraryAndShownInContinueReading(t *testing.T
 	}
 
 	// Saving reading state for the .txt puts it on Continue reading
-	// (GET /api/v0/reading/recent) while keeping it out of GET /api/v0/books.
+	// (GET /api/v1/reading/recent) while keeping it out of GET /api/v1/books.
 	saveBody := `{"relPath":"novels/the-lighthouse.txt","locator":"{\"chapter\":1,\"block\":0,\"offset\":0}","progress":0.35,"deviceName":"Laptop"}`
-	if w := testkit.DoJSON(engine, http.MethodPut, "/api/v0/reading", saveBody); w.Code != http.StatusOK {
+	if w := testkit.DoJSON(engine, http.MethodPut, "/api/v1/reading", saveBody); w.Code != http.StatusOK {
 		t.Fatalf("PUT /reading = %d %s, want 200", w.Code, w.Body.String())
 	}
 
@@ -198,7 +198,7 @@ func TestPlainTextBook_ExcludedFromLibraryAndShownInContinueReading(t *testing.T
 		t.Fatalf("after saving reading state GET /books = %v, want [library/small.epub]", got)
 	}
 
-	w := testkit.DoGet(engine, "/api/v0/reading/recent")
+	w := testkit.DoGet(engine, "/api/v1/reading/recent")
 	var recent []reading.Recent
 	if err := json.Unmarshal(w.Body.Bytes(), &recent); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /reading/recent = %d %s: %v", w.Code, w.Body.String(), err)
@@ -209,10 +209,10 @@ func TestPlainTextBook_ExcludedFromLibraryAndShownInContinueReading(t *testing.T
 
 	// Marking finished takes the .txt off Continue reading.
 	finishBody := `{"relPath":"novels/the-lighthouse.txt","finished":true}`
-	if w := testkit.DoJSON(engine, http.MethodPut, "/api/v0/reading/finished", finishBody); w.Code != http.StatusOK {
+	if w := testkit.DoJSON(engine, http.MethodPut, "/api/v1/reading/finished", finishBody); w.Code != http.StatusOK {
 		t.Fatalf("PUT /reading/finished = %d %s, want 200", w.Code, w.Body.String())
 	}
-	w = testkit.DoGet(engine, "/api/v0/reading/recent")
+	w = testkit.DoGet(engine, "/api/v1/reading/recent")
 	if err := json.Unmarshal(w.Body.Bytes(), &recent); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /reading/recent after finish = %d %s: %v", w.Code, w.Body.String(), err)
 	}

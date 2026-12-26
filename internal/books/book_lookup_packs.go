@@ -101,7 +101,7 @@ type BookLookupInstalledPack struct {
 }
 
 // BookLookupResponse is the JSON payload returned by
-// POST /api/v0/books/dictionary/lookup.
+// POST /api/v1/books/dictionary/lookup.
 type BookLookupResponse struct {
 	Found              bool                   `json:"found"`
 	PackMissing        bool                   `json:"packMissing"`

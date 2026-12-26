@@ -101,7 +101,7 @@ func (h accessHarness) get(path string) *httptest.ResponseRecorder {
 // names lists a folder and returns the entry names, sorted.
 func (h accessHarness) names(t *testing.T, rootDir string) []string {
 	t.Helper()
-	w := h.get("/api/v0/files?rootDir=" + url.QueryEscape(rootDir))
+	w := h.get("/api/v1/files?rootDir=" + url.QueryEscape(rootDir))
 	if w.Code != http.StatusOK {
 		t.Fatalf("list %q returned %d: %s", rootDir, w.Code, w.Body.String())
 	}
@@ -169,10 +169,10 @@ func TestAccess_NoRowsListsAnEmptyRoot(t *testing.T) {
 		t.Errorf("root listing = %v, want empty", got)
 	}
 	h.expectStatus(t, http.StatusNotFound,
-		"/api/v0/files?rootDir=dir",
-		"/api/v0/files/stat?filePath=a.txt",
-		"/api/v0/files/download?filePath=a.txt",
-		"/api/v0/files/download?filePath=dir",
+		"/api/v1/files?rootDir=dir",
+		"/api/v1/files/stat?filePath=a.txt",
+		"/api/v1/files/download?filePath=a.txt",
+		"/api/v1/files/download?filePath=dir",
 	)
 }
 
@@ -191,19 +191,19 @@ func TestAccess_ReadShareCanListAndDownload(t *testing.T) {
 	if got, want := h.names(t, "shared"), []string{"a.zip", "f.txt", "sub"}; !slices.Equal(got, want) {
 		t.Errorf("shared listing = %v, want %v", got, want)
 	}
-	w := h.get("/api/v0/files/download?filePath=shared/f.txt")
+	w := h.get("/api/v1/files/download?filePath=shared/f.txt")
 	if w.Code != http.StatusOK || w.Body.String() != "fixture shared/f.txt" {
 		t.Errorf("download = %d %q", w.Code, w.Body.String())
 	}
 	h.expectStatus(t, http.StatusOK,
-		"/api/v0/files/stat?filePath=shared/sub/g.txt",
-		"/api/v0/files/list-archive?filePath=shared/a.zip",
-		"/api/v0/files/download-archive-file?filePath=shared/a.zip&entryPath=inside.txt",
+		"/api/v1/files/stat?filePath=shared/sub/g.txt",
+		"/api/v1/files/list-archive?filePath=shared/a.zip",
+		"/api/v1/files/download-archive-file?filePath=shared/a.zip&entryPath=inside.txt",
 	)
 	h.expectStatus(t, http.StatusNotFound,
-		"/api/v0/files/download?filePath=other.txt",
-		"/api/v0/files/list-archive?filePath=private/b.zip",
-		"/api/v0/files/download-archive-file?filePath=private/b.zip&entryPath=inside.txt",
+		"/api/v1/files/download?filePath=other.txt",
+		"/api/v1/files/list-archive?filePath=private/b.zip",
+		"/api/v1/files/download-archive-file?filePath=private/b.zip&entryPath=inside.txt",
 	)
 }
 
@@ -225,10 +225,10 @@ func TestAccess_DeepShareShowsBreadcrumbs(t *testing.T) {
 		}
 	}
 	h.expectStatus(t, http.StatusNotFound,
-		"/api/v0/files?rootDir=Work",
-		"/api/v0/files?rootDir=Family/Alice",
-		"/api/v0/files/stat?filePath=Family",
-		"/api/v0/files/download?filePath=Family/notes.txt",
+		"/api/v1/files?rootDir=Work",
+		"/api/v1/files?rootDir=Family/Alice",
+		"/api/v1/files/stat?filePath=Family",
+		"/api/v1/files/download?filePath=Family/notes.txt",
 	)
 }
 
@@ -245,10 +245,10 @@ func TestAccess_SymlinkOutOfAShareIsNotFound(t *testing.T) {
 	if got, want := h.names(t, "shared"), []string{"f.txt"}; !slices.Equal(got, want) {
 		t.Errorf("shared listing = %v, want %v", got, want)
 	}
-	h.expectStatus(t, http.StatusNotFound, "/api/v0/files/download?filePath=shared/link.txt")
+	h.expectStatus(t, http.StatusNotFound, "/api/v1/files/download?filePath=shared/link.txt")
 
 	// Downloading the folder zips it; the link must not carry the secret in.
-	w := h.get("/api/v0/files/download?filePath=shared")
+	w := h.get("/api/v1/files/download?filePath=shared")
 	if w.Code != http.StatusOK {
 		t.Fatalf("folder download = %d: %s", w.Code, w.Body.String())
 	}
@@ -272,21 +272,21 @@ func TestAccess_UnknownSerialIsNotFound(t *testing.T) {
 	writeFixture(t, h.filesDir, "a.txt")
 	h.grant(t, "", accessutil.Owner)
 
-	h.expectStatus(t, http.StatusOK, "/api/v0/files/download?filePath=a.txt")
+	h.expectStatus(t, http.StatusOK, "/api/v1/files/download?filePath=a.txt")
 	h.expectStatus(t, http.StatusNotFound,
-		"/api/v0/files/download?filePath=a.txt&serial=NOPE",
-		"/api/v0/files/stat?filePath=a.txt&serial=NOPE",
+		"/api/v1/files/download?filePath=a.txt&serial=NOPE",
+		"/api/v1/files/stat?filePath=a.txt&serial=NOPE",
 	)
 }
 
 func (h accessHarness) move(oldPath, newPath string) *httptest.ResponseRecorder {
 	body, _ := json.Marshal(map[string]string{"oldFilePath": oldPath, "newFilePath": newPath})
-	return doRequest(h.engine, http.MethodPut, "/api/v0/files", bytes.NewReader(body), "application/json")
+	return doRequest(h.engine, http.MethodPut, "/api/v1/files", bytes.NewReader(body), "application/json")
 }
 
 // newFolder creates name inside dir; "/" is the root.
 func (h accessHarness) newFolder(dir, name string) *httptest.ResponseRecorder {
-	return doRequest(h.engine, http.MethodPost, "/api/v0/files/folder/"+dir,
+	return doRequest(h.engine, http.MethodPost, "/api/v1/files/folder/"+dir,
 		strings.NewReader("folderName="+url.QueryEscape(name)), "application/x-www-form-urlencoded")
 }
 
@@ -296,7 +296,7 @@ func (h accessHarness) post(path string) *httptest.ResponseRecorder {
 
 func (h accessHarness) del(rootDir, name string) *httptest.ResponseRecorder {
 	return doRequest(h.engine, http.MethodDelete,
-		"/api/v0/files?rootDir="+url.QueryEscape(rootDir)+"&filePaths="+url.QueryEscape(name), nil, "")
+		"/api/v1/files?rootDir="+url.QueryEscape(rootDir)+"&filePaths="+url.QueryEscape(name), nil, "")
 }
 
 // levels returns every row as rel_path → level.
@@ -347,14 +347,14 @@ func TestAccess_ReadShareCannotChange(t *testing.T) {
 		"move":       h.move("shared/f.txt", "shared/g.txt"),
 		"delete":     h.del("shared", "f.txt"),
 		"new folder": h.newFolder("shared", "new"),
-		"extract":    h.post("/api/v0/files/extract?filePath=shared/a.zip"),
-		"convert":    h.post("/api/v0/files/convert/xlsx?filePath=shared/book.xlsx"),
+		"extract":    h.post("/api/v1/files/extract?filePath=shared/a.zip"),
+		"convert":    h.post("/api/v1/files/convert/xlsx?filePath=shared/book.xlsx"),
 	})
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
 		"move from outside": h.move("other/o.txt", "shared/o.txt"),
 		"delete outside":    h.del("other", "o.txt"),
 		"folder outside":    h.newFolder("other", "new"),
-		"extract outside":   h.post("/api/v0/files/extract?filePath=other/o.zip"),
+		"extract outside":   h.post("/api/v1/files/extract?filePath=other/o.zip"),
 	})
 	expectExists(t, h.filesDir, "shared/f.txt", "other/o.txt")
 	if _, err := os.Lstat(filepath.Join(h.filesDir, "shared", "a")); err == nil {
@@ -376,7 +376,7 @@ func TestAccess_WriteShareOwnsWhatItCreates(t *testing.T) {
 	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
 		"new folder":      h.newFolder("shared", "new"),
 		"existing folder": h.newFolder("shared", "existing"),
-		"extract":         h.post("/api/v0/files/extract?filePath=shared/a.zip"),
+		"extract":         h.post("/api/v1/files/extract?filePath=shared/a.zip"),
 	})
 	if w := h.move("shared/f.txt", "shared/new/f.txt"); w.Code != http.StatusOK {
 		t.Fatalf("move within the share = %d: %s", w.Code, w.Body.String())
@@ -405,7 +405,7 @@ func (h accessHarness) as(principal accessutil.Principal) {
 // upload sends one multipart file into dir; "" is the top-level directory.
 func (h accessHarness) upload(t *testing.T, dir, name string, overwrite bool) *httptest.ResponseRecorder {
 	t.Helper()
-	target := "/api/v0/files/upload"
+	target := "/api/v1/files/upload"
 	if dir != "" {
 		target += "/" + dir
 	}
@@ -419,7 +419,7 @@ func (h accessHarness) upload(t *testing.T, dir, name string, overwrite bool) *h
 // land it under a free name if the one it has is taken.
 func (h accessHarness) uploadKeepingBoth(t *testing.T, dir, name string) *httptest.ResponseRecorder {
 	t.Helper()
-	target := "/api/v0/files/upload"
+	target := "/api/v1/files/upload"
 	if dir != "" {
 		target += "/" + dir
 	}
@@ -518,7 +518,7 @@ func TestAccess_UploadSessionBelongsToItsOpener(t *testing.T) {
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
 		"get":    getSession(t, h.engine, id),
 		"chunk":  putChunk(t, h.engine, id, 0, 3, 4, []byte("abcd")),
-		"delete": doRequest(h.engine, http.MethodDelete, "/api/v0/files/upload-session/"+id, nil, ""),
+		"delete": doRequest(h.engine, http.MethodDelete, "/api/v1/files/upload-session/"+id, nil, ""),
 	})
 
 	h.as(bob)
@@ -585,7 +585,7 @@ func TestAccess_AdminMutationsWriteNoRows(t *testing.T) {
 
 	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
 		"new folder": h.newFolder("/", "new"),
-		"extract":    h.post("/api/v0/files/extract?filePath=a.zip"),
+		"extract":    h.post("/api/v1/files/extract?filePath=a.zip"),
 	})
 	if w := h.move("f.txt", "new/f.txt"); w.Code != http.StatusOK {
 		t.Fatalf("move = %d: %s", w.Code, w.Body.String())
@@ -608,9 +608,9 @@ func TestAccess_AdminSeesEverything(t *testing.T) {
 		t.Errorf("admin root listing = %v, want %v", got, want)
 	}
 	h.expectStatus(t, http.StatusOK,
-		"/api/v0/files?rootDir=dir",
-		"/api/v0/files/stat?filePath=dir/b.txt",
-		"/api/v0/files/download?filePath=dir/b.txt",
+		"/api/v1/files?rootDir=dir",
+		"/api/v1/files/stat?filePath=dir/b.txt",
+		"/api/v1/files/download?filePath=dir/b.txt",
 	)
 	if n := h.rowCount(t); n != 0 {
 		t.Errorf("path_access rows after admin requests = %d, want 0", n)

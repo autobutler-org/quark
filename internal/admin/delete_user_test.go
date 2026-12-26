@@ -28,7 +28,7 @@ func TestDeleteUser_Endpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := h.do(http.MethodDelete, "/api/v0/admin/users/member")
+	w := h.do(http.MethodDelete, "/api/v1/admin/users/member")
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete = %d: %s", w.Code, w.Body.String())
 	}
@@ -55,10 +55,10 @@ func TestDeleteUser_Endpoint(t *testing.T) {
 		t.Errorf("admin's rows = %+v, want owner of member", rows)
 	}
 
-	if w := h.do(http.MethodDelete, "/api/v0/admin/users/member"); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodDelete, "/api/v1/admin/users/member"); w.Code != http.StatusNotFound {
 		t.Errorf("delete again = %d, want 404", w.Code)
 	}
-	self := h.do(http.MethodDelete, "/api/v0/admin/users/admin")
+	self := h.do(http.MethodDelete, "/api/v1/admin/users/admin")
 	if self.Code != http.StatusBadRequest || errorText(t, self) != authutil.ErrSelfAction.Error() {
 		t.Errorf("delete self = %d %s, want 400", self.Code, self.Body.String())
 	}
@@ -77,7 +77,7 @@ func TestDeleteUser_OnlyActiveAdminIsConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := h.do(http.MethodDelete, "/api/v0/admin/users/boss")
+	w := h.do(http.MethodDelete, "/api/v1/admin/users/boss")
 	if w.Code != http.StatusConflict || errorText(t, w) != authutil.ErrLastAdmin.Error() {
 		t.Errorf("delete the only active admin = %d %s, want 409", w.Code, w.Body.String())
 	}

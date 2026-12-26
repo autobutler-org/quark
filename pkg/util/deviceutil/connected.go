@@ -8,7 +8,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 )
 
-// Connected devices are the HTTP peers behind /api/v0/devices, one
+// Connected devices are the HTTP peers behind /api/v1/devices, one
 // connected_devices row per (IP address, User-Agent), not storage. Every
 // request upserts a row, so without a bound one client cycling its
 // User-Agent, or a crowd of clients, would grow the table forever (#2756).

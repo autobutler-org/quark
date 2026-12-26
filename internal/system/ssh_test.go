@@ -67,7 +67,7 @@ type statusBody struct {
 
 func (h sshHarness) status(t *testing.T) statusBody {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/ssh/status", "")
+	w := h.do(http.MethodGet, "/api/v1/ssh/status", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
@@ -111,19 +111,19 @@ func TestSSH_Endpoints(t *testing.T) {
 
 	for body, action := range map[string]string{`{"enabled":true}`: "enable", `{"enabled":false}`: "disable"} {
 		*h.calls = nil
-		if w := h.do(http.MethodPut, "/api/v0/ssh/enabled", body); w.Code != http.StatusOK {
+		if w := h.do(http.MethodPut, "/api/v1/ssh/enabled", body); w.Code != http.StatusOK {
 			t.Fatalf("PUT enabled %s = %d: %s", body, w.Code, w.Body.String())
 		}
 		if !slices.Equal(*h.calls, []string{action}) {
 			t.Errorf("PUT enabled %s ran %v, want [%s]", body, *h.calls, action)
 		}
 	}
-	if w := h.do(http.MethodPut, "/api/v0/ssh/enabled", `{}`); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPut, "/api/v1/ssh/enabled", `{}`); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT enabled without a value = %d, want 400", w.Code)
 	}
 
 	line, fingerprint := publicKeyLine(t)
-	w := h.do(http.MethodPost, "/api/v0/ssh/keys", jsonBody(t, map[string]string{"key": line}))
+	w := h.do(http.MethodPost, "/api/v1/ssh/keys", jsonBody(t, map[string]string{"key": line}))
 	if w.Code != http.StatusCreated {
 		t.Fatalf("POST key = %d: %s", w.Code, w.Body.String())
 	}
@@ -134,24 +134,24 @@ func TestSSH_Endpoints(t *testing.T) {
 	if added.Fingerprint != fingerprint || added.Comment != "admin@laptop" {
 		t.Errorf("added = %+v", added)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/ssh/keys", jsonBody(t, map[string]string{"key": line})); w.Code != http.StatusConflict {
+	if w := h.do(http.MethodPost, "/api/v1/ssh/keys", jsonBody(t, map[string]string{"key": line})); w.Code != http.StatusConflict {
 		t.Errorf("POST the same key = %d, want 409", w.Code)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/ssh/keys", `{"key":"not a key"}`); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/ssh/keys", `{"key":"not a key"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("POST garbage = %d, want 400", w.Code)
 	}
 	if got := h.status(t); len(got.Keys) != 1 || got.Keys[0].Fingerprint != fingerprint {
 		t.Errorf("keys = %+v", got.Keys)
 	}
 
-	removePath := "/api/v0/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint)
+	removePath := "/api/v1/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint)
 	if w := h.do(http.MethodDelete, removePath, ""); w.Code != http.StatusOK {
 		t.Fatalf("DELETE key = %d: %s", w.Code, w.Body.String())
 	}
 	if w := h.do(http.MethodDelete, removePath, ""); w.Code != http.StatusNotFound {
 		t.Errorf("DELETE it again = %d, want 404", w.Code)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/ssh/keys", ""); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodDelete, "/api/v1/ssh/keys", ""); w.Code != http.StatusBadRequest {
 		t.Errorf("DELETE without a fingerprint = %d, want 400", w.Code)
 	}
 }
@@ -166,9 +166,9 @@ func TestSSH_Unavailable(t *testing.T) {
 	}
 	line, fingerprint := publicKeyLine(t)
 	for _, r := range []struct{ method, path, body string }{
-		{http.MethodPut, "/api/v0/ssh/enabled", `{"enabled":true}`},
-		{http.MethodPost, "/api/v0/ssh/keys", jsonBody(t, map[string]string{"key": line})},
-		{http.MethodDelete, "/api/v0/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint), ""},
+		{http.MethodPut, "/api/v1/ssh/enabled", `{"enabled":true}`},
+		{http.MethodPost, "/api/v1/ssh/keys", jsonBody(t, map[string]string{"key": line})},
+		{http.MethodDelete, "/api/v1/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint), ""},
 	} {
 		if w := h.do(r.method, r.path, r.body); w.Code != http.StatusConflict {
 			t.Errorf("%s %s = %d, want 409", r.method, r.path, w.Code)
@@ -183,7 +183,7 @@ func TestSSH_MultiInstance(t *testing.T) {
 	engine := testkit.NewTestEngine(
 		testkit.WithRouter(syspkg.NewSSHRouter(syspkg.SSHDeps{SSHSystem: syspkg.UnavailableSSHSystem(syspkg.ReasonMultiInstance)})),
 	)
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/ssh/status", "")
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/ssh/status", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /ssh/status = %d: %s", w.Code, w.Body.String())
 	}
@@ -197,9 +197,9 @@ func TestSSH_MultiInstance(t *testing.T) {
 
 	line, fingerprint := publicKeyLine(t)
 	for _, r := range []struct{ method, path, body string }{
-		{http.MethodPut, "/api/v0/ssh/enabled", `{"enabled":true}`},
-		{http.MethodPost, "/api/v0/ssh/keys", jsonBody(t, map[string]string{"key": line})},
-		{http.MethodDelete, "/api/v0/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint), ""},
+		{http.MethodPut, "/api/v1/ssh/enabled", `{"enabled":true}`},
+		{http.MethodPost, "/api/v1/ssh/keys", jsonBody(t, map[string]string{"key": line})},
+		{http.MethodDelete, "/api/v1/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint), ""},
 	} {
 		w := testkit.DoJSON(engine, r.method, r.path, r.body)
 		if w.Code != http.StatusConflict {

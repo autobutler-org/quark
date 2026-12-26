@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/file_versions_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -41,7 +42,7 @@ void main() {
     final versions = await FileVersionsService.list('Docs/notes.md');
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/versions');
+    expect(requests.single.url.path, '$apiBasePath/versions');
     expect(requests.single.url.queryParameters, {'path': 'Docs/notes.md'});
     expect(versions.map((v) => v.id), ['v2', 'v1']);
     expect(versions.first.createdAt, DateTime.utc(2026, 10, 10, 9, 30));
@@ -71,7 +72,7 @@ void main() {
     final bytes = await FileVersionsService.content('Docs/notes.md', 'v1');
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/versions/v1/content');
+    expect(requests.single.url.path, '$apiBasePath/versions/v1/content');
     expect(requests.single.url.queryParameters, {'path': 'Docs/notes.md'});
     expect(bytes, [1, 2, 3]);
   });
@@ -85,7 +86,7 @@ void main() {
     final backup = await FileVersionsService.restore('Docs/notes.md', 'v1');
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/versions/v1/restore');
+    expect(requests.single.url.path, '$apiBasePath/versions/v1/restore');
     expect(requests.single.url.queryParameters, {'path': 'Docs/notes.md'});
     expect(backup.id, 'v3');
     expect(backup.label, 'Before restore');
@@ -100,7 +101,7 @@ void main() {
     );
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/versions');
+    expect(requests.single.url.path, '$apiBasePath/versions');
     expect(requests.single.url.queryParameters, isEmpty);
     expect(jsonDecode(requests.single.body), {
       'path': 'Docs/notes.md',
@@ -117,7 +118,7 @@ void main() {
     await FileVersionsService.delete('Docs/notes.md', 'v2');
 
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/versions/v2');
+    expect(requests.single.url.path, '$apiBasePath/versions/v2');
     expect(requests.single.url.queryParameters, {'path': 'Docs/notes.md'});
   });
 

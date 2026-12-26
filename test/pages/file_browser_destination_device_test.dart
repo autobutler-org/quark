@@ -18,7 +18,7 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 
 /// #3191: a new folder on the Files page takes the destination an upload
 /// would. Each test presses New folder on the real page and reads the
-/// `POST /api/v0/files/folder` it sends, if any.
+/// `POST /api/v1/files/folder` it sends, if any.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

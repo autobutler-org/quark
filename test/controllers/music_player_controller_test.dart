@@ -13,6 +13,7 @@ import 'package:quark/models/media_session_item.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/kiosk_speaker.dart';
@@ -39,7 +40,7 @@ void main() {
 
   Uri media(String relPath, {String? serial}) => Uri.http(
     'quark.test',
-    '/api/v0/files/download',
+    '$apiBasePath/files/download',
     {'filePath': relPath, 'serial': ?serial},
   );
 

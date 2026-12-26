@@ -1,4 +1,4 @@
-/// The music library's state, as `GET /api/v0/music/status` answers it: how
+/// The music library's state, as `GET /api/v1/music/status` answers it: how
 /// many tracks the caller can read, and whether a scan is under way, so an
 /// empty page can say "scanning" rather than "no music".
 class MusicStatus {

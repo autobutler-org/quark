@@ -314,7 +314,7 @@ class SmartPlaylistTrack {
   final DateTime? addedAt;
 }
 
-/// Paginated response returned by `GET /api/v0/music/smart-playlists/{name}`.
+/// Paginated response returned by `GET /api/v1/music/smart-playlists/{name}`.
 class SmartPlaylistDetail {
   /// Creates a smart playlist detail response.
   const SmartPlaylistDetail({
@@ -383,7 +383,7 @@ class SmartPlaylistDetail {
   final List<SmartPlaylistTrack> tracks;
 }
 
-/// Response returned by `POST /api/v0/music/smart-playlists/preview`.
+/// Response returned by `POST /api/v1/music/smart-playlists/preview`.
 class SmartPlaylistPreview {
   /// Creates a preview result.
   const SmartPlaylistPreview({
@@ -420,7 +420,7 @@ class SmartPlaylistPreview {
   final List<SmartPlaylistTrack> tracks;
 }
 
-/// Per-account rating and favorite state returned by `PUT /api/v0/music/tracks/rating`.
+/// Per-account rating and favorite state returned by `PUT /api/v1/music/tracks/rating`.
 class TrackRatingState {
   /// Creates a track rating state.
   const TrackRatingState({
@@ -430,7 +430,7 @@ class TrackRatingState {
     this.loved = false,
   });
 
-  /// Parses JSON from `PUT /api/v0/music/tracks/rating`.
+  /// Parses JSON from `PUT /api/v1/music/tracks/rating`.
   factory TrackRatingState.fromJson(Map<String, dynamic> json) =>
       TrackRatingState(
         serial: json['serial']?.toString() ?? '',

@@ -2,12 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/app_notification.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Notification toggles and quiet hours read from `/api/v0/settings/me`.
+/// Notification toggles and quiet hours read from `/api/v1/settings/me`.
 @immutable
 class NotificationPreferences {
   /// Creates notification preferences.
@@ -23,9 +24,9 @@ class NotificationPreferences {
   final NotificationQuietHours quietHours;
 }
 
-/// Calls `GET /api/v0/notifications` for the account's current notifications,
+/// Calls `GET /api/v1/notifications` for the account's current notifications,
 /// and reads and writes which types the account turned off and quiet hours,
-/// which live in its own settings (`/api/v0/settings/me`, through [SettingsService]).
+/// which live in its own settings (`/api/v1/settings/me`, through [SettingsService]).
 class NotificationsService with AuthenticatedService {
   static final NotificationsService _instance = NotificationsService._();
   NotificationsService._();
@@ -37,10 +38,10 @@ class NotificationsService with AuthenticatedService {
   /// The account's current notifications and when to ask again. An entry of
   /// a type this app does not know is left out.
   ///
-  /// api: GET /api/v0/notifications
+  /// api: GET /api/v1/notifications
   static Future<NotificationList> list() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/notifications'),
+      apiBaseUri.resolve('$apiBasePath/notifications'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to list notifications');

@@ -8,6 +8,7 @@ import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/ical_import_result.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/calendar_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -48,7 +49,7 @@ void main() {
     );
 
     final url = requests.single.url;
-    expect(url.path, '/api/v0/calendar/events');
+    expect(url.path, '$apiBasePath/calendar/events');
     expect(url.queryParameters['from'], '2026-09-27T07:00:00.000Z');
     expect(url.queryParameters['to'], '2026-10-04T07:00:00.000Z');
     final event = events.single;
@@ -139,7 +140,7 @@ void main() {
       ],
     });
     final people = await CalendarService.listPeople();
-    expect(requests.single.url.path, '/api/v0/calendar/people');
+    expect(requests.single.url.path, '$apiBasePath/calendar/people');
     expect(
       [for (final p in people) (p.username, p.colorIndex)],
       [('maya', 0), ('sam', 1)],
@@ -159,7 +160,7 @@ void main() {
     final sam = await CalendarService.setPersonColor('sam', 4);
     final request = requests.single;
     expect(request.method, 'PUT');
-    expect(request.url.path, '/api/v0/calendar/people/sam/color');
+    expect(request.url.path, '$apiBasePath/calendar/people/sam/color');
     expect(jsonDecode(request.body), {'colorIndex': 4});
     expect(sam.colorIndex, 4);
   });
@@ -355,7 +356,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/calendar/events');
+    expect(request.url.path, '$apiBasePath/calendar/events');
     final body = jsonDecode(request.body) as Map<String, dynamic>;
     expect(body['title'], 'Vet');
     expect(body['start'], start.toUtc().toIso8601String());
@@ -404,7 +405,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'PUT');
-    expect(request.url.path, '/api/v0/calendar/events/14');
+    expect(request.url.path, '$apiBasePath/calendar/events/14');
     final body = jsonDecode(request.body) as Map<String, dynamic>;
     expect(body['allDay'], isTrue);
     expect(body['start'], '2026-10-01T00:00:00.000Z');
@@ -447,7 +448,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/calendar/events/14/move');
+    expect(request.url.path, '$apiBasePath/calendar/events/14/move');
     final body = jsonDecode(request.body) as Map<String, dynamic>;
     expect(body['scope'], 'following');
     expect(body['occurrenceStart'], from.toUtc().toIso8601String());
@@ -468,7 +469,7 @@ void main() {
     answer(204, null);
     await CalendarService.deleteEvent(14);
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/calendar/events/14');
+    expect(requests.single.url.path, '$apiBasePath/calendar/events/14');
   });
 
   group('scoped occurrence update and delete (#4816, #4818)', () {
@@ -494,7 +495,7 @@ void main() {
 
       final request = requests.single;
       expect(request.method, 'PUT');
-      expect(request.url.path, '/api/v0/calendar/events/14/occurrence');
+      expect(request.url.path, '$apiBasePath/calendar/events/14/occurrence');
       expect(request.url.queryParameters['scope'], 'one');
       expect(
         request.url.queryParameters['occurrenceStart'],
@@ -537,7 +538,7 @@ void main() {
 
       final request = requests.single;
       expect(request.method, 'DELETE');
-      expect(request.url.path, '/api/v0/calendar/events/14/occurrence');
+      expect(request.url.path, '$apiBasePath/calendar/events/14/occurrence');
       expect(request.url.queryParameters['scope'], 'all');
       expect(
         request.url.queryParameters['occurrenceStart'],
@@ -602,24 +603,24 @@ void main() {
     expect(link.url, isNull);
     expect(link.lastUsedAt, DateTime.utc(2026, 12, 15, 7));
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/calendar/ical/link');
+    expect(requests.single.url.path, '$apiBasePath/calendar/ical/link');
   });
 
   test('makes a calendar link and reads it the one time it is shown', () async {
-    const url = 'https://quark.local/api/v0/calendar/ical?calendarKey=a.b';
+    const url = 'https://quark.local$apiBasePath/calendar/ical?calendarKey=a.b';
     answer(201, {'enabled': true, 'url': url, 'changed': false});
     final link = await CalendarService.makeCalendarLink();
     expect(link.url, url);
     expect(link.lastUsedAt, isNull);
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/calendar/ical/link');
+    expect(requests.single.url.path, '$apiBasePath/calendar/ical/link');
   });
 
   test('turns the calendar link off', () async {
     answer(204, null);
     await CalendarService.turnOffCalendarLink();
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/calendar/ical/link');
+    expect(requests.single.url.path, '$apiBasePath/calendar/ical/link');
   });
 
   test('downloads the calendar as the feed itself (#1151)', () async {
@@ -628,7 +629,7 @@ void main() {
     );
     final bytes = await CalendarService.downloadICal();
     expect(utf8.decode(bytes), startsWith('BEGIN:VCALENDAR'));
-    expect(requests.single.url.path, '/api/v0/calendar/ical');
+    expect(requests.single.url.path, '$apiBasePath/calendar/ical');
   });
 
   test('imports an .ics file as its raw bytes (#1151)', () async {
@@ -668,7 +669,7 @@ void main() {
     ]);
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/calendar/ical');
+    expect(request.url.path, '$apiBasePath/calendar/ical');
     expect(request.headers['Content-Type'], startsWith('text/calendar'));
     expect(request.body, 'BEGIN:VCALENDAR');
   });
@@ -747,7 +748,7 @@ void main() {
         ],
       });
       final calendars = await CalendarService.listFollowed();
-      expect(requests.single.url.path, '/api/v0/calendar/followed');
+      expect(requests.single.url.path, '$apiBasePath/calendar/followed');
       expect(calendars.map((c) => (c.id, c.name, c.failing)), [
         (3, 'School terms', false),
         (4, 'Swim club', true),
@@ -768,7 +769,7 @@ void main() {
       expect(added.id, 3);
       final request = requests.single;
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/v0/calendar/followed');
+      expect(request.url.path, '$apiBasePath/calendar/followed');
       expect(jsonDecode(request.body), {
         'url': 'https://school.example/terms',
         'name': 'School terms',
@@ -824,7 +825,7 @@ void main() {
         answer(200, {'id': 3, 'name': 'Terms', 'colorIndex': 2});
         await CalendarService.updateFollowed(3, name: 'Terms');
         expect(requests.single.method, 'PATCH');
-        expect(requests.single.url.path, '/api/v0/calendar/followed/3');
+        expect(requests.single.url.path, '$apiBasePath/calendar/followed/3');
         expect(jsonDecode(requests.single.body), {'name': 'Terms'});
 
         requests.clear();
@@ -838,7 +839,7 @@ void main() {
       answer(204, null);
       await CalendarService.unfollow(3);
       expect(requests.single.method, 'DELETE');
-      expect(requests.single.url.path, '/api/v0/calendar/followed/3');
+      expect(requests.single.url.path, '$apiBasePath/calendar/followed/3');
     });
   });
 
@@ -851,7 +852,7 @@ void main() {
       });
       final deleted = await CalendarService.listDeletedEvents();
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/calendar/events/deleted');
+      expect(requests.single.url.path, '$apiBasePath/calendar/events/deleted');
       expect(deleted, hasLength(1));
       expect(deleted.single.event.id, 14);
       expect(deleted.single.event.title, 'Vet');
@@ -863,7 +864,10 @@ void main() {
       answer(200, vet);
       final restored = await CalendarService.restoreEvent(14);
       expect(requests.single.method, 'POST');
-      expect(requests.single.url.path, '/api/v0/calendar/events/14/restore');
+      expect(
+        requests.single.url.path,
+        '$apiBasePath/calendar/events/14/restore',
+      );
       expect(restored.id, 14);
       expect(restored.title, 'Vet');
     });
@@ -900,7 +904,7 @@ void main() {
       final results = await CalendarService.searchEvents('  vet  ');
 
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/calendar/events/search');
+      expect(requests.single.url.path, '$apiBasePath/calendar/events/search');
       expect(requests.single.url.queryParameters, {'q': 'vet'});
       expect(results, hasLength(1));
       expect(results.single.event.title, 'Vet');
@@ -935,7 +939,7 @@ void main() {
         includePrivate: false,
       );
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/calendar/sync');
+      expect(requests.single.url.path, '$apiBasePath/calendar/sync');
       expect(requests.single.url.queryParameters, {
         'includeEveryone': 'true',
         'includePrivate': 'false',

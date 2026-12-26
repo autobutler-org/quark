@@ -15,6 +15,7 @@ import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/pages/audio_player_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
@@ -28,7 +29,7 @@ import '../support/fake_music_engine.dart';
 /// play() with no user gesture behind it. The browser rejected it, the
 /// controller went erroneous, and the play button did nothing from then on.
 void main() {
-  final url = Uri.http('quark.test', '/api/v0/files/download', {
+  final url = Uri.http('quark.test', '$apiBasePath/files/download', {
     'filePath': 'Music/song.mp3',
   });
 
@@ -143,7 +144,7 @@ void main() {
     await pumpPage(
       tester,
       AudioPlayerPage(
-        url: Uri.http('quark.test', '/api/v0/files/download', {
+        url: Uri.http('quark.test', '$apiBasePath/files/download', {
           'filePath': 'Music/song.mp3',
           'serial': 'USB1',
         }),
@@ -192,7 +193,7 @@ void main() {
     await pumpPage(
       tester,
       AudioPlayerPage(
-        url: Uri.http('quark.test', '/api/v0/files/download', {
+        url: Uri.http('quark.test', '$apiBasePath/files/download', {
           'filePath': 'Music/song.mp3',
           'serial': 'USB1',
         }),
@@ -236,7 +237,7 @@ void main() {
 
     Uri media(String relPath, {String? serial}) => Uri.http(
       'quark.test',
-      '/api/v0/files/download',
+      '$apiBasePath/files/download',
       {'filePath': relPath, 'serial': ?serial},
     );
 
@@ -624,7 +625,7 @@ void main() {
   group('play history reporting', () {
     Uri media(String relPath, {String? serial}) => Uri.http(
       'quark.test',
-      '/api/v0/files/download',
+      '$apiBasePath/files/download',
       {'filePath': relPath, 'serial': ?serial},
     );
 
@@ -751,7 +752,7 @@ void main() {
   // #4931: long audio gets the audiobook row: skips, a sleep timer, and
   // bookmarks kept on the Quark.
   group('audiobook controls', () {
-    final bookUrl = Uri.http('quark.test', '/api/v0/files/download', {
+    final bookUrl = Uri.http('quark.test', '$apiBasePath/files/download', {
       'filePath': 'Books/book.mp3',
     });
     late FakeMusicEngine platform;
@@ -935,7 +936,7 @@ void main() {
 
   // #4930: a voice memo is renamed and trimmed from the player.
   group('rename and trim', () {
-    final memo = Uri.http('quark.test', '/api/v0/files/download', {
+    final memo = Uri.http('quark.test', '$apiBasePath/files/download', {
       'filePath': 'Memos/memo.m4a',
     });
     late StreamController<FileEvent> jobEvents;
@@ -1063,7 +1064,7 @@ void main() {
   // #4929: a recording with a waveform scrubs on it; one without keeps the
   // progress bar.
   group('waveform', () {
-    final memo = Uri.http('quark.test', '/api/v0/files/download', {
+    final memo = Uri.http('quark.test', '$apiBasePath/files/download', {
       'filePath': 'Memos/memo.wav',
     });
 
@@ -1168,7 +1169,7 @@ void main() {
         await pumpPage(
           tester,
           AudioPlayerPage(
-            url: Uri.http('quark.test', '/api/v0/files/download', {
+            url: Uri.http('quark.test', '$apiBasePath/files/download', {
               'filePath': 'Audiobooks/Dune/01.mp3',
             }),
             name: 'Dune',

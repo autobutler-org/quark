@@ -6,7 +6,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// A picture inside a book (#4842): reads the saved local copy when the book
 /// is kept on this device (#4920), otherwise fetches from the Quark's
-/// `GET /api/v0/books/part`, which serves only PNG, JPEG, GIF and WebP out of
+/// `GET /api/v1/books/part`, which serves only PNG, JPEG, GIF and WebP out of
 /// the book.
 ///
 /// One the Quark refuses or this device cannot decode shows its alt text.

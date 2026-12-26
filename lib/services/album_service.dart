@@ -10,12 +10,13 @@ import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/kept_albums_store.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Calls `/api/v0/albums`: listing, creating, renaming, moving and deleting photo albums, adding photos to
+/// Calls `/api/v1/albums`: listing, creating, renaming, moving and deleting photo albums, adding photos to
 /// them or removing them, and exporting albums or the library as copied files.
 ///
 /// Every change that goes through drops what it made wrong in [AlbumsCache], so no caller has to (#1779), and is
@@ -41,13 +42,14 @@ class AlbumService with AuthenticatedService {
       error is! ApiException && error is Exception;
 
   /// api: none
-  static Uri _apiUri(String path) => apiBaseUri.replace(path: '/api/v0$path');
+  static Uri _apiUri(String path) =>
+      apiBaseUri.replace(path: '$apiBasePath$path');
 
   /// The albums on the Quark, as a tree when [tree]. With the Quark out of
   /// reach, the albums kept on this phone instead, all at the top level;
   /// with none kept, the error.
   ///
-  /// api: GET /api/v0/albums
+  /// api: GET /api/v1/albums
   static Future<List<PhotoAlbum>> listAlbums({bool tree = false}) async {
     try {
       return await _fetchAlbums(tree: tree);
@@ -74,7 +76,7 @@ class AlbumService with AuthenticatedService {
     }
   }
 
-  /// api: GET /api/v0/albums
+  /// api: GET /api/v1/albums
   static Future<List<PhotoAlbum>> _fetchAlbums({required bool tree}) async {
     final uri = _apiUri(
       '/albums',
@@ -89,7 +91,7 @@ class AlbumService with AuthenticatedService {
         .toList();
   }
 
-  /// api: POST /api/v0/albums
+  /// api: POST /api/v1/albums
   static Future<PhotoAlbum> createAlbum(String name, {int? parentId}) async {
     final body = <String, dynamic>{'name': name};
     if (parentId != null) body['parentId'] = parentId;
@@ -111,7 +113,7 @@ class AlbumService with AuthenticatedService {
     );
   }
 
-  /// api: PATCH /api/v0/albums/{id}/rename
+  /// api: PATCH /api/v1/albums/{id}/rename
   static Future<PhotoAlbum> renameAlbum(int id, String name) async {
     final response = await instance.authenticatedPatch(
       _apiUri('/albums/$id/rename'),
@@ -131,7 +133,7 @@ class AlbumService with AuthenticatedService {
     );
   }
 
-  /// api: DELETE /api/v0/albums/{id}
+  /// api: DELETE /api/v1/albums/{id}
   static Future<void> deleteAlbum(int id) async {
     final response = await instance.authenticatedDelete(_apiUri('/albums/$id'));
     if (response.statusCode != 204) {
@@ -147,7 +149,7 @@ class AlbumService with AuthenticatedService {
   /// `documents`), or named [name] with [rules]. Starting a preset the
   /// account already has answers the one it has.
   ///
-  /// api: POST /api/v0/albums
+  /// api: POST /api/v1/albums
   static Future<PhotoAlbum> createCollection({
     String? preset,
     String name = '',
@@ -176,7 +178,7 @@ class AlbumService with AuthenticatedService {
 
   /// Replaces the rules of the collection [id].
   ///
-  /// api: PUT /api/v0/albums/{id}/rules
+  /// api: PUT /api/v1/albums/{id}/rules
   static Future<PhotoAlbum> setCollectionRules(
     int id,
     CollectionRules rules,
@@ -201,7 +203,7 @@ class AlbumService with AuthenticatedService {
   /// Gives the album [id] the auto-add rule [rule] (#3568), or replaces it,
   /// paused when [paused]. The Quark fills the album before it answers.
   ///
-  /// api: PUT /api/v0/albums/{id}/auto-add
+  /// api: PUT /api/v1/albums/{id}/auto-add
   static Future<PhotoAlbum> setAutoAdd(
     int id,
     AutoAddRule rule, {
@@ -217,7 +219,7 @@ class AlbumService with AuthenticatedService {
 
   /// Removes the album [id]'s auto-add rule; the photos it added stay.
   ///
-  /// api: DELETE /api/v0/albums/{id}/auto-add
+  /// api: DELETE /api/v1/albums/{id}/auto-add
   static Future<PhotoAlbum> removeAutoAdd(int id) async {
     final response = await instance.authenticatedDelete(
       _apiUri('/albums/$id/auto-add'),
@@ -247,7 +249,7 @@ class AlbumService with AuthenticatedService {
   /// Makes the collection [id] an ordinary album holding the photos it
   /// holds now.
   ///
-  /// api: POST /api/v0/albums/{id}/convert
+  /// api: POST /api/v1/albums/{id}/convert
   static Future<PhotoAlbum> convertCollection(int id) async {
     final response = await instance.authenticatedPost(
       _apiUri('/albums/$id/convert'),
@@ -266,7 +268,7 @@ class AlbumService with AuthenticatedService {
 
   /// The photos taken out of the collection [id] by hand.
   ///
-  /// api: GET /api/v0/albums/{id}/exclusions
+  /// api: GET /api/v1/albums/{id}/exclusions
   static Future<List<CollectionExclusion>> listCollectionExclusions(
     int id,
   ) async {
@@ -284,7 +286,7 @@ class AlbumService with AuthenticatedService {
 
   /// Puts a photo taken out of the collection [id] back in it.
   ///
-  /// api: DELETE /api/v0/albums/{id}/exclusions
+  /// api: DELETE /api/v1/albums/{id}/exclusions
   static Future<void> restoreCollectionExclusion(
     int id,
     CollectionExclusion photo,
@@ -312,7 +314,7 @@ class AlbumService with AuthenticatedService {
   /// fails too: the kept copy cannot tell which photos are starred or carry
   /// a tag.
   ///
-  /// api: GET /api/v0/albums/{id}/items
+  /// api: GET /api/v1/albums/{id}/items
   static Future<List<PhotoAlbumItem>> listAlbumItems(
     int albumId, {
     PhotoSortField sort = PhotoSortField.added,
@@ -343,7 +345,7 @@ class AlbumService with AuthenticatedService {
   /// photos carrying every one of its tags, and file names containing its
   /// `q`.
   ///
-  /// api: GET /api/v0/albums/{id}/items
+  /// api: GET /api/v1/albums/{id}/items
   static Future<List<PhotoAlbumItem>> fetchAlbumItems(
     int albumId, {
     PhotoSortField sort = PhotoSortField.added,
@@ -375,7 +377,7 @@ class AlbumService with AuthenticatedService {
   /// whether it was new to the album: the Quark answers 200 for a photo
   /// already in it, which changes nothing (#3361).
   ///
-  /// api: POST /api/v0/albums/{id}/items
+  /// api: POST /api/v1/albums/{id}/items
   static Future<bool> addPhotoToAlbum(
     int albumId, {
     required String deviceSerial,
@@ -398,7 +400,7 @@ class AlbumService with AuthenticatedService {
     return true;
   }
 
-  /// api: DELETE /api/v0/albums/{id}/items
+  /// api: DELETE /api/v1/albums/{id}/items
   static Future<void> removePhotoFromAlbum(
     int albumId, {
     required String deviceSerial,
@@ -424,7 +426,7 @@ class AlbumService with AuthenticatedService {
   /// Makes the photo at [relPath] on [deviceSerial] the cover of [albumId]
   /// (#4194), and answers the album with it.
   ///
-  /// api: PUT /api/v0/albums/{id}/cover
+  /// api: PUT /api/v1/albums/{id}/cover
   static Future<PhotoAlbum> setAlbumCover(
     int albumId, {
     required String deviceSerial,
@@ -448,7 +450,7 @@ class AlbumService with AuthenticatedService {
   /// Saves [itemIds], album item ids, as the custom order of [albumId]
   /// (#4194). An item left out keeps its place.
   ///
-  /// api: PUT /api/v0/albums/{id}/order
+  /// api: PUT /api/v1/albums/{id}/order
   static Future<void> reorderAlbum(int albumId, List<int> itemIds) async {
     final response = await instance.authenticatedPut(
       _apiUri('/albums/$albumId/order'),
@@ -470,7 +472,7 @@ class AlbumService with AuthenticatedService {
   /// chosen, 403 when the account can't add files to [folder], 404 when an
   /// album or the folder is not there.
   ///
-  /// api: POST /api/v0/albums/exports
+  /// api: POST /api/v1/albums/exports
   static Future<QueuedAlbumExport> startExport({
     List<int> albumIds = const [],
     bool library = false,
@@ -497,7 +499,7 @@ class AlbumService with AuthenticatedService {
 
   /// What export job [jobId] has copied and which photos it could not.
   ///
-  /// api: GET /api/v0/albums/exports/{jobId}
+  /// api: GET /api/v1/albums/exports/{jobId}
   static Future<AlbumExportSummary> exportSummary(int jobId) async {
     final response = await instance.authenticatedGet(
       _apiUri('/albums/exports/$jobId'),
@@ -512,7 +514,7 @@ class AlbumService with AuthenticatedService {
 
   /// Lists every household account [albumId] is shared with (#1952).
   ///
-  /// api: GET /api/v0/albums/{id}/shares
+  /// api: GET /api/v1/albums/{id}/shares
   static Future<AlbumShares> listAlbumShares(int albumId) async {
     final response = await instance.authenticatedGet(
       _apiUri('/albums/$albumId/shares'),
@@ -526,7 +528,7 @@ class AlbumService with AuthenticatedService {
   /// Shares [albumId] with the household account [userId] at [role] (`viewer`
   /// or `contributor`), or updates their role (#1952).
   ///
-  /// api: PUT /api/v0/albums/{id}/shares
+  /// api: PUT /api/v1/albums/{id}/shares
   static Future<AlbumShares> setAlbumShare(
     int albumId, {
     required int userId,
@@ -547,7 +549,7 @@ class AlbumService with AuthenticatedService {
 
   /// Stops sharing [albumId] with the household account [userId] (#1952).
   ///
-  /// api: DELETE /api/v0/albums/{id}/shares/{userId}
+  /// api: DELETE /api/v1/albums/{id}/shares/{userId}
   static Future<AlbumShares> revokeAlbumShare(
     int albumId, {
     required int userId,

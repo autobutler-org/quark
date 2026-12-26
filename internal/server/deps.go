@@ -119,12 +119,12 @@ type Deps struct {
 	// PushRelayURL is the stateless zero-knowledge APNs wake relay URL
 	// (#5523). Empty disables outbound wakes.
 	PushRelayURL string
-	// Ready gates GET /api/v0/health/ready (#2970): false during startup and
+	// Ready gates GET /api/v1/health/ready (#2970): false during startup and
 	// once graceful shutdown begins. Nil skips the lifecycle gate in unit tests.
 	Ready  *atomic.Bool
 	Remote *settings.Manager
 	// Shutdown is closed when StartServer begins graceful shutdown so open
-	// /api/v0/events WebSockets close with StatusServiceRestart (1012).
+	// /api/v1/events WebSockets close with StatusServiceRestart (1012).
 	Shutdown          chan struct{}
 	Settings          *settingsutil.Store
 	SSHSystem         system.SSHSystem

@@ -5,7 +5,7 @@ import 'package:quark/models/music_track.dart';
 /// device's files namespace or a missing entry's raw M3U8 path).
 typedef MusicPlaylistTrackRef = ({String serial, String relPath});
 
-/// One summary entry returned by `GET /api/v0/music/playlists`.
+/// One summary entry returned by `GET /api/v1/music/playlists`.
 class MusicPlaylistSummary {
   const MusicPlaylistSummary({
     required this.name,
@@ -19,7 +19,7 @@ class MusicPlaylistSummary {
     this.updatedAt,
   });
 
-  /// Parses one item from `GET /api/v0/music/playlists`.
+  /// Parses one item from `GET /api/v1/music/playlists`.
   factory MusicPlaylistSummary.fromJson(Map<String, dynamic> json) =>
       MusicPlaylistSummary(
         name: json['name']?.toString() ?? '',
@@ -64,7 +64,7 @@ class MusicPlaylistSummary {
   final DateTime? updatedAt;
 }
 
-/// One ordered entry in a playlist returned by `GET /api/v0/music/playlists/{name}`.
+/// One ordered entry in a playlist returned by `GET /api/v1/music/playlists/{name}`.
 class MusicPlaylistTrack {
   const MusicPlaylistTrack({
     required this.relPath,
@@ -163,7 +163,7 @@ class MusicPlaylist {
     this.tracks = const [],
   });
 
-  /// Parses a playlist response from `/api/v0/music/playlists/{name}`.
+  /// Parses a playlist response from `/api/v1/music/playlists/{name}`.
   factory MusicPlaylist.fromJson(Map<String, dynamic> json) => MusicPlaylist(
     name: json['name']?.toString() ?? '',
     trackCount: (json['trackCount'] as num?)?.toInt() ?? 0,

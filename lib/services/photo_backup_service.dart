@@ -3,11 +3,12 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/photo_backup_device.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The backup record API, `/api/v0/photos/backup-devices` (#3569, #3701):
+/// The backup record API, `/api/v1/photos/backup-devices` (#3569, #3701):
 /// which devices the account copies photos from, what each has on the Quark,
 /// and what each says its own photo library holds.
 class PhotoBackupService with AuthenticatedService {
@@ -22,16 +23,16 @@ class PhotoBackupService with AuthenticatedService {
   ///
   /// api: none
   static Uri _device(String id, [String rest = '']) => apiBaseUri.resolve(
-    '/api/v0/photos/backup-devices/${Uri.encodeComponent(id)}$rest',
+    '$apiBasePath/photos/backup-devices/${Uri.encodeComponent(id)}$rest',
   );
 
   /// The account's devices (oldest first) alongside the account-level library
   /// index and offline-drive summary (#3701).
   ///
-  /// api: GET /api/v0/photos/backup-devices
+  /// api: GET /api/v1/photos/backup-devices
   static Future<BackupDevicesStatusResponse> listStatus() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/photos/backup-devices'),
+      apiBaseUri.resolve('$apiBasePath/photos/backup-devices'),
     );
     _check(response, 'list backup devices');
     final body = jsonDecode(response.body);
@@ -61,7 +62,7 @@ class PhotoBackupService with AuthenticatedService {
   /// (#3569, #3701). A null [library] says it cannot read it, which clears
   /// what it said before.
   ///
-  /// api: PUT /api/v0/photos/backup-devices/{id}
+  /// api: PUT /api/v1/photos/backup-devices/{id}
   static Future<void> reportLibrary(
     String id,
     String platform,
@@ -101,7 +102,7 @@ class PhotoBackupService with AuthenticatedService {
   /// that landed at [relPaths], at most 1000, on the storage device with
   /// [serial]. Returns how many the Quark found and recorded.
   ///
-  /// api: POST /api/v0/photos/backup-devices/{id}/uploads
+  /// api: POST /api/v1/photos/backup-devices/{id}/uploads
   static Future<int> recordUploads(
     String id,
     String platform,
@@ -125,7 +126,7 @@ class PhotoBackupService with AuthenticatedService {
   /// Drops the device [id] from the account's backup record. Its photos stay
   /// on the Quark.
   ///
-  /// api: DELETE /api/v0/photos/backup-devices/{id}
+  /// api: DELETE /api/v1/photos/backup-devices/{id}
   static Future<void> forget(String id) async {
     final response = await instance.authenticatedDelete(_device(id));
     _check(response, 'forget the backup device');

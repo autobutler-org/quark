@@ -18,7 +18,7 @@ import (
 
 // Sessions below are the two devices of one account plus another account from
 // #3482. Each session has its own bus subscription, filtered with
-// accessutil.FilterEvent the way GET /api/v0/events filters a socket, and
+// accessutil.FilterEvent the way GET /api/v1/events filters a socket, and
 // builds a view from those events. Catch-up re-reads the loaded window with
 // GET /chat/channels/{id}/messages?after=, which is what a client does after a
 // reconnect or a resync. The view then matches a fresh server page: message

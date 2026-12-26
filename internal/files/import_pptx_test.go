@@ -60,7 +60,7 @@ func TestImportPptx_WritesAQslideBesideThePresentation(t *testing.T) {
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "shared/Talk.pptx")
 
-	got := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=shared/Talk.pptx"))
+	got := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=shared/Talk.pptx"))
 	if got.Path != "shared/Talk.qslide" || got.MediaDir != "shared/Talk_media" || got.Slides != 2 ||
 		got.Pictures != 1 || got.Warnings == nil || len(got.Warnings) != 0 {
 		t.Errorf("import = %+v", got)
@@ -73,7 +73,7 @@ func TestImportPptx_WritesAQslideBesideThePresentation(t *testing.T) {
 	}
 
 	// A second import keeps the first.
-	again := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=shared/Talk.pptx"))
+	again := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=shared/Talk.pptx"))
 	if again.Path != "shared/Talk_(1).qslide" {
 		t.Errorf("second import = %+v", again)
 	}
@@ -83,7 +83,7 @@ func TestImportPptx_WritesIntoTheFolderAskedFor(t *testing.T) {
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "inbox/Talk.pptx")
 
-	got := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=inbox/Talk.pptx&rootDir=decks"))
+	got := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=inbox/Talk.pptx&rootDir=decks"))
 	if got.Path != "decks/Talk.qslide" || got.MediaDir != "decks/Talk_media" {
 		t.Errorf("import = %+v", got)
 	}
@@ -91,7 +91,7 @@ func TestImportPptx_WritesIntoTheFolderAskedFor(t *testing.T) {
 		t.Errorf("the source folder changed: %v", names)
 	}
 	// The files root, asked for by name.
-	root := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=inbox/Talk.pptx&rootDir="))
+	root := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=inbox/Talk.pptx&rootDir="))
 	if root.Path != "Talk.qslide" {
 		t.Errorf("import to the root = %+v", root)
 	}
@@ -100,12 +100,12 @@ func TestImportPptx_WritesIntoTheFolderAskedFor(t *testing.T) {
 func TestImportPptx_CountsTheFontsItCarried(t *testing.T) {
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "Talk.pptx")
-	if got := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=Talk.pptx")); got.Fonts != 0 {
+	if got := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=Talk.pptx")); got.Fonts != 0 {
 		t.Errorf("a presentation with no embedded font: fonts = %d", got.Fonts)
 	}
 	withEmbeddedFont(t, h.filesDir, "Talk.pptx", minimalInstallableTTF())
 
-	w := h.post("/api/v0/files/import/pptx?filePath=Talk.pptx&rootDir=decks")
+	w := h.post("/api/v1/files/import/pptx?filePath=Talk.pptx&rootDir=decks")
 	got := importResponse(t, w)
 	if got.Fonts != 1 || got.Pictures != 1 || len(got.Warnings) != 0 || !strings.Contains(w.Body.String(), `"fonts":1`) {
 		t.Errorf("import = %s", w.Body.String())
@@ -118,7 +118,7 @@ func TestImportPptx_ReportsWhatItLeftOut(t *testing.T) {
 	// Swap the picture for a format the editor cannot show.
 	writePptxWithMedia(t, h.filesDir, "Talk.pptx", "\x01\x00\x00\x00 an EMF, say")
 
-	got := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=Talk.pptx"))
+	got := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=Talk.pptx"))
 	if len(got.Warnings) != 1 || got.Warnings[0].Slide != 1 || got.MediaDir != "" || got.Pictures != 0 {
 		t.Errorf("import = %+v", got)
 	}
@@ -130,13 +130,13 @@ func TestImportPptx_RejectsBadRequests(t *testing.T) {
 	seedFile(t, h.filesDir, "Broken.pptx", []byte("not a zip"))
 
 	expectCodes(t, http.StatusBadRequest, map[string]*httptest.ResponseRecorder{
-		"no path":      h.post("/api/v0/files/import/pptx"),
-		"not a pptx":   h.post("/api/v0/files/import/pptx?filePath=notes.txt"),
-		"broken pptx":  h.post("/api/v0/files/import/pptx?filePath=Broken.pptx"),
-		"climbing out": h.post("/api/v0/files/import/pptx?filePath=Broken.pptx&rootDir=../x"),
+		"no path":      h.post("/api/v1/files/import/pptx"),
+		"not a pptx":   h.post("/api/v1/files/import/pptx?filePath=notes.txt"),
+		"broken pptx":  h.post("/api/v1/files/import/pptx?filePath=Broken.pptx"),
+		"climbing out": h.post("/api/v1/files/import/pptx?filePath=Broken.pptx&rootDir=../x"),
 	})
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"missing": h.post("/api/v0/files/import/pptx?filePath=Missing.pptx"),
+		"missing": h.post("/api/v1/files/import/pptx?filePath=Missing.pptx"),
 	})
 	if names, want := h.names(t, ""), []string{"Broken.pptx", "notes.txt"}; !slices.Equal(names, want) {
 		t.Errorf("a failed import left files behind: %v", names)
@@ -151,13 +151,13 @@ func TestImportPptx_NeedsReadOnThePresentationAndWriteOnTheFolder(t *testing.T) 
 	h.grant(t, "mine", accessutil.Write)
 
 	expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
-		"read-only folder": h.post("/api/v0/files/import/pptx?filePath=shared/Talk.pptx"),
+		"read-only folder": h.post("/api/v1/files/import/pptx?filePath=shared/Talk.pptx"),
 	})
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"unreadable presentation": h.post("/api/v0/files/import/pptx?filePath=other/Talk.pptx&rootDir=mine"),
+		"unreadable presentation": h.post("/api/v1/files/import/pptx?filePath=other/Talk.pptx&rootDir=mine"),
 	})
 
-	got := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=shared/Talk.pptx&rootDir=mine"))
+	got := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=shared/Talk.pptx&rootDir=mine"))
 	if got.Path != "mine/Talk.qslide" {
 		t.Errorf("import = %+v", got)
 	}

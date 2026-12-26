@@ -21,7 +21,7 @@ import (
 // autoAdjust asks for a photo's auto-fix adjustments.
 func (h photoHarness) autoAdjust(t *testing.T, rel string) (int, photos.Adjustments) {
 	t.Helper()
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/adjust/auto", adjustBody(t, map[string]any{"relPath": rel}))
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/adjust/auto", adjustBody(t, map[string]any{"relPath": rel}))
 	var body struct {
 		Adjustments photos.Adjustments `json:"adjustments"`
 	}
@@ -97,7 +97,7 @@ func TestPhotoPasteEdits_FiftyPhotos(t *testing.T) {
 		targets = append(targets, map[string]string{"relPath": rel})
 	}
 	edit := map[string]any{"blacks": 1, "levels": map[string]any{"rgb": map[string]float64{"black": 0, "white": 0.9, "gamma": 1.2}}}
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/adjust/batch", adjustBody(t, map[string]any{
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/adjust/batch", adjustBody(t, map[string]any{
 		"photos": targets, "mode": "replace", "adjustments": edit,
 	}))
 	if w.Code != http.StatusAccepted {
@@ -155,7 +155,7 @@ func TestPhotoPasteEdits_FiftyPhotos(t *testing.T) {
 	// Each reverts on its own: one at a time, the rest stay edited.
 	for i := range count {
 		rel := fmt.Sprintf("shared/paste/%02d.jpg", i)
-		if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+		if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 			t.Fatalf("revert %s = %d %s", rel, w.Code, w.Body.String())
 		}
 		if h.fileSHA(t, rel) != sums[rel] {

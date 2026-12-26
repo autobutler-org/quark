@@ -24,7 +24,7 @@ import 'package:quark/utils/activity_text.dart';
 /// On each wake, the controller:
 /// 1. Resyncs on-device calendar reminders and morning summary alerts so
 ///    events added from other household devices alert on time.
-/// 2. Polls `GET /api/v0/notifications` and raises phone alerts for newly
+/// 2. Polls `GET /api/v1/notifications` and raises phone alerts for newly
 ///    arrived bell notifications (skipping `calendar_reminder`, which exact
 ///    local alarms handle, and respecting Quiet Hours for feeds and photo
 ///    comments).

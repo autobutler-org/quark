@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/trash_item.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/trash_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -31,7 +32,7 @@ void main() {
     final listing = await TrashService.listTrash('USB1', deviceName: 'Drive');
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/trash');
+    expect(requests.single.url.path, '$apiBasePath/trash');
     expect(requests.single.url.queryParameters, {'serial': 'USB1'});
     expect(listing.retentionDays, 30);
     final item = listing.items.single;
@@ -62,7 +63,7 @@ void main() {
     final contents = await TrashService.listContents('USB1', 'x_album', '2024');
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/trash/contents');
+    expect(requests.single.url.path, '$apiBasePath/trash/contents');
     expect(requests.single.url.queryParameters, {
       'serial': 'USB1',
       'trashName': 'x_album',
@@ -88,7 +89,7 @@ void main() {
     ]);
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/trash/restore');
+    expect(requests.single.url.path, '$apiBasePath/trash/restore');
     expect(jsonDecode(requests.single.body), {
       'serial': '',
       'items': [
@@ -123,8 +124,8 @@ void main() {
     expect(await TrashService.empty('USB1'), 2);
 
     expect(requests.map((r) => r.url.path), [
-      '/api/v0/trash/delete',
-      '/api/v0/trash/empty',
+      '$apiBasePath/trash/delete',
+      '$apiBasePath/trash/empty',
     ]);
     expect(jsonDecode(requests.first.body), {
       'serial': 'USB1',

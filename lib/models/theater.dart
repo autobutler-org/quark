@@ -1,6 +1,6 @@
 import 'package:quark/models/playback_position.dart';
 
-/// The signed-in user's theater (#4709), as `/api/v0/playback/theater`
+/// The signed-in user's theater (#4709), as `/api/v1/playback/theater`
 /// describes it: the films in every folder named Movies and the shows in
 /// every folder named TV, grouped by their file and folder names, each video
 /// with the user's own playback state.

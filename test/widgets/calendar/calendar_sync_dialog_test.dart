@@ -7,6 +7,7 @@ import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/followed_calendar.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/phone_calendar.dart';
 import 'package:quark/services/phone_calendar_ledger_store.dart';
@@ -23,7 +24,7 @@ import '../../support/fake_new_event_reminders.dart';
 /// plain words they are named in (#5457), and the sentence when the link
 /// cannot load.
 void main() {
-  const url = 'https://quark.local/api/v0/calendar/ical?calendarKey=a.b';
+  const url = 'https://quark.local$apiBasePath/calendar/ical?calendarKey=a.b';
   late List<String> calls;
   setUp(() => calls = []);
 

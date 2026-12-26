@@ -28,9 +28,9 @@ func TestOversizedLoginBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	t.Logf("POST /api/v0/auth/login with ~%d byte JSON body", len(payload))
+	t.Logf("POST /api/v1/auth/login with ~%d byte JSON body", len(payload))
 
-	r := c.exchange(http.MethodPost, "/api/v0/auth/login", payload, map[string]string{
+	r := c.exchange(http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
 		"Content-Type": "application/json",
 	})
 	assertGraceful(t, "oversized login", r, false)
@@ -51,9 +51,9 @@ func TestOversizedRecoverBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	t.Logf("POST /api/v0/auth/recover with ~%d byte JSON body", len(payload))
+	t.Logf("POST /api/v1/auth/recover with ~%d byte JSON body", len(payload))
 
-	r := c.exchange(http.MethodPost, "/api/v0/auth/recover", payload, map[string]string{
+	r := c.exchange(http.MethodPost, "/api/v1/auth/recover", payload, map[string]string{
 		"Content-Type": "application/json",
 	})
 	assertGraceful(t, "oversized recover", r, false)
@@ -68,7 +68,7 @@ func TestOversizedSearchQuery(t *testing.T) {
 
 	// Keep URL under common proxy limits while still being "huge" for a query.
 	q := generateLargeText(32 << 10) // 32 KiB
-	path := "/api/v0/files/search?query=" + url.QueryEscape(q)
+	path := "/api/v1/files/search?query=" + url.QueryEscape(q)
 	t.Logf("GET files/search with ~%d char query", len(q))
 
 	r := c.exchange(http.MethodGet, path, nil, nil)
@@ -82,7 +82,7 @@ func TestOversizedContentSearch(t *testing.T) {
 	c.ensureSession(t)
 
 	q := generateLargeText(16 << 10)
-	path := "/api/v0/files/search/content?q=" + url.QueryEscape(q)
+	path := "/api/v1/files/search/content?q=" + url.QueryEscape(q)
 	t.Logf("GET files/search/content with ~%d char q", len(q))
 
 	r := c.exchange(http.MethodGet, path, nil, nil)
@@ -96,9 +96,9 @@ func TestOversizedRawBody(t *testing.T) {
 	c.requireBackend(t)
 
 	raw := []byte(generateLargeText(oversizeBytes()))
-	t.Logf("POST /api/v0/auth/login with %d bytes of raw prose as body", len(raw))
+	t.Logf("POST /api/v1/auth/login with %d bytes of raw prose as body", len(raw))
 
-	r := c.exchange(http.MethodPost, "/api/v0/auth/login", raw, map[string]string{
+	r := c.exchange(http.MethodPost, "/api/v1/auth/login", raw, map[string]string{
 		"Content-Type": "application/json",
 	})
 	assertGraceful(t, "oversized raw body", r, false)
@@ -115,9 +115,9 @@ func TestOversizedAlbumName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	t.Logf("POST /api/v0/albums with ~%d byte name", len(name))
+	t.Logf("POST /api/v1/albums with ~%d byte name", len(name))
 
-	resp, err := c.do(http.MethodPost, "/api/v0/albums", bytes.NewReader(payload), map[string]string{
+	resp, err := c.do(http.MethodPost, "/api/v1/albums", bytes.NewReader(payload), map[string]string{
 		"Content-Type": "application/json",
 	})
 	if err != nil {
@@ -132,7 +132,7 @@ func TestOversizedAlbumName(t *testing.T) {
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&created); err == nil && created.ID != 0 {
 			t.Cleanup(func() {
-				r := c.exchange(http.MethodDelete, fmt.Sprintf("/api/v0/albums/%d", created.ID), nil, nil)
+				r := c.exchange(http.MethodDelete, fmt.Sprintf("/api/v1/albums/%d", created.ID), nil, nil)
 				if r.err != nil || r.status >= 300 {
 					t.Logf("cleanup: deleting album %d: status=%d err=%v", created.ID, r.status, r.err)
 				}

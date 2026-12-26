@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/book_search_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
@@ -26,10 +27,10 @@ class BookReaderService with AuthenticatedService {
   /// order with their sizes, and whether its pages can be shown. A protected
   /// or fixed-layout book still answers, with [BookManifest.unreadable] set.
   ///
-  /// api: GET /api/v0/books/manifest
+  /// api: GET /api/v1/books/manifest
   static Future<BookManifest> manifest(String path, {String? serial}) async {
     final response = await instance.authenticatedGet(
-      _uri('/api/v0/books/manifest', path, serial),
+      _uri('$apiBasePath/books/manifest', path, serial),
     );
     if (response.statusCode != 200) {
       throwBookApiError(response.statusCode, response.body, 'open a book');
@@ -47,7 +48,7 @@ class BookReaderService with AuthenticatedService {
   /// throws a [FormatException], so half a chapter is never shown as a whole
   /// one.
   ///
-  /// api: GET /api/v0/books/chapter
+  /// api: GET /api/v1/books/chapter
   static Future<List<QuarkDocumentBlock>> chapter(
     String path,
     int index, {
@@ -56,7 +57,7 @@ class BookReaderService with AuthenticatedService {
     final response = await instance.authenticatedSend(
       http.Request(
         'GET',
-        _uri('/api/v0/books/chapter', path, serial, {'index': '$index'}),
+        _uri('$apiBasePath/books/chapter', path, serial, {'index': '$index'}),
       ),
     );
     final status = response.statusCode;
@@ -77,7 +78,7 @@ class BookReaderService with AuthenticatedService {
   /// Searches inside an EPUB for [query], continuing from [cursor] when
   /// paging through results (#4874, #4876).
   ///
-  /// api: GET /api/v0/books/search
+  /// api: GET /api/v1/books/search
   static Future<BookSearchPage> search(
     String path,
     String query, {
@@ -85,7 +86,7 @@ class BookReaderService with AuthenticatedService {
     String? cursor,
   }) async {
     final response = await instance.authenticatedGet(
-      _uri('/api/v0/books/search', path, serial, {
+      _uri('$apiBasePath/books/search', path, serial, {
         'q': query,
         if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       }),
@@ -102,9 +103,9 @@ class BookReaderService with AuthenticatedService {
   /// Where the picture [part] inside the book is fetched from. An image
   /// widget fetching it sends [authHeaders].
   ///
-  /// api: GET /api/v0/books/part
+  /// api: GET /api/v1/books/part
   static Uri partUrl(String path, String part, {String? serial}) =>
-      _uri('/api/v0/books/part', path, serial, {'part': part});
+      _uri('$apiBasePath/books/part', path, serial, {'part': part});
 
   /// The headers that sign a request to [partUrl] in.
   ///

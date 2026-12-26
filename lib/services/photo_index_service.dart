@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -44,7 +45,7 @@ class PhotoIndexFailure {
 }
 
 /// The photo library index on this Quark, from
-/// `GET /api/v0/photos/index-status` (#3556): the background pass that hashes
+/// `GET /api/v1/photos/index-status` (#3556): the background pass that hashes
 /// every photo for duplicate detection and reads its capture date.
 class PhotoIndexStatus {
   /// Creates a status.
@@ -126,7 +127,7 @@ PhotoIndexFailureReason _reason(Object? raw) => switch (raw) {
 };
 
 /// The admin-only photo library index API (#3556):
-/// `GET /api/v0/photos/index-status`, and `POST /api/v0/photos/index/pause`
+/// `GET /api/v1/photos/index-status`, and `POST /api/v1/photos/index/pause`
 /// and `/resume`, each answering with the status. A non-admin gets a 403.
 class PhotoIndexService with AuthenticatedService {
   PhotoIndexService._();
@@ -136,30 +137,30 @@ class PhotoIndexService with AuthenticatedService {
 
   /// The index status.
   ///
-  /// api: GET /api/v0/photos/index-status
+  /// api: GET /api/v1/photos/index-status
   static Future<PhotoIndexStatus> fetchStatus() async => _read(
     await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/photos/index-status'),
+      apiBaseUri.resolve('$apiBasePath/photos/index-status'),
     ),
     'load the photo index status',
   );
 
   /// Holds the pass before its next photo.
   ///
-  /// api: POST /api/v0/photos/index/pause
+  /// api: POST /api/v1/photos/index/pause
   static Future<PhotoIndexStatus> pause() async => _read(
     await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/index/pause'),
+      apiBaseUri.resolve('$apiBasePath/photos/index/pause'),
     ),
     'pause indexing',
   );
 
   /// Lets a paused pass carry on.
   ///
-  /// api: POST /api/v0/photos/index/resume
+  /// api: POST /api/v1/photos/index/resume
   static Future<PhotoIndexStatus> resume() async => _read(
     await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/index/resume'),
+      apiBaseUri.resolve('$apiBasePath/photos/index/resume'),
     ),
     'resume indexing',
   );

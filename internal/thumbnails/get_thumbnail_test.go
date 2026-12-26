@@ -133,15 +133,15 @@ func TestGetThumbnail_ArchiveEntry(t *testing.T) {
 			engine, dir, database := newThumbnailEngine(t, withVFS)
 			writeZipWithPNG(t, dir)
 
-			expectSmallPNG(t, get(engine, "/api/v0/thumbnails/photos.zip/pics/red.png?size=sm"))
+			expectSmallPNG(t, get(engine, "/api/v1/thumbnails/photos.zip/pics/red.png?size=sm"))
 			// The second request is answered from the cache entry the first wrote.
-			expectSmallPNG(t, get(engine, "/api/v0/thumbnails/photos.zip/pics/red.png?size=sm"))
+			expectSmallPNG(t, get(engine, "/api/v1/thumbnails/photos.zip/pics/red.png?size=sm"))
 
 			// The client shows the file icon for all of these.
 			for _, path := range []string{
-				"/api/v0/thumbnails/photos.zip/pics/missing.png?size=sm",
-				"/api/v0/thumbnails/photos.zip/pics/camera.dng?size=sm",
-				"/api/v0/thumbnails/photos.zip/pics/clip.mp4?size=sm",
+				"/api/v1/thumbnails/photos.zip/pics/missing.png?size=sm",
+				"/api/v1/thumbnails/photos.zip/pics/camera.dng?size=sm",
+				"/api/v1/thumbnails/photos.zip/pics/clip.mp4?size=sm",
 			} {
 				if w := get(engine, path); w.Code != http.StatusNotFound {
 					t.Errorf("%s: got %d, want 404: %s", path, w.Code, w.Body.String())
@@ -172,7 +172,7 @@ func TestGetThumbnail_StoresPhotoHashes(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			expectSmallPNG(t, get(engine, "/api/v0/thumbnails/trip/red.png?size=sm"))
+			expectSmallPNG(t, get(engine, "/api/v1/thumbnails/trip/red.png?size=sm"))
 
 			rows, err := database.Queries.ListNearDuplicates(context.Background())
 			if err != nil {
@@ -198,7 +198,7 @@ func TestGetThumbnail_FolderNamedLikeArchive(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	expectSmallPNG(t, get(engine, "/api/v0/thumbnails/album.zip/red.png?size=sm"))
+	expectSmallPNG(t, get(engine, "/api/v1/thumbnails/album.zip/red.png?size=sm"))
 }
 
 // TestGetThumbnail_PathThroughFileIsNotFound: a path that treats a regular
@@ -213,7 +213,7 @@ func TestGetThumbnail_PathThroughFileIsNotFound(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	if w := get(engine, "/api/v0/thumbnails/notes.txt/pic.jpg?size=sm"); w.Code != http.StatusNotFound {
+	if w := get(engine, "/api/v1/thumbnails/notes.txt/pic.jpg?size=sm"); w.Code != http.StatusNotFound {
 		t.Errorf("got %d, want 404: %s", w.Code, w.Body.String())
 	}
 }
@@ -243,7 +243,7 @@ func TestGetThumbnail_ImageOverPixelCapIsNotFound(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if w := get(engine, "/api/v0/thumbnails/bomb.png?size=sm"); w.Code != http.StatusNotFound {
+			if w := get(engine, "/api/v1/thumbnails/bomb.png?size=sm"); w.Code != http.StatusNotFound {
 				t.Errorf("got %d, want 404: %s", w.Code, w.Body.String())
 			}
 		})
@@ -290,12 +290,12 @@ func TestGetThumbnail_JXL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectJPEG(t, get(engine, "/api/v0/thumbnails/photo.jxl?size=sm"), 96, 96)
+	expectJPEG(t, get(engine, "/api/v1/thumbnails/photo.jxl?size=sm"), 96, 96)
 
-	if !clientRender(t, get(engine, "/api/v0/thumbnails/huge.jxl?size=sm")) {
+	if !clientRender(t, get(engine, "/api/v1/thumbnails/huge.jxl?size=sm")) {
 		t.Errorf("over-cap JXL size=sm: want 404 with clientRender: true")
 	}
-	w := get(engine, "/api/v0/thumbnails/huge.jxl?size=preview")
+	w := get(engine, "/api/v1/thumbnails/huge.jxl?size=preview")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("over-cap JXL size=preview = %d, want 404: %s", w.Code, w.Body.String())
 	}
@@ -335,7 +335,7 @@ func TestGetThumbnail_DeviceFile(t *testing.T) {
 		})),
 	)
 
-	expectSmallPNG(t, get(engine, "/api/v0/thumbnails/trip/red.png?size=sm&serial="+serial))
+	expectSmallPNG(t, get(engine, "/api/v1/thumbnails/trip/red.png?size=sm&serial="+serial))
 	rows, err := database.Queries.ListNearDuplicates(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -345,9 +345,9 @@ func TestGetThumbnail_DeviceFile(t *testing.T) {
 	}
 
 	for _, p := range []string{
-		"/api/v0/thumbnails/trip/red.png?size=sm",                  // not on the internal drive
-		"/api/v0/thumbnails/trip/red.png?size=sm&serial=UNPLUGGED", // no such drive
-		"/api/v0/thumbnails/trip/raw.cr2?size=sm&serial=" + serial, // no preview, and no host path to convert from
+		"/api/v1/thumbnails/trip/red.png?size=sm",                  // not on the internal drive
+		"/api/v1/thumbnails/trip/red.png?size=sm&serial=UNPLUGGED", // no such drive
+		"/api/v1/thumbnails/trip/raw.cr2?size=sm&serial=" + serial, // no preview, and no host path to convert from
 	} {
 		if w := get(engine, p); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404: %s", p, w.Code, w.Body.String())
@@ -373,10 +373,10 @@ func TestGetThumbnail_VideoKeyframe(t *testing.T) {
 	}
 
 	for _, name := range []string{"av1-opus.webm", "vp8-vorbis.webm"} {
-		expectJPEG(t, get(engine, "/api/v0/thumbnails/"+name+"?size=sm"), 96, 96)
+		expectJPEG(t, get(engine, "/api/v1/thumbnails/"+name+"?size=sm"), 96, 96)
 	}
 	for _, name := range []string{"h264-gop12.mp4", "hevc-aac-copy.mkv"} {
-		if !clientRender(t, get(engine, "/api/v0/thumbnails/"+name+"?size=sm")) {
+		if !clientRender(t, get(engine, "/api/v1/thumbnails/"+name+"?size=sm")) {
 			t.Errorf("%s: want clientRender on the 404", name)
 		}
 	}
@@ -419,7 +419,7 @@ func TestGetThumbnail_ClientRenderReason(t *testing.T) {
 		"not-video.mp4":     "unreadable",
 	}
 	for name, reason := range want {
-		body := clientRenderBody(t, get(engine, "/api/v0/thumbnails/"+name+"?size=sm"))
+		body := clientRenderBody(t, get(engine, "/api/v1/thumbnails/"+name+"?size=sm"))
 		if !body.ClientRender {
 			t.Errorf("%s: want clientRender on the 404", name)
 		}

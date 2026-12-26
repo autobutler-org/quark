@@ -69,7 +69,7 @@ func TestSaveLyricsRoute(t *testing.T) {
 
 	body := map[string]any{"relPath": "shared/song.mp3", "text": "Hello\nWorld"}
 	var got music.LyricsResponse
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/lyrics", body, &got); code != http.StatusOK {
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/lyrics", body, &got); code != http.StatusOK {
 		t.Fatalf("PUT = %d, want 200", code)
 	}
 	want := &music.Lyrics{Source: music.LyricsSourceLRC, Lines: []music.LyricLine{{Text: "Hello"}, {Text: "World"}}}
@@ -86,14 +86,14 @@ func TestSaveLyricsRoute(t *testing.T) {
 	// Pasted .lrc text replaces the file and comes back synced, and is what
 	// a read answers from then on, ahead of the .txt.
 	body["text"] = "[00:03.00]World\r\n[00:01.50]Hello\r\n"
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/lyrics", body, &got); code != http.StatusOK {
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/lyrics", body, &got); code != http.StatusOK {
 		t.Fatalf("second PUT = %d, want 200", code)
 	}
 	if text := readFile(t, h.files, "shared/song.lrc"); text != "[00:01.50]Hello\n[00:03.00]World\n" {
 		t.Errorf("song.lrc after the second save = %q", text)
 	}
 	got = music.LyricsResponse{}
-	if code := h.get(t, "/api/v0/music/lyrics?relPath=shared/song.mp3", &got); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/lyrics?relPath=shared/song.mp3", &got); code != http.StatusOK {
 		t.Fatalf("GET = %d, want 200", code)
 	}
 	want = &music.Lyrics{Source: music.LyricsSourceLRC, Synced: true, Lines: []music.LyricLine{
@@ -110,7 +110,7 @@ func TestSaveLyricsRoute(t *testing.T) {
 	write(t, h.files, "shared/loud.mp3", audio)
 	write(t, h.files, "shared/loud.LRC", []byte("Old"))
 	body = map[string]any{"relPath": "shared/loud.mp3", "text": "New"}
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/lyrics", body, nil); code != http.StatusOK {
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/lyrics", body, nil); code != http.StatusOK {
 		t.Fatalf("PUT over .LRC = %d, want 200", code)
 	}
 	if text := readFile(t, h.files, "shared/loud.LRC"); text != "New\n" {
@@ -135,7 +135,7 @@ func TestSaveLyricsRoute(t *testing.T) {
 			http.StatusRequestEntityTooLarge,
 		},
 	} {
-		if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/lyrics", tc.body, nil); code != tc.want {
+		if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/lyrics", tc.body, nil); code != tc.want {
 			t.Errorf("%s: PUT = %d, want %d", name, code, tc.want)
 		}
 	}
@@ -154,10 +154,10 @@ func TestLyricsEditRoutes_NeedWriteAccess(t *testing.T) {
 		"private/song.mp3": http.StatusNotFound,
 	} {
 		body := map[string]any{"relPath": relPath, "text": "Mine"}
-		if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/lyrics", body, nil); code != want {
+		if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/lyrics", body, nil); code != want {
 			t.Errorf("member PUT %s = %d, want %d", relPath, code, want)
 		}
-		if code := h.send(t, http.MethodDelete, "/api/v0/music/lyrics?relPath="+relPath, nil); code != want {
+		if code := h.send(t, http.MethodDelete, "/api/v1/music/lyrics?relPath="+relPath, nil); code != want {
 			t.Errorf("member DELETE %s = %d, want %d", relPath, code, want)
 		}
 	}
@@ -168,7 +168,7 @@ func TestLyricsEditRoutes_NeedWriteAccess(t *testing.T) {
 	// Write access on the folder is enough.
 	testkit.GrantPathAccess(t, h.database, h.member.UserID, "shared", accessutil.Write)
 	body := map[string]any{"relPath": "shared/song.mp3", "text": "Mine"}
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/lyrics", body, nil); code != http.StatusOK {
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/lyrics", body, nil); code != http.StatusOK {
 		t.Errorf("member with write access PUT = %d, want 200", code)
 	}
 }
@@ -182,7 +182,7 @@ func TestDeleteLyricsRoute(t *testing.T) {
 	events, cancel := h.bus.Subscribe("test")
 	defer cancel()
 
-	if code := h.send(t, http.MethodDelete, "/api/v0/music/lyrics?relPath=shared/song.mp3", nil); code != http.StatusNoContent {
+	if code := h.send(t, http.MethodDelete, "/api/v1/music/lyrics?relPath=shared/song.mp3", nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d, want 204", code)
 	}
 	ctx := context.Background()
@@ -207,7 +207,7 @@ func TestDeleteLyricsRoute(t *testing.T) {
 
 	// The .txt beside the track stays, and is what a read answers with next.
 	var got music.LyricsResponse
-	if code := h.get(t, "/api/v0/music/lyrics?relPath=shared/song.mp3", &got); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/lyrics?relPath=shared/song.mp3", &got); code != http.StatusOK {
 		t.Fatalf("GET = %d, want 200", code)
 	}
 	if got.Lyrics == nil || got.Lyrics.Source != music.LyricsSourceText {
@@ -221,7 +221,7 @@ func TestDeleteLyricsRoute(t *testing.T) {
 		"relPath=shared/song.txt":  http.StatusBadRequest,
 		"":                         http.StatusBadRequest,
 	} {
-		if code := h.send(t, http.MethodDelete, "/api/v0/music/lyrics?"+query, nil); code != want {
+		if code := h.send(t, http.MethodDelete, "/api/v1/music/lyrics?"+query, nil); code != want {
 			t.Errorf("DELETE %q = %d, want %d", query, code, want)
 		}
 	}

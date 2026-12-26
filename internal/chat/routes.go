@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies for the /api/v0/chat router.
+// Deps holds the dependencies for the /api/v1/chat router.
 type Deps struct {
 	ChatRateLimiter *ratelimitutil.Limiter
 	Database        *db.DatabaseSqlc
@@ -481,7 +481,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /chat/presence": {
 		Summary:     "List the online accounts the caller shares a chat with",
-		Description: "Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v0/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account's channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.",
+		Description: "Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v1/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account's channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.",
 		Tags:        []string{"chat"},
 		Response:    PresenceResult{},
 		Errors:      []int{401, 500},

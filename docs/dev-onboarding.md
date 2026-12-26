@@ -264,7 +264,7 @@ moves into PostgreSQL on its first start ([Moving to PostgreSQL](architecture/po
 cmd/quark/         Entry point
 internal/
   db/                   sqlc-generated database layer + migrations
-  server/api/v0/        API handlers (one file per route group) — mounted at /api/v0
+  server/api/v1/        API handlers (one file per route group) — mounted at /api/v1
     albums/             Photo album CRUD
     files/              File browser and file-type listing
     favorites/          Favorites toggle, list, and check

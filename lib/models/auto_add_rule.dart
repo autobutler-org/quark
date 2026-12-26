@@ -1,7 +1,7 @@
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_folders.dart';
 
-/// An album's auto-add rule (#3568), as `/api/v0/albums` sends and takes it:
+/// An album's auto-add rule (#3568), as `/api/v1/albums` sends and takes it:
 /// photos taken between [from] and [to], in one of [folders], and carrying one
 /// of the owner's own [tags] (#4568), are put in the album as they arrive.
 /// Each part is optional, but a rule has at least one.

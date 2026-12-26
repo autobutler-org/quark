@@ -1,8 +1,8 @@
 /// Whether a [BookGroup] is an author or a series.
 enum BookGroupKind { author, series }
 
-/// One author or one series in the library, from `GET /api/v0/books/authors`
-/// or `GET /api/v0/books/series` (#4886, #4893): its name, how many of its
+/// One author or one series in the library, from `GET /api/v1/books/authors`
+/// or `GET /api/v1/books/series` (#4886, #4893): its name, how many of its
 /// books the reader can read, and one of them to show as its cover.
 class BookGroup {
   /// Describes the author or series called [name].

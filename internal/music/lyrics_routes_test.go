@@ -21,7 +21,7 @@ func TestLyricsRoute(t *testing.T) {
 	h.as(h.member)
 
 	var got music.LyricsResponse
-	if code := h.get(t, "/api/v0/music/lyrics?relPath=shared/song.mp3", &got); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/lyrics?relPath=shared/song.mp3", &got); code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", code)
 	}
 	want := &music.Lyrics{Source: music.LyricsSourceLRC, Synced: true, Lines: []music.LyricLine{
@@ -35,7 +35,7 @@ func TestLyricsRoute(t *testing.T) {
 	}
 
 	got = music.LyricsResponse{Lyrics: &music.Lyrics{}}
-	if code := h.get(t, "/api/v0/music/lyrics?relPath=shared/quiet.mp3", &got); code != http.StatusOK || got.Lyrics != nil {
+	if code := h.get(t, "/api/v1/music/lyrics?relPath=shared/quiet.mp3", &got); code != http.StatusOK || got.Lyrics != nil {
 		t.Errorf("no lyrics: status %d, lyrics %#v; want 200 and null", code, got.Lyrics)
 	}
 	if got.Editable || got.CanEmbed {
@@ -45,7 +45,7 @@ func TestLyricsRoute(t *testing.T) {
 	// Admin has write access: MP3 supports embedding tags while WAV does not.
 	h.as(h.admin)
 	got = music.LyricsResponse{}
-	if code := h.get(t, "/api/v0/music/lyrics?relPath=shared/quiet.mp3", &got); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/lyrics?relPath=shared/quiet.mp3", &got); code != http.StatusOK {
 		t.Fatalf("admin mp3 status = %d, want 200", code)
 	}
 	if !got.Editable || !got.CanEmbed {
@@ -53,7 +53,7 @@ func TestLyricsRoute(t *testing.T) {
 	}
 
 	got = music.LyricsResponse{}
-	if code := h.get(t, "/api/v0/music/lyrics?relPath=shared/quiet.wav", &got); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/lyrics?relPath=shared/quiet.wav", &got); code != http.StatusOK {
 		t.Fatalf("admin wav status = %d, want 200", code)
 	}
 	if !got.Editable || got.CanEmbed {
@@ -67,7 +67,7 @@ func TestLyricsRoute(t *testing.T) {
 		"relPath=shared/song.lrc":  http.StatusBadRequest,
 		"":                         http.StatusBadRequest,
 	} {
-		if code := h.get(t, "/api/v0/music/lyrics?"+query, nil); code != want {
+		if code := h.get(t, "/api/v1/music/lyrics?"+query, nil); code != want {
 			t.Errorf("%q: status = %d, want %d", query, code, want)
 		}
 	}

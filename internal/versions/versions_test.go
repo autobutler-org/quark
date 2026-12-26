@@ -137,7 +137,7 @@ func q(p string) string { return "?path=" + url.QueryEscape(p) }
 
 func (h harness) snapshot(t *testing.T, p, label string) versions.SnapshotJSON {
 	t.Helper()
-	w := h.do(http.MethodPost, "/api/v0/versions", map[string]string{"path": p, "label": label})
+	w := h.do(http.MethodPost, "/api/v1/versions", map[string]string{"path": p, "label": label})
 	if w.Code != http.StatusOK {
 		t.Fatalf("snapshot %s = %d: %s", p, w.Code, w.Body.String())
 	}
@@ -148,7 +148,7 @@ func (h harness) snapshot(t *testing.T, p, label string) versions.SnapshotJSON {
 
 func (h harness) list(t *testing.T, p string) []versions.VersionJSON {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/versions"+q(p), nil)
+	w := h.do(http.MethodGet, "/api/v1/versions"+q(p), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list %s = %d: %s", p, w.Code, w.Body.String())
 	}
@@ -179,7 +179,7 @@ func TestVersions_SnapshotListDownloadRestoreDelete(t *testing.T) {
 		t.Fatalf("identical snapshot = %+v, want the first back uncreated", again)
 	}
 
-	w := h.do(http.MethodGet, "/api/v0/versions/"+a.Version.ID+"/content"+q("docs/deck.qslide"), nil)
+	w := h.do(http.MethodGet, "/api/v1/versions/"+a.Version.ID+"/content"+q("docs/deck.qslide"), nil)
 	if w.Code != http.StatusOK || w.Body.String() != "A" {
 		t.Fatalf("content = %d %q, want 200 A", w.Code, w.Body.String())
 	}
@@ -189,7 +189,7 @@ func TestVersions_SnapshotListDownloadRestoreDelete(t *testing.T) {
 
 	// Restore A over B, then restore the backup: a restore is undoable.
 	h.write(t, "docs/deck.qslide", "B")
-	w = h.do(http.MethodPost, "/api/v0/versions/"+a.Version.ID+"/restore"+q("docs/deck.qslide"), nil)
+	w = h.do(http.MethodPost, "/api/v1/versions/"+a.Version.ID+"/restore"+q("docs/deck.qslide"), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore = %d: %s", w.Code, w.Body.String())
 	}
@@ -199,7 +199,7 @@ func TestVersions_SnapshotListDownloadRestoreDelete(t *testing.T) {
 		t.Fatalf("after restore file=%q backup=%+v", h.read(t, "docs/deck.qslide"), restored.Backup)
 	}
 	waitFor(t, events, eventbus.EventUpload, "docs/deck.qslide")
-	w = h.do(http.MethodPost, "/api/v0/versions/"+restored.Backup.ID+"/restore"+q("docs/deck.qslide"), nil)
+	w = h.do(http.MethodPost, "/api/v1/versions/"+restored.Backup.ID+"/restore"+q("docs/deck.qslide"), nil)
 	if w.Code != http.StatusOK || h.read(t, "docs/deck.qslide") != "B" {
 		t.Fatalf("restore of the restore = %d, file %q; want 200 and B", w.Code, h.read(t, "docs/deck.qslide"))
 	}
@@ -209,13 +209,13 @@ func TestVersions_SnapshotListDownloadRestoreDelete(t *testing.T) {
 		t.Fatalf("versions = %+v, want the named one and two restore backups", versions)
 	}
 	// Restore backups are auto: not deletable by hand. The named one is.
-	if w := h.do(http.MethodDelete, "/api/v0/versions/"+restored.Backup.ID+q("docs/deck.qslide"), nil); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodDelete, "/api/v1/versions/"+restored.Backup.ID+q("docs/deck.qslide"), nil); w.Code != http.StatusBadRequest {
 		t.Errorf("delete auto = %d, want 400", w.Code)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/versions/"+a.Version.ID+q("docs/deck.qslide"), nil); w.Code != http.StatusOK {
+	if w := h.do(http.MethodDelete, "/api/v1/versions/"+a.Version.ID+q("docs/deck.qslide"), nil); w.Code != http.StatusOK {
 		t.Fatalf("delete named = %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodGet, "/api/v0/versions/"+a.Version.ID+"/content"+q("docs/deck.qslide"), nil); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodGet, "/api/v1/versions/"+a.Version.ID+"/content"+q("docs/deck.qslide"), nil); w.Code != http.StatusNotFound {
 		t.Errorf("content of a deleted version = %d, want 404", w.Code)
 	}
 }
@@ -229,7 +229,7 @@ func TestVersions_ContentAnswersARangeRequest(t *testing.T) {
 	v := h.snapshot(t, "videos/clip.mp4", "Cut")
 	h.write(t, "videos/clip.mp4", "replaced")
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/versions/"+v.Version.ID+"/content"+q("videos/clip.mp4"), nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/versions/"+v.Version.ID+"/content"+q("videos/clip.mp4"), nil)
 	req.Header.Set("Range", "bytes=4-9")
 	w := httptest.NewRecorder()
 	h.engine.ServeHTTP(w, req)
@@ -273,16 +273,16 @@ func TestVersions_AccessFollowsTheFile(t *testing.T) {
 		body           any
 		want           int
 	}{
-		{http.MethodGet, "/api/v0/versions" + shared, nil, http.StatusOK},
-		{http.MethodGet, "/api/v0/versions/" + v.Version.ID + "/content" + shared, nil, http.StatusOK},
-		{http.MethodPost, "/api/v0/versions", map[string]string{"path": "shared/deck.qslide", "label": "x"}, http.StatusForbidden},
-		{http.MethodPost, "/api/v0/versions/" + v.Version.ID + "/restore" + shared, nil, http.StatusForbidden},
-		{http.MethodDelete, "/api/v0/versions/" + v.Version.ID + shared, nil, http.StatusForbidden},
-		{http.MethodGet, "/api/v0/versions" + private, nil, http.StatusNotFound},
-		{http.MethodGet, "/api/v0/versions/" + p.Version.ID + "/content" + private, nil, http.StatusNotFound},
-		{http.MethodPost, "/api/v0/versions", map[string]string{"path": "private/deck.qslide", "label": "x"}, http.StatusNotFound},
-		{http.MethodPost, "/api/v0/versions/" + p.Version.ID + "/restore" + private, nil, http.StatusNotFound},
-		{http.MethodDelete, "/api/v0/versions/" + p.Version.ID + private, nil, http.StatusNotFound},
+		{http.MethodGet, "/api/v1/versions" + shared, nil, http.StatusOK},
+		{http.MethodGet, "/api/v1/versions/" + v.Version.ID + "/content" + shared, nil, http.StatusOK},
+		{http.MethodPost, "/api/v1/versions", map[string]string{"path": "shared/deck.qslide", "label": "x"}, http.StatusForbidden},
+		{http.MethodPost, "/api/v1/versions/" + v.Version.ID + "/restore" + shared, nil, http.StatusForbidden},
+		{http.MethodDelete, "/api/v1/versions/" + v.Version.ID + shared, nil, http.StatusForbidden},
+		{http.MethodGet, "/api/v1/versions" + private, nil, http.StatusNotFound},
+		{http.MethodGet, "/api/v1/versions/" + p.Version.ID + "/content" + private, nil, http.StatusNotFound},
+		{http.MethodPost, "/api/v1/versions", map[string]string{"path": "private/deck.qslide", "label": "x"}, http.StatusNotFound},
+		{http.MethodPost, "/api/v1/versions/" + p.Version.ID + "/restore" + private, nil, http.StatusNotFound},
+		{http.MethodDelete, "/api/v1/versions/" + p.Version.ID + private, nil, http.StatusNotFound},
 	} {
 		if w := h.do(tc.method, tc.target, tc.body); w.Code != tc.want {
 			t.Errorf("%s %s = %d, want %d: %s", tc.method, tc.target, w.Code, tc.want, w.Body.String())
@@ -305,15 +305,15 @@ func TestVersions_HostileInputIsRefused(t *testing.T) {
 		want           int
 	}{
 		// An encoded slash splits the id into segments no route matches.
-		{http.MethodGet, "/api/v0/versions/" + encodedSlashes + "/content" + q("deck.qslide"), http.StatusNotFound},
-		{http.MethodPost, "/api/v0/versions/" + encodedSlashes + "/restore" + q("deck.qslide"), http.StatusNotFound},
-		{http.MethodGet, "/api/v0/versions/../content" + q("deck.qslide"), http.StatusBadRequest},
-		{http.MethodGet, "/api/v0/versions/index/content" + q("deck.qslide"), http.StatusBadRequest},
-		{http.MethodDelete, "/api/v0/versions/%2e%2e" + q("deck.qslide"), http.StatusBadRequest},
-		{http.MethodGet, "/api/v0/versions" + q(""), http.StatusBadRequest},
-		{http.MethodGet, "/api/v0/versions" + q(".trash/deck.qslide"), http.StatusBadRequest},
-		{http.MethodGet, "/api/v0/versions" + q(storageutil.VersionsDirName+"/deck.qslide/index.json"), http.StatusBadRequest},
-		{http.MethodGet, "/api/v0/versions/20261005T101530Z-3f9a0c1d/content" + q("../../../etc/passwd"), http.StatusNotFound},
+		{http.MethodGet, "/api/v1/versions/" + encodedSlashes + "/content" + q("deck.qslide"), http.StatusNotFound},
+		{http.MethodPost, "/api/v1/versions/" + encodedSlashes + "/restore" + q("deck.qslide"), http.StatusNotFound},
+		{http.MethodGet, "/api/v1/versions/../content" + q("deck.qslide"), http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions/index/content" + q("deck.qslide"), http.StatusBadRequest},
+		{http.MethodDelete, "/api/v1/versions/%2e%2e" + q("deck.qslide"), http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions" + q(""), http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions" + q(".trash/deck.qslide"), http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions" + q(storageutil.VersionsDirName+"/deck.qslide/index.json"), http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions/20261005T101530Z-3f9a0c1d/content" + q("../../../etc/passwd"), http.StatusNotFound},
 	} {
 		w := h.do(tc.method, tc.target, nil)
 		if w.Code != tc.want {
@@ -323,10 +323,10 @@ func TestVersions_HostileInputIsRefused(t *testing.T) {
 			t.Errorf("%s %s leaked another file", tc.method, tc.target)
 		}
 	}
-	if w := h.do(http.MethodPost, "/api/v0/versions", map[string]string{"path": "deck.qslide"}); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/versions", map[string]string{"path": "deck.qslide"}); w.Code != http.StatusBadRequest {
 		t.Errorf("named snapshot without a label = %d, want 400", w.Code)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/versions", map[string]string{"path": "deck.qslide", "kind": "weird", "label": "x"}); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/versions", map[string]string{"path": "deck.qslide", "kind": "weird", "label": "x"}); w.Code != http.StatusBadRequest {
 		t.Errorf("unknown kind = %d, want 400", w.Code)
 	}
 }
@@ -341,12 +341,12 @@ func TestVersions_FollowTheFileThroughMoveTrashAndEmpty(t *testing.T) {
 	h.write(t, "docs/deck.qslide", "A")
 	v := h.snapshot(t, "docs/deck.qslide", "A")
 
-	w := h.do(http.MethodGet, "/api/v0/files?rootDir=docs", nil)
+	w := h.do(http.MethodGet, "/api/v1/files?rootDir=docs", nil)
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), storageutil.VersionsDirName) {
 		t.Fatalf("listing = %d %s, want the store hidden", w.Code, w.Body.String())
 	}
 
-	w = h.do(http.MethodPut, "/api/v0/files", map[string]string{
+	w = h.do(http.MethodPut, "/api/v1/files", map[string]string{
 		"oldFilePath": "docs/deck.qslide", "newFilePath": "archive/renamed.qslide",
 	})
 	if w.Code != http.StatusOK {
@@ -360,7 +360,7 @@ func TestVersions_FollowTheFileThroughMoveTrashAndEmpty(t *testing.T) {
 		t.Errorf("history still at the old path: %+v", versions)
 	}
 
-	w = h.do(http.MethodDelete, "/api/v0/files?filePaths="+url.QueryEscape("archive/renamed.qslide"), nil)
+	w = h.do(http.MethodDelete, "/api/v1/files?filePaths="+url.QueryEscape("archive/renamed.qslide"), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete = %d: %s", w.Code, w.Body.String())
 	}
@@ -428,17 +428,17 @@ func TestVersions_FolderRetentionPreviewsThenAppliesFromAJob(t *testing.T) {
 	h.write(t, "docs/deck.qslide", "A")
 	h.snapshot(t, "docs/deck.qslide", "A")
 	h.write(t, "docs/deck.qslide", "BB")
-	h.do(http.MethodPost, "/api/v0/versions", map[string]string{"path": "docs/deck.qslide", "kind": "auto"})
+	h.do(http.MethodPost, "/api/v1/versions", map[string]string{"path": "docs/deck.qslide", "kind": "auto"})
 	h.write(t, "docs/deck.qslide", "CCC")
 	// A restore's backup skips the rate limit, so this is a second auto.
 	all := h.list(t, "docs/deck.qslide")
-	h.do(http.MethodPost, "/api/v0/versions/"+all[0].ID+"/restore"+q("docs/deck.qslide"), nil)
+	h.do(http.MethodPost, "/api/v1/versions/"+all[0].ID+"/restore"+q("docs/deck.qslide"), nil)
 	all = h.list(t, "docs/deck.qslide")
 	if len(all) != 3 {
 		t.Fatalf("versions = %+v, want a named one and two autos", all)
 	}
 
-	w := h.do(http.MethodGet, "/api/v0/versions/retention"+q("docs"), nil)
+	w := h.do(http.MethodGet, "/api/v1/versions/retention"+q("docs"), nil)
 	var got versions.RetentionJSON
 	decode(t, w, &got)
 	if w.Code != http.StatusOK || got.Custom || got.Policy != versions.DefaultPolicy ||
@@ -446,14 +446,14 @@ func TestVersions_FolderRetentionPreviewsThenAppliesFromAJob(t *testing.T) {
 		t.Fatalf("retention = %d %+v", w.Code, got)
 	}
 
-	w = h.do(http.MethodGet, "/api/v0/versions/retention/preview"+q("docs")+"&maxVersions=1&maxAgeDays=30", nil)
+	w = h.do(http.MethodGet, "/api/v1/versions/retention/preview"+q("docs")+"&maxVersions=1&maxAgeDays=30", nil)
 	var preview versions.Usage
 	decode(t, w, &preview)
 	if w.Code != http.StatusOK || preview != (versions.Usage{Files: 1, Versions: 1, Bytes: 2}) {
 		t.Fatalf("preview = %d %+v, want the older auto of 2 bytes", w.Code, preview)
 	}
 
-	w = h.do(http.MethodPut, "/api/v0/versions/retention", map[string]any{"path": "docs", "maxVersions": 1, "maxAgeDays": 30})
+	w = h.do(http.MethodPut, "/api/v1/versions/retention", map[string]any{"path": "docs", "maxVersions": 1, "maxAgeDays": 30})
 	var set versions.SetRetentionJSON
 	decode(t, w, &set)
 	if w.Code != http.StatusOK || set.JobID == 0 {
@@ -481,21 +481,21 @@ func TestVersions_FolderRetentionAccessAndInput(t *testing.T) {
 		body           any
 		want           int
 	}{
-		{http.MethodGet, "/api/v0/versions/retention" + q("shared"), nil, http.StatusOK},
-		{http.MethodGet, "/api/v0/versions/retention/preview" + q("shared") + "&maxVersions=5&maxAgeDays=5", nil, http.StatusOK},
-		{http.MethodPut, "/api/v0/versions/retention", put("shared", 5, 5), http.StatusForbidden},
-		{http.MethodGet, "/api/v0/versions/retention" + q("private"), nil, http.StatusNotFound},
-		{http.MethodPut, "/api/v0/versions/retention", put("private", 5, 5), http.StatusNotFound},
-		{http.MethodGet, "/api/v0/versions/retention" + q("shared/a.qdoc"), nil, http.StatusBadRequest},
-		{http.MethodGet, "/api/v0/versions/retention/preview" + q("shared") + "&maxVersions=0&maxAgeDays=5", nil, http.StatusBadRequest},
-		{http.MethodGet, "/api/v0/versions/retention/preview" + q("shared") + "&maxVersions=five&maxAgeDays=5", nil, http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions/retention" + q("shared"), nil, http.StatusOK},
+		{http.MethodGet, "/api/v1/versions/retention/preview" + q("shared") + "&maxVersions=5&maxAgeDays=5", nil, http.StatusOK},
+		{http.MethodPut, "/api/v1/versions/retention", put("shared", 5, 5), http.StatusForbidden},
+		{http.MethodGet, "/api/v1/versions/retention" + q("private"), nil, http.StatusNotFound},
+		{http.MethodPut, "/api/v1/versions/retention", put("private", 5, 5), http.StatusNotFound},
+		{http.MethodGet, "/api/v1/versions/retention" + q("shared/a.qdoc"), nil, http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions/retention/preview" + q("shared") + "&maxVersions=0&maxAgeDays=5", nil, http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/versions/retention/preview" + q("shared") + "&maxVersions=five&maxAgeDays=5", nil, http.StatusBadRequest},
 	} {
 		if w := h.do(tc.method, tc.target, tc.body); w.Code != tc.want {
 			t.Errorf("%s %s = %d, want %d: %s", tc.method, tc.target, w.Code, tc.want, w.Body.String())
 		}
 	}
 	h.grant(t, "shared", accessutil.Write)
-	if w := h.do(http.MethodPut, "/api/v0/versions/retention", put("shared", 500, 5)); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPut, "/api/v1/versions/retention", put("shared", 500, 5)); w.Code != http.StatusBadRequest {
 		t.Errorf("an out-of-bounds policy = %d, want 400", w.Code)
 	}
 }
@@ -503,10 +503,10 @@ func TestVersions_FolderRetentionAccessAndInput(t *testing.T) {
 func TestVersions_RootFolderRetention(t *testing.T) {
 	h := newHarness(t, true)
 	h.write(t, "a.qdoc", "a")
-	if w := h.do(http.MethodGet, "/api/v0/versions/retention"+q(""), nil); w.Code != http.StatusOK {
+	if w := h.do(http.MethodGet, "/api/v1/versions/retention"+q(""), nil); w.Code != http.StatusOK {
 		t.Fatalf("root retention = %d: %s", w.Code, w.Body.String())
 	}
-	w := h.do(http.MethodPut, "/api/v0/versions/retention", map[string]any{"path": "", "maxVersions": 5, "maxAgeDays": 5})
+	w := h.do(http.MethodPut, "/api/v1/versions/retention", map[string]any{"path": "", "maxVersions": 5, "maxAgeDays": 5})
 	var set versions.SetRetentionJSON
 	decode(t, w, &set)
 	if w.Code != http.StatusOK || set.JobID == 0 {

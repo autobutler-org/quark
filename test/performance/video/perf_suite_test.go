@@ -253,7 +253,7 @@ func (h *perfHarness) clearThumbnailCache() {
 }
 
 func (h *perfHarness) getMetadata(relPath string) (videos.VideoMetadataJSON, time.Duration, error) {
-	status, body, elapsed, err := h.do(http.MethodGet, "/api/v0/videos/metadata?relPath="+url.QueryEscape(relPath), nil)
+	status, body, elapsed, err := h.do(http.MethodGet, "/api/v1/videos/metadata?relPath="+url.QueryEscape(relPath), nil)
 	if err != nil {
 		return videos.VideoMetadataJSON{}, elapsed, err
 	}
@@ -268,7 +268,7 @@ func (h *perfHarness) getMetadata(relPath string) (videos.VideoMetadataJSON, tim
 }
 
 func (h *perfHarness) getHealth() (time.Duration, error) {
-	status, body, elapsed, err := h.do(http.MethodGet, "/api/v0/health", nil)
+	status, body, elapsed, err := h.do(http.MethodGet, "/api/v1/health", nil)
 	if err != nil {
 		return elapsed, err
 	}
@@ -279,7 +279,7 @@ func (h *perfHarness) getHealth() (time.Duration, error) {
 }
 
 func (h *perfHarness) enqueueTrim(relPath string, startMs, endMs int64) (int64, error) {
-	status, body, _, err := h.do(http.MethodPost, "/api/v0/videos/trim", map[string]any{
+	status, body, _, err := h.do(http.MethodPost, "/api/v1/videos/trim", map[string]any{
 		"relPath": relPath,
 		"startMs": startMs,
 		"endMs":   endMs,
@@ -300,7 +300,7 @@ func (h *perfHarness) enqueueTrim(relPath string, startMs, endMs int64) (int64, 
 }
 
 func (h *perfHarness) getJob(id int64) (jobutil.Job, error) {
-	status, body, _, err := h.do(http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", id), nil)
+	status, body, _, err := h.do(http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", id), nil)
 	if err != nil {
 		return jobutil.Job{}, err
 	}
@@ -715,7 +715,7 @@ func runThumbnailBatch(h *perfHarness, relPaths []string) (latencies []time.Dura
 		go func(idx int, p string) {
 			defer wg.Done()
 			<-startGate
-			code, body, elapsed, err := h.do(http.MethodGet, "/api/v0/thumbnails/"+p+"?size=lg", nil)
+			code, body, elapsed, err := h.do(http.MethodGet, "/api/v1/thumbnails/"+p+"?size=lg", nil)
 			if err != nil {
 				outcomes[idx] = outcome{elapsed: elapsed, status: 0, valid: false}
 				return
@@ -968,7 +968,7 @@ func verifyTrimCancellation(t *testing.T, h *perfHarness, sourceRel string) (sto
 	}
 
 	// Slow source reads slightly so the 60s trim is guaranteed to be running
-	// when DELETE /api/v0/jobs/{id} arrives.
+	// when DELETE /api/v1/jobs/{id} arrives.
 	h.countingFS.SetReadDelay(sourceRel, 4*time.Millisecond)
 	defer h.countingFS.SetReadDelay(sourceRel, 0)
 
@@ -994,7 +994,7 @@ func verifyTrimCancellation(t *testing.T, h *perfHarness, sourceRel string) (sto
 	}
 
 	cancelStart := time.Now()
-	status, body, _, err := h.do(http.MethodDelete, fmt.Sprintf("/api/v0/jobs/%d", jobID), nil)
+	status, body, _, err := h.do(http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", jobID), nil)
 	if err != nil {
 		t.Fatalf("DELETE /jobs/%d: %v", jobID, err)
 	}
@@ -1053,7 +1053,7 @@ func runScenarioDSoak(t *testing.T, h *perfHarness, probeRels, thumbRels []strin
 	if _, _, err := h.getMetadata(probeRels[0]); err != nil {
 		t.Fatalf("soak warmup metadata: %v", err)
 	}
-	if code, _, _, err := h.do(http.MethodGet, "/api/v0/thumbnails/"+thumbRels[0]+"?size=lg", nil); err != nil || code != http.StatusOK {
+	if code, _, _, err := h.do(http.MethodGet, "/api/v1/thumbnails/"+thumbRels[0]+"?size=lg", nil); err != nil || code != http.StatusOK {
 		t.Fatalf("soak warmup thumbnail: code=%d err=%v", code, err)
 	}
 	if err := runSingleTrimAndCleanup(h, trimSourceRel, 10_000, 12_000); err != nil {
@@ -1101,7 +1101,7 @@ func runScenarioDSoak(t *testing.T, h *perfHarness, probeRels, thumbRels []strin
 				h.clearThumbnailCache()
 			}
 			rel := thumbRels[thumbOps%len(thumbRels)]
-			code, _, _, err := h.do(http.MethodGet, "/api/v0/thumbnails/"+rel+"?size=lg", nil)
+			code, _, _, err := h.do(http.MethodGet, "/api/v1/thumbnails/"+rel+"?size=lg", nil)
 			if err != nil || code != http.StatusOK {
 				rssMon.Stop()
 				t.Fatalf("soak op %d (thumbnail %s): code=%d err=%v", i, rel, code, err)

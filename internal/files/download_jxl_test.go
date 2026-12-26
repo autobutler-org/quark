@@ -57,7 +57,7 @@ func TestDownloadFile_JXL(t *testing.T) {
 	}
 
 	for _, name := range []string{"photo.jxl", "orientation-6.jxl"} {
-		w := doRequest(engine, http.MethodGet, "/api/v0/files/download?filePath="+name+"&format=jpeg", nil, "")
+		w := doRequest(engine, http.MethodGet, "/api/v1/files/download?filePath="+name+"&format=jpeg", nil, "")
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" {
 			t.Fatalf("%s: got %d %q: %s", name, w.Code, w.Header().Get("Content-Type"), w.Body.String())
 		}
@@ -67,7 +67,7 @@ func TestDownloadFile_JXL(t *testing.T) {
 		}
 	}
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/download?filePath=huge.jxl&format=jpeg", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/download?filePath=huge.jxl&format=jpeg", nil, "")
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("huge.jxl: got %d, want 422: %s", w.Code, w.Body.String())
 	}

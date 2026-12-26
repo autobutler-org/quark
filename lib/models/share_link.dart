@@ -1,4 +1,4 @@
-/// An expiring public share link returned by `/api/v0/shares` (#1338).
+/// An expiring public share link returned by `/api/v1/shares` (#1338).
 class ShareLink {
   /// Creates a share link record.
   const ShareLink({
@@ -60,7 +60,7 @@ class ShareLink {
   /// Username of the account that created the link.
   final String createdByUsername;
 
-  /// Parses a share link JSON object from `/api/v0/shares`.
+  /// Parses a share link JSON object from `/api/v1/shares`.
   factory ShareLink.fromJson(Map<String, dynamic> json) {
     DateTime? parseTime(Object? raw) {
       if (raw is! String || raw.isEmpty) return null;

@@ -15,7 +15,7 @@ import (
 // drive (#5438) starts off, that only the admin router changes it, and that a
 // body which does not say which is refused.
 func TestNetworkDrive_OffUntilAnAdminTurnsItOn(t *testing.T) {
-	const path = "/api/v0/settings/network-drive"
+	const path = "/api/v1/settings/network-drive"
 	public := newSettingsHarness(t)
 	if w := doSettingsReq(public.engine, http.MethodPut, path, []byte(`{"enabled":true}`)); w.Code != http.StatusNotFound {
 		t.Errorf("PUT on the public router = %d, want 404", w.Code)
@@ -51,7 +51,7 @@ func (f *fakeNetworkDriveAdvertiser) SetEnabled(_ context.Context, enabled bool)
 }
 
 func TestNetworkDrive_NotifiesAdvertiserUnlessMultiInstance(t *testing.T) {
-	const path = "/api/v0/settings/network-drive"
+	const path = "/api/v1/settings/network-drive"
 
 	adv := &fakeNetworkDriveAdvertiser{}
 	store := testkit.NewSettingsStore(t)

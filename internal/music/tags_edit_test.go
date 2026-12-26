@@ -150,9 +150,9 @@ func TestEditSingleTrackReindexesPublishesAndSnapshots(t *testing.T) {
 	events, unsub := h.bus.Subscribe("test-tag-edit")
 	defer unsub()
 
-	// GET /api/v0/music/tags reads live tags and reports editable=true.
+	// GET /api/v1/music/tags reads live tags and reports editable=true.
 	var readGot TrackTags
-	if code := h.doJSON(t, http.MethodGet, "/api/v0/music/tags?relPath=albums/song.mp3", nil, &readGot); code != http.StatusOK {
+	if code := h.doJSON(t, http.MethodGet, "/api/v1/music/tags?relPath=albums/song.mp3", nil, &readGot); code != http.StatusOK {
 		t.Fatalf("GET /music/tags = %d, want 200", code)
 	}
 	if !readGot.Editable || readGot.Title != "Original Song" || readGot.Artist != "Old Artist" || readGot.Album != "Old Album" {
@@ -162,7 +162,7 @@ func TestEditSingleTrackReindexesPublishesAndSnapshots(t *testing.T) {
 	// PATCH album and artist as the non-admin file owner.
 	*h.caller = h.owner
 	var patchGot UpdateTagsResponse
-	code := h.doJSON(t, http.MethodPatch, "/api/v0/music/tags", map[string]any{
+	code := h.doJSON(t, http.MethodPatch, "/api/v1/music/tags", map[string]any{
 		"tracks": []map[string]string{{"serial": "", "relPath": "albums/song.mp3"}},
 		"artist": "Miles Davis",
 		"album":  "Kind of Blue",
@@ -186,7 +186,7 @@ func TestEditSingleTrackReindexesPublishesAndSnapshots(t *testing.T) {
 
 	// Confirm the library regrouped under the new album and artist immediately without manual rescan.
 	var albumsResp AlbumsResponse
-	if code := h.doJSON(t, http.MethodGet, "/api/v0/music/albums?artist=Miles+Davis", nil, &albumsResp); code != http.StatusOK {
+	if code := h.doJSON(t, http.MethodGet, "/api/v1/music/albums?artist=Miles+Davis", nil, &albumsResp); code != http.StatusOK {
 		t.Fatalf("GET /music/albums = %d", code)
 	}
 	if len(albumsResp.Albums) != 1 || albumsResp.Albums[0].Title != "Kind of Blue" {
@@ -223,13 +223,13 @@ func TestAlbumWideEditUpdatesGenreAndLeavesTitlesAlone(t *testing.T) {
 	))))
 
 	var albumsResp AlbumsResponse
-	if code := h.doJSON(t, http.MethodGet, "/api/v0/music/albums", nil, &albumsResp); code != http.StatusOK || len(albumsResp.Albums) != 1 {
+	if code := h.doJSON(t, http.MethodGet, "/api/v1/music/albums", nil, &albumsResp); code != http.StatusOK || len(albumsResp.Albums) != 1 {
 		t.Fatalf("albums = %d %+v", code, albumsResp)
 	}
 	key := albumsResp.Albums[0].AlbumKey
 
 	var patchGot UpdateTagsResponse
-	code := h.doJSON(t, http.MethodPatch, "/api/v0/music/tags", map[string]any{
+	code := h.doJSON(t, http.MethodPatch, "/api/v1/music/tags", map[string]any{
 		"albumKey": key,
 		"genre":    "Indie",
 	}, &patchGot)
@@ -259,7 +259,7 @@ func TestEditTagsAccessControlAndSafety(t *testing.T) {
 
 	// Read-only member gets 403 and file is untouched.
 	*h.caller = h.reader
-	if code := h.doJSON(t, http.MethodPatch, "/api/v0/music/tags", map[string]any{
+	if code := h.doJSON(t, http.MethodPatch, "/api/v1/music/tags", map[string]any{
 		"tracks": []map[string]string{{"relPath": "albums/ok.mp3"}},
 		"title":  "Hacked",
 	}, nil); code != http.StatusForbidden {
@@ -271,7 +271,7 @@ func TestEditTagsAccessControlAndSafety(t *testing.T) {
 
 	// Stranger gets 404.
 	*h.caller = h.stranger
-	if code := h.doJSON(t, http.MethodPatch, "/api/v0/music/tags", map[string]any{
+	if code := h.doJSON(t, http.MethodPatch, "/api/v1/music/tags", map[string]any{
 		"tracks": []map[string]string{{"relPath": "albums/ok.mp3"}},
 		"title":  "Hacked",
 	}, nil); code != http.StatusNotFound {
@@ -281,10 +281,10 @@ func TestEditTagsAccessControlAndSafety(t *testing.T) {
 	// Unsupported WAV reports editable=false on GET and 400 on PATCH.
 	*h.caller = h.admin
 	var wavTags TrackTags
-	if code := h.doJSON(t, http.MethodGet, "/api/v0/music/tags?relPath=albums/uneditable.wav", nil, &wavTags); code != http.StatusOK || wavTags.Editable {
+	if code := h.doJSON(t, http.MethodGet, "/api/v1/music/tags?relPath=albums/uneditable.wav", nil, &wavTags); code != http.StatusOK || wavTags.Editable {
 		t.Errorf("WAV GET = %d editable=%v, want 200 editable=false", code, wavTags.Editable)
 	}
-	if code := h.doJSON(t, http.MethodPatch, "/api/v0/music/tags", map[string]any{
+	if code := h.doJSON(t, http.MethodPatch, "/api/v1/music/tags", map[string]any{
 		"tracks": []map[string]string{{"relPath": "albums/uneditable.wav"}},
 		"title":  "Nope",
 	}, nil); code != http.StatusBadRequest {
@@ -295,7 +295,7 @@ func TestEditTagsAccessControlAndSafety(t *testing.T) {
 	}
 
 	// Batch containing one good file and one corrupt file fails pre-flight and touches NEITHER file.
-	if code := h.doJSON(t, http.MethodPatch, "/api/v0/music/tags", map[string]any{
+	if code := h.doJSON(t, http.MethodPatch, "/api/v1/music/tags", map[string]any{
 		"tracks": []map[string]string{
 			{"relPath": "albums/ok.mp3"},
 			{"relPath": "albums/bad.mp3"},

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:quark/models/montage_photo.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_preview_service.dart';
@@ -48,14 +49,14 @@ abstract final class PhotoMontageService {
   /// [border] pixels wide in [borderColor] (`#rrggbb`), beside the first
   /// tile's photo.
   ///
-  /// api: POST /api/v0/photos/collage
+  /// api: POST /api/v1/photos/collage
   static Future<MontageResult> createCollage({
     required List<Map<String, Object?>> tiles,
     required int width,
     required int height,
     required int border,
     required String borderColor,
-  }) => _post('/api/v0/photos/collage', {
+  }) => _post('$apiBasePath/photos/collage', {
     'tiles': tiles,
     'width': width,
     'height': height,
@@ -67,12 +68,12 @@ abstract final class PhotoMontageService {
   /// [frameDelay], played forward and back when [bounce], beside the first
   /// photo.
   ///
-  /// api: POST /api/v0/photos/animation
+  /// api: POST /api/v1/photos/animation
   static Future<MontageResult> createAnimation({
     required List<MontagePhoto> photos,
     required Duration frameDelay,
     required bool bounce,
-  }) => _post('/api/v0/photos/animation', {
+  }) => _post('$apiBasePath/photos/animation', {
     'photos': [for (final photo in photos) photo.toJson()],
     'frameDelayMs': frameDelay.inMilliseconds,
     'bounce': bounce,

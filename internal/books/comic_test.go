@@ -215,13 +215,13 @@ func TestListBooksIncludesCBZAndFormatFilter(t *testing.T) {
 	l.backfill()
 
 	var all []books.BookJSON
-	l.get("/api/v0/books", &all)
+	l.get("/api/v1/books", &all)
 	if len(all) != 3 {
 		t.Fatalf("all books = %d, want 3", len(all))
 	}
 
 	var comics []books.BookJSON
-	l.get("/api/v0/books?format=cbz", &comics)
+	l.get("/api/v1/books?format=cbz", &comics)
 	if len(comics) != 1 || comics[0].Title != "Issue One" || comics[0].Format != "cbz" || !comics[0].HasCover {
 		t.Fatalf("cbz filter = %+v", comics)
 	}

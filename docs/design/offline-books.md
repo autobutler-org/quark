@@ -46,7 +46,7 @@ the reading API.
 | **Photos & kept albums** (`lib/services/photo_disk_cache.dart`, `lib/services/photo_disk_store_io.dart`, `lib/controllers/kept_albums_controller.dart`, `lib/utils/backup_exclusion.dart`, `lib/utils/metered_network.dart`, `lib/widgets/settings/kept_albums_setting.dart`, #4221, #4222, #4522) | Keeps pinned album photos outside cache LRU eviction, excludes iOS folders from iCloud (`org.autobutler.quark/backup_exclusion`), guards mobile data (`isOnMeteredNetwork`), listens to `EventsService` and app resume, wipes on sign-out (`auth_service.dart:1832`) and host removal (`app_settings.dart:2160`), and hides on web (`kIsWeb`). | **Reuse:** backup exclusion channel, metered-network check, event/lifecycle sync triggers, sign-out wipe, `Settings > Device` placement, and "device" copy rule (#4522). **What differs:** `PhotoDiskStore` puts bytes in `getTemporaryDirectory()`, which iOS and Android may silently purge under storage pressure; explicitly kept books must live in `getApplicationSupportDirectory()` so a flight never starts with missing books. |
 | **Files & backup ledgers** (`lib/controllers/file_browser_cache.dart`, `lib/utils/listing_snapshot_store_io.dart`, `lib/services/phone_backup_ledger_io.dart`, #1781) | Writes scoped JSON files in `getApplicationSupportDirectory()` atomically via `.tmp` + rename, and clears them immediately when `sessionTokenNotifier` changes. | **Reuse:** atomic `.tmp`-then-rename metadata writes in `getApplicationSupportDirectory()` and immediate scope-change cleanup. |
 | **Music & audiobooks** (`lib/services/play_queue_store.dart`, `lib/services/playback_position_service.dart`, `lib/pages/audiobook_player_page.dart`, #4764, #4932) | Music has **no** offline audio file cache yet — only a scoped play queue in `SharedPreferences` and server-side playback positions/bookmarks. Audiobooks already appear in Books (`Book.isAudiobook`). | **Implication:** Offline books should not block on building an offline audio engine first; audiobooks fit cleanly as a follow-up slice (Ticket 7) once the book store is in place. |
-| **Books reading place, marks & time** (`lib/services/reading_place_store.dart`, `lib/controllers/book_reader_controller.dart`, `lib/controllers/reading_annotations_mixin.dart`, `lib/controllers/reading_time_tracker.dart`, `internal/reading/`) | `ReadingPlaceStore` already caches up to 500 books' places with `pendingSync` and compares timestamps on open (#4849). `book_annotations` already uses client-generated UUIDs (#4868). `ReadingTimeTracker` already queues daily seconds in `SharedPreferences` and chunks sends to 600 s (#4918). | **Four real gaps found in audit:** (1) `PUT /api/v0/reading` stamps server `now()` unconditionally — a stale offline push can overwrite a newer online read; (2) `PdfReaderController` and `ComicReaderController` do not use `ReadingPlaceStore` yet; (3) `book_annotations` hard-deletes rows with no tombstones or LWW timestamp guard, and `ReadingAnnotationsMixin` rolls back after 3 retries instead of queueing offline; (4) `ReadingTimeTracker`'s pending key is not scoped by host+account, only flushes while a book is open, and `POST /reading/time` has no retry idempotency key. |
+| **Books reading place, marks & time** (`lib/services/reading_place_store.dart`, `lib/controllers/book_reader_controller.dart`, `lib/controllers/reading_annotations_mixin.dart`, `lib/controllers/reading_time_tracker.dart`, `internal/reading/`) | `ReadingPlaceStore` already caches up to 500 books' places with `pendingSync` and compares timestamps on open (#4849). `book_annotations` already uses client-generated UUIDs (#4868). `ReadingTimeTracker` already queues daily seconds in `SharedPreferences` and chunks sends to 600 s (#4918). | **Four real gaps found in audit:** (1) `PUT /api/v1/reading` stamps server `now()` unconditionally — a stale offline push can overwrite a newer online read; (2) `PdfReaderController` and `ComicReaderController` do not use `ReadingPlaceStore` yet; (3) `book_annotations` hard-deletes rows with no tombstones or LWW timestamp guard, and `ReadingAnnotationsMixin` rolls back after 3 retries instead of queueing offline; (4) `ReadingTimeTracker`'s pending key is not scoped by host+account, only flushes while a book is open, and `POST /reading/time` has no retry idempotency key. |
 
 ## Decision 1: what is stored on the device
 
@@ -63,7 +63,7 @@ actually consumes, so Quark never has to maintain a second set of book parsers i
 
 **Recommendation: Option S1.** During download, the client reads `manifest.json`, fetches chapters `0..N-1`, scans
 each chapter's `QuarkDocumentImage` blocks (plus `manifest.coverPart`) for unique `part` identifiers, and downloads
-each referenced picture via `GET /api/v0/books/part`. No new backend download endpoint is needed for reflowable books.
+each referenced picture via `GET /api/v1/books/part`. No new backend download endpoint is needed for reflowable books.
 
 ### PDFs (`.pdf`)
 
@@ -98,7 +98,7 @@ Regardless of format, every kept book folder holds three small companion files:
 ### Audiobooks (`.m4b` and folder audiobooks, #4932)
 
 Audiobooks already appear in Books (`Book.isAudiobook`), but they are 200 MB–2 GB per title, play through `media_kit`,
-and track progress and bookmarks through `/api/v0/playback` rather than `/api/v0/reading`. **Recommendation:** leave
+and track progress and bookmarks through `/api/v1/playback` rather than `/api/v1/reading`. **Recommendation:** leave
 audiobooks out of v1 (do not show **Keep on this device** on audiobooks yet) and add them in follow-up Ticket 7,
 sharing the same on-device store layout and aligning with future offline Music support.
 
@@ -228,7 +228,7 @@ you read on another device while you were away.*
 
 | Data type | Merge rule | What already exists | What needs to be added |
 | --- | --- | --- | --- |
-| **Reading place** (`reading_state`) & finished/unread | **Newer timestamp wins** (Last-Write-Wins on `updatedAt`). | `ReadingPlaceStore` + `BookReaderController.load` already compare local vs server `updatedAt` (#4849) and show *"Picked up where you left off on…"* with **Go back**. | (1) Add optional `clientUpdatedAt` to `PUT /api/v0/reading` (clamped to `<= serverNow` to neutralize fast clocks) so PostgreSQL enforces `WHERE reading_state.updated_at <= excluded.updated_at` atomically and returns the winning state. (2) Wire `ReadingPlaceStore` into `PdfReaderController` and `ComicReaderController`. (3) Queue offline **Mark finished / Mark unread** toggles with timestamps. |
+| **Reading place** (`reading_state`) & finished/unread | **Newer timestamp wins** (Last-Write-Wins on `updatedAt`). | `ReadingPlaceStore` + `BookReaderController.load` already compare local vs server `updatedAt` (#4849) and show *"Picked up where you left off on…"* with **Go back**. | (1) Add optional `clientUpdatedAt` to `PUT /api/v1/reading` (clamped to `<= serverNow` to neutralize fast clocks) so PostgreSQL enforces `WHERE reading_state.updated_at <= excluded.updated_at` atomically and returns the winning state. (2) Wire `ReadingPlaceStore` into `PdfReaderController` and `ComicReaderController`. (3) Queue offline **Mark finished / Mark unread** toggles with timestamps. |
 | **Bookmarks, highlights & notes** (`book_annotations`) | **Merge by client UUID**; per-ID **Last-Write-Wins** with **delete tombstones**. | Every mark already uses a client-generated UUID (`PUT /reading/annotations/{id}` is idempotent, #4868). Creating marks on two offline devices produces distinct UUIDs that both survive. | (1) Add nullable `deleted_at TIMESTAMPTZ` tombstone column to `book_annotations` (pruned after 90 days) and optional `updatedAt` (clamped `<= serverNow`) LWW guard on `PUT` and `DELETE /reading/annotations/{id}`. (2) Replace `ReadingAnnotationsMixin`'s 3-retry rollback when offline with a durable per-account `PendingAnnotationQueue` applied over local `annotations.json`. |
 | **Reading time** (`reading_days`) | **Additive** per `(book, local YYYY-MM-DD day)`. | `ReadingTimeTracker` (#4918) already splits midnight crossings, persists pending batches, and chunks sends to `<= 600` s (`reading.MaxReadingTimeCallSeconds`). | (1) Scope `ReadingTimeTracker`'s pending storage by `quarkAccountScope` (currently global — would cross-leak on account switch!). (2) Drain pending batches from the app-wide sync controller on reconnect, not only while a book is open. (3) Add a client-generated `batchId` UUID to `POST /reading/time` (with a 30-day deduplication table) so retrying a chunk after a dropped response never double-counts seconds. |
 
@@ -250,7 +250,7 @@ Without tombstones, three ordinary offline scenarios break:
 4. **Two offline edits to the same highlight:** Phone A changes `H1`'s note at 10:00; Tablet B changes `H1`'s note at
    10:30. `updatedAt` LWW keeps the 10:30 version cleanly without corrupting the mark.
 
-`GET /api/v0/reading/annotations` continues to return only non-deleted rows (`WHERE deleted_at IS NULL`) for full
+`GET /api/v1/reading/annotations` continues to return only non-deleted rows (`WHERE deleted_at IS NULL`) for full
 backward compatibility. After flushing its own pending queue for a book, the client fetches the server list and updates
 its local `annotations.json` — any mark absent from the server list is dropped locally.
 
@@ -276,7 +276,7 @@ Each sync pass runs in a deterministic order:
 
 ### How the app detects changes without extra polling
 
-`GET /api/v0/books` (`internal/books/routes.go:257`) **already returns `size`, `mtime`, and `coverVersion`** on every
+`GET /api/v1/books` (`internal/books/routes.go:257`) **already returns `size`, `mtime`, and `coverVersion`** on every
 `BookJSON`, though `lib/models/book.dart` currently ignores `mtime`. Parsing `mtime` on the client gives every kept
 book a zero-cost change fingerprint `(size, mtime, coverVersion)` on every online Books refresh — plus real-time
 awareness from `EventsService` (`upload`, `delete`, `move`, `book_library_changed`), the same stream
@@ -286,11 +286,11 @@ awareness from `EventsService` (`upload`, `delete`, `move`, `book_library_change
 
 | What changed on the Quark | How the app tells | What happens on the device |
 | --- | --- | --- |
-| **Book file replaced with a new edition** | `size` or `mtime` changed in `GET /api/v0/books` (or `upload` event on that path). | Re-download into `<bookId>.staging/` in the background (respecting Wi-Fi rules for large books; on mobile data, keep reading the old copy and show a quiet *"Update available"* note). Atomically swap on completion. Existing highlights re-anchor onto the new edition via `resolveHighlightAnchor` (`lib/utils/book_annotation_anchoring.dart`). |
+| **Book file replaced with a new edition** | `size` or `mtime` changed in `GET /api/v1/books` (or `upload` event on that path). | Re-download into `<bookId>.staging/` in the background (respecting Wi-Fi rules for large books; on mobile data, keep reading the old copy and show a quiet *"Update available"* note). Atomically swap on completion. Existing highlights re-anchor onto the new edition via `resolveHighlightAnchor` (`lib/utils/book_annotation_anchoring.dart`). |
 | **Title, author, series, or cover corrected** (`book_edits`, #5228, #5229) | `title`, `authors`, `series`, `seriesIndex`, or `coverVersion` changed while `(size, mtime)` stayed the same. | Update `meta.json`, re-fetch `cover.jpg` and (for reflowable books) `manifest.json` only — no need to re-download chapters or a 100 MB PDF. |
 | **Book moved or renamed** | Live `move` WebSocket event while connected, or old path missing on next listing. | On a live `move` event, re-key the local folder and `index.json` entry to the new `(deviceSerial, relPath)` without re-downloading bytes. If moved while offline, the server (`reading.MovePath`) already moved the user's progress and annotations to the new path; the old path is cleaned up as missing below. |
 | **External USB drive unplugged** | `deviceSerial` is non-empty and absent from `StorageService.listDevices()` (or `404 storage device not found`). | **Keep the downloaded book on the device.** Do not delete it just because the drive is unplugged! Mark it *"Drive not connected — readable offline"* and hold any pending syncs until the drive returns. |
-| **Book deleted or moved to trash** (on a mounted drive) | Book absent from a full `GET /api/v0/books` listing on a mounted drive, confirmed by `404` on `/books/details` or `/books/manifest`. | Flush any pending reading time first (the server archives past reading seconds under the book's title). If the user has unsynced highlights/notes created offline for that deleted book, notify them once with **Copy notes** so notes are not silently lost, then delete the local book folder. |
+| **Book deleted or moved to trash** (on a mounted drive) | Book absent from a full `GET /api/v1/books` listing on a mounted drive, confirmed by `404` on `/books/details` or `/books/manifest`. | Flush any pending reading time first (the server archives past reading seconds under the book's title). If the user has unsynced highlights/notes created offline for that deleted book, notify them once with **Copy notes** so notes are not silently lost, then delete the local book folder. |
 | **Access revoked** (folder permission removed, folder made private, or Books app grant removed) | Same signal as deletion on a mounted drive (`authorizeReaderAccess` intentionally returns `404 ErrNoBook` on unauthorized paths so paths do not leak) or `403` on any endpoint. | **Immediately delete the local book folder, cover, cached annotations, and pending place/annotation queues**, enforcing Epic #4832's rule (*"Nothing about offline reading or catalogs weakens who can read what"*). **Honest offline boundary:** while a device has zero network connection, it cannot know access was revoked until it next contacts the Quark. |
 
 ## Decision 7: storage limits, device full, auto-removal, and Settings
@@ -397,7 +397,7 @@ against the Quark as usual.
 ## Deliberately not covered in v1
 
 - **Offline audiobooks** — scoped as follow-up Ticket 7 (larger multi-file payloads, `media_kit` local playback, and
-  `/api/v0/playback` offline queue).
+  `/api/v1/playback` offline queue).
 - **Bulk rules** such as *"Keep an entire collection"* or *"Auto-download my Continue reading shelf"* — easy to layer
   on top of `OfflineBookStore` later once single-book downloads are proven.
 - **Offline web PWA** — requires a cross-app Service Worker strategy (Option W2 above).
@@ -411,12 +411,12 @@ Ordered in landing order so each pull request is small, testable, and reviewable
 1. **`reading: conflict-safe offline sync for reading places, annotations, and reading time`** — **Size: M.**
    *Waits for: nothing (backend foundation).*
    Add a migration and domain updates in `internal/reading/` and `sql/queries/reading.sql`:
-   (a) accept optional `clientUpdatedAt` on `PUT /api/v0/reading` (clamped to `<= serverNow`) with an SQL LWW guard so
+   (a) accept optional `clientUpdatedAt` on `PUT /api/v1/reading` (clamped to `<= serverNow`) with an SQL LWW guard so
    a stale offline read never overwrites a newer place and the response returns the winning state;
    (b) add a nullable `deleted_at` tombstone column to `book_annotations` (pruned after 90 days by maintenance) and
-   optional `updatedAt` LWW guards on `PUT` and `DELETE /api/v0/reading/annotations/{id}` so offline deletes stick and
+   optional `updatedAt` LWW guards on `PUT` and `DELETE /api/v1/reading/annotations/{id}` so offline deletes stick and
    stale edits never resurrect deleted marks;
-   (c) accept an optional `batchId` UUID on `POST /api/v0/reading/time` backed by a 30-day deduplication table so
+   (c) accept an optional `batchId` UUID on `POST /api/v1/reading/time` backed by a 30-day deduplication table so
    retried 600-second offline chunks never double-count. Update generated sqlc and Swagger docs.
    **Difficulty: hard (schema migration, LWW conflict invariants, and idempotent sync semantics).**
 

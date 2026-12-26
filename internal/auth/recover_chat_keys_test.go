@@ -35,7 +35,7 @@ func TestRecover_ChatKeys(t *testing.T) {
 	engine := newPublicAuthEngine(t, database)
 	post := func(path string, body any) *httptest.ResponseRecorder {
 		encoded, _ := json.Marshal(body)
-		req := httptest.NewRequest(http.MethodPost, "/api/v0"+path, bytes.NewReader(encoded))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1"+path, bytes.NewReader(encoded))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, req)

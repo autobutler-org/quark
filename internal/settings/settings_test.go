@@ -65,7 +65,7 @@ func TestSettingsRoot_NotServed(t *testing.T) {
 	h := newSettingsHarnessWithAdmin(t)
 
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		if w := doSettingsReq(h.engine, method, "/api/v0/settings", []byte(`{"autoUpdate":true}`)); w.Code != http.StatusNotFound {
+		if w := doSettingsReq(h.engine, method, "/api/v1/settings", []byte(`{"autoUpdate":true}`)); w.Code != http.StatusNotFound {
 			t.Errorf("%s /settings returned %d; want 404", method, w.Code)
 		}
 	}
@@ -86,7 +86,7 @@ func TestGetRemoteAccess_StaleFlagNeedsSetup(t *testing.T) {
 	})
 	t.Cleanup(restore)
 
-	w := doSettingsReq(h.engine, http.MethodGet, "/api/v0/settings/remote-access", nil)
+	w := doSettingsReq(h.engine, http.MethodGet, "/api/v1/settings/remote-access", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/remote-access returned %d: %s", w.Code, w.Body.String())
 	}
@@ -125,7 +125,7 @@ func TestGetRemoteAccess_EnabledButNotConnected(t *testing.T) {
 		t.Fatalf("SetHousehold: %v", err)
 	}
 
-	w := doSettingsReq(h.engine, http.MethodGet, "/api/v0/settings/remote-access", nil)
+	w := doSettingsReq(h.engine, http.MethodGet, "/api/v1/settings/remote-access", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/remote-access returned %d: %s", w.Code, w.Body.String())
 	}
@@ -157,7 +157,7 @@ func TestGetRemoteAccess_SupportIdentity(t *testing.T) {
 			t.Fatalf("SetHousehold: %v", err)
 		}
 
-		w := doSettingsReq(h.engine, http.MethodGet, "/api/v0/settings/remote-access", nil)
+		w := doSettingsReq(h.engine, http.MethodGet, "/api/v1/settings/remote-access", nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET /settings/remote-access returned %d: %s", w.Code, w.Body.String())
 		}
@@ -180,7 +180,7 @@ func TestGetRemoteAccess_SupportIdentity(t *testing.T) {
 // TestGetRemoteAccess_NoIdentityBeforeEnrollment verifies a Quark that never
 // enrolled reports no household or node name.
 func TestGetRemoteAccess_NoIdentityBeforeEnrollment(t *testing.T) {
-	w := doSettingsReq(newSettingsHarness(t).engine, http.MethodGet, "/api/v0/settings/remote-access", nil)
+	w := doSettingsReq(newSettingsHarness(t).engine, http.MethodGet, "/api/v1/settings/remote-access", nil)
 	var raw map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("unmarshal: %v\nbody: %s", err, w.Body.String())
@@ -199,7 +199,7 @@ func TestRemoteAccessToggle_NotOnPublicRouter(t *testing.T) {
 	h := newSettingsHarness(t)
 
 	for _, method := range []string{http.MethodPost, http.MethodDelete} {
-		w := doSettingsReq(h.engine, method, "/api/v0/settings/remote-access", []byte("{}"))
+		w := doSettingsReq(h.engine, method, "/api/v1/settings/remote-access", []byte("{}"))
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s /settings/remote-access on the public router returned %d; want 404", method, w.Code)
 		}
@@ -239,7 +239,7 @@ func TestEnableRemoteAccess_AsksServiceWithoutSecret(t *testing.T) {
 	t.Setenv("QUARK_PROVISIONING_URL", provisioner.URL+"/provision")
 
 	for _, body := range [][]byte{[]byte("{}"), nil} {
-		w := doSettingsReq(h.engine, http.MethodPost, "/api/v0/settings/remote-access", body)
+		w := doSettingsReq(h.engine, http.MethodPost, "/api/v1/settings/remote-access", body)
 		if w.Code != http.StatusInternalServerError {
 			t.Fatalf("POST %q returned %d; want 500: %s", body, w.Code, w.Body.String())
 		}
@@ -263,7 +263,7 @@ func TestEnableRemoteAccess_ProvisioningRefused(t *testing.T) {
 	defer provisioner.Close()
 	t.Setenv("QUARK_PROVISIONING_URL", provisioner.URL+"/provision")
 
-	w := doSettingsReq(h.engine, http.MethodPost, "/api/v0/settings/remote-access", []byte("{}"))
+	w := doSettingsReq(h.engine, http.MethodPost, "/api/v1/settings/remote-access", []byte("{}"))
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("POST returned %d; want 500: %s", w.Code, w.Body.String())
 	}
@@ -282,11 +282,11 @@ func TestEnableRemoteAccess_ProvisioningRefused(t *testing.T) {
 // router only, and answers a stopped node with an empty report rather than an
 // error (#3883).
 func TestGetRemoteAccessPaths_AdminOnly(t *testing.T) {
-	if w := doSettingsReq(newSettingsHarness(t).engine, http.MethodGet, "/api/v0/settings/remote-access/paths", nil); w.Code != http.StatusNotFound {
+	if w := doSettingsReq(newSettingsHarness(t).engine, http.MethodGet, "/api/v1/settings/remote-access/paths", nil); w.Code != http.StatusNotFound {
 		t.Errorf("GET /settings/remote-access/paths on the public router returned %d; want 404", w.Code)
 	}
 
-	w := doSettingsReq(newAdminHarness(t).engine, http.MethodGet, "/api/v0/settings/remote-access/paths", nil)
+	w := doSettingsReq(newAdminHarness(t).engine, http.MethodGet, "/api/v1/settings/remote-access/paths", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/remote-access/paths returned %d: %s", w.Code, w.Body.String())
 	}
@@ -301,7 +301,7 @@ func TestGetRemoteAccessPaths_AdminOnly(t *testing.T) {
 		t.Errorf("peers = %v; want an empty list", got["peers"])
 	}
 
-	if w := doSettingsReq(newAdminHarness(t).engine, http.MethodGet, "/api/v0/settings/remote-access/paths?refresh=true", nil); w.Code != http.StatusOK {
+	if w := doSettingsReq(newAdminHarness(t).engine, http.MethodGet, "/api/v1/settings/remote-access/paths?refresh=true", nil); w.Code != http.StatusOK {
 		t.Errorf("GET /settings/remote-access/paths?refresh=true returned %d: %s; want 200 with no node", w.Code, w.Body.String())
 	}
 }
@@ -381,7 +381,7 @@ func TestRemoteAccess_EndToEndViaLocalAPI(t *testing.T) {
 	t.Setenv("QUARK_TAILSCALE_SOCKET", sockPath)
 	t.Setenv("QUARK_PROVISIONING_URL", provisioner.URL+"/provision")
 
-	w := doSettingsReq(h.engine, http.MethodPost, "/api/v0/settings/remote-access", []byte("{}"))
+	w := doSettingsReq(h.engine, http.MethodPost, "/api/v1/settings/remote-access", []byte("{}"))
 	if w.Code != http.StatusOK {
 		t.Fatalf("POST /settings/remote-access = %d: %s", w.Code, w.Body.String())
 	}
@@ -399,7 +399,7 @@ func TestRemoteAccess_EndToEndViaLocalAPI(t *testing.T) {
 		t.Errorf("LocalAPI Start AuthKey = %q; want hskey-quark-1", ak)
 	}
 
-	w = doSettingsReq(h.engine, http.MethodDelete, "/api/v0/settings/remote-access", nil)
+	w = doSettingsReq(h.engine, http.MethodDelete, "/api/v1/settings/remote-access", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("DELETE /settings/remote-access = %d: %s", w.Code, w.Body.String())
 	}

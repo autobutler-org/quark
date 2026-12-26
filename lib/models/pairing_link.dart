@@ -8,7 +8,7 @@ import 'package:quark/services/app_settings.dart';
 ///
 /// The link carries only the Quark's home address and its Quark ID — nothing
 /// secret. Pasting it into an add-host form or opening it by scanning its QR
-/// code verifies `/api/v0/identity` against [quarkId] before saving [address].
+/// code verifies `/api/v1/identity` against [quarkId] before saving [address].
 @immutable
 class PairingLink {
   /// Creates a pairing link for [address] expecting [quarkId].

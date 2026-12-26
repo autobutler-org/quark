@@ -53,7 +53,7 @@ func (h photoHarness) saveEdit(rel, mode, destDir string, content []byte) (*http
 		q.Set("destDir", destDir)
 	}
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/photos/edit?"+q.Encode(), bytes.NewReader(content))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/photos/edit?"+q.Encode(), bytes.NewReader(content))
 	req.Header.Set("Content-Type", "application/octet-stream")
 	h.engine.ServeHTTP(w, req)
 	var body struct {
@@ -65,7 +65,7 @@ func (h photoHarness) saveEdit(rel, mode, destDir string, content []byte) (*http
 
 func (h photoHarness) metadata(t *testing.T, rel string) photos.PhotoMetadataJSON {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+url.QueryEscape(rel), "")
+	w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+url.QueryEscape(rel), "")
 	var meta photos.PhotoMetadataJSON
 	if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("metadata %s = %d %s: %v", rel, w.Code, w.Body.String(), err)
@@ -128,13 +128,13 @@ func TestPhotoEdit_SaveThenRevert(t *testing.T) {
 	if _, total := h.total(t); total != 2 {
 		t.Errorf("the library lists %d photos, want the two shared ones and no kept original", total)
 	}
-	dl := h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(originalPath), "")
+	dl := h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(originalPath), "")
 	dlSum := sha256.Sum256(dl.Body.Bytes())
 	if dl.Code != http.StatusOK || hex.EncodeToString(dlSum[:]) != original {
 		t.Fatalf("download original = %d, and its SHA-256 matches the original: %t", dl.Code, hex.EncodeToString(dlSum[:]) == original)
 	}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 	}
 	if h.fileSHA(t, rel) != original {
@@ -144,7 +144,7 @@ func TestPhotoEdit_SaveThenRevert(t *testing.T) {
 		t.Errorf("a reverted photo still reports an original at %q", got)
 	}
 	kept("after Revert")
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusConflict {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusConflict {
 		t.Errorf("a second revert = %d, want 409", w.Code)
 	}
 }
@@ -232,7 +232,7 @@ func TestPhotoEdit_Refusals(t *testing.T) {
 	if w, _ := h.saveEdit("private/c.jpg", "replace", "", edit); w.Code != http.StatusNotFound {
 		t.Errorf("save over a photo I cannot see = %d, want 404", w.Code)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"shared/a.jpg"}`); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"shared/a.jpg"}`); w.Code != http.StatusForbidden {
 		t.Errorf("revert of a read-only photo = %d, want 403", w.Code)
 	}
 	if h.fileSHA(t, "shared/a.jpg") != before {

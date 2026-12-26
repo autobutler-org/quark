@@ -154,7 +154,7 @@ type cleanupResponse struct {
 
 func (h photoHarness) cleanup(t *testing.T) cleanupResponse {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/cleanup", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/cleanup", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos/cleanup = %d: %s", w.Code, w.Body.String())
 	}

@@ -12,7 +12,7 @@ func TestSettingsMe_ReadingGoals(t *testing.T) {
 	h := newFeaturesHarness(t)
 
 	// Goals start off (nil / omitted) until set.
-	w := h.do("member", http.MethodGet, "/api/v0/settings/me", "")
+	w := h.do("member", http.MethodGet, "/api/v1/settings/me", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/me = %d: %s", w.Code, w.Body.String())
 	}
@@ -25,11 +25,11 @@ func TestSettingsMe_ReadingGoals(t *testing.T) {
 	}
 
 	// Setting both goals persists for the caller without leaking to other accounts.
-	w = h.do("member", http.MethodPut, "/api/v0/settings/me", `{"readingDailyGoalMinutes":30,"readingYearlyGoalBooks":12}`)
+	w = h.do("member", http.MethodPut, "/api/v1/settings/me", `{"readingDailyGoalMinutes":30,"readingYearlyGoalBooks":12}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /settings/me = %d: %s", w.Code, w.Body.String())
 	}
-	w = h.do("member", http.MethodGet, "/api/v0/settings/me", "")
+	w = h.do("member", http.MethodGet, "/api/v1/settings/me", "")
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /settings/me after set = %d %s: %v", w.Code, w.Body.String(), err)
 	}
@@ -41,7 +41,7 @@ func TestSettingsMe_ReadingGoals(t *testing.T) {
 	}
 
 	// Another account still has no goals.
-	w = h.do("admin", http.MethodGet, "/api/v0/settings/me", "")
+	w = h.do("admin", http.MethodGet, "/api/v1/settings/me", "")
 	var other usersettingsutil.Settings
 	if err := json.Unmarshal(w.Body.Bytes(), &other); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /settings/me (admin) = %d %s: %v", w.Code, w.Body.String(), err)
@@ -61,12 +61,12 @@ func TestSettingsMe_ReadingGoals(t *testing.T) {
 		`{"readingYearlyGoalBooks":1001}`,
 		`{"readingYearlyGoalBooks":"12"}`,
 	} {
-		w = h.do("member", http.MethodPut, "/api/v0/settings/me", body)
+		w = h.do("member", http.MethodPut, "/api/v1/settings/me", body)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("PUT /settings/me %s = %d, want 400: %s", body, w.Code, w.Body.String())
 		}
 	}
-	w = h.do("member", http.MethodGet, "/api/v0/settings/me", "")
+	w = h.do("member", http.MethodGet, "/api/v1/settings/me", "")
 	got = usersettingsutil.Settings{}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /settings/me after invalid PUTs = %d %s: %v", w.Code, w.Body.String(), err)
@@ -77,11 +77,11 @@ func TestSettingsMe_ReadingGoals(t *testing.T) {
 	}
 
 	// Sending null clears one goal while keeping the other.
-	w = h.do("member", http.MethodPut, "/api/v0/settings/me", `{"readingDailyGoalMinutes":null,"readingYearlyGoalBooks":20}`)
+	w = h.do("member", http.MethodPut, "/api/v1/settings/me", `{"readingDailyGoalMinutes":null,"readingYearlyGoalBooks":20}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /settings/me partial clear = %d: %s", w.Code, w.Body.String())
 	}
-	w = h.do("member", http.MethodGet, "/api/v0/settings/me", "")
+	w = h.do("member", http.MethodGet, "/api/v1/settings/me", "")
 	got = usersettingsutil.Settings{}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /settings/me after partial clear = %d %s: %v", w.Code, w.Body.String(), err)
@@ -94,11 +94,11 @@ func TestSettingsMe_ReadingGoals(t *testing.T) {
 	}
 
 	// Omitting both fields clears both back to off.
-	w = h.do("member", http.MethodPut, "/api/v0/settings/me", `{}`)
+	w = h.do("member", http.MethodPut, "/api/v1/settings/me", `{}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /settings/me {} = %d: %s", w.Code, w.Body.String())
 	}
-	w = h.do("member", http.MethodGet, "/api/v0/settings/me", "")
+	w = h.do("member", http.MethodGet, "/api/v1/settings/me", "")
 	got = usersettingsutil.Settings{}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /settings/me after reset = %d %s: %v", w.Code, w.Body.String(), err)

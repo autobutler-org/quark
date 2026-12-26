@@ -48,9 +48,9 @@ func newMiddlewareEngine(t *testing.T, cfg middleware.Config) (*gin.Engine, *ser
 	t.Cleanup(cfg.Background.Wait)
 
 	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
-	api := engine.Group("/api/v0")
+	api := engine.Group("/api/v1")
 	cfg.Policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/protected", ok))
-	// /api/v0/events is the canonical path for ?token= query-param auth (WebSocket).
+	// /api/v1/events is the canonical path for ?token= query-param auth (WebSocket).
 	cfg.Policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/events", ok, serverutil.WithQueryToken()))
 	// Thumbnails also accept ?token= — Image.network() cannot set headers.
 	cfg.Policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/thumbnails/*filePath", ok, serverutil.WithQueryToken()))
@@ -73,7 +73,7 @@ func TestTrackDevice_BackgroundAwaitsTheRecord(t *testing.T) {
 	var bg sync.WaitGroup
 	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Background: &bg})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/status", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/status", nil)
 	req.Header.Set("User-Agent", "track-device-test")
 	doMiddlewareReq(engine, req)
 	bg.Wait()
@@ -96,7 +96,7 @@ func TestTrackDevice_CoalescesWritesPerDevice(t *testing.T) {
 	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Background: &bg})
 
 	for _, ua := range []string{"coalesce-a", "coalesce-a", "coalesce-a", "coalesce-b"} {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/status", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/status", nil)
 		req.Header.Set("User-Agent", ua)
 		doMiddlewareReq(engine, req)
 	}
@@ -118,7 +118,7 @@ func TestTrackDevice_CoalescesWritesPerDevice(t *testing.T) {
 func TestRequireAuth_NoDatabaseReturns503(t *testing.T) {
 	engine, _ := newMiddlewareEngine(t, middleware.Config{})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 	w := doMiddlewareReq(engine, req)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Errorf("expected 503 (no DB), got %d", w.Code)
@@ -147,7 +147,7 @@ func TestRequireAuth_SetupNotCompletePassesThrough(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 	w := doMiddlewareReq(engine, req)
 	if w.Code == http.StatusUnauthorized {
 		t.Errorf("pre-setup API request returned 401; should be permitted before setup is complete")
@@ -169,7 +169,7 @@ func TestRequireAuth_UnauthorizedAfterSetup(t *testing.T) {
 
 	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 	w := doMiddlewareReq(engine, req)
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401 after setup without auth, got %d", w.Code)
@@ -201,53 +201,53 @@ func TestRequireAuth_Credentials(t *testing.T) {
 	}{
 		{
 			name:     "exempt path without credentials",
-			path:     "/api/v0/auth/status",
+			path:     "/api/v1/auth/status",
 			wantCode: http.StatusOK,
 		},
 		{
 			name:     "bearer token",
-			path:     "/api/v0/protected",
+			path:     "/api/v1/protected",
 			prepare:  func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+result.SessionToken) },
 			wantCode: http.StatusOK,
 		},
 		{
 			name:     "session cookie",
-			path:     "/api/v0/protected",
+			path:     "/api/v1/protected",
 			prepare:  func(r *http.Request) { r.AddCookie(&http.Cookie{Name: "session", Value: result.SessionToken}) },
 			wantCode: http.StatusOK,
 		},
 		{
 			name:     "query token on events",
-			path:     "/api/v0/events?token=" + result.SessionToken,
+			path:     "/api/v1/events?token=" + result.SessionToken,
 			wantCode: http.StatusOK,
 		},
 		{
 			name:     "query token on thumbnails",
-			path:     "/api/v0/thumbnails/butler.png?size=sm&token=" + result.SessionToken,
+			path:     "/api/v1/thumbnails/butler.png?size=sm&token=" + result.SessionToken,
 			wantCode: http.StatusOK,
 		},
 		{
 			name:     "invalid bearer token",
-			path:     "/api/v0/protected",
+			path:     "/api/v1/protected",
 			prepare:  func(r *http.Request) { r.Header.Set("Authorization", "Bearer totally-fake-token-that-does-not-exist") },
 			wantCode: http.StatusUnauthorized,
 		},
 		{
 			name:     "basic auth with auth key",
-			path:     "/api/v0/protected",
+			path:     "/api/v1/protected",
 			prepare:  func(r *http.Request) { r.SetBasicAuth("admin", dbtest.AuthKey("SecurePass1!")) },
 			wantCode: http.StatusOK,
 		},
 		{
 			name:     "basic auth with raw password returns 426",
-			path:     "/api/v0/protected",
+			path:     "/api/v1/protected",
 			prepare:  func(r *http.Request) { r.SetBasicAuth("admin", "SecurePass1!") },
 			wantCode: http.StatusUpgradeRequired,
 			wantBody: authutil.ErrAppTooOld.Error(),
 		},
 		{
 			name:     "basic auth with wrong key",
-			path:     "/api/v0/protected",
+			path:     "/api/v1/protected",
 			prepare:  func(r *http.Request) { r.SetBasicAuth("admin", dbtest.AuthKey("not-it")) },
 			wantCode: http.StatusUnauthorized,
 		},
@@ -285,12 +285,12 @@ func TestRequireAuth_DisabledAccountReturns401(t *testing.T) {
 	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	bearer := func() *http.Request {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 		req.Header.Set("Authorization", "Bearer "+result.SessionToken)
 		return req
 	}
 	basic := func() *http.Request {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 		req.SetBasicAuth("admin", dbtest.AuthKey("SecurePass1!"))
 		return req
 	}
@@ -345,7 +345,7 @@ func TestRequireAuth_SetsUserIDOnContext(t *testing.T) {
 		gotUserOK  bool
 		gotSession string
 	)
-	engine.GET("/api/v0/protected", func(c *gin.Context) {
+	engine.GET("/api/v1/protected", func(c *gin.Context) {
 		gotID, gotOK = ctxutil.Get[int64](c, "userID")
 		gotUser, gotUserOK = ctxutil.Get[string](c, "username")
 		gotSession, _ = ctxutil.Get[string](c, "sessionID")
@@ -372,7 +372,7 @@ func TestRequireAuth_SetsUserIDOnContext(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gotID, gotOK, gotUser, gotUserOK, gotSession = 0, false, "", false, ""
-			req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 			tc.prepare(req)
 			if w := doMiddlewareReq(engine, req); w.Code != http.StatusOK {
 				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
@@ -421,14 +421,14 @@ func TestRequireAuth_SetsPrincipalOnContext(t *testing.T) {
 		got   accessutil.Principal
 		gotOK bool
 	)
-	engine.GET("/api/v0/protected", func(c *gin.Context) {
+	engine.GET("/api/v1/protected", func(c *gin.Context) {
 		got, gotOK = ctxutil.Get[accessutil.Principal](c, "principal")
 		c.Status(http.StatusOK)
 	})
 	request := func() {
 		t.Helper()
 		gotOK = false
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 		req.Header.Set("Authorization", "Bearer "+result.SessionToken)
 		if w := doMiddlewareReq(engine, req); w.Code != http.StatusOK {
 			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
@@ -484,7 +484,7 @@ func TestRequireAuth_DownloadTokenGrantsOneDownload(t *testing.T) {
 		gotViaToken, _ = ctxutil.Get[bool](c, "downloadToken")
 		c.Status(http.StatusOK)
 	}
-	api := engine.Group("/api/v0")
+	api := engine.Group("/api/v1")
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/files/download", download, serverutil.WithDownloadToken()))
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/files/download-archive-file", download, serverutil.WithDownloadToken()))
 	issue := func() string {
@@ -500,7 +500,7 @@ func TestRequireAuth_DownloadTokenGrantsOneDownload(t *testing.T) {
 		return doMiddlewareReq(engine, httptest.NewRequest(http.MethodGet, url, nil)).Code
 	}
 
-	url := "/api/v0/files/download?filePath=users/video.mp4&downloadToken=" + issue()
+	url := "/api/v1/files/download?filePath=users/video.mp4&downloadToken=" + issue()
 	if code := get(url); code != http.StatusOK {
 		t.Fatalf("first download: got %d, want 200", code)
 	}
@@ -510,13 +510,13 @@ func TestRequireAuth_DownloadTokenGrantsOneDownload(t *testing.T) {
 	if code := get(url); code != http.StatusUnauthorized {
 		t.Errorf("reused token: got %d, want 401", code)
 	}
-	if code := get("/api/v0/files/download?filePath=users/other.mp4&downloadToken=" + issue()); code != http.StatusUnauthorized {
+	if code := get("/api/v1/files/download?filePath=users/other.mp4&downloadToken=" + issue()); code != http.StatusUnauthorized {
 		t.Errorf("other path: got %d, want 401", code)
 	}
-	if code := get("/api/v0/files/download-archive-file?filePath=users/video.mp4&entryPath=a.txt&downloadToken=" + issue()); code != http.StatusOK {
+	if code := get("/api/v1/files/download-archive-file?filePath=users/video.mp4&entryPath=a.txt&downloadToken=" + issue()); code != http.StatusOK {
 		t.Errorf("archive entry: got %d, want 200", code)
 	}
-	if code := get("/api/v0/protected?downloadToken=" + issue()); code != http.StatusUnauthorized {
+	if code := get("/api/v1/protected?downloadToken=" + issue()); code != http.StatusUnauthorized {
 		t.Errorf("other route: got %d, want 401", code)
 	}
 }
@@ -543,7 +543,7 @@ func TestRequireAuth_DownloadTokenAuthenticatesASelectionForm(t *testing.T) {
 		DownloadTokens: tokens,
 	})
 	var gotViaToken bool
-	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(http.MethodPost, "/files/download-selection", func(c *gin.Context) {
+	policies.RegisterRoute(engine.Group("/api/v1"), serverutil.NewRoute(http.MethodPost, "/files/download-selection", func(c *gin.Context) {
 		gotViaToken, _ = ctxutil.Get[bool](c, "downloadToken")
 		c.Status(http.StatusOK)
 	}, serverutil.WithDownloadToken()))
@@ -554,7 +554,7 @@ func TestRequireAuth_DownloadTokenAuthenticatesASelectionForm(t *testing.T) {
 		t.Fatalf("IssueToken: %v", err)
 	}
 	post := func(query string) int {
-		req := httptest.NewRequest(http.MethodPost, "/api/v0/files/download-selection?"+query, strings.NewReader(`paths=[]`))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/files/download-selection?"+query, strings.NewReader(`paths=[]`))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		return doMiddlewareReq(engine, req).Code
 	}
@@ -600,7 +600,7 @@ func TestRequireAuth_DownloadTokenResumesAnInterruptedDownload(t *testing.T) {
 		DownloadTokens: tokens,
 	})
 	content := []byte("0123456789")
-	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(http.MethodGet, "/files/download", func(c *gin.Context) {
+	policies.RegisterRoute(engine.Group("/api/v1"), serverutil.NewRoute(http.MethodGet, "/files/download", func(c *gin.Context) {
 		if c.GetHeader("Range") == "" {
 			c.Header("Accept-Ranges", "bytes")
 			c.Header("Content-Length", "10")
@@ -627,7 +627,7 @@ func TestRequireAuth_DownloadTokenResumesAnInterruptedDownload(t *testing.T) {
 		return doMiddlewareReq(engine, req)
 	}
 
-	url := "/api/v0/files/download?filePath=users/video.mp4&downloadToken=" + issue()
+	url := "/api/v1/files/download?filePath=users/video.mp4&downloadToken=" + issue()
 	if w := get(url, ""); w.Code != http.StatusOK {
 		t.Fatalf("first request: got %d, want 200", w.Code)
 	}
@@ -639,7 +639,7 @@ func TestRequireAuth_DownloadTokenResumesAnInterruptedDownload(t *testing.T) {
 		t.Errorf("retry after the file completed: got %d, want 401", w.Code)
 	}
 
-	url = "/api/v0/files/download?filePath=users/video.mp4&downloadToken=" + issue()
+	url = "/api/v1/files/download?filePath=users/video.mp4&downloadToken=" + issue()
 	if w := get(url, ""); w.Code != http.StatusOK {
 		t.Fatalf("first request: got %d, want 200", w.Code)
 	}
@@ -675,7 +675,7 @@ func TestRequireAuth_DownloadTokenRestartsAnInterruptedZip(t *testing.T) {
 		DownloadTokens: tokens,
 	})
 	interrupt := true
-	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(http.MethodGet, "/files/download", func(c *gin.Context) {
+	policies.RegisterRoute(engine.Group("/api/v1"), serverutil.NewRoute(http.MethodGet, "/files/download", func(c *gin.Context) {
 		c.Status(http.StatusOK)
 		_, _ = c.Writer.Write([]byte("PK"))
 		if interrupt {
@@ -689,7 +689,7 @@ func TestRequireAuth_DownloadTokenRestartsAnInterruptedZip(t *testing.T) {
 		t.Fatalf("IssueToken: %v", err)
 	}
 	get := func() int {
-		url := "/api/v0/files/download?filePath=users/big&downloadToken=" + result.Token
+		url := "/api/v1/files/download?filePath=users/big&downloadToken=" + result.Token
 		return doMiddlewareReq(engine, httptest.NewRequest(http.MethodGet, url, nil)).Code
 	}
 
@@ -734,7 +734,7 @@ func TestRequireAuth_LookupErrorReturns503(t *testing.T) {
 	})
 
 	get := func(prepare func(*http.Request)) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 		prepare(req)
 		w := doMiddlewareReq(engine, req)
 		// The connected-device record lands before a table is hidden.
@@ -869,7 +869,7 @@ func TestRequireAuth_BasicAuthLockout(t *testing.T) {
 		LoginGuard: ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{PairThreshold: 2, BaseLockout: time.Minute}),
 	})
 	basic := func(password string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 		req.SetBasicAuth("admin", dbtest.AuthKey(password))
 		return doMiddlewareReq(engine, req)
 	}

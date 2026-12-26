@@ -91,7 +91,7 @@ class PendingReadingBatch {
 }
 
 /// Counts active reading time while a book is open and sends it in small
-/// batches to `POST /api/v0/reading/time` (#4918).
+/// batches to `POST /api/v1/reading/time` (#4918).
 ///
 /// Time counts only while the app is in the foreground ([AppLifecycleState.resumed])
 /// AND the reader turned a page or scrolled within [idleCutoff] (2 minutes by

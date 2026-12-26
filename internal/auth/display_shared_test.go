@@ -20,7 +20,7 @@ import (
 func phoneOf(t *testing.T, database *db.DatabaseSqlc, username string) string {
 	t.Helper()
 	testkit.CreateUserWithAuthKey(t, database, username, username+"-password")
-	login := postJSON(newPublicAuthEngine(t, database), "/api/v0/auth/login", map[string]string{
+	login := postJSON(newPublicAuthEngine(t, database), "/api/v1/auth/login", map[string]string{
 		"username": username, "authKey": dbtest.AuthKey(username + "-password"),
 	})
 	if login.Code != http.StatusOK {
@@ -38,7 +38,7 @@ func addToScreen(t *testing.T, engine *gin.Engine, phoneToken string, keep ...st
 	if w := approve(engine, phoneToken, code); w.Code != http.StatusNoContent {
 		t.Fatalf("approve = %d: %s", w.Code, w.Body.String())
 	}
-	w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/display-sign-in/claim", map[string]any{"pollToken": pollToken, "keep": keep})
+	w := testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/display-sign-in/claim", map[string]any{"pollToken": pollToken, "keep": keep})
 	if w.Code != http.StatusOK {
 		t.Fatalf("claim = %d: %s", w.Code, w.Body.String())
 	}
@@ -46,7 +46,7 @@ func addToScreen(t *testing.T, engine *gin.Engine, phoneToken string, keep ...st
 }
 
 func showsPhotos(engine *gin.Engine, token string) bool {
-	return testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/a.jpg", token, nil).Code == http.StatusOK
+	return testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath=/a.jpg", token, nil).Code == http.StatusOK
 }
 
 // Until an admin lets screens be shared, a screen holds one person: the next
@@ -132,7 +132,7 @@ func TestDisplaySignIn_KeepIsBounded(t *testing.T) {
 	for i := range keep {
 		keep[i] = "display_x"
 	}
-	w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/display-sign-in/claim", map[string]any{"pollToken": pollToken, "keep": keep})
+	w := testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/display-sign-in/claim", map[string]any{"pollToken": pollToken, "keep": keep})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("claim with 17 kept = %d, want 400", w.Code)
 	}

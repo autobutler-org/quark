@@ -151,7 +151,7 @@ func TestAccess_ShareAndUnshare(t *testing.T) {
 	h := newHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/v0/events?as=carol", nil)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/v1/events?as=carol", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestAccess_ShareAndUnshare(t *testing.T) {
 	if got := h.rootNames(t, "carol"); len(got) != 0 {
 		t.Fatalf("carol sees %v before the share", got)
 	}
-	code, body := h.do(t, http.MethodPut, "/api/v0/access?as=bob", `{"relPath":"family","userId":`+carol+`,"level":"read"}`)
+	code, body := h.do(t, http.MethodPut, "/api/v1/access?as=bob", `{"relPath":"family","userId":`+carol+`,"level":"read"}`)
 	if code != http.StatusOK {
 		t.Fatalf("share = %d %s", code, body)
 	}
@@ -189,23 +189,23 @@ func TestAccess_ShareAndUnshare(t *testing.T) {
 		t.Errorf("carol sees %v after the share, want [family]", got)
 	}
 
-	if code, body := h.do(t, http.MethodGet, "/api/v0/access?relPath=family&as=bob", ""); code != http.StatusOK || !strings.Contains(body, `"canGrantOwner":true`) {
+	if code, body := h.do(t, http.MethodGet, "/api/v1/access?relPath=family&as=bob", ""); code != http.StatusOK || !strings.Contains(body, `"canGrantOwner":true`) {
 		t.Errorf("owner lists = %d %s", code, body)
 	}
-	if code, body := h.do(t, http.MethodGet, "/api/v0/access?relPath=family&as=carol", ""); code != http.StatusForbidden || errorText(t, body) != accessutil.ErrShareForbidden.Error() {
+	if code, body := h.do(t, http.MethodGet, "/api/v1/access?relPath=family&as=carol", ""); code != http.StatusForbidden || errorText(t, body) != accessutil.ErrShareForbidden.Error() {
 		t.Errorf("reader lists = %d %s, want 403", code, body)
 	}
-	if code, body := h.do(t, http.MethodGet, "/api/v0/access?relPath=family&as=dave", ""); code != http.StatusNotFound || errorText(t, body) != accessutil.ErrShareNotFound.Error() {
+	if code, body := h.do(t, http.MethodGet, "/api/v1/access?relPath=family&as=dave", ""); code != http.StatusNotFound || errorText(t, body) != accessutil.ErrShareNotFound.Error() {
 		t.Errorf("stranger lists = %d %s, want 404", code, body)
 	}
-	if code, body := h.do(t, http.MethodPut, "/api/v0/access?as=bob", `{"relPath":"family","userId":`+carol+`,"level":"admin"}`); code != http.StatusBadRequest || errorText(t, body) != accessutil.ErrInvalidLevel.Error() {
+	if code, body := h.do(t, http.MethodPut, "/api/v1/access?as=bob", `{"relPath":"family","userId":`+carol+`,"level":"admin"}`); code != http.StatusBadRequest || errorText(t, body) != accessutil.ErrInvalidLevel.Error() {
 		t.Errorf("share at an unknown level = %d %s, want 400", code, body)
 	}
-	if code, body := h.do(t, http.MethodDelete, "/api/v0/access?as=bob", `{"relPath":"family/sub","userId":`+carol+`}`); code != http.StatusConflict || errorText(t, body) != accessutil.ErrInheritedGrant.Error() {
+	if code, body := h.do(t, http.MethodDelete, "/api/v1/access?as=bob", `{"relPath":"family/sub","userId":`+carol+`}`); code != http.StatusConflict || errorText(t, body) != accessutil.ErrInheritedGrant.Error() {
 		t.Errorf("revoke inherited = %d %s, want 409", code, body)
 	}
 
-	if code, body := h.do(t, http.MethodDelete, "/api/v0/access?as=bob", `{"relPath":"family","userId":`+carol+`}`); code != http.StatusOK {
+	if code, body := h.do(t, http.MethodDelete, "/api/v1/access?as=bob", `{"relPath":"family","userId":`+carol+`}`); code != http.StatusOK {
 		t.Fatalf("unshare = %d %s", code, body)
 	}
 	hearsAccessChanged()
@@ -221,7 +221,7 @@ func TestAccess_StructuralRootsAreRefused(t *testing.T) {
 	h := newHarness(t)
 	carol := strconv.FormatInt(h.users["carol"], 10)
 	for _, rel := range []string{"users", "groups/"} {
-		code, body := h.do(t, http.MethodPut, "/api/v0/access?as=bob", `{"relPath":"`+rel+`","userId":`+carol+`,"level":"read"}`)
+		code, body := h.do(t, http.MethodPut, "/api/v1/access?as=bob", `{"relPath":"`+rel+`","userId":`+carol+`,"level":"read"}`)
 		if code != http.StatusBadRequest || errorText(t, body) != accessutil.ErrStructuralShare.Error() {
 			t.Errorf("share %s = %d %s, want 400", rel, code, body)
 		}
@@ -231,7 +231,7 @@ func TestAccess_StructuralRootsAreRefused(t *testing.T) {
 // sharedWithMe is what the Shared with me shortcut lists for one account.
 func (h harness) sharedWithMe(t *testing.T, query string) []accessutil.SharedItem {
 	t.Helper()
-	code, body := h.do(t, http.MethodGet, "/api/v0/access/mine?"+query, "")
+	code, body := h.do(t, http.MethodGet, "/api/v1/access/mine?"+query, "")
 	if code != http.StatusOK {
 		t.Fatalf("GET /access/mine?%s = %d %s", query, code, body)
 	}
@@ -287,7 +287,7 @@ func TestAccess_SharedWithMe(t *testing.T) {
 		t.Fatalf("carol is shown %+v before the share", got)
 	}
 	carol := strconv.FormatInt(h.users["carol"], 10)
-	if code, body := h.do(t, http.MethodPut, "/api/v0/access?as=bob",
+	if code, body := h.do(t, http.MethodPut, "/api/v1/access?as=bob",
 		`{"relPath":"family","userId":`+carol+`,"level":"read"}`); code != http.StatusOK {
 		t.Fatalf("share = %d %s", code, body)
 	}

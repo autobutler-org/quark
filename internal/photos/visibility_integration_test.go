@@ -114,7 +114,7 @@ func newVisibilityHarness(t *testing.T) (*visibilityHarness, visibilityCaller, v
 		c = ctxutil.With(c, "sessionID", h.current.sessionID)
 		c.Next()
 	})
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 	serverutil.RegisterRouterWithGroup(group, photos.NewRouter(deps))
 	serverutil.RegisterRouterWithGroup(group, files.NewRouter(files.Deps{
 		Database:     database,
@@ -149,7 +149,7 @@ func (h *visibilityHarness) as(caller *visibilityCaller) { h.current = caller }
 func (h *visibilityHarness) mark(t *testing.T, state string, marked bool, rel string, want int) {
 	t.Helper()
 	body := fmt.Sprintf(`{"state":%q,"marked":%t,"photos":[{"relPath":%q}]}`, state, marked, rel)
-	if w := h.do(http.MethodPost, "/api/v0/photos/visibility", body); w.Code != want {
+	if w := h.do(http.MethodPost, "/api/v1/photos/visibility", body); w.Code != want {
 		t.Fatalf("mark %s %s=%t = %d, want %d: %s", rel, state, marked, w.Code, want, w.Body.String())
 	}
 }
@@ -157,7 +157,7 @@ func (h *visibilityHarness) mark(t *testing.T, state string, marked bool, rel st
 // listed is the paths GET /photos lists, with query added.
 func (h *visibilityHarness) listed(t *testing.T, query string) []string {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos?limit=200"+query, "")
+	w := h.do(http.MethodGet, "/api/v1/photos?limit=200"+query, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list %s = %d: %s", query, w.Code, w.Body.String())
 	}
@@ -180,16 +180,16 @@ func (h *visibilityHarness) listed(t *testing.T, query string) []string {
 func (h *visibilityHarness) served(t *testing.T, rel string, want int) {
 	t.Helper()
 	for _, path := range []string{
-		"/api/v0/photos/metadata?relPath=" + rel,
-		"/api/v0/files/download?filePath=" + rel,
-		"/api/v0/files/stat?filePath=" + rel,
-		"/api/v0/thumbnails/" + rel,
+		"/api/v1/photos/metadata?relPath=" + rel,
+		"/api/v1/files/download?filePath=" + rel,
+		"/api/v1/files/stat?filePath=" + rel,
+		"/api/v1/thumbnails/" + rel,
 	} {
 		if w := h.do(http.MethodGet, path, ""); w.Code != want {
 			t.Errorf("%s as %s = %d, want %d", path, h.current.username, w.Code, want)
 		}
 	}
-	w := h.do(http.MethodPost, "/api/v0/files/download-token?filePath="+rel, "")
+	w := h.do(http.MethodPost, "/api/v1/files/download-token?filePath="+rel, "")
 	if want == http.StatusOK && w.Code != http.StatusOK || want != http.StatusOK && w.Code == http.StatusOK {
 		t.Errorf("download token for %s as %s = %d, want %d", rel, h.current.username, w.Code, want)
 	}
@@ -216,7 +216,7 @@ func TestVisibility_MarksChangeOnlyTheMarkersView(t *testing.T) {
 	if got := h.listed(t, "&collection=archived"); !slices.Equal(got, []string{"shared/a.jpg"}) {
 		t.Errorf("bob's archive = %v, want a", got)
 	}
-	if w := h.do(http.MethodGet, "/api/v0/photos?collection=private", ""); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodGet, "/api/v1/photos?collection=private", ""); w.Code != http.StatusForbidden {
 		t.Errorf("bob's locked private collection = %d, want 403", w.Code)
 	}
 	// Archived is out of the library, not hidden: it is still served.
@@ -229,7 +229,7 @@ func TestVisibility_MarksChangeOnlyTheMarkersView(t *testing.T) {
 	}
 	h.served(t, "shared/a.jpg", http.StatusOK)
 	h.served(t, "shared/b.jpg", http.StatusOK)
-	w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath=shared/b.jpg", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath=shared/b.jpg", "")
 	if strings.Contains(w.Body.String(), `"private":true`) {
 		t.Errorf("admin's metadata reports bob's private mark: %s", w.Body.String())
 	}
@@ -242,11 +242,11 @@ func TestVisibility_MarksChangeOnlyTheMarkersView(t *testing.T) {
 	// The private collection opens only with bob's own password, on his
 	// session alone.
 	h.as(&bob)
-	if w := h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+admin.authKey+`"}`); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodPost, "/api/v1/photos/private/unlock", `{"password":"`+admin.authKey+`"}`); w.Code != http.StatusForbidden {
 		t.Errorf("unlock with another account's key = %d, want 403", w.Code)
 	}
 	h.mark(t, "private", false, "shared/b.jpg", http.StatusForbidden)
-	if w := h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+bob.authKey+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/private/unlock", `{"password":"`+bob.authKey+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("unlock = %d: %s", w.Code, w.Body.String())
 	}
 	if got := h.listed(t, "&collection=private"); !slices.Equal(got, []string{"shared/b.jpg"}) {
@@ -263,14 +263,14 @@ func TestVisibility_MarksChangeOnlyTheMarkersView(t *testing.T) {
 
 	// Locking closes it again; removing the marks restores exactly what was.
 	h.as(&bob)
-	if w := h.do(http.MethodPost, "/api/v0/photos/private/lock", ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/private/lock", ""); w.Code != http.StatusOK {
 		t.Fatalf("lock = %d", w.Code)
 	}
 	h.served(t, "shared/b.jpg", http.StatusNotFound)
-	h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+bob.authKey+`"}`)
+	h.do(http.MethodPost, "/api/v1/photos/private/unlock", `{"password":"`+bob.authKey+`"}`)
 	h.mark(t, "private", false, "shared/b.jpg", http.StatusOK)
 	h.mark(t, "archived", false, "shared/a.jpg", http.StatusOK)
-	h.do(http.MethodPost, "/api/v0/photos/private/lock", "")
+	h.do(http.MethodPost, "/api/v1/photos/private/lock", "")
 	if got := h.listed(t, ""); !slices.Equal(got, all) {
 		t.Errorf("bob's library after removing the marks = %v, want all three", got)
 	}
@@ -282,20 +282,20 @@ func TestVisibility_MarksChangeOnlyTheMarkersView(t *testing.T) {
 func TestVisibility_Albums(t *testing.T) {
 	h, _, bob := newVisibilityHarness(t)
 	h.as(&bob)
-	w := h.do(http.MethodPost, "/api/v0/albums", `{"name":"Trip"}`)
+	w := h.do(http.MethodPost, "/api/v1/albums", `{"name":"Trip"}`)
 	var album albums.AlbumJSON
 	if err := json.Unmarshal(w.Body.Bytes(), &album); err != nil || album.ID == 0 {
 		t.Fatalf("create album = %d %s", w.Code, w.Body.String())
 	}
 	for _, rel := range []string{"shared/a.jpg", "shared/b.jpg", "shared/c.jpg"} {
-		if w := h.do(http.MethodPost, fmt.Sprintf("/api/v0/albums/%d/items", album.ID), `{"relPath":"`+rel+`"}`); w.Code >= 300 {
+		if w := h.do(http.MethodPost, fmt.Sprintf("/api/v1/albums/%d/items", album.ID), `{"relPath":"`+rel+`"}`); w.Code >= 300 {
 			t.Fatalf("add %s = %d %s", rel, w.Code, w.Body.String())
 		}
 	}
 	h.mark(t, "archived", true, "shared/a.jpg", http.StatusOK)
 	h.mark(t, "private", true, "shared/b.jpg", http.StatusOK)
 
-	w = h.do(http.MethodGet, fmt.Sprintf("/api/v0/albums/%d/items", album.ID), "")
+	w = h.do(http.MethodGet, fmt.Sprintf("/api/v1/albums/%d/items", album.ID), "")
 	var items []albums.AlbumItemJSON
 	if err := json.Unmarshal(w.Body.Bytes(), &items); err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func TestVisibility_Albums(t *testing.T) {
 	if !slices.Equal(paths, []string{"shared/a.jpg", "shared/c.jpg"}) {
 		t.Errorf("album items = %v, want a (archived stays) and c", paths)
 	}
-	w = h.do(http.MethodGet, fmt.Sprintf("/api/v0/albums/%d", album.ID), "")
+	w = h.do(http.MethodGet, fmt.Sprintf("/api/v1/albums/%d", album.ID), "")
 	if err := json.Unmarshal(w.Body.Bytes(), &album); err != nil || album.ItemCount != 2 {
 		t.Errorf("album count = %d (%s), want 2", album.ItemCount, w.Body.String())
 	}
@@ -365,11 +365,11 @@ func TestVisibility_ClipExport(t *testing.T) {
 	h.mark(t, "private", true, "shared/b.jpg", http.StatusOK)
 	h.mark(t, "private", true, "shared/b.mov", http.StatusOK)
 	body := `{"relPath":"shared/b.jpg","destDir":"shared"}`
-	if w := h.do(http.MethodPost, "/api/v0/photos/export-clip", body); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/export-clip", body); w.Code != http.StatusNotFound {
 		t.Fatalf("export clip while locked = %d, want 404: %s", w.Code, w.Body.String())
 	}
-	h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+bob.authKey+`"}`)
-	w := h.do(http.MethodPost, "/api/v0/photos/export-clip", body)
+	h.do(http.MethodPost, "/api/v1/photos/private/unlock", `{"password":"`+bob.authKey+`"}`)
+	w := h.do(http.MethodPost, "/api/v1/photos/export-clip", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("export clip while unlocked = %d: %s", w.Code, w.Body.String())
 	}
@@ -405,7 +405,7 @@ func TestVisibility_PhotoExport(t *testing.T) {
 	h.mark(t, "private", true, "shared/b.jpg", http.StatusOK)
 
 	// Locked: GET download, single-photo POST, and multi-photo POST all refuse with 404.
-	if w := h.do(http.MethodGet, "/api/v0/photos/export?relPath=shared/b.jpg&format=jpeg", ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodGet, "/api/v1/photos/export?relPath=shared/b.jpg&format=jpeg", ""); w.Code != http.StatusNotFound {
 		t.Errorf("GET export locked private = %d, want 404", w.Code)
 	}
 	if code, got := h.export(t, map[string]any{
@@ -423,10 +423,10 @@ func TestVisibility_PhotoExport(t *testing.T) {
 
 	// Unlock Bob's private collection: GET and single-photo POST now succeed,
 	// and both private and archived marks propagate onto the exported files.
-	if w := h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+bob.authKey+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/private/unlock", `{"password":"`+bob.authKey+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("unlock = %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodGet, "/api/v0/photos/export?relPath=shared/b.jpg&format=jpeg", ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodGet, "/api/v1/photos/export?relPath=shared/b.jpg&format=jpeg", ""); w.Code != http.StatusOK {
 		t.Errorf("GET export unlocked private = %d, want 200", w.Code)
 	}
 	code, privGot := h.export(t, map[string]any{
@@ -472,7 +472,7 @@ func TestVisibility_PhotoExport(t *testing.T) {
 	}
 	h.as(&admin)
 	h.mark(t, "private", true, "shared/c.jpg", http.StatusOK)
-	if w := h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+admin.authKey+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/private/unlock", `{"password":"`+admin.authKey+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("admin unlock = %d: %s", w.Code, w.Body.String())
 	}
 	code, usbGot := h.export(t, map[string]any{

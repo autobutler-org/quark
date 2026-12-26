@@ -92,26 +92,26 @@ func TestPostgresServesFirstRun(t *testing.T) {
 		}
 	}
 
-	code, _ := do("status before setup", http.MethodGet, "/api/v0/auth/status", nil)
+	code, _ := do("status before setup", http.MethodGet, "/api/v1/auth/status", nil)
 	expect("status before setup", code, http.StatusOK)
 
 	adminKey := dbtest.AuthKey("admin-password")
-	code, body := do("setup", http.MethodPost, "/api/v0/auth/setup", map[string]string{"username": "ada", "authKey": adminKey})
+	code, body := do("setup", http.MethodPost, "/api/v1/auth/setup", map[string]string{"username": "ada", "authKey": adminKey})
 	expect("setup", code, http.StatusOK)
-	code, _ = do("setup again", http.MethodPost, "/api/v0/auth/setup", map[string]string{"username": "eve", "authKey": adminKey})
+	code, _ = do("setup again", http.MethodPost, "/api/v1/auth/setup", map[string]string{"username": "eve", "authKey": adminKey})
 	if code < 400 {
 		t.Fatalf("a second setup answered %s", transcript["setup again"])
 	}
-	do("status after setup", http.MethodGet, "/api/v0/auth/status", nil)
+	do("status after setup", http.MethodGet, "/api/v1/auth/status", nil)
 
 	token, _ = body["token"].(string)
-	code, _ = do("sessions", http.MethodGet, "/api/v0/auth/sessions", nil)
+	code, _ = do("sessions", http.MethodGet, "/api/v1/auth/sessions", nil)
 	expect("sessions", code, http.StatusOK)
 	token = ""
 
-	code, _ = do("login with a wrong key", http.MethodPost, "/api/v0/auth/login", map[string]string{"username": "ada", "authKey": dbtest.AuthKey("wrong")})
+	code, _ = do("login with a wrong key", http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "ada", "authKey": dbtest.AuthKey("wrong")})
 	expect("login with a wrong key", code, http.StatusUnauthorized)
-	code, body = do("login", http.MethodPost, "/api/v0/auth/login", map[string]string{"username": "ada", "authKey": adminKey})
+	code, body = do("login", http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "ada", "authKey": adminKey})
 	expect("login", code, http.StatusOK)
 	adminToken, _ := body["token"].(string)
 	if adminToken == "" {
@@ -119,52 +119,52 @@ func TestPostgresServesFirstRun(t *testing.T) {
 	}
 	token = adminToken
 
-	code, _ = do("my settings", http.MethodGet, "/api/v0/settings/me", nil)
+	code, _ = do("my settings", http.MethodGet, "/api/v1/settings/me", nil)
 	expect("my settings", code, http.StatusOK)
-	code, _ = do("users", http.MethodGet, "/api/v0/admin/users", nil)
+	code, _ = do("users", http.MethodGet, "/api/v1/admin/users", nil)
 	expect("users", code, http.StatusOK)
 
-	code, _ = do("create a user", http.MethodPost, "/api/v0/admin/users", map[string]string{"username": "grace", "authKey": dbtest.AuthKey("grace-password")})
+	code, _ = do("create a user", http.MethodPost, "/api/v1/admin/users", map[string]string{"username": "grace", "authKey": dbtest.AuthKey("grace-password")})
 	expect("create a user", code, http.StatusCreated)
-	code, _ = do("create the same user", http.MethodPost, "/api/v0/admin/users", map[string]string{"username": "grace", "authKey": dbtest.AuthKey("other")})
+	code, _ = do("create the same user", http.MethodPost, "/api/v1/admin/users", map[string]string{"username": "grace", "authKey": dbtest.AuthKey("other")})
 	expect("create the same user", code, http.StatusConflict)
-	do("users after", http.MethodGet, "/api/v0/admin/users", nil)
+	do("users after", http.MethodGet, "/api/v1/admin/users", nil)
 
-	code, _ = do("create a group", http.MethodPost, "/api/v0/admin/groups", map[string]string{"name": "family"})
+	code, _ = do("create a group", http.MethodPost, "/api/v1/admin/groups", map[string]string{"name": "family"})
 	expect("create a group", code, http.StatusCreated)
-	code, _ = do("create the same group", http.MethodPost, "/api/v0/admin/groups", map[string]string{"name": "Family"})
+	code, _ = do("create the same group", http.MethodPost, "/api/v1/admin/groups", map[string]string{"name": "Family"})
 	expect("create the same group", code, http.StatusConflict)
-	do("groups", http.MethodGet, "/api/v0/admin/groups", nil)
+	do("groups", http.MethodGet, "/api/v1/admin/groups", nil)
 
-	do("albums before", http.MethodGet, "/api/v0/albums", nil)
-	code, _ = do("create an album", http.MethodPost, "/api/v0/albums", map[string]string{"name": "Summer"})
+	do("albums before", http.MethodGet, "/api/v1/albums", nil)
+	code, _ = do("create an album", http.MethodPost, "/api/v1/albums", map[string]string{"name": "Summer"})
 	expect("create an album", code, http.StatusCreated)
-	code, _ = do("create the same album", http.MethodPost, "/api/v0/albums", map[string]string{"name": "summer"})
+	code, _ = do("create the same album", http.MethodPost, "/api/v1/albums", map[string]string{"name": "summer"})
 	expect("create the same album", code, http.StatusConflict)
-	do("albums", http.MethodGet, "/api/v0/albums", nil)
+	do("albums", http.MethodGet, "/api/v1/albums", nil)
 
-	code, _ = do("snapshot backup", http.MethodPost, "/api/v0/storage/devices/snapshot-backup", map[string]string{"targetDeviceSerial": "no-such-device"})
+	code, _ = do("snapshot backup", http.MethodPost, "/api/v1/storage/devices/snapshot-backup", map[string]string{"targetDeviceSerial": "no-such-device"})
 	expect("snapshot backup", code, http.StatusBadRequest)
 
-	code, _ = do("content search", http.MethodGet, "/api/v0/files/search/content?q=anything", nil)
+	code, _ = do("content search", http.MethodGet, "/api/v1/files/search/content?q=anything", nil)
 	expect("content search", code, http.StatusOK)
-	code, _ = do("music search", http.MethodGet, "/api/v0/music/search?q=anything", nil)
+	code, _ = do("music search", http.MethodGet, "/api/v1/music/search?q=anything", nil)
 	expect("music search", code, http.StatusOK)
 
 	token = ""
-	code, body = do("login as the new user", http.MethodPost, "/api/v0/auth/login", map[string]string{"username": "grace", "authKey": dbtest.AuthKey("grace-password")})
+	code, body = do("login as the new user", http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "grace", "authKey": dbtest.AuthKey("grace-password")})
 	expect("login as the new user", code, http.StatusOK)
 	token, _ = body["token"].(string)
-	code, _ = do("the new user is not an admin", http.MethodGet, "/api/v0/admin/users", nil)
+	code, _ = do("the new user is not an admin", http.MethodGet, "/api/v1/admin/users", nil)
 	expect("the new user is not an admin", code, http.StatusForbidden)
 
 	token = adminToken
-	code, _ = do("factory reset", http.MethodDelete, "/api/v0/auth/account?database=true", map[string]string{"password": adminKey})
+	code, _ = do("factory reset", http.MethodDelete, "/api/v1/auth/account?database=true", map[string]string{"password": adminKey})
 	expect("factory reset", code, http.StatusOK)
 	token = ""
 	if _, err := deps.Database.Queries.GetUserByUsername(t.Context(), "ada"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("after the factory reset the first account is still there: %v", err)
 	}
-	code, _ = do("login after the reset", http.MethodPost, "/api/v0/auth/login", map[string]string{"username": "ada", "authKey": adminKey})
+	code, _ = do("login after the reset", http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "ada", "authKey": adminKey})
 	expect("login after the reset", code, http.StatusUnauthorized)
 }

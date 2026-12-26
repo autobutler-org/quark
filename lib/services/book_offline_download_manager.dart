@@ -34,19 +34,19 @@ class BookOfflineByteStream {
   final bool resumed;
 }
 
-/// Fetches raw JSON bytes of `GET /api/v0/books/manifest`.
+/// Fetches raw JSON bytes of `GET /api/v1/books/manifest`.
 typedef FetchBookManifestBytesFn =
     Future<Uint8List> Function(String path, {String? serial});
 
-/// Fetches raw NDJSON bytes of `GET /api/v0/books/chapter`.
+/// Fetches raw NDJSON bytes of `GET /api/v1/books/chapter`.
 typedef FetchBookChapterBytesFn =
     Future<Uint8List> Function(String path, int index, {String? serial});
 
-/// Fetches raw image bytes of `GET /api/v0/books/part`.
+/// Fetches raw image bytes of `GET /api/v1/books/part`.
 typedef FetchBookPartBytesFn =
     Future<Uint8List> Function(String path, String part, {String? serial});
 
-/// Opens a byte stream for `GET /api/v0/files/download` (PDF), starting at
+/// Opens a byte stream for `GET /api/v1/files/download` (PDF), starting at
 /// [offset] bytes when resuming a partial download.
 typedef FetchPdfStreamFn =
     Future<BookOfflineByteStream> Function(
@@ -55,11 +55,11 @@ typedef FetchPdfStreamFn =
       int offset,
     });
 
-/// Fetches raw JSON bytes of `GET /api/v0/books/comic`.
+/// Fetches raw JSON bytes of `GET /api/v1/books/comic`.
 typedef FetchComicManifestBytesFn =
     Future<Uint8List> Function(String path, {String? serial});
 
-/// Fetches raw image bytes of `GET /api/v0/books/comic/page`.
+/// Fetches raw image bytes of `GET /api/v1/books/comic/page`.
 typedef FetchComicPageBytesFn =
     Future<Uint8List> Function(
       String path,

@@ -31,7 +31,7 @@ func (h photoHarness) drawMarkup(rel, mode, tool string) (*httptest.ResponseReco
 			"points": []map[string]float64{{"x": 0.1, "y": 0.5}, {"x": 0.9, "y": 0.5}},
 		}}},
 	})
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/markup", string(body))
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/markup", string(body))
 	var res struct {
 		RelPath string `json:"relPath"`
 	}
@@ -65,7 +65,7 @@ func TestPhotoMarkup_SaveDrawsThenRevertRestores(t *testing.T) {
 	if w.Code != http.StatusOK || saved != rel {
 		t.Fatalf("markup = %d %s, path %q", w.Code, w.Body.String(), saved)
 	}
-	dl := h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(rel), "")
+	dl := h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(rel), "")
 	if dl.Code != http.StatusOK {
 		t.Fatalf("download = %d", dl.Code)
 	}
@@ -80,7 +80,7 @@ func TestPhotoMarkup_SaveDrawsThenRevertRestores(t *testing.T) {
 		t.Fatal("the original was not kept")
 	}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 	}
 	if h.fileSHA(t, rel) != original {
@@ -153,7 +153,7 @@ func TestPhotoMarkup_OversizedBodyIs413(t *testing.T) {
 
 	body := `{"relPath":"shared/sign.jpg","mode":"copy","markup":{"marks":[{"tool":"pen","width":0.01,"points":[` +
 		strings.Repeat(`{"x":0.5,"y":0.5},`, 1<<21) + `{"x":0.5,"y":0.5}]}]}}`
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/markup", body); w.Code != http.StatusRequestEntityTooLarge {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/markup", body); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("an oversized body = %d, want 413", w.Code)
 	}
 }
@@ -170,14 +170,14 @@ func (h photoHarness) postMarks(rel, mode string, ys ...float64) *httptest.Respo
 		})
 	}
 	body, _ := json.Marshal(map[string]any{"relPath": rel, "mode": mode, "markup": map[string]any{"marks": marks}})
-	return h.do(http.MethodPost, "/api/v0/photos/edit/markup", string(body))
+	return h.do(http.MethodPost, "/api/v1/photos/edit/markup", string(body))
 }
 
 // keptMarks is what GET /photos/edit/markup answers for rel: the y of each
 // kept mark's first point.
 func (h photoHarness) keptMarks(t *testing.T, rel string) []float64 {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/edit/markup?relPath="+url.QueryEscape(rel), "")
+	w := h.do(http.MethodGet, "/api/v1/photos/edit/markup?relPath="+url.QueryEscape(rel), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET markup = %d %s", w.Code, w.Body.String())
 	}
@@ -233,7 +233,7 @@ func TestPhotoMarkup_ReopenChangeAndRevert(t *testing.T) {
 	}
 	// The editor draws the kept marks over the original, not over the photo
 	// that already shows them.
-	base := h.do(http.MethodGet, "/api/v0/photos/edit/markup/base?relPath="+url.QueryEscape(rel), "")
+	base := h.do(http.MethodGet, "/api/v1/photos/edit/markup/base?relPath="+url.QueryEscape(rel), "")
 	if base.Code != http.StatusOK || base.Header().Get("Content-Type") != "image/jpeg" {
 		t.Fatalf("base = %d %s", base.Code, base.Header().Get("Content-Type"))
 	}
@@ -269,7 +269,7 @@ func TestPhotoMarkup_ReopenChangeAndRevert(t *testing.T) {
 		t.Fatalf("the copy carries marks %v", got)
 	}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 	}
 	if h.fileSHA(t, rel) != original {
@@ -357,7 +357,7 @@ func TestPhotoMarkup_MarksFollowARename(t *testing.T) {
 	if w := h.postMarks(rel, "replace", 0.5); w.Code != http.StatusOK {
 		t.Fatalf("save = %d %s", w.Code, w.Body.String())
 	}
-	w := h.do(http.MethodPut, "/api/v0/files", `{"oldFilePath":"shared/sign.jpg","newFilePath":"shared/sub/renamed.jpg"}`)
+	w := h.do(http.MethodPut, "/api/v1/files", `{"oldFilePath":"shared/sign.jpg","newFilePath":"shared/sub/renamed.jpg"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("move = %d %s", w.Code, w.Body.String())
 	}

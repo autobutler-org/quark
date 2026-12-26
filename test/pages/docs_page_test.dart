@@ -10,6 +10,7 @@ import 'package:quark/controllers/file_type_listing_cache.dart';
 import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/sheets_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/doc_sheet_body.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -34,7 +35,7 @@ void main() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       await gate?.future;
-      if (request.url.path != '/api/v0/files/by-type') {
+      if (request.url.path != '$apiBasePath/files/by-type') {
         return http.Response('[]', 200);
       }
       final type = request.url.queryParameters['fileType'];

@@ -22,7 +22,7 @@ import (
 
 func (h harness) recordTime(t *testing.T, body string) reading.RecordedTime {
 	t.Helper()
-	w := h.do(http.MethodPost, "/api/v0/reading/time", body)
+	w := h.do(http.MethodPost, "/api/v1/reading/time", body)
 	var got reading.RecordedTime
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("POST /reading/time %s = %d %s: %v", body, w.Code, w.Body.String(), err)
@@ -32,7 +32,7 @@ func (h harness) recordTime(t *testing.T, body string) reading.RecordedTime {
 
 func (h harness) stats(t *testing.T, from, to string) reading.Stats {
 	t.Helper()
-	w := h.do(http.MethodGet, fmt.Sprintf("/api/v0/reading/stats?from=%s&to=%s", from, to), "")
+	w := h.do(http.MethodGet, fmt.Sprintf("/api/v1/reading/stats?from=%s&to=%s", from, to), "")
 	var got reading.Stats
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET /reading/stats?from=%s&to=%s = %d %s: %v", from, to, w.Code, w.Body.String(), err)
@@ -149,19 +149,19 @@ func TestReadingTime_ValidationAndAccess(t *testing.T) {
 	longTitle := strings.Repeat("a", reading.MaxTitleBytes+1)
 
 	for name, req := range map[string][3]string{
-		"bad json":           {http.MethodPost, "/api/v0/reading/time", `{"relPath":`},
-		"missing relPath":    {http.MethodPost, "/api/v0/reading/time", `{"day":"2026-03-01","seconds":60}`},
-		"missing day":        {http.MethodPost, "/api/v0/reading/time", `{"relPath":"shared/novel.epub","seconds":60}`},
-		"short day":          {http.MethodPost, "/api/v0/reading/time", `{"relPath":"shared/novel.epub","day":"2026-3-1","seconds":60}`},
-		"nonexistent day":    {http.MethodPost, "/api/v0/reading/time", `{"relPath":"shared/novel.epub","day":"2026-02-30","seconds":60}`},
-		"invalid month":      {http.MethodPost, "/api/v0/reading/time", `{"relPath":"shared/novel.epub","day":"2026-13-01","seconds":60}`},
-		"negative seconds":   {http.MethodPost, "/api/v0/reading/time", `{"relPath":"shared/novel.epub","day":"2026-03-01","seconds":-1}`},
-		"title too long":     {http.MethodPost, "/api/v0/reading/time", `{"relPath":"shared/novel.epub","day":"2026-03-01","seconds":60,"title":"` + longTitle + `"}`},
-		"stats missing from": {http.MethodGet, "/api/v0/reading/stats?to=2026-03-01", ""},
-		"stats missing to":   {http.MethodGet, "/api/v0/reading/stats?from=2026-03-01", ""},
-		"stats bad from":     {http.MethodGet, "/api/v0/reading/stats?from=2026-02-30&to=2026-03-01", ""},
-		"stats bad to":       {http.MethodGet, "/api/v0/reading/stats?from=2026-03-01&to=nope", ""},
-		"stats inverted":     {http.MethodGet, "/api/v0/reading/stats?from=2026-03-10&to=2026-03-01", ""},
+		"bad json":           {http.MethodPost, "/api/v1/reading/time", `{"relPath":`},
+		"missing relPath":    {http.MethodPost, "/api/v1/reading/time", `{"day":"2026-03-01","seconds":60}`},
+		"missing day":        {http.MethodPost, "/api/v1/reading/time", `{"relPath":"shared/novel.epub","seconds":60}`},
+		"short day":          {http.MethodPost, "/api/v1/reading/time", `{"relPath":"shared/novel.epub","day":"2026-3-1","seconds":60}`},
+		"nonexistent day":    {http.MethodPost, "/api/v1/reading/time", `{"relPath":"shared/novel.epub","day":"2026-02-30","seconds":60}`},
+		"invalid month":      {http.MethodPost, "/api/v1/reading/time", `{"relPath":"shared/novel.epub","day":"2026-13-01","seconds":60}`},
+		"negative seconds":   {http.MethodPost, "/api/v1/reading/time", `{"relPath":"shared/novel.epub","day":"2026-03-01","seconds":-1}`},
+		"title too long":     {http.MethodPost, "/api/v1/reading/time", `{"relPath":"shared/novel.epub","day":"2026-03-01","seconds":60,"title":"` + longTitle + `"}`},
+		"stats missing from": {http.MethodGet, "/api/v1/reading/stats?to=2026-03-01", ""},
+		"stats missing to":   {http.MethodGet, "/api/v1/reading/stats?from=2026-03-01", ""},
+		"stats bad from":     {http.MethodGet, "/api/v1/reading/stats?from=2026-02-30&to=2026-03-01", ""},
+		"stats bad to":       {http.MethodGet, "/api/v1/reading/stats?from=2026-03-01&to=nope", ""},
+		"stats inverted":     {http.MethodGet, "/api/v1/reading/stats?from=2026-03-10&to=2026-03-01", ""},
 	} {
 		if w := h.do(req[0], req[1], req[2]); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s, want 400", name, w.Code, w.Body.String())
@@ -175,7 +175,7 @@ func TestReadingTime_ValidationAndAccess(t *testing.T) {
 		"traversal": `{"relPath":"../../etc/passwd","day":"2026-03-01","seconds":60}`,
 		"device":    `{"relPath":"shared/novel.epub","deviceSerial":"GONE","day":"2026-03-01","seconds":60}`,
 	} {
-		if w := h.do(http.MethodPost, "/api/v0/reading/time", body); w.Code != http.StatusNotFound {
+		if w := h.do(http.MethodPost, "/api/v1/reading/time", body); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d %s, want 404", name, w.Code, w.Body.String())
 		}
 	}
@@ -187,10 +187,10 @@ func TestReadingTime_ValidationAndAccess(t *testing.T) {
 	if got.AddedSeconds != 90 {
 		t.Fatalf("carol book POST = %+v, want added=90", got)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/reading/time", `{"relPath":"shared/notes.txt","day":"2026-03-01","seconds":60}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/reading/time", `{"relPath":"shared/notes.txt","day":"2026-03-01","seconds":60}`); w.Code != http.StatusNotFound {
 		t.Errorf("carol non-book POST = %d %s, want 404", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/reading/time", `{"relPath":"private/diary.epub","day":"2026-03-01","seconds":60}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/reading/time", `{"relPath":"private/diary.epub","day":"2026-03-01","seconds":60}`); w.Code != http.StatusNotFound {
 		t.Errorf("carol private book POST = %d %s, want 404", w.Code, w.Body.String())
 	}
 	if st := h.stats(t, "2026-03-01", "2026-03-01"); len(st.Days) != 1 || st.Days[0].Seconds != 90 {
@@ -344,7 +344,7 @@ func TestReadingTime_HistoryOffAndClear(t *testing.T) {
 
 	// Both founder and bob record reading time and reading state.
 	h.recordTime(t, `{"relPath":"shared/novel.epub","day":"2026-03-01","seconds":240}`)
-	h.state(t, http.MethodPut, "/api/v0/reading", saveNovel)
+	h.state(t, http.MethodPut, "/api/v1/reading", saveNovel)
 
 	*h.principal = h.bob
 	h.recordTime(t, `{"relPath":"shared/novel.epub","day":"2026-03-01","seconds":150}`)
@@ -372,7 +372,7 @@ func TestReadingTime_HistoryOffAndClear(t *testing.T) {
 	}
 
 	// Clear founder's history via DELETE /reading/history.
-	if w := h.do(http.MethodDelete, "/api/v0/reading/history", ""); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodDelete, "/api/v1/reading/history", ""); w.Code != http.StatusNoContent {
 		t.Fatalf("DELETE /reading/history = %d %s, want 204", w.Code, w.Body.String())
 	}
 	cleared := h.stats(t, "2026-03-01", "2026-03-02")

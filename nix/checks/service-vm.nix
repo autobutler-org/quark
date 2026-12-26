@@ -126,7 +126,7 @@ pkgs.testers.runNixOSTest {
     beside.wait_for_unit("quark.service")
     beside.wait_for_unit("nginx.service")
     beside.wait_until_succeeds(
-        "curl -sf -H 'Host: cloud.test' http://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+        "curl -sf -H 'Host: cloud.test' http://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
         timeout=wait_timeout,
     )
     beside.succeed("test \"$(curl -sf -H 'Host: other.test' http://127.0.0.1/)\" = other")
@@ -153,7 +153,7 @@ pkgs.testers.runNixOSTest {
     before = int(beside.succeed(tables))
     assert before > 0, before
     beside.succeed("systemctl restart quark.service")
-    beside.wait_until_succeeds("curl -sf http://127.0.0.1:8080/api/v0/health", timeout=wait_timeout)
+    beside.wait_until_succeeds("curl -sf http://127.0.0.1:8080/api/v1/health", timeout=wait_timeout)
     assert int(beside.succeed(tables)) == before
 
     # Signing in through the proxy: the first account is the owner, an admin.
@@ -161,12 +161,12 @@ pkgs.testers.runNixOSTest {
     key = beside.succeed(f"quark auth-key --host {proxy} -u owner <<< vm-check-password").strip()
     credentials = shlex.quote(json.dumps({"username": "owner", "authKey": key}))
     post_json = "curl -sf -X POST -H 'Content-Type: application/json'"
-    beside.succeed(f"{post_json} -d {credentials} {proxy}/api/v0/auth/setup")
-    token = json.loads(beside.succeed(f"{post_json} -d {credentials} {proxy}/api/v0/auth/login"))["token"]
+    beside.succeed(f"{post_json} -d {credentials} {proxy}/api/v1/auth/setup")
+    token = json.loads(beside.succeed(f"{post_json} -d {credentials} {proxy}/api/v1/auth/login"))["token"]
     signed_in = f"-H 'Authorization: Bearer {token}'"
 
     def api(path):
-        return json.loads(beside.succeed(f"curl -sf {signed_in} {proxy}/api/v0{path}"))
+        return json.loads(beside.succeed(f"curl -sf {signed_in} {proxy}/api/v1{path}"))
 
     assert api("/auth/status")["isAdmin"] is True
 
@@ -179,7 +179,7 @@ pkgs.testers.runNixOSTest {
     assert hardware == {"available": False, "reason": "shared_host"}, hardware
     renamed = beside.succeed(
         f"curl -s -o /dev/null -w '%{{http_code}}' -X PUT {signed_in} -H 'Content-Type: application/json' "
-        f"-d '{{\"hostname\":\"renamed\"}}' {proxy}/api/v0/hostname"
+        f"-d '{{\"hostname\":\"renamed\"}}' {proxy}/api/v1/hostname"
     )
     assert renamed == "409", renamed
     beside.succeed("test \"$(hostname)\" = beside")
@@ -188,9 +188,9 @@ pkgs.testers.runNixOSTest {
     assert api("/admin/restart")["available"] is True
     main_pid = "systemctl show -p MainPID --value quark.service"
     before_restart = beside.succeed(main_pid).strip()
-    beside.succeed(f"curl -sf -X POST {signed_in} {proxy}/api/v0/admin/restart")
+    beside.succeed(f"curl -sf -X POST {signed_in} {proxy}/api/v1/admin/restart")
     beside.wait_until_succeeds(
-        f"test \"$({main_pid})\" != {before_restart} && curl -sf {signed_in} {proxy}/api/v0/health",
+        f"test \"$({main_pid})\" != {before_restart} && curl -sf {signed_in} {proxy}/api/v1/health",
         timeout=wait_timeout,
     )
     assert api("/auth/status")["username"] == "owner"
@@ -216,7 +216,7 @@ pkgs.testers.runNixOSTest {
         "-c 'CREATE DATABASE family_cloud OWNER family_cloud'"
     )
     external.wait_until_succeeds(
-        "curl -sf http://127.0.0.1:8090/api/v0/health | grep -q '\"healthy\":true'",
+        "curl -sf http://127.0.0.1:8090/api/v1/health | grep -q '\"healthy\":true'",
         timeout=wait_timeout,
     )
     count = external.succeed(
@@ -228,13 +228,13 @@ pkgs.testers.runNixOSTest {
     # 0.0.0.0 is every interface, which ss writes as *.
     bound = listeners(external, 8090)
     assert bound == ["*:8090"], bound
-    beside.succeed("curl -sf http://external:8090/api/v0/health | grep -q '\"healthy\":true'")
+    beside.succeed("curl -sf http://external:8090/api/v1/health | grep -q '\"healthy\":true'")
 
     # The first server is not touched, and nothing listens on the default port.
     databases = external.succeed("runuser -u postgres -- psql -Atc 'SELECT datname FROM pg_database'").split()
     assert "wiki" in databases, databases
     assert "quark" not in databases and "family_cloud" not in databases, databases
-    external.fail("curl -sf http://127.0.0.1:8080/api/v0/health")
+    external.fail("curl -sf http://127.0.0.1:8080/api/v1/health")
 
     # The password is in the file only: not in the unit, so not in the Nix store.
     env = unit_environment(external)

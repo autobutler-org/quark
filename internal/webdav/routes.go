@@ -17,7 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Prefix is the URL prefix where WebDAV is mounted, outside /api/v0.
+// Prefix is the URL prefix where WebDAV is mounted, outside /api/v1.
 const Prefix = "/dav"
 
 // FilesMountPath is the internal drive's WebDAV mount path under Prefix.
@@ -67,7 +67,7 @@ var davMethods = []string{
 }
 
 // Register mounts the WebDAV endpoints at /dav and /dav/* directly on engine,
-// outside /api/v0, with a dedicated authentication and transport middleware
+// outside /api/v1, with a dedicated authentication and transport middleware
 // chain so requireAuth needs zero carve-outs.
 func Register(engine *gin.Engine, deps Deps) {
 	h := &handler{

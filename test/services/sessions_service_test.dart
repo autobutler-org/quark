@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/sessions_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -30,7 +31,7 @@ void main() {
     });
     final sessions = await SessionsService.list();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/auth/sessions');
+    expect(requests.single.url.path, '$apiBasePath/auth/sessions');
     expect(sessions.map((s) => s.id), ['abc', 'def']);
     expect(sessions.map((s) => s.current), [true, false]);
     expect(sessions.first.createdAt, DateTime.utc(2026, 9, 1, 10));
@@ -46,14 +47,14 @@ void main() {
     answer(200, {'revoked': true});
     await SessionsService.revoke('abc');
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/auth/sessions/abc');
+    expect(requests.single.url.path, '$apiBasePath/auth/sessions/abc');
   });
 
   test('revokes the others with the bulk DELETE', () async {
     answer(200, {'revoked': true});
     await SessionsService.revokeOthers();
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/auth/sessions');
+    expect(requests.single.url.path, '$apiBasePath/auth/sessions');
   });
 
   test("a refusal is a status, never the Quark's error text", () async {

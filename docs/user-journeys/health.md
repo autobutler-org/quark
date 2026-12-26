@@ -95,7 +95,7 @@ Covers Settings' Health section (`/settings/health`) — system metrics and stat
 
 ### JN-HE-006: View Features availability on the Health tab
 
-**Preconditions:** User is logged in as an admin. Quark is reachable and supports `GET /api/v0/doctor`.
+**Preconditions:** User is logged in as an admin. Quark is reachable and supports `GET /api/v1/doctor`.
 
 **Steps:**
 
@@ -139,7 +139,7 @@ Covers Settings' Health section (`/settings/health`) — system metrics and stat
 
 **Expected result:**
 
-- The app requests `GET /api/v0/doctor?refresh=true` to force a fresh host probe instead of reading the cached report.
+- The app requests `GET /api/v1/doctor?refresh=true` to force a fresh host probe instead of reading the cached report.
 - While the check is in flight, existing features remain visible and the button shows a spinner ("Checking…").
 - When the probe completes, the feature statuses, fixes, and "Last checked …" timestamp update in place.
 
@@ -152,7 +152,7 @@ Covers Settings' Health section (`/settings/health`) — system metrics and stat
 **Steps:**
 
 1. Tap the **<N> working** expander row.
-2. Against an older Quark backend whose `GET /api/v0/doctor` returns HTTP 404, open `/settings/health`.
+2. Against an older Quark backend whose `GET /api/v1/doctor` returns HTTP 404, open `/settings/health`.
 
 **Expected result:**
 

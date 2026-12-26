@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:quark/models/calendar_event.dart';
 
 /// Incremental or initial household calendar sync response from
-/// `GET /api/v0/calendar/sync` (#4890, #5484).
+/// `GET /api/v1/calendar/sync` (#4890, #5484).
 class CalendarSyncDelta {
   /// Creates a sync delta response.
   const CalendarSyncDelta({
@@ -13,7 +13,7 @@ class CalendarSyncDelta {
     this.removedIds = const [],
   });
 
-  /// Parses the wire JSON returned by `GET /api/v0/calendar/sync`.
+  /// Parses the wire JSON returned by `GET /api/v1/calendar/sync`.
   factory CalendarSyncDelta.fromJson(Map<String, dynamic> json) =>
       CalendarSyncDelta(
         cursor: json['cursor'] as String? ?? '',

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -16,12 +17,13 @@ class ChatNamesService with AuthenticatedService {
   static const _jsonHeaders = {'Content-Type': 'application/json'};
 
   /// api: none
-  static Uri _uri(String suffix) => apiBaseUri.resolve('/api/v0/chat/$suffix');
+  static Uri _uri(String suffix) =>
+      apiBaseUri.resolve('$apiBasePath/chat/$suffix');
 
   /// Every account's nickname, for those that have one. Null from a Quark that
   /// predates nicknames, whose answer is a 404.
   ///
-  /// api: GET /api/v0/chat/nicknames
+  /// api: GET /api/v1/chat/nicknames
   static Future<List<({int userId, String username, String nickname})>?>
   listNicknames() async {
     final response = await instance.authenticatedGet(_uri('nicknames'));
@@ -43,7 +45,7 @@ class ChatNamesService with AuthenticatedService {
   /// Sets the signed-in account's nickname; a blank one clears it. A 409 is a
   /// bare [ApiException], for `Errors.chatNickname`.
   ///
-  /// api: PUT /api/v0/chat/nickname
+  /// api: PUT /api/v1/chat/nickname
   static Future<void> setNickname(String nickname) async {
     final response = await instance.authenticatedPut(
       _uri('nickname'),
@@ -59,7 +61,7 @@ class ChatNamesService with AuthenticatedService {
   /// Clears account [userId]'s nickname, which only an admin may do to
   /// somebody else's.
   ///
-  /// api: DELETE /api/v0/chat/nicknames/{userId}
+  /// api: DELETE /api/v1/chat/nicknames/{userId}
   static Future<void> clearNickname(int userId) async {
     final response = await instance.authenticatedDelete(
       _uri('nicknames/$userId'),
@@ -70,7 +72,7 @@ class ChatNamesService with AuthenticatedService {
   /// Sets the signed-in account's label in channel [channelId]; a blank one
   /// clears it. An anonymous channel refuses.
   ///
-  /// api: PUT /api/v0/chat/channels/{id}/label
+  /// api: PUT /api/v1/chat/channels/{id}/label
   static Future<void> setLabel(int channelId, String label) async {
     final response = await instance.authenticatedPut(
       _uri('channels/$channelId/label'),
@@ -82,7 +84,7 @@ class ChatNamesService with AuthenticatedService {
 
   /// Clears account [userId]'s label in channel [channelId]. Needs an admin.
   ///
-  /// api: DELETE /api/v0/chat/channels/{id}/labels/{userId}
+  /// api: DELETE /api/v1/chat/channels/{id}/labels/{userId}
   static Future<void> clearLabel(int channelId, int userId) async {
     final response = await instance.authenticatedDelete(
       _uri('channels/$channelId/labels/$userId'),

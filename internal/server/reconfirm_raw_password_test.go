@@ -60,10 +60,10 @@ func TestReconfirm_RawPasswordIsUpdateTheApp(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{http.MethodDelete, "/api/v0/auth/account?account=true", map[string]string{"password": raw}},
-		{http.MethodPut, "/api/v0/auth/recovery-key", map[string]string{"password": raw, "recoveryKey": dbtest.AuthKey("phrase")}},
-		{http.MethodPut, "/api/v0/auth/password", map[string]string{"password": raw, "newAuthKey": dbtest.AuthKey("new-password")}},
-		{http.MethodPut, "/api/v0/storage/devices/role", map[string]string{"serial": "", "role": "unassigned", "username": "admin", "password": raw}},
+		{http.MethodDelete, "/api/v1/auth/account?account=true", map[string]string{"password": raw}},
+		{http.MethodPut, "/api/v1/auth/recovery-key", map[string]string{"password": raw, "recoveryKey": dbtest.AuthKey("phrase")}},
+		{http.MethodPut, "/api/v1/auth/password", map[string]string{"password": raw, "newAuthKey": dbtest.AuthKey("new-password")}},
+		{http.MethodPut, "/api/v1/storage/devices/role", map[string]string{"serial": "", "role": "unassigned", "username": "admin", "password": raw}},
 	} {
 		w := send(tc.method, tc.path, tc.body)
 		if w.Code != http.StatusUpgradeRequired || errorOf(t, w) != authutil.ErrAppTooOld.Error() {
@@ -71,12 +71,12 @@ func TestReconfirm_RawPasswordIsUpdateTheApp(t *testing.T) {
 		}
 	}
 
-	if w := send(http.MethodPut, "/api/v0/auth/recovery-key", map[string]string{"password": dbtest.AuthKey(raw), "recoveryKey": dbtest.AuthKey("phrase")}); w.Code != http.StatusNoContent {
+	if w := send(http.MethodPut, "/api/v1/auth/recovery-key", map[string]string{"password": dbtest.AuthKey(raw), "recoveryKey": dbtest.AuthKey("phrase")}); w.Code != http.StatusNoContent {
 		t.Errorf("recovery key with the auth key = %d %s, want 204", w.Code, w.Body)
 	}
 
 	basic := func(password string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/vault/items", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/vault/items", nil)
 		req.SetBasicAuth("admin", password)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, req)
@@ -119,7 +119,7 @@ func TestChangePassword_SharesSignInRateLimit(t *testing.T) {
 	limited := false
 	// The auth limiter's burst is 10, so one address trips it well inside 50.
 	for range 50 {
-		req := httptest.NewRequest(http.MethodPut, "/api/v0/auth/password", bytes.NewReader(body))
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/auth/password", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+setup.SessionToken)
 		w := httptest.NewRecorder()

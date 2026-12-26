@@ -12,7 +12,7 @@ import '../support/pump.dart';
 const _endpoint = ApiEndpointItem(
   id: 'put_files_path',
   method: 'PUT',
-  path: '/api/v0/files/{path}',
+  path: '/api/v1/files/{path}',
   tag: 'files',
   description: 'Replaces the file at path.',
   parameters: [

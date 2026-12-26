@@ -2,7 +2,7 @@
 
 **Status: built (#4174, #4175).** Both halves follow Option A on one `photo_edits` table: the location edit
 (#4175) created it, and the date edit (#4174) adds `taken_at` and `taken_offset_minutes` to it, with
-`POST /api/v0/photos/date` and the Undo and Revert described here. Both publish `photos_changed`. Writing the
+`POST /api/v1/photos/date` and the Undo and Revert described here. Both publish `photos_changed`. Writing the
 date into an exported copy is deferred. Covers #4174 (fix a photo's date, time and time zone) and #4175 (edit
 or remove a photo's location without touching the file).
 
@@ -235,7 +235,7 @@ Two routes, one handler file each under `internal/server/api/v0/photos/`. The se
 `photoutil` with the Params/Result pattern. Both take a list of photos, so one photo and a selection are the same
 call.
 
-### `POST /api/v0/photos/date`
+### `POST /api/v1/photos/date`
 
 ```json
 {
@@ -258,7 +258,7 @@ call.
 A photo with no date at all cannot be shifted. That photo comes back in `skipped` with the reason `no_date`, and
 the rest still apply.
 
-### `POST /api/v0/photos/location`
+### `POST /api/v1/photos/location`
 
 Takes the same `photos` list. The `action` is `set` (`latitude`, `longitude`), `remove`, `revert`, or
 `restore`. Coordinates are validated: latitude within ±90, longitude within ±180, and 0,0 is refused because the

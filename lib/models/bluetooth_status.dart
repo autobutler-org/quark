@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// What `GET /api/v0/system/bluetooth` reports (#5466): whether this Quark
+/// What `GET /api/v1/system/bluetooth` reports (#5466): whether this Quark
 /// can manage Bluetooth speakers, whether a scan is running, and the A2DP
 /// speakers BlueZ knows, paired or found by a scan.
 @immutable

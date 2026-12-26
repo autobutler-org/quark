@@ -8,14 +8,14 @@ import Security
 /// `org.autobutler.quark.push` Keychain access group (#5526).
 /// Contains only the Quark URL, optional pinned leaf-certificate SHA-256 hex,
 /// and narrow read-only `wakeToken` accepted solely by
-/// `GET /api/v0/push/wake-summary`.
+/// `GET /api/v1/push/wake-summary`.
 struct WakeContext: Decodable {
   let baseUrl: String
   let wakeToken: String
   let pinnedCertSha256: String?
 }
 
-/// Response returned by `GET /api/v0/push/wake-summary`.
+/// Response returned by `GET /api/v1/push/wake-summary`.
 struct WakeSummaryResponse: Decodable {
   let title: String
   let body: String
@@ -37,11 +37,11 @@ final class WakeFetchClient: NSObject, URLSessionDelegate {
   private var activeSession: URLSession?
 
   /// Reads the push-isolated Keychain context and calls
-  /// `GET <baseUrl>/api/v0/push/wake-summary` with `Authorization: Wake <secret>`.
+  /// `GET <baseUrl>/api/v1/push/wake-summary` with `Authorization: Wake <secret>`.
   func fetchSummary(completion: @escaping (WakeSummaryResponse?) -> Void) {
     guard let context = loadWakeContext(),
       let baseURL = URL(string: context.baseUrl),
-      let url = URL(string: "/api/v0/push/wake-summary", relativeTo: baseURL)
+      let url = URL(string: "/api/v1/push/wake-summary", relativeTo: baseURL)
     else {
       completion(nil)
       return

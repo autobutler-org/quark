@@ -19,7 +19,7 @@ func TestCollections(t *testing.T) {
 	f := newPointerFixture(t, files...)
 
 	var screenshots albums.AlbumJSON
-	if code := f.do(http.MethodPost, "/api/v0/albums", `{"preset":"screenshots"}`, &screenshots); code != http.StatusCreated {
+	if code := f.do(http.MethodPost, "/api/v1/albums", `{"preset":"screenshots"}`, &screenshots); code != http.StatusCreated {
 		t.Fatalf("start the Screenshots preset = %d, want 201", code)
 	}
 	if screenshots.Name != "Screenshots" || screenshots.Rules == nil || screenshots.SmartType == nil || *screenshots.SmartType != "screenshots" {
@@ -29,7 +29,7 @@ func TestCollections(t *testing.T) {
 		t.Errorf("itemCount = %d, want 2", screenshots.ItemCount)
 	}
 	var again albums.AlbumJSON
-	if code := f.do(http.MethodPost, "/api/v0/albums", `{"preset":"screenshots"}`, &again); code != http.StatusOK || again.ID != screenshots.ID {
+	if code := f.do(http.MethodPost, "/api/v1/albums", `{"preset":"screenshots"}`, &again); code != http.StatusOK || again.ID != screenshots.ID {
 		t.Errorf("starting it again = %d (album %d), want 200 and album %d", code, again.ID, screenshots.ID)
 	}
 	id := screenshots.ID
@@ -50,11 +50,11 @@ func TestCollections(t *testing.T) {
 	if code := f.do(http.MethodPost, albumPath(id)+"/items", photoBody("DCIM/Camera/c.jpg"), nil); code != http.StatusForbidden {
 		t.Errorf("adding a photo by hand = %d, want 403", code)
 	}
-	if code := f.do(http.MethodPost, "/api/v0/albums", `{"name":"Inner","parentId":`+strconv.FormatInt(id, 10)+`}`, nil); code != http.StatusForbidden {
+	if code := f.do(http.MethodPost, "/api/v1/albums", `{"name":"Inner","parentId":`+strconv.FormatInt(id, 10)+`}`, nil); code != http.StatusForbidden {
 		t.Errorf("a sub-album = %d, want 403", code)
 	}
 	var ordinary albums.AlbumJSON
-	if code := f.do(http.MethodPost, "/api/v0/albums", `{"name":"Trips"}`, &ordinary); code != http.StatusCreated {
+	if code := f.do(http.MethodPost, "/api/v1/albums", `{"name":"Trips"}`, &ordinary); code != http.StatusCreated {
 		t.Fatalf("create ordinary album = %d, want 201", code)
 	}
 	if code := f.do(http.MethodPatch, albumPath(ordinary.ID)+"/move", `{"parentId":`+strconv.FormatInt(id, 10)+`}`, nil); code != http.StatusForbidden {
@@ -139,7 +139,7 @@ func TestCreateCollection_Refusals(t *testing.T) {
 		`{"name":"Starred","rules":{"favorites":true}}`:                        http.StatusCreated,
 		`{"name":"Old","rules":{"dates":{"field":"taken","to":"2000-01-01"}}}`: http.StatusCreated,
 	} {
-		if code := f.do(http.MethodPost, "/api/v0/albums", body, nil); code != want {
+		if code := f.do(http.MethodPost, "/api/v1/albums", body, nil); code != want {
 			t.Errorf("POST %s = %d, want %d", body, code, want)
 		}
 	}
@@ -154,7 +154,7 @@ func TestListAlbumExclusions_HidesPrivateAndArchived(t *testing.T) {
 		"DCIM/Screenshots/archived.png",
 	)
 	var screenshots albums.AlbumJSON
-	if code := f.do(http.MethodPost, "/api/v0/albums", `{"preset":"screenshots"}`, &screenshots); code != http.StatusCreated {
+	if code := f.do(http.MethodPost, "/api/v1/albums", `{"preset":"screenshots"}`, &screenshots); code != http.StatusCreated {
 		t.Fatalf("start Screenshots preset = %d, want 201", code)
 	}
 	for _, p := range []string{

@@ -47,7 +47,7 @@ func newLinkHarness(t *testing.T, limiter *ratelimitutil.Limiter) linkHarness {
 // makeLink asks for a new link with ann's session and returns its key.
 func (h linkHarness) makeLink(t *testing.T) (CalendarLinkJSON, string) {
 	t.Helper()
-	w := testkit.DoBearer(h.engine, http.MethodPost, "/api/v0/calendar/ical/link", h.session, nil)
+	w := testkit.DoBearer(h.engine, http.MethodPost, "/api/v1/calendar/ical/link", h.session, nil)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("make link = %d %s, want 201", w.Code, w.Body.String())
 	}
@@ -56,7 +56,7 @@ func (h linkHarness) makeLink(t *testing.T) (CalendarLinkJSON, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Path != "/api/v0/calendar/ical" || len(parsed.Query()) != 1 {
+	if parsed.Path != "/api/v1/calendar/ical" || len(parsed.Query()) != 1 {
 		t.Fatalf("link = %q, want the feed with only calendarKey", link.URL)
 	}
 	return link, parsed.Query().Get("calendarKey")
@@ -64,13 +64,13 @@ func (h linkHarness) makeLink(t *testing.T) (CalendarLinkJSON, string) {
 
 // feed reads the calendar with key and nothing else.
 func (h linkHarness) feed(key string) (int, string) {
-	w := testkit.DoGet(h.engine, "/api/v0/calendar/ical?calendarKey="+url.QueryEscape(key))
+	w := testkit.DoGet(h.engine, "/api/v1/calendar/ical?calendarKey="+url.QueryEscape(key))
 	return w.Code, w.Body.String()
 }
 
 func (h linkHarness) status(t *testing.T) CalendarLinkJSON {
 	t.Helper()
-	w := testkit.DoBearer(h.engine, http.MethodGet, "/api/v0/calendar/ical/link", h.session, nil)
+	w := testkit.DoBearer(h.engine, http.MethodGet, "/api/v1/calendar/ical/link", h.session, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("link status = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -111,14 +111,14 @@ func TestCalendarLinkKeyOpensNothingElse(t *testing.T) {
 	h := newLinkHarness(t, nil)
 	_, key := h.makeLink(t)
 	for _, r := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v0/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z"},
-		{http.MethodGet, "/api/v0/calendar/events/1"},
-		{http.MethodPost, "/api/v0/calendar/events"},
-		{http.MethodDelete, "/api/v0/calendar/events/1"},
-		{http.MethodPost, "/api/v0/calendar/ical"},
-		{http.MethodGet, "/api/v0/calendar/ical/link"},
-		{http.MethodPost, "/api/v0/calendar/ical/link"},
-		{http.MethodDelete, "/api/v0/calendar/ical/link"},
+		{http.MethodGet, "/api/v1/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z"},
+		{http.MethodGet, "/api/v1/calendar/events/1"},
+		{http.MethodPost, "/api/v1/calendar/events"},
+		{http.MethodDelete, "/api/v1/calendar/events/1"},
+		{http.MethodPost, "/api/v1/calendar/ical"},
+		{http.MethodGet, "/api/v1/calendar/ical/link"},
+		{http.MethodPost, "/api/v1/calendar/ical/link"},
+		{http.MethodDelete, "/api/v1/calendar/ical/link"},
 	} {
 		path := r.path + "?calendarKey=" + url.QueryEscape(key)
 		if strings.Contains(r.path, "?") {
@@ -136,12 +136,12 @@ func TestCalendarLinkKeyOpensNothingElse(t *testing.T) {
 
 func TestCalendarFeedRefusesASessionInTheURL(t *testing.T) {
 	h := newLinkHarness(t, nil)
-	w := testkit.DoGet(h.engine, "/api/v0/calendar/ical?token="+h.session)
+	w := testkit.DoGet(h.engine, "/api/v1/calendar/ical?token="+h.session)
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("feed with ?token= = %d, want 401", w.Code)
 	}
 	// The app's own download sends the session as a header, which still works.
-	if w := testkit.DoBearer(h.engine, http.MethodGet, "/api/v0/calendar/ical", h.session, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(h.engine, http.MethodGet, "/api/v1/calendar/ical", h.session, nil); w.Code != http.StatusOK {
 		t.Errorf("feed with a bearer session = %d, want 200", w.Code)
 	}
 }
@@ -162,7 +162,7 @@ func TestCalendarLinkOutlivesSessions(t *testing.T) {
 	}
 	// A restart is a new middleware over the same database.
 	restarted := testkit.NewAuthEngine(t, middleware.Config{Database: h.database}, NewRouter(Deps{Database: h.database}))
-	if w := testkit.DoGet(restarted, "/api/v0/calendar/ical?calendarKey="+url.QueryEscape(key)); w.Code != http.StatusOK {
+	if w := testkit.DoGet(restarted, "/api/v1/calendar/ical?calendarKey="+url.QueryEscape(key)); w.Code != http.StatusOK {
 		t.Errorf("feed after a restart = %d, want 200", w.Code)
 	}
 }
@@ -206,7 +206,7 @@ func TestCalendarLinkReplaceAndTurnOff(t *testing.T) {
 	if old == current {
 		t.Fatal("a new link reused the old key")
 	}
-	none := testkit.DoGet(h.engine, "/api/v0/calendar/ical")
+	none := testkit.DoGet(h.engine, "/api/v1/calendar/ical")
 	selector, _, _ := strings.Cut(current, ".")
 	for name, key := range map[string]string{
 		"the replaced key":    old,
@@ -214,7 +214,7 @@ func TestCalendarLinkReplaceAndTurnOff(t *testing.T) {
 		"an unknown selector": "nobody." + strings.Repeat("A", 43),
 		"no separator":        "garbage",
 	} {
-		w := testkit.DoGet(h.engine, "/api/v0/calendar/ical?calendarKey="+url.QueryEscape(key))
+		w := testkit.DoGet(h.engine, "/api/v1/calendar/ical?calendarKey="+url.QueryEscape(key))
 		if w.Code != none.Code || w.Body.String() != none.Body.String() {
 			t.Errorf("%s = %d %s, want the no-key answer %d %s", name, w.Code, w.Body.String(), none.Code, none.Body.String())
 		}
@@ -224,11 +224,11 @@ func TestCalendarLinkReplaceAndTurnOff(t *testing.T) {
 	}
 
 	for range 2 { // turning off a link that is off is fine too
-		if w := testkit.DoBearer(h.engine, http.MethodDelete, "/api/v0/calendar/ical/link", h.session, nil); w.Code != http.StatusNoContent {
+		if w := testkit.DoBearer(h.engine, http.MethodDelete, "/api/v1/calendar/ical/link", h.session, nil); w.Code != http.StatusNoContent {
 			t.Fatalf("turn off = %d %s, want 204", w.Code, w.Body.String())
 		}
 	}
-	w := testkit.DoGet(h.engine, "/api/v0/calendar/ical?calendarKey="+url.QueryEscape(current))
+	w := testkit.DoGet(h.engine, "/api/v1/calendar/ical?calendarKey="+url.QueryEscape(current))
 	if w.Code != none.Code || w.Body.String() != none.Body.String() {
 		t.Errorf("turned-off key = %d %s, want the no-key answer", w.Code, w.Body.String())
 	}
@@ -266,7 +266,7 @@ func TestCalendarLinkKeyIsRateLimited(t *testing.T) {
 		}
 	}
 	// A request without a key spends nothing.
-	if w := testkit.DoBearer(h.engine, http.MethodGet, "/api/v0/calendar/ical", h.session, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(h.engine, http.MethodGet, "/api/v1/calendar/ical", h.session, nil); w.Code != http.StatusOK {
 		t.Errorf("bearer feed = %d, want 200", w.Code)
 	}
 }

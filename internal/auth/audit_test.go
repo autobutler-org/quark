@@ -26,20 +26,20 @@ func TestAccountSecurityChangesReachTheAuditLog(t *testing.T) {
 	recoveryKey := authKeyOf(9)
 
 	// Refused: a wrong current password, and a recovery with a wrong key.
-	if w := putAs(t, database, bob, "/api/v0/auth/password", map[string]any{"password": authKeyOf(2), "newAuthKey": newKey}); w.Code != http.StatusForbidden {
+	if w := putAs(t, database, bob, "/api/v1/auth/password", map[string]any{"password": authKeyOf(2), "newAuthKey": newKey}); w.Code != http.StatusForbidden {
 		t.Fatalf("change with a wrong password = %d, want 403", w.Code)
 	}
-	if w := postJSON(engine, "/api/v0/auth/recover", map[string]string{"username": "bob", "recoveryKey": authKeyOf(3), "newAuthKey": newKey}); w.Code != http.StatusBadRequest {
+	if w := postJSON(engine, "/api/v1/auth/recover", map[string]string{"username": "bob", "recoveryKey": authKeyOf(3), "newAuthKey": newKey}); w.Code != http.StatusBadRequest {
 		t.Fatalf("recover with a wrong key = %d, want 400", w.Code)
 	}
 
-	if w := putAs(t, database, bob, "/api/v0/auth/password", map[string]any{"password": oldKey, "newAuthKey": newKey}); w.Code != http.StatusNoContent {
+	if w := putAs(t, database, bob, "/api/v1/auth/password", map[string]any{"password": oldKey, "newAuthKey": newKey}); w.Code != http.StatusNoContent {
 		t.Fatalf("change password = %d: %s", w.Code, w.Body)
 	}
 	if w := putRecoveryKey(t, database, bob, map[string]any{"password": newKey, "recoveryKey": recoveryKey, "recoveryPhraseWords": authutil.RecoveryPhraseWords}); w.Code != http.StatusNoContent {
 		t.Fatalf("set recovery key = %d: %s", w.Code, w.Body)
 	}
-	if w := postJSON(engine, "/api/v0/auth/recover", map[string]string{"username": "bob", "recoveryKey": recoveryKey, "newAuthKey": dbtest.AuthKey("brand-new-password")}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/recover", map[string]string{"username": "bob", "recoveryKey": recoveryKey, "newAuthKey": dbtest.AuthKey("brand-new-password")}); w.Code != http.StatusOK {
 		t.Fatalf("recover = %d: %s", w.Code, w.Body)
 	}
 

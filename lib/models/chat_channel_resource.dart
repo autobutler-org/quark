@@ -60,8 +60,8 @@ class ChatChannelResource {
   /// When the resource was attached to the channel.
   final DateTime createdAt;
 
-  /// Parses one entry of `GET /api/v0/chat/channels/{id}/resources` or
-  /// `POST /api/v0/chat/channels/{id}/resources`.
+  /// Parses one entry of `GET /api/v1/chat/channels/{id}/resources` or
+  /// `POST /api/v1/chat/channels/{id}/resources`.
   factory ChatChannelResource.fromJson(Map<String, dynamic> json) =>
       ChatChannelResource(
         id: (json['id'] as num).toInt(),

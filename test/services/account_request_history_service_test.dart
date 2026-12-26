@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/account_request_history_service.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/error_text.dart';
 
 import '../support/fake_quark_http.dart';
@@ -33,7 +34,10 @@ void main() {
     final decisions = await AccountRequestHistoryService.list();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/admin/account-requests/history');
+    expect(
+      requests.single.url.path,
+      '$apiBasePath/admin/account-requests/history',
+    );
     expect(decisions.map((d) => d.username), ['eli', 'grace']);
     expect(decisions.map((d) => d.approved), [false, true]);
     expect(decisions.first.decidedBy, 'ada');

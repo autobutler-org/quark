@@ -166,7 +166,7 @@ func TestThumbnailAccess(t *testing.T) {
 	writeJPEG(t, h.filesDir, "private/b.jpg")
 
 	// The admin warms the cache for both and writes no rows doing so.
-	for _, p := range []string{"/api/v0/thumbnails/shared/a.jpg", "/api/v0/thumbnails/private/b.jpg"} {
+	for _, p := range []string{"/api/v1/thumbnails/shared/a.jpg", "/api/v1/thumbnails/private/b.jpg"} {
 		if code := h.get(p); code != http.StatusOK {
 			t.Fatalf("admin GET %s = %d, want 200", p, code)
 		}
@@ -180,14 +180,14 @@ func TestThumbnailAccess(t *testing.T) {
 	}
 
 	h.asUser()
-	if code := h.get("/api/v0/thumbnails/shared/a.jpg"); code != http.StatusNotFound {
+	if code := h.get("/api/v1/thumbnails/shared/a.jpg"); code != http.StatusNotFound {
 		t.Errorf("cached thumbnail with no rows = %d, want 404", code)
 	}
 	h.grantRead(t, "shared")
 	for path, want := range map[string]int{
-		"/api/v0/thumbnails/shared/a.jpg":             http.StatusOK,
-		"/api/v0/thumbnails/private/b.jpg":            http.StatusNotFound,
-		"/api/v0/thumbnails/shared/a.jpg?serial=nope": http.StatusNotFound,
+		"/api/v1/thumbnails/shared/a.jpg":             http.StatusOK,
+		"/api/v1/thumbnails/private/b.jpg":            http.StatusNotFound,
+		"/api/v1/thumbnails/shared/a.jpg?serial=nope": http.StatusNotFound,
 	} {
 		if code := h.get(path); code != want {
 			t.Errorf("user GET %s = %d, want %d", path, code, want)
@@ -195,7 +195,7 @@ func TestThumbnailAccess(t *testing.T) {
 	}
 
 	h.asAdmin()
-	if code := h.get("/api/v0/thumbnails/private/b.jpg"); code != http.StatusOK {
+	if code := h.get("/api/v1/thumbnails/private/b.jpg"); code != http.StatusOK {
 		t.Errorf("admin GET private/b.jpg after the user = %d, want 200", code)
 	}
 }
@@ -206,7 +206,7 @@ func TestThumbnailAccess(t *testing.T) {
 func TestThumbnailAccess_ArchiveEntry(t *testing.T) {
 	h := newThumbnailHarness(t)
 	writeZipWithPNG(t, h.filesDir)
-	const entry = "/api/v0/thumbnails/photos.zip/pics/red.png"
+	const entry = "/api/v1/thumbnails/photos.zip/pics/red.png"
 
 	if code := h.get(entry); code != http.StatusOK {
 		t.Fatalf("admin GET %s = %d, want 200", entry, code)
@@ -227,7 +227,7 @@ func TestThumbnailAccess_ArchiveEntry(t *testing.T) {
 func TestThumbnail_TrashedImage(t *testing.T) {
 	h := newThumbnailHarness(t)
 	writeJPEG(t, h.filesDir, "a.jpg")
-	p := "/api/v0/thumbnails/" + storageutil.TrashPath(h.trash(t, "a.jpg"), "")
+	p := "/api/v1/thumbnails/" + storageutil.TrashPath(h.trash(t, "a.jpg"), "")
 	if code := h.get(p); code != http.StatusOK {
 		t.Errorf("GET %s = %d, want 200", p, code)
 	}
@@ -267,10 +267,10 @@ func TestThumbnailAccess_TrashedImage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mineURL := "/api/v0/thumbnails/" + storageutil.TrashPath(mineTrash, "")
-	nestedURL := "/api/v0/thumbnails/" + storageutil.TrashPath(albumTrash, "nested.jpg")
-	secretURL := "/api/v0/thumbnails/" + storageutil.TrashPath(secretTrash, "")
-	sharedURL := "/api/v0/thumbnails/" + storageutil.TrashPath(sharedTrash, "")
+	mineURL := "/api/v1/thumbnails/" + storageutil.TrashPath(mineTrash, "")
+	nestedURL := "/api/v1/thumbnails/" + storageutil.TrashPath(albumTrash, "nested.jpg")
+	secretURL := "/api/v1/thumbnails/" + storageutil.TrashPath(secretTrash, "")
+	sharedURL := "/api/v1/thumbnails/" + storageutil.TrashPath(sharedTrash, "")
 
 	h.asUser()
 	for path, want := range map[string]int{

@@ -50,7 +50,7 @@ func TestSoftDeleteExcludesFromAllReadsAndRestores(t *testing.T) {
 		"colorIndex":3,
 		"people":["alice","bob"]
 	}`
-	w := do(asAlice, http.MethodPost, "/api/v0/calendar/events", body)
+	w := do(asAlice, http.MethodPost, "/api/v1/calendar/events", body)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s, want 201", w.Code, w.Body.String())
 	}
@@ -60,7 +60,7 @@ func TestSoftDeleteExcludesFromAllReadsAndRestores(t *testing.T) {
 	}
 
 	// Bob deletes Alice's event (soft delete).
-	path := fmt.Sprintf("/api/v0/calendar/events/%d", created.ID)
+	path := fmt.Sprintf("/api/v1/calendar/events/%d", created.ID)
 	w = do(asBob, http.MethodDelete, path, "")
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d %s, want 204", w.Code, w.Body.String())
@@ -70,7 +70,7 @@ func TestSoftDeleteExcludesFromAllReadsAndRestores(t *testing.T) {
 	}
 
 	// Range list leaves the deleted event out.
-	w = do(asAlice, http.MethodGet, "/api/v0/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-10T00:00:00Z", "")
+	w = do(asAlice, http.MethodGet, "/api/v1/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-10T00:00:00Z", "")
 	if w.Code != http.StatusOK || len(decode[EventListJSON](t, w).Events) != 0 {
 		t.Errorf("range list after delete = %d %s, want empty", w.Code, w.Body.String())
 	}
@@ -115,7 +115,7 @@ func TestSoftDeleteExcludesFromAllReadsAndRestores(t *testing.T) {
 	}
 
 	// Alice sees the deleted event in Recently deleted with Bob as deletedBy.
-	w = do(asAlice, http.MethodGet, "/api/v0/calendar/events/deleted", "")
+	w = do(asAlice, http.MethodGet, "/api/v1/calendar/events/deleted", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list deleted = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -156,19 +156,19 @@ func TestSoftDeleteExcludesFromAllReadsAndRestores(t *testing.T) {
 	if w = do(asAlice, http.MethodPost, path+"/restore", ""); w.Code != http.StatusNotFound {
 		t.Errorf("restore live event = %d, want 404", w.Code)
 	}
-	if w = do(asAlice, http.MethodPost, "/api/v0/calendar/events/999999/restore", ""); w.Code != http.StatusNotFound {
+	if w = do(asAlice, http.MethodPost, "/api/v1/calendar/events/999999/restore", ""); w.Code != http.StatusNotFound {
 		t.Errorf("restore missing event = %d, want 404", w.Code)
 	}
-	if w = do(asAlice, http.MethodPost, "/api/v0/calendar/events/nope/restore", ""); w.Code != http.StatusBadRequest {
+	if w = do(asAlice, http.MethodPost, "/api/v1/calendar/events/nope/restore", ""); w.Code != http.StatusBadRequest {
 		t.Errorf("restore bad id = %d, want 400", w.Code)
 	}
 
 	// Deleted list is now empty, and the event is back in range list, ExportICal, and ListReminders.
-	w = do(asAlice, http.MethodGet, "/api/v0/calendar/events/deleted", "")
+	w = do(asAlice, http.MethodGet, "/api/v1/calendar/events/deleted", "")
 	if len(decode[DeletedEventListJSON](t, w).Events) != 0 {
 		t.Errorf("deleted list after restore should be empty")
 	}
-	w = do(asAlice, http.MethodGet, "/api/v0/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-10T00:00:00Z", "")
+	w = do(asAlice, http.MethodGet, "/api/v1/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-10T00:00:00Z", "")
 	if len(decode[EventListJSON](t, w).Events) != 1 {
 		t.Errorf("range list after restore should contain the restored event")
 	}

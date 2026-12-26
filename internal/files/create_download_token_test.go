@@ -41,7 +41,7 @@ func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost,
-		"/api/v0/files/download-token?filePath=users/video.mp4&serial=disk-1", nil))
+		"/api/v1/files/download-token?filePath=users/video.mp4&serial=disk-1", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("got %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -68,7 +68,7 @@ func TestCreateDownloadToken_NeedsACaller(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost,
-		"/api/v0/files/download-token?filePath=users/video.mp4", nil))
+		"/api/v1/files/download-token?filePath=users/video.mp4", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("got %d, want 401", w.Code)
 	}
@@ -105,7 +105,7 @@ func TestDownload_TokenMakesAnAttachment(t *testing.T) {
 			engine := newDownloadTokenEngine(deps, "alice", tc.viaToken)
 			w := httptest.NewRecorder()
 			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
-				"/api/v0/files/download?filePath="+url.QueryEscape(tc.filePath), nil))
+				"/api/v1/files/download?filePath="+url.QueryEscape(tc.filePath), nil))
 			if w.Code != http.StatusOK {
 				t.Fatalf("got %d, want 200: %s", w.Code, w.Body.String())
 			}

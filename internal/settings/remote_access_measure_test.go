@@ -13,7 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const measurePath = "/api/v0/settings/remote-access/measure"
+const measurePath = "/api/v1/settings/remote-access/measure"
 
 // measureEngine mounts the settings routes for a signed-in member. The
 // server's auth middleware, not the handler, turns a signed-out caller away.

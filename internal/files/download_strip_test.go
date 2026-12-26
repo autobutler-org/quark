@@ -108,7 +108,7 @@ func TestDownload_StripLocationRemovesGPS(t *testing.T) {
 	engine, dir := stripEngine(t, false)
 	for name, format := range map[string]imagemeta.ImageFormat{"gps.jpg": imagemeta.JPEG, "gps.png": imagemeta.PNG} {
 		t.Run(name, func(t *testing.T) {
-			w := get(engine, "/api/v0/files/download?stripLocation=true&filePath=trip/"+name)
+			w := get(engine, "/api/v1/files/download?stripLocation=true&filePath=trip/"+name)
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", w.Code, w.Body.String())
 			}
@@ -131,7 +131,7 @@ func TestDownload_StripLocationRemovesGPS(t *testing.T) {
 func TestDownload_NoChoiceOutsideATokenIsByteIdentical(t *testing.T) {
 	engine, _ := stripEngine(t, false)
 	for _, query := range []string{"", "&stripLocation=false"} {
-		w := get(engine, "/api/v0/files/download?filePath=trip/gps.jpg"+query)
+		w := get(engine, "/api/v1/files/download?filePath=trip/gps.jpg"+query)
 		if !bytes.Equal(w.Body.Bytes(), fixture(t, "gps.jpg")) {
 			t.Errorf("query %q: download differs from the stored file", query)
 		}
@@ -145,14 +145,14 @@ func TestDownload_NoChoiceOutsideATokenIsByteIdentical(t *testing.T) {
 // it follows the account setting, on by default.
 func TestDownload_TokenDownloadStripsByDefault(t *testing.T) {
 	engine, dir := stripEngine(t, true)
-	w := get(engine, "/api/v0/files/download?filePath=trip/gps.jpg")
+	w := get(engine, "/api/v1/files/download?filePath=trip/gps.jpg")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
 	if hasGPS(t, w.Body.Bytes(), imagemeta.JPEG) {
 		t.Error("a token download kept GPS by default")
 	}
-	w = get(engine, "/api/v0/files/download?stripLocation=false&filePath=trip/gps.jpg")
+	w = get(engine, "/api/v1/files/download?stripLocation=false&filePath=trip/gps.jpg")
 	if !bytes.Equal(w.Body.Bytes(), fixture(t, "gps.jpg")) {
 		t.Error("stripLocation=false did not give the stored bytes")
 	}
@@ -161,9 +161,9 @@ func TestDownload_TokenDownloadStripsByDefault(t *testing.T) {
 
 func TestDownload_StrippedCopyServesRanges(t *testing.T) {
 	engine, _ := stripEngine(t, false)
-	full := get(engine, "/api/v0/files/download?stripLocation=true&filePath=trip/gps.jpg").Body.Bytes()
+	full := get(engine, "/api/v1/files/download?stripLocation=true&filePath=trip/gps.jpg").Body.Bytes()
 	// 10-400 crosses the EXIF and XMP segments the strip rewrote.
-	w := get(engine, "/api/v0/files/download?stripLocation=true&filePath=trip/gps.jpg", "Range", "bytes=10-400")
+	w := get(engine, "/api/v1/files/download?stripLocation=true&filePath=trip/gps.jpg", "Range", "bytes=10-400")
 	if w.Code != http.StatusPartialContent {
 		t.Fatalf("status %d, want 206", w.Code)
 	}
@@ -174,7 +174,7 @@ func TestDownload_StrippedCopyServesRanges(t *testing.T) {
 
 func TestDownload_UnsupportedTypeGoesOutUnchangedAndSaysSo(t *testing.T) {
 	engine, _ := stripEngine(t, false)
-	w := get(engine, "/api/v0/files/download?stripLocation=true&filePath=trip/phone.heic")
+	w := get(engine, "/api/v1/files/download?stripLocation=true&filePath=trip/phone.heic")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
@@ -188,7 +188,7 @@ func TestDownload_UnsupportedTypeGoesOutUnchangedAndSaysSo(t *testing.T) {
 
 func TestDownload_StripChoiceMustBeABoolean(t *testing.T) {
 	engine, _ := stripEngine(t, false)
-	if w := get(engine, "/api/v0/files/download?stripLocation=yes&filePath=trip/gps.jpg"); w.Code != http.StatusBadRequest {
+	if w := get(engine, "/api/v1/files/download?stripLocation=yes&filePath=trip/gps.jpg"); w.Code != http.StatusBadRequest {
 		t.Errorf("status %d, want 400", w.Code)
 	}
 }
@@ -249,7 +249,7 @@ func assertStrippedZip(t *testing.T, files map[string]*zip.File, prefix string) 
 
 func TestDownloadFolder_StripsPhotosByDefault(t *testing.T) {
 	engine, dir := stripEngine(t, false)
-	w := get(engine, "/api/v0/files/download?filePath=trip")
+	w := get(engine, "/api/v1/files/download?filePath=trip")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
@@ -259,7 +259,7 @@ func TestDownloadFolder_StripsPhotosByDefault(t *testing.T) {
 
 func TestDownloadFolder_KeepsLocationWhenAsked(t *testing.T) {
 	engine, _ := stripEngine(t, false)
-	files := zipFiles(t, get(engine, "/api/v0/files/download?stripLocation=false&filePath=trip").Body.Bytes())
+	files := zipFiles(t, get(engine, "/api/v1/files/download?stripLocation=false&filePath=trip").Body.Bytes())
 	if !bytes.Equal(readZipStripEntry(t, files["trip/gps.jpg"]), fixture(t, "gps.jpg")) {
 		t.Error("stripLocation=false changed the photo")
 	}

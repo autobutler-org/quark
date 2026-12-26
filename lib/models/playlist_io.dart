@@ -2,7 +2,7 @@ import 'package:quark/models/music_playlist.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Supported playlist export formats offered by Quark's export endpoint
-/// (`GET /api/v0/music/playlists/{name}/export`).
+/// (`GET /api/v1/music/playlists/{name}/export`).
 enum PlaylistExportFormat {
   /// UTF-8 extended M3U (`.m3u8`), Quark's native format.
   m3u8('m3u8', '.m3u8'),
@@ -51,7 +51,7 @@ class PlaylistImportUnmatched {
     this.remote = false,
   });
 
-  /// Parses one item from `unmatched` in `POST /api/v0/music/playlists/import`.
+  /// Parses one item from `unmatched` in `POST /api/v1/music/playlists/import`.
   factory PlaylistImportUnmatched.fromJson(Map<String, dynamic> json) =>
       PlaylistImportUnmatched(
         index: (json['index'] as num?)?.toInt() ?? 0,
@@ -94,7 +94,7 @@ class PlaylistImportUnmatched {
   );
 }
 
-/// Response returned by `POST /api/v0/music/playlists/import`.
+/// Response returned by `POST /api/v1/music/playlists/import`.
 class PlaylistImportResult {
   /// Creates a playlist import result.
   const PlaylistImportResult({
@@ -109,7 +109,7 @@ class PlaylistImportResult {
     this.unmatched = const [],
   });
 
-  /// Parses the JSON response from `POST /api/v0/music/playlists/import`.
+  /// Parses the JSON response from `POST /api/v1/music/playlists/import`.
   factory PlaylistImportResult.fromJson(Map<String, dynamic> json) =>
       PlaylistImportResult(
         playlist: MusicPlaylist.fromJson(

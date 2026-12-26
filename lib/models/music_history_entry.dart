@@ -1,6 +1,6 @@
 import 'package:quark/models/music_track.dart';
 
-/// Sort order accepted by `GET /api/v0/music/history`.
+/// Sort order accepted by `GET /api/v1/music/history`.
 enum MusicHistorySort {
   recent('recent'),
   most('most');
@@ -12,7 +12,7 @@ enum MusicHistorySort {
 }
 
 /// One song in the user's play history, paired with its play count and last
-/// played timestamp from `GET /api/v0/music/history`.
+/// played timestamp from `GET /api/v1/music/history`.
 class MusicHistoryEntry {
   const MusicHistoryEntry({
     required this.track,
@@ -20,7 +20,7 @@ class MusicHistoryEntry {
     this.lastPlayedAt,
   });
 
-  /// Decodes one entry from `GET /api/v0/music/history`'s `tracks` array.
+  /// Decodes one entry from `GET /api/v1/music/history`'s `tracks` array.
   factory MusicHistoryEntry.fromJson(Map<String, dynamic> json) =>
       MusicHistoryEntry(
         track: MusicTrack.fromJson(

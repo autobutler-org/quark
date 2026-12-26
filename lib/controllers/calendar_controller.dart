@@ -1538,7 +1538,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     return result;
   }
 
-  /// Answers an event from `/api/v0/events`: another client changed the
+  /// Answers an event from `/api/v1/events`: another client changed the
   /// calendar, so reload.
   void onServerEvent(String kind) {
     if (kind == 'calendar_changed') unawaited(refresh());

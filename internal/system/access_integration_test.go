@@ -82,7 +82,7 @@ func TestStreamEvents_FilteredPerSubscriber(t *testing.T) {
 
 	conns := map[string]*websocket.Conn{}
 	for _, name := range []string{"admin", "bob", "carol"} {
-		conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v0/events?as="+name), nil)
+		conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v1/events?as="+name), nil)
 		if err != nil {
 			t.Fatalf("dial as %s: %v", name, err)
 		}

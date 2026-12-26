@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies required by the /api/v0/admin router.
+// Deps holds the dependencies required by the /api/v1/admin router.
 type Deps struct {
 	Certificate   func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	Database      *db.DatabaseSqlc

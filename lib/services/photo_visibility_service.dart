@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/photo_visibility.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/auth_service.dart';
@@ -23,12 +24,12 @@ class PhotoVisibilityService with AuthenticatedService {
   static const int maxPhotos = 1000;
 
   /// api: none
-  static Uri _apiUri(String path) => apiBaseUri.resolve('/api/v0$path');
+  static Uri _apiUri(String path) => apiBaseUri.resolve('$apiBasePath$path');
 
   /// Adds [mark] to [photos] when [marked], or takes it off, for the
   /// signed-in account alone. At most [maxPhotos] at once.
   ///
-  /// api: POST /api/v0/photos/visibility
+  /// api: POST /api/v1/photos/visibility
   static Future<void> mark(
     PhotoMark mark, {
     required bool marked,
@@ -53,7 +54,7 @@ class PhotoVisibilityService with AuthenticatedService {
 
   /// Whether the private collection is open on this session.
   ///
-  /// api: GET /api/v0/photos/private
+  /// api: GET /api/v1/photos/private
   static Future<PrivateCollectionStatus> privateStatus() async =>
       _status(await instance.authenticatedGet(_apiUri('/photos/private')));
 
@@ -61,7 +62,7 @@ class PhotoVisibilityService with AuthenticatedService {
   /// Quark re-checks [password]. The password never leaves the app: the auth
   /// key sign-in would send stands in for it ([AuthSecret]).
   ///
-  /// api: POST /api/v0/photos/private/unlock
+  /// api: POST /api/v1/photos/private/unlock
   static Future<PrivateCollectionStatus> unlock(String password) async {
     final username =
         AppSettings.instance.username ??
@@ -83,7 +84,7 @@ class PhotoVisibilityService with AuthenticatedService {
 
   /// Closes the private collection on this session now.
   ///
-  /// api: POST /api/v0/photos/private/lock
+  /// api: POST /api/v1/photos/private/lock
   static Future<PrivateCollectionStatus> lock() async => _status(
     await instance.authenticatedPost(_apiUri('/photos/private/lock')),
   );

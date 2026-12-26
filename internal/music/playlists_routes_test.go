@@ -61,13 +61,13 @@ func TestPlaylistRoutes_CRUDAndPerUserIsolation(t *testing.T) {
 	// Member starts with no playlists.
 	h.as(h.member)
 	var list music.PlaylistsResponse
-	if code := h.get(t, "/api/v0/music/playlists", &list); code != http.StatusOK || len(list.Playlists) != 0 {
+	if code := h.get(t, "/api/v1/music/playlists", &list); code != http.StatusOK || len(list.Playlists) != 0 {
 		t.Fatalf("initial list = (%d, %+v), want (200, [])", code, list.Playlists)
 	}
 
 	// Create a playlist with two readable tracks.
 	var created music.Playlist
-	code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists", map[string]any{
+	code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists", map[string]any{
 		"name": "Road Trip",
 		"tracks": []map[string]string{
 			{"serial": "", "relPath": "shared/mixed/1.flac"},
@@ -102,14 +102,14 @@ func TestPlaylistRoutes_CRUDAndPerUserIsolation(t *testing.T) {
 	}
 
 	// Duplicate name ignoring case returns 409.
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists", map[string]any{
 		"name": "road trip",
 	}, nil); code != http.StatusConflict {
 		t.Errorf("duplicate create = %d, want 409", code)
 	}
 
 	// Member cannot add an unreadable private track.
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists/"+url.PathEscape("Road Trip")+"/tracks", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/tracks", map[string]any{
 		"tracks": []map[string]string{{"serial": "", "relPath": "private/secret/1.flac"}},
 	}, nil); code != http.StatusNotFound {
 		t.Errorf("add private track = %d, want 404", code)
@@ -117,7 +117,7 @@ func TestPlaylistRoutes_CRUDAndPerUserIsolation(t *testing.T) {
 
 	// Append a readable track.
 	var afterAdd music.Playlist
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists/"+url.PathEscape("Road Trip")+"/tracks", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/tracks", map[string]any{
 		"tracks": []map[string]string{{"serial": "", "relPath": "shared/mixed/2.flac"}},
 	}, &afterAdd); code != http.StatusOK || len(afterAdd.Tracks) != 3 {
 		t.Fatalf("POST tracks = (%d, len=%d), want (200, 3)", code, len(afterAdd.Tracks))
@@ -126,31 +126,31 @@ func TestPlaylistRoutes_CRUDAndPerUserIsolation(t *testing.T) {
 	// Strict per-user isolation: even an admin cannot list or reach member's playlist.
 	h.as(h.admin)
 	var adminList music.PlaylistsResponse
-	if code := h.get(t, "/api/v0/music/playlists", &adminList); code != http.StatusOK || len(adminList.Playlists) != 0 {
+	if code := h.get(t, "/api/v1/music/playlists", &adminList); code != http.StatusOK || len(adminList.Playlists) != 0 {
 		t.Errorf("admin list = (%d, %+v), want empty", code, adminList.Playlists)
 	}
-	if code := h.get(t, "/api/v0/music/playlists/"+url.PathEscape("Road Trip"), nil); code != http.StatusNotFound {
+	if code := h.get(t, "/api/v1/music/playlists/"+url.PathEscape("Road Trip"), nil); code != http.StatusNotFound {
 		t.Errorf("admin GET member playlist = %d, want 404", code)
 	}
-	if code := h.sendJSON(t, http.MethodDelete, "/api/v0/music/playlists/"+url.PathEscape("Road Trip"), nil, nil); code != http.StatusNotFound {
+	if code := h.sendJSON(t, http.MethodDelete, "/api/v1/music/playlists/"+url.PathEscape("Road Trip"), nil, nil); code != http.StatusNotFound {
 		t.Errorf("admin DELETE member playlist = %d, want 404", code)
 	}
 	// Escaped-slash traversal does not match the single-segment route (Gin rejects with 404).
-	if code := h.get(t, "/api/v0/music/playlists/"+url.PathEscape("../member/Playlists/Road Trip"), nil); code != http.StatusNotFound {
+	if code := h.get(t, "/api/v1/music/playlists/"+url.PathEscape("../member/Playlists/Road Trip"), nil); code != http.StatusNotFound {
 		t.Errorf("escaped-slash traversal GET = %d, want 404", code)
 	}
 	// Single-segment dot-prefixed names and JSON body traversal are rejected by validation with 400.
-	if code := h.get(t, "/api/v0/music/playlists/"+url.PathEscape("..member"), nil); code != http.StatusBadRequest {
+	if code := h.get(t, "/api/v1/music/playlists/"+url.PathEscape("..member"), nil); code != http.StatusBadRequest {
 		t.Errorf("dot-prefixed traversal GET = %d, want 400", code)
 	}
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists", map[string]any{
 		"name": "../member/Playlists/Road Trip",
 	}, nil); code != http.StatusBadRequest {
 		t.Errorf("traversal POST = %d, want 400", code)
 	}
 
 	// Admin creates their own playlist; member cannot see it.
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists", map[string]any{
 		"name": "Admin Mix",
 		"tracks": []map[string]string{
 			{"serial": "", "relPath": "private/secret/1.flac"},
@@ -159,13 +159,13 @@ func TestPlaylistRoutes_CRUDAndPerUserIsolation(t *testing.T) {
 		t.Fatalf("admin create = %d, want 201", code)
 	}
 	h.as(h.member)
-	if code := h.get(t, "/api/v0/music/playlists/"+url.PathEscape("Admin Mix"), nil); code != http.StatusNotFound {
+	if code := h.get(t, "/api/v1/music/playlists/"+url.PathEscape("Admin Mix"), nil); code != http.StatusNotFound {
 		t.Errorf("member GET admin playlist = %d, want 404", code)
 	}
 
 	// Reorder and remove a track.
 	var reordered music.Playlist
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/playlists/"+url.PathEscape("Road Trip"), map[string]any{
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/playlists/"+url.PathEscape("Road Trip"), map[string]any{
 		"tracks": []map[string]string{
 			{"serial": "", "relPath": "shared/mixed/2.flac"},
 			{"serial": "", "relPath": "shared/mixed/1.flac"},
@@ -179,23 +179,23 @@ func TestPlaylistRoutes_CRUDAndPerUserIsolation(t *testing.T) {
 
 	// Rename playlist (including case-only rename check and normal rename).
 	var renamed music.Playlist
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/playlists/"+url.PathEscape("Road Trip"), map[string]any{
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/playlists/"+url.PathEscape("Road Trip"), map[string]any{
 		"newName": "Highway Hits",
 	}, &renamed); code != http.StatusOK || renamed.Name != "Highway Hits" {
 		t.Fatalf("PUT rename = (%d, %+v), want (200, Highway Hits)", code, renamed)
 	}
-	if code := h.get(t, "/api/v0/music/playlists/"+url.PathEscape("Road Trip"), nil); code != http.StatusNotFound {
+	if code := h.get(t, "/api/v1/music/playlists/"+url.PathEscape("Road Trip"), nil); code != http.StatusNotFound {
 		t.Errorf("old name after rename = %d, want 404", code)
 	}
 
 	// Delete playlist leaves audio files untouched.
-	if code := h.sendJSON(t, http.MethodDelete, "/api/v0/music/playlists/"+url.PathEscape("Highway Hits"), nil, nil); code != http.StatusNoContent {
+	if code := h.sendJSON(t, http.MethodDelete, "/api/v1/music/playlists/"+url.PathEscape("Highway Hits"), nil, nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d, want 204", code)
 	}
 	if _, err := h.files.Stat(ctx, "shared/mixed/1.flac"); err != nil {
 		t.Errorf("audio file deleted with playlist: %v", err)
 	}
-	if code := h.sendJSON(t, http.MethodDelete, "/api/v0/music/playlists/"+url.PathEscape("Highway Hits"), nil, nil); code != http.StatusNotFound {
+	if code := h.sendJSON(t, http.MethodDelete, "/api/v1/music/playlists/"+url.PathEscape("Highway Hits"), nil, nil); code != http.StatusNotFound {
 		t.Errorf("second DELETE = %d, want 404", code)
 	}
 }
@@ -206,7 +206,7 @@ func TestPlaylistRoutes_MissingTracksAndRevokedAccess(t *testing.T) {
 	ctx := context.Background()
 
 	h.as(h.member)
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists", map[string]any{
 		"name": "Keepers",
 		"tracks": []map[string]string{
 			{"serial": "", "relPath": "shared/mixed/1.flac"},
@@ -222,7 +222,7 @@ func TestPlaylistRoutes_MissingTracksAndRevokedAccess(t *testing.T) {
 	}
 
 	var pl music.Playlist
-	if code := h.get(t, "/api/v0/music/playlists/Keepers", &pl); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/playlists/Keepers", &pl); code != http.StatusOK {
 		t.Fatalf("GET = %d, want 200", code)
 	}
 	if pl.TrackCount != 2 || pl.MissingCount != 1 {
@@ -237,7 +237,7 @@ func TestPlaylistRoutes_MissingTracksAndRevokedAccess(t *testing.T) {
 
 	// Reordering preserves the missing entry.
 	var reordered music.Playlist
-	if code := h.sendJSON(t, http.MethodPut, "/api/v0/music/playlists/Keepers", map[string]any{
+	if code := h.sendJSON(t, http.MethodPut, "/api/v1/music/playlists/Keepers", map[string]any{
 		"tracks": []map[string]string{
 			{"serial": "", "relPath": "shared/solo/1.flac"},
 			{"serial": "", "relPath": "shared/mixed/1.flac"},
@@ -258,7 +258,7 @@ func TestPlaylistRoutes_MissingTracksAndRevokedAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	var afterRevoke music.Playlist
-	if code := h.get(t, "/api/v0/music/playlists/Keepers", &afterRevoke); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/playlists/Keepers", &afterRevoke); code != http.StatusOK {
 		t.Fatalf("GET after revoke = %d, want 200", code)
 	}
 	if afterRevoke.MissingCount != 2 || !afterRevoke.Tracks[1].Missing || afterRevoke.Tracks[1].Album != "" {

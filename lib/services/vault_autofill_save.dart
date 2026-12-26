@@ -232,7 +232,7 @@ sealed class VaultAutofillSaveResult {
   Map<String, Object?> toChannelMap();
 }
 
-/// The new login was encrypted and uploaded via `POST /api/v0/vault/items`.
+/// The new login was encrypted and uploaded via `POST /api/v1/vault/items`.
 @immutable
 final class VaultAutofillSaveSuccess extends VaultAutofillSaveResult {
   /// Creates a success result with the created server [itemId].

@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   `BiometricPrompt` or Quark password unlock verified by Dart's existing
  *   `AccountCrypto` path before anything is encrypted or uploaded.
  * - Hands the confirmed save to Dart's vault service via
- *   [VaultAutofillSaveBridge] so encryption, `POST /api/v0/vault/items`, and
+ *   [VaultAutofillSaveBridge] so encryption, `POST /api/v1/vault/items`, and
  *   shared cache updates stay in one place with zero API changes.
  * - Immediately wipes pending passwords on save, cancel, terminal error, or
  *   activity destroy, and never logs credentials.

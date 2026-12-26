@@ -1,6 +1,6 @@
 import 'package:quark/models/book_edit.dart';
 
-/// One book from `GET /api/v0/books` (#4886): the file it is, what it says
+/// One book from `GET /api/v1/books` (#4886): the file it is, what it says
 /// about itself, and how far the signed-in reader has got in it.
 class Book {
   /// Describes the book at [path] on the drive [deviceSerial].
