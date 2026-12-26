@@ -383,7 +383,7 @@ func ListSystemNotices(params ListSystemNoticesParams) (ListSystemNoticesResult,
 	}
 	var nextBefore int64
 	if int64(len(rows)) > limit {
-		rows = rows[:int(limit)]
+		rows = rows[:len(rows)-1]
 		nextBefore = rows[len(rows)-1].ID
 	}
 	notices := make([]SystemNotice, 0, len(rows))
