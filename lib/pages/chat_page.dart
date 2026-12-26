@@ -48,6 +48,8 @@ import 'package:quark/widgets/chat/chat_household_admin_sheet.dart';
 import 'package:quark/widgets/chat/chat_manage_areas_sheet.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
+import 'package:quark/widgets/chat/chat_system_notice_banner.dart';
+import 'package:quark/widgets/chat/chat_system_notices_sheet.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_add_household_emoji.dart';
 import 'package:quark/widgets/chat/show_chat_deliver_later_sheet.dart';
@@ -697,6 +699,31 @@ class _ChatPageState extends State<ChatPage>
       if (!mounted) return;
       showMessage(context, Errors.chatResource(e, 'attach the resource'));
     }
+  }
+
+  /// Opens the active channel's local Quark system notices in a sheet (#5551).
+  Future<void> _openSystemNotices() async {
+    final notices = _controller.systemNotices;
+    unawaited(notices.load());
+    unawaited(notices.loadSettings());
+    await showQuarkSheet<void>(
+      context,
+      title: 'System notices',
+      scrollable: false,
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: _controller,
+        builder: (sheetContext, _) => ChatSystemNoticesSheet(
+          notices: notices,
+          channels: _controller.noticeTargetChannelOptions,
+          canManage: _controller.isAdmin,
+          onSettingsSaved: () {
+            if (mounted) {
+              showMessage(context, 'System notice settings saved');
+            }
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteMessage(String id) async {
@@ -1811,6 +1838,13 @@ class _ChatPageState extends State<ChatPage>
                                 onResources: c.canSearch && !channel.isDirect
                                     ? _openResourcesList
                                     : null,
+                                noticeCount: c.systemNotices.count,
+                                onNotices:
+                                    c.canSearch &&
+                                        !channel.isDirect &&
+                                        !channel.anonymous
+                                    ? _openSystemNotices
+                                    : null,
                                 onBranches: _openBranchList,
                                 onSearch: c.canSearch ? c.toggleSearch : null,
                                 retentionDays: channel.retentionDays,
@@ -1873,6 +1907,14 @@ class _ChatPageState extends State<ChatPage>
                         messages: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (!c.isSearching)
+                              if (c.systemNotices.bannerItem
+                                  case final latestNotice?)
+                                ChatSystemNoticeBanner(
+                                  notice: latestNotice,
+                                  onOpen: () => unawaited(_openSystemNotices()),
+                                  onDismiss: c.systemNotices.dismissBanner,
+                                ),
                             if (c.isSearching)
                               ChatSearchBar(
                                 matchCount: matches,

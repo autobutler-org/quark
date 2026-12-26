@@ -15,6 +15,7 @@ import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_resources_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
+import 'package:quark/controllers/chat_system_notices_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
@@ -350,6 +351,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatChannelPreviewsController? previews,
     ChatPinsController? pins,
     ChatResourcesController? resources,
+    ChatSystemNoticesController? systemNotices,
     ChatNicknamesController? nicknames,
     String Function()? deviceKey,
     Future<String?> Function(Uint8List bytes, String fileName) saveBytes =
@@ -471,6 +473,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _previews = previews ?? ChatChannelPreviewsController();
     _pins = pins ?? ChatPinsController();
     _resources = resources ?? ChatResourcesController();
+    _systemNotices = systemNotices ?? ChatSystemNoticesController(now: _now);
     _wasUnlocked = _isUnlocked();
     _keyChanges.addListener(_onKeysChanged);
     _trustStore.addListener(notifyListeners);
@@ -479,6 +482,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _previews.addListener(notifyListeners);
     _pins.addListener(notifyListeners);
     _resources.addListener(notifyListeners);
+    _systemNotices.addListener(notifyListeners);
     _nicknameSource.addListener(notifyListeners);
     _searchIndex.addListener(_onSearchIndexChanged);
     _connectionChanges.addListener(_onConnectionChanged);
@@ -691,6 +695,24 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// The open channel's standing resources controller (#5538).
   ChatResourcesController get resources => _resources;
+
+  /// The open channel's local system notices and household notice settings (#5551).
+  late final ChatSystemNoticesController _systemNotices;
+
+  /// The open channel's local system notices controller (#5551).
+  ChatSystemNoticesController get systemNotices => _systemNotices;
+
+  /// Eligible named, non-DM, non-anonymous target channels for household system
+  /// notices (`general` first, #5551).
+  List<ChatNoticeChannelOption> get noticeTargetChannelOptions => [
+    for (final c in _channels)
+      if (!c.isDirect && !c.anonymous)
+        ChatNoticeChannelOption(
+          id: '${c.id}',
+          name: c.name,
+          isDefault: c.isDefault,
+        ),
+  ];
   late final StreamSubscription<FileEvent> _events;
 
   String? _requested = defaultChannelSlug;
@@ -3719,6 +3741,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _previews.dispose();
     _pins.dispose();
     _resources.dispose();
+    _systemNotices.dispose();
     _nicknameSource.removeListener(notifyListeners);
     _searchIndex.removeListener(_onSearchIndexChanged);
     _connectionChanges.removeListener(_onConnectionChanged);
@@ -4008,6 +4031,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       channel.isDirect ? null : channel.id,
       loadNow: !isLocked,
     );
+    _systemNotices.setChannel(
+      channel.isDirect || channel.anonymous ? null : channel.id,
+      loadNow: !isLocked,
+    );
     if (!isLocked) unawaited(messages.open());
   }
 
@@ -4015,6 +4042,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _closeBranch();
     _pins.setChannel(null);
     _resources.setChannel(null);
+    _systemNotices.setChannel(null);
     _messages
       ?..removeListener(_onMessagesChanged)
       ..dispose();
@@ -4156,6 +4184,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         unawaited(messages.open());
         unawaited(_pins.load());
         unawaited(_resources.load());
+        unawaited(_systemNotices.load());
       }
       final branch = _branch;
       if (branch != null) unawaited(_loadBranch(branch));
