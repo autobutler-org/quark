@@ -10,170 +10,122 @@ void main() {
 
   const open = '/groups/family';
 
-  group('a change inside the open folder', () {
-    for (final kind in ['upload', 'delete', 'move', 'new_folder']) {
-      test('$kind of a direct child', () {
-        expect(
-          eventAffectsFolder(event(kind, 'groups/family/a.txt'), open),
-          isTrue,
-        );
-      });
+  test('matches events that affect the open folder and ignores the rest', () {
+    final cases = <(String, FileEvent, String, bool)>[
+      // Inside the open folder
+      (
+        'upload direct child',
+        event('upload', 'groups/family/a.txt'),
+        open,
+        true,
+      ),
+      (
+        'delete direct child',
+        event('delete', 'groups/family/a.txt'),
+        open,
+        true,
+      ),
+      ('move direct child', event('move', 'groups/family/a.txt'), open, true),
+      (
+        'new_folder direct child',
+        event('new_folder', 'groups/family/a.txt'),
+        open,
+        true,
+      ),
+      ('upload naming folder', event('upload', 'groups/family'), open, true),
+      (
+        'deeper child upload',
+        event('upload', 'groups/family/trip/day1'),
+        open,
+        true,
+      ),
+      (
+        'access changed on child',
+        event('access_changed', 'groups/family/a'),
+        open,
+        true,
+      ),
+      (
+        'moved in from elsewhere',
+        event('move', 'users/ada/a.txt', newPath: 'groups/family/a.txt'),
+        open,
+        true,
+      ),
+      (
+        'moved out to elsewhere',
+        event('move', 'groups/family/a.txt', newPath: 'users/ada/a.txt'),
+        open,
+        true,
+      ),
+      // Open folder or above it
+      ('folder deleted', event('delete', 'groups/family'), open, true),
+      (
+        'folder moved',
+        event('move', 'groups/family', newPath: 'groups/kin'),
+        open,
+        true,
+      ),
+      ('ancestor deleted', event('delete', 'groups'), open, true),
+      (
+        'ancestor access changed',
+        event('access_changed', 'groups'),
+        open,
+        true,
+      ),
+      // Elsewhere
+      ('sibling upload', event('upload', 'groups/everyone'), open, false),
+      (
+        'same-prefix folder',
+        event('upload', 'groups/family-old/a'),
+        open,
+        false,
+      ),
+      (
+        'move between other folders',
+        event('move', 'users/ada/a', newPath: 'users/bob/a'),
+        open,
+        false,
+      ),
+      ('delete in other home', event('delete', 'users/bob/a.txt'), open, false),
+      // Cannot be placed
+      ('resync', event('resync', ''), open, true),
+      ('access_changed no path', event('access_changed', ''), open, true),
+      ('upload no path', event('upload', ''), open, true),
+      // Non-listing events
+      ('job_progress', event('job_progress', 'groups/family/a'), open, false),
+      ('trash_changed', event('trash_changed', 'groups/family/a'), open, false),
+      (
+        'chat_message_created',
+        event('chat_message_created', 'groups/family/a'),
+        open,
+        false,
+      ),
+      (
+        'calendar_changed',
+        event('calendar_changed', 'groups/family/a'),
+        open,
+        false,
+      ),
+      (
+        'account_changed',
+        event('account_changed', 'groups/family/a'),
+        open,
+        false,
+      ),
+      ('something_new', event('something_new', 'groups/family/a'), open, false),
+      // Path spellings
+      (
+        'leading and trailing slashes',
+        event('delete', '/groups/family/a/'),
+        'groups/family/',
+        true,
+      ),
+      ('empty root sees every change', event('upload', 'users/bob'), '', true),
+      ('slash root sees every change', event('upload', 'users/bob'), '/', true),
+    ];
+
+    for (final (label, ev, folder, expected) in cases) {
+      expect(eventAffectsFolder(ev, folder), expected, reason: label);
     }
-
-    test('an upload names the folder it went into', () {
-      // uploadutil publishes the upload's RootDir, not the file.
-      expect(
-        eventAffectsFolder(event('upload', 'groups/family'), open),
-        isTrue,
-      );
-    });
-
-    test('a change deeper down, which may add a child folder', () {
-      // A folder upload creates its parents on the way, so a file three
-      // levels down can be a new child here.
-      expect(
-        eventAffectsFolder(event('upload', 'groups/family/trip/day1'), open),
-        isTrue,
-      );
-    });
-
-    test('access to a child changed', () {
-      expect(
-        eventAffectsFolder(event('access_changed', 'groups/family/a'), open),
-        isTrue,
-      );
-    });
-
-    test('something moved in from elsewhere', () {
-      expect(
-        eventAffectsFolder(
-          event('move', 'users/ada/a.txt', newPath: 'groups/family/a.txt'),
-          open,
-        ),
-        isTrue,
-      );
-    });
-
-    test('something moved out to elsewhere', () {
-      expect(
-        eventAffectsFolder(
-          event('move', 'groups/family/a.txt', newPath: 'users/ada/a.txt'),
-          open,
-        ),
-        isTrue,
-      );
-    });
-  });
-
-  group('a change to the open folder or above it', () {
-    test('the folder itself was deleted', () {
-      expect(
-        eventAffectsFolder(event('delete', 'groups/family'), open),
-        isTrue,
-      );
-    });
-
-    test('the folder itself was moved', () {
-      expect(
-        eventAffectsFolder(
-          event('move', 'groups/family', newPath: 'groups/kin'),
-          open,
-        ),
-        isTrue,
-      );
-    });
-
-    test('an ancestor was deleted', () {
-      expect(eventAffectsFolder(event('delete', 'groups'), open), isTrue);
-    });
-
-    test('access on an ancestor changed, which this folder inherits', () {
-      expect(
-        eventAffectsFolder(event('access_changed', 'groups'), open),
-        isTrue,
-      );
-    });
-  });
-
-  group('a change elsewhere', () {
-    test('an upload into a sibling folder', () {
-      expect(
-        eventAffectsFolder(event('upload', 'groups/everyone'), open),
-        isFalse,
-      );
-    });
-
-    test('a folder whose name starts the same', () {
-      expect(
-        eventAffectsFolder(event('upload', 'groups/family-old/a'), open),
-        isFalse,
-      );
-    });
-
-    test('a move between two other folders', () {
-      expect(
-        eventAffectsFolder(
-          event('move', 'users/ada/a', newPath: 'users/bob/a'),
-          open,
-        ),
-        isFalse,
-      );
-    });
-
-    test('a delete in another account\'s home', () {
-      expect(
-        eventAffectsFolder(event('delete', 'users/bob/a.txt'), open),
-        isFalse,
-      );
-    });
-  });
-
-  group('events that cannot be placed', () {
-    test('a resync, after the Quark dropped events', () {
-      expect(eventAffectsFolder(event('resync', ''), open), isTrue);
-    });
-
-    test('an access change with no path, such as a group change', () {
-      expect(eventAffectsFolder(event('access_changed', ''), open), isTrue);
-    });
-
-    test('a listing event with no path', () {
-      expect(eventAffectsFolder(event('upload', ''), open), isTrue);
-    });
-  });
-
-  group('events that change no listing', () {
-    for (final kind in [
-      'job_progress',
-      'trash_changed',
-      'chat_message_created',
-      'calendar_changed',
-      'account_changed',
-      'something_new',
-    ]) {
-      test(kind, () {
-        expect(
-          eventAffectsFolder(event(kind, 'groups/family/a'), open),
-          isFalse,
-        );
-      });
-    }
-  });
-
-  group('path spellings', () {
-    test('leading and trailing slashes on either side', () {
-      expect(
-        eventAffectsFolder(
-          event('delete', '/groups/family/a/'),
-          'groups/family/',
-        ),
-        isTrue,
-      );
-    });
-
-    test('the top folder sees every change', () {
-      expect(eventAffectsFolder(event('upload', 'users/bob'), ''), isTrue);
-      expect(eventAffectsFolder(event('upload', 'users/bob'), '/'), isTrue);
-    });
   });
 }

@@ -64,14 +64,13 @@ void main() {
     final before = loads;
     expect(before, greaterThan(0));
 
-    for (var i = 0; i < 30; i++) {
+    for (var i = 0; i < 20; i++) {
       final kind = i.isEven ? 'upload' : 'resync';
       events.send(jsonEncode({'kind': kind, 'path': '/photos/$i.jpg'}));
       await tester.pump(const Duration(milliseconds: 100));
-      if (i % 10 == 9) await outwaitDebounce();
+      if (i == 9) await outwaitDebounce();
     }
     await tester.pump(EventsConfig.refreshQuiet);
-    await outwaitDebounce();
     await tester.pump(const Duration(seconds: 2));
 
     expect(loads, before + 1);

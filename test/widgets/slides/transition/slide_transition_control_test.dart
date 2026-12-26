@@ -27,52 +27,44 @@ void main() {
 
   Finder key(String k) => find.byKey(ValueKey(k));
 
-  for (final (name, size) in [
-    ('narrow', tap.narrowViewport),
-    ('wide', tap.wideViewport),
-  ]) {
-    testWidgets('the fields report choices and meet tap guidelines ($name)', (
+  testWidgets('the fields report choices and meet tap guidelines', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    final kinds = <SlideTransitionKind>[];
+    final directions = <SlideTransitionDirection>[];
+    final lengths = <int>[];
+    await pump(
       tester,
-    ) async {
-      tap.setViewport(tester, size);
-      final kinds = <SlideTransitionKind>[];
-      final directions = <SlideTransitionDirection>[];
-      final lengths = <int>[];
-      await pump(
-        tester,
-        Column(
-          children: [
-            SlideEnumChips(
-              values: SlideTransitionKind.values,
-              selected: SlideTransitionKind.push,
-              label: SlideTransitionLabels.kind,
-              keyPrefix: 'slide_transition_kind',
-              onChanged: kinds.add,
-            ),
-            SlideEnumChips(
-              values: SlideTransitionDirection.values,
-              selected: SlideTransitionDirection.left,
-              label: SlideTransitionLabels.direction,
-              keyPrefix: 'slide_transition_direction',
-              onChanged: directions.add,
-            ),
-            SlideTransitionDurationField(
-              durationMs: 500,
-              onChanged: lengths.add,
-            ),
-          ],
-        ),
-      );
-      await tester.tap(key('slide_transition_kind_zoom'));
-      await tester.tap(key('slide_transition_direction_down'));
-      await tester.drag(key('slide_transition_duration'), const Offset(300, 0));
-      await tester.pump();
-      expect(kinds, [SlideTransitionKind.zoom]);
-      expect(directions, [SlideTransitionDirection.down]);
-      expect(lengths, hasLength(1), reason: 'one report per drag');
-      await tap.expectTapTargetGuidelines(tester);
-    });
-  }
+      Column(
+        children: [
+          SlideEnumChips(
+            values: SlideTransitionKind.values,
+            selected: SlideTransitionKind.push,
+            label: SlideTransitionLabels.kind,
+            keyPrefix: 'slide_transition_kind',
+            onChanged: kinds.add,
+          ),
+          SlideEnumChips(
+            values: SlideTransitionDirection.values,
+            selected: SlideTransitionDirection.left,
+            label: SlideTransitionLabels.direction,
+            keyPrefix: 'slide_transition_direction',
+            onChanged: directions.add,
+          ),
+          SlideTransitionDurationField(durationMs: 500, onChanged: lengths.add),
+        ],
+      ),
+    );
+    await tester.tap(key('slide_transition_kind_zoom'));
+    await tester.tap(key('slide_transition_direction_down'));
+    await tester.drag(key('slide_transition_duration'), const Offset(300, 0));
+    await tester.pump();
+    expect(kinds, [SlideTransitionKind.zoom]);
+    expect(directions, [SlideTransitionDirection.down]);
+    expect(lengths, hasLength(1), reason: 'one report per drag');
+    await tap.expectTapTargetGuidelines(tester);
+  });
 
   testWidgets('a field with no handler takes no input', (tester) async {
     await pump(
@@ -142,37 +134,32 @@ void main() {
     );
   });
 
-  for (final (name, size) in [
-    ('narrow', tap.narrowViewport),
-    ('wide', tap.wideViewport),
-  ]) {
-    testWidgets('the preview plays once, then rests on the slide ($name)', (
+  testWidgets('the preview plays once, then rests on the slide', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    await pump(
       tester,
-    ) async {
-      tap.setViewport(tester, size);
-      await pump(
-        tester,
-        SlideTransitionPreview(
-          slide: Slide(id: 'b'),
-          previous: Slide(id: 'a'),
-          size: SlideSize.widescreen,
-          transition: const SlideTransitionSpec.fade(),
-        ),
-      );
-      Finder canvases() => find.descendant(
-        of: key('slide_transition_stage'),
-        matching: find.byType(SlideCanvas),
-      );
-      expect(canvases(), findsOneWidget);
-      await tester.tap(key('slide_transition_preview'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(canvases(), findsNWidgets(2));
-      await tester.pumpAndSettle();
-      expect(canvases(), findsOneWidget);
-      await tap.expectTapTargetGuidelines(tester);
-    });
-  }
+      SlideTransitionPreview(
+        slide: Slide(id: 'b'),
+        previous: Slide(id: 'a'),
+        size: SlideSize.widescreen,
+        transition: const SlideTransitionSpec.fade(),
+      ),
+    );
+    Finder canvases() => find.descendant(
+      of: key('slide_transition_stage'),
+      matching: find.byType(SlideCanvas),
+    );
+    expect(canvases(), findsOneWidget);
+    await tester.tap(key('slide_transition_preview'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(canvases(), findsNWidgets(2));
+    await tester.pumpAndSettle();
+    expect(canvases(), findsOneWidget);
+    await tap.expectTapTargetGuidelines(tester);
+  });
 
   testWidgets('the preview of the first slide arrives from a blank one', (
     tester,

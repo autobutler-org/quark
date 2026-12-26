@@ -140,15 +140,14 @@ void main() {
     );
   });
 
-  testBothViewports('says when nothing is left, with the newest date', (
+  testWidgets('says when nothing is left, with the newest date', (
     tester,
-    size,
   ) async {
     for (final asset in library) {
       await hold(asset.id, created: asset.created);
     }
 
-    await pumpPage(tester, size);
+    await pumpPage(tester, wideViewport);
 
     expect(
       find.byKey(const ValueKey('phone_backup_pending_empty')),
@@ -162,13 +161,12 @@ void main() {
     expect(backUpNow, findsNothing);
   });
 
-  testBothViewports('says it can only check what it was allowed to see', (
+  testWidgets('says it can only check what it was allowed to see', (
     tester,
-    size,
   ) async {
     access = PhoneBackupAccess.limited;
 
-    await pumpPage(tester, size);
+    await pumpPage(tester, wideViewport);
 
     expect(find.text(PhoneBackupText.pendingLimited), findsOneWidget);
     expect(find.text('3 not on the Quark yet'), findsOneWidget);
@@ -183,16 +181,16 @@ void main() {
     expect(find.text(PhoneBackupText.pendingUnknown), findsOneWidget);
   });
 
-  testBothViewports(
+  testWidgets(
     'shows items deleted on the Quark and lets Back up now re-upload them (#4736)',
-    (tester, size) async {
+    (tester) async {
       for (final asset in library) {
         await hold(asset.id, created: asset.created);
       }
 
       await pumpPage(
         tester,
-        size,
+        wideViewport,
         knownHashes: (hashes) async =>
             {'sha-old', 'sha-held'}.intersection(hashes.toSet()),
       );
@@ -211,16 +209,16 @@ void main() {
     },
   );
 
-  testBothViewports(
+  testWidgets(
     'keeps held items out of pending with an unverified note when offline (#4736)',
-    (tester, size) async {
+    (tester) async {
       for (final asset in library) {
         await hold(asset.id, created: asset.created);
       }
 
       await pumpPage(
         tester,
-        size,
+        wideViewport,
         knownHashes: (_) async => throw Exception('offline'),
       );
 

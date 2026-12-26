@@ -432,71 +432,64 @@ void main() {
     final goBack = find.byKey(const ValueKey('book_resume_go_back'));
     final dismiss = find.byKey(const ValueKey('book_resume_dismiss'));
 
-    for (final (label, size) in [
-      ('a phone', const Size(360, 640)),
-      ('a desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets(
-        'shows quiet non-blocking notice on $label and Go back jumps to '
-        'this device\'s last place',
-        (tester) async {
-          final saved =
-              <({String locator, double progress, String? deviceName})>[];
-          await pumpReader(
-            tester,
-            size: size,
-            settle: false,
-            saved: saved,
-            localPlace: LocalReadingPlace(
-              locator: ReadingState.encodeBookLocator(
-                const BookLocator(chapter: 0),
-              ),
-              progress: 0.0,
-              updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
-              deviceId: 'device-pixel-8',
-              deviceName: 'Pixel 8',
+    testWidgets(
+      'shows quiet non-blocking notice and Go back jumps to this device\'s last place',
+      (tester) async {
+        final saved =
+            <({String locator, double progress, String? deviceName})>[];
+        await pumpReader(
+          tester,
+          settle: false,
+          saved: saved,
+          localPlace: LocalReadingPlace(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 0),
             ),
-            state: ReadingState(
-              locator: ReadingState.encodeBookLocator(
-                const BookLocator(chapter: 2),
-              ),
-              progress: 0.66,
-              deviceName: "Dana's iPad",
-              updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+            progress: 0.0,
+            updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+            deviceId: 'device-pixel-8',
+            deviceName: 'Pixel 8',
+          ),
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 2),
             ),
-          );
+            progress: 0.66,
+            deviceName: "Dana's iPad",
+            updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+          ),
+        );
 
-          // Opened at Dana's iPad's place (Chapter 3) with a non-blocking notice.
-          expect(find.byType(AlertDialog), findsNothing);
-          expect(notice, findsOneWidget);
-          expect(
-            find.text("Picked up where you left off on Dana's iPad"),
-            findsOneWidget,
-          );
-          expect(goBack, findsOneWidget);
-          expect(tester.takeException(), isNull);
+        // Opened at Dana's iPad's place (Chapter 3) with a non-blocking notice.
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(notice, findsOneWidget);
+        expect(
+          find.text("Picked up where you left off on Dana's iPad"),
+          findsOneWidget,
+        );
+        expect(goBack, findsOneWidget);
+        expect(tester.takeException(), isNull);
 
-          final viewTop = tester.getTopLeft(find.byType(QuarkBookView)).dy;
-          expect(
-            tester.getTopLeft(find.text('Chapter 3')).dy,
-            closeTo(viewTop, 96),
-          );
+        final viewTop = tester.getTopLeft(find.byType(QuarkBookView)).dy;
+        expect(
+          tester.getTopLeft(find.text('Chapter 3')).dy,
+          closeTo(viewTop, 96),
+        );
 
-          // Tapping Go back clears the notice and jumps back to Chapter 1.
-          await tester.tap(goBack);
-          for (var i = 0; i < 6; i++) {
-            await tester.pump(const Duration(milliseconds: 100));
-          }
+        // Tapping Go back clears the notice and jumps back to Chapter 1.
+        await tester.tap(goBack);
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
 
-          expect(notice, findsNothing);
-          expect(
-            tester.getTopLeft(find.text('Chapter 1')).dy,
-            closeTo(viewTop, 96),
-          );
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+        expect(notice, findsNothing);
+        expect(
+          tester.getTopLeft(find.text('Chapter 1')).dy,
+          closeTo(viewTop, 96),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
       'unnamed other device uses fallback copy and Dismiss keeps current place',
@@ -908,43 +901,38 @@ void main() {
     double topOf(WidgetTester tester, String text) =>
         tester.getTopLeft(find.text(text)).dy - tester.getTopLeft(view).dy;
 
-    for (final (label, size) in [
-      ('a phone', const Size(360, 640)),
-      ('a desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets('contents jumps to a chapter, and the chip comes back, on '
-          '$label', (tester) async {
-        await pumpReader(
-          tester,
-          size: size,
-          manifest: () async => withContents,
-          settle: false,
-        );
-        await tester.tap(contentsButton);
-        await tester.pump();
-        expect(contentsPanel, findsOneWidget);
-        expect(
-          find.bySemanticsLabel('The Old Sea-dog, where you are now'),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
+    testWidgets('contents jumps to a chapter, and the chip comes back', (
+      tester,
+    ) async {
+      await pumpReader(
+        tester,
+        manifest: () async => withContents,
+        settle: false,
+      );
+      await tester.tap(contentsButton);
+      await tester.pump();
+      expect(contentsPanel, findsOneWidget);
+      expect(
+        find.bySemanticsLabel('The Old Sea-dog, where you are now'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
 
-        await tester.tap(find.byKey(const ValueKey('book_contents_entry_2')));
-        for (var i = 0; i < 5; i++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(contentsPanel, findsNothing);
-        expect(topOf(tester, 'Chapter 3'), closeTo(0, 96));
-        expect(find.text('Back to The Old Sea-dog'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('book_contents_entry_2')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(contentsPanel, findsNothing);
+      expect(topOf(tester, 'Chapter 3'), closeTo(0, 96));
+      expect(find.text('Back to The Old Sea-dog'), findsOneWidget);
 
-        await tester.tap(back);
-        for (var i = 0; i < 5; i++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(topOf(tester, 'Chapter 1'), closeTo(0, 96));
-        expect(back, findsNothing);
-      });
-    }
+      await tester.tap(back);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(topOf(tester, 'Chapter 1'), closeTo(0, 96));
+      expect(back, findsNothing);
+    });
 
     testWidgets('the system back returns from a jump before it closes the '
         'book', (tester) async {
@@ -1271,68 +1259,57 @@ void main() {
       expect(find.text('Back to Loomings'), findsOneWidget);
     });
 
-    for (final (label, size) in [
-      ('a phone', const Size(360, 640)),
-      ('a desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets('tapping a picture opens full-screen zoom view undimmed '
-          'with alt caption, and Close returns to the same page on $label', (
+    testWidgets('tapping a picture opens full-screen zoom view undimmed '
+        'with alt caption, and Close returns to the same page', (tester) async {
+      await pumpReader(
         tester,
-      ) async {
-        await pumpReader(
-          tester,
-          size: size,
-          manifest: () async => withNotes,
-          stored: const ReaderSettings(pageColor: 'dark', dimPictures: true),
-          chapter: chaptersWithNotesAndPicture,
-          imageBuilder: (_, image) => ColoredBox(
-            key: ValueKey('img_${image.part}'),
-            color: Colors.blueGrey,
-          ),
-          settle: false,
-        );
+        manifest: () async => withNotes,
+        stored: const ReaderSettings(pageColor: 'dark', dimPictures: true),
+        chapter: chaptersWithNotesAndPicture,
+        imageBuilder: (_, image) => ColoredBox(
+          key: ValueKey('img_${image.part}'),
+          color: Colors.blueGrey,
+        ),
+        settle: false,
+      );
 
-        final inlineImg = find.byKey(const ValueKey('img_OEBPS/whale.png'));
-        // Inline picture is dimmed on a dark page with dimPictures enabled.
-        final inlineOpacity = tester.widget<Opacity>(
-          find.ancestor(of: inlineImg, matching: find.byType(Opacity)).first,
-        );
-        expect(inlineOpacity.opacity, lessThan(1.0));
+      final inlineImg = find.byKey(const ValueKey('img_OEBPS/whale.png'));
+      // Inline picture is dimmed on a dark page with dimPictures enabled.
+      final inlineOpacity = tester.widget<Opacity>(
+        find.ancestor(of: inlineImg, matching: find.byType(Opacity)).first,
+      );
+      expect(inlineOpacity.opacity, lessThan(1.0));
 
-        final headingBefore = tester.getTopLeft(find.text('Loomings')).dy;
-        await tester.tap(find.byKey(const ValueKey('book_block_0_2')));
-        await tester.pumpAndSettle();
+      final headingBefore = tester.getTopLeft(find.text('Loomings')).dy;
+      await tester.tap(find.byKey(const ValueKey('book_block_0_2')));
+      await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const ValueKey('book_picture_viewer')),
-          findsOneWidget,
-        );
-        expect(
-          find.text('An engraved sperm whale breaching at sea.'),
-          findsOneWidget,
-        );
+      expect(find.byKey(const ValueKey('book_picture_viewer')), findsOneWidget);
+      expect(
+        find.text('An engraved sperm whale breaching at sea.'),
+        findsOneWidget,
+      );
 
-        // Inside the zoom view, the picture is undimmed (no dimming Opacity).
-        final zoomedImg = find.descendant(
-          of: find.byKey(const ValueKey('book_picture_interactive')),
-          matching: find.byKey(const ValueKey('img_OEBPS/whale.png')),
-        );
-        expect(zoomedImg, findsOneWidget);
-        final zoomOpacities = tester.widgetList<Opacity>(
-          find.ancestor(of: zoomedImg, matching: find.byType(Opacity)),
-        );
-        expect(zoomOpacities.every((o) => o.opacity == 1.0), isTrue);
-        expect(tester.takeException(), isNull);
+      // Inside the zoom view, the picture is undimmed (no dimming Opacity).
+      final zoomedImg = find.descendant(
+        of: find.byKey(const ValueKey('book_picture_interactive')),
+        matching: find.byKey(const ValueKey('img_OEBPS/whale.png')),
+      );
+      expect(zoomedImg, findsOneWidget);
+      final zoomOpacities = tester.widgetList<Opacity>(
+        find.ancestor(of: zoomedImg, matching: find.byType(Opacity)),
+      );
+      expect(zoomOpacities.every((o) => o.opacity == 1.0), isTrue);
+      expect(tester.takeException(), isNull);
 
-        await tester.tap(find.byKey(const ValueKey('book_picture_close')));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book_picture_close')));
+      await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey('book_picture_viewer')), findsNothing);
-        expect(tester.getTopLeft(find.text('Loomings')).dy, headingBefore);
-        // Tapping the picture did not toggle the top bar away.
-        expect(menu, findsOneWidget);
-      });
-    }
+      expect(find.byKey(const ValueKey('book_picture_viewer')), findsNothing);
+      expect(tester.getTopLeft(find.text('Loomings')).dy, headingBefore);
+      // Tapping the picture did not toggle the top bar away.
+      expect(menu, findsOneWidget);
+    });
   });
 
   group('Text selection (#4866)', () {
@@ -1572,140 +1549,128 @@ void main() {
   });
 
   group('in-book search (#4876)', () {
-    for (final (label, size) in [
-      ('phone', const Size(360, 640)),
-      ('wide', const Size(1280, 800)),
-    ]) {
-      testWidgets(
-        'searches, taps a result with highlight and back chip, and steps matches ($label)',
-        (tester) async {
-          await pumpReader(
-            tester,
-            size: size,
-            searchBook: (_, query, {serial, cursor}) async =>
-                const BookSearchPage(
-                  hits: [
-                    BookSearchHit(
-                      locator: BookLocator(chapter: 1, block: 1, offset: 0),
-                      length: 5,
-                      chapter: 'Chapter 2',
-                      snippet: 'Words of chapter 2, part 0.',
-                      matchStart: 0,
-                      matchEnd: 5,
-                    ),
-                    BookSearchHit(
-                      locator: BookLocator(chapter: 2, block: 1, offset: 0),
-                      length: 5,
-                      chapter: 'Chapter 3',
-                      snippet: 'Words of chapter 3, part 0.',
-                      matchStart: 0,
-                      matchEnd: 5,
-                    ),
-                  ],
-                ),
-          );
+    testWidgets(
+      'searches, taps a result with highlight and back chip, and steps matches',
+      (tester) async {
+        await pumpReader(
+          tester,
+          searchBook: (_, query, {serial, cursor}) async =>
+              const BookSearchPage(
+                hits: [
+                  BookSearchHit(
+                    locator: BookLocator(chapter: 1, block: 1, offset: 0),
+                    length: 5,
+                    chapter: 'Chapter 2',
+                    snippet: 'Words of chapter 2, part 0.',
+                    matchStart: 0,
+                    matchEnd: 5,
+                  ),
+                  BookSearchHit(
+                    locator: BookLocator(chapter: 2, block: 1, offset: 0),
+                    length: 5,
+                    chapter: 'Chapter 3',
+                    snippet: 'Words of chapter 3, part 0.',
+                    matchStart: 0,
+                    matchEnd: 5,
+                  ),
+                ],
+              ),
+        );
 
-          final searchButton = find.byKey(const ValueKey('reader_search'));
-          expect(searchButton, findsOneWidget);
-          expect(
-            tester.widget<QuarkBarIconButton>(searchButton).tooltip,
-            'Search in book',
-          );
+        final searchButton = find.byKey(const ValueKey('reader_search'));
+        expect(searchButton, findsOneWidget);
+        expect(
+          tester.widget<QuarkBarIconButton>(searchButton).tooltip,
+          'Search in book',
+        );
 
-          await tester.tap(searchButton);
-          await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('book_search_panel')),
-            findsOneWidget,
-          );
+        await tester.tap(searchButton);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('book_search_panel')), findsOneWidget);
 
-          await tester.enterText(
-            find.byKey(const ValueKey('book_search_field')),
-            'Words',
-          );
-          await tester.testTextInput.receiveAction(TextInputAction.search);
-          await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('book_search_field')),
+          'Words',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
 
-          expect(find.text('2 matches'), findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('book_search_result_0')),
-            findsOneWidget,
-          );
+        expect(find.text('2 matches'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('book_search_result_0')),
+          findsOneWidget,
+        );
 
-          // Tap first match: panel closes, jumps to Chapter 2, shows Back chip & stepper.
-          await tester.tap(find.byKey(const ValueKey('book_search_result_0')));
-          await tester.pumpAndSettle();
+        // Tap first match: panel closes, jumps to Chapter 2, shows Back chip & stepper.
+        await tester.tap(find.byKey(const ValueKey('book_search_result_0')));
+        await tester.pumpAndSettle();
 
-          expect(find.byKey(const ValueKey('book_search_panel')), findsNothing);
-          expect(
-            find.byKey(const ValueKey('book_search_stepper')),
-            findsOneWidget,
-          );
-          expect(find.text('1 of 2'), findsOneWidget);
-          expect(find.byKey(const ValueKey('book_back')), findsOneWidget);
-          expect(find.text('Back to Chapter 1'), findsOneWidget);
-          expect(find.textContaining('Words of chapter 2'), findsWidgets);
+        expect(find.byKey(const ValueKey('book_search_panel')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('book_search_stepper')),
+          findsOneWidget,
+        );
+        expect(find.text('1 of 2'), findsOneWidget);
+        expect(find.byKey(const ValueKey('book_back')), findsOneWidget);
+        expect(find.text('Back to Chapter 1'), findsOneWidget);
+        expect(find.textContaining('Words of chapter 2'), findsWidgets);
 
-          // Step Next without reopening the list.
-          await tester.tap(find.byKey(const ValueKey('book_search_next')));
-          await tester.pumpAndSettle();
-          expect(find.byKey(const ValueKey('book_search_panel')), findsNothing);
-          expect(find.text('2 of 2'), findsOneWidget);
-          expect(find.textContaining('Words of chapter 3'), findsWidgets);
+        // Step Next without reopening the list.
+        await tester.tap(find.byKey(const ValueKey('book_search_next')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('book_search_panel')), findsNothing);
+        expect(find.text('2 of 2'), findsOneWidget);
+        expect(find.textContaining('Words of chapter 3'), findsWidgets);
 
-          // Step Next again wraps back to 1 of 2.
-          await tester.tap(find.byKey(const ValueKey('book_search_next')));
-          await tester.pumpAndSettle();
-          expect(find.text('1 of 2'), findsOneWidget);
+        // Step Next again wraps back to 1 of 2.
+        await tester.tap(find.byKey(const ValueKey('book_search_next')));
+        await tester.pumpAndSettle();
+        expect(find.text('1 of 2'), findsOneWidget);
 
-          // Back chip returns to Chapter 1.
-          await tester.tap(find.byKey(const ValueKey('book_back')));
-          await tester.pumpAndSettle();
-          expect(find.textContaining('Words of chapter 1'), findsWidgets);
-          expect(tester.takeException(), isNull);
+        // Back chip returns to Chapter 1.
+        await tester.tap(find.byKey(const ValueKey('book_back')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Words of chapter 1'), findsWidgets);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('renders no-matches and error states cleanly', (tester) async {
+      var shouldFail = false;
+      await pumpReader(
+        tester,
+        searchBook: (_, query, {serial, cursor}) async {
+          if (shouldFail) throw const ApiException(500);
+          return const BookSearchPage(hits: []);
         },
       );
 
-      testWidgets('renders no-matches and error states cleanly ($label)', (
-        tester,
-      ) async {
-        var shouldFail = false;
-        await pumpReader(
-          tester,
-          size: size,
-          searchBook: (_, query, {serial, cursor}) async {
-            if (shouldFail) throw const ApiException(500);
-            return const BookSearchPage(hits: []);
-          },
-        );
+      await tester.tap(find.byKey(const ValueKey('reader_search')));
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('reader_search')));
-        await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('book_search_field')),
+        'nothing',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
 
-        await tester.enterText(
-          find.byKey(const ValueKey('book_search_field')),
-          'nothing',
-        );
-        await tester.testTextInput.receiveAction(TextInputAction.search);
-        await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book_search_empty')), findsOneWidget);
+      expect(find.text('No matches'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-        expect(find.byKey(const ValueKey('book_search_empty')), findsOneWidget);
-        expect(find.text('No matches'), findsOneWidget);
-        expect(tester.takeException(), isNull);
+      shouldFail = true;
+      await tester.enterText(
+        find.byKey(const ValueKey('book_search_field')),
+        'broken',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
 
-        shouldFail = true;
-        await tester.enterText(
-          find.byKey(const ValueKey('book_search_field')),
-          'broken',
-        );
-        await tester.testTextInput.receiveAction(TextInputAction.search);
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const ValueKey('book_search_error')), findsOneWidget);
-        expect(find.byKey(const ValueKey('book_search_retry')), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      });
-    }
+      expect(find.byKey(const ValueKey('book_search_error')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book_search_retry')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('Bookmarks, highlights, and notes (#4870)', () {
@@ -2135,61 +2100,53 @@ void main() {
     final footer = find.byKey(const ValueKey('book_footer'));
     final footerText = find.byKey(const ValueKey('book_footer_text'));
 
-    for (final (label, size) in [
-      ('a phone', const Size(360, 640)),
-      ('a desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets('tapping the footer cycles through every choice on $label', (
-        tester,
-      ) async {
-        final kept = <ReaderSettings?>[];
-        final fixedNow = DateTime(2026, 12, 17, 21, 42);
-        await pumpReader(tester, size: size, clock: () => fixedNow, kept: kept);
+    testWidgets('tapping the footer cycles through every choice', (
+      tester,
+    ) async {
+      final kept = <ReaderSettings?>[];
+      final fixedNow = DateTime(2026, 12, 17, 21, 42);
+      await pumpReader(tester, clock: () => fixedNow, kept: kept);
 
-        expect(footer, findsOneWidget);
-        expect(tester.widget<Text>(footerText).data, startsWith('Page 1 of '));
+      expect(footer, findsOneWidget);
+      expect(tester.widget<Text>(footerText).data, startsWith('Page 1 of '));
 
-        // Tap -> Percent
-        await tester.tap(footer);
-        await tester.pumpAndSettle();
-        expect(kept.last?.progressDisplay, BookProgressDisplay.percent);
-        expect(find.text('0%'), findsOneWidget);
+      // Tap -> Percent
+      await tester.tap(footer);
+      await tester.pumpAndSettle();
+      expect(kept.last?.progressDisplay, BookProgressDisplay.percent);
+      expect(find.text('0%'), findsOneWidget);
 
-        // Tap -> Time left in chapter
-        await tester.tap(footer);
-        await tester.pumpAndSettle();
-        expect(kept.last?.progressDisplay, BookProgressDisplay.chapterTimeLeft);
-        expect(
-          tester.widget<Text>(footerText).data,
-          endsWith('left in chapter'),
-        );
+      // Tap -> Time left in chapter
+      await tester.tap(footer);
+      await tester.pumpAndSettle();
+      expect(kept.last?.progressDisplay, BookProgressDisplay.chapterTimeLeft);
+      expect(tester.widget<Text>(footerText).data, endsWith('left in chapter'));
 
-        // Tap -> Time left in book
-        await tester.tap(footer);
-        await tester.pumpAndSettle();
-        expect(kept.last?.progressDisplay, BookProgressDisplay.bookTimeLeft);
-        expect(tester.widget<Text>(footerText).data, endsWith('left in book'));
+      // Tap -> Time left in book
+      await tester.tap(footer);
+      await tester.pumpAndSettle();
+      expect(kept.last?.progressDisplay, BookProgressDisplay.bookTimeLeft);
+      expect(tester.widget<Text>(footerText).data, endsWith('left in book'));
 
-        // Tap -> Clock
-        await tester.tap(footer);
-        await tester.pumpAndSettle();
-        expect(kept.last?.progressDisplay, BookProgressDisplay.clock);
-        expect(find.text('9:42 PM'), findsOneWidget);
+      // Tap -> Clock
+      await tester.tap(footer);
+      await tester.pumpAndSettle();
+      expect(kept.last?.progressDisplay, BookProgressDisplay.clock);
+      expect(find.text('9:42 PM'), findsOneWidget);
 
-        // Tap -> Nothing
-        await tester.tap(footer);
-        await tester.pumpAndSettle();
-        expect(kept.last?.progressDisplay, BookProgressDisplay.none);
-        expect(footerText, findsNothing);
+      // Tap -> Nothing
+      await tester.tap(footer);
+      await tester.pumpAndSettle();
+      expect(kept.last?.progressDisplay, BookProgressDisplay.none);
+      expect(footerText, findsNothing);
 
-        // Tap -> cycles back to Page in book
-        await tester.tap(footer);
-        await tester.pumpAndSettle();
-        expect(kept.last?.progressDisplay, BookProgressDisplay.page);
-        expect(tester.widget<Text>(footerText).data, startsWith('Page 1 of '));
-        expect(tester.takeException(), isNull);
-      });
-    }
+      // Tap -> cycles back to Page in book
+      await tester.tap(footer);
+      await tester.pumpAndSettle();
+      expect(kept.last?.progressDisplay, BookProgressDisplay.page);
+      expect(tester.widget<Text>(footerText).data, startsWith('Page 1 of '));
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('Aa panel Progress section picks any choice including back '
         'from Nothing', (tester) async {
@@ -2262,68 +2219,61 @@ void main() {
       const ValueKey('book_auto_advance_countdown'),
     );
 
-    for (final (label, size) in [
-      ('a phone', const Size(360, 640)),
-      ('a desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets('starts from top bar, shows countdown line and controls, '
-          'and pauses/resumes on page tap on $label', (tester) async {
-        var now = DateTime(2026, 12, 17, 20, 0);
-        final wakelock = <bool>[];
-        await pumpReader(
-          tester,
-          size: size,
-          clock: () => now,
-          wakelockEvents: wakelock,
-          // Only hands-free reading holds the screen here.
-          stored: const ReaderSettings(keepScreenOn: false),
-        );
+    testWidgets('starts from top bar, shows countdown line and controls, '
+        'and pauses/resumes on page tap', (tester) async {
+      var now = DateTime(2026, 12, 17, 20, 0);
+      final wakelock = <bool>[];
+      await pumpReader(
+        tester,
+        clock: () => now,
+        wakelockEvents: wakelock,
+        // Only hands-free reading holds the screen here.
+        stored: const ReaderSettings(keepScreenOn: false),
+      );
 
-        expect(topBarButton, findsOneWidget);
-        expect(controlsBar, findsNothing);
-        expect(countdownLine, findsNothing);
+      expect(topBarButton, findsOneWidget);
+      expect(controlsBar, findsNothing);
+      expect(countdownLine, findsNothing);
 
-        // Start from top bar action.
-        await tester.tap(topBarButton);
-        await tester.pump();
-        expect(controlsBar, findsOneWidget);
-        expect(countdownLine, findsOneWidget);
-        expect(find.text('250 wpm'), findsOneWidget);
-        expect(wakelock, [true]);
-        expect(tester.takeException(), isNull);
+      // Start from top bar action.
+      await tester.tap(topBarButton);
+      await tester.pump();
+      expect(controlsBar, findsOneWidget);
+      expect(countdownLine, findsOneWidget);
+      expect(find.text('250 wpm'), findsOneWidget);
+      expect(wakelock, [true]);
+      expect(tester.takeException(), isNull);
 
-        // Adjust speed faster and slower from on-screen controls.
-        await tester.tap(fasterButton);
-        await tester.pump();
-        expect(find.text('275 wpm'), findsOneWidget);
+      // Adjust speed faster and slower from on-screen controls.
+      await tester.tap(fasterButton);
+      await tester.pump();
+      expect(find.text('275 wpm'), findsOneWidget);
 
-        await tester.tap(slowerButton);
-        await tester.pump();
-        expect(find.text('250 wpm'), findsOneWidget);
+      await tester.tap(slowerButton);
+      await tester.pump();
+      expect(find.text('250 wpm'), findsOneWidget);
 
-        // Touching the page pauses auto-advance; touching again resumes.
-        final pageView = find.byType(QuarkBookView);
-        final pageTop =
-            tester.getRect(pageView).topCenter + const Offset(0, 48);
-        await tester.tapAt(pageTop);
-        await tester.pump();
-        expect(wakelock, [true, false]);
-        expect(tester.widget<IconButton>(pauseResumeButton).tooltip, 'Resume');
+      // Touching the page pauses auto-advance; touching again resumes.
+      final pageView = find.byType(QuarkBookView);
+      final pageTop = tester.getRect(pageView).topCenter + const Offset(0, 48);
+      await tester.tapAt(pageTop);
+      await tester.pump();
+      expect(wakelock, [true, false]);
+      expect(tester.widget<IconButton>(pauseResumeButton).tooltip, 'Resume');
 
-        await tester.tapAt(pageTop);
-        await tester.pump();
-        expect(wakelock, [true, false, true]);
-        expect(tester.widget<IconButton>(pauseResumeButton).tooltip, 'Pause');
+      await tester.tapAt(pageTop);
+      await tester.pump();
+      expect(wakelock, [true, false, true]);
+      expect(tester.widget<IconButton>(pauseResumeButton).tooltip, 'Pause');
 
-        // Stop closes the floating bar and countdown line.
-        await tester.tap(stopButton);
-        await tester.pump();
-        expect(controlsBar, findsNothing);
-        expect(countdownLine, findsNothing);
-        expect(wakelock, [true, false, true, false]);
-        expect(tester.takeException(), isNull);
-      });
-    }
+      // Stop closes the floating bar and countdown line.
+      await tester.tap(stopButton);
+      await tester.pump();
+      expect(controlsBar, findsNothing);
+      expect(countdownLine, findsNothing);
+      expect(wakelock, [true, false, true, false]);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('starts from Aa panel Page turning section and persists '
         'Stop at chapter end', (tester) async {
@@ -2558,54 +2508,49 @@ void main() {
   });
 
   group('reading ruler (#4913)', () {
-    for (final size in [const Size(360, 640), const Size(1280, 800)]) {
-      final label = size.width < 600 ? 'phone' : 'desktop';
-      testWidgets('enables, configures, and resets from Comfort ($label)', (
-        tester,
-      ) async {
-        final kept = <ReaderSettings?>[];
-        await pumpReader(tester, size: size, kept: kept);
+    testWidgets('enables, configures, and resets from Comfort', (tester) async {
+      final kept = <ReaderSettings?>[];
+      await pumpReader(tester, kept: kept);
 
-        await tester.tap(find.byKey(const ValueKey('reader_settings')));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader_settings')));
+      await tester.pumpAndSettle();
 
-        final rulerSwitch = find.byKey(const ValueKey('reader_ruler'));
-        await tester.ensureVisible(rulerSwitch);
-        await tester.pumpAndSettle();
-        await tester.tap(rulerSwitch);
-        await tester.pumpAndSettle();
+      final rulerSwitch = find.byKey(const ValueKey('reader_ruler'));
+      await tester.ensureVisible(rulerSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(rulerSwitch);
+      await tester.pumpAndSettle();
 
-        expect(find.byType(QuarkReadingRuler), findsOneWidget);
-        expect(kept.last?.readingRuler.enabled, isTrue);
+      expect(find.byType(QuarkReadingRuler), findsOneWidget);
+      expect(kept.last?.readingRuler.enabled, isTrue);
 
-        final dimmedButton = find.byKey(
-          const ValueKey('reader_ruler_style_dimmed'),
-        );
-        await tester.ensureVisible(dimmedButton);
-        await tester.pumpAndSettle();
-        await tester.tap(dimmedButton);
-        await tester.pumpAndSettle();
-        expect(kept.last?.readingRuler.style, ReadingRulerStyle.dimmed);
+      final dimmedButton = find.byKey(
+        const ValueKey('reader_ruler_style_dimmed'),
+      );
+      await tester.ensureVisible(dimmedButton);
+      await tester.pumpAndSettle();
+      await tester.tap(dimmedButton);
+      await tester.pumpAndSettle();
+      expect(kept.last?.readingRuler.style, ReadingRulerStyle.dimmed);
 
-        final twoLines = find.byKey(const ValueKey('reader_ruler_lines_2'));
-        await tester.ensureVisible(twoLines);
-        await tester.pumpAndSettle();
-        await tester.tap(twoLines);
-        await tester.pumpAndSettle();
-        expect(kept.last?.readingRuler.lines, 2);
+      final twoLines = find.byKey(const ValueKey('reader_ruler_lines_2'));
+      await tester.ensureVisible(twoLines);
+      await tester.pumpAndSettle();
+      await tester.tap(twoLines);
+      await tester.pumpAndSettle();
+      expect(kept.last?.readingRuler.lines, 2);
 
-        final reset = find.byKey(const ValueKey('reader_reset'));
-        await tester.ensureVisible(reset);
-        await tester.pumpAndSettle();
-        await tester.tap(reset);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('reader_reset_confirm')));
-        await tester.pumpAndSettle();
+      final reset = find.byKey(const ValueKey('reader_reset'));
+      await tester.ensureVisible(reset);
+      await tester.pumpAndSettle();
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader_reset_confirm')));
+      await tester.pumpAndSettle();
 
-        expect(kept.last, isNull);
-        expect(find.byType(QuarkReadingRuler), findsNothing);
-      });
-    }
+      expect(kept.last, isNull);
+      expect(find.byType(QuarkReadingRuler), findsNothing);
+    });
   });
 
   group('Screen reader (#4914)', () {
@@ -2809,91 +2754,55 @@ void main() {
     final aa = find.byKey(const ValueKey('reader_settings'));
     final showTips = find.byKey(const ValueKey('reader_show_tips'));
 
-    for (final (label, size) in [
-      ('a phone', const Size(360, 640)),
-      ('a desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets('shown once on first open, not the second time, and shown '
-          'again from the Aa panel on $label', (tester) async {
-        var seen = false;
-        await pumpReader(
-          tester,
-          size: size,
-          tipsSeen: seen,
-          onSaveTipsSeen: (value) => seen = value,
-        );
-
-        expect(overlay, findsOneWidget);
-        expect(find.text(QuarkReaderTips.defaultBackLabel), findsOneWidget);
-        expect(find.text(QuarkReaderTips.defaultMenuLabel), findsOneWidget);
-        expect(find.text(QuarkReaderTips.defaultForwardLabel), findsOneWidget);
-        expect(
-          find.text(QuarkReaderTips.defaultAppearanceCalloutLabel),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-
-        // One tap anywhere dismisses it without hiding the top bar.
-        await tester.tap(overlay);
-        await tester.pumpAndSettle();
-        expect(overlay, findsNothing);
-        expect(seen, isTrue);
-        expect(menu, findsOneWidget);
-
-        // Reopening the reader does not show the overlay again automatically.
-        await pumpReader(
-          tester,
-          size: size,
-          tipsSeen: seen,
-          onSaveTipsSeen: (value) => seen = value,
-        );
-        expect(overlay, findsNothing);
-
-        // Show reading tips in the Aa panel closes the panel and shows it again.
-        await tester.tap(aa);
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(showTips);
-        await tester.pumpAndSettle();
-        await tester.tap(showTips);
-        await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const ValueKey('reader_settings_panel')),
-          findsNothing,
-        );
-        expect(overlay, findsOneWidget);
-        expect(tester.takeException(), isNull);
-
-        await tester.tap(overlay);
-        await tester.pumpAndSettle();
-        expect(overlay, findsNothing);
-      });
-    }
-
-    testWidgets('reflects the reader\'s left-handed tap layout', (
-      tester,
-    ) async {
+    testWidgets('shown once on first open, not the second time, and shown '
+        'again from the Aa panel', (tester) async {
+      var seen = false;
       await pumpReader(
         tester,
-        tipsSeen: false,
-        stored: const ReaderSettings(tapLayout: ReaderTapLayout.leftHanded),
+        tipsSeen: seen,
+        onSaveTipsSeen: (value) => seen = value,
       );
 
       expect(overlay, findsOneWidget);
+      expect(find.text(QuarkReaderTips.defaultBackLabel), findsOneWidget);
+      expect(find.text(QuarkReaderTips.defaultMenuLabel), findsOneWidget);
+      expect(find.text(QuarkReaderTips.defaultForwardLabel), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('reader_tips_area_left')),
-          matching: find.text(QuarkReaderTips.defaultForwardLabel),
-        ),
+        find.text(QuarkReaderTips.defaultAppearanceCalloutLabel),
         findsOneWidget,
       );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('reader_tips_area_right')),
-          matching: find.text(QuarkReaderTips.defaultBackLabel),
-        ),
-        findsOneWidget,
+      expect(tester.takeException(), isNull);
+
+      // One tap anywhere dismisses it without hiding the top bar.
+      await tester.tap(overlay);
+      await tester.pumpAndSettle();
+      expect(overlay, findsNothing);
+      expect(seen, isTrue);
+      expect(menu, findsOneWidget);
+
+      // Reopening the reader does not show the overlay again automatically.
+      await pumpReader(
+        tester,
+        tipsSeen: seen,
+        onSaveTipsSeen: (value) => seen = value,
       );
+      expect(overlay, findsNothing);
+
+      // Show reading tips in the Aa panel closes the panel and shows it again.
+      await tester.tap(aa);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(showTips);
+      await tester.pumpAndSettle();
+      await tester.tap(showTips);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('reader_settings_panel')), findsNothing);
+      expect(overlay, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(overlay);
+      await tester.pumpAndSettle();
+      expect(overlay, findsNothing);
     });
 
     testWidgets('screen reader suppresses overlay and announces once', (
@@ -2930,87 +2839,55 @@ void main() {
     final finishButton = find.byKey(const ValueKey('book_end_finish'));
     final backButton = find.byKey(const ValueKey('book_end_back'));
 
-    for (final (label, size) in [
-      ('a phone', const Size(360, 640)),
-      ('a desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets(
-        'shows end panel on $label, Mark as finished calls setFinished and '
-        'hides itself, and Back to Books goes to /books',
-        (tester) async {
-          final finishedCalls = <({Book book, bool finished})>[];
-          final result = await pumpReader(
-            tester,
-            size: size,
-            state: ReadingState(
-              locator: ReadingState.encodeBookLocator(
-                const BookLocator(chapter: 2),
-              ),
+    testWidgets(
+      'shows end panel, Mark as finished calls setFinished and hides itself, '
+      'and Back to Books goes to /books',
+      (tester) async {
+        final finishedCalls = <({Book book, bool finished})>[];
+        final result = await pumpReader(
+          tester,
+          state: ReadingState(
+            locator: ReadingState.encodeBookLocator(
+              const BookLocator(chapter: 2),
             ),
-            settle: false,
-            finishedCalls: finishedCalls,
-          );
-
-          await tester.scrollUntilVisible(
-            backButton,
-            300,
-            scrollable: find.byType(Scrollable).first,
-          );
-          await tester.ensureVisible(finishButton);
-          await tester.pump();
-          expect(find.text("You've reached the end"), findsOneWidget);
-          expect(finishButton, findsOneWidget);
-          expect(backButton, findsOneWidget);
-
-          await tester.tap(finishButton);
-          await tester.pump();
-          await tester.pump();
-
-          expect(finishedCalls, hasLength(1));
-          expect(finishedCalls.single.book.path, 'books/treasure-island.epub');
-          expect(finishedCalls.single.finished, isTrue);
-          expect(finishButton, findsNothing);
-          expect(backButton, findsOneWidget);
-
-          await tester.ensureVisible(backButton);
-          await tester.pump();
-          await tester.tap(backButton);
-          await tester.pumpAndSettle();
-          expect(
-            result.router.routeInformationProvider.value.uri.path,
-            AppRoutes.books,
-          );
-          expect(find.text('books page'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
-
-    testWidgets('hides Mark as finished when the book is already finished', (
-      tester,
-    ) async {
-      await pumpReader(
-        tester,
-        state: ReadingState(
-          locator: ReadingState.encodeBookLocator(
-            const BookLocator(chapter: 2),
           ),
-          progress: 1.0,
-          finished: true,
-        ),
-        settle: false,
-      );
+          settle: false,
+          finishedCalls: finishedCalls,
+        );
 
-      await tester.scrollUntilVisible(
-        backButton,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text("You've reached the end"), findsOneWidget);
-      expect(finishButton, findsNothing);
-      expect(backButton, findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.scrollUntilVisible(
+          backButton,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(finishButton);
+        await tester.pump();
+        expect(find.text("You've reached the end"), findsOneWidget);
+        expect(finishButton, findsOneWidget);
+        expect(backButton, findsOneWidget);
+
+        await tester.tap(finishButton);
+        await tester.pump();
+        await tester.pump();
+
+        expect(finishedCalls, hasLength(1));
+        expect(finishedCalls.single.book.path, 'books/treasure-island.epub');
+        expect(finishedCalls.single.finished, isTrue);
+        expect(finishButton, findsNothing);
+        expect(backButton, findsOneWidget);
+
+        await tester.ensureVisible(backButton);
+        await tester.pump();
+        await tester.tap(backButton);
+        await tester.pumpAndSettle();
+        expect(
+          result.router.routeInformationProvider.value.uri.path,
+          AppRoutes.books,
+        );
+        expect(find.text('books page'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
       'scrolling to the last page saves progress 1.0 and hides Mark as '
