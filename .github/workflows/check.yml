@@ -109,6 +109,10 @@ jobs:
       - name: Spellcheck
         run: |
           make check/spelling
+      - name: Check CI image Ubuntu release
+        run: |
+          make check/ci-image
+          ./scripts/check-ci-image-ubuntu-test.bash
       - name: Mobile latency benchmark smoke tests
         run: |
           make test/perf/mobile/gate
