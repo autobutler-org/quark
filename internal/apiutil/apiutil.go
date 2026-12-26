@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"path"
 	"strconv"
 	"strings"
@@ -36,7 +37,24 @@ var (
 	ErrNotAuthenticated = errors.New("not authenticated")
 	// ErrDatabaseUnavailable is answered when a handler's database dependency is nil.
 	ErrDatabaseUnavailable = errors.New("database unavailable")
+	// ErrBodyTooLarge is answered when a JSON body is over its limit.
+	ErrBodyTooLarge = errors.New("request body is too large")
 )
+
+// BindBoundedJSON decodes a JSON request body of at most maxBytes into dst. It
+// returns a 413 response for a longer body and a 400 for one that does not fit
+// dst, and nil on success.
+func BindBoundedJSON(c *gin.Context, maxBytes int64, dst any) *serverutil.Response {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+	if err := c.ShouldBindJSON(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(ErrBodyTooLarge)
+		}
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+	return nil
+}
 
 // RequireDatabase returns a 500 response when database is nil.
 func RequireDatabase(database *db.DatabaseSqlc) *serverutil.Response {
