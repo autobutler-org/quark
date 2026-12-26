@@ -121,6 +121,26 @@ void main() {
     expect(target.height, greaterThanOrEqualTo(40));
   });
 
+  testBothViewports('tucks a small menu disc into the top right corner', (
+    tester,
+    size,
+  ) async {
+    await pumpTile(tester, size: size, withMenu: true);
+
+    final tile = tester.getRect(find.byKey(const ValueKey('photo_tile_p1')));
+    final glyph = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('photo_tile_menu_p1')),
+        matching: find.byIcon(QuarkIcons.more_vert),
+      ),
+    );
+    const reach = PhotoGridTile.menuDiscInset + PhotoGridTile.menuDiscSize / 2;
+    expect(tile.right - glyph.center.dx, reach);
+    expect(glyph.center.dy - tile.top, reach);
+    expect(glyph.width, PhotoGridTile.menuDiscSize);
+    expect(reach + PhotoGridTile.menuDiscSize / 2, lessThan(tile.width / 4));
+  });
+
   testWidgets('reports a double tap when one is offered', (tester) async {
     final events = <String>[];
     await pumpTile(tester, events: events, withDoubleTap: true);

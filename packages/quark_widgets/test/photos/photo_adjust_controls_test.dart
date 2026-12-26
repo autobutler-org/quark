@@ -43,6 +43,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('puts each label, slider and value on one line', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoAdjustControls(
+          adjustments: const PhotoAdjustments().withValue(
+            PhotoAdjustment.shadows,
+            0.25,
+          ),
+          onChanged: (_) {},
+        ),
+      ),
+      size: size,
+    );
+
+    final sliders = [
+      for (final adjustment in PhotoAdjustment.values)
+        tester.getRect(
+          find.byKey(ValueKey('photo_adjust_slider_${adjustment.jsonKey}')),
+        ),
+      tester.getRect(find.byKey(const ValueKey('photo_levels_gamma'))),
+      tester.getRect(find.byKey(const ValueKey('photo_hsl_hue'))),
+    ];
+    for (final slider in sliders) {
+      expect(slider.left, sliders.first.left);
+      expect(slider.right, sliders.first.right);
+    }
+
+    final shadows = tester.getRect(
+      find.byKey(const ValueKey('photo_adjust_slider_shadows')),
+    );
+    for (final text in ['Shadows', '+25']) {
+      final rect = tester.getRect(find.text(text));
+      expect(rect.center.dy, closeTo(shadows.center.dy, 1));
+    }
+    expect(
+      tester.getRect(find.text('Shadows')).right,
+      lessThanOrEqualTo(shadows.left),
+    );
+    expect(
+      tester.getRect(find.text('+25')).left,
+      greaterThanOrEqualTo(shadows.right),
+    );
+
+    final longest = tester.getRect(find.text('Sharpening threshold'));
+    final threshold = tester.getRect(
+      find.byKey(const ValueKey('photo_adjust_slider_sharpenThreshold')),
+    );
+    expect(longest.top, greaterThanOrEqualTo(threshold.top));
+    expect(longest.bottom, lessThanOrEqualTo(threshold.bottom));
+    expect(tester.takeException(), isNull);
+  });
+
   testBothViewports('shows detail and effects, an amount from 0 to 100', (
     tester,
     size,
