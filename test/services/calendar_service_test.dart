@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/calendar_event.dart';
@@ -14,6 +13,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_quark_http.dart';
+import '../support/platform_channels.dart';
 
 /// The calendar routes and the event's wire shape (#1147).
 void main() {
@@ -367,18 +367,7 @@ void main() {
 
   // #3732: a phone's event carries the zone the phone reports.
   test('sends the zone a phone reports', () async {
-    const channel = MethodChannel('org.autobutler.quark/time_zone');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    messenger.setMockMethodCallHandler(
-      channel,
-      (_) async => 'America/Los_Angeles',
-    );
-    addTearDown(() {
-      debugDefaultTargetPlatformOverride = null;
-      messenger.setMockMethodCallHandler(channel, null);
-    });
+    mockTimeZone(zone: 'America/Los_Angeles', platform: TargetPlatform.iOS);
     answer(201, vet);
     final start = DateTime(2026, 9, 29, 18);
 

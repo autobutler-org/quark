@@ -2,32 +2,17 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:quark/services/api_base_path.dart';
-import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_emoji_service.dart';
 import 'package:quark/utils/error_text.dart';
+
+import '../support/fake_quark_http.dart';
 
 /// The household emoji routes (#5366) as the app calls them.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final requests = <http.Request>[];
-
-  void answer(int status, String body) {
-    resetSharedHttpClient();
-    sharedHttpClientFactory = () => MockClient((request) async {
-      requests.add(request);
-      return http.Response(body, status);
-    });
-  }
-
-  setUp(requests.clear);
-  tearDown(() {
-    resetSharedHttpClient();
-    sharedHttpClientFactory = buildLocalTrustHttpClient;
-  });
+  useFakeQuark();
 
   Future<void> add({int size = 3}) => ChatEmojiService.add(
     'our-dog',
@@ -36,16 +21,13 @@ void main() {
   );
 
   test('lists every emoji with its version', () async {
-    answer(
-      200,
-      jsonEncode({
-        'emoji': [
-          {'name': 'our-dog', 'updatedAt': 12},
-          // Never a name the app could not ask for by its URL.
-          {'name': '../users', 'updatedAt': 13},
-        ],
-      }),
-    );
+    answer(200, {
+      'emoji': [
+        {'name': 'our-dog', 'updatedAt': 12},
+        // Never a name the app could not ask for by its URL.
+        {'name': '../users', 'updatedAt': 13},
+      ],
+    });
 
     final emoji = await ChatEmojiService.list();
 
@@ -55,13 +37,13 @@ void main() {
   });
 
   test('a Quark without the routes has no list, and no error', () async {
-    answer(404, '404 page not found');
+    answerRaw(404, '404 page not found');
 
     expect(await ChatEmojiService.list(), isNull);
   });
 
   test('a list that fails throws its status', () async {
-    answer(500, jsonEncode({'error': 'disk trouble'}));
+    answer(500, {'error': 'disk trouble'});
 
     await expectLater(
       ChatEmojiService.list(),
@@ -70,7 +52,7 @@ void main() {
   });
 
   test('reads a picture at its version', () async {
-    answer(200, 'png');
+    answerRaw(200, 'png');
 
     final bytes = await ChatEmojiService.read('our-dog', 12);
 
@@ -80,7 +62,7 @@ void main() {
   });
 
   test('adds a picture as the multipart field "file"', () async {
-    answer(200, jsonEncode({'name': 'our-dog', 'updatedAt': 12}));
+    answer(200, {'name': 'our-dog', 'updatedAt': 12});
 
     await add();
 
@@ -97,7 +79,7 @@ void main() {
   });
 
   test('a picture over the limit is never sent', () async {
-    answer(200, '{}');
+    answer(200, const {});
 
     await expectLater(
       add(size: ChatEmojiService.maxBytes + 1),
@@ -113,10 +95,7 @@ void main() {
   });
 
   test('a refusal shows the reason the Quark gave', () async {
-    answer(
-      409,
-      jsonEncode({'error': 'an emoji with that name already exists'}),
-    );
+    answer(409, {'error': 'an emoji with that name already exists'});
 
     await expectLater(
       add(),
@@ -132,15 +111,15 @@ void main() {
   });
 
   test('removes an emoji, and one already gone is no failure', () async {
-    answer(204, '');
+    answerRaw(204);
     await ChatEmojiService.remove('our-dog');
     expect(requests.single.method, 'DELETE');
     expect(requests.single.url.path, '$apiBasePath/chat/emoji/our-dog');
 
-    answer(404, jsonEncode({'error': 'no emoji has that name'}));
+    answer(404, {'error': 'no emoji has that name'});
     await ChatEmojiService.remove('our-dog');
 
-    answer(403, jsonEncode({'error': 'only an admin can remove an emoji'}));
+    answer(403, {'error': 'only an admin can remove an emoji'});
     await expectLater(
       ChatEmojiService.remove('our-dog'),
       throwsA(isA<MessageException>()),

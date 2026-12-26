@@ -14,6 +14,8 @@ import 'package:quark/widgets/photos/export/export_photos_dialog.dart';
 import 'package:quark/widgets/photos/export/export_running_view.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../../../support/pump.dart';
+
 const _albums = [
   AlbumItem(id: 99, name: 'Favorites', isSystem: true, isFavorites: true),
   AlbumItem(
@@ -137,9 +139,7 @@ void main() {
     Set<int> initial = const {},
     bool library = false,
   }) async {
-    tester.view.physicalSize = const Size(1280, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    setViewport(tester, const Size(1280, 1600));
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

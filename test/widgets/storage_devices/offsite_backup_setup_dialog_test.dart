@@ -5,6 +5,8 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/offsite_backup_key.dart';
 import 'package:quark/widgets/storage_devices/offsite_backup_setup_dialog.dart';
 
+import '../../support/pump.dart';
+
 /// #5387: setting up the off-site copy: the bucket, the Backup Recovery Key
 /// written down and checked, then the login password.
 void main() {
@@ -44,9 +46,7 @@ void main() {
     WidgetTester tester, {
     OffsiteBackupStatus? status,
   }) async {
-    tester.view.physicalSize = const Size(800, 1400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    setViewport(tester, const Size(800, 1400));
     final popped = <bool?>[];
     await tester.pumpWidget(
       MaterialApp(

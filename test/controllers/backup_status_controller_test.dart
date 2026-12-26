@@ -1,14 +1,14 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/backup_status_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/photo_backup_device.dart';
-import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/upload_session_record.dart';
+
+import '../support/fake_phone_backup_background.dart';
 
 void main() {
   final now = DateTime.utc(2026, 12, 24, 12);
@@ -401,7 +401,7 @@ void main() {
     }
 
     final controller = PhoneBackupController(
-      background: const _NoBackground(),
+      background: FakePhoneBackupBackground.unavailable(),
       openLedger: (_) async => ledger,
       openSessions: (_) async => InMemoryUploadSessionStore(),
       loadSettings: (_) async =>
@@ -443,55 +443,4 @@ void main() {
       isFalse,
     );
   });
-}
-
-class _NoBackground implements PhoneBackupBackground {
-  const _NoBackground();
-
-  @override
-  bool get isAvailable => false;
-
-  @override
-  bool get canHandOff => false;
-
-  @override
-  void listen({
-    required Future<bool> Function(PhoneBackupWake wake) onWake,
-    required VoidCallback onStop,
-  }) {}
-
-  @override
-  Future<void> schedule({
-    required bool enabled,
-    required bool chargingOnly,
-    required bool wifiOnly,
-  }) async {}
-
-  @override
-  Future<void> progress({
-    required String title,
-    required String text,
-    required bool foreground,
-  }) async {}
-
-  @override
-  Future<void> requestNotifications() async {}
-
-  @override
-  Future<bool> handOff({
-    required String id,
-    required String sessionId,
-    required String path,
-    required int offset,
-    required int total,
-    required bool wifiOnly,
-    required Map<String, dynamic> tag,
-  }) async => false;
-
-  @override
-  Future<({Set<String> inFlight, List<PhoneBackupHandOffResult> finished})>
-  takeHandOffs() async => (
-    inFlight: const <String>{},
-    finished: const <PhoneBackupHandOffResult>[],
-  );
 }

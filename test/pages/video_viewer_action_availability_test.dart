@@ -20,6 +20,9 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../support/fake_video_player_platform.dart';
+import '../support/pump.dart';
+
 /// How the fake player answers [VideoViewerPage] for one file.
 class _Outcome {
   const _Outcome.ready()
@@ -52,86 +55,6 @@ class _Outcome {
   final Size size;
   final bool failInitialize;
   final bool errorOnPlay;
-}
-
-/// A [VideoPlayerPlatform] whose one player follows an [_Outcome].
-class _OutcomePlatform extends VideoPlayerPlatform {
-  _OutcomePlatform(this.outcome);
-
-  final _Outcome outcome;
-  final StreamController<VideoEvent> _events = StreamController<VideoEvent>();
-
-  @override
-  Future<void> init() async {}
-
-  @override
-  Future<void> dispose(int playerId) async {}
-
-  @override
-  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
-
-  @override
-  Stream<VideoEvent> videoEventsFor(int playerId) {
-    if (outcome.failInitialize) {
-      _events.addError(
-        PlatformException(
-          code: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
-          message: 'The video has been found to be unsuitable',
-        ),
-      );
-    } else {
-      _events.add(
-        VideoEvent(
-          eventType: VideoEventType.initialized,
-          duration: outcome.duration,
-          size: outcome.size,
-        ),
-      );
-    }
-    return _events.stream;
-  }
-
-  @override
-  Future<void> play(int playerId) async {
-    if (outcome.errorOnPlay) {
-      _events.addError(
-        PlatformException(
-          code: 'MEDIA_ERR_DECODE',
-          message: 'An error occurred while trying to decode the video',
-        ),
-      );
-    }
-  }
-
-  @override
-  Future<void> pause(int playerId) async {}
-
-  @override
-  Future<void> setLooping(int playerId, bool looping) async {}
-
-  @override
-  Future<void> setVolume(int playerId, double volume) async {}
-
-  @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
-
-  @override
-  Future<void> seekTo(int playerId, Duration position) async {}
-
-  @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
-
-  @override
-  Future<void> setMixWithOthers(bool mixWithOthers) async {}
-
-  @override
-  Future<void> setPreventsDisplaySleepDuringVideoPlayback(
-    int playerId,
-    bool preventsDisplaySleepDuringVideoPlayback,
-  ) async {}
-
-  @override
-  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
 }
 
 /// One file the viewer must not leave the user with a dead action or a black
@@ -169,30 +92,39 @@ void main() {
     TrimVideoFn? trimVideo,
     JobsController? jobs,
   }) async {
-    VideoPlayerPlatform.instance = _OutcomePlatform(clip.outcome);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: VideoViewerPage(
-          url: Uri.http('quark.test', '$apiBasePath/files/download', {
-            'filePath': 'Movies/${clip.fileName}',
-            'serial': 'USB1',
-          }),
-          name: clip.fileName,
-          canAutoplay: () => clip.autoplay,
-          loadPlayback: (relPath, {serial}) => noPosition(relPath),
-          savePlayback:
-              (relPath, {serial, required position, required duration}) =>
-                  noPosition(relPath),
-          setPlaybackWatched: (relPath, {serial, required watched}) =>
-              noPosition(relPath, watched: watched),
-          loadTranscodeFormats: (relPath, {serial}) async =>
-              const <TranscodeFormat>[],
-          transcodeVideo: (relPath, {serial, required format}) async => 0,
-          trimVideo:
-              trimVideo ??
-              (relPath, {serial, required startMs, required endMs}) async => 0,
-          jobs: jobs,
-        ),
+    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform(
+      duration: clip.outcome.duration,
+      size: clip.outcome.size,
+      failInit: clip.outcome.failInitialize,
+      playError: clip.outcome.errorOnPlay
+          ? PlatformException(
+              code: 'MEDIA_ERR_DECODE',
+              message: 'An error occurred while trying to decode the video',
+            )
+          : null,
+    );
+    await pumpApp(
+      tester,
+      VideoViewerPage(
+        url: Uri.http('quark.test', '$apiBasePath/files/download', {
+          'filePath': 'Movies/${clip.fileName}',
+          'serial': 'USB1',
+        }),
+        name: clip.fileName,
+        canAutoplay: () => clip.autoplay,
+        loadPlayback: (relPath, {serial}) => noPosition(relPath),
+        savePlayback:
+            (relPath, {serial, required position, required duration}) =>
+                noPosition(relPath),
+        setPlaybackWatched: (relPath, {serial, required watched}) =>
+            noPosition(relPath, watched: watched),
+        loadTranscodeFormats: (relPath, {serial}) async =>
+            const <TranscodeFormat>[],
+        transcodeVideo: (relPath, {serial, required format}) async => 0,
+        trimVideo:
+            trimVideo ??
+            (relPath, {serial, required startMs, required endMs}) async => 0,
+        jobs: jobs,
       ),
     );
     // Bounded pumps: a playing progress bar never settles.

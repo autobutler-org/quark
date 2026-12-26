@@ -8,13 +8,15 @@ const _channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
 ///
 /// With no [store], every call answers null: nothing is ever stored. With a
 /// [store], `read`, `write` and `delete` go to it, so a value written can be
-/// read back; every other call answers null.
+/// read back; every other call answers null. With [error], every call throws
+/// it (for example a libsecret [PlatformException] when no keyring is running).
 ///
 /// Call it from `setUp`, `setUpAll` or a test: `setUpAll(mockSecureStorage);`.
-void mockSecureStorage([Map<String, String>? store]) {
+void mockSecureStorage([Map<String, String>? store, Object? error]) {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(_channel, (call) async {
+    if (error != null) throw error;
     if (store == null) return null;
     final key = call.arguments['key'] as String?;
     switch (call.method) {

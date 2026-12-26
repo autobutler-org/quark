@@ -1,7 +1,5 @@
 import 'package:data_table/src/data_sheet/cell/cell.dart';
-import 'package:data_table/src/data_sheet/data_sheet.dart';
 import 'package:data_table/src/data_sheet/data_sheet_controller.dart';
-import 'package:data_table/src/models/data_table.dart';
 import 'package:flutter/gestures.dart';
 // Material ships its own DataTable/DataRow/DataCell — this package's models
 // win here.
@@ -11,23 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/sheet.dart';
 
-DataSheetController _makeController({int rows = 30, int cols = 5}) {
-  return DataSheetController.fromTable(gridTable(rows, cols));
-}
-
-Future<DataSheetController> _pumpSheet(WidgetTester tester, Size size) async {
-  setSheetSize(tester, size);
-  final controller = _makeController();
-  addTearDown(controller.dispose);
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: DataSheet(controller: controller, table: DataTable([])),
-      ),
-    ),
-  );
-  return controller;
-}
+Future<DataSheetController> _pumpSheet(WidgetTester tester, Size size) =>
+    pumpSheet(tester, table: gridTable(30, 5), size: size);
 
 String _nameBox(WidgetTester tester) => tester
     .widget<Text>(find.byKey(const ValueKey('data_sheet_name_box')))

@@ -1,5 +1,4 @@
 import 'package:data_table/data_sheet.dart';
-import 'package:data_table/data_table.dart';
 import 'package:data_table/src/data_sheet/cell/editable_cell.dart';
 // Material ships its own DataTable/DataRow/DataCell — this package's models
 // win here.
@@ -16,18 +15,12 @@ Finder get _cellEditor => find.descendant(
 
 /// Pumps a sheet over `old` cells with (0, 0) highlighted, not editing.
 Future<DataSheetController> _pumpHighlighted(WidgetTester tester) async {
-  setSheetSize(tester, wide);
-  final controller = sheetOf([
-    ['old', 'b'],
-    ['c', 'd'],
-  ]);
-  addTearDown(controller.dispose);
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: DataSheet(controller: controller, table: DataTable([])),
-      ),
-    ),
+  final controller = await pumpSheet(
+    tester,
+    table: tableOf([
+      ['old', 'b'],
+      ['c', 'd'],
+    ]),
   );
   await tester.tap(cellAt(0, 0).first);
   await tester.pump();

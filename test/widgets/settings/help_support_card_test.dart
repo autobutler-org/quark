@@ -10,6 +10,8 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../../support/platform_channels.dart';
+
 class _FakeSink implements AppLogSink {
   _FakeSink(this.contents, {this.persists = true});
 
@@ -39,20 +41,11 @@ void main() {
     AppLogSink sink, {
     bool? canShareLogs = true,
   }) async {
-    copied = [];
+    copied = mockClipboard().copied;
     saved = [];
     shared = [];
     savedTo = '/saved/quark-app-logs.txt';
     shareError = null;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied.add((call.arguments as Map)['text'] as String);
-        }
-        return null;
-      },
-    );
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

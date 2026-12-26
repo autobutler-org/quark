@@ -35,48 +35,12 @@ const _bank = VaultItemData(
   password: 'bank-secret-password',
 );
 
-/// In-memory [VaultAutofillCacheStore] for controller tests.
-class _FakeAutofillStore implements VaultAutofillCacheStore {
-  final Map<String, String> files = {};
-  int writes = 0;
-  int clears = 0;
-  final List<String> deletedKeys = [];
-
-  @override
-  Future<void> write(String accountKey, String contents) async {
-    writes++;
-    files
-      ..clear()
-      ..[accountKey] = contents;
-  }
-
-  @override
-  Future<String?> read(String accountKey) async => files[accountKey];
-
-  @override
-  Future<void> delete(String accountKey) async {
-    deletedKeys.add(accountKey);
-    files.remove(accountKey);
-  }
-
-  @override
-  Future<void> clear() async {
-    clears++;
-    files.clear();
-  }
-
-  Map<String, dynamic> onlyJson() {
-    expect(files, hasLength(1));
-    return jsonDecode(files.values.single) as Map<String, dynamic>;
-  }
-}
-
 void main() {
   late AccountCrypto crypto;
   late FakeVault server;
   late FakeVaultBiometricKeystore keystore;
   late FakeVaultIntegrityPinStore pinStore;
-  late _FakeAutofillStore store;
+  late MemoryVaultAutofillCacheStore store;
   late StreamController<FileEvent> events;
   late ValueNotifier<String?> session;
   late ValueNotifier<String?> activeHost;
@@ -89,7 +53,7 @@ void main() {
     server = FakeVault()..loginAuthKey = fakeLoginAuthKey(crypto, _password);
     keystore = FakeVaultBiometricKeystore(available: true);
     pinStore = FakeVaultIntegrityPinStore();
-    store = _FakeAutofillStore();
+    store = MemoryVaultAutofillCacheStore();
     events = StreamController<FileEvent>.broadcast();
     session = ValueNotifier(_sessionToken);
     activeHost = ValueNotifier('https://quark.local');

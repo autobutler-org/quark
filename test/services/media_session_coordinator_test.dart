@@ -3,11 +3,13 @@ import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/media_session_coordinator.dart';
 
+import '../support/fake_media_session.dart';
+
 void main() {
   const song = MediaSessionItem(id: 'song', title: 'Song');
   const book = MediaSessionItem(id: 'book', title: 'Book');
 
-  late _SystemSession system;
+  late FakeMediaSession system;
   late MediaSession music;
   late MediaSession readAloud;
   late List<String> presses;
@@ -34,7 +36,7 @@ void main() {
 
   setUp(() {
     presses = [];
-    system = _SystemSession();
+    system = FakeMediaSession();
     final coordinator = MediaSessionCoordinator(system);
     music = coordinator.join()..bind(actions('music'));
     readAloud = coordinator.join()..bind(actions('book'));
@@ -105,36 +107,4 @@ void main() {
     system.actions!.play();
     expect(presses, ['music again play']);
   });
-}
-
-/// Records what the coordinator tells the platform's session.
-class _SystemSession implements MediaSession {
-  MediaSessionActions? actions;
-  MediaSessionItem? item;
-  bool playing = false;
-  bool cleared = false;
-
-  @override
-  void bind(MediaSessionActions actions) => this.actions = actions;
-
-  @override
-  void update({
-    required MediaSessionItem item,
-    required bool playing,
-    required Duration position,
-    required Duration duration,
-    double speed = 1,
-    bool skips = false,
-  }) {
-    this.item = item;
-    this.playing = playing;
-    cleared = false;
-  }
-
-  @override
-  void clear() {
-    item = null;
-    playing = false;
-    cleared = true;
-  }
 }

@@ -10,34 +10,20 @@ import '../support/sheet.dart';
 /// 15 px, numbers sit on the right, and cells are edited in a 48 px formula
 /// bar rather than in place.
 void main() {
-  Future<DataSheetController> pumpSheet(
+  Future<DataSheetController> pump(
     WidgetTester tester, {
     required bool phone,
     List<double>? rowHeights,
-  }) async {
-    setSheetSize(tester, phone ? narrow : wide);
-    final table = tableOf([
+  }) => pumpSheet(
+    tester,
+    table: tableOf([
       ['Rent', '1200'],
       ['Food', '12345678901234'],
-    ]);
-    final controller = DataSheetController.fromTable(
-      table,
-      rowHeights: rowHeights,
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: DataSheet(
-            controller: controller,
-            table: table,
-            phoneLayout: phone,
-          ),
-        ),
-      ),
-    );
-    return controller;
-  }
+    ]),
+    size: phone ? narrow : wide,
+    phoneLayout: phone,
+    rowHeights: rowHeights,
+  );
 
   Text cellText(WidgetTester tester, String text) =>
       tester.widget<Text>(find.text(text));
@@ -45,11 +31,7 @@ void main() {
   testWidgets('a phone draws short saved rows at least 40 tall', (
     tester,
   ) async {
-    final controller = await pumpSheet(
-      tester,
-      phone: true,
-      rowHeights: [24, 60],
-    );
+    final controller = await pump(tester, phone: true, rowHeights: [24, 60]);
 
     expect(tester.getSize(cellAt(0, 0)).height, 40);
     expect(tester.getSize(cellAt(1, 0)).height, 60);
@@ -58,7 +40,7 @@ void main() {
   });
 
   testWidgets('a wide screen draws rows at their saved height', (tester) async {
-    await pumpSheet(tester, phone: false, rowHeights: [24, 60]);
+    await pump(tester, phone: false, rowHeights: [24, 60]);
 
     expect(tester.getSize(cellAt(0, 0)).height, 24);
   });
@@ -66,7 +48,7 @@ void main() {
   testWidgets('a phone shows 15 px text with numbers on the right', (
     tester,
   ) async {
-    await pumpSheet(tester, phone: true);
+    await pump(tester, phone: true);
 
     expect(cellText(tester, 'Rent').style?.fontSize, 15);
     expect(cellText(tester, 'Rent').textAlign, TextAlign.left);
@@ -81,7 +63,7 @@ void main() {
   testWidgets('a number too wide for its column shrinks to fit', (
     tester,
   ) async {
-    await pumpSheet(tester, phone: true);
+    await pump(tester, phone: true);
 
     final number = find.text('12345678901234');
     expect(
@@ -98,7 +80,7 @@ void main() {
   testWidgets('a cell aligned left keeps its number on the left', (
     tester,
   ) async {
-    final controller = await pumpSheet(tester, phone: true);
+    final controller = await pump(tester, phone: true);
     controller.selection.setHighlighted(0, 1);
     controller.applyFormat(
       controller.selection.range!,
@@ -112,7 +94,7 @@ void main() {
   });
 
   testWidgets('a wide screen leaves numbers where they were', (tester) async {
-    await pumpSheet(tester, phone: false);
+    await pump(tester, phone: false);
 
     expect(cellText(tester, '1200').textAlign, TextAlign.left);
     expect(cellText(tester, '1200').style?.fontSize, isNull);
@@ -121,7 +103,7 @@ void main() {
   testWidgets('the formula bar is 48 tall and shows the selected cell', (
     tester,
   ) async {
-    await pumpSheet(tester, phone: true);
+    await pump(tester, phone: true);
 
     await tester.tap(cellAt(0, 1));
     await tester.pump();
@@ -139,7 +121,7 @@ void main() {
   });
 
   testWidgets('a phone edits a cell in the formula bar', (tester) async {
-    final controller = await pumpSheet(tester, phone: true);
+    final controller = await pump(tester, phone: true);
 
     await tester.tap(cellAt(0, 0));
     await tester.pump();
@@ -169,7 +151,7 @@ void main() {
   });
 
   testWidgets('a wide screen still edits in the cell', (tester) async {
-    await pumpSheet(tester, phone: false);
+    await pump(tester, phone: false);
 
     await tester.tap(cellAt(0, 0));
     await tester.pump();

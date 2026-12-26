@@ -1,34 +1,20 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:quark/services/api_base_path.dart';
-import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_names_service.dart';
 import 'package:quark/utils/error_text.dart';
+
+import '../support/fake_quark_http.dart';
 
 /// The chat nickname routes (#5386) as the app calls them.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final requests = <String>[];
+  useFakeQuark();
 
-  void answer(int status, Object? body) {
-    resetSharedHttpClient();
-    sharedHttpClientFactory = () => MockClient((request) async {
-      requests.add(
-        '${request.method} ${request.url.path} ${request.body}'.trim(),
-      );
-      return http.Response(body == null ? '' : jsonEncode(body), status);
-    });
-  }
-
-  setUp(requests.clear);
-  tearDown(() {
-    resetSharedHttpClient();
-    sharedHttpClientFactory = buildLocalTrustHttpClient;
-  });
+  List<String> recorded() => [
+    for (final request in requests)
+      '${request.method} ${request.url.path} ${request.body}'.trim(),
+  ];
 
   test('lists them', () async {
     answer(200, {
@@ -40,7 +26,7 @@ void main() {
     expect(await ChatNamesService.listNicknames(), [
       (userId: 8, username: 'bob', nickname: 'Bobby'),
     ]);
-    expect(requests, ['GET $apiBasePath/chat/nicknames']);
+    expect(recorded(), ['GET $apiBasePath/chat/nicknames']);
   });
 
   test('a Quark without the route has no list, and no error', () async {
@@ -53,7 +39,7 @@ void main() {
     await ChatNamesService.setNickname('Annie');
     answer(204, null);
     await ChatNamesService.clearNickname(8);
-    expect(requests, [
+    expect(recorded(), [
       'PUT $apiBasePath/chat/nickname {"nickname":"Annie"}',
       'DELETE $apiBasePath/chat/nicknames/8',
     ]);
@@ -82,7 +68,7 @@ void main() {
     await ChatNamesService.setLabel(3, 'Cook');
     answer(204, null);
     await ChatNamesService.clearLabel(3, 8);
-    expect(requests, [
+    expect(recorded(), [
       'PUT $apiBasePath/chat/channels/3/label {"label":"Cook"}',
       'DELETE $apiBasePath/chat/channels/3/labels/8',
     ]);

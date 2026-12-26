@@ -1,34 +1,19 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:quark/models/drive_restore.dart';
 import 'package:quark/services/api_base_path.dart';
-import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/drive_restore_service.dart';
 import 'package:quark/utils/error_text.dart';
+
+import '../support/fake_quark_http.dart';
 
 /// What the app sends a Quark with no account to restore it from a backup
 /// drive (#5393), and how it reads the answers and the refusals.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final requests = <http.Request>[];
-
-  void answer(int status, [Object? body]) {
-    resetSharedHttpClient();
-    sharedHttpClientFactory = () => MockClient((request) async {
-      requests.add(request);
-      return http.Response(body == null ? '' : jsonEncode(body), status);
-    });
-  }
-
-  setUp(requests.clear);
-  tearDown(() {
-    resetSharedHttpClient();
-    sharedHttpClientFactory = buildLocalTrustHttpClient;
-  });
+  useFakeQuark();
 
   const summary = {
     'serial': 'USB1',
