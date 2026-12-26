@@ -36,4 +36,10 @@ abstract final class ConnectionConfig {
   /// can take far longer to rejoin; past this the page refreshes anyway and
   /// shows "Reconnecting…" if the Quark is not there yet.
   static const Duration resumeSettleTimeout = Duration(seconds: 15);
+
+  /// How many times a background run asks the Quark for an answer over a
+  /// remote-access connection it has just started (#5566). The first request
+  /// through a fresh one can time out while the two devices find each other,
+  /// and the next run may be an hour away.
+  static const int runRemoteProbeAttempts = 3;
 }

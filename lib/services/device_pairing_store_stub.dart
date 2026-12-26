@@ -5,6 +5,9 @@ library;
 /// Always empty on web.
 Future<String?> readValue(String key) async => null;
 
+/// Always empty on web.
+Future<String?> requireValue(String key) async => null;
+
 /// Does nothing on web.
 Future<void> writeValue(String key, String value) async {}
 

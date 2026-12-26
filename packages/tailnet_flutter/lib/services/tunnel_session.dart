@@ -46,15 +46,23 @@ typedef StartNativeTunnel =
       required String hostname,
       required String upstream,
       required bool allowAlreadyRunning,
+      required bool background,
     });
 
 /// Coordinates serialized access to per-host node directories and the single
 /// process-wide Go tsnet bridge.
+///
+/// Every Flutter engine in the process has its own manager over that one
+/// bridge. A background run (#5566) asks for its node with
+/// `proxyUrl(background: true)` and ends it with [stopBackground], which never
+/// touches a node the app started. The app's own start takes over from a
+/// background node: the bridge closes that one first.
 class TunnelSessionManager {
   TunnelSessionManager({
     required Future<Directory> Function() rootDir,
     required StartNativeTunnel startNative,
     required Future<void> Function() stopNative,
+    Future<void> Function()? stopBackgroundNative,
     required Future<Map<String, dynamic>> Function() statusNative,
     Future<bool> Function(String proxyUrl)? Function()? healthProbe,
     void Function(int port, String token, TunnelConfig config)? onStarted,
@@ -65,6 +73,7 @@ class TunnelSessionManager {
   }) : _rootDir = rootDir,
        _startNative = startNative,
        _stopNative = stopNative,
+       _stopBackgroundNative = stopBackgroundNative ?? (() async {}),
        _statusNative = statusNative,
        _healthProbe = healthProbe ?? (() => null),
        _onStarted = onStarted,
@@ -76,6 +85,7 @@ class TunnelSessionManager {
   final Future<Directory> Function() _rootDir;
   final StartNativeTunnel _startNative;
   final Future<void> Function() _stopNative;
+  final Future<void> Function() _stopBackgroundNative;
   final Future<Map<String, dynamic>> Function() _statusNative;
   final Future<bool> Function(String proxyUrl)? Function() _healthProbe;
   final void Function(int port, String token, TunnelConfig config)? _onStarted;
@@ -86,6 +96,13 @@ class TunnelSessionManager {
 
   Future<void> _tail = Future<void>.value();
   var _running = false;
+
+  /// Whether the node [_running] stands for was asked for by a background run.
+  var _background = false;
+
+  /// Bumped by [stopBackground], so a background start asked for before it
+  /// never begins after it.
+  var _backgroundStops = 0;
   var _port = 0;
   String? _activeHost;
   TunnelConfig? _config;
@@ -153,8 +170,21 @@ class TunnelSessionManager {
 
   /// Returns the loopback proxy URL for [host], starting its stored node if
   /// needed, or null when [host] has no saved node state on disk.
-  Future<String?> proxyUrl(String upstream, {String host = ''}) {
+  ///
+  /// With [background] the node is a background run's, which [stopBackground]
+  /// ends. One the app already has running is used as it is and left alone.
+  Future<String?> proxyUrl(
+    String upstream, {
+    String host = '',
+    bool background = false,
+  }) {
+    final stops = _backgroundStops;
+    bool isStopped() => background && stops != _backgroundStops;
     return _serialized(() async {
+      if (isStopped()) return null;
+      // The app never relies on a background run's node: starting its own
+      // makes the bridge close that one.
+      if (_running && _background && !background) _forgetNode();
       if (_running && _activeHost != host) {
         await _stop();
       }
@@ -175,6 +205,7 @@ class TunnelSessionManager {
         }
         await _save(dir, cfg);
       }
+      if (isStopped()) return null;
       if (!_running) {
         final (port, _) = await _start(
           host: host,
@@ -182,12 +213,38 @@ class TunnelSessionManager {
           config: cfg,
           authKey: '',
           allowAlreadyRunning: true,
+          background: background,
         );
         if (port <= 0) return null;
       }
       return 'http://127.0.0.1:$_port';
     });
   }
+
+  /// Ends the node a background run started, or its start, and completes once
+  /// it is gone. Leaves alone a node the app started or took over.
+  ///
+  /// It does not wait its turn behind a start that is still going on, which
+  /// can take a minute: it tells the bridge at once, and again every
+  /// [_backgroundStopRetry] in case that start had not reached the bridge yet.
+  Future<void> stopBackground() async {
+    _backgroundStops++;
+    var isDone = false;
+    final cleaned = _serialized(() async {
+      if (_background) _forgetNode();
+      await _stopBackgroundNative();
+    }).whenComplete(() => isDone = true);
+    while (!isDone) {
+      await Future.any([
+        cleaned,
+        _stopBackgroundNative().then(
+          (_) => Future<void>.delayed(_backgroundStopRetry),
+        ),
+      ]);
+    }
+  }
+
+  static const _backgroundStopRetry = Duration(milliseconds: 250);
 
   /// Pre-warms the stored node for [host], or stops whichever node is running
   /// when [upstream] is empty.
@@ -284,6 +341,8 @@ class TunnelSessionManager {
       if (_running && (_activeHost == host || _activeHost == null)) {
         await _stop();
       }
+      // Another engine's background run may still have this state open.
+      await _stopBackgroundNative();
       final root = await _rootDir();
       final dir = hostDir(root, host);
       if (await dir.exists()) {
@@ -324,6 +383,7 @@ class TunnelSessionManager {
     required TunnelConfig config,
     required String authKey,
     required bool allowAlreadyRunning,
+    bool background = false,
   }) async {
     _log?.call('start');
     final state = Directory(stateDir);
@@ -336,10 +396,12 @@ class TunnelSessionManager {
       hostname: config.hostname,
       upstream: config.upstream,
       allowAlreadyRunning: allowAlreadyRunning,
+      background: background,
     );
     if (port > 0) {
       _port = port;
       _running = true;
+      _background = background;
       _activeHost = host;
       _config = config;
       _onStarted?.call(port, token, config);
@@ -350,13 +412,19 @@ class TunnelSessionManager {
 
   Future<void> _stop() async {
     _log?.call('stop');
-    _onStopped?.call();
+    _forgetNode();
     await _stopNative();
+    _log?.call('stopped');
+  }
+
+  /// Drops this manager's record of its node, without stopping the node.
+  void _forgetNode() {
+    _onStopped?.call();
     _running = false;
+    _background = false;
     _port = 0;
     _activeHost = null;
     _config = null;
-    _log?.call('stopped');
   }
 
   Future<bool> _hasState(Directory dir) async {

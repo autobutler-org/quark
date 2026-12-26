@@ -21,6 +21,10 @@ Future<String?> readValue(String key) async {
   }
 }
 
+/// The value stored at [key], or null when it is missing. Throws when the store
+/// cannot be read.
+Future<String?> requireValue(String key) => _storage.read(key: key);
+
 /// Saves [value] at [key].
 Future<void> writeValue(String key, String value) async {
   try {

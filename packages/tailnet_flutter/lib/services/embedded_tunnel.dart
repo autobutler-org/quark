@@ -82,8 +82,12 @@ class TunnelStatus {
 
 /// The app's embedded tailnet node and its local proxy.
 ///
-/// One per process. On iOS the node runs in the foreground only: [watchLifecycle]
-/// checks it when the app comes back. There is no background transfer.
+/// One per process, whichever Flutter engine started it. The app's node belongs
+/// to the foreground: [watchLifecycle] checks it when the app comes back. A
+/// background run without the app on screen starts one for itself with
+/// [backgroundProxyUrl] and ends it with [stopBackground]. The app opening
+/// meanwhile takes over: its own start closes the background node first, so two
+/// never run from the same saved state (#5566).
 abstract final class EmbeddedTunnel {
   /// Whether this platform loads the native bridge.
   static bool get isSupported => impl.tunnelIsSupported;
@@ -131,6 +135,25 @@ abstract final class EmbeddedTunnel {
   /// [ConnectionController] probes this instead of the upstream's tailnet address.
   static Future<String?> proxyUrl(String upstream, {String host = ''}) =>
       impl.tunnelProxyUrl(upstream, host: host);
+
+  /// [proxyUrl] for a background run (#5566): the node it starts lasts until
+  /// [stopBackground], or until the app starts its own.
+  ///
+  /// A node the app already has running in this process is used as it is.
+  static Future<String?> backgroundProxyUrl(
+    String upstream, {
+    String host = '',
+  }) => impl.tunnelBackgroundProxyUrl(upstream, host: host);
+
+  /// Ends what [backgroundProxyUrl] started, even while it is still
+  /// connecting, and completes once that node is gone. Never stops a node the
+  /// app started.
+  static Future<void> stopBackground() => impl.tunnelStopBackground();
+
+  /// Makes sure this app's own node still works, restarting it when it does
+  /// not: the check [watchLifecycle] makes on a return to the app, for a
+  /// background wake that finds the app still in memory (#5566).
+  static Future<void> reconnect() => impl.tunnelReconnect();
 
   /// Starts the proxy for a node that already has state on disk for [host].
   ///
