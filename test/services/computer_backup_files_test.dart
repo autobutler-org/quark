@@ -66,7 +66,7 @@ void main() {
       ComputerBackupSkip.empty: 1,
       ComputerBackupSkip.link: 1,
     });
-    expect(result.skips.listed, isEmpty);
+    expect(result.skips.listed(), isEmpty);
   });
 
   test('names a file over 4 GiB', () async {
@@ -79,8 +79,8 @@ void main() {
     final result = await scan();
 
     expect(found(result), ['small.txt']);
-    expect(result.skips.listed.single.path, '${docs.path}/big.iso');
-    expect(result.skips.listed.single.reason, ComputerBackupSkip.tooLarge);
+    expect(result.skips.listed().single.path, '${docs.path}/big.iso');
+    expect(result.skips.listed().single.reason, ComputerBackupSkip.tooLarge);
   });
 
   test('says how many files are over the limit', () async {
@@ -121,7 +121,7 @@ void main() {
     final result = await scan();
 
     expect(found(result), ['a.txt']);
-    expect(result.skips.listed.single.reason, ComputerBackupSkip.unreadable);
+    expect(result.skips.listed().single.reason, ComputerBackupSkip.unreadable);
     expect(result.folders.single.provesGone('private/b.txt'), isFalse);
     expect(result.folders.single.provesGone('c.txt'), isTrue);
   });
@@ -212,5 +212,80 @@ void main() {
         ComputerFolderRefusal.networkDrive,
       );
     });
+  });
+
+  group('looking at some places only', () {
+    Future<ComputerBackupScan> look(Set<String> inside) =>
+        files().scan([docs.path], only: {docs.path: inside});
+
+    setUp(() {
+      write('a.txt');
+      write('taxes/2025/form.pdf');
+      write('taxes/2025/notes.txt');
+      write('photos/cat.jpg');
+      write('app/package.json');
+      write('app/node_modules/x/index.js');
+    });
+
+    test('finds a file, and everything in a folder', () async {
+      expect(found(await look({'a.txt'})), ['a.txt']);
+      expect(found(await look({'taxes'})), [
+        'taxes/2025/form.pdf',
+        'taxes/2025/notes.txt',
+      ]);
+      expect(found(await look({''})), hasLength(5));
+    });
+
+    test('counts a file once when its folder changed too', () async {
+      expect(found(await look({'taxes/2025', 'taxes/2025/form.pdf'})), [
+        'taxes/2025/form.pdf',
+        'taxes/2025/notes.txt',
+      ]);
+    });
+
+    test('finds nothing where nothing is left, and says so calmly', () async {
+      final result = await look({'gone.txt', 'gone/too/a.txt'});
+      expect(found(result), isEmpty);
+      expect(result.folders.single.state, ComputerFolderState.read);
+      expect(result.skips.counts, isEmpty);
+    });
+
+    test('keeps out of what a full scan keeps out of', () async {
+      write('.ssh/id');
+      Link('${docs.path}/link').createSync('${docs.path}/taxes');
+      expect(
+        found(
+          await look({
+            '.ssh/id',
+            'app/node_modules/x/index.js',
+            'link/2025/form.pdf',
+          }),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('says when the added folder is missing', () async {
+      docs.deleteSync(recursive: true);
+      final result = await look({'a.txt'});
+      expect(result.folders.single.state, ComputerFolderState.missing);
+    });
+  });
+
+  test('tells a file that is gone from one it cannot see', () async {
+    write('here.txt');
+    write('gone.txt');
+    write('taxes/form.pdf');
+    final all = (await scan()).files;
+    File('${docs.path}/gone.txt').deleteSync();
+    Directory('${docs.path}/taxes').deleteSync(recursive: true);
+
+    expect(await files().gone(all), {
+      '${docs.path}/gone.txt',
+      '${docs.path}/taxes/form.pdf',
+    });
+
+    docs.renameSync('${home.path}/unplugged');
+    expect(await files().gone(all), isEmpty);
   });
 }

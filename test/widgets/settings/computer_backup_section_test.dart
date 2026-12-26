@@ -185,6 +185,38 @@ void main() {
     expect(find.text('Too large to back up'), findsOneWidget);
   });
 
+  testWidgets('tries the listed files again', (tester) async {
+    bench.backUp([docs]);
+    bench.computer
+      ..put('$docs/a.txt', 'a')
+      ..locked.add('$docs/a.txt');
+    await pump(tester);
+    await tap(tester, key('now'));
+    expect(bench.quark.files, isEmpty);
+
+    bench.computer.locked.clear();
+    await tap(tester, key('show_skipped'));
+    await tap(tester, key('skipped_retry'));
+    expect(key('skipped_list'), findsNothing);
+    expect(bench.quark.files, hasLength(1));
+    expect(find.text('All done. 1 file is on your Quark.'), findsOneWidget);
+  });
+
+  testWidgets('asks before it uses a metered network', (tester) async {
+    bench.backUp([docs]);
+    bench.computer.put('$docs/a.txt', 'a');
+    bench.conditions.set(isMetered: true);
+    await pump(tester);
+    await tap(tester, key('now'));
+    expect(find.textContaining('may charge for what you send'), findsOneWidget);
+    await tap(tester, key('decline'));
+    expect(bench.quark.files, isEmpty);
+
+    await tap(tester, key('now'));
+    await tap(tester, key('accept'));
+    expect(bench.quark.files, hasLength(1));
+  });
+
   testWidgets('a missing folder says so on its row', (tester) async {
     bench.backUp([docs]);
     bench.computer.states[docs] = ComputerFolderState.missing;

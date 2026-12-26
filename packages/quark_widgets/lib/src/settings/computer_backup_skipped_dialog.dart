@@ -10,13 +10,15 @@ import '../theme/quark_tokens.dart';
 /// says how many are not listed. It does not close itself: [onClose] fires,
 /// and the caller that pushed it pops it.
 ///
-/// Key prefixes: `computer_backup_skipped_list` on the list and
+/// Key prefixes: `computer_backup_skipped_list` on the list,
+/// `computer_backup_skipped_retry` on Retry and
 /// `computer_backup_skipped_close` on Close.
 ///
 /// ```dart
 /// ComputerBackupSkippedDialog(
 ///   items: items,
 ///   total: run.notCopied,
+///   onRetry: retryAll,
 ///   onClose: () => Navigator.of(context).pop(),
 /// );
 /// ```
@@ -26,6 +28,7 @@ class ComputerBackupSkippedDialog extends StatelessWidget {
     required this.items,
     required this.total,
     required this.onClose,
+    this.onRetry,
     super.key,
   });
 
@@ -34,6 +37,9 @@ class ComputerBackupSkippedDialog extends StatelessWidget {
 
   /// How many files were not copied, listed here or not.
   final int total;
+
+  /// Called by Retry, which tries every file here again. Null leaves it out.
+  final VoidCallback? onRetry;
 
   /// Called by Close.
   final VoidCallback onClose;
@@ -81,6 +87,12 @@ class ComputerBackupSkippedDialog extends StatelessWidget {
           onPressed: onClose,
           child: const Text('Close'),
         ),
+        if (onRetry != null)
+          TextButton(
+            key: const ValueKey('computer_backup_skipped_retry'),
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
       ],
     );
   }

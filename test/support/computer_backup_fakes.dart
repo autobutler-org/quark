@@ -3,16 +3,19 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/computer_backup_controller.dart';
 import 'package:quark/models/computer_backup.dart';
+import 'package:quark/models/known_file.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/computer_backup_files.dart';
 import 'package:quark/services/computer_backup_ledger.dart';
+import 'package:quark/services/computer_conditions.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/utils/computer_backup_config.dart';
+import 'package:quark/utils/computer_backup_rules.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/upload_session_record.dart';
 import 'package:quark_widgets/quark_widgets.dart' show UploadTarget;
@@ -40,7 +43,9 @@ class FakeComputer implements ComputerBackupFiles {
   final List<String?> chooserOpenedIn = [];
   ComputerFolderRefusal? refusal;
 
+  /// How often every folder was read, and what the other scans looked at.
   int scans = 0;
+  final List<Map<String, Set<String>>> looks = [];
   final List<String> hashed = [];
 
   /// Called before a file is hashed or opened for sending.
@@ -77,26 +82,38 @@ class FakeComputer implements ComputerBackupFiles {
   Future<ComputerBackupScan> scan(
     List<String> folders, {
     int maxFiles = ComputerBackupConfig.maxFiles,
+    Map<String, Set<String>>? only,
   }) async {
-    scans++;
+    only == null ? scans++ : looks.add(only);
     final skips = ComputerBackupSkips();
-    skipped.forEach((path, reason) => skips.add(path, reason, limit: 200));
+    bool isAsked(String folder, String path) =>
+        only == null ||
+        only[folder]!.any(
+          (inside) => inside.isEmpty || isWithin(path, '$folder/$inside'),
+        );
+    skipped.forEach((path, reason) {
+      if (folders.any((f) => isWithin(path, f) && isAsked(f, path))) {
+        skips.add(path, reason);
+      }
+    });
     final found = <ComputerFile>[];
     final scanned = <ComputerFolderScan>[];
     for (final folder in folders) {
+      if (only != null && !only.containsKey(folder)) continue;
       final state = states[folder] ?? ComputerFolderState.read;
       var leftOut = 0;
       final unreadable = <String>{};
       for (final path in files.keys.toList()..sort()) {
         if (state != ComputerFolderState.read ||
             !path.startsWith('$folder/') ||
+            !isAsked(folder, path) ||
             skipped.containsKey(path)) {
           continue;
         }
         final relativePath = path.substring(folder.length + 1);
         if (locked.contains(path)) {
           unreadable.add(relativePath);
-          skips.add(path, ComputerBackupSkip.unreadable, limit: 200);
+          skips.add(path, ComputerBackupSkip.unreadable);
         } else if (found.length >= maxFiles) {
           leftOut++;
         } else {
@@ -125,6 +142,15 @@ class FakeComputer implements ComputerBackupFiles {
         ),
         null => null,
       };
+
+  @override
+  Future<Set<String>> gone(List<ComputerFile> asked) async => {
+    for (final file in asked)
+      if (states[file.folder] == null &&
+          !locked.contains(file.path) &&
+          !files.containsKey(file.path))
+        file.path,
+  };
 
   @override
   Future<String> hash(String path, {required int size}) async {
@@ -170,13 +196,21 @@ class FakeSource extends UploadChunkSource {
 
 /// One session the fake Quark was asked to open.
 class FakeSession {
-  FakeSession(this.path, this.size, this.serial, this.conflict, this.sha256);
+  FakeSession(
+    this.path,
+    this.size,
+    this.serial,
+    this.conflict,
+    this.sha256,
+    this.baseSha256,
+  );
 
   final String path;
   final int size;
   final String serial;
-  final UploadConflictChoice? conflict;
+  UploadConflictChoice? conflict;
   final String? sha256;
+  final String? baseSha256;
   String received = '';
 }
 
@@ -188,6 +222,23 @@ class FakeQuark implements ResumableUploadClient {
 
   /// The files on built-in storage.
   Map<String, String> get files => drives['']!;
+
+  /// The earlier versions of each file, oldest first.
+  final Map<String, List<String>> versions = {};
+
+  /// The largest file that gets earlier versions.
+  int maxVersioned = 1000;
+
+  /// Whether replacing a file fails, for want of keeping the old copy.
+  bool cannotKeep = false;
+
+  /// Called before the last chunk lands.
+  void Function()? beforeLanding;
+
+  /// Files in the home that are known by hash, and what was asked.
+  final List<KnownFile> known = [];
+  final List<Set<String>> knownAsked = [];
+  Object? knownError;
 
   final Map<String, FakeSession> _sessions = {};
   final List<FakeSession> created = [];
@@ -304,6 +355,16 @@ class FakeQuark implements ResumableUploadClient {
     return photoFolders = folders;
   }
 
+  Future<Map<String, KnownFile>> knownFiles(Iterable<String> hashes) async {
+    _reach();
+    if (knownError case final error?) throw error;
+    knownAsked.add(hashes.toSet());
+    return {
+      for (final file in known)
+        if (hashes.contains(file.hash)) file.hash: file,
+    };
+  }
+
   static String _numbered(String path, int number) {
     final dot = path.lastIndexOf('.');
     return number == 0
@@ -321,8 +382,8 @@ class FakeQuark implements ResumableUploadClient {
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
-    String? group,
     String? baseSha256,
+    String? group,
     List<String>? groupNames,
   }) async {
     _reach();
@@ -333,10 +394,36 @@ class FakeQuark implements ResumableUploadClient {
       serial ?? '',
       conflict,
       sha256,
+      baseSha256,
     );
     created.add(session);
     if (refused.contains(path)) throw const ApiException(400);
     final drive = _drive(serial);
+    if (baseSha256 != null) {
+      if (conflict != UploadConflictChoice.replace) {
+        throw const ApiException(400);
+      }
+      final current = drive[path];
+      if ((serial ?? '').isNotEmpty ||
+          (current != null && current.length > maxVersioned)) {
+        session.conflict = UploadConflictChoice.keepBoth;
+      } else if (current == null) {
+        throw const ApiException(412);
+      } else if (fakeHash(current) == sha256) {
+        return UploadSession(
+          sessionId: '',
+          offset: 0,
+          existing: true,
+          path: path,
+        );
+      } else if (fakeHash(current) != baseSha256) {
+        throw const ApiException(412);
+      } else {
+        final id = 'session-${created.length}';
+        _sessions[id] = session;
+        return UploadSession(sessionId: id, offset: 0);
+      }
+    }
     for (var n = 0; drive.containsKey(_numbered(path, n)); n++) {
       if (fakeHash(drive[_numbered(path, n)]!) == sha256) {
         return UploadSession(
@@ -370,14 +457,30 @@ class FakeQuark implements ResumableUploadClient {
     final session = _sessions[sessionId];
     if (session == null) return const ChunkSessionGone();
     chunks++;
-    session.received += (source as FakeSource).content.substring(start, end);
+    // The last chunk may be repeated.
+    if (end > session.received.length) {
+      session.received += (source as FakeSource).content.substring(start, end);
+    }
     if (end < totalSize) return ChunkAccepted(offset: end, complete: false);
+    beforeLanding?.call();
+    final replaces = session.conflict == UploadConflictChoice.replace;
+    if (replaces && cannotKeep) {
+      return const ChunkRejected(statusCode: 500, message: 'not kept');
+    }
     _sessions.remove(sessionId);
     if (damaged > 0 || fakeHash(session.received) != session.sha256) {
       damaged--;
       return const ChunkRejected(statusCode: 422, message: '');
     }
     final drive = _drive(session.serial);
+    if (replaces) {
+      final current = drive[session.path];
+      if (current == null || fakeHash(current) != session.baseSha256) {
+        return const ChunkRejected(statusCode: 412, message: '');
+      }
+      (versions[session.path] ??= []).add(current);
+      drive.remove(session.path);
+    }
     var n = 0;
     while (drive.containsKey(_numbered(session.path, n))) {
       n++;
@@ -416,6 +519,14 @@ class FakeQuark implements ResumableUploadClient {
   Future<bool> wasCanceled(String sessionId) async => false;
 }
 
+/// What the computer says about its network and battery, as a test sets it.
+class FakeConditions extends ComputerConditions {
+  void set({bool? isMetered, bool? isSavingPower}) =>
+      report(isMetered: isMetered, isSavingPower: isSavingPower);
+
+  void wake() => woke();
+}
+
 /// One computer, one Quark and what the app keeps between runs. [build]
 /// makes a controller over them, a second one being the app started again.
 class ComputerBackupBench {
@@ -426,6 +537,11 @@ class ComputerBackupBench {
   ComputerBackupSettings settings = const ComputerBackupSettings();
   ({String key, String home})? account = (key: 'quark-ada', home: '/users/ada');
   bool isAdmin = true;
+  bool isOffline = false;
+
+  /// Tells the time instead of [now] while set.
+  DateTime Function()? clock;
+  final FakeConditions conditions = FakeConditions();
   UploadTarget? picked;
   DateTime now = DateTime(2026, 12, 26, 9);
 
@@ -448,28 +564,34 @@ class ComputerBackupBench {
     );
   }
 
-  ComputerBackupController build({int maxFiles = 100000}) =>
-      ComputerBackupController(
-        files: () => computer,
-        client: quark,
-        stat: quark.stat,
-        move: quark.move,
-        setModifiedTime: quark.setModifiedTime,
-        listDevices: quark.listDevices,
-        resolveSerial: ({required pick, bool chooseDevice = false}) async =>
-            picked?.serial,
-        getPhotoFolders: quark.getPhotoFolders,
-        setPhotoFolders: quark.setPhotoFolders,
-        openLedger: (_) async => ledger,
-        openSessions: (_) async => sessions,
-        loadSettings: (_) async => settings,
-        saveSettings: (_, saved) async => settings = saved,
-        account: () => account,
-        isAdmin: () => isAdmin,
-        isSupported: () => true,
-        now: () => now,
-        maxFiles: maxFiles,
-        chunkSizeBytes: 4,
-        chunkRetryBackoff: Duration.zero,
-      );
+  ComputerBackupController build({
+    int maxFiles = 100000,
+    bool isSupported = true,
+  }) => ComputerBackupController(
+    files: () => computer,
+    client: quark,
+    stat: quark.stat,
+    move: quark.move,
+    setModifiedTime: quark.setModifiedTime,
+    listDevices: quark.listDevices,
+    resolveSerial: ({required pick, bool chooseDevice = false}) async =>
+        picked?.serial,
+    getPhotoFolders: quark.getPhotoFolders,
+    setPhotoFolders: quark.setPhotoFolders,
+    knownFiles: quark.knownFiles,
+    conditions: conditions,
+    isOffline: () => isOffline,
+    openLedger: (_) async => ledger,
+    openSessions: (_) async => sessions,
+    loadSettings: (_) async => settings,
+    saveSettings: (_, saved) async => settings = saved,
+    account: () => account,
+    isAdmin: () => isAdmin,
+    isSupported: () => isSupported,
+    now: () => clock?.call() ?? now,
+    maxVersionedBytes: quark.maxVersioned,
+    maxFiles: maxFiles,
+    chunkSizeBytes: 4,
+    chunkRetryBackoff: Duration.zero,
+  );
 }

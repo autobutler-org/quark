@@ -152,8 +152,8 @@ class ComputerBackupPanel extends StatelessWidget {
       children: [
         const Text(
           'Copies new and changed files from the folders you choose to your '
-          "Quark. Deleting a file here doesn't delete it there. Hidden files "
-          'are left out.',
+          'Quark, by itself while this app is open. Deleting a file here '
+          "doesn't delete it there. Hidden files are left out.",
         ),
         gap,
         Text('An admin of your Quark can open these files.', style: muted),

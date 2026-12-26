@@ -53,5 +53,27 @@ void main() {
       find.byKey(const ValueKey('computer_backup_skipped_close')),
     );
     expect(closed, 1);
+    expect(
+      find.byKey(const ValueKey('computer_backup_skipped_retry')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('offers to try them again', (tester) async {
+    var retried = 0;
+    await pumpAt(
+      tester,
+      ComputerBackupSkippedDialog(
+        items: items,
+        total: 2,
+        onRetry: () => retried++,
+        onClose: () {},
+      ),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('computer_backup_skipped_retry')),
+    );
+    expect(retried, 1);
   });
 }

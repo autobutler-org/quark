@@ -2,8 +2,9 @@
 
 <!-- cspell:ignore crdownload opdownload inotify UPower venv pycache CACHEDIR pyvenv rebuildable -->
 
-**Status: Accepted, partly built** (#5573, part of #5562): choosing folders and **Back up now** work in the Linux app
-(#5574), and the rest does not exist yet. The owner answered the three
+**Status: Accepted, partly built** (#5573, part of #5562): the Linux app backs up chosen folders on **Back up now**
+(#5574) and by itself while it runs (#5575). A status across devices (#5579), running with the window closed (#5578),
+and macOS and Windows (#5580) do not exist yet. The owner answered the three
 [questions](#what-the-owner-decided) on 2026-12-26. The work is in the tickets under [Tickets](#tickets).
 
 ## The problem
@@ -30,7 +31,7 @@ setting**.
 
 ## What exists to build on
 
-Read from `main` at `de2e74c`. Nothing was run on a device for this document.
+Read from `main` at `de2e74c`, before any of this was built. Nothing was run on a device for this document.
 
 | Piece | What it gives | What is missing for this |
 | --- | --- | --- |
@@ -109,7 +110,7 @@ the SHA-256 of the copy it sent last. Three things have to hold, and the Quark e
 
 1. **The copy on the Quark is still the one this computer sent.** If someone edited it on the Quark, the session is
    refused, and the computer's file lands beside it under a numbered name. From then on the computer updates its own
-   copy and leaves the edited one alone. This needs `baseSha256` on upload sessions.
+   copy and leaves the edited one alone. This is what `baseSha256` on upload sessions is for.
 2. **The old copy was kept first.** `BeforeSave` logs a failed snapshot and lets the save go ahead, which suits an
    editor. A backup must refuse instead.
 3. **The snapshot is not skipped for being too soon.** Automatic versions are limited to one per file every 10
@@ -122,6 +123,7 @@ old version of a changed file is not kept forever**, and the copy never says it 
 Where the Quark cannot keep a version, on a USB drive or for a file over 256 MiB, both copies stay under numbered names.
 A large file that changes daily would fill the drive that way, so a file over 256 MiB is sent at most once a day, and
 after three copies it is listed as "Changes too often to back up" until the person deletes a copy or chooses **Retry**.
+The three-copy limit holds for every file on a USB drive too, where nothing else would stop the copies from piling up.
 
 ### A renamed or moved file
 
@@ -147,19 +149,27 @@ replaced. The app stops, says so, and asks whether to back everything up again.
 A PDF in Downloads may already sit in the person's Documents on the Quark. Skipping it saves space, but the backup then
 depends on that other file. So a match counts only when it is **in the account's own home**, not in a folder someone
 else shared and could delete. The record says where the match is, and if it later goes away, the computer's file is
-sent. This narrows #5577, which today would count any file the account can read.
+sent. A match has to be on the drive the backup goes to, and not inside `Computer backup`, where another computer's
+copy could go away with that computer. A match is never replaced: when the computer's file changes, it is sent as a new
+file.
 
 ## When it runs
 
-- **At first** only when the person presses **Back up now** (#5574).
-- **Then by itself while the app runs** (#5575). A changed file is sent once its size and time have held still for 30
+- **When the person presses Back up now** (#5574). That run does not wait for a file to be left alone, or for a battery
+  to charge.
+- **By itself while the app runs** (#5575), for folders whose first copy the person agreed to. A changed file is sent once its size and time have held still for 30
   seconds. If it changes while being sent, the SHA-256 check refuses it and it is tried again later.
 - **A full scan** at start, after waking from sleep, and every 6 hours, because folder watching misses events. Only
   files whose size or time changed are read again.
 - **With the window closed** when the person turns that on (#5578).
 
 On Linux, Dart's `Directory.watch` does not watch subfolders, so each one needs its own watch and the system limits how
-many there are. When the limit is reached the app scans every 15 minutes instead and says so in the log.
+many there are. When the limit is reached the app gives its watches back, since other programs share the limit, scans
+every 15 minutes instead, and says so in the log. The watches live in an isolate, which reports once a second. A change
+is looked up by its path, so one saved file does not read every folder: with 100,000 files in 5,000 folders, setting up
+the watches took half a second, a scan that found nothing to send about one, and one changed file under 50 ms.
+
+**Stop** also stops the runs that start by themselves, until **Back up now** or until the app is started again.
 
 ### Network and battery
 
@@ -174,8 +184,7 @@ many there are. When the limit is reached the app scans every 15 minutes instead
 
 On Linux both answers come over D-Bus: NetworkManager's `Metered` property, where "yes" and "guess-yes" both count, and
 UPower. NetworkManager recognizes an Android hotspot from a hint the phone sends; an iPhone hotspot may not be
-recognized, and this has to be tried. A computer without NetworkManager counts as not metered. The `dbus` Dart package
-is already resolved through other plugins, and using it directly makes it a listed dependency.
+recognized, and this has to be tried. A computer without NetworkManager counts as not metered.
 
 ## Staying within a small Quark
 

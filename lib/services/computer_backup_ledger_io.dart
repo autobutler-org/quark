@@ -11,6 +11,9 @@ import 'package:quark/services/computer_backup_ledger.dart';
 /// are, and a line cut short by the app being killed is skipped on the next
 /// read rather than spoiling the rest. A line lost to a power cut costs
 /// little: the Quark recognizes the file when it is offered again.
+///
+/// Files that change every day leave old lines behind, so [open] writes the
+/// file again without them once they outnumber the ones that count (#5575).
 class FileComputerBackupLedger extends ComputerBackupLedger {
   FileComputerBackupLedger._(this.file);
 
@@ -22,7 +25,9 @@ class FileComputerBackupLedger extends ComputerBackupLedger {
         .openRead()
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter());
+    var read = 0;
     await for (final line in lines) {
+      read++;
       try {
         final decoded = jsonDecode(line);
         if (decoded is Map<String, dynamic>) ledger.apply(decoded);
@@ -31,7 +36,29 @@ class FileComputerBackupLedger extends ComputerBackupLedger {
         continue;
       }
     }
+    final needed = ledger.lines.length;
+    if (read > 2 * needed + _spareLines) await ledger._rewriteFile();
     return ledger;
+  }
+
+  /// How many old lines are always left alone.
+  static const int _spareLines = 1000;
+
+  /// Writes the record to a file beside it and puts that in its place, so
+  /// being cut off leaves one or the other whole.
+  Future<void> _rewriteFile() async {
+    final fresh = File('${file.path}.new');
+    try {
+      final sink = fresh.openWrite();
+      for (final line in lines) {
+        sink.write('\n${jsonEncode(line)}');
+      }
+      await sink.flush();
+      await sink.close();
+      await fresh.rename(file.path);
+    } on FileSystemException catch (e) {
+      debugPrint('[computer_backup_ledger_io.dart] Not rewritten: $e');
+    }
   }
 
   /// Where the record is kept.

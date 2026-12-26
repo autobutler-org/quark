@@ -14,7 +14,7 @@ import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Back up folders from this computer section of Settings (#5574): the
+/// The Back up folders from this computer section of Settings (#5574, #5575): the
 /// package [ComputerBackupPanel] over [ComputerBackupController].
 ///
 /// App-coupled: it reads and drives the controller, asks before backup is
@@ -194,6 +194,8 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
     switch (_controller.status.phase) {
       case ComputerBackupPhase.confirmCopy when yes:
         await _controller.confirmCopy();
+      case ComputerBackupPhase.confirmMetered when yes:
+        await _controller.confirmMetered();
       case ComputerBackupPhase.nameTaken when yes:
         await _controller.useExistingFolder();
       case ComputerBackupPhase.nameTaken:
@@ -205,21 +207,32 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
     }
   }
 
-  Future<void> _showSkipped(ComputerBackupRun run) =>
-      QuarkWidget.showDialog<void>(
-        context,
-        builder: (dialogContext) => ComputerBackupSkippedDialog(
-          items: [
-            for (final item in run.listed)
-              ComputerBackupSkippedItem(
-                path: item.path,
-                reason: Errors.computerBackupSkip(item.reason),
-              ),
-          ],
-          total: run.notCopied,
-          onClose: () => Navigator.of(dialogContext).pop(),
-        ),
-      );
+  Future<void> _showSkipped(
+    ComputerBackupRun run,
+  ) => QuarkWidget.showDialog<void>(
+    context,
+    builder: (dialogContext) => ComputerBackupSkippedDialog(
+      items: [
+        for (final item in run.listed)
+          ComputerBackupSkippedItem(
+            path: item.path,
+            reason: Errors.computerBackupSkip(item.reason),
+          ),
+      ],
+      total: run.notCopied,
+      // One that is too large stays so however often it is tried.
+      onRetry:
+          run.listed.any((item) => item.reason != ComputerBackupSkip.tooLarge)
+          ? () {
+              Navigator.of(dialogContext).pop();
+              unawaited(
+                _controller.retry([for (final item in run.listed) item.path]),
+              );
+            }
+          : null,
+      onClose: () => Navigator.of(dialogContext).pop(),
+    ),
+  );
 
   static const _shortcutLabels = {
     ComputerFolderShortcut.downloads: 'Downloads',

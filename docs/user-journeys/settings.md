@@ -1383,9 +1383,10 @@ such as Documents.
 4. Read how many files there are, how big they are and how much room the Quark has, and tap **Start copying**
    (`computer_backup_accept`).
 5. When it is done, open `Computer backup/<computer name>/Documents` in Files.
-6. Change one file, rename another, and tap **Back up now** again.
-7. Tap **Name of this computer** (`computer_backup_name`) and give it another name.
-8. Tap **Remove** beside the folder (`computer_backup_remove_<path>`) and confirm.
+6. Change one file, rename another, save a new one, and leave the app open for a minute or two.
+7. Tap **Back up now** while the computer is on a phone's hotspot or another network marked as metered.
+8. Tap **Name of this computer** (`computer_backup_name`) and give it another name.
+9. Tap **Remove** beside the folder (`computer_backup_remove_<path>`) and confirm.
 
 **Expected result:**
 
@@ -1394,8 +1395,22 @@ such as Documents.
 - The first copy from a folder starts only after **Start copying**. **Not now** copies nothing.
 - The files are on the Quark in the same folders as on the computer, with their own modified dates. Two are sent at a
   time, and **Stop** (`computer_backup_stop`) ends the run. The next run carries on, also inside a large file.
-- A second run with no changes sends nothing. The changed file is a second, numbered copy. The renamed file is moved on
-  the Quark, not sent again.
+- While the app is open, new and changed files are sent by themselves once they have been left alone for 30 seconds,
+  and one file at most every 10 minutes. Every folder is also read when the app starts, after the computer wakes, and
+  every 6 hours, or every 15 minutes when the system allows no more watched folders. A run with no changes sends
+  nothing.
+- The changed file has taken the place of the old copy, which is in its version history (JN-FB-055). The renamed file
+  is moved on the Quark, not sent again. A file somebody changed on the Quark is left alone, and the computer's own
+  copy lands beside it under a numbered name and is the one updated from then on.
+- A file deleted on the Quark is not sent again until it changes on the computer.
+- A file the account already has somewhere else on the same drive is not sent. If that one goes away, it is.
+- On a USB drive, and for files over 256 MiB, a changed file is a second, numbered copy. A file over 256 MiB is sent at
+  most once a day. After three copies the file is listed as **Changes too often to back up** until a copy is deleted or
+  **Retry** (`computer_backup_skipped_retry`) is tapped.
+- Nothing runs by itself on a metered network, on a battery below 20%, in the power-saving mode, or while the Quark is
+  out of reach. The section says what it waits for and carries on by itself afterwards. **Back up now** on a metered
+  network asks first, and goes ahead on a low battery.
+- **Stop** also keeps it from starting by itself until **Back up now** is tapped or the app is started again.
 - Hidden files, unfinished downloads and temporary files are left out. Links, empty files and folders that apps can make
   again are counted. Files over 4 GiB and files that could not be read are listed with the reason under **Show files
   that were not copied** (`computer_backup_show_skipped`).
@@ -1412,5 +1427,6 @@ such as Documents.
 
 **Notes:** Backed by `ComputerBackupController`, `ComputerBackupFiles`, `ComputerBackupLedger`, `VerifiedUploader`,
 `ComputerBackupSection`, and the `quark_widgets` components `ComputerBackupPanel` and `ComputerBackupSkippedDialog`
-(#5574). The record of what was sent is on the computer, one file per Quark and account. It runs only when **Back up
-now** is pressed; running by itself is #5575. At most 100,000 files are backed up from one computer.
+(#5574). `ComputerBackupScheduler`, `ComputerFolderWatcher` and `ComputerConditions` run it by itself while the app is
+open (#5575). The record of what was sent is on the computer, one file per Quark and account. At most 100,000 files are
+backed up from one computer.

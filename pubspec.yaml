@@ -49,6 +49,10 @@ dependencies:
   # Keeps the screen on during an in-app slideshow (#4179). Already in the
   # resolution through video_player_media_kit.
   wakelock_plus: ^1.8.0
+  # NetworkManager, UPower and logind on Linux, for folder backup to wait on a
+  # metered network or a low battery (#5575). Already in the resolution
+  # through file_picker and others.
+  dbus: ^0.7.15
   web: ^1.1.1
   photo_manager: ^3.12.0
   desktop_drop: ^0.9.0
