@@ -10146,11 +10146,79 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'OpdsSetupSectionCard (network drive)',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: OpdsSetupSectionCard(
+        copy: DeviceAppCopy.networkDrive,
+        devices: const [
+          OpdsDeviceItem(
+            id: '1',
+            label: 'Living room Mac',
+            prefix: 'K7M9',
+            createdLabel: '2 days ago',
+            lastUsedLabel: 'Last used 5m ago',
+            accessLabel: 'Can view and change files',
+          ),
+          OpdsDeviceItem(
+            id: '2',
+            label: 'Work laptop',
+            prefix: 'R3WT',
+            createdLabel: '1 week ago',
+            lastUsedLabel: 'Never used',
+            accessLabel: 'View only',
+          ),
+        ],
+        onAddDevice: () => log('OpdsSetupSectionCard.onAddDevice'),
+        onRemoveDevice: (id) => log('OpdsSetupSectionCard.onRemoveDevice($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'OpdsSetupCreateDialog',
     group: 'Settings',
     build: (context, log) => OpdsSetupCreateDialog(
       onSubmit: (label, _) => log('OpdsSetupCreateDialog.onSubmit($label)'),
       onCancel: () => log('OpdsSetupCreateDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'OpdsSetupCreateDialog (network drive)',
+    group: 'Settings',
+    build: (context, log) => OpdsSetupCreateDialog(
+      copy: DeviceAppCopy.networkDrive,
+      accessOptions: const [
+        DeviceAccessOption(
+          id: 'dav:read-write',
+          label: 'Can view and change files',
+        ),
+        DeviceAccessOption(id: 'dav:read', label: 'View only'),
+      ],
+      selectedAccess: 'dav:read-write',
+      onAccessChanged: (id) =>
+          log('OpdsSetupCreateDialog.onAccessChanged($id)'),
+      onSubmit: (label, _) => log('OpdsSetupCreateDialog.onSubmit($label)'),
+      onCancel: () => log('OpdsSetupCreateDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'NetworkDriveSwitchCard',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: NetworkDriveSwitchCard(
+        enabled: false,
+        onChanged: (on) => log('NetworkDriveSwitchCard.onChanged($on)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'NetworkDriveSwitchCard (member)',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: const NetworkDriveSwitchCard(enabled: true),
     ),
   ),
   GalleryEntry(
