@@ -138,7 +138,7 @@ class VideoEditController extends ChangeNotifier {
       _draft.crop != _saved.edits.crop ||
       _draft.color != _saved.edits.color;
 
-  /// Whether the Rotate & Flip reset button should be enabled.
+  /// Whether the Rotate reset button should be enabled.
   bool get canResetRotate =>
       _pendingRotateDelta != 0 ||
       _draft.flipHorizontal ||
@@ -184,7 +184,7 @@ class VideoEditController extends ChangeNotifier {
     _notify();
   }
 
-  /// Switches between Rotate & Flip, Crop, and Color panels.
+  /// Switches between Rotate, Crop, and Color panels.
   void setTool(VideoEditTool next) {
     if (_tool == next) return;
     _tool = next;

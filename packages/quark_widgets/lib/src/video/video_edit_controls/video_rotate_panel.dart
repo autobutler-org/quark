@@ -2,15 +2,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../../theme/quark_tokens.dart';
+import 'video_edit_action_tile.dart';
+import 'video_edit_panel_footer.dart';
 
-/// The Rotate & Flip panel of [VideoEditControls]: quarter-turn buttons,
-/// sideways/upside-down flip toggles, reset, and a plain-language note about
-/// how edits are saved (#4210).
+/// The Rotate panel of [VideoEditControls]: one row of four equal tiles, the
+/// two quarter turns then the two flip toggles, above a line that says how
+/// the video is turned, Reset, and a plain-language note about how edits are
+/// saved (#4210).
 ///
 /// Key prefixes: `video_edit_turn_left`, `video_edit_turn_right`,
 /// `video_edit_flip_h`, `video_edit_flip_v`, `video_edit_rotate_reset`.
 class VideoRotatePanel extends StatelessWidget {
-  /// Creates the Rotate & Flip panel.
+  /// Creates the Rotate panel.
   const VideoRotatePanel({
     required this.turnDegrees,
     required this.flipHorizontal,
@@ -72,63 +75,57 @@ class VideoRotatePanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Wrap(
-          spacing: tokens.spacingSm,
-          runSpacing: tokens.spacingSm,
-          alignment: WrapAlignment.center,
-          children: [
-            OutlinedButton.icon(
-              key: const ValueKey('video_edit_turn_left'),
-              onPressed: onTurnLeft,
-              icon: const Icon(
-                QuarkIcons.rotate_90_degrees_ccw_outlined,
-                size: 18,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: tokens.spacingSm,
+            children: [
+              Expanded(
+                child: VideoEditActionTile(
+                  key: const ValueKey('video_edit_turn_left'),
+                  icon: QuarkIcons.rotate_90_degrees_ccw_outlined,
+                  label: 'Turn left',
+                  onPressed: onTurnLeft,
+                ),
               ),
-              label: const Text('Turn left'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('video_edit_turn_right'),
-              onPressed: onTurnRight,
-              icon: const Icon(
-                QuarkIcons.rotate_90_degrees_cw_outlined,
-                size: 18,
+              Expanded(
+                child: VideoEditActionTile(
+                  key: const ValueKey('video_edit_turn_right'),
+                  icon: QuarkIcons.rotate_90_degrees_cw_outlined,
+                  label: 'Turn right',
+                  onPressed: onTurnRight,
+                ),
               ),
-              label: const Text('Turn right'),
-            ),
-            FilterChip(
-              key: const ValueKey('video_edit_flip_h'),
-              avatar: const Icon(QuarkIcons.flip, size: 18),
-              label: const Text('Flip sideways'),
-              selected: flipHorizontal,
-              onSelected: (_) => onToggleFlipHorizontal(),
-            ),
-            FilterChip(
-              key: const ValueKey('video_edit_flip_v'),
-              avatar: const Icon(QuarkIcons.flip, size: 18),
-              label: const Text('Flip upside down'),
-              selected: flipVertical,
-              onSelected: (_) => onToggleFlipVertical(),
-            ),
-            TextButton.icon(
-              key: const ValueKey('video_edit_rotate_reset'),
-              onPressed: onReset,
-              icon: const Icon(QuarkIcons.restart, size: 18),
-              label: const Text('Reset'),
-            ),
-          ],
-        ),
-        SizedBox(height: tokens.spacingSm),
-        Text(
-          _turnSummary,
-          textAlign: TextAlign.center,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground),
+              Expanded(
+                child: VideoEditActionTile(
+                  key: const ValueKey('video_edit_flip_h'),
+                  icon: QuarkIcons.flip,
+                  label: 'Flip sideways',
+                  selected: flipHorizontal,
+                  onPressed: onToggleFlipHorizontal,
+                ),
+              ),
+              Expanded(
+                child: VideoEditActionTile(
+                  key: const ValueKey('video_edit_flip_v'),
+                  icon: QuarkIcons.flip,
+                  iconQuarterTurns: 1,
+                  label: 'Flip upside down',
+                  selected: flipVertical,
+                  onPressed: onToggleFlipVertical,
+                ),
+              ),
+            ],
+          ),
         ),
         SizedBox(height: tokens.spacingXs),
+        VideoEditPanelFooter(
+          message: _turnSummary,
+          resetKey: const ValueKey('video_edit_rotate_reset'),
+          onReset: onReset,
+        ),
         Text(
           note,
-          textAlign: TextAlign.center,
           style: Theme.of(
             context,
           ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground),

@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/video_edit.dart';
 
-/// One labeled slider row in [VideoColorPanel] (#4210).
+/// One slider row in [VideoColorPanel]: the name, the slider and its value
+/// on a single line, with fixed name and value widths so the sliders of
+/// every row start and end together (#4210).
 ///
 /// Key: [sliderKey] on the [Slider].
 class VideoColorSlider extends StatelessWidget {
@@ -14,6 +16,12 @@ class VideoColorSlider extends StatelessWidget {
     required this.onChanged,
     super.key,
   });
+
+  /// Width kept for the name, wide enough for the longest one.
+  static const double labelWidth = 84;
+
+  /// Width kept for the value, wide enough for a signed three-digit number.
+  static const double valueWidth = 40;
 
   /// Plain-language slider name (for example "Brightness").
   final String label;
@@ -29,29 +37,29 @@ class VideoColorSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(label)),
-            Text(
-              VideoColorValues.formatSlider(value),
-              style: const TextStyle(
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
+        SizedBox(width: labelWidth, child: Text(label)),
+        Expanded(
+          child: Slider(
+            key: sliderKey,
+            min: -1,
+            max: 1,
+            divisions: 200,
+            value: value.clamp(-1.0, 1.0),
+            label: label,
+            onChanged: onChanged,
+          ),
         ),
-        Slider(
-          key: sliderKey,
-          min: -1,
-          max: 1,
-          divisions: 200,
-          value: value.clamp(-1.0, 1.0),
-          label: label,
-          onChanged: onChanged,
+        SizedBox(
+          width: valueWidth,
+          child: Text(
+            VideoColorValues.formatSlider(value),
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
       ],
     );

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -189,6 +190,81 @@ void main() {
       }
     });
 
+    testBothViewports('lines the turn and flip buttons up in one row', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(child: _controls(VideoEditTool.rotate)),
+        size: size,
+      );
+
+      final tiles = [
+        for (final key in const [
+          'video_edit_turn_left',
+          'video_edit_turn_right',
+          'video_edit_flip_h',
+          'video_edit_flip_v',
+        ])
+          tester.getRect(find.byKey(ValueKey(key))),
+      ];
+      expect({for (final tile in tiles) tile.top}, hasLength(1));
+      expect({for (final tile in tiles) tile.height}, hasLength(1));
+      expect({for (final tile in tiles) tile.width.round()}, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keeps every tab label whole on a phone', (tester) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(child: _controls(VideoEditTool.rotate)),
+        size: narrowViewport,
+      );
+
+      for (final key in const [
+        'video_edit_tab_rotate',
+        'video_edit_tab_crop',
+        'video_edit_tab_color',
+      ]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.byKey(ValueKey(key)),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: key);
+      }
+    });
+
+    testWidgets('every panel stays short on a phone', (tester) async {
+      for (final tool in VideoEditTool.values) {
+        await pumpAt(
+          tester,
+          SingleChildScrollView(child: _controls(tool)),
+          size: narrowViewport,
+        );
+        expect(
+          tester.getSize(find.byType(VideoEditControls)).height,
+          lessThanOrEqualTo(310),
+          reason: tool.name,
+        );
+      }
+    });
+
+    testWidgets('marks a flip that is on as selected', (tester) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(child: _controls(VideoEditTool.rotate)),
+      );
+
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('video_edit_flip_h'))),
+        isSemantics(isSelected: true, hasSelectedState: true),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('video_edit_flip_v'))),
+        isSemantics(isSelected: false, hasSelectedState: true),
+      );
+    });
+
     testWidgets('dispatches rotate, crop preset, and color callbacks', (
       tester,
     ) async {
@@ -245,3 +321,25 @@ void main() {
     });
   });
 }
+
+VideoEditControls _controls(VideoEditTool tool) => VideoEditControls(
+  tool: tool,
+  turnDegrees: 90,
+  edits: const VideoPlaybackEdits(
+    flipHorizontal: true,
+    crop: VideoCropRect(left: 0.1, top: 0.1, right: 0.9, bottom: 0.9),
+    color: VideoColorValues(exposure: 0.2),
+  ),
+  cropAspect: VideoCropAspect.sixteenNine,
+  canBakeRotation: true,
+  onToolChanged: (_) {},
+  onTurnLeft: () {},
+  onTurnRight: () {},
+  onToggleFlipHorizontal: () {},
+  onToggleFlipVertical: () {},
+  onResetRotate: () {},
+  onCropAspectChanged: (_) {},
+  onResetCrop: () {},
+  onColorChanged: (_) {},
+  onResetColor: () {},
+);

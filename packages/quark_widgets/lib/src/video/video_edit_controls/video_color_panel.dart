@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/video_edit.dart';
 import 'video_color_slider.dart';
+import 'video_edit_panel_footer.dart';
 
 /// The Color panel of [VideoEditControls]: plain-language sliders for
-/// Brightness, Contrast, Color, and Warmth, plus Reset color (#4210).
+/// Brightness, Contrast, Color, and Warmth, one row each, above Reset
+/// (#4210).
 ///
 /// Key prefixes: `video_edit_slider_exposure`, `video_edit_slider_contrast`,
 /// `video_edit_slider_saturation`, `video_edit_slider_warmth`,
@@ -58,14 +59,10 @@ class VideoColorPanel extends StatelessWidget {
           sliderKey: const ValueKey('video_edit_slider_warmth'),
           onChanged: (v) => onChanged(color.copyWith(warmth: v)),
         ),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: TextButton.icon(
-            key: const ValueKey('video_edit_color_reset'),
-            onPressed: color.isIdentity ? null : onReset,
-            icon: const Icon(QuarkIcons.restart, size: 18),
-            label: const Text('Reset color'),
-          ),
+        VideoEditPanelFooter(
+          message: color.isIdentity ? 'Original color' : 'Color changed',
+          resetKey: const ValueKey('video_edit_color_reset'),
+          onReset: color.isIdentity ? null : onReset,
         ),
       ],
     );

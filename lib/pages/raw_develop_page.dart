@@ -114,51 +114,41 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
             onToggleOriginal: controller.toggleOriginal,
             child: Scaffold(
               body: SafeArea(
-                child: Column(
-                  children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: PhotoEditHistoryBar(
-                        onUndo: controller.canUndo ? controller.undo : null,
-                        onRedo: controller.canRedo ? controller.redo : null,
-                        showingOriginal: controller.showingOriginal,
-                        onShowOriginalChanged: controller.setShowingOriginal,
-                      ),
+                child: QuarkMediaEditLayout(
+                  header: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: PhotoEditHistoryBar(
+                      onUndo: controller.canUndo ? controller.undo : null,
+                      onRedo: controller.canRedo ? controller.redo : null,
+                      showingOriginal: controller.showingOriginal,
+                      onShowOriginalChanged: controller.setShowingOriginal,
                     ),
-                    Expanded(
-                      flex: 3,
-                      child: PhotoAdjustPreview(
-                        image: controller.shownPreview,
-                        isUpdating: controller.isPreviewing,
-                        error: previewError == null
-                            ? null
-                            : Errors.rawDevelop(
-                                previewError,
-                                'develop the RAW photo',
-                              ),
-                      ),
-                    ),
-                    Flexible(
-                      flex: 2,
-                      child: SingleChildScrollView(
-                        child: RawDevelopControls(
-                          recipe: controller.recipe,
-                          autoOn: controller.isAutoOn,
-                          autoLoading: controller.isAutoLoading,
-                          onAuto: _toggleAuto,
-                          onChanged: controller.setRecipe,
-                          onChangeEnd: controller.endAdjusting,
-                        ),
-                      ),
-                    ),
-                    PhotoEditFinishBar(
-                      hasChanges: controller.canFinish,
-                      isSaving: controller.isSaving,
-                      onCancel: _cancel,
-                      onSaveCopy: _saveCopy,
-                      onSave: controller.hasUnsavedChanges ? _saveRecipe : null,
-                    ),
-                  ],
+                  ),
+                  canvas: PhotoAdjustPreview(
+                    image: controller.shownPreview,
+                    isUpdating: controller.isPreviewing,
+                    error: previewError == null
+                        ? null
+                        : Errors.rawDevelop(
+                            previewError,
+                            'develop the RAW photo',
+                          ),
+                  ),
+                  controls: RawDevelopControls(
+                    recipe: controller.recipe,
+                    autoOn: controller.isAutoOn,
+                    autoLoading: controller.isAutoLoading,
+                    onAuto: _toggleAuto,
+                    onChanged: controller.setRecipe,
+                    onChangeEnd: controller.endAdjusting,
+                  ),
+                  finishBar: PhotoEditFinishBar(
+                    hasChanges: controller.canFinish,
+                    isSaving: controller.isSaving,
+                    onCancel: _cancel,
+                    onSaveCopy: _saveCopy,
+                    onSave: controller.hasUnsavedChanges ? _saveRecipe : null,
+                  ),
                 ),
               ),
             ),

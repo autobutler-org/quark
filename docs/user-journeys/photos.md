@@ -3416,7 +3416,7 @@ matching lens EXIF.
 
 1. Open the video in the video viewer and open the **More options** menu.
 2. Choose **Edit video**.
-3. Under **Rotate & Flip**, turn the clip left or right by quarter turns, or flip it sideways or upside down.
+3. Under **Rotate**, turn the clip left or right by quarter turns, or flip it sideways or upside down.
 4. Switch to **Crop**, pick an aspect preset (**Free**, **Original**, **Square (1:1)**, **4:3**, **3:2**, **16:9**,
    or **9:16**), or drag the corners on the video to frame it.
 5. Switch to **Color** and adjust **Brightness**, **Contrast**, **Color**, and **Warmth**.

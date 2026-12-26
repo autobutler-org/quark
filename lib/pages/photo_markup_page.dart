@@ -147,59 +147,49 @@ class _PhotoMarkupPageState extends State<PhotoMarkupPage> {
           },
           child: Scaffold(
             body: SafeArea(
-              child: Column(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: PhotoMarkupCanvas(
-                      image: controller.preview,
-                      error: loadError == null
-                          ? null
-                          : Errors.photoEdit(loadError, 'load the photo'),
-                      marks: controller.marks,
-                      tool: controller.tool,
-                      color: controller.color,
-                      width: controller.width,
-                      onMarkDrawn: controller.addMark,
-                      onMarkErased: controller.erase,
-                      signature: controller.signature,
-                      onSignaturePlaced: controller.placeSignature,
-                      onTextPlaced: _placeText,
-                      onTextTapped: _editText,
-                      onTextMoved: controller.moveText,
-                    ),
-                  ),
-                  Flexible(
-                    flex: 2,
-                    child: SingleChildScrollView(
-                      child: PhotoMarkupControls(
-                        tool: controller.tool,
-                        color: controller.color,
-                        width: controller.width,
-                        onToolChanged: _setTool,
-                        onColorChanged: controller.setColor,
-                        onWidthChanged: controller.setWidth,
-                        textSize: controller.textSize,
-                        onTextSizeChanged: controller.setTextSize,
-                        onUndo: controller.canUndo ? controller.undo : null,
-                        onRedo: controller.canRedo ? controller.redo : null,
-                        hasSignature: controller.signature != null,
-                        onDrawSignature: _drawSignature,
-                      ),
-                    ),
-                  ),
-                  PhotoEditFinishBar(
-                    hasChanges: controller.hasChanges && loadError == null,
-                    isSaving: controller.isSaving,
-                    onCancel: _cancel,
-                    onSaveCopy: controller.canSaveCopy
-                        ? () => _save(asCopy: true)
-                        : null,
-                    onSave: controller.canSaveOver
-                        ? () => _save(asCopy: false)
-                        : null,
-                  ),
-                ],
+              child: QuarkMediaEditLayout(
+                canvas: PhotoMarkupCanvas(
+                  image: controller.preview,
+                  error: loadError == null
+                      ? null
+                      : Errors.photoEdit(loadError, 'load the photo'),
+                  marks: controller.marks,
+                  tool: controller.tool,
+                  color: controller.color,
+                  width: controller.width,
+                  onMarkDrawn: controller.addMark,
+                  onMarkErased: controller.erase,
+                  signature: controller.signature,
+                  onSignaturePlaced: controller.placeSignature,
+                  onTextPlaced: _placeText,
+                  onTextTapped: _editText,
+                  onTextMoved: controller.moveText,
+                ),
+                controls: PhotoMarkupControls(
+                  tool: controller.tool,
+                  color: controller.color,
+                  width: controller.width,
+                  onToolChanged: _setTool,
+                  onColorChanged: controller.setColor,
+                  onWidthChanged: controller.setWidth,
+                  textSize: controller.textSize,
+                  onTextSizeChanged: controller.setTextSize,
+                  onUndo: controller.canUndo ? controller.undo : null,
+                  onRedo: controller.canRedo ? controller.redo : null,
+                  hasSignature: controller.signature != null,
+                  onDrawSignature: _drawSignature,
+                ),
+                finishBar: PhotoEditFinishBar(
+                  hasChanges: controller.hasChanges && loadError == null,
+                  isSaving: controller.isSaving,
+                  onCancel: _cancel,
+                  onSaveCopy: controller.canSaveCopy
+                      ? () => _save(asCopy: true)
+                      : null,
+                  onSave: controller.canSaveOver
+                      ? () => _save(asCopy: false)
+                      : null,
+                ),
               ),
             ),
           ),

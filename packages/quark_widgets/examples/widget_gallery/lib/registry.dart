@@ -1483,6 +1483,45 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkMediaEditLayout',
+    group: 'Layout',
+    build: (context, log) => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 16,
+      children: [
+        for (final sliders in const [1, 12])
+          FramedViewport(
+            width: 360,
+            height: 520,
+            child: QuarkMediaEditLayout(
+              canvas: ColoredBox(
+                color: QuarkTokens.of(context).primary,
+                child: const Center(child: Text('Picture')),
+              ),
+              controls: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < sliders; i++)
+                    Slider(
+                      value: 0.5,
+                      onChanged: (v) =>
+                          log('QuarkMediaEditLayout slider $i: $v'),
+                    ),
+                ],
+              ),
+              finishBar: PhotoEditFinishBar(
+                hasChanges: true,
+                onCancel: () => log('QuarkMediaEditLayout.onCancel'),
+                onSaveCopy: () => log('QuarkMediaEditLayout.onSaveCopy'),
+                onSave: () => log('QuarkMediaEditLayout.onSave'),
+              ),
+            ),
+          ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'QuarkEditorScaffold',
     group: 'Layout',
     build: (context, log) => FramedViewport(

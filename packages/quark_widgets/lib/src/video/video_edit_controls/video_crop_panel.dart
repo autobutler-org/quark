@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/video_edit.dart';
 import '../../theme/quark_tokens.dart';
+import 'video_edit_panel_footer.dart';
 
-/// The Crop panel of [VideoEditControls]: aspect ratio preset chips and a
-/// Reset button (#4210).
+/// The Crop panel of [VideoEditControls]: one row of aspect ratio chips that
+/// scrolls sideways when it runs out of room, above the drag hint and Reset
+/// (#4210).
 ///
 /// Key prefixes: `video_edit_crop_preset_<name>`, `video_edit_crop_reset`.
 class VideoCropPanel extends StatelessWidget {
@@ -37,33 +38,26 @@ class VideoCropPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Wrap(
-          spacing: tokens.spacingSm,
-          runSpacing: tokens.spacingXs,
-          alignment: WrapAlignment.center,
-          children: [
-            for (final preset in VideoCropAspect.values)
-              ChoiceChip(
-                key: ValueKey('video_edit_crop_preset_${preset.name}'),
-                label: Text(preset.label),
-                selected: aspect == preset,
-                onSelected: (_) => onAspectChanged(preset),
-              ),
-            TextButton.icon(
-              key: const ValueKey('video_edit_crop_reset'),
-              onPressed: hasCrop ? onReset : null,
-              icon: const Icon(QuarkIcons.restart, size: 18),
-              label: const Text('Reset crop'),
-            ),
-          ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            spacing: tokens.spacingSm,
+            children: [
+              for (final preset in VideoCropAspect.values)
+                ChoiceChip(
+                  key: ValueKey('video_edit_crop_preset_${preset.name}'),
+                  label: Text(preset.label),
+                  selected: aspect == preset,
+                  onSelected: (_) => onAspectChanged(preset),
+                ),
+            ],
+          ),
         ),
-        SizedBox(height: tokens.spacingSm),
-        Text(
-          'Drag the corners on the video to frame it.',
-          textAlign: TextAlign.center,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground),
+        SizedBox(height: tokens.spacingXs),
+        VideoEditPanelFooter(
+          message: 'Drag the corners on the video to frame it.',
+          resetKey: const ValueKey('video_edit_crop_reset'),
+          onReset: hasCrop ? onReset : null,
         ),
       ],
     );
