@@ -382,6 +382,17 @@ func (r *router) listLocations(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	// An account whose photo locations are off is handed no position and no
+	// count of them (#3572), as it is handed no trips.
+	photoMap, err := usersettingsutil.ResolvePhotoMap(usersettingsutil.ResolvePhotoMapParams{
+		Ctx: c.Request.Context(), Queries: r.deps.Database.Queries, UserID: access.Principal().UserID,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !photoMap.Enabled {
+		return serverutil.Ok().WithData(LocationsResult{Points: []LocationPoint{}})
+	}
 	folders, err := callerPhotoFolders(c, r.deps.Database.Queries)
 	if err != nil {
 		return serverutil.InternalServerError(err)
