@@ -162,7 +162,7 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /previews/sheet": {
 		Summary:     "Preview a workbook",
-		Description: "Converts an .xlsx or .xlsm workbook to .qsheet JSON for the read-only sheet viewer: what \"Open as Quark sheet\" would write, but stored nowhere. Each cell carries what the workbook displays, a formula its cached result. The JSON is streamed as the rows are read, within xlsxutil's import limits; a workbook that passes them partway ends the stream early, so a body that is not whole JSON was cut off. Macros are never opened. A file that is not what its name says is a 400. Needs read access on the workbook.",
+		Description: "Converts an .xlsx, .xlsm, .ods or .xls workbook to .qsheet JSON for the read-only sheet viewer: what \"Open as Quark sheet\" would write, but stored nowhere. Each cell carries what the workbook displays, a formula its cached result. The JSON is streamed as the rows are read, within xlsxutil's import limits; a workbook that passes them partway ends the stream early, so a body that is not whole JSON was cut off. Macros are never opened. A file that is not what its name says, or an encrypted workbook, is a 400. Needs read access on the workbook.",
 		Tags:        []string{"previews"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "query", Required: true, Description: "Path to the workbook"},
@@ -669,17 +669,18 @@ type PreviewSheetParams struct {
 	Out io.Writer
 }
 
-// PreviewSheet streams an Excel workbook as the .qsheet JSON the read-only
-// sheet viewer draws: what [ConvertXlsxToQsheet] would write beside the
-// workbook, written to Out instead and stored nowhere. The workbook is read
-// in place through its zip directory and the rows go out as they are read,
-// so what it costs is bounded by xlsxutil's import limits, not by the file.
+// PreviewSheet streams a workbook (.xlsx, .xlsm, .ods or .xls) as the .qsheet
+// JSON the read-only sheet viewer draws: what [ConvertXlsxToQsheet] would
+// write beside the workbook, written to Out instead and stored nowhere. The workbook is read
+// in place and the rows go out as they are read, so what it costs is bounded
+// by xlsxutil's import limits, which every reader shares, not by the file.
 //
 // A failure before output begins is a [NotFoundError] or an
 // [UnsupportedError]; one after it, such as a workbook past
 // [xlsxutil.MaxCells], leaves the JSON unfinished.
 func PreviewSheet(params PreviewSheetParams) (xlsxutil.ConvertToQsheetResult, error) {
-	if !IsXlsxPath(params.Source.FilePath) {
+	read, ok := workbookReaderFor(params.Source.FilePath)
+	if !ok {
 		return xlsxutil.ConvertToQsheetResult{}, &UnsupportedError{
 			Err: fmt.Errorf("not a workbook Quark can show: %s", filepath.Base(params.Source.FilePath)),
 		}
@@ -690,13 +691,7 @@ func PreviewSheet(params PreviewSheetParams) (xlsxutil.ConvertToQsheetResult, er
 	}
 	defer closer.Close()
 
-	result, err := xlsxutil.ConvertToQsheet(xlsxutil.ConvertToQsheetParams{
-		Source: source,
-		Size:   size,
-		// xlsxutil takes no context, so the writer is where a deadline
-		// stops it.
-		Out: ctxWriter{ctx: params.Ctx, w: params.Out},
-	})
+	result, err := read(params.Ctx, source, size, params.Out)
 	if err != nil {
 		return xlsxutil.ConvertToQsheetResult{}, convertError(err)
 	}

@@ -12069,14 +12069,14 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Convert a spreadsheet to a Quark spreadsheet',
-    description: 'Reads an .xlsx or .xlsm workbook and writes it back as a sibling .qsheet, the format the Sheets editor opens. The workbook itself is left untouched. Answers 409 when a .qsheet of that name already exists and overwrite was not asked for; with overwrite on the internal device, the replaced sheet is first snapshotted into its version history. Needs read access on the workbook and write access on its directory; the caller owns a newly created .qsheet.',
+    description: 'Reads an .xlsx, .xlsm, .ods or .xls workbook and writes it back as a sibling .qsheet, the format the Sheets editor opens. The workbook itself is left untouched. A file that is not what its name says, or an encrypted workbook, is a 400. Answers 409 when a .qsheet of that name already exists and overwrite was not asked for; with overwrite on the internal device, the replaced sheet is first snapshotted into its version history. Needs read access on the workbook and write access on its directory; the caller owns a newly created .qsheet.',
     parameters: [
       ApiParameter(
         name: 'filePath',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'Path to the .xlsx or .xlsm file to convert',
+        description: 'Path to the .xlsx, .xlsm, .ods or .xls file to convert',
       ),
       ApiParameter(
         name: 'serial',
@@ -20873,7 +20873,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['previews'],
     summary: 'Preview a workbook',
-    description: 'Converts an .xlsx or .xlsm workbook to .qsheet JSON for the read-only sheet viewer: what "Open as Quark sheet" would write, but stored nowhere. Each cell carries what the workbook displays, a formula its cached result. The JSON is streamed as the rows are read, within xlsxutil\'s import limits; a workbook that passes them partway ends the stream early, so a body that is not whole JSON was cut off. Macros are never opened. A file that is not what its name says is a 400. Needs read access on the workbook.',
+    description: 'Converts an .xlsx, .xlsm, .ods or .xls workbook to .qsheet JSON for the read-only sheet viewer: what "Open as Quark sheet" would write, but stored nowhere. Each cell carries what the workbook displays, a formula its cached result. The JSON is streamed as the rows are read, within xlsxutil\'s import limits; a workbook that passes them partway ends the stream early, so a body that is not whole JSON was cut off. Macros are never opened. A file that is not what its name says, or an encrypted workbook, is a 400. Needs read access on the workbook.',
     parameters: [
       ApiParameter(
         name: 'filePath',

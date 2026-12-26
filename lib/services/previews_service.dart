@@ -137,8 +137,8 @@ class PreviewsService {
     version: version,
   )).presentation;
 
-  /// Reads the Excel workbook (`.xlsx`, `.xlsm`) at [path] as the `.qsheet`
-  /// JSON the sheet grid draws: what "Open as Quark sheet" would write,
+  /// Reads the workbook (`.xlsx`, `.xlsm`, `.ods`, `.xls`) at [path] as the
+  /// `.qsheet` JSON the sheet grid draws: what "Open as Quark sheet" would write,
   /// stored nowhere (#4745). With a [version] id it reads that version from
   /// the file's history.
   ///

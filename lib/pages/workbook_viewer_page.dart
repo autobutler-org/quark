@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/workbook_viewer_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/document_properties_files.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -16,15 +17,16 @@ import 'package:quark/widgets/workbook_viewer/workbook_viewer_body.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The read-only workbook viewer at `/workbook/<path>` (#3272): an Excel
-/// workbook (`.xlsx`, `.xlsm`) drawn in a read-only `DataSheet` with a tab
-/// strip to switch sheets, as the Quark read it.
+/// The read-only workbook viewer at `/workbook/<path>` (#3272): a workbook
+/// (`.xlsx`, `.xlsm`, `.ods`, `.xls`) drawn in a read-only `DataSheet` with a
+/// tab strip to switch sheets, as the Quark read it.
 ///
 /// "Open as Quark sheet" (shown when the account holds [AppId.sheets], #4119)
 /// writes the workbook as a `.qsheet` beside it and opens that in the editor;
 /// the original is never changed. When that `.qsheet` is already there, the
 /// reader chooses between opening it and replacing it with a fresh copy.
-/// Download saves the original file.
+/// Download saves the original file. Properties is left out for an `.xls`,
+/// which the Quark reads no metadata from.
 ///
 /// Keys: `workbook_viewer_open_as_sheet`, `workbook_viewer_properties`, and
 /// `workbook_viewer_download`.
@@ -143,13 +145,14 @@ class _WorkbookViewerPageState extends State<WorkbookViewerPage> {
               tooltip: 'Open as Quark sheet',
               onPressed: _controller.canConvert ? _convert : null,
             ),
-          QuarkBarIconButton(
-            key: const ValueKey('workbook_viewer_properties'),
-            icon: QuarkIcons.info_outline,
-            tooltip: 'Properties',
-            onPressed: () =>
-                showControllerPropertiesSheet(context, _controller),
-          ),
+          if (supportsDocumentProperties(widget.filePath))
+            QuarkBarIconButton(
+              key: const ValueKey('workbook_viewer_properties'),
+              icon: QuarkIcons.info_outline,
+              tooltip: 'Properties',
+              onPressed: () =>
+                  showControllerPropertiesSheet(context, _controller),
+            ),
           QuarkBarIconButton(
             key: const ValueKey('workbook_viewer_download'),
             icon: QuarkIcons.download_outlined,

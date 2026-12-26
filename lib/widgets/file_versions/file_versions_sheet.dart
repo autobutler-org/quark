@@ -125,8 +125,9 @@ class FileVersionsSheet extends StatefulWidget {
   /// Whether the Quark reads a version of [name] for the sheet (#4738): a
   /// word-processing document (`.docx`, `.docm`, `.odt`, `.rtf`) as the
   /// document viewer's blocks, a PowerPoint or OpenDocument presentation
-  /// (`.pptx`, `.pptm`, `.ppsx`, `.odp`, #3274) as slides, or an Excel
-  /// workbook (`.xlsx`, `.xlsm`) as the `.qsheet` its import writes (#4745).
+  /// (`.pptx`, `.pptm`, `.ppsx`, `.odp`, #3274) as slides, or a
+  /// workbook (`.xlsx`, `.xlsm`, `.ods`, `.xls`) as the `.qsheet` its import
+  /// writes (#4745, #3271).
   static bool isReadByQuark(String name) => switch (fileKindForName(name)) {
     FileKind.docx || FileKind.xlsx => true,
     _ => opensInPresentationViewer(name),

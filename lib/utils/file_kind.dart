@@ -239,10 +239,12 @@ const _kindByExtension = {
   '.cbr': FileKind.cbz,
   '.cb7': FileKind.cbz,
   '.cbt': FileKind.cbz,
-  // .xlsm is .xlsx with macros attached. The legacy binary .xls is not OOXML
-  // and has no reader, so it stays generic (#1741).
+  // Every workbook the Quark reads: Excel, with or without macros,
+  // OpenDocument, and the legacy binary .xls (#3271).
   '.xlsx': FileKind.xlsx,
   '.xlsm': FileKind.xlsx,
+  '.ods': FileKind.xlsx,
+  '.xls': FileKind.xlsx,
   '.csv': FileKind.csv,
   // SVG is XML, not a raster codec, so it needs SvgPicture (#1806).
   '.svg': FileKind.svg,

@@ -1,9 +1,9 @@
 import 'package:quark/utils/file_kind.dart';
 
 /// The extensions the read-only workbook viewer opens: Excel workbooks, with
-/// or without macros. OpenDocument (`.ods`) and legacy binary (`.xls`) join
-/// here once backend preview and conversion support (#3271) lands.
-const workbookViewerExtensions = {'.xlsx', '.xlsm'};
+/// or without macros, OpenDocument spreadsheets (`.ods`) and legacy binary
+/// workbooks (`.xls`, #3271).
+const workbookViewerExtensions = {'.xlsx', '.xlsm', '.ods', '.xls'};
 
 /// Whether the file called [name] opens in the read-only workbook viewer
 /// (#3272).

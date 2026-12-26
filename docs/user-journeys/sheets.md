@@ -102,9 +102,9 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 
 ---
 
-### JN-SH-007: Read an Excel workbook, inspect its properties, and open it as a Quark sheet
+### JN-SH-007: Read a workbook, inspect its properties, and open it as a Quark sheet
 
-**Preconditions:** User is logged in with the Files app grant, and an `.xlsx` or `.xlsm` file exists on the quark.
+**Preconditions:** User is logged in with the Files app grant, and an `.xlsx`, `.xlsm`, `.ods`, or `.xls` file exists on the quark.
 
 **Steps:**
 
@@ -116,7 +116,7 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 
 **Expected result:**
 
-- Tapping an `.xlsx` or `.xlsm` file in Files opens the read-only workbook viewer (`WorkbookViewerPage`) directly at `/workbook/<path>` (keeping `?serial=<device-serial>`) rather than prompting to convert to `.qsheet` upfront.
+- Tapping an `.xlsx`, `.xlsm`, `.ods`, or `.xls` file in Files opens the read-only workbook viewer (`WorkbookViewerPage`) directly at `/workbook/<path>` (keeping `?serial=<device-serial>`) rather than prompting to convert to `.qsheet` upfront.
 - Sheets render in a read-only `DataSheet` with a tab strip to switch tabs; cells and the formula bar are read-only and the add-tab button is hidden.
 - **Properties** opens a bottom sheet showing saved metadata from `GET /api/v0/previews/properties` with the viewer's parsed sheet count taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
 - **Open as Quark sheet** converts the workbook into a sibling `<name>.qsheet` without changing the original and opens it in the spreadsheet editor (back returns to `/workbook/<path>`). If that `.qsheet` already exists, a conflict dialog offers **Open existing**, **Replace**, or **Cancel**.
@@ -125,5 +125,6 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 **Notes:**
 
 - **Open as Quark sheet** is hidden when the account does not hold the Sheets app grant.
-- Macros in `.xlsm` files are never opened, and formulas display their cached values.
-- OpenDocument `.ods` and legacy binary `.xls` have no backend preview reader (`#4594` removed the unused `odsutil` and `xlsutil` packages), so both open on `GenericFileViewerPage` at `/view/<path>`. `.ods` displays its embedded ODF `meta.xml` properties there (JN-FB-059), while `.xls` shows file details, **Download**, and **Open with…** only.
+- Macros are never opened, and formulas display their cached values.
+- A password-protected `.ods` or `.xls` is refused, never prompted for, and the viewer shows a plain error.
+- **Properties** is not shown for an `.xls`, whose metadata the Quark does not read.

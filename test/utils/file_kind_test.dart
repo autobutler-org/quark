@@ -8,6 +8,8 @@ void main() {
     expect(fileKindForName('app.tsx'), FileKind.code);
     expect(fileKindForName('BEACH.JPG'), FileKind.image);
     expect(fileKindForName('budget.xlsm'), FileKind.xlsx);
+    expect(fileKindForName('calc.ods'), FileKind.xlsx);
+    expect(fileKindForName('LEGACY.XLS'), FileKind.xlsx);
     expect(fileKindForName('notes.qdoc'), FileKind.qdoc);
     expect(fileKindForName('deck.odp'), FileKind.slideshow);
     expect(fileKindForName('DECK.ODP'), FileKind.slideshow);

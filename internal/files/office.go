@@ -9,8 +9,10 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/odputil"
+	"github.com/autobutler-org/quark/pkg/util/odsutil"
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/xlsutil"
 	"github.com/autobutler-org/quark/pkg/util/xlsxutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"io"
@@ -110,8 +112,9 @@ func documentError(err error) error {
 	return err
 }
 
-// ConvertXlsxParams converts one .xlsx or .xlsm into the .qsheet the Sheets
-// editor opens, written beside the workbook it came from.
+// ConvertXlsxParams converts one workbook (.xlsx, .xlsm, .ods or .xls) into
+// the .qsheet the Sheets editor opens, written beside the workbook it came
+// from.
 type ConvertXlsxParams struct {
 	// Ctx bounds the read and the write.
 	Ctx context.Context
@@ -158,7 +161,8 @@ type ConvertXlsxResult struct {
 // nothing behind — least of all a half-written file where the user's own
 // spreadsheet used to be.
 func ConvertXlsxToQsheet(params ConvertXlsxParams) (ConvertXlsxResult, error) {
-	if !IsXlsxPath(params.FilePath) {
+	read, ok := workbookReaderFor(params.FilePath)
+	if !ok {
 		return ConvertXlsxResult{}, &UnsupportedError{
 			Err: fmt.Errorf("not a spreadsheet Quark can convert: %s", filepath.Base(params.FilePath)),
 		}
@@ -169,7 +173,7 @@ func ConvertXlsxToQsheet(params ConvertXlsxParams) (ConvertXlsxResult, error) {
 		filePath: params.FilePath, serial: params.Serial, overwrite: params.Overwrite,
 		beforeOverwrite: params.BeforeOverwrite, ext: ".qsheet",
 	}, func(source io.ReaderAt, size int64, out io.Writer) (xlsxutil.ConvertToQsheetResult, error) {
-		return xlsxutil.ConvertToQsheet(xlsxutil.ConvertToQsheetParams{Source: source, Size: size, Out: out})
+		return read(params.Ctx, source, size, out)
 	}, convertError)
 	if err != nil {
 		return ConvertXlsxResult{}, err
@@ -259,24 +263,60 @@ func stageSibling[T any](s siblingStage, produce func(io.ReaderAt, int64, io.Wri
 	return done.result, target, existed, nil
 }
 
-// IsXlsxPath reports whether a path names a workbook this can convert. The
-// legacy .xls is not one: it is a binary compound file rather than the OOXML
-// package .xlsx and .xlsm share, and needs a different reader entirely.
-func IsXlsxPath(filePath string) bool {
+// workbookReader writes the workbook in source to out as a .qsheet envelope.
+type workbookReader func(ctx context.Context, source io.ReaderAt, size int64, out io.Writer) (xlsxutil.ConvertToQsheetResult, error)
+
+// workbookReaderFor picks the reader for a workbook by its extension: the one
+// choice the preview and the conversion share (#3271).
+func workbookReaderFor(filePath string) (workbookReader, bool) {
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".xlsx", ".xlsm":
-		return true
+		return func(ctx context.Context, source io.ReaderAt, size int64, out io.Writer) (xlsxutil.ConvertToQsheetResult, error) {
+			// xlsxutil takes no context, so the writer is where a deadline
+			// stops it.
+			return xlsxutil.ConvertToQsheet(xlsxutil.ConvertToQsheetParams{
+				Source: source, Size: size, Out: ctxWriter{ctx: ctx, w: out},
+			})
+		}, true
+	case ".ods":
+		return func(ctx context.Context, source io.ReaderAt, size int64, out io.Writer) (xlsxutil.ConvertToQsheetResult, error) {
+			result, err := odsutil.ConvertToQsheet(odsutil.ConvertToQsheetParams{
+				Ctx: ctx, Source: source, Size: size, Out: out,
+			})
+			return xlsxutil.ConvertToQsheetResult(result), err
+		}, true
+	case ".xls":
+		return func(ctx context.Context, source io.ReaderAt, size int64, out io.Writer) (xlsxutil.ConvertToQsheetResult, error) {
+			// xlsutil takes no context either.
+			result, err := xlsutil.ConvertToQsheet(xlsutil.ConvertToQsheetParams{
+				Source: source, Size: size, Out: ctxWriter{ctx: ctx, w: out},
+			})
+			return xlsxutil.ConvertToQsheetResult(result), err
+		}, true
 	}
-	return false
+	return nil, false
 }
 
-// convertError maps what xlsxutil reports onto the errors the handler already
-// derives status codes from. A workbook that is malformed or past the
-// conversion limits is the caller's file, not a server fault.
+// IsWorkbookPath reports whether a path names a workbook this can preview and
+// convert: .xlsx, .xlsm, .ods or .xls.
+func IsWorkbookPath(filePath string) bool {
+	_, ok := workbookReaderFor(filePath)
+	return ok
+}
+
+// convertError maps what the workbook readers report onto the errors the
+// handler already derives status codes from. A workbook that is malformed,
+// password-protected or past the conversion limits is the caller's file, not a
+// server fault.
 func convertError(err error) error {
-	if errors.Is(err, xlsxutil.ErrNotSpreadsheet) || errors.Is(err, xlsxutil.ErrNotQsheet) ||
-		errors.Is(err, xlsxutil.ErrTooLarge) {
-		return &UnsupportedError{Err: err}
+	for _, fault := range []error{
+		xlsxutil.ErrNotSpreadsheet, xlsxutil.ErrNotQsheet, xlsxutil.ErrTooLarge,
+		odsutil.ErrMalformed, odsutil.ErrTooLarge, odsutil.ErrEncrypted,
+		xlsutil.ErrNotSpreadsheet, xlsutil.ErrTooLarge, xlsutil.ErrEncrypted,
+	} {
+		if errors.Is(err, fault) {
+			return &UnsupportedError{Err: err}
+		}
 	}
 	return err
 }

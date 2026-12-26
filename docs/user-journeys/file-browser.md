@@ -397,7 +397,7 @@ JN-FB-013).
 - **Download** saves the file to the device. **Open with…** hands it to the OS native handler.
 - If no handler is available, a clear error or fallback message is shown.
 
-**Notes:** A `.pdf` has its own viewer (JN-FB-045), an `.epub` opens in the book reader (JN-BK-015), and Word/ODT/RTF, PowerPoint/ODP (`.pptx`, `.pptm`, `.ppsx`, `.odp`), Excel (`.xlsx`, `.xlsm`), and Markdown files open in their read-only viewers (JN-FB-059).
+**Notes:** A `.pdf` has its own viewer (JN-FB-045), an `.epub` opens in the book reader (JN-BK-015), and Word/ODT/RTF, PowerPoint/ODP (`.pptx`, `.pptm`, `.ppsx`, `.odp`), workbooks (`.xlsx`, `.xlsm`, `.ods`, `.xls`), and Markdown files open in their read-only viewers (JN-FB-059).
 
 ---
 
@@ -1472,13 +1472,13 @@ the device, not on the Quark. The keys are `reader_settings` on the button, `rea
 
 ### JN-FB-059: Open read-only office and Markdown viewers and inspect document properties
 
-**Preconditions:** User is logged in with the Files app grant. Files holds a `.docx`/`.odt`/`.rtf` document, a `.pptx`/`.pptm`/`.ppsx`/`.odp` presentation, an `.xlsx`/`.xlsm` workbook, a `.md` Markdown file, an `.ods` or office template file, and a non-office file (such as `.bin` or `.iso`).
+**Preconditions:** User is logged in with the Files app grant. Files holds a `.docx`/`.odt`/`.rtf` document, a `.pptx`/`.pptm`/`.ppsx`/`.odp` presentation, an `.xlsx`/`.xlsm`/`.ods`/`.xls` workbook, a `.md` Markdown file, an office template file (such as `.ots`), and a non-office file (such as `.bin` or `.iso`).
 
 **Steps:**
 
 1. Tap each file in Files (or navigate to its `/view/<path>` URL) to confirm which viewer opens.
 2. In `/document/<path>`, `/presentation/<path>`, `/workbook/<path>`, and `/markdown/<path>`, tap **Properties** (the info icon button) in the app bar.
-3. Open an `.ods` or office template file on `/view/<path>` (`GenericFileViewerPage`) and read the details card below the action buttons.
+3. Open an office template file on `/view/<path>` (`GenericFileViewerPage`) and read the details card below the action buttons.
 4. Open a non-office file (such as `.bin` or `.iso`) on `/view/<path>`.
 
 **Expected result:**
@@ -1486,12 +1486,12 @@ the device, not on the Quark. The keys are `reader_settings` on the button, `rea
 - Each file kind routes to its matching viewer:
   - `.docx`, `.docm`, `.odt`, and `.rtf` open at `/document/<path>` (`DocumentViewerPage`, JN-DOC-007).
   - `.pptx`, `.pptm`, `.ppsx`, and `.odp` open at `/presentation/<path>` (`PresentationViewerPage`, JN-SL-043).
-  - `.xlsx` and `.xlsm` open at `/workbook/<path>` (`WorkbookViewerPage`, JN-SH-007).
+  - `.xlsx`, `.xlsm`, `.ods`, and `.xls` open at `/workbook/<path>` (`WorkbookViewerPage`, JN-SH-007).
   - `.md` and `.markdown` open at `/markdown/<path>` (`MarkdownViewerPage`, with **Source**/**Rendered**, **Edit**, and **Properties**).
-  - `.ods`, office templates (`.dotx`, `.dotm`, `.potx`, `.xltx`, `.xltm`, `.ott`, `.otp`, `.ots`), legacy binary `.ppt`/`.xls`, and unclassified files stay on `/view/<path>` (`GenericFileViewerPage`).
-- In `/document/<path>`, `/presentation/<path>`, and `/workbook/<path>`, **Properties** opens a bottom sheet backed by `GET /api/v0/previews/properties` that shows saved metadata (title, author, subject, created/modified dates, application, saved pages) and overlays the viewer's parsed counts (words/characters, slides, or sheets), labeled "Counts from this preview.", with loading, plain-error, and **Retry** states.
+  - Office templates (`.dotx`, `.dotm`, `.potx`, `.xltx`, `.xltm`, `.ott`, `.otp`, `.ots`), legacy binary `.ppt`, and unclassified files stay on `/view/<path>` (`GenericFileViewerPage`).
+- In `/document/<path>`, `/presentation/<path>`, and `/workbook/<path>`, **Properties** (not shown for an `.xls`, whose metadata the Quark does not read) opens a bottom sheet backed by `GET /api/v0/previews/properties` that shows saved metadata (title, author, subject, created/modified dates, application, saved pages) and overlays the viewer's parsed counts (words/characters, slides, or sheets), labeled "Counts from this preview.", with loading, plain-error, and **Retry** states.
 - In `/markdown/<path>`, **Properties** opens the same sheet showing word and character counts computed locally from the Markdown already loaded, labeled "Counts from this preview.", without calling `/api/v0/previews/properties`.
-- On `GenericFileViewerPage`, office files supported by `GET /api/v0/previews/properties` (such as `.ods` and office templates) display non-empty embedded metadata rows beneath **Download** and **Open with…**, labeled "Counts as last saved in <application>." (or "Counts as last saved."), with loading, error, and **Retry** states.
+- On `GenericFileViewerPage`, office files supported by `GET /api/v0/previews/properties` (office templates) display non-empty embedded metadata rows beneath **Download** and **Open with…**, labeled "Counts as last saved in <application>." (or "Counts as last saved."), with loading, error, and **Retry** states.
 - Non-office files on `GenericFileViewerPage` make no properties request and show only file details, **Download**, and **Open with…**.
 
 **Notes:**

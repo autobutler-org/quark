@@ -1862,8 +1862,13 @@ void main() {
       },
     );
 
-    test('a /view link to an Excel workbook opens the workbook viewer', () {
-      for (final name in ['budget.xlsx', 'BUDGET.XLSM']) {
+    test('a /view link to a workbook opens the workbook viewer', () {
+      for (final name in [
+        'budget.xlsx',
+        'BUDGET.XLSM',
+        'calc.ods',
+        'legacy.xls',
+      ]) {
         expect(
           viewFileRedirect('finances/$name', null),
           '/workbook/finances/$name',

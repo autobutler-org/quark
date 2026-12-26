@@ -36,8 +36,8 @@ bool hasSupportedFilesEditorForType(FileKind kind) =>
 /// than falling through to the "No supported editor" dead end. A PDF is not
 /// one of them: it has `PdfViewerPage`. Nor is a `.docx`, which has the
 /// document viewer (#3265), nor a `.pptx`/`.pptm`/`.ppsx`/`.odp`, which has the
-/// presentation viewer (#3268, #3274), nor an Excel workbook (`.xlsx`, `.xlsm`),
-/// which has the read-only workbook viewer (#3272).
+/// presentation viewer (#3268, #3274), nor a workbook (`.xlsx`, `.xlsm`,
+/// `.ods`, `.xls`), which has the read-only workbook viewer (#3271, #3272).
 ///
 /// `csv` is here as a deep-link fallback: the file browser offers to convert a
 /// CSV to a `.qsheet` before reaching this, so a raw CSV lands here when it is
