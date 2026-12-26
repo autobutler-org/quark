@@ -2273,10 +2273,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           FileKind.pdf ||
           FileKind.qdoc ||
           FileKind.qsheet ||
-          FileKind.qslide ||
-          // .pptx/.pptm/.ppsx already matched viewerRouteFor above; .odp lands
-          // here so it opens GenericFileViewerPage with ODF properties (#3275).
-          FileKind.slideshow:
+          FileKind.qslide:
       case _ when usesGenericFileViewer(kind):
         _goToEditor(
           filePath,

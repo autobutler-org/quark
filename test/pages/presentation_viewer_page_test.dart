@@ -70,6 +70,7 @@ void main() {
 
   Future<GoRouter> pumpViewer(
     WidgetTester tester, {
+    String filePath = 'talks/deck.pptx',
     LoadPresentationPreviewFn? loadSlides,
     ImportPowerPointFn? importPowerPoint,
     LoadDocumentPropertiesFn? readProperties,
@@ -81,7 +82,6 @@ void main() {
     handedToPresent = null;
     handedStartIndex = null;
     importedPaths.clear();
-    const filePath = 'talks/deck.pptx';
     final controller = PresentationViewerController(
       path: filePath,
       startIndex: startIndex,
@@ -257,6 +257,36 @@ void main() {
     expect(
       Uri.parse(location(router)).queryParameters[AppRoutes.editorFromParam],
       '/presentation/talks/deck.pptx',
+    );
+  });
+
+  testWidgets('views an .odp presentation and imports it as Quark slides', (
+    tester,
+  ) async {
+    final router = await pumpViewer(
+      tester,
+      filePath: 'talks/roadmap.odp',
+      importPowerPoint: (path, {serial}) async {
+        importedPaths.add(path);
+        return (
+          path: 'talks/roadmap.qslide',
+          slides: 2,
+          warnings: const <PowerPointImportWarning>[],
+        );
+      },
+    );
+
+    expect(find.text('roadmap.odp'), findsOneWidget);
+    expect(find.text('Slide 1 of 2'), findsOneWidget);
+
+    await tester.tap(openAsSlidesButton);
+    await tester.pumpAndSettle();
+
+    expect(importedPaths, ['talks/roadmap.odp']);
+    expect(find.text('editor:talks/roadmap.qslide'), findsOneWidget);
+    expect(
+      Uri.parse(location(router)).queryParameters[AppRoutes.editorFromParam],
+      '/presentation/talks/roadmap.odp',
     );
   });
 

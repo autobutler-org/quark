@@ -218,11 +218,9 @@ const _kindByExtension = {
   '.docm': FileKind.docx,
   '.odt': FileKind.docx,
   '.rtf': FileKind.docx,
-  // Presentation formats: PowerPoint (.pptx, .pptm, .ppsx) opens in the
-  // read-only presentation viewer (#3268); .odp is classified as a slideshow
-  // (#3275) and stays on the generic viewer with document properties until
-  // backend ODP slide preview (#3274) lands. Legacy binary .ppt has no reader
-  // and stays generic.
+  // Presentation formats: PowerPoint (.pptx, .pptm, .ppsx) and OpenDocument
+  // (.odp) open in the read-only presentation viewer (#3268, #3274). Legacy
+  // binary .ppt has no reader and stays generic.
   '.pptx': FileKind.slideshow,
   '.pptm': FileKind.slideshow,
   '.ppsx': FileKind.slideshow,

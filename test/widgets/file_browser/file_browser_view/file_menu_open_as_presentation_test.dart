@@ -94,7 +94,7 @@ void main() {
     return router;
   }
 
-  for (final name in ['Talk.pptx', 'Talk.pptm', 'Show.PPSX']) {
+  for (final name in ['Talk.pptx', 'Talk.pptm', 'Show.PPSX', 'Deck.odp']) {
     testWidgets('imports $name in place and opens the presentation', (
       tester,
     ) async {

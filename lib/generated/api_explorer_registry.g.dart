@@ -11870,6 +11870,63 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/files/import/odp',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Import an OpenDocument presentation as a Quark presentation',
+    description: 'Reads an .odp and writes it as a .qslide, the format the Slides editor opens, in rootDir — the presentation\'s own folder when rootDir is left out. Its pictures are copied into a <name>_media folder beside the presentation. Nothing is overwritten: a name already taken is kept, and the import lands under the next free numbered name, as Talk_(1).qslide. What the editor cannot show — charts, video, audio, animations — is skipped and listed in the warnings, slide by slide. An encrypted presentation is refused with 400. The .odp file itself is left untouched. Needs read access on it and write access on rootDir; the caller owns what the import created.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .odp file to import',
+      ),
+      ApiParameter(
+        name: 'rootDir',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Folder to write the presentation into; defaults to the presentation\'s folder',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_ImportOdpJSON.json"],"format":"uri","readOnly":true,"type":"string"},"mediaDir":{"type":"string"},"path":{"type":"string"},"pictures":{"format":"int64","type":"integer"},"slides":{"format":"int64","type":"integer"},"warnings":{"items":{"additionalProperties":false,"properties":{"message":{"type":"string"},"slide":{"format":"int64","type":"integer"}},"required":["slide","message"],"type":"object"},"type":["array","null"]}},"required":["path","slides","pictures","warnings"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SlidesService.importOdp'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/files/import/pptx',
     inSwagger: true,
     tags: ['files'],
@@ -19945,7 +20002,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['previews'],
     summary: 'Get an image from inside a document',
-    description: 'Streams one image a document preview\'s image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document\'s media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt), named without any climbing, is served, and anything else is a 404. Needs read access on the document.',
+    description: 'Streams one image a document preview\'s image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document\'s media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt and .odp), named without any climbing, is served, and anything else is a 404. Needs read access on the document.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -20107,7 +20164,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['previews'],
     summary: 'Preview a presentation',
-    description: 'Converts a .pptx, .pptm or .ppsx presentation to .qslide JSON for the read-only presentation viewer: what "Open as Quark slides" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png, which GET /previews/part serves. Macros are never opened. The import\'s warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says is a 400. Needs read access on the presentation.',
+    description: 'Converts a .pptx, .pptm, .ppsx or .odp presentation to .qslide JSON for the read-only presentation viewer: what "Open as Quark slides" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png or part:Pictures/image1.png, which GET /previews/part serves. Macros are never opened. The import\'s warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says, or an encrypted presentation, is a 400. Needs read access on the presentation.',
     parameters: [
       ApiParameter(
         name: 'filePath',

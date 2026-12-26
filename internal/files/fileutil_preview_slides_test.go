@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/files"
+	"github.com/autobutler-org/quark/pkg/util/odputil"
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -22,6 +23,7 @@ func newSlidesFixture(t *testing.T) (string, vfs.Registry) {
 	t.Helper()
 	root, registry := newDocumentFixture(t, documentParts(helloBody))
 	seedPptx(t, root, "talk.pptx")
+	seedOdp(t, root, "talk.odp")
 	return root, registry
 }
 
@@ -108,6 +110,62 @@ func TestOpenDocumentPartServesPptxMediaOnly(t *testing.T) {
 		}); !errors.As(err, &notFound) {
 			t.Errorf("part %q: err = %v, want NotFoundError", part, err)
 		}
+	}
+}
+
+func TestPreviewSlidesOdpNamesPicturesInPlaceAndRefusesEncrypted(t *testing.T) {
+	root, registry := newSlidesFixture(t)
+	var out bytes.Buffer
+	result, err := files.PreviewSlides(files.PreviewSlidesParams{
+		Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "talk.odp"}, Out: &out,
+	})
+	if err != nil {
+		t.Fatalf("preview odp: %v", err)
+	}
+	if result.Slides != 2 {
+		t.Errorf("slides = %d, want 2", result.Slides)
+	}
+	var deck struct {
+		Slides []struct {
+			Elements []struct{ Source string }
+			Notes    string
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &deck); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out.String())
+	}
+	if len(deck.Slides) != 2 || deck.Slides[1].Notes != "Thanks" {
+		t.Fatalf("deck = %+v", deck)
+	}
+	source := deck.Slides[0].Elements[0].Source
+	if source != "part:Pictures/image1.png" || deck.Slides[1].Elements[0].Source != source {
+		t.Errorf("sources = %q, %q", source, deck.Slides[1].Elements[0].Source)
+	}
+	if _, err := os.Stat(root + "/talk_media"); !os.IsNotExist(err) {
+		t.Errorf("an odp preview stored media: %v", err)
+	}
+
+	writeTestFile(t, root, "encrypted.odp", buildOdpBytes(
+		t,
+		`<draw:page draw:name="p1" draw:master-page-name="Default"/>`,
+		`<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"><manifest:encryption-data/></manifest:file-entry>`,
+		nil,
+	))
+	var encOut bytes.Buffer
+	_, err = files.PreviewSlides(files.PreviewSlidesParams{
+		Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "encrypted.odp"}, Out: &encOut,
+	})
+	var unsupported *files.UnsupportedError
+	if !errors.As(err, &unsupported) || !errors.Is(err, odputil.ErrEncrypted) || encOut.Len() != 0 {
+		t.Errorf("encrypted odp: err = %v, wrote %d bytes; want UnsupportedError wrapping odputil.ErrEncrypted", err, encOut.Len())
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := files.PreviewSlides(files.PreviewSlidesParams{
+		Ctx: ctx, Source: files.DocumentSource{Registry: registry, FilePath: "talk.odp"}, Out: io.Discard,
+	}); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled odp preview: err = %v, want context.Canceled", err)
 	}
 }
 
