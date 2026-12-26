@@ -135,6 +135,20 @@
         service-vm = import ./nix/checks/service-vm.nix {
           inherit self pkgs;
           quarkPkg = self.packages.${pkgs.stdenv.hostPlatform.system}.quark;
+          # Flutter builds the web app outside Nix (make build/frontend/web).
+          # `nix build --impure` with QUARK_WEB_PUBLIC naming that build embeds
+          # it, and the check loads it. Without one it checks everything else.
+          webPublic =
+            let
+              dir = builtins.getEnv "QUARK_WEB_PUBLIC";
+            in
+            if dir == "" then
+              null
+            else
+              builtins.path {
+                path = dir;
+                name = "quark-web";
+              };
         };
 
         appliance-vm = import ./nix/checks/appliance-vm.nix {

@@ -1773,11 +1773,19 @@ abstract final class Errors {
     _ => "This Quark can't restart itself.",
   };
 
-  /// Shown on Settings' Storage section when the server runs in multi-instance
-  /// mode (#2969).
-  static const String storageHardwareUnavailable =
+  /// Shown on Settings' Storage section when the Quark manages no drives:
+  /// in multi-instance mode (#2969) and on a shared host (#5458). [reason] is
+  /// the code `GET /api/v0/storage/devices/status` sends.
+  static String storageHardwareUnavailable(String? reason) => switch (reason) {
+    'multi_instance' =>
       'Hardware drive management is unavailable in multi-instance mode. Only '
-      'the configured shared files root is exposed.';
+          'the configured shared files root is exposed.',
+    'shared_host' =>
+      'Quark runs beside other services on this computer, so it does not '
+          "manage the computer's drives. Your files are kept in Quark's own "
+          'folder.',
+    _ => "Drives can't be managed on this Quark.",
+  };
 
   /// Shown on Settings' Maintenance section when the server runs in
   /// multi-instance mode (#2969).

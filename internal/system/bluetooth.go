@@ -132,7 +132,7 @@ type BluetoothBus interface {
 func DefaultBluetoothBus() BluetoothBus { return defaultBluetoothBus() }
 
 // UnavailableBluetoothBus is a bus that cannot be managed for reason, used on
-// non-Linux hosts and in multi-instance mode (#2969).
+// non-Linux hosts, in multi-instance mode (#2969) and on a shared host (#5458).
 func UnavailableBluetoothBus(reason Reason) BluetoothBus { return unavailableBluetoothBus{reason} }
 
 type unavailableBluetoothBus struct{ reason Reason }
@@ -220,7 +220,7 @@ type BluetoothPairing struct {
 type BluetoothStatus struct {
 	Available bool `json:"available"`
 	// Reason is why not, when available is false: unsupported_os,
-	// no_adapter, or multi_instance.
+	// no_adapter, multi_instance, or shared_host.
 	Reason     string     `json:"reason,omitempty"`
 	Scanning   bool       `json:"scanning"`
 	ScanEndsAt *time.Time `json:"scanEndsAt,omitempty"`

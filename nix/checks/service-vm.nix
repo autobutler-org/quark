@@ -1,21 +1,27 @@
 # Boots services.quark (nix/modules/service.nix) on two hosts that already run
 # other things: one with the defaults behind nginx, and one that points Quark at
 # a second PostgreSQL server with a password kept in a file and serves the
-# other machines on its network.
+# other machines on its network. The first signs in through the proxy, checks
+# that the machine's own settings are not offered and, given a web build, loads
+# the web app.
 {
   self,
   pkgs,
   quarkPkg,
+  # internal/server/public of a `make build/frontend/web`, or null: the source
+  # build has only the stub, and Flutter does not build inside Nix here.
+  webPublic ? null,
 }:
 
 let
   secondPort = 5433;
+  package = if webPublic == null then quarkPkg else quarkPkg.override { inherit webPublic; };
   common =
     { pkgs, ... }:
     {
       imports = [ self.nixosModules.quark ];
       virtualisation.memorySize = 1024;
-      services.quark.package = quarkPkg;
+      services.quark.package = package;
       # The host's own database, which Quark must leave alone.
       services.postgresql = {
         enable = true;
@@ -23,7 +29,7 @@ let
       };
       environment.systemPackages = [
         pkgs.curl
-        quarkPkg
+        package
       ];
       system.stateVersion = "27.05";
     };
@@ -42,6 +48,7 @@ pkgs.testers.runNixOSTest {
       };
       virtualHosts."other.test".locations."/".return = "200 other";
     };
+    networking.extraHosts = "127.0.0.1 cloud.test";
   };
 
   nodes.external =
@@ -93,9 +100,12 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     import datetime
+    import json
     import shlex
 
     wait_timeout = datetime.timedelta(seconds=120)
+    proxy = "http://cloud.test"
+    web_app = ${if webPublic == null then "False" else "True"}
     second = "PGPASSWORD=admin-secret psql -h 127.0.0.1 -p ${toString secondPort} -U postgres"
 
     def listeners(machine, port):
@@ -145,6 +155,57 @@ pkgs.testers.runNixOSTest {
     beside.succeed("systemctl restart quark.service")
     beside.wait_until_succeeds("curl -sf http://127.0.0.1:8080/api/v0/health", timeout=wait_timeout)
     assert int(beside.succeed(tables)) == before
+
+    # Signing in through the proxy: the first account is the owner, an admin.
+    # From here on the server answers only a session, /health included.
+    key = beside.succeed(f"quark auth-key --host {proxy} -u owner <<< vm-check-password").strip()
+    credentials = shlex.quote(json.dumps({"username": "owner", "authKey": key}))
+    post_json = "curl -sf -X POST -H 'Content-Type: application/json'"
+    beside.succeed(f"{post_json} -d {credentials} {proxy}/api/v0/auth/setup")
+    token = json.loads(beside.succeed(f"{post_json} -d {credentials} {proxy}/api/v0/auth/login"))["token"]
+    signed_in = f"-H 'Authorization: Bearer {token}'"
+
+    def api(path):
+        return json.loads(beside.succeed(f"curl -sf {signed_in} {proxy}/api/v0{path}"))
+
+    assert api("/auth/status")["isAdmin"] is True
+
+    # The machine's own settings are not Quark's here: each says so, and a
+    # change is refused instead of failing halfway.
+    for path in ["/ssh/status", "/hostname", "/system/bluetooth"]:
+        status = api(path)
+        assert status["available"] is False and status["reason"] == "shared_host", (path, status)
+    hardware = api("/storage/devices/status")["hardware"]
+    assert hardware == {"available": False, "reason": "shared_host"}, hardware
+    renamed = beside.succeed(
+        f"curl -s -o /dev/null -w '%{{http_code}}' -X PUT {signed_in} -H 'Content-Type: application/json' "
+        f"-d '{{\"hostname\":\"renamed\"}}' {proxy}/api/v0/hostname"
+    )
+    assert renamed == "409", renamed
+    beside.succeed("test \"$(hostname)\" = beside")
+
+    # Restart is Quark's own: it exits and systemd starts it again.
+    assert api("/admin/restart")["available"] is True
+    main_pid = "systemctl show -p MainPID --value quark.service"
+    before_restart = beside.succeed(main_pid).strip()
+    beside.succeed(f"curl -sf -X POST {signed_in} {proxy}/api/v0/admin/restart")
+    beside.wait_until_succeeds(
+        f"test \"$({main_pid})\" != {before_restart} && curl -sf {signed_in} {proxy}/api/v0/health",
+        timeout=wait_timeout,
+    )
+    assert api("/auth/status")["username"] == "owner"
+
+    # The web app, when the package was built with one: its page, the scripts
+    # that start it, and the same page for a route only the app knows.
+    if web_app:
+        index = beside.succeed(f"curl -sf {proxy}/")
+        assert "flutter_bootstrap.js" in index, index
+        for asset in ["flutter_bootstrap.js", "main.dart.js", "manifest.json"]:
+            size = beside.succeed(f"curl -sf -o /dev/null -w '%{{size_download}}' {proxy}/{asset}")
+            assert int(size) > 0, (asset, size)
+        assert beside.succeed(f"curl -sf {proxy}/files") == index
+    else:
+        print("no web build was given (QUARK_WEB_PUBLIC): the web app is not loaded")
 
     # Another server, port, database and role. Quark keeps restarting until the
     # database exists, as it would while a remote server comes up.

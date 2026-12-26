@@ -111,7 +111,7 @@ type hostnameResponse struct {
 	// Available is whether this Quark can be renamed.
 	Available bool `json:"available"`
 	// Reason is why not, when available is false: unsupported_os, not_service,
-	// or multi_instance.
+	// multi_instance, or shared_host.
 	Reason string `json:"reason,omitempty"`
 	// Hostname is the system hostname.
 	Hostname string `json:"hostname"`
@@ -169,11 +169,12 @@ func DefaultHostnameSystem() HostnameSystem {
 	}
 }
 
-// MultiInstanceHostnameSystem disables hostname changes, Avahi D-Bus queries,
-// and self-signed certificate regeneration in multi-instance mode (#2969).
-func MultiInstanceHostnameSystem() HostnameSystem {
+// UnavailableHostnameSystem disables hostname changes, Avahi D-Bus queries,
+// and self-signed certificate regeneration for reason, in multi-instance mode
+// (#2969) and on a shared host (#5458).
+func UnavailableHostnameSystem(reason Reason) HostnameSystem {
 	return HostnameSystem{
-		Unavailable:        func() Reason { return ReasonMultiInstance },
+		Unavailable:        func() Reason { return reason },
 		Hostname:           os.Hostname,
 		RefreshCertificate: func() error { return nil },
 	}

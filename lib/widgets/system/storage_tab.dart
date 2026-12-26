@@ -86,7 +86,7 @@ class _StorageTabState extends State<StorageTab>
   /// Whether the Quark reports running in multi-instance mode (#2969), where
   /// hardware drive controls are disabled and only the shared files root is
   /// exposed.
-  bool _multiInstance = false;
+  String? _hardwareUnavailable;
 
   /// The thrown object, not its message — the render decides whether it means
   /// "your Quark is unreachable" or "the request failed" (#1637).
@@ -140,7 +140,7 @@ class _StorageTabState extends State<StorageTab>
     if (AppSettings.instance.activeHost == null) {
       setState(() {
         _devices = null;
-        _multiInstance = false;
+        _hardwareUnavailable = null;
         _error = null;
       });
       return;
@@ -149,10 +149,10 @@ class _StorageTabState extends State<StorageTab>
     try {
       final devices = await StorageService.listDevices();
       if (!mounted) return;
-      final multiInstance = StorageService.isMultiInstance;
+      final hardwareUnavailable = StorageService.hardwareUnavailableReason;
       setState(() {
         _devices = devices;
-        _multiInstance = multiInstance;
+        _hardwareUnavailable = hardwareUnavailable;
         _error = null;
         for (final device in devices) {
           final jobId = device.activeBackupJobId;
@@ -762,13 +762,19 @@ class _StorageTabState extends State<StorageTab>
         final level = _protection.level;
         final error = _protection.error;
         final showCard = _devices != null;
-        final canManageHardware = isAdmin && !_multiInstance;
+        final hardwareUnavailable = _hardwareUnavailable;
+        final canManageHardware = isAdmin && hardwareUnavailable == null;
+        // A shared host has no drives to back up to, but still reaches a
+        // bucket (#5458).
+        final canBackUpOffsite =
+            canManageHardware ||
+            (isAdmin && hardwareUnavailable == StorageService.sharedHost);
         final tokens = QuarkTokens.of(context);
         return StorageDevicesBody(
           devices: _devices,
           error: _error,
           mounting: _mounting,
-          protection: _multiInstance ? null : _protection.status,
+          protection: hardwareUnavailable != null ? null : _protection.status,
           backupStatuses: _backupStatuses,
           isBackupRunning: _activeJobs.isNotEmpty,
           onRefresh: refresh,
@@ -794,18 +800,26 @@ class _StorageTabState extends State<StorageTab>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     DriveRestorePanel(isAdmin: isAdmin),
-                    if (_multiInstance)
+                    if (hardwareUnavailable != null)
                       Card(
-                        key: const ValueKey('storage_multi_instance_note'),
+                        key: const ValueKey(
+                          'storage_hardware_unavailable_note',
+                        ),
                         margin: EdgeInsets.zero,
                         child: Padding(
                           padding: EdgeInsets.all(tokens.spacingMd),
                           child: ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: const Icon(QuarkIcons.info_outline),
-                            title: const Text('Shared storage'),
-                            subtitle: const Text(
-                              Errors.storageHardwareUnavailable,
+                            title: Text(
+                              hardwareUnavailable == StorageService.sharedHost
+                                  ? 'Shared computer'
+                                  : 'Shared storage',
+                            ),
+                            subtitle: Text(
+                              Errors.storageHardwareUnavailable(
+                                hardwareUnavailable,
+                              ),
                             ),
                           ),
                         ),
@@ -826,7 +840,7 @@ class _StorageTabState extends State<StorageTab>
                             ? null
                             : Errors.message(error, 'check the backup'),
                       ),
-                    if (canManageHardware) ...[
+                    if (canBackUpOffsite) ...[
                       SizedBox(height: tokens.spacingMd),
                       OffsiteBackupSection(events: widget.events),
                     ],

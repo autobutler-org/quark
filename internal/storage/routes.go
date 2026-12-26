@@ -28,9 +28,15 @@ type Deps struct {
 	Storage       *storageutil.StorageService
 	VFSRegistry   vfs.Registry
 	MultiInstance bool
+	// SharedHost is a Quark that is one service among others on a machine it
+	// does not manage (#5458): it mounts and ejects no drives.
+	SharedHost bool
 	// Offsite reaches the off-site backup's bucket; nil is restic's own S3
 	// backend ([backup.OpenOffsiteRepository]). Tests set a fake.
 	Offsite backup.OffsiteOpener
+	// Now is the clock the off-site copy's schedule is judged from; nil is
+	// time.Now. Tests set a fixed one.
+	Now func() time.Time
 	// DBConfig is how to reach Database; a restore from a backup drive
 	// stages the backup's dump beside it.
 	DBConfig db.Config
@@ -195,14 +201,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /storage/devices/status": {
 		Summary:     "List storage device statuses",
-		Description: "Returns statuses for all known storage devices, along with multiInstance (whether hardware drive management is disabled in multi-instance mode and only the shared files root is exposed). Each device's health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.",
+		Description: "Returns statuses for all known storage devices, along with hardware, whose available says whether this Quark manages drives (mounting, ejecting and giving them a role) and whose reason says why not: multi_instance, where only the shared files root is exposed, or shared_host, where the Quark is one service among others on a machine it does not manage. multiInstance repeats the first reason for older apps. Each device's health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.",
 		Tags:        []string{"storage"},
 		Response:    map[string]any{},
 		Errors:      []int{500},
 	},
 	"DELETE /storage/devices/usb/{serial}": {
 		Summary:     "Disable (unmount) a USB storage device",
-		Description: "Unmounts a USB storage device identified by serial. Refused with 409 in multi-instance mode.",
+		Description: "Unmounts a USB storage device identified by serial. Refused with 409 when GET /storage/devices/status reports hardware as unavailable.",
 		Tags:        []string{"storage"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "path", Required: true, Description: "Device serial"},
@@ -212,7 +218,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /storage/devices/usb/{serial}": {
 		Summary:     "Enable (mount) a USB storage device",
-		Description: "Mounts a USB storage device identified by serial and returns mount info. Refused with 409 in multi-instance mode.",
+		Description: "Mounts a USB storage device identified by serial and returns mount info. Refused with 409 when GET /storage/devices/status reports hardware as unavailable.",
 		Tags:        []string{"storage"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "path", Required: true, Description: "Device serial"},

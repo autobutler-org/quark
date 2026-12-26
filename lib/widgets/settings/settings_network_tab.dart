@@ -68,10 +68,10 @@ class SettingsNetworkTab extends StatelessWidget {
         // a shell login on it (#2131).
         if (hasHost && isAdmin) ...[
           sectionGap,
-          // Brings its own heading and the gap under it, and takes no space
-          // on a Quark that can't be renamed.
+          // Each brings its own heading, and takes no space on a Quark that
+          // can't be renamed or that leaves SSH to the computer it runs on.
           const HostnameSection(),
-          const QuarkSection(title: 'SSH access', child: SshAccessSection()),
+          const SshAccessSection(),
         ],
       ],
     );
