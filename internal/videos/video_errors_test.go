@@ -64,11 +64,11 @@ func TestAnExistingVideoThatCannotBeReadNamesWhy(t *testing.T) {
 			query := "?relPath=" + c.rel + "&serial=" + testSerial
 			responses := map[string]func() (int, []byte){
 				"metadata": func() (int, []byte) {
-					w := h.get("/api/v0/videos/metadata" + query)
+					w := h.get("/api/v1/videos/metadata" + query)
 					return w.Code, w.Body.Bytes()
 				},
 				"formats": func() (int, []byte) {
-					w := h.get("/api/v0/videos/transcode/formats" + query)
+					w := h.get("/api/v1/videos/transcode/formats" + query)
 					return w.Code, w.Body.Bytes()
 				},
 				"trim": func() (int, []byte) {

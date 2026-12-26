@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -50,7 +51,7 @@ void main() {
 
     var statusCalls = 0;
     final client = MockClient((request) async {
-      if (request.url.path == '/api/v0/auth/status') statusCalls++;
+      if (request.url.path == '$apiBasePath/auth/status') statusCalls++;
       return http.Response('{"setup": true}', 200);
     });
     authHttpClientFactory = () => client;
@@ -101,7 +102,7 @@ void main() {
     });
     var statusCalls = 0;
     final client = MockClient((request) async {
-      if (request.url.path != '/api/v0/auth/status') {
+      if (request.url.path != '$apiBasePath/auth/status') {
         return http.Response('{"setup": true}', 200);
       }
       statusCalls++;
@@ -150,7 +151,7 @@ void main() {
     String? landing = 'chat';
     var pinned = ['photos', 'calendar'];
     final client = MockClient((request) async {
-      if (request.url.path == '/api/v0/auth/status') {
+      if (request.url.path == '$apiBasePath/auth/status') {
         return http.Response(
           jsonEncode({
             'setup': true,

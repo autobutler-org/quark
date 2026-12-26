@@ -360,16 +360,16 @@ func TestSearchEventsHTTP(t *testing.T) {
 		start.Format(time.RFC3339),
 		start.Add(time.Hour).Format(time.RFC3339),
 	)
-	if w := do(engine, http.MethodPost, "/api/v0/calendar/events", body); w.Code != http.StatusCreated {
+	if w := do(engine, http.MethodPost, "/api/v1/calendar/events", body); w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s, want 201", w.Code, w.Body.String())
 	}
 
 	// Blank and 1-character queries are 400.
 	for _, path := range []string{
-		"/api/v0/calendar/events/search",
-		"/api/v0/calendar/events/search?q=",
-		"/api/v0/calendar/events/search?q=+++",
-		"/api/v0/calendar/events/search?q=p",
+		"/api/v1/calendar/events/search",
+		"/api/v1/calendar/events/search?q=",
+		"/api/v1/calendar/events/search?q=+++",
+		"/api/v1/calendar/events/search?q=p",
 	} {
 		if w := do(engine, http.MethodGet, path, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("GET %s = %d %s, want 400", path, w.Code, w.Body.String())
@@ -377,7 +377,7 @@ func TestSearchEventsHTTP(t *testing.T) {
 	}
 
 	// Search by notes returns the event with both nextOccurrence and previousOccurrence.
-	w := do(engine, http.MethodGet, "/api/v0/calendar/events/search?q=scales", "")
+	w := do(engine, http.MethodGet, "/api/v1/calendar/events/search?q=scales", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("search = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -393,7 +393,7 @@ func TestSearchEventsHTTP(t *testing.T) {
 	}
 
 	// No match returns [] (never JSON null).
-	w = do(engine, http.MethodGet, "/api/v0/calendar/events/search?q=nonexistent", "")
+	w = do(engine, http.MethodGet, "/api/v1/calendar/events/search?q=nonexistent", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("empty search = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -415,7 +415,7 @@ func TestSearchEventsRejectsDisplaySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := testkit.NewAuthEngine(t, middleware.Config{Database: database}, NewRouter(Deps{Database: database}))
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/calendar/events/search?q=dentist", display, nil); w.Code != http.StatusForbidden {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/calendar/events/search?q=dentist", display, nil); w.Code != http.StatusForbidden {
 		t.Fatalf("display search = %d %s, want 403", w.Code, w.Body.String())
 	}
 }

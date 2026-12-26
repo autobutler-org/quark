@@ -177,7 +177,7 @@ class MusicTagPatch {
       discNo == null &&
       year == null;
 
-  /// Encodes only the non-null fields for `PATCH /api/v0/music/tags`.
+  /// Encodes only the non-null fields for `PATCH /api/v1/music/tags`.
   Map<String, Object> toJson() => {
     'title': ?title,
     'artist': ?artist,

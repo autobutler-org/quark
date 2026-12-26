@@ -8,6 +8,7 @@ import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/trim_controller.dart';
 import 'package:quark/models/job.dart';
 import 'package:quark/models/playback_position.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart' show TrimProgress;
 import 'package:quark/models/transcode_format.dart';
@@ -172,7 +173,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: VideoViewerPage(
-          url: Uri.http('quark.test', '/api/v0/files/download', {
+          url: Uri.http('quark.test', '$apiBasePath/files/download', {
             'filePath': 'Movies/${clip.fileName}',
             'serial': 'USB1',
           }),

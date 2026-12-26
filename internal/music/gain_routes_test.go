@@ -18,7 +18,7 @@ func TestGainRoute(t *testing.T) {
 	h.as(h.member)
 
 	var got music.GainResponse
-	if code := h.get(t, "/api/v0/music/gain?relPath=shared/song.flac", &got); code != http.StatusOK {
+	if code := h.get(t, "/api/v1/music/gain?relPath=shared/song.flac", &got); code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", code)
 	}
 	g := got.Gain
@@ -28,7 +28,7 @@ func TestGainRoute(t *testing.T) {
 	}
 
 	got = music.GainResponse{Gain: &music.Gain{}}
-	if code := h.get(t, "/api/v0/music/gain?relPath=shared/plain.flac", &got); code != http.StatusOK || got.Gain != nil {
+	if code := h.get(t, "/api/v1/music/gain?relPath=shared/plain.flac", &got); code != http.StatusOK || got.Gain != nil {
 		t.Errorf("untagged: status %d, gain %+v; want 200 and null", code, got.Gain)
 	}
 
@@ -38,7 +38,7 @@ func TestGainRoute(t *testing.T) {
 		"relPath=shared/notes.txt":  http.StatusBadRequest,
 		"":                          http.StatusBadRequest,
 	} {
-		if code := h.get(t, "/api/v0/music/gain?"+query, nil); code != want {
+		if code := h.get(t, "/api/v1/music/gain?"+query, nil); code != want {
 			t.Errorf("%q: status = %d, want %d", query, code, want)
 		}
 	}

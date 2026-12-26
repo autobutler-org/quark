@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/connection_error.dart';
 
@@ -17,7 +18,7 @@ void main() {
         isQuarkUnreachableError(
           http.ClientException(
             'Connection refused',
-            Uri.parse('https://quark.local/api/v0/health'),
+            Uri.parse('https://quark.local$apiBasePath/health'),
           ),
         ),
         isTrue,
@@ -29,7 +30,7 @@ void main() {
         isQuarkUnreachableError(
           http.ClientException(
             'XMLHttpRequest error.',
-            Uri.parse('https://quark.local/api/v0/health'),
+            Uri.parse('https://quark.local$apiBasePath/health'),
           ),
         ),
         isTrue,

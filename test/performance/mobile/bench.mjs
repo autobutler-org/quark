@@ -113,26 +113,26 @@ async function run(opts) {
 
 async function waitForQuark(api, targetUrl) {
   for (let i = 0; i < 30; i++) {
-    const res = await api.get("/api/v0/auth/status", { failOnStatusCode: false }).catch(() => null);
+    const res = await api.get("/api/v1/auth/status", { failOnStatusCode: false }).catch(() => null);
     if (res?.ok()) return;
     await sleep(1000);
   }
   throw new Error(
-    `no Quark answered at ${targetUrl}/api/v0/auth/status: start one (make watch/backend) or point --target-url at a running Quark`,
+    `no Quark answered at ${targetUrl}/api/v1/auth/status: start one (make watch/backend) or point --target-url at a running Quark`,
   );
 }
 
 // Signs in through the API, setting a fresh Quark up first with the same
 // account test/performance/test.sh uses. Returns the session token.
 async function signIn(api, opts) {
-  const status = await (await api.get("/api/v0/auth/status")).json();
+  const status = await (await api.get("/api/v1/auth/status")).json();
   const data = { username: opts.username, authKey: opts.authKey };
   if (status.setup !== true) {
     log(`setting up a fresh Quark with account ${opts.username}`);
-    const res = await api.post("/api/v0/auth/setup", { data, failOnStatusCode: false });
+    const res = await api.post("/api/v1/auth/setup", { data, failOnStatusCode: false });
     if (!res.ok()) throw new Error(`setting the Quark up failed (HTTP ${res.status()}): ${await res.text()}`);
   }
-  const res = await api.post("/api/v0/auth/login", { data, failOnStatusCode: false });
+  const res = await api.post("/api/v1/auth/login", { data, failOnStatusCode: false });
   if (!res.ok()) {
     throw new Error(
       `signing in as ${opts.username} failed (HTTP ${res.status()}): pass --username and --auth-key (\`quark auth-key\` turns a password into one)`,
@@ -219,7 +219,7 @@ async function renderJpeg(page, seed) {
 }
 
 async function upload(api, token, dir, name, buffer, mimeType) {
-  const res = await api.post(`/api/v0/files/upload/${encodePath(dir)}`, {
+  const res = await api.post(`/api/v1/files/upload/${encodePath(dir)}`, {
     headers: bearer(token),
     multipart: { files: { name, mimeType, buffer } },
     failOnStatusCode: false,
@@ -242,7 +242,7 @@ async function settleThumbnails(api, token, plan) {
     }
     photos = [];
     for (let offset = 0; ; offset += 200) {
-      const res = await api.get(`/api/v0/photos?limit=200&offset=${offset}&q=IMG_`, {
+      const res = await api.get(`/api/v1/photos?limit=200&offset=${offset}&q=IMG_`, {
         headers: bearer(token),
         failOnStatusCode: false,
       });
@@ -256,7 +256,7 @@ async function settleThumbnails(api, token, plan) {
   const pending = photos.flatMap((p) => ["sm", "md", "lg"].map((size) => ({ p, size })));
   const worker = async () => {
     for (let job = pending.shift(); job; job = pending.shift()) {
-      const url = `/api/v0/thumbnails/${encodePath(job.p.relPath)}?size=${job.size}${job.p.serial ? `&serial=${job.p.serial}` : ""}`;
+      const url = `/api/v1/thumbnails/${encodePath(job.p.relPath)}?size=${job.size}${job.p.serial ? `&serial=${job.p.serial}` : ""}`;
       for (;;) {
         const res = await api.get(url, { headers: bearer(token), failOnStatusCode: false });
         if (res.ok()) break;
@@ -331,7 +331,7 @@ async function measureRun(browser, device, baseUrl, opts) {
 // a bare token in session_token is attributed to the Quark that served the
 // page and turned into its cookie marker (AppSettings.load).
 async function signInBrowser(context, opts) {
-  const res = await context.request.post("/api/v0/auth/login", {
+  const res = await context.request.post("/api/v1/auth/login", {
     data: { username: opts.username, authKey: opts.authKey },
     failOnStatusCode: false,
   });
@@ -359,7 +359,7 @@ async function measureScreen(page, baseUrl) {
     if (!isGridThumbnail(req.url())) return;
     inFlight++;
     lastActivity = Date.now();
-    firstPhoto ??= decodeURIComponent(new URL(req.url()).pathname.slice("/api/v0/thumbnails/".length));
+    firstPhoto ??= decodeURIComponent(new URL(req.url()).pathname.slice("/api/v1/thumbnails/".length));
   };
   const onDone = (failed) => (req) => {
     if (!isGridThumbnail(req.url())) return;
@@ -454,11 +454,11 @@ async function measureNetwork(page) {
     const rtts = [];
     for (let i = 0; i < 11; i++) {
       const t0 = performance.now();
-      await (await fetch("/api/v0/auth/status", { cache: "no-store" })).text();
+      await (await fetch("/api/v1/auth/status", { cache: "no-store" })).text();
       if (i > 0) rtts.push(performance.now() - t0);
     }
     const t0 = performance.now();
-    const res = await fetch(`/api/v0/files/download?filePath=${encodeURIComponent(bigFile)}`, {
+    const res = await fetch(`/api/v1/files/download?filePath=${encodeURIComponent(bigFile)}`, {
       cache: "no-store",
       credentials: "include",
     });

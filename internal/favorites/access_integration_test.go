@@ -42,7 +42,7 @@ func TestFavorites_Access(t *testing.T) {
 
 	list := func() []string {
 		t.Helper()
-		w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
+		w := doFavReq(engine, http.MethodGet, "/api/v1/photos/favorites", nil)
 		var items []struct {
 			RelPath string `json:"relPath"`
 		}
@@ -73,17 +73,17 @@ func TestFavorites_Access(t *testing.T) {
 		t.Errorf("favorites with a read share = %v, want [shared/a.jpg]", got)
 	}
 	for path, want := range map[string]int{
-		"/api/v0/photos/favorite?relPath=shared/a.jpg":  http.StatusOK,
-		"/api/v0/photos/favorite?relPath=private/b.jpg": http.StatusNotFound,
+		"/api/v1/photos/favorite?relPath=shared/a.jpg":  http.StatusOK,
+		"/api/v1/photos/favorite?relPath=private/b.jpg": http.StatusNotFound,
 	} {
 		if got := status(http.MethodGet, path, nil); got != want {
 			t.Errorf("GET %s = %d, want %d", path, got, want)
 		}
 	}
-	if got := status(http.MethodPost, "/api/v0/photos/favorite", []byte(`{"relPath":"private/b.jpg"}`)); got != http.StatusNotFound {
+	if got := status(http.MethodPost, "/api/v1/photos/favorite", []byte(`{"relPath":"private/b.jpg"}`)); got != http.StatusNotFound {
 		t.Errorf("toggle an unreadable photo = %d, want 404", got)
 	}
-	if got := status(http.MethodPost, "/api/v0/photos/favorite", []byte(`{"relPath":"shared/a.jpg"}`)); got != http.StatusOK {
+	if got := status(http.MethodPost, "/api/v1/photos/favorite", []byte(`{"relPath":"shared/a.jpg"}`)); got != http.StatusOK {
 		t.Errorf("toggle a readable photo = %d, want 200", got)
 	}
 	if got := list(); len(got) != 0 {

@@ -16,6 +16,7 @@ import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
 import 'package:quark/pages/slide_editor_page.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/slides_service.dart';
@@ -109,12 +110,12 @@ void main() {
 
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path.endsWith('/api/v0/files/download')) {
+      if (request.url.path.endsWith('$apiBasePath/files/download')) {
         final filePath = request.url.queryParameters['filePath'] ?? '';
         final handler = filesByPath[filePath];
         if (handler != null) return handler(request);
       }
-      if (request.url.path.endsWith('/api/v0/files/versions')) {
+      if (request.url.path.endsWith('$apiBasePath/files/versions')) {
         return http.Response('[]', 200);
       }
       return http.Response('', 200);

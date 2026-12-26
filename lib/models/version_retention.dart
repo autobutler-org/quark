@@ -1,5 +1,5 @@
 /// How long a folder keeps its files' automatic versions, and what its
-/// versions use, as `/api/v0/versions/retention` describes them.
+/// versions use, as `/api/v1/versions/retention` describes them.
 class VersionRetention {
   const VersionRetention({
     required this.policy,

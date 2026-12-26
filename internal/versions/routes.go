@@ -67,7 +67,7 @@ type SetRetentionJSON struct {
 	JobID int64 `json:"jobId"`
 }
 
-// Deps holds the dependencies for the /api/v0/versions router.
+// Deps holds the dependencies for the /api/v1/versions router.
 type Deps struct {
 	Database     *db.DatabaseSqlc
 	EventBus     *eventbus.Bus
@@ -78,7 +78,7 @@ type Deps struct {
 	VFSRegistry vfs.Registry
 }
 
-// NewRouter returns the router for /api/v0/versions.
+// NewRouter returns the router for /api/v1/versions.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.FileVersions == nil {
 		deps.FileVersions = NewStore(NewStoreParams{})

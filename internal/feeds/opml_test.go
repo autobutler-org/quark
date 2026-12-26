@@ -500,7 +500,7 @@ func TestOPMLRoutes_UploadModesHeadersEventsAndIsolation(t *testing.T) {
 	</body></opml>`
 
 	doReq := func(method, path, as, contentType string, body io.Reader) (*http.Response, []byte) {
-		req, err := http.NewRequest(method, ts.URL+"/api/v0"+path+"?as="+as, body)
+		req, err := http.NewRequest(method, ts.URL+"/api/v1"+path+"?as="+as, body)
 		if err != nil {
 			t.Fatal(err)
 		}

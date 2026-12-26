@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/job.dart';
 
-/// An export the Quark has queued, as `POST /api/v0/albums/exports` answers:
+/// An export the Quark has queued, as `POST /api/v1/albums/exports` answers:
 /// the job that copies the photos and the new folder it copies them into.
 @immutable
 class QueuedAlbumExport {
@@ -70,7 +70,7 @@ class AlbumExportFailure {
       );
 }
 
-/// What an export has done, as `GET /api/v0/albums/exports/{jobId}` answers.
+/// What an export has done, as `GET /api/v1/albums/exports/{jobId}` answers.
 ///
 /// An export ends [JobStatus.failed] when any photo was not copied, even when
 /// most were, so [isComplete] is the only state that means everything left.

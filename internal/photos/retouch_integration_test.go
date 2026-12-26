@@ -73,7 +73,7 @@ func (h photoHarness) retouch(rel, mode, effect string) (*httptest.ResponseRecor
 			"points": []map[string]float64{{"x": 0.3, "y": 0.35}, {"x": 0.7, "y": 0.65}},
 		}}},
 	})
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/retouch", string(body))
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/retouch", string(body))
 	var res struct {
 		RelPath string `json:"relPath"`
 	}
@@ -94,7 +94,7 @@ func (h photoHarness) get(t *testing.T, path string) []byte {
 // download is the photo's bytes as Download gives them.
 func (h photoHarness) download(t *testing.T, rel string) []byte {
 	t.Helper()
-	return h.get(t, "/api/v0/files/download?filePath="+url.QueryEscape(rel))
+	return h.get(t, "/api/v1/files/download?filePath="+url.QueryEscape(rel))
 }
 
 // preview is the photo as the viewer first shows it: the uncropped thumbnail,
@@ -102,7 +102,7 @@ func (h photoHarness) download(t *testing.T, rel string) []byte {
 // reads the same pixels in it.
 func (h photoHarness) preview(t *testing.T, rel string) []byte {
 	t.Helper()
-	return h.get(t, "/api/v0/thumbnails/"+rel+"?size=preview")
+	return h.get(t, "/api/v1/thumbnails/"+rel+"?size=preview")
 }
 
 // The ticket's acceptance criterion over HTTP: after Save, the photo is
@@ -160,7 +160,7 @@ func TestPhotoRetouch_SaveRedactsThenRevertRestores(t *testing.T) {
 			}
 			*h.principal = owner
 
-			if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+			if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 				t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 			}
 			if h.fileSHA(t, rel) != original {
@@ -221,7 +221,7 @@ func TestPhotoRetouch_BrushStrokeSavesAsCopy(t *testing.T) {
 					"offset": map[string]float64{"x": 3.0 / 160, "y": 0},
 				}}},
 			})
-			w := h.do(http.MethodPost, "/api/v0/photos/edit/retouch", string(body))
+			w := h.do(http.MethodPost, "/api/v1/photos/edit/retouch", string(body))
 			var res struct {
 				RelPath string `json:"relPath"`
 			}
@@ -293,7 +293,7 @@ func TestPhotoRetouch_OversizedBodyIs413(t *testing.T) {
 	*h.principal = accessutil.Principal{UserID: h.userID}
 
 	oversized := `{"relPath":"shared/sign.jpg","mode":"copy","pad":"` + strings.Repeat("x", 8<<20) + `"}`
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/retouch", oversized)
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/retouch", oversized)
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized body = %d %s, want 413", w.Code, w.Body.String())
 	}

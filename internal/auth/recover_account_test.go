@@ -21,7 +21,7 @@ func TestRecoverAccount_NamedAccount(t *testing.T) {
 	createRecoverableUser(t, database.Queries, "bob", "bob-phrase")
 
 	recoverAs := func(username, phrase string) *httptest.ResponseRecorder {
-		return postJSON(engine, "/api/v0/auth/recover", map[string]string{
+		return postJSON(engine, "/api/v1/auth/recover", map[string]string{
 			"username":    username,
 			"recoveryKey": dbtest.AuthKey(phrase),
 			"newAuthKey":  dbtest.AuthKey("brand-new-password"),

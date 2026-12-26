@@ -55,7 +55,7 @@ to read everything — including other accounts' photo albums and favorites — 
 
 - `#1912` ("feat: make photo favorites and albums per user") established: *"Admins see only their own favorites and
   albums. The admin bypass covers files, not personal photo state."*
-- `docs/user-journeys/photos.md` (`JN-PH-007`) and `GET /api/v0/albums` (`internal/albums/routes.go:47-51`) pin that
+- `docs/user-journeys/photos.md` (`JN-PH-007`) and `GET /api/v1/albums` (`internal/albums/routes.go:47-51`) pin that
   rule, along with `TestAlbums_Access` (`internal/albums/access_integration_test.go:34`) and `TestFavorites_Access`
   (`internal/favorites/access_integration_test.go:19`).
 
@@ -84,7 +84,7 @@ Verified against `origin/main`:
 | Surface | Member sees | Admin sees today | Where enforced |
 | --- | --- | --- | --- |
 | **Files & home folders** (`users/<name>`, `groups/<Group>`) | Own home, own groups, and explicit shares (`Shared with me`) | **Every file and folder on every drive** (`All files`), bypassing `path_access` as `Owner` | `pkg/util/accessutil/accessutil.go:153-159`, `:277-281`; `internal/files/routes.go:735` |
-| **Photos timeline** (`GET /api/v0/photos`) | Photos in folders the member can read, minus their own `archived`/`private` marks | **Every photo in every member's home folder**, including photos *another* account marked **Private** | `internal/photos/library.go:764`; `pkg/util/visibilityutil/visibilityutil.go` (`photo_visibility` filters only the caller's own marks) |
+| **Photos timeline** (`GET /api/v1/photos`) | Photos in folders the member can read, minus their own `archived`/`private` marks | **Every photo in every member's home folder**, including photos *another* account marked **Private** | `internal/photos/library.go:764`; `pkg/util/visibilityutil/visibilityutil.go` (`photo_visibility` filters only the caller's own marks) |
 | **Photo storage usage** (`#4189`) | Byte totals for photos/videos the member can read | Byte totals broken down per account owner | `internal/photos/library.go:1569-1595` |
 | **Photo albums** (`#1912`, `#5337`) | Own albums + albums explicitly shared with them | **Same as member.** Non-member admins get `404` and no `albums_changed` events | `internal/albums/shares.go:108-145`; `pkg/util/accessutil/accessutil.go:794-797` |
 | **Photo favorites** (`#1912`) | Own favorites only | **Same as member.** Own favorites only | `internal/favorites/routes.go:84-142` |
@@ -512,8 +512,8 @@ decision below.
 
 2. **`api & frontend: add Account activity (member) and Activity log (admin) views with bell notices`** — **Size: M.**
    *Waits for: Ticket 1.*
-   Expose `GET /api/v0/account/activity` (any signed-in user, scoped strictly to `target_user_id = caller`) and
-   `GET /api/v0/admin/activity` (admin-only, filterable by action category and account) with OpenAPI specs; wire
+   Expose `GET /api/v1/account/activity` (any signed-in user, scoped strictly to `target_user_id = caller`) and
+   `GET /api/v1/admin/activity` (admin-only, filterable by action category and account) with OpenAPI specs; wire
    `internal/notifications/` bell alerts for high-priority audit events; add plain-language **Account activity** under
    **Settings > Account** and **Activity log** under **System > People** (reusable `quark_widgets` list tiles +
    controller and widget tests).
@@ -530,7 +530,7 @@ decision below.
      shared with.
    - Ensure `photo_visibility` private marks (`pkg/util/visibilityutil/`) exclude an owner's private-marked photos from
      all other accounts (including admins) in shared/all-file paths, matching `#5337`'s `ownerPrivateFilter`.
-   - Keep `GET /api/v0/photos/storage-usage` (`internal/photos/library.go:1569`) returning aggregate per-account byte
+   - Keep `GET /api/v1/photos/storage-usage` (`internal/photos/library.go:1569`) returning aggregate per-account byte
      totals for admins via `accessutil.System` without exposing filenames or thumbnails.
    - Update affected Go integration tests across `pkg/util/accessutil`, `internal/files`, `internal/photos`,
      `internal/trash`, `internal/webdav`, and Flutter `FileBrowserPage` (removing the silent **All files** shortcut).
@@ -539,7 +539,7 @@ decision below.
 4. **`backend & frontend: add owner-initiated Support access for helping a living household member`** — **Size: M.**
    *Waits for: Tickets 2 and 3.*
    Add `support_access_grants` table (owner, admin, scope `read` or `write`, `expires_at` default 24h max 7d,
-   `revoked_at`), routes under `/api/v0/account/support-access` (only the account owner can create or revoke; admins
+   `revoked_at`), routes under `/api/v1/account/support-access` (only the account owner can create or revoke; admins
    can list grants given to them and open the owner's home in a scoped view with a prominent banner), audit-log
    recording with 5-minute folder-read coalescing, and **Settings > Account > Let an admin help** UI with one-tap
    **Stop now**.
@@ -549,7 +549,7 @@ decision below.
    *Waits for: Tickets 2 and 3.*
    Add `break_glass_requests` table (`target_user_id`, `requested_by`, `reason`, `status IN ('pending','canceled','active','expired')`,
    `activates_at = created_at + 7 days`, `expires_at = activates_at + 30 days`), password-reconfirmed initiation route
-   `POST /api/v0/admin/users/:username/break-glass`, one-tap owner cancel `POST /api/v0/account/break-glass/:id/cancel`,
+   `POST /api/v1/admin/users/:username/break-glass`, one-tap owner cancel `POST /api/v1/account/break-glass/:id/cancel`,
    dedicated read-only file & ordinary-album export view with a prominent banner once `active`, high-priority bell notifications +
    persistent app banner for the target account and all active admins, and anti-bypass guards (disabling an account
    never skips the 7-day wait; admin-deleting an account with a non-empty home folder requires either explicit erase or

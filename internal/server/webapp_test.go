@@ -124,7 +124,7 @@ func TestServeWebApp(t *testing.T) {
 
 	t.Run("unknown /api/ paths return JSON 404 instead of index.html", func(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-			for _, apiPath := range []string{"/api", "/api/", "/api/unknown", "/api/v0/nonexistent"} {
+			for _, apiPath := range []string{"/api", "/api/", "/api/unknown", "/api/v1/nonexistent"} {
 				req := httptest.NewRequest(method, apiPath, nil)
 				rec := httptest.NewRecorder()
 				engine.ServeHTTP(rec, req)

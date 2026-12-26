@@ -1,5 +1,5 @@
-/// One event of the audit log, as `GET /api/v0/account/activity` and
-/// `GET /api/v0/admin/activity` list it (#5448): who did what to which
+/// One event of the audit log, as `GET /api/v1/account/activity` and
+/// `GET /api/v1/admin/activity` list it (#5448): who did what to which
 /// account, and when.
 class ActivityEvent {
   /// Creates an event.

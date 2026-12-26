@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/opds_setup_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -35,7 +36,7 @@ void main() {
 
     final devices = await OpdsSetupService.list();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/auth/device-passwords');
+    expect(requests.single.url.path, '$apiBasePath/auth/device-passwords');
     expect(requests.single.url.queryParameters['scope'], 'books:opds');
     expect(devices, hasLength(1));
     expect(devices.single.id, 7);
@@ -71,7 +72,7 @@ void main() {
 
     final info = await OpdsSetupService.getInfo();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/opds/info');
+    expect(requests.single.url.path, '$apiBasePath/opds/info');
     expect(info.username, 'alice');
     expect(info.addresses.map((a) => a.url), [
       'https://quark.local/opds',
@@ -115,7 +116,7 @@ void main() {
         },
       );
       expect(requests.single.method, 'POST');
-      expect(requests.single.url.path, '/api/v0/auth/device-passwords');
+      expect(requests.single.url.path, '$apiBasePath/auth/device-passwords');
       final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
       expect(body, {
         'label': 'Kobo Clara',
@@ -163,12 +164,12 @@ void main() {
     answer(204, <String, Object?>{});
     await OpdsSetupService.revoke(42);
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/auth/device-passwords/42');
+    expect(requests.single.url.path, '$apiBasePath/auth/device-passwords/42');
 
     answer(204, <String, Object?>{});
     await OpdsSetupService.revokeAll();
     expect(requests.last.method, 'DELETE');
-    expect(requests.last.url.path, '/api/v0/auth/device-passwords');
+    expect(requests.last.url.path, '$apiBasePath/auth/device-passwords');
     expect(requests.last.url.queryParameters['scope'], 'books:opds');
   });
 
@@ -221,7 +222,7 @@ void main() {
 
     final info = await OpdsSetupService.getMusicInfo();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/opensubsonic/info');
+    expect(requests.single.url.path, '$apiBasePath/opensubsonic/info');
     expect(info.catalogPath, '/rest');
     expect(info.scope, 'music:subsonic');
     expect(info.username, 'alice');

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/file_viewer_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,10 +40,10 @@ void main() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       switch (request.url.path) {
-        case '/api/v0/photos/favorite':
+        case '$apiBasePath/photos/favorite':
           favoriteRequests.add(request.body);
           return http.Response('{"isFavorite": true}', 200);
-        case '/api/v0/photos/metadata':
+        case '$apiBasePath/photos/metadata':
           return http.Response('{}', 404);
       }
       return http.Response.bytes(bytes, 200);

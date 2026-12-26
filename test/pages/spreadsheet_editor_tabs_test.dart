@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -45,7 +46,7 @@ void main() {
     refuseUploads = false;
     sharedHttpClientFactory = () => MockClient((request) async {
       if (refuseUploads &&
-          request.url.path.startsWith('/api/v0/files/upload')) {
+          request.url.path.startsWith('$apiBasePath/files/upload')) {
         throw http.ClientException('refused');
       }
       // The editor downloads the sheet and, to rename it, lists its folder.

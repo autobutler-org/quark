@@ -1,6 +1,6 @@
 import 'package:quark_widgets/quark_widgets.dart' show GrantableApp;
 
-/// One account on the Quark, as `GET /api/v0/admin/users` lists it.
+/// One account on the Quark, as `GET /api/v1/admin/users` lists it.
 class UserAccount {
   const UserAccount({
     required this.id,

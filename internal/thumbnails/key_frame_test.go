@@ -59,7 +59,7 @@ func TestGetThumbnail_KeyFrame(t *testing.T) {
 	}
 	mtime := info.ModTime().Unix()
 	url := func(size, v string) string {
-		return fmt.Sprintf("/api/v0/thumbnails/IMG_1.jpg?size=%s&v=%s", size, v)
+		return fmt.Sprintf("/api/v1/thumbnails/IMG_1.jpg?size=%s&v=%s", size, v)
 	}
 	still := fmt.Sprintf("%d.0", mtime)
 

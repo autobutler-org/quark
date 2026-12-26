@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/file_browser_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -43,11 +44,11 @@ void main() {
           200,
         );
       }
-      if (request.method == 'PUT' && path == '/api/v0/files') {
+      if (request.method == 'PUT' && path == '$apiBasePath/files') {
         moves.add(jsonDecode(request.body) as Map<String, dynamic>);
         return http.Response('{}', 202);
       }
-      if (request.method == 'GET' && path == '/api/v0/files') {
+      if (request.method == 'GET' && path == '$apiBasePath/files') {
         final rootDir = request.url.queryParameters['rootDir'] ?? '';
         final rows = rootDir.isEmpty
             ? [

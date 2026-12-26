@@ -17,7 +17,7 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Sealed bytes and optional Ed25519 signature ready to upload to
-/// `POST /api/v0/chat/channels/{id}/resources` (#5538).
+/// `POST /api/v1/chat/channels/{id}/resources` (#5538).
 typedef SealedChannelResource = ({
   int keyVersion,
   Uint8List nonce,

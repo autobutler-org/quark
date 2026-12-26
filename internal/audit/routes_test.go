@@ -60,7 +60,7 @@ func TestAccountActivityShowsOnlyTheCallersEvents(t *testing.T) {
 	appendEntry(t, queries, audit.Entry{Actor: mom, Target: alex, Action: audit.ActionShareLinkAdminRevoked})
 	appendEntry(t, queries, audit.Entry{Actor: alex, Target: mom, Action: audit.ActionAccountEnabled})
 
-	page := listEvents(t, memberEngine(database, mom), "/api/v0/account/activity?account=alex&category=sharing")
+	page := listEvents(t, memberEngine(database, mom), "/api/v1/account/activity?account=alex&category=sharing")
 	if got := fmt.Sprint(actions(page)); got != fmt.Sprint([]string{audit.ActionAccountEnabled, audit.ActionAccountDisabled}) {
 		t.Fatalf("mom's activity = %s, want only her two events, newest first", got)
 	}
@@ -73,7 +73,7 @@ func TestAccountActivityShowsOnlyTheCallersEvents(t *testing.T) {
 		t.Fatalf("event = %+v, want it as it was written", first)
 	}
 
-	empty := listEvents(t, memberEngine(database, audit.Account{ID: testkit.CreateUser(t, database, "sam").ID, Username: "sam"}), "/api/v0/account/activity")
+	empty := listEvents(t, memberEngine(database, audit.Account{ID: testkit.CreateUser(t, database, "sam").ID, Username: "sam"}), "/api/v1/account/activity")
 	if empty.Events == nil || len(empty.Events) != 0 {
 		t.Fatalf("an account with no events = %#v, want an empty list", empty.Events)
 	}
@@ -88,7 +88,7 @@ func TestActivityPagesByCursor(t *testing.T) {
 	}
 	engine := memberEngine(database, mom)
 	var seen []int64
-	path := "/api/v0/account/activity?limit=2"
+	path := "/api/v1/account/activity?limit=2"
 	for pages := 0; ; pages++ {
 		if pages > 5 {
 			t.Fatal("paging never ended")
@@ -100,7 +100,7 @@ func TestActivityPagesByCursor(t *testing.T) {
 		if page.NextBefore == 0 {
 			break
 		}
-		path = fmt.Sprintf("/api/v0/account/activity?limit=2&before=%d", page.NextBefore)
+		path = fmt.Sprintf("/api/v1/account/activity?limit=2&before=%d", page.NextBefore)
 	}
 	if len(seen) != 5 {
 		t.Fatalf("paged ids = %v, want all 5 once", seen)
@@ -111,7 +111,7 @@ func TestActivityPagesByCursor(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"limit=0", "limit=201", "limit=x", "before=x", "before=-1"} {
-		if w := testkit.DoGet(engine, "/api/v0/account/activity?"+bad); w.Code != http.StatusBadRequest {
+		if w := testkit.DoGet(engine, "/api/v1/account/activity?"+bad); w.Code != http.StatusBadRequest {
 			t.Errorf("GET ?%s = %d, want 400", bad, w.Code)
 		}
 	}
@@ -145,19 +145,19 @@ func TestAdminActivityFiltersAndRefusesMembers(t *testing.T) {
 		{"?account=sam&category=accounts", []string{audit.ActionGroupMemberAdded}},
 		{"?account=nobody", []string{}},
 	} {
-		if got := actions(listEvents(t, engine, "/api/v0/admin/activity"+tc.query)); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+		if got := actions(listEvents(t, engine, "/api/v1/admin/activity"+tc.query)); fmt.Sprint(got) != fmt.Sprint(tc.want) {
 			t.Errorf("GET /admin/activity%s = %v, want %v", tc.query, got, tc.want)
 		}
 	}
-	if w := testkit.DoGet(engine, "/api/v0/admin/activity?category=everything"); w.Code != http.StatusBadRequest {
+	if w := testkit.DoGet(engine, "/api/v1/admin/activity?category=everything"); w.Code != http.StatusBadRequest {
 		t.Errorf("an unknown category = %d, want 400", w.Code)
 	}
 
 	member := adminEngine(database, mom)
-	if w := testkit.DoGet(member, "/api/v0/admin/activity"); w.Code != http.StatusForbidden {
+	if w := testkit.DoGet(member, "/api/v1/admin/activity"); w.Code != http.StatusForbidden {
 		t.Errorf("a member listing the activity log = %d, want 403", w.Code)
 	}
-	if w := testkit.DoJSON(member, http.MethodPut, "/api/v0/admin/activity/seen", map[string]any{"eventId": 1}); w.Code != http.StatusForbidden {
+	if w := testkit.DoJSON(member, http.MethodPut, "/api/v1/admin/activity/seen", map[string]any{"eventId": 1}); w.Code != http.StatusForbidden {
 		t.Errorf("a member marking the activity log seen = %d, want 403", w.Code)
 	}
 }
@@ -213,7 +213,7 @@ func TestUnseenNoticeAndMarkSeen(t *testing.T) {
 	engine := memberEngine(database, mom)
 	mark := func(eventID any, want int) {
 		t.Helper()
-		if w := testkit.DoJSON(engine, http.MethodPut, "/api/v0/account/activity/seen", map[string]any{"eventId": eventID}); w.Code != want {
+		if w := testkit.DoJSON(engine, http.MethodPut, "/api/v1/account/activity/seen", map[string]any{"eventId": eventID}); w.Code != want {
 			t.Fatalf("PUT seen %v = %d, want %d: %s", eventID, w.Code, want, w.Body.String())
 		}
 	}

@@ -17,6 +17,7 @@ import 'package:quark/models/photo_media_type_counts.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/pages/photos_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
@@ -404,7 +405,7 @@ class PhotosScaleScrollHarness {
         final name = path.split('/').last;
         return dataUriFor(name);
       }
-      return Uri.parse('http://quark.local/api/v0/thumbnails$path');
+      return Uri.parse('http://quark.local$apiBasePath/thumbnails$path');
     },
   );
 

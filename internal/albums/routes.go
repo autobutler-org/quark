@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies for the /api/v0/albums router and the public
+// Deps holds the dependencies for the /api/v1/albums router and the public
 // /u/:token guest upload routes.
 type Deps struct {
 	AuthRateLimiter        *ratelimitutil.Limiter
@@ -58,7 +58,7 @@ func (d Deps) maxGuestFileBytes() int64 {
 	return DefaultMaxGuestFileBytes
 }
 
-// NewRouter returns the router for /api/v0/albums.
+// NewRouter returns the router for /api/v1/albums.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.PhotoUnlocks == nil {
 		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})

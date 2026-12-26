@@ -87,7 +87,7 @@ func TestGetThumbnail_Preview(t *testing.T) {
 		return img
 	}
 
-	preview := decode("/api/v0/thumbnails/big.jpg?size=preview")
+	preview := decode("/api/v1/thumbnails/big.jpg?size=preview")
 	b := preview.Bounds()
 	if b.Dy() != 2048 || b.Dx() < 682 || b.Dx() > 683 {
 		t.Fatalf("preview of an EXIF-rotated 3000x1000 photo the user turned a quarter is %dx%d, want about 683x2048: EXIF applied, the user's rotation not", b.Dx(), b.Dy())
@@ -97,12 +97,12 @@ func TestGetThumbnail_Preview(t *testing.T) {
 		t.Error("preview is not upright: want red on top and blue below")
 	}
 
-	if small := decode("/api/v0/thumbnails/red.png?size=preview").Bounds(); small.Dx() != 32 || small.Dy() != 32 {
+	if small := decode("/api/v1/thumbnails/red.png?size=preview").Bounds(); small.Dx() != 32 || small.Dy() != 32 {
 		t.Errorf("preview of a 32x32 PNG is %dx%d, want it left at 32x32", small.Dx(), small.Dy())
 	}
 
 	// The grid tier of the same photo is still its cropped square.
-	if sq := decode("/api/v0/thumbnails/big.jpg?size=lg").Bounds(); sq.Dx() != 400 || sq.Dy() != 400 {
+	if sq := decode("/api/v1/thumbnails/big.jpg?size=lg").Bounds(); sq.Dx() != 400 || sq.Dy() != 400 {
 		t.Errorf("lg tier is %dx%d, want 400x400", sq.Dx(), sq.Dy())
 	}
 
@@ -110,7 +110,7 @@ func TestGetThumbnail_Preview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := get(engine, fmt.Sprintf("/api/v0/thumbnails/big.jpg?size=preview&v=%d.1", info.ModTime().Unix()))
+	w := get(engine, fmt.Sprintf("/api/v1/thumbnails/big.jpg?size=preview&v=%d.1", info.ModTime().Unix()))
 	if got := w.Header().Get("Cache-Control"); got != photos.Immutable {
 		t.Errorf("versioned preview: Cache-Control = %q, want %q", got, photos.Immutable)
 	}

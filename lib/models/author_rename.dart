@@ -10,7 +10,7 @@ class AuthorRename {
     this.before = const [],
   });
 
-  /// Reads the answer of `/api/v0/books/authors/rename`.
+  /// Reads the answer of `/api/v1/books/authors/rename`.
   factory AuthorRename.fromJson(Map<String, dynamic> json) => AuthorRename(
     changed: (json['changed'] as num?)?.toInt() ?? 0,
     leftAlone: (json['leftAlone'] as num?)?.toInt() ?? 0,

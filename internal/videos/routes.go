@@ -25,7 +25,7 @@ import (
 	"path"
 )
 
-// Deps holds the dependencies for the /api/v0/videos router.
+// Deps holds the dependencies for the /api/v1/videos router.
 type Deps struct {
 	Database     *db.DatabaseSqlc
 	Edits        *EditStore
@@ -42,7 +42,7 @@ type Deps struct {
 	CountEmbeddedChapters func(src io.ReaderAt, size int64) (int, error)
 }
 
-// NewRouter returns the router for /api/v0/videos.
+// NewRouter returns the router for /api/v1/videos.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.PhotoUnlocks == nil {
 		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})

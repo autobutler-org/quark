@@ -15,7 +15,7 @@ import (
 func TestEdgeLoginEmptyBody(t *testing.T) {
 	c := newClient(t)
 	c.requireBackend(t)
-	r := c.exchange(http.MethodPost, "/api/v0/auth/login", []byte{}, map[string]string{
+	r := c.exchange(http.MethodPost, "/api/v1/auth/login", []byte{}, map[string]string{
 		"Content-Type": "application/json",
 	})
 	assertGraceful(t, "empty login body", r, false)
@@ -28,7 +28,7 @@ func TestEdgeLoginWhitespaceCredentials(t *testing.T) {
 		"username": "   \t\n  ",
 		"authKey":  "   ",
 	})
-	r := c.exchange(http.MethodPost, "/api/v0/auth/login", payload, map[string]string{
+	r := c.exchange(http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
 		"Content-Type": "application/json",
 	})
 	assertGraceful(t, "whitespace login", r, false)
@@ -44,7 +44,7 @@ func TestEdgeLoginUnicodeCredentials(t *testing.T) {
 		"username": username,
 		"authKey":  authKey,
 	})
-	r := c.exchange(http.MethodPost, "/api/v0/auth/login", payload, map[string]string{
+	r := c.exchange(http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
 		"Content-Type": "application/json",
 	})
 	assertGraceful(t, "unicode login", r, false)
@@ -53,7 +53,7 @@ func TestEdgeLoginUnicodeCredentials(t *testing.T) {
 func TestEdgeLoginMalformedJSON(t *testing.T) {
 	c := newClient(t)
 	c.requireBackend(t)
-	r := c.exchange(http.MethodPost, "/api/v0/auth/login", []byte(`{"username":`), map[string]string{
+	r := c.exchange(http.MethodPost, "/api/v1/auth/login", []byte(`{"username":`), map[string]string{
 		"Content-Type": "application/json",
 	})
 	assertGraceful(t, "malformed JSON login", r, false)
@@ -62,7 +62,7 @@ func TestEdgeLoginMalformedJSON(t *testing.T) {
 func TestEdgeAuthStatusWeirdAccept(t *testing.T) {
 	c := newClient(t)
 	c.requireBackend(t)
-	r := c.exchange(http.MethodGet, "/api/v0/auth/status", nil, map[string]string{
+	r := c.exchange(http.MethodGet, "/api/v1/auth/status", nil, map[string]string{
 		"Accept":          "text/html, application/xml;q=0.9, */*;q=0.1",
 		"Accept-Language": "xx-QQ, zz;q=0",
 		"X-Forwarded-For": "😄, not-an-ip",
@@ -82,11 +82,11 @@ func TestEdgeSearchEmptyAndWhitespace(t *testing.T) {
 		name string
 		path string
 	}{
-		{"empty query", "/api/v0/files/search?query="},
-		{"whitespace query", "/api/v0/files/search?query=" + url.QueryEscape("   \t  ")},
-		{"empty content q", "/api/v0/files/search/content?q="},
-		{"whitespace content q", "/api/v0/files/search/content?q=" + url.QueryEscape("  ")},
-		{"unicode content q", "/api/v0/files/search/content?q=" + url.QueryEscape("\U0001F4F7 \u691c\u7d22 \u0442\u0435\u0441\u0442")},
+		{"empty query", "/api/v1/files/search?query="},
+		{"whitespace query", "/api/v1/files/search?query=" + url.QueryEscape("   \t  ")},
+		{"empty content q", "/api/v1/files/search/content?q="},
+		{"whitespace content q", "/api/v1/files/search/content?q=" + url.QueryEscape("  ")},
+		{"unicode content q", "/api/v1/files/search/content?q=" + url.QueryEscape("\U0001F4F7 \u691c\u7d22 \u0442\u0435\u0441\u0442")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,22 +97,22 @@ func TestEdgeSearchEmptyAndWhitespace(t *testing.T) {
 }
 
 // TestEdgeProtectedWithoutAuth needs a backend that has finished
-// /api/v0/auth/setup: before setup the auth middleware lets every /api route
+// /api/v1/auth/setup: before setup the auth middleware lets every /api route
 // through. make test/chaos/local runs setup first.
 func TestEdgeProtectedWithoutAuth(t *testing.T) {
 	c := newClient(t)
 	c.requireBackend(t)
 	if !c.setupComplete(t) {
-		t.Skip("backend has not run /api/v0/auth/setup, so no route is protected yet; run `make test/chaos/local` or finish setup first")
+		t.Skip("backend has not run /api/v1/auth/setup, so no route is protected yet; run `make test/chaos/local` or finish setup first")
 	}
 	// Explicitly clear any env-provided auth for this case.
 	c.token, c.cookie, c.user, c.pass = "", "", "", ""
 
 	for _, path := range []string{
-		"/api/v0/files",
-		"/api/v0/health",
-		"/api/v0/version",
-		"/api/v0/photos",
+		"/api/v1/files",
+		"/api/v1/health",
+		"/api/v1/version",
+		"/api/v1/photos",
 	} {
 		t.Run(path, func(t *testing.T) {
 			r := c.exchange(http.MethodGet, path, nil, nil)

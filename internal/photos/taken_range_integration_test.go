@@ -27,7 +27,7 @@ func takenRangeNames(t *testing.T, h photoHarness, from, to time.Time, extra str
 		"takenFrom": {from.Format(time.RFC3339)},
 		"takenTo":   {to.Format(time.RFC3339)},
 	}
-	w := h.do(http.MethodGet, "/api/v0/photos?"+q.Encode()+extra, "")
+	w := h.do(http.MethodGet, "/api/v1/photos?"+q.Encode()+extra, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list = %d: %s", w.Code, w.Body.String())
 	}
@@ -79,7 +79,7 @@ func TestListPhotos_TakenRange(t *testing.T) {
 	}
 	h.grant(t, "shared", accessutil.Read)
 	*h.principal = accessutil.Principal{UserID: h.userID}
-	if w := h.do(http.MethodPost, "/api/v0/photos/visibility",
+	if w := h.do(http.MethodPost, "/api/v1/photos/visibility",
 		`{"state":"archived","marked":true,"photos":[{"serial":"","relPath":"shared/archived.jpg"}]}`); w.Code != http.StatusOK {
 		t.Fatalf("archive = %d: %s", w.Code, w.Body.String())
 	}
@@ -125,11 +125,11 @@ func TestListPhotos_TakenRangeRefusesABadRange(t *testing.T) {
 		"takenFrom=2025-06-14T12:00:00Z&takenTo=2025-06-14T12:00:00Z",
 		"takenFrom=2025-06-14T12:00:00Z&takenTo=2025-06-13T12:00:00Z",
 	} {
-		if w := h.do(http.MethodGet, "/api/v0/photos?"+q, ""); w.Code != http.StatusBadRequest {
+		if w := h.do(http.MethodGet, "/api/v1/photos?"+q, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", q, w.Code)
 		}
 	}
-	if w := h.do(http.MethodGet, "/api/v0/photos?takenFrom=2025-06-14T12:00:00Z", ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodGet, "/api/v1/photos?takenFrom=2025-06-14T12:00:00Z", ""); w.Code != http.StatusOK {
 		t.Errorf("open-ended span = %d, want 200", w.Code)
 	}
 }

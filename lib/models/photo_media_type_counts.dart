@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark_widgets/quark_widgets.dart' show PhotoMediaType;
 
 /// How many of the account's photos and videos are each kind of media, from
-/// `GET /api/v0/photos/kinds` (#4178), for the Media types section of the
+/// `GET /api/v1/photos/kinds` (#4178), for the Media types section of the
 /// Photos sidebar.
 @immutable
 class PhotoMediaTypeCounts {

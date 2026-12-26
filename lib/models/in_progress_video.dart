@@ -1,7 +1,7 @@
 import 'package:quark/models/playback_position.dart';
 
 /// A video or audiobook the signed-in user started and has not finished, as
-/// `/api/v0/playback/in-progress` lists it for Continue watching or Continue
+/// `/api/v1/playback/in-progress` lists it for Continue watching or Continue
 /// listening.
 class InProgressVideo {
   const InProgressVideo({

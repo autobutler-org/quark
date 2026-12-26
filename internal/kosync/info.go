@@ -25,7 +25,7 @@ type SetupGuide struct {
 	Steps  string `json:"steps"`
 }
 
-// SetupInfo is what GET /api/v0/kosync/info returns for the Reading apps &
+// SetupInfo is what GET /api/v1/kosync/info returns for the Reading apps &
 // e-readers setup sheet.
 type SetupInfo struct {
 	SyncPath      string        `json:"syncPath"`

@@ -58,7 +58,7 @@ Debian/Ubuntu `apt` setup it ran as root before every service start; Armbian ima
 NixOS before that.
 
 `quark serve` binds `HTTPS_PORT` (default 443) with a self-signed certificate from `tlsutil`, or `PORT` (default
-8080) in insecure dev mode. The same listener serves the API under `/api/v0`, Swagger under `/swagger`, and the
+8080) in insecure dev mode. The same listener serves the API under `/api/v1`, Swagger under `/swagger`, and the
 Flutter web build for every other path (an SPA fallback returns `index.html` so go_router can read the URL).
 
 ## Storage devices

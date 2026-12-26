@@ -234,7 +234,7 @@ pkgs.testers.runNixOSTest {
       appliance.wait_for_unit("quark.service")
       appliance.fail("systemctl is-active --quiet quark-ota-update.timer")
       appliance.wait_until_succeeds(
-          "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+          "curl -skf https://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
 
@@ -247,7 +247,7 @@ pkgs.testers.runNixOSTest {
       setup_out = appliance.succeed(
           "curl -skf -X POST -H 'Content-Type: application/json' "
           f"-d '{{\"username\":\"admin\",\"authKey\":\"{auth_key}\"}}' "
-          "https://127.0.0.1/api/v0/auth/setup"
+          "https://127.0.0.1/api/v1/auth/setup"
       )
       admin_token = json.loads(setup_out)["token"]
       assert admin_token, setup_out
@@ -260,13 +260,13 @@ pkgs.testers.runNixOSTest {
           cmd += f" https://127.0.0.1{path}"
           return json.loads(appliance.succeed(cmd))
 
-      initial_status = api_json("GET", "/api/v0/updates/status")
+      initial_status = api_json("GET", "/api/v1/updates/status")
       assert initial_status["available"] is True, initial_status
       assert initial_status["enabled"] is False, initial_status
       assert initial_status["quietHour"] == 3, initial_status
       assert initial_status["state"] == "idle", initial_status
 
-      updated_status = api_json("PUT", "/api/v0/updates/settings", {"enabled": True, "quietHour": 4})
+      updated_status = api_json("PUT", "/api/v1/updates/settings", {"enabled": True, "quietHour": 4})
       assert updated_status["enabled"] is True, updated_status
       assert updated_status["quietHour"] == 4, updated_status
 
@@ -290,12 +290,12 @@ pkgs.testers.runNixOSTest {
 
       # (b) Signed healthy v2Good closure is pulled, staged via Quark's unprivileged D-Bus/polkit API, booted, and blessed.
       publish_manifest("v2-good", v2_good, tamper=False)
-      check_resp = api_json("POST", "/api/v0/updates/check")
+      check_resp = api_json("POST", "/api/v1/updates/check")
       check_job_id = check_resp["jobId"]
       assert check_job_id > 0, check_resp
       appliance.wait_until_succeeds(
           f"curl -skf -H 'Authorization: Bearer {admin_token}' "
-          f"https://127.0.0.1/api/v0/jobs/{check_job_id} | grep -q '\"status\":\"completed\"'",
+          f"https://127.0.0.1/api/v1/jobs/{check_job_id} | grep -q '\"status\":\"completed\"'",
           timeout=wait_timeout,
       )
       appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v2_good}'")
@@ -303,7 +303,7 @@ pkgs.testers.runNixOSTest {
       assert pending["previous_toplevel"] == v1, pending
       assert pending["target_toplevel"] == v2_good, pending
       assert pending["target_version"] == "v2-good", pending
-      staged_status = api_json("GET", "/api/v0/updates/status")
+      staged_status = api_json("GET", "/api/v1/updates/status")
       assert staged_status["state"] == "staged", staged_status
       assert staged_status["stagedVersion"] == "v2-good", staged_status
 
@@ -312,7 +312,7 @@ pkgs.testers.runNixOSTest {
       appliance.succeed("systemctl restart quark.service")
       appliance.wait_until_succeeds(
           f"curl -skf -H 'Authorization: Bearer {admin_token}' "
-          "https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+          "https://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
       appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v1}'")
@@ -322,7 +322,7 @@ pkgs.testers.runNixOSTest {
       )
       appliance.succeed(
           f"curl -skf -X POST -H 'Authorization: Bearer {admin_token}' "
-          "https://127.0.0.1/api/v0/updates/restart-device"
+          "https://127.0.0.1/api/v1/updates/restart-device"
       )
       appliance.wait_for_shutdown(timeout=reboot_timeout)
       appliance.start()
@@ -341,10 +341,10 @@ pkgs.testers.runNixOSTest {
       assert last_good["version"] == "v2-good", last_good
       appliance.wait_until_succeeds(
           f"curl -skf -H 'Authorization: Bearer {admin_token}' "
-          "https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+          "https://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
-      post_boot_status = api_json("GET", "/api/v0/updates/status")
+      post_boot_status = api_json("GET", "/api/v1/updates/status")
       assert post_boot_status["state"] == "up_to_date", post_boot_status
       assert post_boot_status["lastGoodVersion"] == "v2-good", post_boot_status
       assert post_boot_status["enabled"] is True, post_boot_status
@@ -373,10 +373,10 @@ pkgs.testers.runNixOSTest {
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
       appliance.wait_until_succeeds(
           f"curl -skf -H 'Authorization: Bearer {admin_token}' "
-          "https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+          "https://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
           timeout=wait_timeout,
       )
-      rolled_back_status = api_json("GET", "/api/v0/updates/status")
+      rolled_back_status = api_json("GET", "/api/v1/updates/status")
       assert rolled_back_status["rolledBack"] is True, rolled_back_status
       assert rolled_back_status["state"] == "rolled_back", rolled_back_status
 

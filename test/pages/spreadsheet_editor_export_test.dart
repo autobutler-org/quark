@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -150,8 +151,8 @@ void main() {
       expect(bytes, [1, 2, 3]);
       // A clean sheet is exported as it is, with no save first.
       expect(requests, [
-        'GET /api/v0/files/download',
-        'GET /api/v0/files/export/xlsx',
+        'GET $apiBasePath/files/download',
+        'GET $apiBasePath/files/export/xlsx',
       ]);
       expect(tester.takeException(), isNull);
     });
@@ -165,7 +166,7 @@ void main() {
     await runExport(tester, picker.saved);
 
     final upload = requests.indexWhere((r) => r.startsWith('POST'));
-    final export = requests.indexOf('GET /api/v0/files/export/xlsx');
+    final export = requests.indexOf('GET $apiBasePath/files/export/xlsx');
     expect(upload, isNonNegative, reason: '$requests');
     expect(upload, lessThan(export), reason: '$requests');
     // The save went out ahead of the autosave, which is left with nothing.

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
@@ -38,7 +39,7 @@ class _TestService with AuthenticatedService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final uri = Uri.parse('http://127.0.0.1:4100/api/v0/files');
+  final uri = Uri.parse('http://127.0.0.1:4100$apiBasePath/files');
   final down = {tunnelUnavailableHeader: 'timeout'};
 
   test('every verb throws a connection failure, not a server error', () async {

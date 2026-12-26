@@ -30,7 +30,7 @@ type MountDrive struct {
 	Path string `json:"path"`
 }
 
-// SetupInfo is what GET /api/v0/webdav/info returns for the Network drive
+// SetupInfo is what GET /api/v1/webdav/info returns for the Network drive
 // card in Settings.
 type SetupInfo struct {
 	// Enabled is whether an admin has turned the network drive on. /dav/
@@ -54,7 +54,7 @@ type router struct {
 	deps Deps
 }
 
-// NewRouter serves the authenticated /api/v0/webdav/info setup endpoint,
+// NewRouter serves the authenticated /api/v1/webdav/info setup endpoint,
 // mounted under the Files app grant.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.LANAddresses == nil {

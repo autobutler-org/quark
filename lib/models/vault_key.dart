@@ -30,7 +30,7 @@ class WrappedVaultKey {
   /// The Argon2id cost both wraps' keys were derived with.
   final KdfParams kdfParams;
 
-  /// Reads `GET /api/v0/vault/key` and `POST /api/v0/auth/recover/vault-key`.
+  /// Reads `GET /api/v1/vault/key` and `POST /api/v1/auth/recover/vault-key`.
   /// The timestamps beside the wraps are not kept.
   factory WrappedVaultKey.fromJson(Map<String, dynamic> json) {
     final byPhrase = json['wrappedByPhrase'] as String?;
@@ -50,7 +50,7 @@ class WrappedVaultKey {
     );
   }
 
-  /// The body of `PUT /api/v0/vault/key`, and of `vaultKey` in the
+  /// The body of `PUT /api/v1/vault/key`, and of `vaultKey` in the
   /// credential requests (`PUT /auth/password`, `PUT /auth/recovery-key`,
   /// `POST /auth/recover`).
   Map<String, dynamic> toJson() => {

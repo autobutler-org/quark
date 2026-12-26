@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// What the Quark reports for `GET /api/v0/videos/edit` (#4210).
+/// What the Quark reports for `GET /api/v1/videos/edit` (#4210).
 @immutable
 class VideoEditState {
   /// Creates a video edit state snapshot.
@@ -32,7 +32,7 @@ class VideoEditState {
   /// non-ISOBMFF rotation).
   final VideoPlaybackEdits edits;
 
-  /// Parses the JSON returned by `GET /api/v0/videos/edit`.
+  /// Parses the JSON returned by `GET /api/v1/videos/edit`.
   factory VideoEditState.fromJson(Map<String, dynamic> json) => VideoEditState(
     hasOriginal: json['hasOriginal'] == true,
     hasEdits: json['hasEdits'] == true,

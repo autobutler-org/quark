@@ -7,18 +7,19 @@ import 'package:quark/models/pairing_link.dart';
 import 'package:quark/models/quark_connect_info.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/account_crypto.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Builds the HTTP client used to probe a host's `/api/v0/identity` before it
+/// Builds the HTTP client used to probe a host's `/api/v1/identity` before it
 /// becomes active. Its caller closes what this returns. Overridable in tests.
 @visibleForTesting
 http.Client Function(String hostAddress) identityProbeHttpClientFactory =
     buildLocalTrustHttpClient;
 
-/// Generates a fresh random challenge for `GET /api/v0/identity`. Overridable
+/// Generates a fresh random challenge for `GET /api/v1/identity`. Overridable
 /// in tests.
 @visibleForTesting
 Uint8List Function() identityChallengeGenerator = _defaultChallengeGenerator;
@@ -67,7 +68,7 @@ Future<ServerIdentity> Function(PairingLink link) pairingLinkVerifier =
 Future<ServerIdentity?> Function(String hostAddress) hostIdentityProbe =
     IdentityService.probeIdentityAt;
 
-/// The Quark's server identity API, `/api/v0/identity` (#3217, #4873).
+/// The Quark's server identity API, `/api/v1/identity` (#3217, #4873).
 ///
 /// The Quark's answers here are diagnostics, never copy for a user, so every
 /// failure is a bare `ApiException` or typed identity exception and the UI
@@ -79,10 +80,10 @@ class IdentityService with AuthenticatedService {
   /// The Quark's home address, its ID and the pairing link Settings shows
   /// under Connect a device.
   ///
-  /// api: GET /api/v0/identity/connect
+  /// api: GET /api/v1/identity/connect
   static Future<QuarkConnectInfo> getConnectInfo() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/identity/connect'),
+      apiBaseUri.resolve('$apiBasePath/identity/connect'),
     );
     throwUnlessOk(response, 'load how to connect', serverText: false);
     return QuarkConnectInfo.fromJson(
@@ -90,7 +91,7 @@ class IdentityService with AuthenticatedService {
     );
   }
 
-  /// Sends a fresh random challenge to `GET /api/v0/identity` at [hostAddress]
+  /// Sends a fresh random challenge to `GET /api/v1/identity` at [hostAddress]
   /// without following redirects and verifies the Ed25519 signature (#4873).
   ///
   /// Returns null when [allowUnsupported] is true and the Quark answers 404 or
@@ -98,7 +99,7 @@ class IdentityService with AuthenticatedService {
   /// [SignInRedirectException] on 3xx, and [ServerIdentityVerificationException]
   /// on an invalid signature, malformed payload, or unexpected status.
   ///
-  /// api: GET /api/v0/identity
+  /// api: GET /api/v1/identity
   static Future<ServerIdentity?> fetchIdentityAt(
     String hostAddress, {
     http.Client? client,
@@ -137,7 +138,7 @@ class IdentityService with AuthenticatedService {
   static Future<ServerIdentity?> probeIdentityAt(String hostAddress) =>
       fetchIdentityAt(hostAddress, allowUnsupported: true);
 
-  /// Verifies a [PairingLink] against `GET /api/v0/identity` at [link.address]:
+  /// Verifies a [PairingLink] against `GET /api/v1/identity` at [link.address]:
   /// checks that the presented public key's Quark ID equals [link.quarkId] and
   /// that its signature over a fresh challenge verifies (#4873).
   ///
@@ -201,7 +202,7 @@ class IdentityService with AuthenticatedService {
   ///   `/identity` answers with a signature that verifies; leaves 404/401
   ///   (older Quarks) unpinned.
   ///
-  /// api: GET /api/v0/identity
+  /// api: GET /api/v1/identity
   static Future<void> verifyActiveHostForSignIn({http.Client? client}) async {
     final settings = AppSettings.instance;
     final active = settings.activeHostEntry;
@@ -436,7 +437,7 @@ class IdentityService with AuthenticatedService {
       base = Uri.parse(normalizeHostAddress(trimmed));
     }
     return base
-        .resolve('/api/v0/identity')
+        .resolve('$apiBasePath/identity')
         .replace(
           queryParameters: {'challenge': encodeIdentityChallenge(challenge)},
         );

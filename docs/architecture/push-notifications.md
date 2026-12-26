@@ -9,7 +9,7 @@ service, and without adding Firebase or Google Play Services on Android (#1602).
 
 | Platform | Bell & Calendar Alerts (app closed) | Instant Chat Alerts (app closed) |
 | --- | --- | --- |
-| **Android** (zero Google / F-Droid clean) | Periodic 15-minute `WorkManager` background sync (`NotificationSyncWorker`) | Opt-in `remoteMessaging` foreground service holding `/api/v0/events` open |
+| **Android** (zero Google / F-Droid clean) | Periodic 15-minute `WorkManager` background sync (`NotificationSyncWorker`) | Opt-in `remoteMessaging` foreground service holding `/api/v1/events` open |
 | **iOS** | Periodic `BGAppRefreshTask` (`org.autobutler.quark.notifications-refresh`) | Signal-style zero-knowledge APNs wake-ping via `cmd/push-relay` + `NotificationServiceExtension` |
 
 ## Signal-Style Zero-Knowledge iOS Wake Flow
@@ -24,7 +24,7 @@ sequenceDiagram
     Q->>R: POST /v1/wake {"token":"<hex>","sandbox":false}
     R->>A: HTTP/2 POST /3/device/<token> {"aps":{"alert":{"title":"Quark","body":"New activity"},"mutable-content":1}}
     A->>E: Wake extension with static alert
-    E->>Q: GET /api/v0/push/wake-summary (Authorization: Wake <secret>, pinned TLS cert)
+    E->>Q: GET /api/v1/push/wake-summary (Authorization: Wake <secret>, pinned TLS cert)
     Q-->>E: {"title":"New message","body":"#general","link":"quark://app/chat/1"}
     Note over E: If Quark is unreachable, shows fallback "New activity"
 ```
@@ -37,11 +37,11 @@ sequenceDiagram
   logged and are rate-limited only by SHA-256 digest.
 - **Dead-token pruning:** When APNs replies `410 Unregistered` or `400 BadDeviceToken`, the relay returns `410 Gone` so
   Quark deletes the dead row from `push_tokens`.
-- **Scoped wake secret:** `PUT /api/v0/push/tokens` mints a random per-device wake secret and stores only its SHA-256
+- **Scoped wake secret:** `PUT /api/v1/push/tokens` mints a random per-device wake secret and stores only its SHA-256
   hash in `push_tokens.wake_token_hash`. `NotificationServiceExtension` receives only this wake secret — never the user's
-  full session token, chat keys, or vault keys. `GET /api/v0/push/wake-summary` accepts only this wake secret, enforces
+  full session token, chat keys, or vault keys. `GET /api/v1/push/wake-summary` accepts only this wake secret, enforces
   `AppChat`, `chatDoNotDisturb`, `mutedChatChannels`, and `notificationQuietHours`, and returns only channel/DM display
-  labels (never ciphertext). Signing out (`DELETE /api/v0/push/tokens/{deviceId}`) or deleting the account revokes the
+  labels (never ciphertext). Signing out (`DELETE /api/v1/push/tokens/{deviceId}`) or deleting the account revokes the
   secret immediately.
 - **Zero outbound traffic by default:** Quark never calls the push relay unless at least one iOS device has registered a
   push token. Operators can point `QUARK_PUSH_RELAY_URL` at their own relay or set `QUARK_PUSH_RELAY_URL=off` to disable

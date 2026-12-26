@@ -27,7 +27,7 @@ type driveRestoreRouter struct {
 }
 
 // NewDriveRestoreRouter returns the first-boot routes under
-// /api/v0/setup/backup-drives.
+// /api/v1/setup/backup-drives.
 func NewDriveRestoreRouter(deps Deps) serverutil.Router {
 	return &driveRestoreRouter{deps: deps}
 }

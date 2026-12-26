@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/system/network_tab.dart';
@@ -83,7 +84,7 @@ void main() {
 
     sharedHttpClientFactory = () => MockClient((request) async {
       switch (request.url.path) {
-        case '/api/v0/settings/remote-access':
+        case '$apiBasePath/settings/remote-access':
           return http.Response(
             jsonEncode({
               'enabled': true,
@@ -93,7 +94,7 @@ void main() {
             }),
             200,
           );
-        case '/api/v0/settings/custom-domain':
+        case '$apiBasePath/settings/custom-domain':
           switch (request.method) {
             case 'GET':
               dnsChecks++;
@@ -167,7 +168,7 @@ void main() {
 
   testWidgets('non-admin does not see custom domain card', (tester) async {
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path == '/api/v0/settings/remote-access') {
+      if (request.url.path == '$apiBasePath/settings/remote-access') {
         return http.Response(
           jsonEncode({'enabled': true, 'connected': true}),
           200,

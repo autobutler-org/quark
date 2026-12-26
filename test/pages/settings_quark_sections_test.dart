@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
@@ -86,7 +87,7 @@ void main() {
 
   String at(GoRouter r) => r.routerDelegate.currentConfiguration.uri.toString();
 
-  int healthCalls() => requests.where((p) => p == '/api/v0/health').length;
+  int healthCalls() => requests.where((p) => p == '$apiBasePath/health').length;
 
   const quarkTabs = [
     SettingsTab.people,
@@ -115,7 +116,7 @@ void main() {
     expect(find.text('Applies to the whole household.'), findsOneWidget);
     // The list asks the Quark for no section's data.
     expect(healthCalls(), 0);
-    expect(requests, isNot(contains('/api/v0/jobs')));
+    expect(requests, isNot(contains('$apiBasePath/jobs')));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
@@ -203,7 +204,7 @@ void main() {
 
       expect(at(r), '/settings/jobs');
       expect(find.byType(HealthTab), findsNothing);
-      expect(requests, contains('/api/v0/jobs'));
+      expect(requests, contains('$apiBasePath/jobs'));
 
       // Past Health's 15-second interval, twice over.
       await tester.pump(const Duration(seconds: 40));
@@ -220,7 +221,7 @@ void main() {
       AppRoutes.settingsTab(SettingsTab.jobs),
       const Size(1280, 800),
     );
-    final jobsCalls = requests.where((p) => p == '/api/v0/jobs').length;
+    final jobsCalls = requests.where((p) => p == '$apiBasePath/jobs').length;
 
     // Past the refresh debounce, which reads the wall clock.
     await tester.runAsync(
@@ -230,7 +231,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      requests.where((p) => p == '/api/v0/jobs').length,
+      requests.where((p) => p == '$apiBasePath/jobs').length,
       greaterThan(jobsCalls),
     );
     expect(healthCalls(), 0);
@@ -248,7 +249,7 @@ void main() {
     );
 
     expect(find.byType(HealthTab), findsNothing);
-    expect(requests, contains('/api/v0/storage/devices/status'));
+    expect(requests, contains('$apiBasePath/storage/devices/status'));
     expect(healthCalls(), 0);
 
     await tester.pumpWidget(const SizedBox());
@@ -341,7 +342,7 @@ void main() {
       const Size(390, 844),
     );
 
-    expect(requests, contains('/api/v0/jobs'));
+    expect(requests, contains('$apiBasePath/jobs'));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
@@ -351,7 +352,7 @@ void main() {
   // desktop, loaded or failed, and every control on it is labeled and big
   // enough to hit.
   const loaded = {
-    '/api/v0/health': {
+    '$apiBasePath/health': {
       'healthy': false,
       'alerts': ['Disk is almost full'],
       'cpuPercent': 42.5,
@@ -365,7 +366,7 @@ void main() {
       'temperatureCelsius': 58,
       'hostname': 'quark',
     },
-    '/api/v0/storage/devices/status': {
+    '$apiBasePath/storage/devices/status': {
       'devices': [
         {
           'name': 'Internal storage',
@@ -381,7 +382,7 @@ void main() {
         },
       ],
     },
-    '/api/v0/jobs': [
+    '$apiBasePath/jobs': [
       {
         'id': 1,
         'kind': 'convert',
@@ -418,7 +419,7 @@ void main() {
   }
 
   // #5170: live status lines, count badges, summary card, and search on the
-  // Settings hub, all backed by the single cheap /api/v0/settings/summary call.
+  // Settings hub, all backed by the single cheap /api/v1/settings/summary call.
   testWidgets('hub renders summary card, live statuses, badges, and search '
       'from one cheap summary call', (tester) async {
     await settings.setSessionToken('a-session');
@@ -427,7 +428,7 @@ void main() {
       await settings.setSessionToken(null);
       await settings.setUsername(null);
     });
-    responses['/api/v0/settings/summary'] = {
+    responses['$apiBasePath/settings/summary'] = {
       'healthy': true,
       'alerts': <String>[],
       'diskFreeBytes': 1200000000000,
@@ -444,10 +445,10 @@ void main() {
       const Size(390, 1800),
     );
 
-    expect(requests, contains('/api/v0/settings/summary'));
+    expect(requests, contains('$apiBasePath/settings/summary'));
     expect(healthCalls(), 0);
-    expect(requests, isNot(contains('/api/v0/jobs')));
-    expect(requests, isNot(contains('/api/v0/storage/devices/status')));
+    expect(requests, isNot(contains('$apiBasePath/jobs')));
+    expect(requests, isNot(contains('$apiBasePath/storage/devices/status')));
 
     // Summary card at the top of the list.
     expect(find.byKey(const ValueKey('settings_summary_card')), findsOneWidget);

@@ -16,7 +16,7 @@ enum BackupLibraryAccess {
 
   const BackupLibraryAccess(this.wireValue);
 
-  /// Wire string sent to and read from `/api/v0/photos/backup-devices`.
+  /// Wire string sent to and read from `/api/v1/photos/backup-devices`.
   final String wireValue;
 
   /// Parses [raw] from JSON, returning null when absent or unrecognized.
@@ -46,7 +46,7 @@ enum BackupLibraryKind {
 
   const BackupLibraryKind(this.wireValue);
 
-  /// Wire value returned by `GET /api/v0/photos/backup-devices`.
+  /// Wire value returned by `GET /api/v1/photos/backup-devices`.
   final String wireValue;
 
   /// Parses [raw] from JSON, defaulting to [BackupLibraryKind.personal].
@@ -232,7 +232,7 @@ class BackupStatusPhotoRecord {
   );
 }
 
-/// Answer from `POST /api/v0/photos/known-hashes` (#3701): which asked SHA-256
+/// Answer from `POST /api/v1/photos/known-hashes` (#3701): which asked SHA-256
 /// hashes are safely stored on an online drive, which sit on unplugged USB
 /// drives, whether the server hash index pass is complete, and the current
 /// library hash epoch.
@@ -300,7 +300,7 @@ class BackupLibraryBucket {
 }
 
 /// Account-level library totals, per-library breakdown, index progress, and
-/// offline-drive summary returned alongside `GET /api/v0/photos/backup-devices`
+/// offline-drive summary returned alongside `GET /api/v1/photos/backup-devices`
 /// (#3701).
 class BackupLibrarySummary {
   /// Creates a library summary.
@@ -316,7 +316,7 @@ class BackupLibrarySummary {
     this.libraries = const [],
   });
 
-  /// Parses the optional `library` object from `GET /api/v0/photos/backup-devices`.
+  /// Parses the optional `library` object from `GET /api/v1/photos/backup-devices`.
   factory BackupLibrarySummary.fromJson(Map<String, dynamic> json) {
     final rawOffline = json['offlineDrives'];
     final rawLibraries = json['libraries'];

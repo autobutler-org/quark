@@ -8,6 +8,7 @@ import 'package:quark/models/playback_position.dart';
 import 'package:quark/models/transcode_format.dart';
 import 'package:quark/models/video_edit_state.dart';
 import 'package:quark/pages/video_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -107,7 +108,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: VideoViewerPage(
-          url: Uri.http('quark.test', '/api/v0/files/download', {
+          url: Uri.http('quark.test', '$apiBasePath/files/download', {
             'filePath': 'Movies/clip.mp4',
           }),
           name: 'clip.mp4',
@@ -186,7 +187,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: VideoViewerPage(
-          url: Uri.http('quark.test', '/api/v0/files/download', {
+          url: Uri.http('quark.test', '$apiBasePath/files/download', {
             'filePath': 'Movies/clip.mp4',
           }),
           name: 'clip.mp4',

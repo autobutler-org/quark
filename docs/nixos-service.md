@@ -48,8 +48,8 @@ the appliance are not offered:
   There is nothing to mount, eject or give a role, and no camera card import. The off-site backup stays.
 - **Bluetooth speakers** are not offered.
 
-Their endpoints answer like `GET /api/v0/admin/restart`: `available: false` with the reason `shared_host`, and a
-change is refused with 409 before anything on the machine is touched. `GET /api/v0/storage/devices/status` carries
+Their endpoints answer like `GET /api/v1/admin/restart`: `available: false` with the reason `shared_host`, and a
+change is refused with 409 before anything on the machine is touched. `GET /api/v1/storage/devices/status` carries
 the same pair as `hardware`.
 
 **Restart Quark** stays, because it works here: Quark exits and `Restart=always` starts it again. Updates were

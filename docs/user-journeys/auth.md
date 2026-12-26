@@ -130,7 +130,7 @@ Covers first-boot setup, login, logout, and password recovery.
   Quark answers that the account has none, as a reset Quark does; then the phrase goes out that once, as above.
 - The account's vault and chat identity survive the recovery when their keys carry a phrase wrap: the phrase was
   present at setup, added later via the **Add recovery phrase** prompt in Chat or Vault (which verifies the
-  current recovery key with `PUT /api/v0/auth/recovery-key` without rotating the phrase), or replaced alongside a
+  current recovery key with `PUT /api/v1/auth/recovery-key` without rotating the phrase), or replaced alongside a
   new phrase. If a vault has no working phrase wrap at recovery time, the reset completes, the recovery page warns
   that the vault stayed behind, and **Start over** (JN-VT-021) creates a fresh vault.
 
@@ -535,7 +535,7 @@ signed in there. Their phone has the Quark app installed, is on the same Wi-Fi, 
 
 **Notes:**
 
-- The TOTP secret is returned once during setup and is never returned again by `GET /api/v0/auth/totp`.
+- The TOTP secret is returned once during setup and is never returned again by `GET /api/v1/auth/totp`.
 - Starting setup again while already enabled is refused with `409 Conflict`.
 
 ### JN-AUTH-022: Sign in with two-factor authentication (TOTP)

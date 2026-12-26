@@ -97,7 +97,7 @@ func TestAutoAdd(t *testing.T) {
 	}
 
 	var screenshots albums.AlbumJSON
-	if code := f.do(http.MethodPost, "/api/v0/albums", `{"preset":"screenshots"}`, &screenshots); code != http.StatusCreated {
+	if code := f.do(http.MethodPost, "/api/v1/albums", `{"preset":"screenshots"}`, &screenshots); code != http.StatusCreated {
 		t.Fatal(code)
 	}
 	if code := f.do(http.MethodPut, albumPath(screenshots.ID)+"/auto-add", `{"from":"2024-01-01"}`, nil); code != http.StatusNotFound {

@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:quark/models/album_export.dart';
 import 'package:quark/models/job.dart';
 import 'package:quark/services/album_service.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -44,7 +45,7 @@ void main() {
       expect(queued.relPath, 'Out/Trips');
       final request = requests.single;
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/v0/albums/exports');
+      expect(request.url.path, '$apiBasePath/albums/exports');
       expect(jsonDecode(request.body), {
         'albumIds': [1, 2],
         'library': false,
@@ -103,7 +104,7 @@ void main() {
       final summary = await AlbumService.exportSummary(9);
 
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/albums/exports/9');
+      expect(requests.single.url.path, '$apiBasePath/albums/exports/9');
       expect(summary.status, JobStatus.failed);
       expect(summary.failures.single.name, 'a.jpg');
       expect(summary.failures.single.reason, AlbumExportFailureReason.missing);

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/sharing_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -45,7 +46,7 @@ void main() {
     );
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/access');
+    expect(requests.single.url.path, '$apiBasePath/access');
     expect(requests.single.url.queryParameters, {
       'serial': 'ssd1',
       'relPath': 'Photos/Family/',
@@ -72,7 +73,7 @@ void main() {
     );
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/access');
+    expect(requests.single.url.path, '$apiBasePath/access');
     expect(jsonDecode(requests.single.body), {
       'deviceSerial': 'ssd1',
       'relPath': 'Photos/Family',
@@ -112,7 +113,7 @@ void main() {
 
     final result = await SharingService.principals();
 
-    expect(requests.single.url.path, '/api/v0/access/principals');
+    expect(requests.single.url.path, '$apiBasePath/access/principals');
     expect(result.users, [(id: 1, username: 'ada')]);
     expect(result.groups, [
       (id: 1, name: 'everyone', builtin: true),

@@ -1,4 +1,4 @@
-/// One item in a device's trash, as `GET /api/v0/trash` describes it.
+/// One item in a device's trash, as `GET /api/v1/trash` describes it.
 class TrashItem {
   const TrashItem({
     required this.trashName,
@@ -100,7 +100,7 @@ class TrashRef {
 /// disk).
 typedef TrashLocation = ({String serial, String trashName, String path});
 
-/// One entry inside a trashed folder, as `GET /api/v0/trash/contents`
+/// One entry inside a trashed folder, as `GET /api/v1/trash/contents`
 /// describes it.
 class TrashContentsItem {
   const TrashContentsItem({
@@ -157,7 +157,7 @@ class TrashContents {
   );
 }
 
-/// One photo in a device's trash, as `GET /api/v0/trash/photos` describes
+/// One photo in a device's trash, as `GET /api/v1/trash/photos` describes
 /// it: a trashed image, or an image inside a trashed folder (#4180).
 class TrashPhoto {
   const TrashPhoto({

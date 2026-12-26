@@ -167,7 +167,7 @@ func TestListTracks_HTTPMapping(t *testing.T) {
 				h.as(h.member)
 			}
 			var got music.TracksResponse
-			if code := h.get(t, "/api/v0/music/tracks"+tc.query, &got); code != http.StatusOK {
+			if code := h.get(t, "/api/v1/music/tracks"+tc.query, &got); code != http.StatusOK {
 				t.Fatalf("status = %d, want 200", code)
 			}
 			if len(got.Tracks) != tc.wantN || got.Total != tc.total {
@@ -179,7 +179,7 @@ func TestListTracks_HTTPMapping(t *testing.T) {
 		})
 	}
 	for _, query := range []string{"?sort=bogus", "?order=sideways", "?limit=-1", "?offset=x"} {
-		if code := h.get(t, "/api/v0/music/tracks"+query, nil); code != http.StatusBadRequest {
+		if code := h.get(t, "/api/v1/music/tracks"+query, nil); code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", query, code)
 		}
 	}
@@ -189,35 +189,35 @@ func TestBrowseAndSearch_HTTPMapping(t *testing.T) {
 	h := newMusicHarness(t)
 
 	var albums music.AlbumsResponse
-	if code := h.get(t, "/api/v0/music/albums?artist=BO", &albums); code != http.StatusOK || albums.Total != 1 || len(albums.Albums) != 1 {
+	if code := h.get(t, "/api/v1/music/albums?artist=BO", &albums); code != http.StatusOK || albums.Total != 1 || len(albums.Albums) != 1 {
 		t.Errorf("GET /music/albums?artist=BO = %d total=%d len=%d, want 200 with 1 album", code, albums.Total, len(albums.Albums))
 	}
 	h.as(h.member)
 	albums = music.AlbumsResponse{}
-	if code := h.get(t, "/api/v0/music/albums", &albums); code != http.StatusOK || albums.Total != 2 {
+	if code := h.get(t, "/api/v1/music/albums", &albums); code != http.StatusOK || albums.Total != 2 {
 		t.Errorf("member GET /music/albums = %d total=%d, want 200 with 2 albums", code, albums.Total)
 	}
 
 	var artists music.ArtistsResponse
-	if code := h.get(t, "/api/v0/music/artists?offset=1&limit=1", &artists); code != http.StatusOK || len(artists.Artists) != 1 || artists.Total != 2 {
+	if code := h.get(t, "/api/v1/music/artists?offset=1&limit=1", &artists); code != http.StatusOK || len(artists.Artists) != 1 || artists.Total != 2 {
 		t.Errorf("member GET /music/artists paged = %d len=%d total=%d, want 200 with 1 of 2", code, len(artists.Artists), artists.Total)
 	}
 
 	var genres music.GenresResponse
-	if code := h.get(t, "/api/v0/music/genres", &genres); code != http.StatusOK || len(genres.Genres) != 2 {
+	if code := h.get(t, "/api/v1/music/genres", &genres); code != http.StatusOK || len(genres.Genres) != 2 {
 		t.Errorf("member GET /music/genres = %d len=%d, want 200 with 2 genres", code, len(genres.Genres))
 	}
 
 	var search music.SearchResponse
-	if code := h.get(t, "/api/v0/music/search?q=ann", &search); code != http.StatusOK || len(search.Results) != 2 {
+	if code := h.get(t, "/api/v1/music/search?q=ann", &search); code != http.StatusOK || len(search.Results) != 2 {
 		t.Errorf("member GET /music/search?q=ann = %d len=%d, want 200 with 2 results", code, len(search.Results))
 	}
 
 	for _, path := range []string{
-		"/api/v0/music/albums?limit=many",
-		"/api/v0/music/search?q=",
-		"/api/v0/music/search?q=%20",
-		"/api/v0/music/search?q=ann&limit=x",
+		"/api/v1/music/albums?limit=many",
+		"/api/v1/music/search?q=",
+		"/api/v1/music/search?q=%20",
+		"/api/v1/music/search?q=ann&limit=x",
 	} {
 		if code := h.get(t, path, nil); code != http.StatusBadRequest {
 			t.Errorf("GET %s = %d, want 400", path, code)
@@ -228,23 +228,23 @@ func TestBrowseAndSearch_HTTPMapping(t *testing.T) {
 func TestStatusAndRescan(t *testing.T) {
 	h := newMusicHarness(t)
 	var status music.StatusResult
-	if code := h.get(t, "/api/v0/music/status", &status); code != http.StatusOK || status.TrackCount != 5 || status.ScanJobID != nil {
+	if code := h.get(t, "/api/v1/music/status", &status); code != http.StatusOK || status.TrackCount != 5 || status.ScanJobID != nil {
 		t.Fatalf("admin status = %d %+v, want 5 tracks and no scan", code, status)
 	}
 
 	// Only an admin may queue a scan; the member's request queues nothing.
 	h.as(h.member)
-	if code := h.send(t, http.MethodPost, "/api/v0/music/rescan", nil); code != http.StatusForbidden {
+	if code := h.send(t, http.MethodPost, "/api/v1/music/rescan", nil); code != http.StatusForbidden {
 		t.Fatalf("member rescan = %d, want 403", code)
 	}
 	status = music.StatusResult{}
-	if code := h.get(t, "/api/v0/music/status", &status); code != http.StatusOK || status.TrackCount != 3 || status.ScanJobID != nil {
+	if code := h.get(t, "/api/v1/music/status", &status); code != http.StatusOK || status.TrackCount != 3 || status.ScanJobID != nil {
 		t.Fatalf("member status = %d %+v, want 3 tracks and no scan", code, status)
 	}
 
 	h.as(h.admin)
 	var job jobutil.Job
-	if code := h.send(t, http.MethodPost, "/api/v0/music/rescan", &job); code != http.StatusAccepted {
+	if code := h.send(t, http.MethodPost, "/api/v1/music/rescan", &job); code != http.StatusAccepted {
 		t.Fatalf("admin rescan = %d, want 202", code)
 	}
 	if job.Kind != music.RescanKind || job.Status != jobutil.StatusPending {
@@ -254,7 +254,7 @@ func TestStatusAndRescan(t *testing.T) {
 	// Anyone's status names the scan in progress.
 	h.as(h.member)
 	status = music.StatusResult{}
-	if code := h.get(t, "/api/v0/music/status", &status); code != http.StatusOK || status.ScanJobID == nil || *status.ScanJobID != job.ID {
+	if code := h.get(t, "/api/v1/music/status", &status); code != http.StatusOK || status.ScanJobID == nil || *status.ScanJobID != job.ID {
 		t.Errorf("status while scanning = %d %+v, want scan job %d", code, status, job.ID)
 	}
 }

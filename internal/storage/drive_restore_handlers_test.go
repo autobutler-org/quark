@@ -98,7 +98,7 @@ func decodeBody(body string) map[string]any {
 }
 
 func (q *replacementQuark) post(route, key string) (int, map[string]any) {
-	w := testkit.DoJSON(q.Engine, http.MethodPost, "/api/v0/setup/backup-drives/"+route,
+	w := testkit.DoJSON(q.Engine, http.MethodPost, "/api/v1/setup/backup-drives/"+route,
 		map[string]any{"serial": backupSerial, "backupKey": key})
 	return w.Code, decodeBody(w.Body.String())
 }
@@ -117,7 +117,7 @@ func (q *replacementQuark) accounts(t *testing.T) int64 {
 func TestDriveRestore_RestoresOverHTTP(t *testing.T) {
 	q := newReplacementQuark(t)
 
-	list := testkit.DoGet(q.Engine, "/api/v0/setup/backup-drives")
+	list := testkit.DoGet(q.Engine, "/api/v1/setup/backup-drives")
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"kind":"restorable"`) ||
 		!strings.Contains(list.Body.String(), backupSerial) {
 		t.Fatalf("list = %d %s, want the restorable drive", list.Code, list.Body.String())
@@ -148,11 +148,11 @@ func TestDriveRestore_RestoresOverHTTP(t *testing.T) {
 		testkit.WithPrincipal(accessutil.Principal{UserID: admin.ID, IsAdmin: true}),
 		testkit.WithRouter(storage.NewRouter(q.deps), storage.NewAdminRouter(q.deps)),
 	)
-	status := testkit.DoGet(signedIn, "/api/v0/storage/drive-restore")
+	status := testkit.DoGet(signedIn, "/api/v1/storage/drive-restore")
 	if got := decodeBody(status.Body.String()); status.Code != http.StatusOK || got["restored"] != true || got["phase"] != "copying" {
 		t.Fatalf("status = %d %s, want a restore that is copying", status.Code, status.Body.String())
 	}
-	early := testkit.DoJSON(signedIn, http.MethodPost, "/api/v0/storage/drive-restore/dismiss", nil)
+	early := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/drive-restore/dismiss", nil)
 	if early.Code != http.StatusConflict {
 		t.Errorf("dismiss while copying = %d, want 409", early.Code)
 	}
@@ -170,13 +170,13 @@ func TestDriveRestore_RestoresOverHTTP(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(q.builtInDir, "will.txt")); err != nil || string(raw) != "the will" {
 		t.Errorf("restored file = %q, %v", raw, err)
 	}
-	status = testkit.DoGet(signedIn, "/api/v0/storage/drive-restore")
+	status = testkit.DoGet(signedIn, "/api/v1/storage/drive-restore")
 	if got := decodeBody(status.Body.String()); got["phase"] != "done" || got["filesRestored"] != float64(1) {
 		t.Errorf("status after the copy = %s, want done with one file", status.Body.String())
 	}
 
 	// The restored admin can read the same Backup Key back, with a password.
-	shown := testkit.DoJSON(signedIn, http.MethodPost, "/api/v0/storage/backup-key",
+	shown := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/backup-key",
 		map[string]any{"password": dbtest.AuthKey(adminPassword)})
 	words, _ := decodeBody(shown.Body.String())["words"].([]any)
 	spoken := make([]string, len(words))
@@ -186,22 +186,22 @@ func TestDriveRestore_RestoresOverHTTP(t *testing.T) {
 	if shown.Code != http.StatusOK || strings.Join(spoken, " ") != q.key {
 		t.Errorf("backup key = %d with %d words, want the key the drive was restored with", shown.Code, len(words))
 	}
-	wrong := testkit.DoJSON(signedIn, http.MethodPost, "/api/v0/storage/backup-key",
+	wrong := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/backup-key",
 		map[string]any{"password": dbtest.AuthKey("not-it")})
 	if wrong.Code != http.StatusForbidden || strings.Contains(wrong.Body.String(), "words") {
 		t.Errorf("backup key with a wrong password = %d %s, want 403 and no words", wrong.Code, wrong.Body.String())
 	}
 
-	if done := testkit.DoJSON(signedIn, http.MethodPost, "/api/v0/storage/drive-restore/dismiss", nil); done.Code != http.StatusOK {
+	if done := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/drive-restore/dismiss", nil); done.Code != http.StatusOK {
 		t.Errorf("dismiss = %d %s", done.Code, done.Body.String())
 	}
-	status = testkit.DoGet(signedIn, "/api/v0/storage/drive-restore")
+	status = testkit.DoGet(signedIn, "/api/v1/storage/drive-restore")
 	if got := decodeBody(status.Body.String()); got["restored"] != false {
 		t.Errorf("status after dismiss = %s, want no restore", status.Body.String())
 	}
 
 	// A Quark with accounts refuses all three first-boot routes.
-	if again := testkit.DoGet(q.Engine, "/api/v0/setup/backup-drives"); again.Code != http.StatusConflict {
+	if again := testkit.DoGet(q.Engine, "/api/v1/setup/backup-drives"); again.Code != http.StatusConflict {
 		t.Errorf("list once set up = %d, want 409", again.Code)
 	}
 	for _, route := range []string{"inspect", "restore"} {
@@ -234,7 +234,7 @@ func TestDriveRestore_RefusalsOverHTTP(t *testing.T) {
 			}
 		}
 	}
-	w := testkit.DoJSON(q.Engine, http.MethodPost, "/api/v0/setup/backup-drives/inspect",
+	w := testkit.DoJSON(q.Engine, http.MethodPost, "/api/v1/setup/backup-drives/inspect",
 		map[string]any{"serial": "NOT-PLUGGED-IN", "backupKey": q.key})
 	if body := decodeBody(w.Body.String()); w.Code != http.StatusNotFound || body["code"] != backup.RefusalDriveNotFound {
 		t.Errorf("inspect of a drive that is not there = %d %v, want 404 drive_not_found", w.Code, body)

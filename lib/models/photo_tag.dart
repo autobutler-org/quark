@@ -2,7 +2,7 @@
 /// internal one, and its path on that drive.
 typedef PhotoTagTarget = ({String serial, String relPath});
 
-/// One of the signed-in account's photo tags, as `GET /api/v0/photos/tags`
+/// One of the signed-in account's photo tags, as `GET /api/v1/photos/tags`
 /// lists it (#3567). Every account has its own tags; a person types them,
 /// and nothing is inferred from a photo.
 class PhotoTag {
@@ -26,7 +26,7 @@ class PhotoTag {
 }
 
 /// One tag on one photo, from any account that can read the photo, as
-/// `GET /api/v0/photos/tags/photo` lists it. Another account's tag is shown
+/// `GET /api/v1/photos/tags/photo` lists it. Another account's tag is shown
 /// read-only with its [owner]; only a tag that is [mine] can be changed.
 class PhotoTagOnPhoto {
   const PhotoTagOnPhoto({
@@ -54,7 +54,7 @@ class PhotoTagOnPhoto {
       );
 }
 
-/// What `POST /api/v0/photos/tags/apply` did.
+/// What `POST /api/v1/photos/tags/apply` did.
 class PhotoTagsApplied {
   const PhotoTagsApplied({
     this.tagged = 0,

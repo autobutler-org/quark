@@ -15,6 +15,7 @@ import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/error_text.dart';
@@ -110,7 +111,7 @@ PhotosController _makeController({
         },
     listDevices: () async => [],
     thumbnailUrl: (path, {serial, size}) =>
-        Uri.parse('http://quark.local/api/v0/thumbnails$path'),
+        Uri.parse('http://quark.local$apiBasePath/thumbnails$path'),
   );
 }
 

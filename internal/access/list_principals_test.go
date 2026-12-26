@@ -43,7 +43,7 @@ func TestListPrincipals(t *testing.T) {
 		testkit.WithPrincipal(accessutil.Principal{UserID: ids["bob"]}),
 		testkit.WithRouter(access.NewRouter(access.Deps{Database: database})),
 	)
-	w := testkit.DoGet(engine, "/api/v0/access/principals")
+	w := testkit.DoGet(engine, "/api/v1/access/principals")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /access/principals = %d %s", w.Code, w.Body.String())
 	}

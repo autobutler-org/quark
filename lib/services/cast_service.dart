@@ -2,12 +2,13 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/cast_state.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart' show CastTarget;
 
-/// The cast API: `/api/v0/cast` (#4191). The Quark finds the TVs on its home
+/// The cast API: `/api/v1/cast` (#4191). The Quark finds the TVs on its home
 /// network and drives them itself; the app only says what to show and moves
 /// it along.
 ///
@@ -17,12 +18,12 @@ class CastService with AuthenticatedService {
   CastService._();
   static final CastService instance = CastService._();
 
-  static const _path = '/api/v0/cast';
+  static const _path = '$apiBasePath/cast';
   static const _json = {'Content-Type': 'application/json'};
 
   /// The TVs on the home network. Takes about three seconds.
   ///
-  /// api: GET /api/v0/cast/targets
+  /// api: GET /api/v1/cast/targets
   static Future<List<CastTarget>> targets() async {
     final body = _read(
       await instance.authenticatedGet(apiBaseUri.resolve('$_path/targets')),
@@ -41,7 +42,7 @@ class CastService with AuthenticatedService {
 
   /// What the account is casting, or null for nothing.
   ///
-  /// api: GET /api/v0/cast
+  /// api: GET /api/v1/cast
   static Future<CastState?> current() async {
     final body = _read(
       await instance.authenticatedGet(apiBaseUri.resolve(_path)),
@@ -53,7 +54,7 @@ class CastService with AuthenticatedService {
 
   /// Shows [photos] on the TV [targetId], in order, from [startIndex].
   ///
-  /// api: POST /api/v0/cast
+  /// api: POST /api/v1/cast
   static Future<CastState> start({
     required String targetId,
     required List<({String serial, String relPath})> photos,
@@ -80,7 +81,7 @@ class CastService with AuthenticatedService {
 
   /// Moves the cast: [action] is `next`, `previous`, `pause` or `resume`.
   ///
-  /// api: POST /api/v0/cast/command
+  /// api: POST /api/v1/cast/command
   static Future<CastState> command(String action) async => CastState.fromJson(
     _read(
       await instance.authenticatedPost(
@@ -94,7 +95,7 @@ class CastService with AuthenticatedService {
 
   /// Ends the cast, and the TV's access to the photos.
   ///
-  /// api: DELETE /api/v0/cast
+  /// api: DELETE /api/v1/cast
   static Future<void> stop() async {
     final response = await instance.authenticatedDelete(
       apiBaseUri.resolve(_path),

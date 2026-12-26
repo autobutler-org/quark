@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/feed.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 
@@ -20,7 +21,7 @@ class FeedCandidatesException implements Exception {
       'FeedCandidatesException(${candidates.length} candidates)';
 }
 
-/// Client for `/api/v0/feeds*`: subscriptions, entry listing, and cross-device
+/// Client for `/api/v1/feeds*`: subscriptions, entry listing, and cross-device
 /// read/starred state synchronization (#3714, #3715, #3719).
 class FeedsService with AuthenticatedService {
   FeedsService._();
@@ -31,7 +32,7 @@ class FeedsService with AuthenticatedService {
   /// Lists the signed-in account's feed subscriptions with unread counts,
   /// plus the published feeds it sees, hidden ones included (#5175).
   ///
-  /// api: GET /api/v0/feeds
+  /// api: GET /api/v1/feeds
   static Future<List<FeedSubscription>> listFeeds() async {
     final response = await instance.authenticatedGet(_uri());
     _check(response, 'list feeds');
@@ -46,7 +47,7 @@ class FeedsService with AuthenticatedService {
   /// offers multiple feeds. [groupIds] lets an admin publish the feed to
   /// those groups (#5175).
   ///
-  /// api: POST /api/v0/feeds
+  /// api: POST /api/v1/feeds
   static Future<FeedSubscription> addFeed({
     required String url,
     String name = '',
@@ -83,7 +84,7 @@ class FeedsService with AuthenticatedService {
 
   /// Fetches a single subscription owned by the signed-in account.
   ///
-  /// api: GET /api/v0/feeds/{id}
+  /// api: GET /api/v1/feeds/{id}
   static Future<FeedSubscription> getFeed(int id) async {
     final response = await instance.authenticatedGet(_uri('/$id'));
     _check(response, 'load feed $id');
@@ -97,7 +98,7 @@ class FeedsService with AuthenticatedService {
   /// a list publishes the caller's own feed or regroups a published one, and
   /// an empty list unpublishes it back to its publisher.
   ///
-  /// api: PATCH /api/v0/feeds/{id}
+  /// api: PATCH /api/v1/feeds/{id}
   static Future<FeedSubscription> updateFeed(
     int id, {
     String? name,
@@ -124,7 +125,7 @@ class FeedsService with AuthenticatedService {
   /// Unsubscribes from feed [id] and deletes its stored entries. On a
   /// published feed an admin removes it for everyone who sees it (#5175).
   ///
-  /// api: DELETE /api/v0/feeds/{id}
+  /// api: DELETE /api/v1/feeds/{id}
   static Future<void> deleteFeed(int id) async {
     final response = await instance.authenticatedDelete(_uri('/$id'));
     _check(response, 'delete feed $id');
@@ -132,7 +133,7 @@ class FeedsService with AuthenticatedService {
 
   /// Hides published feed [id] from the signed-in account only (#5175).
   ///
-  /// api: PUT /api/v0/feeds/{id}/hidden
+  /// api: PUT /api/v1/feeds/{id}/hidden
   static Future<void> hideFeed(int id) async {
     final response = await instance.authenticatedPut(_uri('/$id/hidden'));
     _check(response, 'hide feed $id');
@@ -140,7 +141,7 @@ class FeedsService with AuthenticatedService {
 
   /// Shows hidden published feed [id] again (#5175).
   ///
-  /// api: DELETE /api/v0/feeds/{id}/hidden
+  /// api: DELETE /api/v1/feeds/{id}/hidden
   static Future<void> showFeed(int id) async {
     final response = await instance.authenticatedDelete(_uri('/$id/hidden'));
     _check(response, 'show feed $id');
@@ -148,7 +149,7 @@ class FeedsService with AuthenticatedService {
 
   /// Polls all subscriptions owned by the signed-in account immediately.
   ///
-  /// api: POST /api/v0/feeds/sync
+  /// api: POST /api/v1/feeds/sync
   static Future<FeedSyncRunSummary> syncAllFeeds() async {
     final response = await instance.authenticatedPost(_uri('/sync'));
     _check(response, 'sync feeds');
@@ -159,7 +160,7 @@ class FeedsService with AuthenticatedService {
 
   /// Polls subscription [id] immediately.
   ///
-  /// api: POST /api/v0/feeds/{id}/sync
+  /// api: POST /api/v1/feeds/{id}/sync
   static Future<FeedSyncSummary> syncFeed(int id) async {
     final response = await instance.authenticatedPost(_uri('/$id/sync'));
     _check(response, 'sync feed $id');
@@ -170,7 +171,7 @@ class FeedsService with AuthenticatedService {
 
   /// Lists entries from the caller's subscriptions newest-first.
   ///
-  /// api: GET /api/v0/feeds/entries
+  /// api: GET /api/v1/feeds/entries
   static Future<FeedEntryListResult> listEntries({
     int? feedId,
     String? folder,
@@ -198,7 +199,7 @@ class FeedsService with AuthenticatedService {
 
   /// Fetches a single entry with its read/starred state and proxy image keys.
   ///
-  /// api: GET /api/v0/feeds/entries/{id}
+  /// api: GET /api/v1/feeds/entries/{id}
   static Future<FeedEntry> getEntry(int id) async {
     final response = await instance.authenticatedGet(_uri('/entries/$id'));
     _check(response, 'load feed entry $id');
@@ -212,14 +213,14 @@ class FeedsService with AuthenticatedService {
   /// Clients must never load third-party `<img src>` URLs directly; all article
   /// images pass through this authenticated Quark proxy endpoint.
   ///
-  /// api: GET /api/v0/feeds/entries/{id}/images/{key}
+  /// api: GET /api/v1/feeds/entries/{id}/images/{key}
   static Uri entryImageUrl(int entryId, String imageKey) =>
       _uri('/entries/$entryId/images/${Uri.encodeComponent(imageKey)}');
 
   /// Fetches the bytes of proxied image [imageKey] for entry [entryId] with
   /// the caller's authentication headers.
   ///
-  /// api: GET /api/v0/feeds/entries/{id}/images/{key}
+  /// api: GET /api/v1/feeds/entries/{id}/images/{key}
   static Future<Uint8List> fetchEntryImage(int entryId, String imageKey) async {
     final response = await instance.authenticatedGet(
       entryImageUrl(entryId, imageKey),
@@ -230,7 +231,7 @@ class FeedsService with AuthenticatedService {
 
   /// Explicitly updates [read] and/or [starred] state for entry [id].
   ///
-  /// api: PATCH /api/v0/feeds/entries/{id}/state
+  /// api: PATCH /api/v1/feeds/entries/{id}/state
   static Future<FeedEntryState> updateEntryState(
     int id, {
     bool? read,
@@ -250,7 +251,7 @@ class FeedsService with AuthenticatedService {
   /// Reconciles queued offline entry state operations under the #3719 conflict
   /// rule (read wins over unread; starred wins over unstarred).
   ///
-  /// api: POST /api/v0/feeds/entries/state/reconcile
+  /// api: POST /api/v1/feeds/entries/state/reconcile
   static Future<FeedReconcileResult> reconcileEntryStates(
     List<FeedStateOp> items,
   ) async {
@@ -270,7 +271,7 @@ class FeedsService with AuthenticatedService {
   /// Marks matching unread entries read in a single server operation and
   /// returns how many entries were marked.
   ///
-  /// api: POST /api/v0/feeds/mark-read
+  /// api: POST /api/v1/feeds/mark-read
   static Future<int> markAllRead({
     int? feedId,
     String? folder,
@@ -293,7 +294,7 @@ class FeedsService with AuthenticatedService {
   /// Dismisses active feed entry notifications, optionally scoped to [feedId]
   /// (#3717).
   ///
-  /// api: POST /api/v0/feeds/notifications/dismiss
+  /// api: POST /api/v1/feeds/notifications/dismiss
   static Future<int> dismissNotifications({int? feedId}) async {
     final response = await instance.authenticatedPost(
       _uri('/notifications/dismiss'),
@@ -308,7 +309,7 @@ class FeedsService with AuthenticatedService {
   /// Exports all subscriptions owned by the signed-in account as an OPML 2.0
   /// XML document (#3718).
   ///
-  /// api: GET /api/v0/feeds/opml
+  /// api: GET /api/v1/feeds/opml
   static Future<Uint8List> exportOpml() async {
     final response = await instance.authenticatedGet(_uri('/opml'));
     _check(response, 'export subscriptions');
@@ -317,7 +318,7 @@ class FeedsService with AuthenticatedService {
 
   /// Previews an OPML subscription import without mutating the database (#3718).
   ///
-  /// api: POST /api/v0/feeds/opml/preview
+  /// api: POST /api/v1/feeds/opml/preview
   static Future<OpmlPreviewResult> previewOpmlImport(Uint8List bytes) async {
     final response = await instance.authenticatedPost(
       _uri('/opml/preview'),
@@ -332,7 +333,7 @@ class FeedsService with AuthenticatedService {
 
   /// Imports feed subscriptions from an OPML 1.0/2.0 document (#3718).
   ///
-  /// api: POST /api/v0/feeds/opml/import
+  /// api: POST /api/v1/feeds/opml/import
   static Future<OpmlImportResult> importOpml(Uint8List bytes) async {
     final response = await instance.authenticatedPost(
       _uri('/opml/import'),
@@ -347,7 +348,7 @@ class FeedsService with AuthenticatedService {
 
   /// api: none
   static Uri _uri([String suffix = '']) =>
-      apiBaseUri.resolve('/api/v0/feeds$suffix');
+      apiBaseUri.resolve('$apiBasePath/feeds$suffix');
 
   static Map<String, dynamic>? _tryDecodeObject(String body) {
     try {

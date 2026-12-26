@@ -116,33 +116,33 @@ func TestMapPack_InstallAndRemove(t *testing.T) {
 	engine, queue := newMapPackEngine(t, &username)
 
 	for _, r := range []struct{ method, path, body string }{
-		{http.MethodGet, "/api/v0/photos/map-packs", ""},
-		{http.MethodPost, "/api/v0/photos/map-pack", `{"packId":"home"}`},
-		{http.MethodDelete, "/api/v0/photos/map-pack", ""},
+		{http.MethodGet, "/api/v1/photos/map-packs", ""},
+		{http.MethodPost, "/api/v1/photos/map-pack", `{"packId":"home"}`},
+		{http.MethodDelete, "/api/v1/photos/map-pack", ""},
 	} {
 		if w := doMapPackReq(engine, r.method, r.path, r.body); w.Code != http.StatusForbidden {
 			t.Fatalf("member %s %s = %d, want 403", r.method, r.path, w.Code)
 		}
 	}
-	if w := doMapPackReq(engine, http.MethodGet, "/api/v0/photos/map-pack", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"installed":null`) {
+	if w := doMapPackReq(engine, http.MethodGet, "/api/v1/photos/map-pack", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"installed":null`) {
 		t.Fatalf("member status = %d %s", w.Code, w.Body.String())
 	}
-	if w := doMapPackReq(engine, http.MethodGet, "/api/v0/photos/map-tiles/0/0/0", ""); w.Code != http.StatusNotFound {
+	if w := doMapPackReq(engine, http.MethodGet, "/api/v1/photos/map-tiles/0/0/0", ""); w.Code != http.StatusNotFound {
 		t.Fatalf("tile before install = %d", w.Code)
 	}
 
 	username = "admin"
-	w := doMapPackReq(engine, http.MethodGet, "/api/v0/photos/map-packs", "")
+	w := doMapPackReq(engine, http.MethodGet, "/api/v1/photos/map-packs", "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"home"`) {
 		t.Fatalf("list = %d %s", w.Code, w.Body.String())
 	}
-	if w := doMapPackReq(engine, http.MethodPost, "/api/v0/photos/map-pack", `{"packId":"elsewhere"}`); w.Code != http.StatusNotFound {
+	if w := doMapPackReq(engine, http.MethodPost, "/api/v1/photos/map-pack", `{"packId":"elsewhere"}`); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown pack = %d", w.Code)
 	}
-	if w := doMapPackReq(engine, http.MethodPost, "/api/v0/photos/map-pack", `{}`); w.Code != http.StatusBadRequest {
+	if w := doMapPackReq(engine, http.MethodPost, "/api/v1/photos/map-pack", `{}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("no pack = %d", w.Code)
 	}
-	w = doMapPackReq(engine, http.MethodPost, "/api/v0/photos/map-pack", `{"packId":"home"}`)
+	w = doMapPackReq(engine, http.MethodPost, "/api/v1/photos/map-pack", `{"packId":"home"}`)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("install = %d %s", w.Code, w.Body.String())
 	}
@@ -166,18 +166,18 @@ func TestMapPack_InstallAndRemove(t *testing.T) {
 	}
 
 	username = "member"
-	if w := doMapPackReq(engine, http.MethodGet, "/api/v0/photos/map-tiles/0/0/0", ""); w.Code != http.StatusOK || w.Body.String() != "tile" {
+	if w := doMapPackReq(engine, http.MethodGet, "/api/v1/photos/map-tiles/0/0/0", ""); w.Code != http.StatusOK || w.Body.String() != "tile" {
 		t.Fatalf("tile after install = %d %q", w.Code, w.Body.String())
 	}
-	if w := doMapPackReq(engine, http.MethodGet, "/api/v0/photos/map-pack", ""); !strings.Contains(w.Body.String(), `"id":"home"`) {
+	if w := doMapPackReq(engine, http.MethodGet, "/api/v1/photos/map-pack", ""); !strings.Contains(w.Body.String(), `"id":"home"`) {
 		t.Fatalf("status after install = %s", w.Body.String())
 	}
 
 	username = "admin"
-	if w := doMapPackReq(engine, http.MethodDelete, "/api/v0/photos/map-pack", ""); w.Code != http.StatusOK {
+	if w := doMapPackReq(engine, http.MethodDelete, "/api/v1/photos/map-pack", ""); w.Code != http.StatusOK {
 		t.Fatalf("remove = %d", w.Code)
 	}
-	if w := doMapPackReq(engine, http.MethodGet, "/api/v0/photos/map-pack", ""); !strings.Contains(w.Body.String(), `"installed":null`) {
+	if w := doMapPackReq(engine, http.MethodGet, "/api/v1/photos/map-pack", ""); !strings.Contains(w.Body.String(), `"installed":null`) {
 		t.Fatalf("status after remove = %s", w.Body.String())
 	}
 }

@@ -24,7 +24,7 @@ func TestListArchive_ListsTheNamedDevice(t *testing.T) {
 	}))
 	writeArchive(t, h.internalDir, "bundle.tar.gz", tarGzWith(t, map[string]string{"internal.txt": "x"}))
 
-	w := doRequest(h.engine, http.MethodGet, "/api/v0/files/list-archive?filePath=bundle.tar.gz&serial="+testUsbSerial, nil, "")
+	w := doRequest(h.engine, http.MethodGet, "/api/v1/files/list-archive?filePath=bundle.tar.gz&serial="+testUsbSerial, nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list-archive on the device = %d %s", w.Code, w.Body.String())
 	}
@@ -46,7 +46,7 @@ func TestListArchive_ListsTheNamedDevice(t *testing.T) {
 		t.Errorf("listed %v, want the device archive's docs and top.txt", names)
 	}
 
-	w = doRequest(h.engine, http.MethodGet, "/api/v0/files/list-archive?filePath=bundle.tar.gz&serial=NOPE", nil, "")
+	w = doRequest(h.engine, http.MethodGet, "/api/v1/files/list-archive?filePath=bundle.tar.gz&serial=NOPE", nil, "")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("list-archive on an unattached device = %d, want 404", w.Code)
 	}
@@ -61,7 +61,7 @@ func TestListArchive_RefusesAnEscapingName(t *testing.T) {
 		"ok.txt":      "ok",
 	}))
 
-	w := doRequest(h.engine, http.MethodGet, "/api/v0/files/list-archive?filePath=evil.tar.gz&serial="+testUsbSerial, nil, "")
+	w := doRequest(h.engine, http.MethodGet, "/api/v1/files/list-archive?filePath=evil.tar.gz&serial="+testUsbSerial, nil, "")
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("list-archive of an archive naming ../evil.txt = %d %s, want 400", w.Code, w.Body.String())
 	}

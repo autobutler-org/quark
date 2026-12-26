@@ -25,7 +25,7 @@ const (
 	maxBookLookupRequestBytes = 4 << 10
 )
 
-// bookLookupRequest is the POST /api/v0/books/dictionary/lookup JSON body.
+// bookLookupRequest is the POST /api/v1/books/dictionary/lookup JSON body.
 // Sending the word in a POST body rather than a URL query string keeps queried
 // words out of serverutil.AccessLogger() and reverse-proxy logs (#4879).
 type bookLookupRequest struct {
@@ -55,7 +55,7 @@ type installBookDictionaryResponse struct {
 	JobID int64 `json:"jobId"`
 }
 
-// AdminDeps holds the dependencies for the /api/v0/books admin dictionary
+// AdminDeps holds the dependencies for the /api/v1/books admin dictionary
 // pack router, mounted behind middleware.RequireAdmin.
 type AdminDeps struct {
 	EventBus     *eventbus.Bus

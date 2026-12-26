@@ -80,13 +80,13 @@ const document = {
 let saved = JSON.stringify({ username: 'ann', album: SAVED });
 const asked = [];
 const answers = {
-  '/api/v0/albums': [{ id: 1, name: 'Trip', itemCount: 2 }, { id: 2, name: 'Home', itemCount: 2 }],
-  '/api/v0/albums/1/items?sort=taken&order=desc': [{ relPath: 'a.jpg', deviceSerial: '' }, { relPath: 'b.jpg', deviceSerial: '' }],
-  '/api/v0/albums/2/items?sort=taken&order=desc': [{ relPath: 'b.jpg', deviceSerial: '' }, { relPath: 'c.jpg', deviceSerial: '' }],
-  '/api/v0/albums/3/items?sort=taken&order=desc': [{ relPath: 'secret.jpg', deviceSerial: '' }],
+  '/api/v1/albums': [{ id: 1, name: 'Trip', itemCount: 2 }, { id: 2, name: 'Home', itemCount: 2 }],
+  '/api/v1/albums/1/items?sort=taken&order=desc': [{ relPath: 'a.jpg', deviceSerial: '' }, { relPath: 'b.jpg', deviceSerial: '' }],
+  '/api/v1/albums/2/items?sort=taken&order=desc': [{ relPath: 'b.jpg', deviceSerial: '' }, { relPath: 'c.jpg', deviceSerial: '' }],
+  '/api/v1/albums/3/items?sort=taken&order=desc': [{ relPath: 'secret.jpg', deviceSerial: '' }],
   // Albums asks a phone first (#4722); this one says yes.
-  '/api/v0/auth/display-sign-in': { code: 'c', pollToken: 'p' },
-  '/api/v0/auth/display-sign-in/claim': { unlocked: true },
+  '/api/v1/auth/display-sign-in': { code: 'c', pollToken: 'p' },
+  '/api/v1/auth/display-sign-in/claim': { unlocked: true },
 };
 const timers = [];
 global.window = {
@@ -98,7 +98,7 @@ global.window = {
   QuarkQr: { svg: (text) => text },
   fetch: (url) => {
     asked.push(url);
-    return Promise.resolve({ status: url === '/api/v0/auth/display-sign-in' ? 201 : 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(answers[url])) });
+    return Promise.resolve({ status: url === '/api/v1/auth/display-sign-in' ? 201 : 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(answers[url])) });
   },
 };
 global.document = document;

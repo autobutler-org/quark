@@ -91,7 +91,7 @@ func TestGDriveRoutesLifecycleAndRevocation(t *testing.T) {
 	)
 
 	// 1. GET /gdrive/config lists internal drive and relayConfigured=false.
-	cfgW := testkit.DoJSON(engine, http.MethodGet, "/api/v0/gdrive/config", nil)
+	cfgW := testkit.DoJSON(engine, http.MethodGet, "/api/v1/gdrive/config", nil)
 	if cfgW.Code != http.StatusOK {
 		t.Fatalf("GET /gdrive/config = %d: %s", cfgW.Code, cfgW.Body.String())
 	}
@@ -104,7 +104,7 @@ func TestGDriveRoutesLifecycleAndRevocation(t *testing.T) {
 	}
 
 	// 2. POST /gdrive/auth/start returns state + S256 authUrl.
-	authW := testkit.DoJSON(engine, http.MethodPost, "/api/v0/gdrive/auth/start", gdrive.StartAuthRequest{
+	authW := testkit.DoJSON(engine, http.MethodPost, "/api/v1/gdrive/auth/start", gdrive.StartAuthRequest{
 		Mode:         gdrive.AuthModeDesktop,
 		ClientID:     "desktop-cid",
 		ClientSecret: "desktop-secret",
@@ -118,7 +118,7 @@ func TestGDriveRoutesLifecycleAndRevocation(t *testing.T) {
 	}
 
 	// 3. POST /gdrive/imports creates dated folder, saves token, queues job.
-	startW := testkit.DoJSON(engine, http.MethodPost, "/api/v0/gdrive/imports", gdrive.StartImportRequest{
+	startW := testkit.DoJSON(engine, http.MethodPost, "/api/v1/gdrive/imports", gdrive.StartImportRequest{
 		DeviceSerial:      "",
 		State:             authRes.State,
 		CodeOrRedirectURL: fmt.Sprintf("http://127.0.0.1/?code=ok-code&state=%s", authRes.State),
@@ -141,7 +141,7 @@ func TestGDriveRoutesLifecycleAndRevocation(t *testing.T) {
 	}
 
 	// 4. GET /gdrive/imports shows the queued import with HasToken=true.
-	listW := testkit.DoJSON(engine, http.MethodGet, "/api/v0/gdrive/imports", nil)
+	listW := testkit.DoJSON(engine, http.MethodGet, "/api/v1/gdrive/imports", nil)
 	if listW.Code != http.StatusOK {
 		t.Fatalf("GET /gdrive/imports = %d", listW.Code)
 	}
@@ -151,7 +151,7 @@ func TestGDriveRoutesLifecycleAndRevocation(t *testing.T) {
 	}
 
 	// 5. POST /gdrive/imports/:id/cancel cancels job, revokes at Google, deletes token.
-	cancelW := testkit.DoJSON(engine, http.MethodPost, fmt.Sprintf("/api/v0/gdrive/imports/%d/cancel", started.JobID), nil)
+	cancelW := testkit.DoJSON(engine, http.MethodPost, fmt.Sprintf("/api/v1/gdrive/imports/%d/cancel", started.JobID), nil)
 	if cancelW.Code != http.StatusOK {
 		t.Fatalf("POST /gdrive/imports/:id/cancel = %d: %s", cancelW.Code, cancelW.Body.String())
 	}
@@ -167,12 +167,12 @@ func TestGDriveRoutesLifecycleAndRevocation(t *testing.T) {
 	}
 
 	// 6. policy_enforced returns 403 with Takeout #904 guidance.
-	authW2 := testkit.DoJSON(engine, http.MethodPost, "/api/v0/gdrive/auth/start", gdrive.StartAuthRequest{
+	authW2 := testkit.DoJSON(engine, http.MethodPost, "/api/v1/gdrive/auth/start", gdrive.StartAuthRequest{
 		Mode:     gdrive.AuthModeDesktop,
 		ClientID: "desktop-cid",
 	})
 	authRes2 := testkit.DecodeJSON[gdrive.StartAuthResult](t, authW2)
-	peW := testkit.DoJSON(engine, http.MethodPost, "/api/v0/gdrive/imports", gdrive.StartImportRequest{
+	peW := testkit.DoJSON(engine, http.MethodPost, "/api/v1/gdrive/imports", gdrive.StartImportRequest{
 		State:             authRes2.State,
 		CodeOrRedirectURL: "blocked",
 	})
@@ -182,12 +182,12 @@ func TestGDriveRoutesLifecycleAndRevocation(t *testing.T) {
 
 	// 7. Read-only user cannot start an import onto internal drive.
 	principal = accessutil.Principal{UserID: user.ID}
-	authW3 := testkit.DoJSON(engine, http.MethodPost, "/api/v0/gdrive/auth/start", gdrive.StartAuthRequest{
+	authW3 := testkit.DoJSON(engine, http.MethodPost, "/api/v1/gdrive/auth/start", gdrive.StartAuthRequest{
 		Mode:     gdrive.AuthModeDesktop,
 		ClientID: "desktop-cid",
 	})
 	authRes3 := testkit.DecodeJSON[gdrive.StartAuthResult](t, authW3)
-	forbW := testkit.DoJSON(engine, http.MethodPost, "/api/v0/gdrive/imports", gdrive.StartImportRequest{
+	forbW := testkit.DoJSON(engine, http.MethodPost, "/api/v1/gdrive/imports", gdrive.StartImportRequest{
 		State:             authRes3.State,
 		CodeOrRedirectURL: "ok-code",
 	})

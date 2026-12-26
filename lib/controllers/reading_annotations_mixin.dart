@@ -16,7 +16,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// A reader's bookmarks, highlights and notes in one book (#4870, #4871,
 /// #4906), shared by the EPUB and PDF readers so both save, retry, remove,
-/// list and export marks the same way through `/api/v0/reading/annotations`.
+/// list and export marks the same way through `/api/v1/reading/annotations`.
 ///
 /// Every change is optimistic: the mark shows at once, saves in the
 /// background with [annotationRetryAttempts] retries [annotationRetryDelay]

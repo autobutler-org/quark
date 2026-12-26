@@ -15,7 +15,7 @@ Each run uses a fresh browser and measures:
 | Open one photo, full original       | the same tap until `files/download` for that photo arrives                                                            |
 | Bytes per photo opened              | every byte that arrived from the tap until the network was quiet for 2 s, the viewer's prefetch included              |
 | Download 25 MB                      | a `fetch` of the seeded 25 MB file from the page, read to the end                                                     |
-| Measured RTT                        | the median of ten sequential `GET /api/v0/auth/status` on a warm connection                                           |
+| Measured RTT                        | the median of ten sequential `GET /api/v1/auth/status` on a warm connection                                           |
 | Measured bandwidth                  | what the 25 MB download achieved                                                                                      |
 
 The report is the median of `--runs` runs (3 by default). All of it goes through the same path the browser uses,

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/pages/file_browser_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,7 +21,7 @@ FakeIoQuark _healthQuark(List<Future<String>> readings) {
   return FakeIoQuark(
     (method, url) async => (
       status: 200,
-      body: url.path.endsWith('/api/v0/health')
+      body: url.path.endsWith('$apiBasePath/health')
           ? readings[served++]
           : Future.value('[]'),
     ),
@@ -94,7 +95,10 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: FileBrowserPage()));
       await tester.pump();
       await tester.pump();
-      expect(quark.requested.map((url) => url.path), contains('/api/v0/files'));
+      expect(
+        quark.requested.map((url) => url.path),
+        contains('$apiBasePath/files'),
+      );
       expect(find.textContaining('10.0 GB / 100.0 GB'), findsNothing);
 
       health.complete(_reading(10));

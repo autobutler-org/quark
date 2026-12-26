@@ -1,4 +1,4 @@
-/// The photo library's months, as `GET /api/v0/photos/timeline` counts them
+/// The photo library's months, as `GET /api/v1/photos/timeline` counts them
 /// (#4494): one entry per month, in the order the photos listing pages the
 /// same library, so the photo at offset n of the listing is in the month
 /// these counts place n in.

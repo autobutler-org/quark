@@ -1,6 +1,6 @@
 import 'package:quark_widgets/quark_widgets.dart' show PanoramaKind;
 
-/// Represents a paginated response from the /api/v0/photos endpoint.
+/// Represents a paginated response from the /api/v1/photos endpoint.
 class PaginatedPhotosResponse {
   final List<PhotoItem> photos;
   final int total;

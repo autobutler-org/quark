@@ -1,5 +1,5 @@
 /// The household's switch for looking up lyrics online, as
-/// `GET /api/v0/music/lyrics/lookup/settings` answers it: off until an admin
+/// `GET /api/v1/music/lyrics/lookup/settings` answers it: off until an admin
 /// turns it on, with the one service a lookup would ask.
 class LyricsLookupSettings {
   const LyricsLookupSettings({
@@ -38,7 +38,7 @@ enum LyricsLookupOutcome {
   instrumental,
 }
 
-/// What `POST /api/v0/music/lyrics/lookup` found for one song.
+/// What `POST /api/v1/music/lyrics/lookup` found for one song.
 class LyricsLookupResult {
   const LyricsLookupResult({
     required this.outcome,

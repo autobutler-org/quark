@@ -414,7 +414,7 @@ no backup yet says so and to back up onto it first. Backups taken before the res
 drive, are not read. A wrong password is a 403.
 Every restored account's open sessions get `vault_changed`, and the restore is written to the server log.
 
-The old `POST /api/v0/vault/import-backup` is gone (#3460), and a `vault_backup.db` from an older snapshot cannot be
+The old `POST /api/v1/vault/import-backup` is gone (#3460), and a `vault_backup.db` from an older snapshot cannot be
 restored.
 
 ---

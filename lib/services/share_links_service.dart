@@ -2,10 +2,11 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/share_link.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 
-/// Expiring public share link routes under `/api/v0/shares` (#1338).
+/// Expiring public share link routes under `/api/v1/shares` (#1338).
 ///
 /// Every refusal the Quark sends is written in plain language for the user, so
 /// [throwUnlessOk] surfaces it through `Errors.message`.
@@ -18,7 +19,7 @@ class ShareLinksService with AuthenticatedService {
   /// links created by the signed-in account, or all links on the Quark for an
   /// admin.
   ///
-  /// api: GET /api/v0/shares
+  /// api: GET /api/v1/shares
   static Future<List<ShareLink>> list({
     String? deviceSerial,
     String? relPath,
@@ -44,7 +45,7 @@ class ShareLinksService with AuthenticatedService {
   /// [expiresInSeconds] sets the lifetime from now (`0` means never expires).
   /// When [password] is non-empty, recipients must enter it to open the link.
   ///
-  /// api: POST /api/v0/shares
+  /// api: POST /api/v1/shares
   static Future<ShareLink> create({
     required String deviceSerial,
     required String relPath,
@@ -67,7 +68,7 @@ class ShareLinksService with AuthenticatedService {
   /// Updates or extends the expiry of share link [id] to [expiresInSeconds]
   /// from now (`0` for never expires).
   ///
-  /// api: PATCH /api/v0/shares/{id}
+  /// api: PATCH /api/v1/shares/{id}
   static Future<ShareLink> updateExpiry({
     required int id,
     required int expiresInSeconds,
@@ -82,7 +83,7 @@ class ShareLinksService with AuthenticatedService {
 
   /// Revokes share link [id] immediately so it stops working at once.
   ///
-  /// api: DELETE /api/v0/shares/{id}
+  /// api: DELETE /api/v1/shares/{id}
   static Future<void> revoke(int id) async {
     final response = await instance.authenticatedDelete(_shareUri(id));
     throwUnlessOk(response, 'remove the share link');
@@ -95,10 +96,10 @@ class ShareLinksService with AuthenticatedService {
   static Uri resolveUrl(String path) => apiBaseUri.resolve(path);
 
   /// api: none
-  static Uri get _sharesUri => apiBaseUri.resolve('/api/v0/shares');
+  static Uri get _sharesUri => apiBaseUri.resolve('$apiBasePath/shares');
 
   /// api: none
-  static Uri _shareUri(int id) => apiBaseUri.resolve('/api/v0/shares/$id');
+  static Uri _shareUri(int id) => apiBaseUri.resolve('$apiBasePath/shares/$id');
 
   static ShareLink _decodeLink(http.Response response, String context) {
     throwUnlessOk(response, context);

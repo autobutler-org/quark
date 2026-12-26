@@ -43,7 +43,7 @@ func TestRequireAuth_ConcurrentSessionsSurviveDeviceWrites(t *testing.T) {
 		}
 		wg.Go(func() {
 			for j := range perWorker {
-				req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
+				req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
 				req.Header.Set("Authorization", "Bearer "+result.SessionToken)
 				// One peer per worker, so the writes are the returning-device
 				// upsert almost every real request makes.

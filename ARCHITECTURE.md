@@ -42,7 +42,7 @@ flowchart LR
 - **Explicit dependencies.** Each router takes a narrow `Deps` struct constructed in `internal/server/routes.go` from `server.Deps` (database, storage service, VFS registry, event bus, job queue, rate limiters). No package-level mutable state.
 - **Files stream, never buffer.** File content moves as `io.Reader` / `io.Writer`; a 4 GiB upload costs
   megabytes of heap.
-- **Every mutation publishes an event.** The event bus fans out to `/api/v0/events` over WebSocket, filtered by
+- **Every mutation publishes an event.** The event bus fans out to `/api/v1/events` over WebSocket, filtered by
   what each user can read, so every open client refreshes.
 - **Access is path-based.** `path_access` grants are additive down the tree; admins bypass them.
 - **SQL goes through sqlc**; migrations are numbered and forward-only.

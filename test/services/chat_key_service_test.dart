@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/chat_key_service.dart';
 
 import '../support/fake_quark_http.dart';
@@ -28,7 +29,7 @@ void main() {
     answer(404, {'error': 'no chat keys for that account'});
 
     expect(await ChatKeyService.fetchMine(), isNull);
-    expect(requests.map((r) => r.url.path), ['/api/v0/chat/keys/me']);
+    expect(requests.map((r) => r.url.path), ['$apiBasePath/chat/keys/me']);
   });
 
   test('stores keys as base64 with an explicit session', () async {

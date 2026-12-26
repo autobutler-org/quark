@@ -29,7 +29,7 @@ import (
 )
 
 func coverRoute(rel string) string {
-	return "/api/v0/books/cover?" + url.Values{"path": {rel}}.Encode()
+	return "/api/v1/books/cover?" + url.Values{"path": {rel}}.Encode()
 }
 
 // chooseCover uploads picture as rel's cover and expects want.
@@ -75,7 +75,7 @@ func (h thumbnailHarness) getJSON(t *testing.T, path string, out any) {
 // response's Cache-Control.
 func (h thumbnailHarness) coverColor(t *testing.T, rel, version string) (color.RGBA, string) {
 	t.Helper()
-	w := testkit.DoGet(h.engine, "/api/v0/thumbnails/"+(&url.URL{Path: rel}).EscapedPath()+"?v="+version)
+	w := testkit.DoGet(h.engine, "/api/v1/thumbnails/"+(&url.URL{Path: rel}).EscapedPath()+"?v="+version)
 	if w.Code != http.StatusOK {
 		t.Fatalf("thumbnail of %s = %d %s", rel, w.Code, w.Body.String())
 	}
@@ -141,7 +141,7 @@ func TestBookCover_Chosen(t *testing.T) {
 	}
 
 	// Correcting the text keeps the cover.
-	w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v0/books/edits", map[string]any{
+	w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v1/books/edits", map[string]any{
 		"relPath": "moby.epub", "title": "The Whale", "authors": []string{"Herman Melville"}, "series": "Sea",
 	})
 	if w.Code != http.StatusOK {
@@ -151,7 +151,7 @@ func TestBookCover_Chosen(t *testing.T) {
 	listed := func(rel string) books.BookJSON {
 		t.Helper()
 		var list []books.BookJSON
-		h.getJSON(t, "/api/v0/books", &list)
+		h.getJSON(t, "/api/v1/books", &list)
 		for _, b := range list {
 			if b.RelPath == rel {
 				return b
@@ -174,14 +174,14 @@ func TestBookCover_Chosen(t *testing.T) {
 		*h.principal = who
 		for _, group := range []string{"authors", "series"} {
 			var groups []books.GroupJSON
-			h.getJSON(t, "/api/v0/books/"+group, &groups)
+			h.getJSON(t, "/api/v1/books/"+group, &groups)
 			if len(groups) != 1 || groups[0].Cover == nil || groups[0].Cover.CoverVersion != version {
 				t.Errorf("%s of %s = %+v", group, name, groups)
 			}
 		}
 	}
 	*h.principal = reader
-	made := testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/books/collections", map[string]string{"name": "Club"})
+	made := testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/books/collections", map[string]string{"name": "Club"})
 	var shelf books.CollectionJSON
 	if err := json.Unmarshal(made.Body.Bytes(), &shelf); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestBookCover_Chosen(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shelves []books.CollectionJSON
-	h.getJSON(t, "/api/v0/books/collections", &shelves)
+	h.getJSON(t, "/api/v1/books/collections", &shelves)
 	if len(shelves) != 1 || shelves[0].Cover == nil || shelves[0].Cover.CoverVersion != version {
 		t.Errorf("collections = %+v", shelves)
 	}

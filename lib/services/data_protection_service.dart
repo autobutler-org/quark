@@ -1,10 +1,11 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// What to do next, as `GET /api/v0/storage/protection` names it.
+/// What to do next, as `GET /api/v1/storage/protection` names it.
 enum DataProtectionAction {
   /// Give the snapshot-backup role to a drive that does not have it.
   assignBackupRole,
@@ -159,7 +160,7 @@ class DataProtectionBackupDrive {
   final DataProtectionCheck? lastCheck;
 }
 
-/// The protection status from `GET /api/v0/storage/protection`.
+/// The protection status from `GET /api/v1/storage/protection`.
 ///
 /// [level] is `unprotected`, `basic`, or `protected`: the weakest data
 /// drive's. [sentence] is the one sentence the Quark wrote. [action] is
@@ -176,7 +177,7 @@ class DataProtectionStatus {
     this.backupDrives = const [],
   });
 
-  /// Parses the JSON body of `GET /api/v0/storage/protection`.
+  /// Parses the JSON body of `GET /api/v1/storage/protection`.
   factory DataProtectionStatus.fromJson(Map<String, dynamic> json) {
     final level = json['level'];
     final sentence = json['sentence'];
@@ -310,7 +311,7 @@ DateTime? _time(Object? raw) {
   return DateTime.parse(raw);
 }
 
-/// Reads `GET /api/v0/storage/protection`.
+/// Reads `GET /api/v1/storage/protection`.
 ///
 /// The body is the level, one sentence, the next step, each data drive's
 /// copies, and what each backup drive holds. This client shows that level.
@@ -323,10 +324,10 @@ class DataProtectionService with AuthenticatedService {
 
   /// Fetches the current protection status.
   ///
-  /// api: GET /api/v0/storage/protection
+  /// api: GET /api/v1/storage/protection
   static Future<DataProtectionStatus> fetch() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/storage/protection'),
+      apiBaseUri.resolve('$apiBasePath/storage/protection'),
     );
     final status = response.statusCode;
     if (status >= 200 && status < 300) {

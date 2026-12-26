@@ -28,7 +28,7 @@ func TestStorage_MultiInstanceRefusesHardwareMutations(t *testing.T) {
 		testkit.WithRouter(storage.NewAdminRouter(deps)),
 	)
 
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/storage/devices/status", "")
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/storage/devices/status", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /storage/devices/status = %d: %s", w.Code, w.Body.String())
 	}
@@ -41,9 +41,9 @@ func TestStorage_MultiInstanceRefusesHardwareMutations(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ method, path, body string }{
-		{http.MethodPost, "/api/v0/storage/devices/usb/SN123", ``},
-		{http.MethodDelete, "/api/v0/storage/devices/usb/SN123", ``},
-		{http.MethodPut, "/api/v0/storage/devices/role", `{"serial":"SN123","role":"snapshot-backup","username":"admin","password":"x"}`},
+		{http.MethodPost, "/api/v1/storage/devices/usb/SN123", ``},
+		{http.MethodDelete, "/api/v1/storage/devices/usb/SN123", ``},
+		{http.MethodPut, "/api/v1/storage/devices/role", `{"serial":"SN123","role":"snapshot-backup","username":"admin","password":"x"}`},
 	} {
 		w := testkit.DoJSON(engine, tc.method, tc.path, tc.body)
 		if w.Code != http.StatusConflict {

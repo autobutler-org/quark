@@ -65,15 +65,15 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	authedEngine := newTotpTestEngine(t, database, guard, &now, &alice)
 
 	// Unauthenticated calls are rejected.
-	if w := getPath(publicEngine, "/api/v0/auth/totp"); w.Code != http.StatusUnauthorized {
+	if w := getPath(publicEngine, "/api/v1/auth/totp"); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated GET /auth/totp = %d, want 401", w.Code)
 	}
-	if w := postJSON(publicEngine, "/api/v0/auth/totp/setup", map[string]string{"password": authKey}); w.Code != http.StatusUnauthorized {
+	if w := postJSON(publicEngine, "/api/v1/auth/totp/setup", map[string]string{"password": authKey}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated POST /auth/totp/setup = %d, want 401", w.Code)
 	}
 
 	// Initially disabled, never exposing secret.
-	statusResp := getPath(authedEngine, "/api/v0/auth/totp")
+	statusResp := getPath(authedEngine, "/api/v1/auth/totp")
 	if statusResp.Code != http.StatusOK {
 		t.Fatalf("GET /auth/totp = %d: %s", statusResp.Code, statusResp.Body.String())
 	}
@@ -86,20 +86,20 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	}
 
 	// Verify before setup fails with 400.
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/verify", map[string]string{"code": "123456"}); w.Code != http.StatusBadRequest {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/verify", map[string]string{"code": "123456"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("verify without setup = %d, want 400", w.Code)
 	}
 
 	// Setup rejects wrong password (403) and raw password (426).
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/setup", map[string]string{"password": dbtest.AuthKey("wrong")}); w.Code != http.StatusForbidden {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/setup", map[string]string{"password": dbtest.AuthKey("wrong")}); w.Code != http.StatusForbidden {
 		t.Fatalf("setup wrong password = %d, want 403", w.Code)
 	}
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/setup", map[string]string{"password": "alice-password"}); w.Code != http.StatusUpgradeRequired {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/setup", map[string]string{"password": "alice-password"}); w.Code != http.StatusUpgradeRequired {
 		t.Fatalf("setup raw password = %d, want 426", w.Code)
 	}
 
 	// Setup succeeds and returns secret + otpauthUri once.
-	setupResp := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/setup", map[string]string{"password": authKey})
+	setupResp := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/setup", map[string]string{"password": authKey})
 	if setupResp.Code != http.StatusOK {
 		t.Fatalf("POST /auth/totp/setup = %d: %s", setupResp.Code, setupResp.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	}
 
 	// Pending setup does not yet require 2FA on login and GET /auth/totp still says false.
-	if w := getPath(authedEngine, "/api/v0/auth/totp"); decodeBody(t, w)["enabled"] != false {
+	if w := getPath(authedEngine, "/api/v1/auth/totp"); decodeBody(t, w)["enabled"] != false {
 		t.Fatalf("pending setup reported enabled=true")
 	}
 
@@ -127,12 +127,12 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	if code0 == wrongCode {
 		wrongCode = "999999"
 	}
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/verify", map[string]string{"code": wrongCode}); w.Code != http.StatusBadRequest {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/verify", map[string]string{"code": wrongCode}); w.Code != http.StatusBadRequest {
 		t.Fatalf("verify wrong code = %d, want 400", w.Code)
 	}
 
 	// Valid verify code enables TOTP atomically.
-	verifyResp := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/verify", map[string]string{"code": code0})
+	verifyResp := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/verify", map[string]string{"code": code0})
 	if verifyResp.Code != http.StatusOK {
 		t.Fatalf("POST /auth/totp/verify = %d: %s", verifyResp.Code, verifyResp.Body.String())
 	}
@@ -142,7 +142,7 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	}
 
 	// Status now reports enabled=true with enabledAt and no secret.
-	statusAfter := decodeBody(t, getPath(authedEngine, "/api/v0/auth/totp"))
+	statusAfter := decodeBody(t, getPath(authedEngine, "/api/v1/auth/totp"))
 	if statusAfter["enabled"] != true || statusAfter["enabledAt"] == "" {
 		t.Fatalf("GET /auth/totp after verify = %v", statusAfter)
 	}
@@ -151,15 +151,15 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	}
 
 	// Setup and verify while already enabled both return 409 Conflict.
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/setup", map[string]string{"password": authKey}); w.Code != http.StatusConflict {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/setup", map[string]string{"password": authKey}); w.Code != http.StatusConflict {
 		t.Fatalf("setup while enabled = %d, want 409", w.Code)
 	}
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/verify", map[string]string{"code": code0}); w.Code != http.StatusConflict {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/verify", map[string]string{"code": code0}); w.Code != http.StatusConflict {
 		t.Fatalf("verify while enabled = %d, want 409", w.Code)
 	}
 
 	// Wrong password on login does NOT reveal totpRequired.
-	wrongPwResp := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": dbtest.AuthKey("wrong")})
+	wrongPwResp := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": dbtest.AuthKey("wrong")})
 	if wrongPwResp.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong password = %d, want 401", wrongPwResp.Code)
 	}
@@ -168,7 +168,7 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	}
 
 	// Right password without totpCode returns 401 with totpRequired=true and code=totp_required, and NO token or cookie.
-	challengeResp := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": authKey})
+	challengeResp := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": authKey})
 	if challengeResp.Code != http.StatusUnauthorized {
 		t.Fatalf("login without totpCode = %d, want 401: %s", challengeResp.Code, challengeResp.Body.String())
 	}
@@ -190,7 +190,7 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	}
 
 	// Replaying the enrollment code (same step) is rejected and counts toward LoginGuard.
-	replayResp := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code0})
+	replayResp := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code0})
 	if replayResp.Code != http.StatusUnauthorized || decodeBody(t, replayResp)["code"] != "invalid_totp_code" {
 		t.Fatalf("replayed enrollment code = %d %s, want 401 invalid_totp_code", replayResp.Code, replayResp.Body.String())
 	}
@@ -206,11 +206,11 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	if code1 == badCode1 {
 		badCode1 = "111111"
 	}
-	if w := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": badCode1}); w.Code != http.StatusUnauthorized {
+	if w := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": badCode1}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("3rd failure = %d, want 401", w.Code)
 	}
 	// Now locked out: even valid credentials + valid TOTP returns 429 with Retry-After and no token.
-	lockedResp := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code1})
+	lockedResp := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code1})
 	if lockedResp.Code != http.StatusTooManyRequests || lockedResp.Header().Get("Retry-After") == "" {
 		t.Fatalf("locked out login = %d Retry-After=%q, want 429 with Retry-After", lockedResp.Code, lockedResp.Header().Get("Retry-After"))
 	}
@@ -224,7 +224,7 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loginOK := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code2})
+	loginOK := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code2})
 	if loginOK.Code != http.StatusOK {
 		t.Fatalf("login with valid TOTP = %d: %s", loginOK.Code, loginOK.Body.String())
 	}
@@ -233,16 +233,16 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	}
 
 	// Replaying code2 immediately fails atomically (ConsumeTotpStep updates 0 rows).
-	replay2 := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code2})
+	replay2 := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": authKey, "totpCode": code2})
 	if replay2.Code != http.StatusUnauthorized || decodeBody(t, replay2)["code"] != "invalid_totp_code" {
 		t.Fatalf("replayed login code = %d %s, want 401 invalid_totp_code", replay2.Code, replay2.Body.String())
 	}
 
 	// Disable requires valid password AND unplayed valid TOTP code.
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/disable", map[string]string{"password": dbtest.AuthKey("wrong"), "code": code2}); w.Code != http.StatusForbidden {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{"password": dbtest.AuthKey("wrong"), "code": code2}); w.Code != http.StatusForbidden {
 		t.Fatalf("disable wrong password = %d, want 403", w.Code)
 	}
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/disable", map[string]string{"password": authKey, "code": code2}); w.Code != http.StatusForbidden {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{"password": authKey, "code": code2}); w.Code != http.StatusForbidden {
 		t.Fatalf("disable replayed code = %d, want 403", w.Code)
 	}
 
@@ -251,18 +251,18 @@ func TestTotpLifecycleLoginReplayLockoutAndDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disableResp := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/disable", map[string]string{"password": authKey, "code": code3})
+	disableResp := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{"password": authKey, "code": code3})
 	if disableResp.Code != http.StatusOK || decodeBody(t, disableResp)["enabled"] != false {
 		t.Fatalf("POST /auth/totp/disable = %d %s, want 200 enabled=false", disableResp.Code, disableResp.Body.String())
 	}
 
 	// Second disable returns 404.
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/disable", map[string]string{"password": authKey, "code": code3}); w.Code != http.StatusNotFound {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{"password": authKey, "code": code3}); w.Code != http.StatusNotFound {
 		t.Fatalf("disable when not enabled = %d, want 404", w.Code)
 	}
 
 	// Password-only login works again once disabled.
-	afterDisable := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{"username": "alice", "authKey": authKey})
+	afterDisable := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{"username": "alice", "authKey": authKey})
 	if afterDisable.Code != http.StatusOK || decodeBody(t, afterDisable)["token"] == "" {
 		t.Fatalf("login after disable = %d: %s", afterDisable.Code, afterDisable.Body.String())
 	}
@@ -290,19 +290,19 @@ func TestRecoverAccountDisablesTotp(t *testing.T) {
 	authedEngine := newTotpTestEngine(t, database, nil, &now, &alice)
 
 	// Enable TOTP on alice.
-	setupBody := decodeBody(t, doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/setup", map[string]string{"password": authKey}))
+	setupBody := decodeBody(t, doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/setup", map[string]string{"password": authKey}))
 	secret, _ := setupBody["secret"].(string)
 	code, err := totputil.CodeAt(secret, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v0/auth/totp/verify", map[string]string{"code": code}); w.Code != http.StatusOK {
+	if w := doAuthedJSON(authedEngine, http.MethodPost, "/api/v1/auth/totp/verify", map[string]string{"code": code}); w.Code != http.StatusOK {
 		t.Fatalf("verify TOTP = %d: %s", w.Code, w.Body.String())
 	}
 
 	// Recover account via recoveryKey -> should clear user_totp.
 	newAuthKey := dbtest.AuthKey("brand-new-password")
-	recoverResp := postJSON(publicEngine, "/api/v0/auth/recover", map[string]string{
+	recoverResp := postJSON(publicEngine, "/api/v1/auth/recover", map[string]string{
 		"username":    "alice",
 		"recoveryKey": recoveryKey,
 		"newAuthKey":  newAuthKey,
@@ -312,11 +312,11 @@ func TestRecoverAccountDisablesTotp(t *testing.T) {
 	}
 
 	// TOTP is now disabled and password-only login works with the new password.
-	statusAfter := decodeBody(t, getPath(authedEngine, "/api/v0/auth/totp"))
+	statusAfter := decodeBody(t, getPath(authedEngine, "/api/v1/auth/totp"))
 	if statusAfter["enabled"] != false {
 		t.Fatalf("GET /auth/totp after recover = %v, want enabled=false", statusAfter)
 	}
-	loginResp := postJSON(publicEngine, "/api/v0/auth/login", map[string]string{
+	loginResp := postJSON(publicEngine, "/api/v1/auth/login", map[string]string{
 		"username": "alice",
 		"authKey":  newAuthKey,
 	})

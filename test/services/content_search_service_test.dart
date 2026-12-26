@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('ContentSearchResult.fromJson', () {
-    // The exact body returned by GET /api/v0/files/search/content. The
+    // The exact body returned by GET /api/v1/files/search/content. The
     // handler's payload is written directly by WrapApiRoute, so this is a bare
     // array with a `serial` key — not a {"data": …} envelope, and not
     // `deviceSerial`.

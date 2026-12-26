@@ -19,6 +19,7 @@ import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/router.dart' as app;
 import 'package:quark/router.dart' show AppRoutes;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -81,7 +82,7 @@ void main() {
       }
       // A viewer that loads its file from a URL asks after it first (#3981).
       // The folder's own stat is left to fail, as it always has here.
-      if (path.endsWith('/api/v0/files/stat') &&
+      if (path.endsWith('$apiBasePath/files/stat') &&
           request.url.queryParameters['filePath'] != '/trip') {
         return http.Response(
           jsonEncode({'isDir': false, 'fileType': 'generic', 'name': ''}),
@@ -90,7 +91,7 @@ void main() {
       }
       // The merged listing every case shows, whatever the device filter:
       // with only A selected the stick's entries are still on screen.
-      if (path.endsWith('/api/v0/files')) {
+      if (path.endsWith('$apiBasePath/files')) {
         return http.Response(
           jsonEncode([
             onB('photo.jpg', 'image'),
@@ -234,7 +235,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     final listings = requested.where(
-      (u) => u.path.endsWith('/api/v0/files/list-archive'),
+      (u) => u.path.endsWith('$apiBasePath/files/list-archive'),
     );
     expect(listings, isNotEmpty);
     expect(listings.map((u) => u.queryParameters['serial']), everyElement('B'));

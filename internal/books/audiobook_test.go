@@ -189,7 +189,7 @@ func TestAudiobooksInLibraryAndPlaybackProgress(t *testing.T) {
 		testkit.WithRouter(NewRouter(Deps{Database: database, VFSRegistry: reg})),
 	)
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/books?format=audiobook", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/books?format=audiobook", nil)
 	engine.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /books?format=audiobook = %d %s", w.Code, w.Body.String())

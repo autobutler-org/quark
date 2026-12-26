@@ -41,7 +41,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}, router)
 
 	// HTTP Basic auth is refused (requires an interactive session).
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/device-passwords", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/device-passwords", nil)
 	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("alice:"+dbtest.AuthKey("alice-pw"))))
 	w := testkit.Serve(engine, req)
 	if w.Code != http.StatusForbidden {
@@ -49,14 +49,14 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}
 
 	// Wrong authKey is 403; raw password is 426.
-	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", adminSetup.SessionToken, map[string]string{
+	w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", adminSetup.SessionToken, map[string]string{
 		"label":    "Paperwhite",
 		"password": dbtest.AuthKey("wrong"),
 	})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("wrong authKey status = %d, want 403", w.Code)
 	}
-	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", adminSetup.SessionToken, map[string]string{
+	w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", adminSetup.SessionToken, map[string]string{
 		"label":    "Paperwhite",
 		"password": "raw-password",
 	})
@@ -65,7 +65,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}
 
 	// Valid creation returns 201 with one-time password and default scope books:opds.
-	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", adminSetup.SessionToken, map[string]string{
+	w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", adminSetup.SessionToken, map[string]string{
 		"label":    "Paperwhite",
 		"password": dbtest.AuthKey("alice-pw"),
 	})
@@ -78,7 +78,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}
 
 	// List returns metadata only (no secret).
-	w = testkit.DoBearer(engine, http.MethodGet, "/api/v0/auth/device-passwords", adminSetup.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodGet, "/api/v1/auth/device-passwords", adminSetup.SessionToken, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list status = %d, want 200", w.Code)
 	}
@@ -91,7 +91,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}
 
 	// Bob cannot see or revoke Alice's device password.
-	w = testkit.DoBearer(engine, http.MethodGet, "/api/v0/auth/device-passwords", bobLogin.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodGet, "/api/v1/auth/device-passwords", bobLogin.SessionToken, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("bob list status = %d, want 200", w.Code)
 	}
@@ -99,7 +99,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	if len(bobListed.DevicePasswords) != 0 {
 		t.Fatalf("bob saw %d passwords, want 0", len(bobListed.DevicePasswords))
 	}
-	w = testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v0/auth/device-passwords/%d", created.ID), bobLogin.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v1/auth/device-passwords/%d", created.ID), bobLogin.SessionToken, nil)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("bob delete alice's password = %d, want 404", w.Code)
 	}
@@ -112,7 +112,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", bobLogin.SessionToken, map[string]string{
+	w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", bobLogin.SessionToken, map[string]string{
 		"label":    "Kobo",
 		"scope":    authutil.ScopeBooksOPDS,
 		"password": dbtest.AuthKey("bob-pw"),
@@ -121,7 +121,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 		t.Fatalf("bob without Books grant create = %d, want 403", w.Code)
 	}
 	for _, koScope := range []string{authutil.ScopeBooksKOReader, authutil.ScopeBooksOPDSAndKOReader} {
-		w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", bobLogin.SessionToken, map[string]string{
+		w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", bobLogin.SessionToken, map[string]string{
 			"label":    "Kobo",
 			"scope":    koScope,
 			"password": dbtest.AuthKey("bob-pw"),
@@ -133,7 +133,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 
 	// Alice (with Books grant) can create both books:koreader and combined passwords.
 	for _, koScope := range []string{authutil.ScopeBooksKOReader, authutil.ScopeBooksOPDSAndKOReader} {
-		w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", adminSetup.SessionToken, map[string]string{
+		w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", adminSetup.SessionToken, map[string]string{
 			"label":    "Kobo " + koScope,
 			"scope":    koScope,
 			"password": dbtest.AuthKey("alice-pw"),
@@ -148,7 +148,7 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}
 
 	// Bob can still create a music:subsonic device password even without the Books grant.
-	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", bobLogin.SessionToken, map[string]string{
+	w = testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", bobLogin.SessionToken, map[string]string{
 		"label":    "Symfonium",
 		"scope":    authutil.ScopeMusicSubsonic,
 		"password": dbtest.AuthKey("bob-pw"),
@@ -162,11 +162,11 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	}
 
 	// Alice revokes her own password.
-	w = testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v0/auth/device-passwords/%d", created.ID), adminSetup.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v1/auth/device-passwords/%d", created.ID), adminSetup.SessionToken, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d, want 204", w.Code)
 	}
-	w = testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v0/auth/device-passwords/%d", created.ID), adminSetup.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v1/auth/device-passwords/%d", created.ID), adminSetup.SessionToken, nil)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("second delete status = %d, want 404", w.Code)
 	}

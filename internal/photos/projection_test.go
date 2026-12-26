@@ -43,7 +43,7 @@ func TestGetMetadata_Projection(t *testing.T) {
 
 	metadata := func(relPath string) photos.PhotoMetadataJSON {
 		t.Helper()
-		w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos/metadata?relPath="+relPath, nil)
+		w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos/metadata?relPath="+relPath, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("metadata of %s returned %d: %s", relPath, w.Code, w.Body.String())
 		}

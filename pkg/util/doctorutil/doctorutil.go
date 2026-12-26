@@ -77,7 +77,7 @@ type Summary struct {
 	Unavailable int `json:"unavailable"`
 }
 
-// Report is the aggregated output returned by GET /api/v0/doctor and rendered
+// Report is the aggregated output returned by GET /api/v1/doctor and rendered
 // by `quark doctor`.
 type Report struct {
 	CheckedAt time.Time `json:"checkedAt"`

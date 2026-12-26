@@ -11,7 +11,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// good.
 ///
 /// A photo-only view of the trash the Trash page shows, not a second trash:
-/// it lists through `GET /api/v0/trash/photos`, which walks trashed folders
+/// it lists through `GET /api/v1/trash/photos`, which walks trashed folders
 /// too, and restores and deletes through the same calls as the Trash page,
 /// so the Quark decides what the account may see and touch. A restore is
 /// announced by the Quark like an upload, so the library grid reloads on its

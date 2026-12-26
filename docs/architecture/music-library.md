@@ -225,7 +225,7 @@ the same shape and the same device handling:
   `.jpg`, `.jpeg` or `.png` extension, matched case-insensitively, in the track's folder. Embedded comes first
   because compilations and mixed folders are where folder art is wrong. The scan records which one it found in
   `cover_source`.
-- **Serving:** through the existing `GET /api/v0/thumbnails/...` with the track's path, so the client changes
+- **Serving:** through the existing `GET /api/v1/thumbnails/...` with the track's path, so the client changes
   nothing but the path it asks for. `thumbnailutil` gains an audio branch. `ErrNotMedia` stops applying to
   audio extensions. `Prepare` looks up the row, and generation decodes the embedded picture (re-read through the
   same bounded tag reader) or opens the folder image through `VFS.Open`. It then resizes into the usual tiers

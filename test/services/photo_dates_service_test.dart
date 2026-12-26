@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/photo_date.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/photo_dates_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -29,7 +30,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/photos/date');
+    expect(request.url.path, '$apiBasePath/photos/date');
     expect(jsonDecode(request.body), {
       'action': 'set',
       'photos': [

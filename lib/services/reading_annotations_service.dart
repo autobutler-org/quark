@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:quark/models/marked_book.dart';
 import 'package:quark/models/reading_annotation.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The reading annotations API, `/api/v0/reading/annotations` (#4868, #4870):
+/// The reading annotations API, `/api/v1/reading/annotations` (#4868, #4870):
 /// per-account bookmarks, highlights, and notes for one book, and the list of
 /// the books that hold any (#5454).
 ///
@@ -17,12 +18,12 @@ class ReadingAnnotationsService with AuthenticatedService {
   static final ReadingAnnotationsService instance =
       ReadingAnnotationsService._();
 
-  static const _path = '/api/v0/reading/annotations';
+  static const _path = '$apiBasePath/reading/annotations';
 
   /// Lists the signed-in reader's bookmarks and highlights in the book at
   /// [relPath], in reading order.
   ///
-  /// api: GET /api/v0/reading/annotations
+  /// api: GET /api/v1/reading/annotations
   static Future<List<ReadingAnnotation>> list(
     String relPath, {
     String? serial,
@@ -47,7 +48,7 @@ class ReadingAnnotationsService with AuthenticatedService {
   /// Lists the books the signed-in reader has marked, the one marked most
   /// recently first, each with its counts (#5454).
   ///
-  /// api: GET /api/v0/reading/annotations/books
+  /// api: GET /api/v1/reading/annotations/books
   static Future<List<MarkedBook>> listMarkedBooks() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(path: '$_path/books'),
@@ -66,7 +67,7 @@ class ReadingAnnotationsService with AuthenticatedService {
   /// Creates or replaces [annotation] under its client-generated UUID and
   /// returns the annotation as stored.
   ///
-  /// api: PUT /api/v0/reading/annotations/{id}
+  /// api: PUT /api/v1/reading/annotations/{id}
   static Future<ReadingAnnotation> upsert(ReadingAnnotation annotation) async {
     final response = await instance.authenticatedPut(
       apiBaseUri.replace(path: '$_path/${Uri.encodeComponent(annotation.id)}'),
@@ -84,7 +85,7 @@ class ReadingAnnotationsService with AuthenticatedService {
 
   /// Deletes the signed-in reader's annotation [id] and its note.
   ///
-  /// api: DELETE /api/v0/reading/annotations/{id}
+  /// api: DELETE /api/v1/reading/annotations/{id}
   static Future<void> delete(String id) async {
     final response = await instance.authenticatedDelete(
       apiBaseUri.replace(path: '$_path/${Uri.encodeComponent(id)}'),

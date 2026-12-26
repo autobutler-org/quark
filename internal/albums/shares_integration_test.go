@@ -197,12 +197,12 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 
 	// Alice creates an album and adds her photo.
 	h.actAs(h.alice, false)
-	w := h.do(http.MethodPost, "/api/v0/albums", `{"name":"Family Trip"}`)
+	w := h.do(http.MethodPost, "/api/v1/albums", `{"name":"Family Trip"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create album = %d (%s), want 201", w.Code, w.Body.String())
 	}
 	trip := testkit.DecodeJSON[albums.AlbumJSON](t, w)
-	tripPath := "/api/v0/albums/" + strconv.FormatInt(trip.ID, 10)
+	tripPath := "/api/v1/albums/" + strconv.FormatInt(trip.ID, 10)
 
 	w = h.do(http.MethodPost, tripPath+"/items", `{"deviceSerial":"","relPath":"`+alicePhoto+`"}`)
 	if w.Code != http.StatusCreated {
@@ -245,7 +245,7 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 					t.Errorf("%s %s = %d (%s), want 404", req.method, req.path, resp.Code, resp.Body.String())
 				}
 			}
-			listResp := h.do(http.MethodGet, "/api/v0/albums?tree=true", "")
+			listResp := h.do(http.MethodGet, "/api/v1/albums?tree=true", "")
 			listed := testkit.DecodeJSON[[]albums.AlbumJSON](t, listResp)
 			for _, a := range listed {
 				if a.ID == trip.ID {
@@ -293,7 +293,7 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 
 	// Bob (viewer) sees the shared album in GET /albums and GET /albums?tree=true with ownerUsername and shareRole.
 	h.actAs(h.bob, false)
-	for _, listURL := range []string{"/api/v0/albums", "/api/v0/albums?tree=true"} {
+	for _, listURL := range []string{"/api/v1/albums", "/api/v1/albums?tree=true"} {
 		w = h.do(http.MethodGet, listURL, "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET %s = %d", listURL, w.Code)
@@ -327,18 +327,18 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 	} else if items := testkit.DecodeJSON[[]albums.AlbumItemJSON](t, w); len(items) != 1 || items[0].RelPath != alicePhoto {
 		t.Errorf("bob GET items = %+v, want [%s]", items, alicePhoto)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/thumbnails/"+alicePhoto+"?size=sm", ""); w.Code != http.StatusOK {
+	if w = h.do(http.MethodGet, "/api/v1/thumbnails/"+alicePhoto+"?size=sm", ""); w.Code != http.StatusOK {
 		t.Errorf("bob GET thumbnail for shared album photo = %d (%s), want 200", w.Code, w.Body.String())
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
+	if w = h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
 		t.Errorf("bob GET download for shared album photo = %d (%s), want 200", w.Code, w.Body.String())
 	} else if !bytes.Equal(w.Body.Bytes(), aliceOrigBytes) {
 		t.Errorf("bob downloaded bytes did not match original photo")
 	}
-	if w = h.do(http.MethodPost, "/api/v0/files/download-token?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
+	if w = h.do(http.MethodPost, "/api/v1/files/download-token?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
 		t.Errorf("bob POST download-token for shared album photo = %d (%s), want 200", w.Code, w.Body.String())
 	}
-	if w = h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
+	if w = h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
 		t.Errorf("bob GET photo metadata = %d (%s), want 200", w.Code, w.Body.String())
 	} else {
 		meta := testkit.DecodeJSON[photos.PhotoMetadataJSON](t, w)
@@ -349,35 +349,35 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 			t.Errorf("bob metadata albums = %+v, want [%d]", meta.Albums, trip.ID)
 		}
 	}
-	if w = h.do(http.MethodGet, "/api/v0/photos/export?format=jpeg&relPath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
+	if w = h.do(http.MethodGet, "/api/v1/photos/export?format=jpeg&relPath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusOK {
 		t.Errorf("bob GET photo export = %d (%s), want 200", w.Code, w.Body.String())
 	}
 
 	// Bob MUST NOT reach sibling photo in Alice's folder, Alice's folder listing, folder zip, Files Shared-with-me, or All photos!
-	if w = h.do(http.MethodGet, "/api/v0/thumbnails/"+aliceSibling+"?size=sm", ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/thumbnails/"+aliceSibling+"?size=sm", ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob sibling thumbnail = %d, want 404", w.Code)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(aliceSibling), ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(aliceSibling), ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob sibling download = %d, want 404", w.Code)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+url.QueryEscape(aliceSibling), ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+url.QueryEscape(aliceSibling), ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob sibling metadata = %d, want 404", w.Code)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files?rootDir="+url.QueryEscape("users/alice/vacation"), ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/files?rootDir="+url.QueryEscape("users/alice/vacation"), ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob list alice folder = %d, want 404", w.Code)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files?rootDir="+url.QueryEscape("users"), ""); w.Code == http.StatusOK && strings.Contains(w.Body.String(), `"alice"`) {
+	if w = h.do(http.MethodGet, "/api/v1/files?rootDir="+url.QueryEscape("users"), ""); w.Code == http.StatusOK && strings.Contains(w.Body.String(), `"alice"`) {
 		t.Errorf("bob list users folder leaked alice: %s", w.Body.String())
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape("users/alice/vacation"), ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape("users/alice/vacation"), ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob zip alice folder = %d, want 404", w.Code)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/access/mine", ""); w.Code != http.StatusOK {
+	if w = h.do(http.MethodGet, "/api/v1/access/mine", ""); w.Code != http.StatusOK {
 		t.Fatalf("bob GET /access/mine = %d", w.Code)
 	} else if mine := testkit.DecodeJSON[accessutil.ListSharedWithMeResult](t, w); len(mine.Items) != 0 {
 		t.Errorf("bob GET /access/mine leaked album photo: %+v", mine.Items)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/photos", ""); w.Code != http.StatusOK {
+	if w = h.do(http.MethodGet, "/api/v1/photos", ""); w.Code != http.StatusOK {
 		t.Fatalf("bob GET /photos = %d", w.Code)
 	} else {
 		lib := testkit.DecodeJSON[photos.PaginatedPhotosResponse](t, w)
@@ -388,10 +388,10 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 		}
 	}
 	// Bob CANNOT write/mutate Alice's photo (caption, rotate, put thumbnail).
-	if w = h.do(http.MethodPut, "/api/v0/photos/caption", `{"relPath":"`+alicePhoto+`","caption":"nope"}`); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
+	if w = h.do(http.MethodPut, "/api/v1/photos/caption", `{"relPath":"`+alicePhoto+`","caption":"nope"}`); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
 		t.Errorf("bob PUT caption on shared album photo = %d, want 404 or 403", w.Code)
 	}
-	if w = h.do(http.MethodPut, "/api/v0/thumbnails/"+alicePhoto, ""); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
+	if w = h.do(http.MethodPut, "/api/v1/thumbnails/"+alicePhoto, ""); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
 		t.Errorf("bob PUT thumbnail on shared album photo = %d, want 404 or 403", w.Code)
 	}
 
@@ -426,9 +426,9 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 		tripPath,
 		tripPath + "/items",
 		tripPath + "/shares",
-		"/api/v0/thumbnails/" + alicePhoto + "?size=sm",
-		"/api/v0/files/download?filePath=" + url.QueryEscape(alicePhoto),
-		"/api/v0/photos/metadata?relPath=" + url.QueryEscape(alicePhoto),
+		"/api/v1/thumbnails/" + alicePhoto + "?size=sm",
+		"/api/v1/files/download?filePath=" + url.QueryEscape(alicePhoto),
+		"/api/v1/photos/metadata?relPath=" + url.QueryEscape(alicePhoto),
 	} {
 		if resp := h.do(http.MethodGet, u, ""); resp.Code != http.StatusNotFound {
 			t.Errorf("carol GET %s = %d, want 404", u, resp.Code)
@@ -487,7 +487,7 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 	} else if items := testkit.DecodeJSON[[]albums.AlbumItemJSON](t, w); len(items) != 2 {
 		t.Errorf("alice items count = %d, want 2 (alice's + bob's contributed)", len(items))
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(bobPhoto), ""); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), bobOrigBytes) {
+	if w = h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(bobPhoto), ""); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), bobOrigBytes) {
 		t.Errorf("alice download bob's contributed photo = %d, want 200 matching bytes", w.Code)
 	}
 
@@ -506,10 +506,10 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 	} else if items := testkit.DecodeJSON[[]albums.AlbumItemJSON](t, w); len(items) != 1 || items[0].RelPath != bobPhoto {
 		t.Errorf("bob saw owner's private photo in album items: %+v", items)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/thumbnails/"+alicePhoto+"?size=sm", ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/thumbnails/"+alicePhoto+"?size=sm", ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob thumbnail of owner's private photo = %d, want 404", w.Code)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob download of owner's private photo = %d, want 404", w.Code)
 	}
 	// Unmark private so we can test removal and revocation.
@@ -528,7 +528,7 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 		t.Fatalf("contributor remove photo = %d (%s), want 204", w.Code, w.Body.String())
 	}
 	h.actAs(h.alice, false)
-	if w = h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(bobPhoto), ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(bobPhoto), ""); w.Code != http.StatusNotFound {
 		t.Errorf("alice download of removed contributed photo = %d, want 404", w.Code)
 	}
 
@@ -561,9 +561,9 @@ func TestAlbumSharing_AccessControlMatrix(t *testing.T) {
 	for _, u := range []string{
 		tripPath,
 		tripPath + "/items",
-		"/api/v0/thumbnails/" + alicePhoto + "?size=sm",
-		"/api/v0/files/download?filePath=" + url.QueryEscape(alicePhoto),
-		"/api/v0/photos/metadata?relPath=" + url.QueryEscape(alicePhoto),
+		"/api/v1/thumbnails/" + alicePhoto + "?size=sm",
+		"/api/v1/files/download?filePath=" + url.QueryEscape(alicePhoto),
+		"/api/v1/photos/metadata?relPath=" + url.QueryEscape(alicePhoto),
 	} {
 		if resp := h.do(http.MethodGet, u, ""); resp.Code != http.StatusNotFound {
 			t.Errorf("after revoke bob GET %s = %d, want 404", u, resp.Code)
@@ -594,7 +594,7 @@ func TestAlbumSharing_ValidationSystemAlbumsAndAccountDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.actAs(h.alice, false)
-	favSharesPath := "/api/v0/albums/" + strconv.FormatInt(fav.ID, 10) + "/shares"
+	favSharesPath := "/api/v1/albums/" + strconv.FormatInt(fav.ID, 10) + "/shares"
 	if w := h.do(http.MethodGet, favSharesPath, ""); w.Code != http.StatusForbidden {
 		t.Errorf("GET Favorites shares = %d, want 403", w.Code)
 	}
@@ -603,22 +603,22 @@ func TestAlbumSharing_ValidationSystemAlbumsAndAccountDeletion(t *testing.T) {
 	}
 
 	// Rule-based collection cannot be shared (403).
-	w := h.do(http.MethodPost, "/api/v0/albums", `{"preset":"screenshots"}`)
+	w := h.do(http.MethodPost, "/api/v1/albums", `{"preset":"screenshots"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create collection = %d (%s)", w.Code, w.Body.String())
 	}
 	coll := testkit.DecodeJSON[albums.AlbumJSON](t, w)
-	if w = h.do(http.MethodPut, "/api/v0/albums/"+strconv.FormatInt(coll.ID, 10)+"/shares", `{"userId":`+strconv.FormatInt(h.bob.ID, 10)+`}`); w.Code != http.StatusForbidden {
+	if w = h.do(http.MethodPut, "/api/v1/albums/"+strconv.FormatInt(coll.ID, 10)+"/shares", `{"userId":`+strconv.FormatInt(h.bob.ID, 10)+`}`); w.Code != http.StatusForbidden {
 		t.Errorf("PUT collection share = %d, want 403", w.Code)
 	}
 
 	// Validation on an ordinary album: self-share (400), bad role (400), missing/disabled user (404), revoke missing (404).
-	w = h.do(http.MethodPost, "/api/v0/albums", `{"name":"Sunday Dinner"}`)
+	w = h.do(http.MethodPost, "/api/v1/albums", `{"name":"Sunday Dinner"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create album = %d", w.Code)
 	}
 	dinner := testkit.DecodeJSON[albums.AlbumJSON](t, w)
-	dinnerPath := "/api/v0/albums/" + strconv.FormatInt(dinner.ID, 10)
+	dinnerPath := "/api/v1/albums/" + strconv.FormatInt(dinner.ID, 10)
 	if w = h.do(http.MethodPost, dinnerPath+"/items", `{"deviceSerial":"","relPath":"`+alicePhoto+`"}`); w.Code != http.StatusCreated {
 		t.Fatalf("add photo = %d", w.Code)
 	}
@@ -676,7 +676,7 @@ func TestAlbumSharing_ValidationSystemAlbumsAndAccountDeletion(t *testing.T) {
 	if w = h.do(http.MethodGet, dinnerPath, ""); w.Code != http.StatusNotFound {
 		t.Errorf("carol GET album after owner deleted = %d, want 404", w.Code)
 	}
-	if w = h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusNotFound {
+	if w = h.do(http.MethodGet, "/api/v1/files/download?filePath="+url.QueryEscape(alicePhoto), ""); w.Code != http.StatusNotFound {
 		t.Errorf("carol download photo after owner deleted = %d, want 404", w.Code)
 	}
 	if diskBytes, err := os.ReadFile(filepath.Join(h.storage.FilesPath, filepath.FromSlash(alicePhoto))); err != nil || !bytes.Equal(diskBytes, origBytes) {

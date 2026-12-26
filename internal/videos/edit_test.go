@@ -152,7 +152,7 @@ func (h editHarness) waitJob(t *testing.T, id int64) jobutil.Job {
 
 func (h editHarness) queueEdit(t *testing.T, body string) jobutil.Job {
 	t.Helper()
-	w := h.req(t, http.MethodPost, "/api/v0/videos/edit", body)
+	w := h.req(t, http.MethodPost, "/api/v1/videos/edit", body)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("POST /videos/edit = %d, want 202: %s", w.Code, w.Body.String())
 	}
@@ -167,7 +167,7 @@ func (h editHarness) queueEdit(t *testing.T, body string) jobutil.Job {
 
 func (h editHarness) getState(t *testing.T, rel string) videos.VideoEditStateJSON {
 	t.Helper()
-	w := h.req(t, http.MethodGet, "/api/v0/videos/edit?relPath="+url.QueryEscape(rel), "")
+	w := h.req(t, http.MethodGet, "/api/v1/videos/edit?relPath="+url.QueryEscape(rel), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /videos/edit = %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -263,7 +263,7 @@ func TestVideoEdit_RotateReplaceAndRevertRestoresSHA256(t *testing.T) {
 	}
 
 	// Revert restores byte-identical original and cleans .quark-originals.
-	w := h.req(t, http.MethodPost, "/api/v0/videos/edit/revert", `{"relPath": "clips/family.mp4"}`)
+	w := h.req(t, http.MethodPost, "/api/v1/videos/edit/revert", `{"relPath": "clips/family.mp4"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("revert = %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -282,7 +282,7 @@ func TestVideoEdit_RotateReplaceAndRevertRestoresSHA256(t *testing.T) {
 	}
 
 	// Reverting again returns 409 Conflict.
-	w2 := h.req(t, http.MethodPost, "/api/v0/videos/edit/revert", `{"relPath": "clips/family.mp4"}`)
+	w2 := h.req(t, http.MethodPost, "/api/v1/videos/edit/revert", `{"relPath": "clips/family.mp4"}`)
 	if w2.Code != http.StatusConflict {
 		t.Fatalf("second revert = %d, want 409: %s", w2.Code, w2.Body.String())
 	}
@@ -326,7 +326,7 @@ func TestVideoEdit_CropAndColorOnlyLeavesVideoFileUntouched(t *testing.T) {
 	}
 
 	// Revert clears instructions and reports RevertedFile == false.
-	w := h.req(t, http.MethodPost, "/api/v0/videos/edit/revert", `{"relPath": "clips/sunny.mp4"}`)
+	w := h.req(t, http.MethodPost, "/api/v1/videos/edit/revert", `{"relPath": "clips/sunny.mp4"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("revert = %d: %s", w.Code, w.Body.String())
 	}
@@ -432,7 +432,7 @@ func TestVideoEdit_ValidationAndAccess(t *testing.T) {
 		`{"relPath":"clips/clip.mp4","mode":"copy"}`,
 	}
 	for _, body := range badBodies {
-		w := h.req(t, http.MethodPost, "/api/v0/videos/edit", body)
+		w := h.req(t, http.MethodPost, "/api/v1/videos/edit", body)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("POST /videos/edit %s = %d, want 400: %s", body, w.Code, w.Body.String())
 		}
@@ -441,13 +441,13 @@ func TestVideoEdit_ValidationAndAccess(t *testing.T) {
 	// Non-admin with no access gets 404 on GET, POST, and revert.
 	member := accessutil.Principal{UserID: h.userID}
 	*h.principal = member
-	if w := h.req(t, http.MethodGet, "/api/v0/videos/edit?relPath="+rel, ""); w.Code != http.StatusNotFound {
+	if w := h.req(t, http.MethodGet, "/api/v1/videos/edit?relPath="+rel, ""); w.Code != http.StatusNotFound {
 		t.Errorf("unauthorized GET = %d, want 404", w.Code)
 	}
-	if w := h.req(t, http.MethodPost, "/api/v0/videos/edit", `{"relPath":"clips/clip.mp4","rotateDelta":90}`); w.Code != http.StatusNotFound {
+	if w := h.req(t, http.MethodPost, "/api/v1/videos/edit", `{"relPath":"clips/clip.mp4","rotateDelta":90}`); w.Code != http.StatusNotFound {
 		t.Errorf("unauthorized POST = %d, want 404", w.Code)
 	}
-	if w := h.req(t, http.MethodPost, "/api/v0/videos/edit/revert", `{"relPath":"clips/clip.mp4"}`); w.Code != http.StatusNotFound {
+	if w := h.req(t, http.MethodPost, "/api/v1/videos/edit/revert", `{"relPath":"clips/clip.mp4"}`); w.Code != http.StatusNotFound {
 		t.Errorf("unauthorized revert = %d, want 404", w.Code)
 	}
 
@@ -459,13 +459,13 @@ func TestVideoEdit_ValidationAndAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if w := h.req(t, http.MethodGet, "/api/v0/videos/edit?relPath="+rel, ""); w.Code != http.StatusOK {
+	if w := h.req(t, http.MethodGet, "/api/v1/videos/edit?relPath="+rel, ""); w.Code != http.StatusOK {
 		t.Errorf("read-only GET = %d, want 200: %s", w.Code, w.Body.String())
 	}
-	if w := h.req(t, http.MethodPost, "/api/v0/videos/edit", `{"relPath":"clips/clip.mp4","rotateDelta":90}`); w.Code != http.StatusForbidden {
+	if w := h.req(t, http.MethodPost, "/api/v1/videos/edit", `{"relPath":"clips/clip.mp4","rotateDelta":90}`); w.Code != http.StatusForbidden {
 		t.Errorf("read-only POST = %d, want 403: %s", w.Code, w.Body.String())
 	}
-	if w := h.req(t, http.MethodPost, "/api/v0/videos/edit/revert", `{"relPath":"clips/clip.mp4"}`); w.Code != http.StatusForbidden {
+	if w := h.req(t, http.MethodPost, "/api/v1/videos/edit/revert", `{"relPath":"clips/clip.mp4"}`); w.Code != http.StatusForbidden {
 		t.Errorf("read-only revert = %d, want 403: %s", w.Code, w.Body.String())
 	}
 }

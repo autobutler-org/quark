@@ -19,7 +19,7 @@ func TestGetSummaryUnauthenticated(t *testing.T) {
 	deps := settingspkg.Deps{}
 	engine := testkit.NewTestEngine(testkit.WithRouter(settingspkg.NewRouter(deps)))
 
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/settings/summary", nil)
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/settings/summary", nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", w.Code)
 	}
@@ -53,7 +53,7 @@ func TestGetSummaryMemberGetsHealthOnly(t *testing.T) {
 		testkit.WithRouter(settingspkg.NewRouter(deps)),
 	)
 
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/settings/summary", nil)
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/settings/summary", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -116,7 +116,7 @@ func TestGetSummaryAdminIncludesCountsProtectionAndUpdates(t *testing.T) {
 		testkit.WithRouter(settingspkg.NewRouter(deps)),
 	)
 
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/settings/summary", nil)
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/settings/summary", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -158,7 +158,7 @@ func TestGetSummaryToleratesHookErrorsAndUnavailableUpdates(t *testing.T) {
 		testkit.WithRouter(settingspkg.NewRouter(deps)),
 	)
 
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/settings/summary", nil)
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/settings/summary", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}

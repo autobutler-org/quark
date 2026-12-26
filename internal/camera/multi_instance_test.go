@@ -14,8 +14,8 @@ func TestCameraCard_MultiInstanceRefused(t *testing.T) {
 		testkit.WithRouter(camera.NewAdminRouter(camera.Deps{MultiInstance: true})),
 	)
 	for _, tc := range []struct{ method, path, body string }{
-		{http.MethodGet, "/api/v0/storage/devices/camera-card?deviceSerial=CARD1", ``},
-		{http.MethodPost, "/api/v0/storage/devices/camera-card/import", `{"deviceSerial":"CARD1"}`},
+		{http.MethodGet, "/api/v1/storage/devices/camera-card?deviceSerial=CARD1", ``},
+		{http.MethodPost, "/api/v1/storage/devices/camera-card/import", `{"deviceSerial":"CARD1"}`},
 	} {
 		w := testkit.DoJSON(engine, tc.method, tc.path, tc.body)
 		if w.Code != http.StatusConflict {

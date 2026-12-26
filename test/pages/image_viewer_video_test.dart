@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// #3428: videos sit in the Photos grid beside photos, so swiping through the
@@ -19,7 +20,9 @@ void main() {
       'gg==',
     ),
   );
-  final clip = Uri.parse('https://quark.local/api/v0/files/media?p=clip.mp4');
+  final clip = Uri.parse(
+    'https://quark.local$apiBasePath/files/media?p=clip.mp4',
+  );
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 

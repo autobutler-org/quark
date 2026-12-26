@@ -160,13 +160,13 @@ func TestSystemAlbumGuards(t *testing.T) {
 	cases := []struct {
 		name, method, path, body string
 	}{
-		{"delete", http.MethodDelete, fmt.Sprintf("/api/v0/albums/%d", fav.ID), ""},
-		{"rename", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/rename", fav.ID), `{"name":"Mine"}`},
-		{"move system album", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/move", fav.ID), fmt.Sprintf(`{"parentId":%d}`, user.ID)},
-		{"move under system album", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/move", user.ID), fmt.Sprintf(`{"parentId":%d}`, fav.ID)},
-		{"create under system album", http.MethodPost, "/api/v0/albums", fmt.Sprintf(`{"name":"Child","parentId":%d}`, fav.ID)},
-		{"add item", http.MethodPost, fmt.Sprintf("/api/v0/albums/%d/items", fav.ID), photo},
-		{"remove item", http.MethodDelete, fmt.Sprintf("/api/v0/albums/%d/items", fav.ID), photo},
+		{"delete", http.MethodDelete, fmt.Sprintf("/api/v1/albums/%d", fav.ID), ""},
+		{"rename", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/rename", fav.ID), `{"name":"Mine"}`},
+		{"move system album", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/move", fav.ID), fmt.Sprintf(`{"parentId":%d}`, user.ID)},
+		{"move under system album", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/move", user.ID), fmt.Sprintf(`{"parentId":%d}`, fav.ID)},
+		{"create under system album", http.MethodPost, "/api/v1/albums", fmt.Sprintf(`{"name":"Child","parentId":%d}`, fav.ID)},
+		{"add item", http.MethodPost, fmt.Sprintf("/api/v1/albums/%d/items", fav.ID), photo},
+		{"remove item", http.MethodDelete, fmt.Sprintf("/api/v1/albums/%d/items", fav.ID), photo},
 	}
 	// Seed the item so a successful remove would be observable.
 	if _, err := favorites.ToggleFavorite(ctx, q, owner, "", "a.jpg"); err != nil {
@@ -199,7 +199,7 @@ func TestSystemAlbumGuards(t *testing.T) {
 	}
 
 	// A user album is still fully mutable.
-	if w := doAlbumReq(engine, http.MethodDelete, fmt.Sprintf("/api/v0/albums/%d", user.ID), ""); w.Code != http.StatusNoContent {
+	if w := doAlbumReq(engine, http.MethodDelete, fmt.Sprintf("/api/v1/albums/%d", user.ID), ""); w.Code != http.StatusNoContent {
 		t.Errorf("deleting a user album = %d, want 204", w.Code)
 	}
 }
@@ -240,20 +240,20 @@ func TestAlbumNameRules(t *testing.T) {
 		wantCode                 int
 		wantMessage              string
 	}{
-		{"create root clash", http.MethodPost, "/api/v0/albums", `{"name":"Trips"}`, http.StatusConflict, conflictMessage},
-		{"create root case-only clash", http.MethodPost, "/api/v0/albums", `{"name":"tRiPs"}`, http.StatusConflict, conflictMessage},
-		{"create nested case-only clash", http.MethodPost, "/api/v0/albums", fmt.Sprintf(`{"name":"JAPAN","parentId":%d}`, trips.ID), http.StatusConflict, conflictMessage},
-		{"create user favorites at root", http.MethodPost, "/api/v0/albums", `{"name":"favorites"}`, http.StatusConflict, conflictMessage},
-		{"create with slash", http.MethodPost, "/api/v0/albums", `{"name":"Trips/Japan"}`, http.StatusBadRequest, slashMessage},
-		{"rename root clash", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/rename", beach.ID), `{"name":"TRIPS"}`, http.StatusConflict, conflictMessage},
-		{"rename nested clash", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/rename", nestedBeach.ID), `{"name":"japan"}`, http.StatusConflict, conflictMessage},
-		{"rename to favorites at root", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/rename", beach.ID), `{"name":"favorites"}`, http.StatusConflict, conflictMessage},
-		{"rename with slash", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/rename", beach.ID), `{"name":"a/b"}`, http.StatusBadRequest, slashMessage},
-		{"move into a folder with a clashing name", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/move", rootJapan.ID), fmt.Sprintf(`{"parentId":%d}`, trips.ID), http.StatusConflict, conflictMessage},
-		{"move to root with a clashing name", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/move", nestedBeach.ID), `{"parentId":null}`, http.StatusConflict, conflictMessage},
-		{"move nested Favorites to root", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/move", nestedFavorites.ID), `{"parentId":null}`, http.StatusConflict, conflictMessage},
-		{"rename to own name in another case", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/rename", japan.ID), `{"name":"JAPAN"}`, http.StatusOK, ""},
-		{"create same name under another parent", http.MethodPost, "/api/v0/albums", fmt.Sprintf(`{"name":"Beach","parentId":%d}`, rootJapan.ID), http.StatusCreated, ""},
+		{"create root clash", http.MethodPost, "/api/v1/albums", `{"name":"Trips"}`, http.StatusConflict, conflictMessage},
+		{"create root case-only clash", http.MethodPost, "/api/v1/albums", `{"name":"tRiPs"}`, http.StatusConflict, conflictMessage},
+		{"create nested case-only clash", http.MethodPost, "/api/v1/albums", fmt.Sprintf(`{"name":"JAPAN","parentId":%d}`, trips.ID), http.StatusConflict, conflictMessage},
+		{"create user favorites at root", http.MethodPost, "/api/v1/albums", `{"name":"favorites"}`, http.StatusConflict, conflictMessage},
+		{"create with slash", http.MethodPost, "/api/v1/albums", `{"name":"Trips/Japan"}`, http.StatusBadRequest, slashMessage},
+		{"rename root clash", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/rename", beach.ID), `{"name":"TRIPS"}`, http.StatusConflict, conflictMessage},
+		{"rename nested clash", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/rename", nestedBeach.ID), `{"name":"japan"}`, http.StatusConflict, conflictMessage},
+		{"rename to favorites at root", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/rename", beach.ID), `{"name":"favorites"}`, http.StatusConflict, conflictMessage},
+		{"rename with slash", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/rename", beach.ID), `{"name":"a/b"}`, http.StatusBadRequest, slashMessage},
+		{"move into a folder with a clashing name", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/move", rootJapan.ID), fmt.Sprintf(`{"parentId":%d}`, trips.ID), http.StatusConflict, conflictMessage},
+		{"move to root with a clashing name", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/move", nestedBeach.ID), `{"parentId":null}`, http.StatusConflict, conflictMessage},
+		{"move nested Favorites to root", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/move", nestedFavorites.ID), `{"parentId":null}`, http.StatusConflict, conflictMessage},
+		{"rename to own name in another case", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/rename", japan.ID), `{"name":"JAPAN"}`, http.StatusOK, ""},
+		{"create same name under another parent", http.MethodPost, "/api/v1/albums", fmt.Sprintf(`{"name":"Beach","parentId":%d}`, rootJapan.ID), http.StatusCreated, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -307,7 +307,7 @@ func TestAlbums_PerUser(t *testing.T) {
 	as := func(name string) { principal = accessutil.Principal{UserID: ids[name], IsAdmin: true} }
 	create := func(body string) AlbumJSON {
 		t.Helper()
-		w := doAlbumReq(engine, http.MethodPost, "/api/v0/albums", body)
+		w := doAlbumReq(engine, http.MethodPost, "/api/v1/albums", body)
 		var album AlbumJSON
 		if err := json.Unmarshal(w.Body.Bytes(), &album); w.Code != http.StatusCreated || err != nil {
 			t.Fatalf("create %s = %d %s: %v", body, w.Code, w.Body.String(), err)
@@ -316,7 +316,7 @@ func TestAlbums_PerUser(t *testing.T) {
 	}
 	names := func() []string {
 		t.Helper()
-		w := doAlbumReq(engine, http.MethodGet, "/api/v0/albums", "")
+		w := doAlbumReq(engine, http.MethodGet, "/api/v1/albums", "")
 		var albums []AlbumJSON
 		if err := json.Unmarshal(w.Body.Bytes(), &albums); w.Code != http.StatusOK || err != nil {
 			t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)
@@ -341,7 +341,7 @@ func TestAlbums_PerUser(t *testing.T) {
 		t.Errorf("ben's albums = %v, want %v", got, want)
 	}
 
-	annPath := fmt.Sprintf("/api/v0/albums/%d", annTrips.ID)
+	annPath := fmt.Sprintf("/api/v1/albums/%d", annTrips.ID)
 	photo := `{"deviceSerial":"","relPath":"a.jpg"}`
 	cases := []struct {
 		name, method, path, body string
@@ -354,8 +354,8 @@ func TestAlbums_PerUser(t *testing.T) {
 		{"list items", http.MethodGet, annPath + "/items", "", http.StatusNotFound},
 		{"add item", http.MethodPost, annPath + "/items", photo, http.StatusNotFound},
 		{"remove item", http.MethodDelete, annPath + "/items", photo, http.StatusNotFound},
-		{"create under", http.MethodPost, "/api/v0/albums", fmt.Sprintf(`{"name":"Child","parentId":%d}`, annTrips.ID), http.StatusBadRequest},
-		{"move under", http.MethodPatch, fmt.Sprintf("/api/v0/albums/%d/move", benTrips.ID), fmt.Sprintf(`{"parentId":%d}`, annTrips.ID), http.StatusBadRequest},
+		{"create under", http.MethodPost, "/api/v1/albums", fmt.Sprintf(`{"name":"Child","parentId":%d}`, annTrips.ID), http.StatusBadRequest},
+		{"move under", http.MethodPatch, fmt.Sprintf("/api/v1/albums/%d/move", benTrips.ID), fmt.Sprintf(`{"parentId":%d}`, annTrips.ID), http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -394,7 +394,7 @@ func TestAddPhotoToAlbum_ReportsWhetherAdded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAlbum: %v", err)
 	}
-	path := fmt.Sprintf("/api/v0/albums/%d/items", album.ID)
+	path := fmt.Sprintf("/api/v1/albums/%d/items", album.ID)
 	photo := `{"deviceSerial":"","relPath":"a.jpg"}`
 
 	if w := doAlbumReq(engine, http.MethodPost, path, photo); w.Code != http.StatusCreated {

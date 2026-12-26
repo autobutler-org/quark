@@ -19,7 +19,7 @@ import (
 // keys, and afterwards the new password signs in and the old one does not
 // (#3022), and every session but the caller's is signed out (#3181).
 func TestChangePassword(t *testing.T) {
-	const path = "/api/v0/auth/password"
+	const path = "/api/v1/auth/password"
 	ctx := context.Background()
 	engine, database := newAuthKeyEngine(t)
 	queries := database.Queries
@@ -32,10 +32,10 @@ func TestChangePassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	login := func(key string) int {
-		return postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "bob", "authKey": key}).Code
+		return postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "bob", "authKey": key}).Code
 	}
 	signIn := func() string {
-		token, _ := decodeBody(t, postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "bob", "authKey": oldKey}))["token"].(string)
+		token, _ := decodeBody(t, postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "bob", "authKey": oldKey}))["token"].(string)
 		return token
 	}
 	session, other := signIn(), signIn()

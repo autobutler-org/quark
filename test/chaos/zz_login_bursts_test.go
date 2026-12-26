@@ -34,7 +34,7 @@ func TestLoginBurstInvalidCredentials(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < perWorker; j++ {
-				hist.add(c.exchange(http.MethodPost, "/api/v0/auth/login", payload, map[string]string{
+				hist.add(c.exchange(http.MethodPost, "/api/v1/auth/login", payload, map[string]string{
 					"Content-Type": "application/json",
 				}))
 			}
@@ -62,9 +62,9 @@ func TestMixedPublicBurst(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < perWorker; j++ {
 				if (id+j)%2 == 0 {
-					hist.add(c.exchange(http.MethodGet, "/api/v0/auth/status", nil, nil))
+					hist.add(c.exchange(http.MethodGet, "/api/v1/auth/status", nil, nil))
 				} else {
-					hist.add(c.exchange(http.MethodPost, "/api/v0/auth/login", []byte(`{}`), map[string]string{
+					hist.add(c.exchange(http.MethodPost, "/api/v1/auth/login", []byte(`{}`), map[string]string{
 						"Content-Type": "application/json",
 					}))
 				}

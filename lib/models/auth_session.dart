@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// One signed-in session of the user's account, as `GET /api/v0/auth/sessions`
+/// One signed-in session of the user's account, as `GET /api/v1/auth/sessions`
 /// lists it (#1663).
 @immutable
 class AuthSession {
@@ -12,7 +12,7 @@ class AuthSession {
     required this.current,
   });
 
-  /// Reads one entry of `GET /api/v0/auth/sessions`.
+  /// Reads one entry of `GET /api/v1/auth/sessions`.
   factory AuthSession.fromJson(Map<String, dynamic> json) => AuthSession(
     id: json['id'] as String,
     createdAt: DateTime.parse(json['createdAt'] as String),

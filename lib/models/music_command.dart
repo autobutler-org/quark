@@ -8,7 +8,7 @@ enum MusicCommandAction {
 }
 
 /// A photo frame's play/pause or next, from a `music_command` event on
-/// `/api/v0/events`. The Quark sends it only to the sessions of the account
+/// `/api/v1/events`. The Quark sends it only to the sessions of the account
 /// whose music the frame shows, and it names the track the frame showed, so
 /// a player acts on it only while it plays that track ([isFor]).
 class MusicCommand {

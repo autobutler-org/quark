@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -41,7 +42,7 @@ void main() {
 
     final request = requests.single;
     expect(request.method, 'PUT');
-    expect(request.url.path, '/api/v0/files/modified-time');
+    expect(request.url.path, '$apiBasePath/files/modified-time');
     expect(jsonDecode(request.body), {
       'filePath': 'Phone backup/IMG_1.jpg',
       'serial': 'USB1',

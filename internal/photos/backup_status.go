@@ -626,7 +626,7 @@ func SyncPhotoHashAfterRevert(ctx context.Context, queries db.Querier, fsys vfs.
 }
 
 // SummarizeBackupLibraries builds the account-scoped per-library summary
-// returned alongside GET /api/v0/photos/backup-devices (#3701). Every count
+// returned alongside GET /api/v1/photos/backup-devices (#3701). Every count
 // strictly respects accessutil.Read and shared album visibility so one account
 // never learns about another account's private photos.
 func SummarizeBackupLibraries(

@@ -40,7 +40,7 @@ class AudioPeaksService {
   /// The peaks kept for the audio file at [relPath], one byte each from 0
   /// (silence) to 255 (full scale), or null when nobody has measured it yet.
   ///
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Future<Uint8List?> fetch(String relPath, {String? serial}) async {
     final response = await FilesService.instance.authenticatedGet(
       FilesService.constructThumbnailUrl(
@@ -62,7 +62,7 @@ class AudioPeaksService {
   /// ([decodeAudioPeaks]). Null when it is too large, cannot be read, or
   /// [canceled] says to stop.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<Uint8List?> measure(
     String relPath, {
     String? serial,
@@ -97,7 +97,7 @@ class AudioPeaksService {
   /// Keeps [peaks] on the Quark for the audio file at [relPath]. Needs write
   /// access to the file; a reader's measurement stays on its device.
   ///
-  /// api: PUT /api/v0/thumbnails/{filePath}
+  /// api: PUT /api/v1/thumbnails/{filePath}
   static Future<void> upload(
     String relPath,
     Uint8List peaks, {

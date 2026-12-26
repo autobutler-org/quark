@@ -68,7 +68,7 @@ func newEditHarness(t *testing.T) *editHarness {
 	)
 	h.do = func(method, path string, body any, want int) []byte {
 		t.Helper()
-		w := testkit.DoJSON(engine, method, "/api/v0/books"+path, body)
+		w := testkit.DoJSON(engine, method, "/api/v1/books"+path, body)
 		if w.Code != want {
 			t.Fatalf("%s %s = %d %s, want %d", method, path, w.Code, w.Body.String(), want)
 		}

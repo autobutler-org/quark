@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/photo_index_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -32,7 +33,7 @@ void main() {
     answer(200, running);
     final status = await PhotoIndexService.fetchStatus();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/photos/index-status');
+    expect(requests.single.url.path, '$apiBasePath/photos/index-status');
     expect(status.total, 5000);
     expect(status.hashed, 1200);
     expect(status.datesRead, 1100);
@@ -79,13 +80,13 @@ void main() {
     answer(200, {...running, 'paused': true});
     final paused = await PhotoIndexService.pause();
     expect(requests.last.method, 'POST');
-    expect(requests.last.url.path, '/api/v0/photos/index/pause');
+    expect(requests.last.url.path, '$apiBasePath/photos/index/pause');
     expect(paused.paused, isTrue);
 
     answer(200, running);
     final resumed = await PhotoIndexService.resume();
     expect(requests.last.method, 'POST');
-    expect(requests.last.url.path, '/api/v0/photos/index/resume');
+    expect(requests.last.url.path, '$apiBasePath/photos/index/resume');
     expect(resumed.paused, isFalse);
   });
 

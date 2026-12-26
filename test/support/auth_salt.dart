@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/account_keys.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/chat_crypto.dart';
 
 /// The salt [AuthSaltClient] hands every username.
@@ -33,7 +34,7 @@ Future<String> testRecoveryKey(String phrase) async {
   return keys.authKey;
 }
 
-/// A Quark's `GET /api/v0/auth/salt` (#2430) in front of [inner], which gets
+/// A Quark's `GET /api/v1/auth/salt` (#2430) in front of [inner], which gets
 /// every other request and so records none of the salt lookups.
 ///
 /// [status] other than 200 is a Quark that has not updated: 404, or the 401
@@ -66,14 +67,16 @@ class AuthSaltClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (request.url.path == '/api/v0/identity') {
+    if (request.url.path == '$apiBasePath/identity') {
       return http.StreamedResponse(
         Stream.value(utf8.encode('{"error":"not found"}')),
         404,
         request: request,
       );
     }
-    if (request.url.path != '/api/v0/auth/salt') return inner.send(request);
+    if (request.url.path != '$apiBasePath/auth/salt') {
+      return inner.send(request);
+    }
     asked.add(request.url.queryParameters['username']!);
     final body = status == 200
         ? jsonEncode({

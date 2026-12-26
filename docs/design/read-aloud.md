@@ -41,7 +41,7 @@ your device.**
 4. **Familiar, large-target controls — speed (`0.5x`–`3.0x`), sleep timer (`15`, `30`, `60` minutes, or `End of
    chapter`), sentence skip, and language-matched voices.** Controls sit in a compact bottom bar matching
    `QuarkBookAutoAdvanceBar` (every button >= 48 dp), reusing `QuarkPlaybackSpeedMenu` and `MusicSleepTimerButton`.
-   Voices default to the best offline voice matching the book's language (`GET /api/v0/books/manifest` already
+   Voices default to the best offline voice matching the book's language (`GET /api/v1/books/manifest` already
    returns `metadata.language`).
 5. **Phase 1 handles interruptions; Phase 2 adds screen-off playback and lock-screen controls.** Pausing when
    headphones are unplugged or a phone call arrives ships in Phase 1 using `audio_session` (already resolved in
@@ -64,7 +64,7 @@ already shipped:
 | Reflowable book engine (#4834, #4819) | Native Go NDJSON block stream (`heading`, `paragraph`, `listItem`, `table`, `image`, `sceneBreak`, `pageBreak`, `omitted`) + Flutter `QuarkBookView` with `BookPagedView` and `BookScrollView` | `docs/design/book-reader.md`, `packages/quark_widgets/lib/src/document_view/quark_document.dart`, `packages/quark_widgets/lib/src/books/quark_book_view.dart` |
 | Text-addressed locators & resume (#4847, #4849) | `BookLocator(chapter, block, offset)` (UTF-16 code units on the client) and `BookLocatorRange`, saved to PostgreSQL `reading_state` and cached locally in `ReadingPlaceStore` | `lib/controllers/book_reader_controller.dart:3242`, `packages/quark_widgets/lib/src/models/book_locator.dart` |
 | Behind-text highlight painter (#4866, #4876) | `BookSliceHighlightPainter` paints saved highlights, active search `highlightedRange`, and selection rectangles behind text via `CustomPainter(repaint: ...)`; `QuarkReaderPalette` guarantees `minimumContrast` across all 6 themes + custom | `packages/quark_widgets/lib/src/books/quark_book_view/book_selectable_slice.dart:25`, `packages/quark_widgets/lib/src/theme/quark_reader_palette.dart:87` |
-| Book language metadata (#4836, #4839) | `GET /api/v0/books/manifest` already emits `metadata.language` (BCP-47 tag such as `en` or `en-GB`); `BookManifest.fromJson` just needs to read it | `internal/books/reader.go:604`, `lib/models/book_manifest.dart:34` |
+| Book language metadata (#4836, #4839) | `GET /api/v1/books/manifest` already emits `metadata.language` (BCP-47 tag such as `en` or `en-GB`); `BookManifest.fromJson` just needs to read it | `internal/books/reader.go:604`, `lib/models/book_manifest.dart:34` |
 | Reading comfort siblings (#4829) | Reading ruler (#4913), screen-reader support (#4914, `MediaQuery.accessibleNavigationOf`), hands-free auto-advance (#4915, `QuarkBookAutoAdvanceBar`, `wakelock_plus`), first-time tips (#4916) | `packages/quark_widgets/lib/src/books/quark_book_auto_advance_bar.dart`, `lib/controllers/book_reader_controller.dart:1636` |
 | Speed picker & sleep timer (#4931) | `QuarkPlaybackSpeedMenu` (already supports `0.5x`–`3.0x` via `MusicPlayerController.longAudioSpeeds`) and `MusicSleepTimerButton` (minutes + "End of chapter" + "Turn off timer") | `packages/quark_widgets/lib/src/core/quark_playback_speed_menu.dart`, `packages/quark_widgets/lib/src/music/music_audiobook_controls/music_sleep_timer_button.dart` |
 | Background audio & lock-screen controls (#4768, #4802) | `audio_service: ^0.18.19`, `audio_service_mpris: ^0.2.1`, transitive `audio_session: 0.2.4` in `pubspec.lock`, `MediaSession` (`NativeMediaSession` + `BrowserMediaSession`), `MusicAudioHandler`, iOS `UIBackgroundModes: audio`, Android `FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `WAKE_LOCK` + `AudioService` + `MediaButtonReceiver` | `pubspec.yaml:134`, `lib/services/media_session.dart`, `lib/services/media_session_io.dart`, `lib/services/media_session_web.dart`, `lib/services/music_audio_handler.dart`, `ios/Runner/Info.plist:72`, `android/app/src/main/AndroidManifest.xml:20` |
@@ -317,7 +317,7 @@ minimum touch targets** for unsteady hands.
 
 ### Choosing a voice
 
-- **Automatic language match:** `GET /api/v0/books/manifest` already sends `metadata.language`
+- **Automatic language match:** `GET /api/v1/books/manifest` already sends `metadata.language`
   (`internal/books/reader.go:604`). Adding `language` to `BookManifest` (`lib/models/book_manifest.dart`) lets
   Quark match the book's primary language tag (e.g., `en-GB` -> `en-GB` first, then any `en-*`; if blank, fall back
   to the device's locale).

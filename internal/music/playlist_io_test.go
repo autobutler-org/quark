@@ -446,7 +446,7 @@ func TestPlaylistIO_TrickyPathMatchingTable(t *testing.T) {
 				"format": {tc.format},
 			}
 			w := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/api/v0/music/playlists/import?"+q.Encode(), strings.NewReader(tc.body))
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/music/playlists/import?"+q.Encode(), strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "text/plain")
 			h.engine.ServeHTTP(w, req)
 			if w.Code != http.StatusCreated {
@@ -492,7 +492,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 	seedRichPlaylistLibrary(t, h)
 
 	h.as(h.member)
-	if code := h.sendJSON(t, http.MethodPost, "/api/v0/music/playlists", map[string]any{
+	if code := h.sendJSON(t, http.MethodPost, "/api/v1/music/playlists", map[string]any{
 		"name": "Road Trip",
 		"tracks": []map[string]string{
 			{"serial": "", "relPath": "shared/Miles Davis/Kind of Blue/01 So What.flac"},
@@ -518,7 +518,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(
 				http.MethodGet,
-				"/api/v0/music/playlists/"+url.PathEscape("Road Trip")+"/export?format="+tc.format,
+				"/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format="+tc.format,
 				nil,
 			)
 			h.engine.ServeHTTP(w, req)
@@ -541,7 +541,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 			iw := httptest.NewRecorder()
 			importReq := httptest.NewRequest(
 				http.MethodPost,
-				"/api/v0/music/playlists/import?name="+url.QueryEscape(reimportName)+"&filename="+url.QueryEscape("Road Trip"+tc.wantExt),
+				"/api/v1/music/playlists/import?name="+url.QueryEscape(reimportName)+"&filename="+url.QueryEscape("Road Trip"+tc.wantExt),
 				strings.NewReader(body),
 			)
 			h.engine.ServeHTTP(iw, importReq)
@@ -561,7 +561,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 
 	// Unsupported format returns 400.
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=csv", nil))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=csv", nil))
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("unsupported export format = %d, want 400", w.Code)
 	}
@@ -570,7 +570,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 	dupW := httptest.NewRecorder()
 	h.engine.ServeHTTP(dupW, httptest.NewRequest(
 		http.MethodPost,
-		"/api/v0/music/playlists/import?name="+url.QueryEscape("road trip")+"&format=m3u8",
+		"/api/v1/music/playlists/import?name="+url.QueryEscape("road trip")+"&format=m3u8",
 		strings.NewReader("#EXTM3U\n../../../shared/mixed/1.flac\n"),
 	))
 	if dupW.Code != http.StatusConflict {
@@ -580,7 +580,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 	// Oversized upload returns 413 Request Entity Too Large.
 	bigW := httptest.NewRecorder()
 	bigBody := strings.Repeat("# padded comment line for size limit check\n", (music.MaxPlaylistBytes/43)+10)
-	h.engine.ServeHTTP(bigW, httptest.NewRequest(http.MethodPost, "/api/v0/music/playlists/import?name=TooBig&format=m3u8", strings.NewReader(bigBody)))
+	h.engine.ServeHTTP(bigW, httptest.NewRequest(http.MethodPost, "/api/v1/music/playlists/import?name=TooBig&format=m3u8", strings.NewReader(bigBody)))
 	if bigW.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("oversized import = %d, want 413", bigW.Code)
 	}
@@ -588,7 +588,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 	// Admin cannot export member's playlist (strict per-user isolation).
 	h.as(h.admin)
 	isoW := httptest.NewRecorder()
-	h.engine.ServeHTTP(isoW, httptest.NewRequest(http.MethodGet, "/api/v0/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=m3u8", nil))
+	h.engine.ServeHTTP(isoW, httptest.NewRequest(http.MethodGet, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=m3u8", nil))
 	if isoW.Code != http.StatusNotFound {
 		t.Errorf("admin export of member playlist = %d, want 404", isoW.Code)
 	}

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/pages/file_browser_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -22,11 +23,11 @@ import '../support/secure_storage.dart';
 FakeIoQuark _answering({String listing = '[]'}) => FakeIoQuark(
   (method, url) async => (
     status: 200,
-    body: url.path.endsWith('/api/v0/files')
+    body: url.path.endsWith('$apiBasePath/files')
         ? listing
-        : url.path.endsWith('/api/v0/access/mine')
+        : url.path.endsWith('$apiBasePath/access/mine')
         ? '{"items":[]}'
-        : url.path.endsWith('/api/v0/storage/devices/status')
+        : url.path.endsWith('$apiBasePath/storage/devices/status')
         ? '{"devices":[]}'
         : '[]',
   ),

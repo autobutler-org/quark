@@ -59,7 +59,7 @@ shipped the first half of the feature and the read-only presentation viewer:
 | `.qslide` schema & codec (#4667) | `DeckFont(family, bold, italic, source, extra)` and `Presentation.fonts`, additive at schema version 6 (older readers preserve it in `extra` and render fallback fonts). Importer writes `fonts` in the `.qslide` header ahead of `slides`. | `packages/quark_slides/lib/src/model/deck_font.dart`, `presentation.dart`, `qslide_codec.dart` |
 | App font handling & `DeckFontRegistry` (#4667) | Root `pubspec.yaml` bundles no slide fonts. `packages/quark_widgets/pubspec.yaml` bundles `Geist`, `Newsreader`, and `GoRegular` in its font manifest and keeps book-reader fonts (`Literata`, `OpenDyslexic`, etc.) as plain assets loaded lazily via `BookFonts.load` (`FontLoader`). `SlidesService.load` awaits `DeckFontRegistry.instance.register(deck.fonts, serial: serial)` using `FontLoader(font.family)` before returning. `SlideTextLayout` and `SlideChartPainter` pass `fontFamily` straight to `TextStyle`. | `pubspec.yaml`, `packages/quark_widgets/pubspec.yaml`, `packages/quark_widgets/lib/src/books/book_fonts.dart`, `lib/services/deck_font_registry.dart`, `lib/services/slides_service.dart:141-158`, `packages/quark_slides/lib/src/canvas/slide_text_layout.dart`, `slide_chart_painter.dart:85` |
 | Slide toolbar font picker | `SlideEditorController.defaultFontFamilies` is hardcoded to `['sans-serif', 'serif', 'monospace']`. `SlideToolbarActions.fontFamilies` lists only those three generic families. | `lib/controllers/slide_editor_controller.dart:257`, `lib/widgets/slides/toolbar/slide_toolbar_actions.dart:154-177` |
-| Read-only presentation viewer & presenter (#5066) | `/presentation/<path>` (`PresentationViewerController`, `QuarkPresentationView`) and presenting `.pptx`/`.pptm`/`.ppsx` in `SlidePresentPage` call `GET /api/v0/previews/slides` (`PreviewSlides`), which sets `StoreFont: nil`, and `GET /api/v0/previews/part` (`OpenDocumentPart`), which serves only `ppt/media/` images. | `internal/files/previews.go:478-634`, `lib/controllers/presentation_viewer_controller.dart`, `lib/pages/slide_present_page.dart:62-75` |
+| Read-only presentation viewer & presenter (#5066) | `/presentation/<path>` (`PresentationViewerController`, `QuarkPresentationView`) and presenting `.pptx`/`.pptm`/`.ppsx` in `SlidePresentPage` call `GET /api/v1/previews/slides` (`PreviewSlides`), which sets `StoreFont: nil`, and `GET /api/v1/previews/part` (`OpenDocumentPart`), which serves only `ppt/media/` images. | `internal/files/previews.go:478-634`, `lib/controllers/presentation_viewer_controller.dart`, `lib/pages/slide_present_page.dart:62-75` |
 | `.pptx` export (#1172) | `walkQslide` (`pkg/util/pptxutil/qslide.go:130`) hits `default:` and skips `"fonts"`. `ExportQslideParams` has `OpenImage` only, `presentationPart()` writes `saveSubsetFonts="1"` with no `<p:embeddedFontLst>`, and exported `.pptx` files carry no fonts. | `pkg/util/pptxutil/export.go`, `qslide.go`, `package.go`, `media.go`, `internal/files/office.go:434-466` |
 
 ### Gaps found by auditing `origin/main`
@@ -231,7 +231,7 @@ That has two subtle defects:
 | Decision | Options | Tradeoffs | Recommendation |
 | --- | --- | --- | --- |
 | **Multi-bit & reserved `fsType` bits** | **A. Strict single-bit check** (`fsType & 0xFCFE` checked: reserved bits `0xFC00`, `0x00F0`, `0x0001` must be 0; bit 9 must be 0; low nibble must be **exactly** `0x0000` or **exactly** `0x0008`).<br>**B. Version-aware `OS/2` check** (allow least-restrictive bit only when `OS/2` table `version <= 2`, require mutual exclusivity for `version >= 3`; reject reserved bits in all versions). | **A** is simpler, matches #3657's "anything unclear keeps the warning" rule, and refuses malformed combinations like `0x000A` unconditionally.<br>**B** rescues very old pre-2001 fonts that accidentally set multiple bits, at the cost of accepting a font whose Restricted bit is set. | **Option A (strict)** — Owner call #1. |
-| **Preview & Print (`0x0004`) in the read-only viewer (`/presentation/<path>`)** | **A. Installable & Editable only everywhere** (same rule for import and preview).<br>**B. Also allow Preview & Print (`0x0004`) in read-only preview only**, streamed via `GET /api/v0/previews/font` with `Cache-Control: no-store`, never written to disk, never exposed in the editor or export. | **A** has one single policy and zero risk of a preview-only font leaking into an editable deck.<br>**B** makes read-only `.pptx` viewing match PowerPoint's own read-only viewer for commercial Preview & Print fonts (many Adobe/Monotype corporate fonts use `0x0004`), and legally honors the Preview & Print license because the viewer cannot edit or save and `FontLoader` keeps bytes in process RAM only. | **Option A** as the conservative default, with **Option B** cleanly isolated in Ticket 5 if the owner wants full read-only fidelity — **Owner call #2**. |
+| **Preview & Print (`0x0004`) in the read-only viewer (`/presentation/<path>`)** | **A. Installable & Editable only everywhere** (same rule for import and preview).<br>**B. Also allow Preview & Print (`0x0004`) in read-only preview only**, streamed via `GET /api/v1/previews/font` with `Cache-Control: no-store`, never written to disk, never exposed in the editor or export. | **A** has one single policy and zero risk of a preview-only font leaking into an editable deck.<br>**B** makes read-only `.pptx` viewing match PowerPoint's own read-only viewer for commercial Preview & Print fonts (many Adobe/Monotype corporate fonts use `0x0004`), and legally honors the Preview & Print license because the viewer cannot edit or save and `FontLoader` keeps bytes in process RAM only. | **Option A** as the conservative default, with **Option B** cleanly isolated in Ticket 5 if the owner wants full read-only fidelity — **Owner call #2**. |
 
 ### Mandatory license invariants (non-negotiable)
 
@@ -386,7 +386,7 @@ subsetted font under its plain name (`FontLoader("Montserrat")`, as shipped on `
    - `SlideToolbarActions.fontFamilies` reads `controller.availableFontFamilies` so the user can format new text
      boxes in an imported deck's carried fonts. Runs still store the clean family name (`"Montserrat"`).
 5. **Read-only presentation viewer (`/presentation/<path>`, #5066) and `.pptx` presenter (Gap 6):**
-   - Add `GET /api/v0/previews/font?filePath=...&part=...` in `internal/files/previews.go` (under `iosemutil.Decode`
+   - Add `GET /api/v1/previews/font?filePath=...&part=...` in `internal/files/previews.go` (under `iosemutil.Decode`
      and `previewDeadline`), restricted to `ppt/fonts/` entries referenced by `ppt/presentation.xml`'s
      `p:embeddedFontLst`. It runs the same `openFont` validation + deobfuscation/decompression in place, sets
      `Content-Type: font/ttf` or `font/otf`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`,
@@ -395,7 +395,7 @@ subsetted font under its plain name (`FontLoader("Montserrat")`, as shipped on `
      and emits `part:ppt/fonts/...` references in `Presentation.fonts` — stopping valid embedded fonts from
      inflating `X-Quark-Import-Warnings`.
    - `PresentationViewerController` and `SlidePresentPage` (when presenting `.pptx`/`.pptm`/`.ppsx`) pass
-     `DeckFontRegistry` a preview fetcher pointing at `/api/v0/previews/font` and thread the resulting
+     `DeckFontRegistry` a preview fetcher pointing at `/api/v1/previews/font` and thread the resulting
      `fontFamilies` map into `QuarkPresentationView` / `SlideCanvas.readOnly`.
 
 ### Relationship to bundled app fonts and fallbacks
@@ -620,7 +620,7 @@ Ordered in landing sequence; each ticket is one reviewable PR. Because core impo
 
 5. **`files/previews + frontend: serve read-only presentation viewer fonts via /previews/font`** — **Size: M.**
    **Difficulty: hard (preview-only license boundary, on-the-fly streaming/deobfuscation under decode semaphore, and viewer/presenter wiring).**
-   Add `GET /api/v0/previews/font` in `internal/files/previews.go` (gated by read access, `iosemutil.Decode`,
+   Add `GET /api/v1/previews/font` in `internal/files/previews.go` (gated by read access, `iosemutil.Decode`,
    `previewDeadline`, `Cache-Control: no-store`, restricted to `ppt/fonts/` parts declared in `p:embeddedFontLst`)
    streaming plain deobfuscated/decompressed font bytes after license checks (including Preview & Print `0x0004`
    only if Owner call #2 approves Option B). Update `PreviewSlides` to emit `part:ppt/fonts/...` in
@@ -664,7 +664,7 @@ Ordered in landing sequence; each ticket is one reviewable PR. Because core impo
 2. **Preview & Print (`0x0004`) fonts in the read-only presentation viewer (`/presentation/<path>`):** Should the
    read-only viewer use the same **Installable + Editable only** policy as import (**Option A, recommended
    default** for one simple rule), or also allow **Preview & Print (`0x0004`)** strictly in memory via
-   `GET /api/v0/previews/font` with `Cache-Control: no-store`, never persisted to disk or exported (**Option B**,
+   `GET /api/v1/previews/font` with `Cache-Control: no-store`, never persisted to disk or exported (**Option B**,
    higher visual fidelity for commercial decks)?
 3. **Server-side font sanitizer:** Is strict structural `sfnt` validation (bounded table directory, sorted
    non-overlapping table ranges, required table checks, `mtxutil` bounds, and Go fuzz targets) sufficient for

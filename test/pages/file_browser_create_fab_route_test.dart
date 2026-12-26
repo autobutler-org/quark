@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -21,7 +22,7 @@ FakeIoQuark _listingQuark() =>
     FakeIoQuark((method, url) async => (status: 200, body: _bodyFor(url)));
 
 String _bodyFor(Uri url) {
-  if (url.path.endsWith('/api/v0/files/stat')) {
+  if (url.path.endsWith('$apiBasePath/files/stat')) {
     final path = url.queryParameters['filePath'] ?? '';
     final isFile = path.endsWith('.qdoc');
     return jsonEncode({
@@ -30,7 +31,7 @@ String _bodyFor(Uri url) {
       'name': path.split('/').last,
     });
   }
-  if (url.path.endsWith('/api/v0/files')) {
+  if (url.path.endsWith('$apiBasePath/files')) {
     return jsonEncode([
       for (var i = 0; i < 40; i++)
         {

@@ -37,7 +37,7 @@ var zipLimitTargets = map[string]string{"internal": "", "device": testUsbSerial}
 
 // zipURL downloads the "big" folder from the device serial names.
 func zipURL(serial string) string {
-	url := "/api/v0/files/download?filePath=big"
+	url := "/api/v1/files/download?filePath=big"
 	if serial != "" {
 		url += "&serial=" + serial
 	}

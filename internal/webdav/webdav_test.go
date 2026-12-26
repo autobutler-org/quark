@@ -73,7 +73,7 @@ func TestParseDAVPath(t *testing.T) {
 		{"/dav/drives/USB123/photos/a.jpg", targetDrive, "USB123", "photos/a.jpg", "/dav/drives/USB123"},
 		{"/dav/files/../secret", targetNotFound, "", "", ""},
 		{"/dav/other/place", targetNotFound, "", "", ""},
-		{"/api/v0/files", targetNotFound, "", "", ""},
+		{"/api/v1/files", targetNotFound, "", "", ""},
 	}
 	for _, tc := range cases {
 		got := parseDAVPath(tc.in)

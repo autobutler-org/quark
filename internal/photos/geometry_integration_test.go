@@ -24,7 +24,7 @@ func (h photoHarness) saveGeometry(t *testing.T, body map[string]any) (int, stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := h.do(http.MethodPost, "/api/v0/photos/edit/geometry", string(raw))
+	w := h.do(http.MethodPost, "/api/v1/photos/edit/geometry", string(raw))
 	var resp struct {
 		RelPath string `json:"relPath"`
 	}
@@ -88,7 +88,7 @@ func TestPhotoGeometry_SaveCopyAndRevert(t *testing.T) {
 	if h.metadata(t, rel).OriginalPath == "" {
 		t.Fatal("Save kept no original")
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 	}
 	if h.fileSHA(t, rel) != original {
@@ -141,10 +141,10 @@ func TestPhotoGeometry_Refusals(t *testing.T) {
 	if h.fileSHA(t, "shared/a.jpg") != before {
 		t.Error("a refused edit changed the photo")
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/geometry/preview", `{"relPath":"private/c.jpg"}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/geometry/preview", `{"relPath":"private/c.jpg"}`); w.Code != http.StatusNotFound {
 		t.Errorf("preview of a photo I cannot see = %d, want 404", w.Code)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/geometry/preview", `{"relPath":"shared/a.jpg","geometry":{"vignette":-2}}`); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/geometry/preview", `{"relPath":"shared/a.jpg","geometry":{"vignette":-2}}`); w.Code != http.StatusBadRequest {
 		t.Errorf("preview of a slider past its end = %d, want 400", w.Code)
 	}
 }
@@ -161,7 +161,7 @@ func TestPhotoGeometry_Preview(t *testing.T) {
 		{"as it is", `{"relPath":"shared/a.jpg","maxSide":4}`, 4},
 		{"cropped", `{"relPath":"shared/a.jpg","geometry":{"distortion":1,"cropToClean":true}}`, 7},
 	} {
-		w := h.do(http.MethodPost, "/api/v0/photos/edit/geometry/preview", tc.body)
+		w := h.do(http.MethodPost, "/api/v1/photos/edit/geometry/preview", tc.body)
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" {
 			t.Fatalf("%s: preview = %d %q %s", tc.name, w.Code, w.Header().Get("Content-Type"), w.Body.String())
 		}
@@ -299,7 +299,7 @@ func TestPhotoGeometry_LensProfileMetadataPreviewAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/edit/geometry/preview", string(previewBody)); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/edit/geometry/preview", string(previewBody)); w.Code != http.StatusOK {
 		t.Fatalf("preview with lensProfile = %d %s", w.Code, w.Body.String())
 	}
 

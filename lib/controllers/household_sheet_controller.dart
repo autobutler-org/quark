@@ -17,8 +17,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Nothing is saved to the Quark or to local storage, and no new backend
 /// endpoint is used: the Quark's home address, ID, and `/connect?id=` link
-/// come from `GET /api/v0/identity/connect`, and its name comes from
-/// `GET /api/v0/hostname` with a fallback to the active saved host name or
+/// come from `GET /api/v1/identity/connect`, and its name comes from
+/// `GET /api/v1/hostname` with a fallback to the active saved host name or
 /// home address.
 ///
 /// Service and print calls arrive as injectable function parameters so tests

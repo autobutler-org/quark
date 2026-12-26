@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -91,9 +92,9 @@ class SbomService with AuthenticatedService {
 
   /// Fetch Go SBOM from the backend.
   ///
-  /// api: GET /api/v0/sbom
+  /// api: GET /api/v1/sbom
   static Future<GoSbom> getGoSbom() async {
-    final uri = apiBaseUri.resolve('/api/v0/sbom');
+    final uri = apiBaseUri.resolve('$apiBasePath/sbom');
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'Failed to load Go SBOM');

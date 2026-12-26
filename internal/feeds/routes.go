@@ -26,7 +26,7 @@ type Deps struct {
 	lookup       IPLookup
 }
 
-// NewRouter returns the router for /api/v0/feeds.
+// NewRouter returns the router for /api/v1/feeds.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps}
 }

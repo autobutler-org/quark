@@ -12,14 +12,14 @@ import (
 // screen reads before sign-in, reports the setting.
 func TestSharedScreens_OffUntilAnAdminTurnsItOn(t *testing.T) {
 	public := newSettingsHarness(t)
-	if w := doSettingsReq(public.engine, http.MethodPut, "/api/v0/settings/shared-screens", []byte(`{"enabled":true}`)); w.Code != http.StatusNotFound {
+	if w := doSettingsReq(public.engine, http.MethodPut, "/api/v1/settings/shared-screens", []byte(`{"enabled":true}`)); w.Code != http.StatusNotFound {
 		t.Errorf("PUT on the public router = %d, want 404", w.Code)
 	}
 
 	h := newSettingsHarnessWithAdmin(t)
 	sharedScreens := func() bool {
 		t.Helper()
-		w := doSettingsReq(h.engine, http.MethodGet, "/api/v0/settings/public", nil)
+		w := doSettingsReq(h.engine, http.MethodGet, "/api/v1/settings/public", nil)
 		var got struct {
 			SharedScreens *bool `json:"sharedScreens"`
 		}
@@ -33,14 +33,14 @@ func TestSharedScreens_OffUntilAnAdminTurnsItOn(t *testing.T) {
 	}
 
 	for _, body := range [][]byte{nil, []byte(`{}`), []byte(`{"enabled":"yes"}`)} {
-		if w := doSettingsReq(h.engine, http.MethodPut, "/api/v0/settings/shared-screens", body); w.Code != http.StatusBadRequest {
+		if w := doSettingsReq(h.engine, http.MethodPut, "/api/v1/settings/shared-screens", body); w.Code != http.StatusBadRequest {
 			t.Errorf("PUT %q = %d, want 400", body, w.Code)
 		}
 	}
 
 	for _, enabled := range []bool{true, false} {
 		raw, _ := json.Marshal(map[string]bool{"enabled": enabled})
-		w := doSettingsReq(h.engine, http.MethodPut, "/api/v0/settings/shared-screens", raw)
+		w := doSettingsReq(h.engine, http.MethodPut, "/api/v1/settings/shared-screens", raw)
 		if w.Code != http.StatusOK {
 			t.Fatalf("PUT enabled=%v = %d: %s", enabled, w.Code, w.Body.String())
 		}

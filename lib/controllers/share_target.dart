@@ -66,7 +66,7 @@ abstract class ShareTarget {
 }
 
 /// Sharing the file or folder at [relPath] on the device [deviceSerial]
-/// through `/api/v0/access` (#1911).
+/// through `/api/v1/access` (#1911).
 ///
 /// The calls default to [SharingService]; tests pass fakes.
 class PathShareTarget extends ShareTarget {

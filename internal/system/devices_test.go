@@ -31,7 +31,7 @@ func newDevicesEngine(t *testing.T) (*gin.Engine, db.Querier) {
 func TestListDevices_Empty(t *testing.T) {
 	engine, _ := newDevicesEngine(t)
 
-	w := testkit.DoGet(engine, "/api/v0/devices")
+	w := testkit.DoGet(engine, "/api/v1/devices")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /devices returned %d: %s", w.Code, w.Body.String())
 	}
@@ -59,7 +59,7 @@ func TestListDevices_ReturnsUpsertedDevices(t *testing.T) {
 		t.Fatalf("UpsertConnectedDevice: %v", err)
 	}
 
-	w := testkit.DoGet(engine, "/api/v0/devices")
+	w := testkit.DoGet(engine, "/api/v1/devices")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /devices returned %d: %s", w.Code, w.Body.String())
 	}
@@ -90,13 +90,13 @@ func TestDeleteDevice_RemovesEntry(t *testing.T) {
 		t.Fatalf("UpsertConnectedDevice: %v", err)
 	}
 
-	w := testkit.DoRequest(engine, http.MethodDelete, fmt.Sprintf("/api/v0/devices/%d", device.ID), nil, "")
+	w := testkit.DoRequest(engine, http.MethodDelete, fmt.Sprintf("/api/v1/devices/%d", device.ID), nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("DELETE returned %d: %s", w.Code, w.Body.String())
 	}
 
 	// Verify gone from listing.
-	w2 := testkit.DoGet(engine, "/api/v0/devices")
+	w2 := testkit.DoGet(engine, "/api/v1/devices")
 	var devices []system.ConnectedDeviceJSON
 	json.Unmarshal(w2.Body.Bytes(), &devices)
 	if len(devices) != 0 {
@@ -109,7 +109,7 @@ func TestDeleteDevice_RemovesEntry(t *testing.T) {
 func TestDeleteDevice_InvalidID(t *testing.T) {
 	engine, _ := newDevicesEngine(t)
 
-	w := testkit.DoRequest(engine, http.MethodDelete, "/api/v0/devices/not-a-number", nil, "")
+	w := testkit.DoRequest(engine, http.MethodDelete, "/api/v1/devices/not-a-number", nil, "")
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
@@ -129,7 +129,7 @@ func TestListDevices_RequestCountIncrementsOnUpsert(t *testing.T) {
 	queries.UpsertConnectedDevice(ctx, params)
 	queries.UpsertConnectedDevice(ctx, params)
 
-	w := testkit.DoGet(engine, "/api/v0/devices")
+	w := testkit.DoGet(engine, "/api/v1/devices")
 	var devices []system.ConnectedDeviceJSON
 	json.Unmarshal(w.Body.Bytes(), &devices)
 	if len(devices) != 1 {
@@ -148,7 +148,7 @@ func TestListDevices_MarksCallersRowCurrent(t *testing.T) {
 	ctx := context.Background()
 
 	const userAgent = "Mozilla/5.0 (this browser)"
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/devices", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/devices", nil)
 	req.Header.Set("User-Agent", userAgent)
 	// httptest.NewRequest's RemoteAddr, which is what gin's ClientIP reports
 	// when no proxy header is set.
@@ -205,7 +205,7 @@ func TestListDevices_DistinctIPAndUA(t *testing.T) {
 					t.Fatalf("UpsertConnectedDevice(%v): %v", pair, err)
 				}
 			}
-			w := testkit.DoGet(engine, "/api/v0/devices")
+			w := testkit.DoGet(engine, "/api/v1/devices")
 			if w.Code != http.StatusOK {
 				t.Fatalf("GET /devices = %d: %s", w.Code, w.Body.String())
 			}

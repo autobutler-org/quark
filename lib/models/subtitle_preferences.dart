@@ -2,7 +2,7 @@ import 'package:quark_widgets/quark_widgets.dart'
     show SubtitleAppearance, SubtitleColor, SubtitleEdge, SubtitleSize;
 
 /// The subtitle choices that follow the account: the `subtitles` object of
-/// `/api/v0/settings/me`.
+/// `/api/v1/settings/me`.
 class SubtitlePreferences {
   /// Creates preferences; the defaults are subtitles off, medium white
   /// outlined text.

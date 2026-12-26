@@ -52,7 +52,7 @@ func newTimelineEngine(t *testing.T) *gin.Engine {
 
 func getTimeline(t *testing.T, engine *gin.Engine, query string) photos.PhotoTimelineResponse {
 	t.Helper()
-	w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos/timeline?"+query, nil)
+	w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos/timeline?"+query, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("timeline returned %d: %s", w.Code, w.Body.String())
 	}
@@ -97,7 +97,7 @@ func TestGetPhotoTimeline_RefusesWhatHasNoMonths(t *testing.T) {
 	for _, query := range []string{
 		"sort=name", "sort=size", "utcOffset=900", "utcOffset=east", "collection=nope",
 	} {
-		w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos/timeline?"+query, nil)
+		w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos/timeline?"+query, nil)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400: %s", query, w.Code, w.Body.String())
 		}

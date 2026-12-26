@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 
@@ -55,7 +56,7 @@ void main() {
     expect(await AuthService.isReachable('http://cabin.local:8080'), isTrue);
     expect(
       client.requested.single.toString(),
-      'http://cabin.local:8080/api/v0/auth/status',
+      'http://cabin.local:8080$apiBasePath/auth/status',
     );
   });
 

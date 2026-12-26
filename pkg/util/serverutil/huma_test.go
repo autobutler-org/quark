@@ -37,10 +37,10 @@ func TestNewHumaAPI_ServesOpenAPI31AndTypedRoutes(t *testing.T) {
 	engine := gin.New()
 	api := serverutil.NewHumaAPI(engine, serverutil.HumaConfig{
 		Title:   "Quark API",
-		Version: "v0",
+		Version: "v1",
 	})
 	policies := serverutil.NewRoutePolicies()
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 
 	router := &sampleRouter{
 		routes: []*serverutil.Route{
@@ -81,9 +81,9 @@ func TestNewHumaAPI_ServesOpenAPI31AndTypedRoutes(t *testing.T) {
 
 	// Typed Huma route succeeds and returns JSON.
 	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/widgets/42", nil))
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/widgets/42", nil))
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/widgets/42 status = %d, body = %s", w.Code, w.Body.String())
+		t.Fatalf("GET /api/v1/widgets/42 status = %d, body = %s", w.Code, w.Body.String())
 	}
 	var got sampleWidget
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
@@ -95,9 +95,9 @@ func TestNewHumaAPI_ServesOpenAPI31AndTypedRoutes(t *testing.T) {
 
 	// Typed Huma route maps *HttpError to Quark's {"error":"..."} wire shape.
 	wErr := httptest.NewRecorder()
-	engine.ServeHTTP(wErr, httptest.NewRequest(http.MethodGet, "/api/v0/widgets/404", nil))
+	engine.ServeHTTP(wErr, httptest.NewRequest(http.MethodGet, "/api/v1/widgets/404", nil))
 	if wErr.Code != http.StatusNotFound {
-		t.Fatalf("GET /api/v0/widgets/404 status = %d, want 404", wErr.Code)
+		t.Fatalf("GET /api/v1/widgets/404 status = %d, want 404", wErr.Code)
 	}
 	if !strings.Contains(wErr.Header().Get("Content-Type"), "application/json") {
 		t.Fatalf("error Content-Type = %q, want application/json", wErr.Header().Get("Content-Type"))
@@ -129,20 +129,20 @@ func TestNewHumaAPI_ServesOpenAPI31AndTypedRoutes(t *testing.T) {
 	if !strings.HasPrefix(spec.OpenAPI, "3.1") {
 		t.Fatalf("openapi version = %q, want 3.1.x", spec.OpenAPI)
 	}
-	widgetOp := spec.Paths["/api/v0/widgets/{id}"]["get"]
+	widgetOp := spec.Paths["/api/v1/widgets/{id}"]["get"]
 	if widgetOp.Summary != "Get a widget" || len(widgetOp.Security) == 0 {
 		t.Fatalf("widget op = %+v, want summary and BearerAuth security", widgetOp)
 	}
-	publicOp := spec.Paths["/api/v0/public/{filePath}"]["get"]
+	publicOp := spec.Paths["/api/v1/public/{filePath}"]["get"]
 	if publicOp.Summary != "Public wildcard" || len(publicOp.Security) != 0 {
 		t.Fatalf("public op = %+v, want summary and empty security", publicOp)
 	}
 
 	// RoutePolicies recorded the exact Gin paths.
-	if policies.Lookup(http.MethodGet, "/api/v0/widgets/:id").AuthExempt {
+	if policies.Lookup(http.MethodGet, "/api/v1/widgets/:id").AuthExempt {
 		t.Fatalf("widgets route should not be auth exempt")
 	}
-	if !policies.Lookup(http.MethodGet, "/api/v0/public/*filePath").AuthExempt {
+	if !policies.Lookup(http.MethodGet, "/api/v1/public/*filePath").AuthExempt {
 		t.Fatalf("public route should be auth exempt")
 	}
 }

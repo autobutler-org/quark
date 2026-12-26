@@ -38,7 +38,7 @@ class HealthBody extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onManageHosts;
 
-  /// Optional capability report from `GET /api/v0/doctor`. When null (such as
+  /// Optional capability report from `GET /api/v1/doctor`. When null (such as
   /// on an older backend that returns 404), the Features section is hidden.
   final DoctorReport? doctorReport;
 

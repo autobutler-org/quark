@@ -11,6 +11,7 @@ import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/pages/photo_markup_page.dart';
 import 'package:quark/pages/photo_retouch_page.dart';
 import 'package:quark/pages/raw_develop_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_quark_http.dart';
@@ -33,7 +34,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     answerWith((request) {
-      if (request.url.path == '/api/v0/photos/metadata') {
+      if (request.url.path == '$apiBasePath/photos/metadata') {
         return http.Response(
           jsonEncode({
             'fileName': 'beach.png',

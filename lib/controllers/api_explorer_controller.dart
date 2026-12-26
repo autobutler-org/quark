@@ -245,8 +245,8 @@ ApiEndpointItem _toItem(model.ApiEndpoint endpoint) {
 }
 
 /// The key-safe id of the endpoint [method] [path]: lower case, every run of
-/// anything but a letter or digit one `_`, so `GET /api/v0/albums/{id}` is
-/// `get_api_v0_albums_id`.
+/// anything but a letter or digit one `_`, so `GET /api/v1/albums/{id}` is
+/// `get_api_v1_albums_id`.
 @visibleForTesting
 String apiEndpointId(String method, String path) => '$method $path'
     .toLowerCase()

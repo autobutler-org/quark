@@ -34,7 +34,7 @@ func TestSetupAuth_MakesTheFounderAHomeInTheFilesNamespace(t *testing.T) {
 	registry, files := testkit.NewMemRegistry(t)
 	engine := newSetupEngine(t, registry)
 
-	w := postJSON(engine, "/api/v0/auth/setup", map[string]string{"username": "owner", "authKey": dbtest.AuthKey("long-enough")})
+	w := postJSON(engine, "/api/v1/auth/setup", map[string]string{"username": "owner", "authKey": dbtest.AuthKey("long-enough")})
 	if w.Code != http.StatusOK {
 		t.Fatalf("setup = %d: %s", w.Code, w.Body.String())
 	}
@@ -48,11 +48,11 @@ func TestSetupAuth_MakesTheFounderAHomeInTheFilesNamespace(t *testing.T) {
 func TestSetupAuth_NoFilesNamespaceIsAServerError(t *testing.T) {
 	engine := newSetupEngine(t, vfs.NewRegistry())
 
-	w := postJSON(engine, "/api/v0/auth/setup", map[string]string{"username": "owner", "authKey": dbtest.AuthKey("long-enough")})
+	w := postJSON(engine, "/api/v1/auth/setup", map[string]string{"username": "owner", "authKey": dbtest.AuthKey("long-enough")})
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("setup = %d: %s, want 500", w.Code, w.Body.String())
 	}
-	status := getPath(engine, "/api/v0/auth/status")
+	status := getPath(engine, "/api/v1/auth/status")
 	if status.Code != http.StatusOK || decodeBody(t, status)["setup"] != false {
 		t.Errorf("status after a refused setup = %d %s, want setup false", status.Code, status.Body.String())
 	}

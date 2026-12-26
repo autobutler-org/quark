@@ -6,6 +6,6 @@ class CalendarSearchConfig {
   /// becomes one request instead of one per keystroke.
   static const Duration searchDebounce = Duration(milliseconds: 300);
 
-  /// Shortest trimmed query sent to `GET /api/v0/calendar/events/search`.
+  /// Shortest trimmed query sent to `GET /api/v1/calendar/events/search`.
   static const int minQueryLength = 2;
 }

@@ -1,4 +1,4 @@
-// Package gdrive serves /api/v0/gdrive/* and copies a user's Google Drive
+// Package gdrive serves /api/v1/gdrive/* and copies a user's Google Drive
 // ("My Drive") library onto a Quark storage drive as a one-time snapshot (#3985).
 //
 // The import lists owned, non-trashed Drive files in one paginated files.list

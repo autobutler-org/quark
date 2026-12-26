@@ -11,7 +11,7 @@ class HostnameStatus {
     this.reason,
   });
 
-  /// Reads `GET` or `PUT /api/v0/hostname`, or the data of a
+  /// Reads `GET` or `PUT /api/v1/hostname`, or the data of a
   /// `hostname_changed` event, which carries the two names only.
   factory HostnameStatus.fromJson(Map<String, dynamic> json) => HostnameStatus(
     available: json['available'] as bool? ?? false,

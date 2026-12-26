@@ -124,7 +124,7 @@ func newScaleHarness(t *testing.T, n int) scaleHarness {
 		c = ctxutil.With(c, "principal", accessutil.System)
 		c.Next()
 	})
-	serverutil.RegisterRouterWithGroup(h.engine.Group("/api/v0"), photos.NewRouter(photos.Deps{
+	serverutil.RegisterRouterWithGroup(h.engine.Group("/api/v1"), photos.NewRouter(photos.Deps{
 		Database:    dbtest.NewDB(t),
 		Storage:     svc,
 		VFSRegistry: registry,
@@ -159,7 +159,7 @@ func withExifDate(plain []byte, taken time.Time) []byte {
 // list fetches one page of GET /photos.
 func (h scaleHarness) list(t *testing.T, query string, offset, limit int) photos.PaginatedPhotosResponse {
 	t.Helper()
-	path := fmt.Sprintf("/api/v0/photos?%s&offset=%d&limit=%d", query, offset, limit)
+	path := fmt.Sprintf("/api/v1/photos?%s&offset=%d&limit=%d", query, offset, limit)
 	w := httptest.NewRecorder()
 	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 	if w.Code != http.StatusOK {

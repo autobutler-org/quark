@@ -19,7 +19,7 @@ func TestRoutePolicies_RegisterAndLookup(t *testing.T) {
 		c.Next()
 	})
 
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 	policies.RegisterRoute(group, ApiRoute(http.MethodPost, "/auth/login", func(*gin.Context) *Response {
 		return Ok()
 	}, WithAuthExempt(), WithAuthRateLimit()))
@@ -41,12 +41,12 @@ func TestRoutePolicies_RegisterAndLookup(t *testing.T) {
 		target string
 		want   RoutePolicy
 	}{
-		{http.MethodPost, "/api/v0/auth/login", RoutePolicy{AuthExempt: true, AuthRateLimit: true}},
-		{http.MethodGet, "/api/v0/thumbnails/a/b.png", RoutePolicy{QueryToken: true}},
-		{http.MethodGet, "/api/v0/files/download?filePath=a.txt", RoutePolicy{QueryToken: true, DownloadToken: true}},
-		{http.MethodGet, "/api/v0/vault/key", RoutePolicy{}},
-		{http.MethodPut, "/api/v0/vault/key", RoutePolicy{AuthRateLimit: true}},
-		{http.MethodGet, "/api/v0/unknown", RoutePolicy{}},
+		{http.MethodPost, "/api/v1/auth/login", RoutePolicy{AuthExempt: true, AuthRateLimit: true}},
+		{http.MethodGet, "/api/v1/thumbnails/a/b.png", RoutePolicy{QueryToken: true}},
+		{http.MethodGet, "/api/v1/files/download?filePath=a.txt", RoutePolicy{QueryToken: true, DownloadToken: true}},
+		{http.MethodGet, "/api/v1/vault/key", RoutePolicy{}},
+		{http.MethodPut, "/api/v1/vault/key", RoutePolicy{AuthRateLimit: true}},
+		{http.MethodGet, "/api/v1/unknown", RoutePolicy{}},
 	}
 	for _, tc := range cases {
 		seenPolicy = RoutePolicy{}

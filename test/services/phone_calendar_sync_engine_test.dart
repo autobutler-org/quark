@@ -270,7 +270,7 @@ class FakePhoneCalendar implements PhoneCalendar {
   }
 }
 
-/// In-memory fake of Quark's `/api/v0/calendar/*` server endpoints with
+/// In-memory fake of Quark's `/api/v1/calendar/*` server endpoints with
 /// monotonic `syncVersion`, scope-encoded cursors, `clientUid` deduplication,
 /// soft-delete/restore, and `409` optimistic concurrency checks.
 class FakeQuarkCalendarServer {

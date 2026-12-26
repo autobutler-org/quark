@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/chat_admin.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 
@@ -19,10 +20,10 @@ class ChatAdminService with AuthenticatedService {
   /// Fetches named-channel metadata, aggregate storage, key-grant health, and
   /// active household members.
   ///
-  /// api: GET /api/v0/chat/admin/overview
+  /// api: GET /api/v1/chat/admin/overview
   static Future<ChatAdminOverview> getOverview() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/chat/admin/overview'),
+      apiBaseUri.resolve('$apiBasePath/chat/admin/overview'),
     );
     throwUnlessOk(
       response,
@@ -34,7 +35,7 @@ class ChatAdminService with AuthenticatedService {
 
   /// Pages recent named-channel metadata events newest first.
   ///
-  /// api: GET /api/v0/chat/admin/events
+  /// api: GET /api/v1/chat/admin/events
   static Future<ChatAdminEventsPage> listEvents({
     int? before,
     int limit = 50,
@@ -44,7 +45,7 @@ class ChatAdminService with AuthenticatedService {
       if (before != null && before > 0) 'before': '$before',
     };
     final uri = apiBaseUri
-        .resolve('/api/v0/chat/admin/events')
+        .resolve('$apiBasePath/chat/admin/events')
         .replace(queryParameters: query);
     final response = await instance.authenticatedGet(uri);
     throwUnlessOk(
@@ -58,14 +59,14 @@ class ChatAdminService with AuthenticatedService {
   /// Grants full Owner permissions on named channel [channelId] to active
   /// account [userId], recording a visible channel event.
   ///
-  /// api: POST /api/v0/chat/admin/channels/{id}/transfer-ownership
+  /// api: POST /api/v1/chat/admin/channels/{id}/transfer-ownership
   static Future<ChatAdminTransferOwnershipResult> transferChannelOwnership(
     int channelId, {
     required int userId,
   }) async {
     final response = await instance.authenticatedPost(
       apiBaseUri.resolve(
-        '/api/v0/chat/admin/channels/$channelId/transfer-ownership',
+        '$apiBasePath/chat/admin/channels/$channelId/transfer-ownership',
       ),
       headers: _jsonHeaders,
       body: jsonEncode({'userId': userId}),
@@ -82,14 +83,14 @@ class ChatAdminService with AuthenticatedService {
   /// channels, optionally handing sole-owner channels to
   /// [transferOwnershipToUserId] first.
   ///
-  /// api: POST /api/v0/chat/admin/users/{userId}/remove-from-channels
+  /// api: POST /api/v1/chat/admin/users/{userId}/remove-from-channels
   static Future<ChatAdminRemoveUserResult> removeUserFromChannels(
     int userId, {
     int? transferOwnershipToUserId,
   }) async {
     final response = await instance.authenticatedPost(
       apiBaseUri.resolve(
-        '/api/v0/chat/admin/users/$userId/remove-from-channels',
+        '$apiBasePath/chat/admin/users/$userId/remove-from-channels',
       ),
       headers: _jsonHeaders,
       body: jsonEncode({

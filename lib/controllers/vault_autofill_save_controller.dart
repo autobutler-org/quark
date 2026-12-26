@@ -20,7 +20,7 @@ import 'package:sodium/sodium_sumo.dart' show SecureKey;
 
 /// Handles "save a new login" requests bridged from Android's
 /// `AutofillSaveActivity` into Dart's existing vault crypto, item creation
-/// (`POST /api/v0/vault/items`), and shared ciphertext cache (#3602).
+/// (`POST /api/v1/vault/items`), and shared ciphertext cache (#3602).
 ///
 /// Works in both modes:
 /// - **Foreground / live app**: started by `_startServices()` in `lib/main.dart`,
@@ -36,7 +36,7 @@ import 'package:sodium/sodium_sumo.dart' show SecureKey;
 ///   vault is never written with a stale key) or a valid Quark password that
 ///   opens the account's stored wrap.
 /// - Sends only XChaCha20-Poly1305 ciphertext, nonce, and `formatVersion: 1`
-///   through the existing `POST /api/v0/vault/items` endpoint.
+///   through the existing `POST /api/v1/vault/items` endpoint.
 /// - Disposes `SecureKey` and wipes raw key bytes in `finally`.
 /// - Never logs passwords, usernames, URLs, or vault keys.
 class VaultAutofillSaveController {
@@ -176,7 +176,7 @@ class VaultAutofillSaveController {
   }
 
   /// Verifies the user's unlock proof, encrypts the new login as Plaintext
-  /// Layout 1 via `AccountCrypto`, uploads it via `POST /api/v0/vault/items`,
+  /// Layout 1 via `AccountCrypto`, uploads it via `POST /api/v1/vault/items`,
   /// and refreshes the shared autofill ciphertext cache.
   Future<VaultAutofillSaveResult> handleSave(
     VaultAutofillSaveRequest request,

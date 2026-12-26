@@ -2,16 +2,17 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/user_account.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The account routes an admin uses, under `/api/v0/admin`, and the
+/// The account routes an admin uses, under `/api/v1/admin`, and the
 /// access-requests setting. The Quark answers anyone else with 403.
 ///
-/// Also profile pictures and account preferences under `/api/v0/users`, which
+/// Also profile pictures and account preferences under `/api/v1/users`, which
 /// every signed-in user may call: [avatarUrl], [setAvatar], [removeAvatar],
 /// [setMyLandingApp], and [setMyPinnedApps].
 ///
@@ -26,10 +27,10 @@ class UsersService with AuthenticatedService {
 
   /// Every account on the Quark, pending requests included.
   ///
-  /// api: GET /api/v0/admin/users
+  /// api: GET /api/v1/admin/users
   static Future<List<UserAccount>> list() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/admin/users'),
+      apiBaseUri.resolve('$apiBasePath/admin/users'),
     );
     _check(response, 'list accounts');
     return (jsonDecode(response.body) as List? ?? const [])
@@ -40,10 +41,10 @@ class UsersService with AuthenticatedService {
 
   /// Makes [username] an admin. Only an active account can be promoted.
   ///
-  /// api: PUT /api/v0/admin/promote/{username}
+  /// api: PUT /api/v1/admin/promote/{username}
   static Future<void> promote(String username) async {
     final response = await instance.authenticatedPut(
-      _accountUri('/api/v0/admin/promote', username),
+      _accountUri('$apiBasePath/admin/promote', username),
     );
     _check(response, 'promote $username');
   }
@@ -51,10 +52,10 @@ class UsersService with AuthenticatedService {
   /// Stops [username] being an admin. Refused while they are the last active
   /// admin.
   ///
-  /// api: PUT /api/v0/admin/demote/{username}
+  /// api: PUT /api/v1/admin/demote/{username}
   static Future<void> demote(String username) async {
     final response = await instance.authenticatedPut(
-      _accountUri('/api/v0/admin/demote', username),
+      _accountUri('$apiBasePath/admin/demote', username),
     );
     _check(response, 'demote $username', lastAdminGuard: true);
   }
@@ -65,7 +66,7 @@ class UsersService with AuthenticatedService {
   /// account; omitted, it follows the default apps (#5132).
   /// Optional [landingApp] sets which granted app they open on (#4120).
   ///
-  /// api: PUT /api/v0/admin/approve/{username}
+  /// api: PUT /api/v1/admin/approve/{username}
   static Future<void> approve(
     String username, {
     List<String>? apps,
@@ -73,7 +74,7 @@ class UsersService with AuthenticatedService {
   }) async {
     final hasBody = apps != null || landingApp != null;
     final response = await instance.authenticatedPut(
-      _accountUri('/api/v0/admin/approve', username),
+      _accountUri('$apiBasePath/admin/approve', username),
       headers: hasBody ? const {'Content-Type': 'application/json'} : null,
       body: hasBody
           ? jsonEncode({'apps': ?apps, 'landingApp': ?landingApp})
@@ -84,10 +85,10 @@ class UsersService with AuthenticatedService {
 
   /// Denies the pending request from [username]. The username is free again.
   ///
-  /// api: PUT /api/v0/admin/deny/{username}
+  /// api: PUT /api/v1/admin/deny/{username}
   static Future<void> deny(String username) async {
     final response = await instance.authenticatedPut(
-      _accountUri('/api/v0/admin/deny', username),
+      _accountUri('$apiBasePath/admin/deny', username),
     );
     _check(response, 'deny $username');
   }
@@ -96,20 +97,20 @@ class UsersService with AuthenticatedService {
   /// but cannot sign in, and its sessions end. Refused for your own account,
   /// and while it is the last active admin.
   ///
-  /// api: PUT /api/v0/admin/disable/{username}
+  /// api: PUT /api/v1/admin/disable/{username}
   static Future<void> disable(String username) async {
     final response = await instance.authenticatedPut(
-      _accountUri('/api/v0/admin/disable', username),
+      _accountUri('$apiBasePath/admin/disable', username),
     );
     _check(response, 'disable $username', lastAdminGuard: true);
   }
 
   /// Turns [username]'s account back on, with everything it had.
   ///
-  /// api: PUT /api/v0/admin/enable/{username}
+  /// api: PUT /api/v1/admin/enable/{username}
   static Future<void> enable(String username) async {
     final response = await instance.authenticatedPut(
-      _accountUri('/api/v0/admin/enable', username),
+      _accountUri('$apiBasePath/admin/enable', username),
     );
     _check(response, 'enable $username');
   }
@@ -119,10 +120,10 @@ class UsersService with AuthenticatedService {
   /// moved. Refused for your own account, and while it is the last active
   /// admin.
   ///
-  /// api: DELETE /api/v0/admin/users/{username}
+  /// api: DELETE /api/v1/admin/users/{username}
   static Future<int> delete(String username) async {
     final response = await instance.authenticatedDelete(
-      _accountUri('/api/v0/admin/users', username),
+      _accountUri('$apiBasePath/admin/users', username),
     );
     _check(response, 'delete $username', lastAdminGuard: true);
     final body = jsonDecode(response.body);
@@ -139,10 +140,10 @@ class UsersService with AuthenticatedService {
   /// Turns account requests on or off, and returns the setting the Quark
   /// saved.
   ///
-  /// api: PUT /api/v0/settings/access-requests
+  /// api: PUT /api/v1/settings/access-requests
   static Future<bool> setAccessRequestsEnabled(bool enabled) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/settings/access-requests'),
+      apiBaseUri.resolve('$apiBasePath/settings/access-requests'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'enabled': enabled}),
     );
@@ -161,7 +162,7 @@ class UsersService with AuthenticatedService {
   /// app there gives it one (#2430). A taken username or an existing home is a
   /// 409 whose text the Quark writes, passed on as is.
   ///
-  /// api: POST /api/v0/admin/users
+  /// api: POST /api/v1/admin/users
   static Future<UserAccount> create({
     required String username,
     required String password,
@@ -174,7 +175,7 @@ class UsersService with AuthenticatedService {
       use: AuthSecretUse.newCredential,
     );
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/admin/users'),
+      apiBaseUri.resolve('$apiBasePath/admin/users'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'username': username,
@@ -197,7 +198,7 @@ class UsersService with AuthenticatedService {
   /// only the landing app (#5132). Returns the canonical list of granted app
   /// ids saved by the Quark.
   ///
-  /// api: PUT /api/v0/admin/users/{username}/apps
+  /// api: PUT /api/v1/admin/users/{username}/apps
   static Future<List<String>> setApps(
     String username,
     List<String>? apps, {
@@ -206,7 +207,7 @@ class UsersService with AuthenticatedService {
   }) async {
     final response = await instance.authenticatedPut(
       apiBaseUri.resolve(
-        '/api/v0/admin/users/${Uri.encodeComponent(username)}/apps',
+        '$apiBasePath/admin/users/${Uri.encodeComponent(username)}/apps',
       ),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
@@ -227,11 +228,11 @@ class UsersService with AuthenticatedService {
   /// Has [username] follow the Quark's default apps again (#5132), giving it
   /// exactly the default apps now and every later change to them.
   ///
-  /// api: DELETE /api/v0/admin/users/{username}/apps
+  /// api: DELETE /api/v1/admin/users/{username}/apps
   static Future<void> resetApps(String username) async {
     final response = await instance.authenticatedDelete(
       apiBaseUri.resolve(
-        '/api/v0/admin/users/${Uri.encodeComponent(username)}/apps',
+        '$apiBasePath/admin/users/${Uri.encodeComponent(username)}/apps',
       ),
     );
     _check(response, 'reset apps for $username');
@@ -240,10 +241,10 @@ class UsersService with AuthenticatedService {
   /// The Quark's default apps (#5132): the app ids every account that is not
   /// customized can open.
   ///
-  /// api: GET /api/v0/admin/apps/default
+  /// api: GET /api/v1/admin/apps/default
   static Future<List<String>> defaultApps() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/admin/apps/default'),
+      apiBaseUri.resolve('$apiBasePath/admin/apps/default'),
     );
     _check(response, 'read the default apps');
     return _appIds(jsonDecode(response.body));
@@ -253,10 +254,10 @@ class UsersService with AuthenticatedService {
   /// that follows the default can open exactly these from now on. Returns the
   /// canonical list the Quark saved.
   ///
-  /// api: PUT /api/v0/admin/apps/default
+  /// api: PUT /api/v1/admin/apps/default
   static Future<List<String>> setDefaultApps(List<String> apps) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/admin/apps/default'),
+      apiBaseUri.resolve('$apiBasePath/admin/apps/default'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'apps': apps}),
     );
@@ -276,10 +277,10 @@ class UsersService with AuthenticatedService {
   /// Not app-gated, so any signed-in account can set or clear its own choice.
   /// Returns the normalized app id stored by the Quark, or null for automatic.
   ///
-  /// api: PUT /api/v0/users/me/landing-app
+  /// api: PUT /api/v1/users/me/landing-app
   static Future<String?> setMyLandingApp(String? appId) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/users/me/landing-app'),
+      apiBaseUri.resolve('$apiBasePath/users/me/landing-app'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'landingApp': appId}),
     );
@@ -297,10 +298,10 @@ class UsersService with AuthenticatedService {
   /// Not app-gated, so any signed-in account can update its own pins. Returns
   /// the normalized ordered app ids stored by the Quark.
   ///
-  /// api: PUT /api/v0/users/me/landing-app
+  /// api: PUT /api/v1/users/me/landing-app
   static Future<List<String>> setMyPinnedApps(List<String> appIds) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/users/me/landing-app'),
+      apiBaseUri.resolve('$apiBasePath/users/me/landing-app'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'pinnedApps': appIds}),
     );
@@ -324,11 +325,11 @@ class UsersService with AuthenticatedService {
   /// [setAvatar]'s return), added as `v` so a changed picture is a new URL and
   /// no image cache serves the old one. A user with no picture is a 404.
   ///
-  /// api: GET /api/v0/users/{id}/avatar
+  /// api: GET /api/v1/users/{id}/avatar
   static Uri avatarUrl(int userId, {int? version}) {
     final token = AppSettings.instance.bearerToken;
     return apiBaseUri
-        .resolve('/api/v0/users/$userId/avatar')
+        .resolve('$apiBasePath/users/$userId/avatar')
         .replace(
           queryParameters: {
             if (version != null) 'v': '$version',
@@ -345,7 +346,7 @@ class UsersService with AuthenticatedService {
   /// Over [maxAvatarBytes] throws [Errors.avatarTooLarge] without sending
   /// anything. A refusal is an [ApiException] that [Errors.avatar] reads.
   ///
-  /// api: PUT /api/v0/users/me/avatar
+  /// api: PUT /api/v1/users/me/avatar
   static Future<int> setAvatar({
     required Stream<List<int>> bytes,
     required int length,
@@ -356,7 +357,7 @@ class UsersService with AuthenticatedService {
     }
     final request = http.MultipartRequest(
       'PUT',
-      apiBaseUri.resolve('/api/v0/users/me/avatar'),
+      apiBaseUri.resolve('$apiBasePath/users/me/avatar'),
     )..files.add(http.MultipartFile('file', bytes, length, filename: filename));
     final response = await http.Response.fromStream(
       await instance.authenticatedSend(request),
@@ -379,10 +380,10 @@ class UsersService with AuthenticatedService {
   /// Removes the signed-in user's profile picture; apps fall back to
   /// initials. Removing a picture that isn't there succeeds.
   ///
-  /// api: DELETE /api/v0/users/me/avatar
+  /// api: DELETE /api/v1/users/me/avatar
   static Future<void> removeAvatar() async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/users/me/avatar'),
+      apiBaseUri.resolve('$apiBasePath/users/me/avatar'),
     );
     if (response.statusCode != 204 && response.statusCode != 200) {
       throw ApiException(response.statusCode, 'remove profile picture');

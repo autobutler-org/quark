@@ -12,12 +12,12 @@ func TestSettingsMe_FeedNotificationsAndQuietHours(t *testing.T) {
 	h := newFeaturesHarness(t)
 
 	body := `{"disabledNotifications":["feed_new_entries"],"notificationQuietHours":{"enabled":true,"startMinute":1320,"endMinute":420,"utcOffsetMinutes":-300}}`
-	w := h.do("member", http.MethodPut, "/api/v0/settings/me", body)
+	w := h.do("member", http.MethodPut, "/api/v1/settings/me", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /settings/me = %d: %s", w.Code, w.Body.String())
 	}
 
-	w = h.do("member", http.MethodGet, "/api/v0/settings/me", "")
+	w = h.do("member", http.MethodGet, "/api/v1/settings/me", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/me = %d: %s", w.Code, w.Body.String())
 	}
@@ -39,7 +39,7 @@ func TestSettingsMe_FeedNotificationsAndQuietHours(t *testing.T) {
 		`{"notificationQuietHours":{"enabled":true,"startMinute":1440,"endMinute":60}}`,
 		`{"notificationQuietHours":{"enabled":true,"startMinute":60,"endMinute":120,"utcOffsetMinutes":900}}`,
 	} {
-		if w := h.do("member", http.MethodPut, "/api/v0/settings/me", bad); w.Code != http.StatusBadRequest {
+		if w := h.do("member", http.MethodPut, "/api/v1/settings/me", bad); w.Code != http.StatusBadRequest {
 			t.Errorf("PUT %s = %d, want 400: %s", bad, w.Code, w.Body.String())
 		}
 	}

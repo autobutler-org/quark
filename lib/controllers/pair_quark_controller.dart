@@ -9,7 +9,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// State behind the page a scanned or opened pairing link
 /// (`<home address>/connect?id=<Quark ID>`) lands on (#4873).
 ///
-/// Parses the link, challenges `GET /api/v0/identity` with a fresh random
+/// Parses the link, challenges `GET /api/v1/identity` with a fresh random
 /// challenge, verifies that the presented key's Quark ID matches `id` and that
 /// its signature verifies, and only then saves the address and pins the public
 /// key on its `HostEntry`. Any mismatch or verification error saves nothing

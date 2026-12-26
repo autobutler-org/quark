@@ -7,7 +7,7 @@ import '../support/pump.dart';
 /// The calendar link panel (#4872): each state it shows, the buttons each
 /// state offers and the callbacks they fire, and its layout on a phone.
 const _url =
-    'https://quark.local/api/v0/calendar/ical?calendarKey=AbCdEfGhIjKlMnOp.'
+    'https://quark.local/api/v1/calendar/ical?calendarKey=AbCdEfGhIjKlMnOp.'
     'Secret0123456789Secret0123456789Secret01234567';
 
 void main() {

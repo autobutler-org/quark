@@ -3,7 +3,7 @@
  *
  * Plain ES5 plus Promise and fetch, no framework, so it runs in a browser that is a few years old on a slow
  * chip. It signs in as the person using the screen, lists that account's albums, and loops one of them. It only
- * calls the existing /api/v0 routes. Several albums can play together (#4721), each photo once.
+ * calls the existing /api/v1 routes. Several albums can play together (#4721), each photo once.
  *
  * Signing in starts with a QR code (#3435): a signed-in phone scans it and approves, and the screen gets a
  * view-only session of the phone's account that can show photos and its own events and nothing else. A username
@@ -28,7 +28,7 @@
 (function (root) {
   'use strict';
 
-  var API = '/api/v0';
+  var API = '/api/v1';
   var STORE = 'quarkFrame';
   var DEFAULT_INTERVAL = 15;
   var REFRESH_MS = 10 * 60 * 1000;

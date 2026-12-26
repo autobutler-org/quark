@@ -109,7 +109,7 @@ func snapshot(t *testing.T, source *db.DatabaseSqlc, driveDir string) {
 // restoreChatBody restores the chat from the request body as the admin.
 func restoreChatBody(engine restoreEngine, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/storage/devices/snapshot-backup/restore-chat",
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-chat",
 		strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(w, req)

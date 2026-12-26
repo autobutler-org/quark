@@ -19,7 +19,7 @@ abstract class PushBridge {
 
   /// Stores the minimal context (`baseUrl`, `wakeToken`, optional
   /// `pinnedCertSha256`) in the push-isolated Keychain group so
-  /// `NotificationServiceExtension` can call `GET /api/v0/push/wake-summary`
+  /// `NotificationServiceExtension` can call `GET /api/v1/push/wake-summary`
   /// without ever accessing session tokens, chat keys, or vault keys.
   Future<void> saveWakeContext({
     required String baseUrl,

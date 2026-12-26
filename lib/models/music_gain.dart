@@ -1,4 +1,4 @@
-/// A track's ReplayGain values, as `GET /api/v0/music/gain` reads them from
+/// A track's ReplayGain values, as `GET /api/v1/music/gain` reads them from
 /// its tags (#4765). Gains are in decibels, negative for a track louder than
 /// the ReplayGain reference; peaks are in full scale. Each is null when the
 /// file does not carry it.
@@ -10,7 +10,7 @@ class MusicGain {
     this.albumPeak,
   });
 
-  /// Reads `GET /api/v0/music/gain`'s `gain`.
+  /// Reads `GET /api/v1/music/gain`'s `gain`.
   factory MusicGain.fromJson(Map<String, dynamic> json) => MusicGain(
     trackGainDb: (json['trackGainDb'] as num?)?.toDouble(),
     trackPeak: (json['trackPeak'] as num?)?.toDouble(),

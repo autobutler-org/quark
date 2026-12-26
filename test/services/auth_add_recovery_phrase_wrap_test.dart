@@ -8,6 +8,7 @@ import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -23,7 +24,7 @@ import '../support/secure_storage.dart';
 
 /// #3530: accounts whose chat identity or vault key was created without a
 /// recovery-phrase wrap can confirm their password and recovery phrase via
-/// `PUT /api/v0/auth/recovery-key` (`currentRecoveryKey`), keep both across
+/// `PUT /api/v1/auth/recovery-key` (`currentRecoveryKey`), keep both across
 /// account recovery without rotating the phrase, and never leak secrets to the
 /// Quark.
 void main() {
@@ -106,7 +107,7 @@ void main() {
         };
 
     final inner = MockClient((request) async {
-      if (request.url.path == '/api/v0/auth/recovery-key' &&
+      if (request.url.path == '$apiBasePath/auth/recovery-key' &&
           request.method == 'PUT') {
         putRequests.add(request);
         final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -134,7 +135,7 @@ void main() {
         }
         return http.Response('', 204);
       }
-      if (request.url.path == '/api/v0/auth/recover' &&
+      if (request.url.path == '$apiBasePath/auth/recover' &&
           request.method == 'POST') {
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         if (body['recoveryKey'] != expectedRecoveryKey) {

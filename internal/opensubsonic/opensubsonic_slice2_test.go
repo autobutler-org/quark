@@ -192,10 +192,10 @@ func TestOpenSubsonicPlaylistsCRUDAndQuarkParity(t *testing.T) {
 		t.Fatalf("createPlaylist events = %+v, want EventUpload + EventMusicLibraryChanged", published)
 	}
 
-	// Verify Quark's own /api/v0/music/playlists sees the playlist immediately.
-	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v0/music/playlists/Road%20Trip", f.aliceToken, nil)
+	// Verify Quark's own /api/v1/music/playlists sees the playlist immediately.
+	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v1/music/playlists/Road%20Trip", f.aliceToken, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/music/playlists/Road Trip status = %d (%s)", w.Code, w.Body.String())
+		t.Fatalf("GET /api/v1/music/playlists/Road Trip status = %d (%s)", w.Code, w.Body.String())
 	}
 	quarkPL := testkit.DecodeJSON[music.Playlist](t, w)
 	if quarkPL.Name != "Road Trip" || len(quarkPL.Tracks) != 2 {
@@ -335,7 +335,7 @@ func TestOpenSubsonicPlaylistsCRUDAndQuarkParity(t *testing.T) {
 	if !hasEventKind(published, eventbus.EventDelete) || !hasEventKind(published, eventbus.EventMusicLibraryChanged) {
 		t.Fatalf("deletePlaylist events = %+v, want EventDelete + EventMusicLibraryChanged", published)
 	}
-	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v0/music/playlists/Road%20Trip%20Deluxe", f.aliceToken, nil)
+	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v1/music/playlists/Road%20Trip%20Deluxe", f.aliceToken, nil)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("deleted playlist still exists in Quark API: status = %d", w.Code)
 	}
@@ -563,10 +563,10 @@ func TestOpenSubsonicScrobblePlayCountsAndLastPlayed(t *testing.T) {
 		t.Fatalf("getSong after scrobbles = %+v, want playCount=3 played=%s", song, t2.Format(time.RFC3339))
 	}
 
-	// 5. Verify Quark's own /api/v0/music/history reflects the exact playCount and lastPlayedAt.
-	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v0/music/history?sort=most", f.aliceToken, nil)
+	// 5. Verify Quark's own /api/v1/music/history reflects the exact playCount and lastPlayedAt.
+	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v1/music/history?sort=most", f.aliceToken, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/music/history status = %d (%s)", w.Code, w.Body.String())
+		t.Fatalf("GET /api/v1/music/history status = %d (%s)", w.Code, w.Body.String())
 	}
 	hist := testkit.DecodeJSON[music.HistoryResponse](t, w)
 	if len(hist.Tracks) != 2 || hist.Tracks[0].PlayCount != 3 || !hist.Tracks[0].LastPlayedAt.Equal(t2) {

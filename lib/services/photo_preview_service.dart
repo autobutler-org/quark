@@ -22,7 +22,7 @@ abstract final class PhotoPreviewService {
   /// A preview is kept among the device's previews (#4221), never under the
   /// original's key, so a photo viewed before opens with no network.
   ///
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Future<Uint8List?> downloadPreviewBytes(
     String filePath, {
     String? serial,
@@ -37,7 +37,7 @@ abstract final class PhotoPreviewService {
   /// (#4222), which files it among its own. Throws as
   /// [downloadPreviewBytes] does.
   ///
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Future<Uint8List> fetchPreviewBytes(
     String filePath, {
     String? serial,

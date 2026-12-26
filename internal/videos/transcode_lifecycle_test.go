@@ -100,7 +100,7 @@ func (h harness) waitForStatus(t *testing.T, id int64, want jobutil.Status) jobu
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		w := h.get(fmt.Sprintf("/api/v0/jobs/%d", id))
+		w := h.get(fmt.Sprintf("/api/v1/jobs/%d", id))
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET /jobs/%d returned %d: %s", id, w.Code, w.Body.String())
 		}
@@ -122,7 +122,7 @@ func (h harness) waitForStatus(t *testing.T, id int64, want jobutil.Status) jobu
 // listedFormats is what GET /videos/transcode/formats offers for rel.
 func (h harness) listedFormats(t *testing.T, rel string) []string {
 	t.Helper()
-	w := h.get("/api/v0/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial)
+	w := h.get("/api/v1/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial)
 	if w.Code != http.StatusOK {
 		t.Fatalf("formats for %s returned %d: %s", rel, w.Code, w.Body.String())
 	}
@@ -144,7 +144,7 @@ func (h harness) listedFormats(t *testing.T, rel string) []string {
 // listedJobIDs is the ids GET /jobs?kind=video-transcode shows the caller.
 func (h harness) listedJobIDs(t *testing.T) []int64 {
 	t.Helper()
-	w := h.get("/api/v0/jobs?kind=" + videos.Kind)
+	w := h.get("/api/v1/jobs?kind=" + videos.Kind)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /jobs returned %d: %s", w.Code, w.Body.String())
 	}
@@ -161,7 +161,7 @@ func (h harness) listedJobIDs(t *testing.T) []int64 {
 
 func (h harness) metadata(t *testing.T, rel string) videos.VideoMetadataJSON {
 	t.Helper()
-	w := h.get("/api/v0/videos/metadata?relPath=" + rel + "&serial=" + testSerial)
+	w := h.get("/api/v1/videos/metadata?relPath=" + rel + "&serial=" + testSerial)
 	if w.Code != http.StatusOK {
 		t.Fatalf("metadata for %s returned %d: %s", rel, w.Code, w.Body.String())
 	}
@@ -279,7 +279,7 @@ func TestConvertJobIsListedOnlyForItsOwner(t *testing.T) {
 	if ids := h.listedJobIDs(t); len(ids) != 0 {
 		t.Errorf("another account's jobs list = %v, want none", ids)
 	}
-	if w := h.get(fmt.Sprintf("/api/v0/jobs/%d", id)); w.Code != http.StatusNotFound {
+	if w := h.get(fmt.Sprintf("/api/v1/jobs/%d", id)); w.Code != http.StatusNotFound {
 		t.Errorf("another account's GET /jobs/%d = %d, want 404", id, w.Code)
 	}
 	*h.principal = accessutil.System
@@ -394,12 +394,12 @@ func TestConvertCancelStopsARunningJob(t *testing.T) {
 		t.Fatalf("job = %+v, want running", job)
 	}
 
-	w := h.send(http.MethodDelete, fmt.Sprintf("/api/v0/jobs/%d", id), "")
+	w := h.send(http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", id), "")
 	var canceled jobutil.Job
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &canceled) != nil || canceled.Status != jobutil.StatusCanceled {
 		t.Fatalf("cancel returned %d %s, want 200 and a canceled job", w.Code, w.Body.String())
 	}
-	if w := h.send(http.MethodDelete, fmt.Sprintf("/api/v0/jobs/%d", id), ""); w.Code != http.StatusConflict {
+	if w := h.send(http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", id), ""); w.Code != http.StatusConflict {
 		t.Errorf("a second cancel returned %d %s, want 409", w.Code, w.Body.String())
 	}
 
@@ -439,7 +439,7 @@ func TestConvertCancelOfAPendingJob(t *testing.T) {
 	h.writeClip(t, "clip.mp4")
 	id := acceptedJobID(t, h.post(transcodeBody("clip.mp4", "mkv", "original")))
 
-	if w := h.send(http.MethodDelete, fmt.Sprintf("/api/v0/jobs/%d", id), ""); w.Code != http.StatusOK {
+	if w := h.send(http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", id), ""); w.Code != http.StatusOK {
 		t.Fatalf("cancel returned %d %s, want 200", w.Code, w.Body.String())
 	}
 	h.runWorker(t)
@@ -517,7 +517,7 @@ func TestConvertFailureIsAFailedJobWithAReason(t *testing.T) {
 			if uploads := events.uploads(); len(uploads) != 0 {
 				t.Errorf("a failed conversion published uploads %v", uploads)
 			}
-			w := h.send(http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", id), "")
+			w := h.send(http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", id), "")
 			if got := refusalOf(t, w.Code, w.Body.Bytes()).Reason; got != string(c.retryReason) {
 				t.Errorf("retry reason = %q, want %q (%s)", got, c.retryReason, w.Body.String())
 			}

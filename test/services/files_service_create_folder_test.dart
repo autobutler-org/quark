@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -29,14 +30,14 @@ void main() {
   test('a new folder on a USB drive sends its serial', () async {
     await FilesService.createFolder('Docs', 'New', serial: 'USB 1');
 
-    expect(requests.single.path, '/api/v0/files/folder/Docs');
+    expect(requests.single.path, '$apiBasePath/files/folder/Docs');
     expect(requests.single.queryParameters, {'serial': 'USB 1'});
   });
 
   test('a new folder on built-in storage sends no serial', () async {
     await FilesService.createFolder('', 'New');
 
-    expect(requests.single.path, '/api/v0/files/folder/');
+    expect(requests.single.path, '$apiBasePath/files/folder/');
     expect(requests.single.hasQuery, isFalse);
   });
 

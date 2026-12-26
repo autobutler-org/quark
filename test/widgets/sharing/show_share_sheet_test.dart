@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -59,14 +60,14 @@ void main() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
-      if (request.url.path == '/api/v0/sites') {
+      if (request.url.path == '$apiBasePath/sites') {
         final path = request.method == 'PUT' ? '/sites/family/' : '';
         return http.Response(
           jsonEncode(siteStatus == 200 ? {'path': path} : {'error': 'no'}),
           siteStatus,
         );
       }
-      if (request.url.path == '/api/v0/shares') {
+      if (request.url.path == '$apiBasePath/shares') {
         if (request.method == 'POST') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final secs = (body['expiresInSeconds'] as num?)?.toInt() ?? 604800;
@@ -96,7 +97,7 @@ void main() {
         }
         return http.Response(jsonEncode({'items': shareLinks}), 200);
       }
-      if (request.url.path.startsWith('/api/v0/shares/')) {
+      if (request.url.path.startsWith('$apiBasePath/shares/')) {
         final id = int.parse(request.url.pathSegments.last);
         if (request.method == 'PATCH') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -122,7 +123,7 @@ void main() {
           return http.Response('', 204);
         }
       }
-      if (request.url.path == '/api/v0/access/principals') {
+      if (request.url.path == '$apiBasePath/access/principals') {
         return http.Response(
           jsonEncode({
             'users': [
@@ -223,7 +224,7 @@ void main() {
   testWidgets('offers no website for a file', (tester) async {
     await openSheet(tester);
     expect(find.byKey(const ValueKey('share_publish')), findsNothing);
-    expect(requests.where((r) => r.url.path == '/api/v0/sites'), isEmpty);
+    expect(requests.where((r) => r.url.path == '$apiBasePath/sites'), isEmpty);
   });
 
   testWidgets('a Quark that cannot say leaves the website out', (tester) async {
@@ -249,7 +250,9 @@ void main() {
   testWidgets('loads who has access to the item', (tester) async {
     await openSheet(tester);
 
-    final load = requests.firstWhere((r) => r.url.path == '/api/v0/access');
+    final load = requests.firstWhere(
+      (r) => r.url.path == '$apiBasePath/access',
+    );
     expect(load.url.queryParameters, {'serial': 'ssd1', 'relPath': 'Family'});
     expect(find.text('Share Family'), findsOneWidget);
     expect(find.byKey(const ValueKey('share_grant_user_2')), findsOneWidget);
@@ -438,7 +441,10 @@ void main() {
           size: size,
         );
         expect(find.text('Share #design'), findsOneWidget);
-        expect(requests.where((r) => r.url.path == '/api/v0/access'), isEmpty);
+        expect(
+          requests.where((r) => r.url.path == '$apiBasePath/access'),
+          isEmpty,
+        );
 
         await tester.enterText(
           find.byKey(const ValueKey('principal_search')),
@@ -765,7 +771,7 @@ void main() {
 
       await tapKey(tester, 'share_link_create');
       final postReq = requests.firstWhere(
-        (r) => r.method == 'POST' && r.url.path == '/api/v0/shares',
+        (r) => r.method == 'POST' && r.url.path == '$apiBasePath/shares',
       );
       expect(jsonDecode(postReq.body), {
         'deviceSerial': 'ssd1',
@@ -778,7 +784,7 @@ void main() {
       await tapKey(tester, 'share_link_extend_1');
       await tapKey(tester, 'share_link_extend_1_never');
       final patchReq = requests.firstWhere(
-        (r) => r.method == 'PATCH' && r.url.path == '/api/v0/shares/1',
+        (r) => r.method == 'PATCH' && r.url.path == '$apiBasePath/shares/1',
       );
       expect(jsonDecode(patchReq.body), {'expiresInSeconds': 0});
       expect(find.text('Never expires'), findsOneWidget);
@@ -788,7 +794,7 @@ void main() {
       await tapKey(tester, 'revoke_share_link_confirm');
       expect(
         requests.any(
-          (r) => r.method == 'DELETE' && r.url.path == '/api/v0/shares/1',
+          (r) => r.method == 'DELETE' && r.url.path == '$apiBasePath/shares/1',
         ),
         isTrue,
       );

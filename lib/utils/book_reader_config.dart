@@ -13,7 +13,7 @@ abstract final class BookReaderConfig {
   /// The longest wait between automatic retries of an unsynced reading place.
   static const Duration saveRetryCap = Duration(minutes: 2);
 
-  /// The most UTF-8 bytes of a device name sent to `PUT /api/v0/reading`,
+  /// The most UTF-8 bytes of a device name sent to `PUT /api/v1/reading`,
   /// matching the server's `reading.MaxDeviceNameBytes`.
   static const int maxDeviceNameBytes = 128;
 
@@ -46,10 +46,10 @@ abstract final class BookReaderConfig {
   /// How long typing pauses before an in-book search request goes out (#4876).
   static const Duration searchDebounce = Duration(milliseconds: 300);
 
-  /// Shortest query `GET /api/v0/books/search` accepts (in characters).
+  /// Shortest query `GET /api/v1/books/search` accepts (in characters).
   static const int minSearchQuery = 2;
 
-  /// Longest query `GET /api/v0/books/search` accepts (in characters).
+  /// Longest query `GET /api/v1/books/search` accepts (in characters).
   static const int maxSearchQuery = 100;
 
   /// How long to wait before automatically retrying a failed annotation save or
@@ -132,7 +132,7 @@ abstract final class BookReaderConfig {
   /// batches while a book is open (#4918).
   static const Duration readingTimeBatchInterval = Duration(seconds: 30);
 
-  /// Maximum seconds sent in one `POST /api/v0/reading/time` request, matching
+  /// Maximum seconds sent in one `POST /api/v1/reading/time` request, matching
   /// the Quark's per-call clamp (#4917, #4918).
   static const int readingTimeMaxBatchSeconds = 600;
 

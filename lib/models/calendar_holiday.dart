@@ -16,7 +16,7 @@ DateTime? parseCalendarDate(String? raw) {
   return DateTime(year, month, day);
 }
 
-/// One read-only public holiday returned by `GET /api/v0/calendar/holidays`
+/// One read-only public holiday returned by `GET /api/v1/calendar/holidays`
 /// (#4887).
 @immutable
 class CalendarHoliday {
@@ -67,7 +67,7 @@ class CalendarHoliday {
 
 /// Supported countries, regional subdivisions, standalone religious/cultural
 /// calendars, and bundled year horizon returned by
-/// `GET /api/v0/calendar/holidays/catalog` (#4887).
+/// `GET /api/v1/calendar/holidays/catalog` (#4887).
 @immutable
 class CalendarHolidayCatalog {
   /// Creates a holiday catalog.
@@ -129,7 +129,7 @@ class CalendarHolidayCatalog {
 }
 
 /// Household public holiday selection persisted at
-/// `/api/v0/settings/calendar-holidays` (#4887).
+/// `/api/v1/settings/calendar-holidays` (#4887).
 @immutable
 class CalendarHolidaySettings {
   /// Creates a holiday settings snapshot.
@@ -178,7 +178,7 @@ class CalendarHolidaySettings {
   /// Whether at least one country or calendar is turned on for the household.
   bool get enabled => countries.isNotEmpty || calendars.isNotEmpty;
 
-  /// Serializes the writable fields for `PUT /api/v0/settings/calendar-holidays`.
+  /// Serializes the writable fields for `PUT /api/v1/settings/calendar-holidays`.
   Map<String, dynamic> toRequestJson() => {
     'countries': [
       for (final c in countries)
@@ -222,7 +222,7 @@ class CalendarHolidaySettings {
 }
 
 /// One deduplicated holiday match returned alongside event search results by
-/// `GET /api/v0/calendar/events/search` (#4887).
+/// `GET /api/v1/calendar/events/search` (#4887).
 @immutable
 class CalendarHolidaySearchResult {
   /// Creates a holiday search result.
@@ -278,7 +278,7 @@ class CalendarHolidaySearchResult {
   );
 }
 
-/// Combined response from `GET /api/v0/calendar/events/search`: household &
+/// Combined response from `GET /api/v1/calendar/events/search`: household &
 /// followed event matches plus optional matching public holidays (#4887).
 @immutable
 class CalendarSearchResponse {

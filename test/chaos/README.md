@@ -26,7 +26,7 @@ exploit harness and does not include attack procedures.
 Auth-dependent cases skip when credentials/token are unset. Do not commit real
 credentials.
 
-The backend must have finished `/api/v0/auth/setup`: until it has, the auth
+The backend must have finished `/api/v1/auth/setup`: until it has, the auth
 middleware lets every `/api` route through, and `TestEdgeProtectedWithoutAuth`
 skips. `make test/chaos/local` runs setup before the suite.
 

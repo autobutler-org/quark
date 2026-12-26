@@ -40,7 +40,7 @@ func TestChunkedOverwriteSnapshotsEditorDocuments(t *testing.T) {
 	e, filesDir := newStorageVFSTestEngine(t)
 	content := []byte("second, sent in chunks")
 	for _, name := range []string{"deck.qslide", "notes.txt"} {
-		if w := uploadFile(t, e, "/api/v0/files/upload/docs", name, "first"); w.Code != http.StatusOK {
+		if w := uploadFile(t, e, "/api/v1/files/upload/docs", name, "first"); w.Code != http.StatusOK {
 			t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
 		}
 		w := openSession(t, e, map[string]any{
@@ -67,7 +67,7 @@ func TestChunkedOverwriteSnapshotsEditorDocuments(t *testing.T) {
 func TestOverwriteOnADeviceTakesNoSnapshot(t *testing.T) {
 	t.Parallel()
 	h := newDeviceUploadHarness(t)
-	base := "/api/v0/files/upload/docs?serial=" + testUsbSerial
+	base := "/api/v1/files/upload/docs?serial=" + testUsbSerial
 	if w := uploadFile(t, h.engine, base, "deck.qslide", "first"); w.Code != http.StatusOK {
 		t.Fatalf("upload returned %d: %s", w.Code, w.Body.String())
 	}
@@ -97,7 +97,7 @@ func TestMoveOverAnEditorDocumentSnapshotsIt(t *testing.T) {
 		"deck.qslide": "replaced deck", "incoming.qslide": "moved deck",
 		"notes.txt": "replaced notes", "incoming.txt": "moved notes", "free.qslide": "renamed",
 	} {
-		if w := uploadFile(t, e, "/api/v0/files/upload/docs", name, content); w.Code != http.StatusOK {
+		if w := uploadFile(t, e, "/api/v1/files/upload/docs", name, content); w.Code != http.StatusOK {
 			t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
 		}
 	}
@@ -105,7 +105,7 @@ func TestMoveOverAnEditorDocumentSnapshotsIt(t *testing.T) {
 		{"incoming.qslide", "deck.qslide"}, {"incoming.txt", "notes.txt"}, {"free.qslide", "fresh.qslide"},
 	} {
 		body, _ := json.Marshal(map[string]string{"oldFilePath": "docs/" + move[0], "newFilePath": "docs/" + move[1]})
-		if w := doRequest(e, http.MethodPut, "/api/v0/files", bytes.NewReader(body), "application/json"); w.Code != http.StatusOK {
+		if w := doRequest(e, http.MethodPut, "/api/v1/files", bytes.NewReader(body), "application/json"); w.Code != http.StatusOK {
 			t.Fatalf("move %v returned %d: %s", move, w.Code, w.Body.String())
 		}
 	}
@@ -159,15 +159,15 @@ func TestConvertOverAnExistingSheetSnapshotsIt(t *testing.T) {
 	e, filesDir := newStorageVFSTestEngine(t)
 	workbook := minimalWorkbook(t)
 	for _, name := range []string{"book.xlsx", "fresh.xlsx"} {
-		if w := uploadFile(t, e, "/api/v0/files/upload/docs", name, workbook); w.Code != http.StatusOK {
+		if w := uploadFile(t, e, "/api/v1/files/upload/docs", name, workbook); w.Code != http.StatusOK {
 			t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
 		}
 	}
-	if w := uploadFile(t, e, "/api/v0/files/upload/docs", "book.qsheet", "hand edited sheet"); w.Code != http.StatusOK {
+	if w := uploadFile(t, e, "/api/v1/files/upload/docs", "book.qsheet", "hand edited sheet"); w.Code != http.StatusOK {
 		t.Fatalf("upload sheet returned %d: %s", w.Code, w.Body.String())
 	}
 	for _, name := range []string{"book", "fresh"} {
-		w := doRequest(e, http.MethodPost, "/api/v0/files/convert/xlsx?overwrite=true&filePath=docs/"+name+".xlsx", nil, "")
+		w := doRequest(e, http.MethodPost, "/api/v1/files/convert/xlsx?overwrite=true&filePath=docs/"+name+".xlsx", nil, "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("convert %s returned %d: %s", name, w.Code, w.Body.String())
 		}
@@ -185,14 +185,14 @@ func TestConvertOverAnExistingSheetSnapshotsIt(t *testing.T) {
 func TestConvertOnADeviceTakesNoSnapshot(t *testing.T) {
 	t.Parallel()
 	h := newDeviceUploadHarness(t)
-	upload := "/api/v0/files/upload/docs?serial=" + testUsbSerial
+	upload := "/api/v1/files/upload/docs?serial=" + testUsbSerial
 	for name, content := range map[string]string{"book.xlsx": minimalWorkbook(t), "book.qsheet": "hand edited sheet"} {
 		if w := uploadFile(t, h.engine, upload, name, content); w.Code != http.StatusOK {
 			t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
 		}
 	}
 	w := doRequest(h.engine, http.MethodPost,
-		"/api/v0/files/convert/xlsx?overwrite=true&filePath=docs/book.xlsx&serial="+testUsbSerial, nil, "")
+		"/api/v1/files/convert/xlsx?overwrite=true&filePath=docs/book.xlsx&serial="+testUsbSerial, nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("convert returned %d: %s", w.Code, w.Body.String())
 	}
@@ -208,7 +208,7 @@ func TestPlainOverwriteSnapshotsEditorDocuments(t *testing.T) {
 	e, filesDir := newStorageVFSTestEngine(t)
 	for _, name := range []string{"deck.qslide", "notes.txt"} {
 		for _, content := range []string{"first", "second"} {
-			w := uploadFile(t, e, "/api/v0/files/upload/docs?overwrite=true", name, content)
+			w := uploadFile(t, e, "/api/v1/files/upload/docs?overwrite=true", name, content)
 			if w.Code != http.StatusOK {
 				t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
 			}

@@ -1,7 +1,7 @@
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// A soft-deleted calendar event returned by `GET /api/v0/calendar/events/deleted`
+/// A soft-deleted calendar event returned by `GET /api/v1/calendar/events/deleted`
 /// (#4828): the stored [event] along with when it was deleted and by whom.
 class DeletedCalendarEvent {
   /// Creates a deleted calendar event record.
@@ -11,7 +11,7 @@ class DeletedCalendarEvent {
     this.deletedBy = '',
   });
 
-  /// Parses one entry of `/api/v0/calendar/events/deleted`.
+  /// Parses one entry of `/api/v1/calendar/events/deleted`.
   factory DeletedCalendarEvent.fromJson(Map<String, dynamic> json) =>
       DeletedCalendarEvent(
         event: CalendarEvent.fromJson(json),

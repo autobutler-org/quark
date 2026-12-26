@@ -84,8 +84,8 @@ global.window = {
   setTimeout: () => 0,
   clearTimeout() {},
   fetch: (url, init) => {
-    if (url === '/api/v0/auth/logout') logouts.push(init.headers.Authorization);
-    const body = url === '/api/v0/settings/public' ? { sharedScreens: SHARED } : url === '/api/v0/albums' ? [] : {};
+    if (url === '/api/v1/auth/logout') logouts.push(init.headers.Authorization);
+    const body = url === '/api/v1/settings/public' ? { sharedScreens: SHARED } : url === '/api/v1/albums' ? [] : {};
     return Promise.resolve({ status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(body)) });
   },
 };

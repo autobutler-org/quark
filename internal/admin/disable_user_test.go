@@ -25,7 +25,7 @@ func TestDisableAndEnableUser_Endpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if w := h.do(http.MethodPut, "/api/v0/admin/disable/member"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/disable/member"); w.Code != http.StatusOK {
 		t.Fatalf("disable = %d: %s", w.Code, w.Body.String())
 	}
 	if n := h.drainEvents(); n != 1 {
@@ -38,11 +38,11 @@ func TestDisableAndEnableUser_Endpoints(t *testing.T) {
 		t.Errorf("login after disable = %v, want ErrAccountDisabled", err)
 	}
 
-	self := h.do(http.MethodPut, "/api/v0/admin/disable/admin")
+	self := h.do(http.MethodPut, "/api/v1/admin/disable/admin")
 	if self.Code != http.StatusBadRequest || errorText(t, self) != authutil.ErrSelfAction.Error() {
 		t.Errorf("disable self = %d %s, want 400 %q", self.Code, self.Body.String(), authutil.ErrSelfAction.Error())
 	}
-	for _, path := range []string{"/api/v0/admin/disable/member", "/api/v0/admin/disable/nobody", "/api/v0/admin/enable/admin", "/api/v0/admin/enable/nobody"} {
+	for _, path := range []string{"/api/v1/admin/disable/member", "/api/v1/admin/disable/nobody", "/api/v1/admin/enable/admin", "/api/v1/admin/enable/nobody"} {
 		if w := h.do(http.MethodPut, path); w.Code != http.StatusNotFound {
 			t.Errorf("PUT %s = %d, want 404", path, w.Code)
 		}
@@ -51,7 +51,7 @@ func TestDisableAndEnableUser_Endpoints(t *testing.T) {
 		t.Errorf("refusals published %d events", n)
 	}
 
-	if w := h.do(http.MethodPut, "/api/v0/admin/enable/member"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/enable/member"); w.Code != http.StatusOK {
 		t.Fatalf("enable = %d: %s", w.Code, w.Body.String())
 	}
 	if n := h.drainEvents(); n != 1 {
@@ -73,7 +73,7 @@ func TestDisableUser_OnlyActiveAdminIsConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := h.do(http.MethodPut, "/api/v0/admin/disable/boss")
+	w := h.do(http.MethodPut, "/api/v1/admin/disable/boss")
 	if w.Code != http.StatusConflict {
 		t.Fatalf("disable the only active admin = %d, want 409: %s", w.Code, w.Body.String())
 	}

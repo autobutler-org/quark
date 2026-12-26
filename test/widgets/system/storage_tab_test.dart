@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -67,7 +68,7 @@ void main() {
     StorageService.invalidateDeviceCache();
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path == '/api/v0/storage/devices/status') {
+      if (request.url.path == '$apiBasePath/storage/devices/status') {
         return http.Response(
           jsonEncode({
             'devices': [
@@ -106,16 +107,16 @@ void main() {
           200,
         );
       }
-      if (request.url.path == '/api/v0/storage/devices/usb/USB2') {
+      if (request.url.path == '$apiBasePath/storage/devices/usb/USB2') {
         ejectRequests.add('${request.method} ${request.url.path}');
         return http.Response(jsonEncode({'message': 'ok'}), 200);
       }
-      if (request.url.path == '/api/v0/storage/devices/snapshot-backup') {
+      if (request.url.path == '$apiBasePath/storage/devices/snapshot-backup') {
         backupBody = jsonDecode(request.body);
         return http.Response(jsonEncode({'jobId': '7'}), 202);
       }
       if (request.url.path ==
-          '/api/v0/storage/devices/snapshot-backup/schedule') {
+          '$apiBasePath/storage/devices/snapshot-backup/schedule') {
         if (request.method == 'GET') {
           return http.Response(
             jsonEncode({
@@ -137,7 +138,7 @@ void main() {
         );
       }
       if (request.url.path.startsWith(
-        '/api/v0/storage/devices/snapshot-backup/status/',
+        '$apiBasePath/storage/devices/snapshot-backup/status/',
       )) {
         statusPolls.add(request.url.path);
         return http.Response(
@@ -296,7 +297,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('eject_dialog_confirm')));
     await tester.pumpAndSettle();
 
-    expect(ejectRequests, ['DELETE /api/v0/storage/devices/usb/USB2']);
+    expect(ejectRequests, ['DELETE $apiBasePath/storage/devices/usb/USB2']);
     expect(find.text('Backups is safe to unplug'), findsOneWidget);
   });
 
@@ -407,7 +408,7 @@ void main() {
       StorageService.invalidateDeviceCache();
       resetSharedHttpClient();
       sharedHttpClientFactory = () => MockClient((request) async {
-        if (request.url.path == '/api/v0/storage/devices/status') {
+        if (request.url.path == '$apiBasePath/storage/devices/status') {
           return http.Response(
             jsonEncode({
               'multiInstance': true,
@@ -456,7 +457,7 @@ void main() {
     StorageService.invalidateDeviceCache();
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path == '/api/v0/storage/devices/status') {
+      if (request.url.path == '$apiBasePath/storage/devices/status') {
         return http.Response(
           jsonEncode({
             'multiInstance': false,

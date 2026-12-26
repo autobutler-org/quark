@@ -62,7 +62,7 @@ func TestLoginUser_StatusRefusals(t *testing.T) {
 	setUserStatus(t, database.Queries, "off", authutil.StatusActive, authutil.StatusDisabled)
 	engine := newPublicAuthEngine(t, database)
 
-	founder := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "admin", "authKey": dbtest.AuthKey("admin-password")})
+	founder := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "admin", "authKey": dbtest.AuthKey("admin-password")})
 	if founder.Code != http.StatusOK || decodeBody(t, founder)["token"] == "" {
 		t.Errorf("founder login = %d: %s", founder.Code, founder.Body.String())
 	}
@@ -71,7 +71,7 @@ func TestLoginUser_StatusRefusals(t *testing.T) {
 		{"waiting", authutil.StatusPending, authutil.ErrAccountPending.Error()},
 		{"off", authutil.StatusDisabled, authutil.ErrAccountDisabled.Error()},
 	} {
-		right := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": tc.user, "authKey": dbtest.AuthKey("original-password")})
+		right := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": tc.user, "authKey": dbtest.AuthKey("original-password")})
 		if right.Code != http.StatusForbidden {
 			t.Errorf("%s right password = %d, want 403: %s", tc.user, right.Code, right.Body.String())
 			continue
@@ -84,8 +84,8 @@ func TestLoginUser_StatusRefusals(t *testing.T) {
 			t.Errorf("%s refused login carried a token", tc.user)
 		}
 
-		wrong := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": tc.user, "authKey": dbtest.AuthKey("not-it")})
-		stranger := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "nobody", "authKey": dbtest.AuthKey("not-it")})
+		wrong := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": tc.user, "authKey": dbtest.AuthKey("not-it")})
+		stranger := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "nobody", "authKey": dbtest.AuthKey("not-it")})
 		if wrong.Code != http.StatusUnauthorized || wrong.Body.String() != stranger.Body.String() {
 			t.Errorf("%s wrong password = %d %s, want the stranger's 401 %s", tc.user, wrong.Code, wrong.Body.String(), stranger.Body.String())
 		}
@@ -102,7 +102,7 @@ func TestRecoverAccount_StatusRefusal(t *testing.T) {
 	setUserStatus(t, database.Queries, "waiting", authutil.StatusActive, authutil.StatusPending)
 	engine := newPublicAuthEngine(t, database)
 
-	w := postJSON(engine, "/api/v0/auth/recover", map[string]string{"username": "waiting", "recoveryKey": dbtest.AuthKey(phrase), "newAuthKey": dbtest.AuthKey("brand-new-password")})
+	w := postJSON(engine, "/api/v1/auth/recover", map[string]string{"username": "waiting", "recoveryKey": dbtest.AuthKey(phrase), "newAuthKey": dbtest.AuthKey("brand-new-password")})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("recover pending = %d, want 403: %s", w.Code, w.Body.String())
 	}
@@ -124,10 +124,10 @@ func TestAuthRoutes_LookupErrorIs503(t *testing.T) {
 	}
 	engine := newPublicAuthEngine(t, database)
 	login := func() *httptest.ResponseRecorder {
-		return postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "admin", "authKey": dbtest.AuthKey("admin-password")})
+		return postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "admin", "authKey": dbtest.AuthKey("admin-password")})
 	}
 	status := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/status", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/status", nil)
 		req.Header.Set("Authorization", "Bearer "+setup.SessionToken)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, req)

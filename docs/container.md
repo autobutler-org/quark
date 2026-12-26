@@ -381,7 +381,7 @@ In multi-instance mode:
 - **Remote access disabled:** Quark does not connect to `tailscaled` or enroll a household node at boot.
   Status and diagnostics report `available: false` (`reason: "multi_instance"`), and enable, disable,
   device-pairing, and path routes return `409 Conflict`. Route external access through your load balancer.
-- **Updates managed by the image:** `GET /api/v0/version` reports `multiInstance: true` and
+- **Updates managed by the image:** `GET /api/v1/version` reports `multiInstance: true` and
   `updatesDisabled: true` so the UI explains that updates arrive by deploying a newer container image.
 - **Hardware storage disabled:** Quark does not start the USB hotplug monitor, does not probe `udisks2`
   or `<dataDir>/mounts/`, exposes only the configured shared files root, and returns `409 Conflict` for
@@ -389,7 +389,7 @@ In multi-instance mode:
 - **Host-level controls disabled:** SSH access management, hostname renaming (and Avahi D-Bus queries),
   and single-instance restart report `available: false` (`reason: "multi_instance"`) and return
   `409 Conflict` on mutations. Containers do not advertise `_quark._tcp` via Avahi.
-- **Casting to a TV disabled:** `GET /api/v0/cast/targets` lists none and `POST /api/v0/cast` returns `409 Conflict`,
+- **Casting to a TV disabled:** `GET /api/v1/cast/targets` lists none and `POST /api/v1/cast` returns `409 Conflict`,
   since a cast runs in one process on the home network.
 
 ## Casting to a TV

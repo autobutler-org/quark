@@ -2,7 +2,7 @@
 class CalendarImportConfig {
   const CalendarImportConfig._();
 
-  /// The largest calendar file `POST /api/v0/calendar/ical` takes:
+  /// The largest calendar file `POST /api/v1/calendar/ical` takes:
   /// `maxICalBytes` in `internal/calendar/handlers.go`. Files checks a
   /// file's size against it before downloading the file to import it.
   static const int maxFileBytes = 8 << 20;

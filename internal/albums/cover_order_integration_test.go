@@ -14,7 +14,7 @@ import (
 func (f *pointerFixture) cover(album int64) string {
 	f.t.Helper()
 	var albums []albums.AlbumJSON
-	if code := f.do(http.MethodGet, "/api/v0/albums", "", &albums); code != http.StatusOK {
+	if code := f.do(http.MethodGet, "/api/v1/albums", "", &albums); code != http.StatusOK {
 		f.t.Fatalf("list albums = %d, want 200", code)
 	}
 	for _, a := range albums {

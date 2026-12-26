@@ -68,7 +68,7 @@ func (h entryHarness) expect(t *testing.T, want int, method, path, as, body stri
 	if body != "" {
 		bodyReader = strings.NewReader(body)
 	}
-	req, err := http.NewRequest(method, h.srv.URL+"/api/v0"+path+sep+"as="+as, bodyReader)
+	req, err := http.NewRequest(method, h.srv.URL+"/api/v1"+path+sep+"as="+as, bodyReader)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-/// One genre in the Quark's music library, as `GET /api/v0/music/genres`
+/// One genre in the Quark's music library, as `GET /api/v1/music/genres`
 /// lists it.
 class MusicGenre {
   const MusicGenre({required this.name, this.trackCount = 0});

@@ -88,7 +88,7 @@ global.window = {
   clearTimeout() {},
   fetch: (url, init) => {
     asked.push(url.split('?')[0] + ' ' + init.headers.Authorization);
-    const body = url === '/api/v0/albums' ? [{ id: 5, name: 'Home', itemCount: 1 }] :
+    const body = url === '/api/v1/albums' ? [{ id: 5, name: 'Home', itemCount: 1 }] :
       url.indexOf('/items') > 0 ? [{ relPath: 'a.jpg' }] : url.indexOf('/calendar/events') > 0 ? { events: EVENTS } : { sharedScreens: true };
     return Promise.resolve({ status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(body)) });
   },
@@ -121,7 +121,7 @@ func TestReminderBannerShowsOverThePhotos(t *testing.T) {
 		t.Errorf("loaded %q, want agenda.js once", got.Loaded)
 	}
 	for _, a := range got.Asked {
-		if a != "/api/v0/calendar/events Bearer b1" {
+		if a != "/api/v1/calendar/events Bearer b1" {
 			t.Errorf("asked %q; want only bob's events, as bob", a)
 		}
 	}

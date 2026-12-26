@@ -1,4 +1,4 @@
-/// An account a calendar event can be for, as `/api/v0/calendar/people`
+/// An account a calendar event can be for, as `/api/v1/calendar/people`
 /// lists it (#4833), with its calendar color (#4838): the index into
 /// `QuarkTokens.eventColors` its events are drawn in when nobody gave them
 /// a color of their own. [avatarUpdatedAt] is the version of their profile

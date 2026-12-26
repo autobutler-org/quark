@@ -57,7 +57,7 @@ func TestListPhotos_SortAndOrder(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos"+tc.query, nil)
+			w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos"+tc.query, nil)
 			if w.Code != http.StatusOK {
 				t.Fatalf("list returned %d: %s", w.Code, w.Body.String())
 			}
@@ -109,10 +109,10 @@ func TestListPhotos_IncludeVideosIsOptIn(t *testing.T) {
 		return got
 	}
 
-	if got := list("/api/v0/photos"); len(got) != 1 || got["a.jpg"] {
+	if got := list("/api/v1/photos"); len(got) != 1 || got["a.jpg"] {
 		t.Errorf("plain listing = %v, want only a.jpg as a photo", got)
 	}
-	got := list("/api/v0/photos?includeVideos=true")
+	got := list("/api/v1/photos?includeVideos=true")
 	if len(got) != 2 || got["a.jpg"] || !got["clip.mp4"] {
 		t.Errorf("includeVideos listing = %v, want a.jpg as a photo and clip.mp4 as a video", got)
 	}
@@ -133,7 +133,7 @@ func TestListPhotos_SkipsBackups(t *testing.T) {
 		}
 	}
 
-	w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos", nil)
+	w := doPhotosReq(engine, http.MethodGet, "/api/v1/photos", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list returned %d: %s", w.Code, w.Body.String())
 	}

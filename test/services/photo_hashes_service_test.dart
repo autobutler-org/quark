@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/upload_conflict.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/photo_hashes_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -23,7 +24,7 @@ void main() {
     final known = await PhotoHashesService.knownHashes(['aaa', 'bbb']);
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/photos/known-hashes');
+    expect(requests.single.url.path, '$apiBasePath/photos/known-hashes');
     expect(jsonDecode(requests.single.body), {
       'hashes': ['aaa', 'bbb'],
     });

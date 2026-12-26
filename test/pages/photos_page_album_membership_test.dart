@@ -15,6 +15,7 @@ import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -92,7 +93,7 @@ class _FakeQuark {
     downloadFileBytes: (path, {String? serial, String? fileName}) async =>
         bytes,
     thumbnailUrl: (path, {String? serial, String? size}) =>
-        Uri.parse('https://quark.local/api/v0/thumbnails/$serial/$path'),
+        Uri.parse('https://quark.local$apiBasePath/thumbnails/$serial/$path'),
   );
 }
 

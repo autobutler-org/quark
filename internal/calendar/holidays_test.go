@@ -238,7 +238,7 @@ func TestHolidaysHTTP_EndpointsSearchAndInvariants(t *testing.T) {
 	)
 
 	// Catalog endpoint returns countries and horizon.
-	w := do(engine, http.MethodGet, "/api/v0/calendar/holidays/catalog", "")
+	w := do(engine, http.MethodGet, "/api/v1/calendar/holidays/catalog", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET catalog = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -248,7 +248,7 @@ func TestHolidaysHTTP_EndpointsSearchAndInvariants(t *testing.T) {
 	}
 
 	// Range endpoint returns empty when disabled.
-	w = do(engine, http.MethodGet, "/api/v0/calendar/holidays?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z", "")
+	w = do(engine, http.MethodGet, "/api/v1/calendar/holidays?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET holidays disabled = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -257,10 +257,10 @@ func TestHolidaysHTTP_EndpointsSearchAndInvariants(t *testing.T) {
 	}
 
 	// Range validation: inverted and >400 days return 400.
-	if w := do(engine, http.MethodGet, "/api/v0/calendar/holidays?from=2026-12-01&to=2026-11-01", ""); w.Code != http.StatusBadRequest {
+	if w := do(engine, http.MethodGet, "/api/v1/calendar/holidays?from=2026-12-01&to=2026-11-01", ""); w.Code != http.StatusBadRequest {
 		t.Errorf("inverted range = %d, want 400", w.Code)
 	}
-	if w := do(engine, http.MethodGet, "/api/v0/calendar/holidays?from=2026-01-01&to=2027-06-01", ""); w.Code != http.StatusBadRequest {
+	if w := do(engine, http.MethodGet, "/api/v1/calendar/holidays?from=2026-01-01&to=2027-06-01", ""); w.Code != http.StatusBadRequest {
 		t.Errorf(">400-day range = %d, want 400", w.Code)
 	}
 
@@ -272,7 +272,7 @@ func TestHolidaysHTTP_EndpointsSearchAndInvariants(t *testing.T) {
 	}
 
 	// Range endpoint returns Thanksgiving Day in Nov 2026.
-	w = do(engine, http.MethodGet, "/api/v0/calendar/holidays?from=2026-11-01&to=2026-12-01", "")
+	w = do(engine, http.MethodGet, "/api/v1/calendar/holidays?from=2026-11-01&to=2026-12-01", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET holidays enabled = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -288,7 +288,7 @@ func TestHolidaysHTTP_EndpointsSearchAndInvariants(t *testing.T) {
 	}
 
 	// Search returns matching holiday in additive `holidays` field.
-	w = do(engine, http.MethodGet, "/api/v0/calendar/events/search?q=thanksgiving", "")
+	w = do(engine, http.MethodGet, "/api/v1/calendar/events/search?q=thanksgiving", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET search = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -308,7 +308,7 @@ func TestHolidaysHTTP_EndpointsSearchAndInvariants(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save hideHolidays: %v", err)
 	}
-	w = do(engine, http.MethodGet, "/api/v0/calendar/events/search?q=thanksgiving", "")
+	w = do(engine, http.MethodGet, "/api/v1/calendar/events/search?q=thanksgiving", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET search hidden = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -318,11 +318,11 @@ func TestHolidaysHTTP_EndpointsSearchAndInvariants(t *testing.T) {
 
 	// Core read-only invariants: holidays never appear in events, deleted events,
 	// iCalendar export, or reminders.
-	w = do(engine, http.MethodGet, "/api/v0/calendar/events?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z", "")
+	w = do(engine, http.MethodGet, "/api/v1/calendar/events?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z", "")
 	if evs := decode[EventListJSON](t, w); len(evs.Events) != 0 {
 		t.Errorf("GET /calendar/events returned %d events, want 0", len(evs.Events))
 	}
-	w = do(engine, http.MethodGet, "/api/v0/calendar/events/deleted", "")
+	w = do(engine, http.MethodGet, "/api/v1/calendar/events/deleted", "")
 	if del := decode[DeletedEventListJSON](t, w); len(del.Events) != 0 {
 		t.Errorf("GET /calendar/events/deleted returned %d events, want 0", len(del.Events))
 	}

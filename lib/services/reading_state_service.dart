@@ -3,12 +3,13 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/models/reading_stats.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reading_device_name.dart';
 
-/// The reading API, `/api/v0/reading` (#4847, #4849, #4917): the signed-in
+/// The reading API, `/api/v1/reading` (#4847, #4849, #4917): the signed-in
 /// reader's place in each book, active reading time per day, reading insights
 /// stats, and clearing reading history.
 ///
@@ -19,15 +20,15 @@ class ReadingStateService with AuthenticatedService {
   ReadingStateService._();
   static final ReadingStateService instance = ReadingStateService._();
 
-  static const _path = '/api/v0/reading';
-  static const _timePath = '/api/v0/reading/time';
-  static const _statsPath = '/api/v0/reading/stats';
-  static const _historyPath = '/api/v0/reading/history';
+  static const _path = '$apiBasePath/reading';
+  static const _timePath = '$apiBasePath/reading/time';
+  static const _statsPath = '$apiBasePath/reading/stats';
+  static const _historyPath = '$apiBasePath/reading/history';
 
   /// The reader's place in the book at [relPath]; a zero state when they
   /// have never opened it.
   ///
-  /// api: GET /api/v0/reading
+  /// api: GET /api/v1/reading
   static Future<ReadingState> get(String relPath, {String? serial}) async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
@@ -44,7 +45,7 @@ class ReadingStateService with AuthenticatedService {
   /// [clientUpdatedAt] is set, the Quark applies last-write-wins semantics and
   /// returns the winning state if a newer place is already stored (#4920).
   ///
-  /// api: PUT /api/v0/reading
+  /// api: PUT /api/v1/reading
   static Future<ReadingState> save(
     String relPath, {
     String? serial,
@@ -75,7 +76,7 @@ class ReadingStateService with AuthenticatedService {
   /// Lists the reader's started, unfinished books for Continue reading, most
   /// recently read first (#4847, #4911).
   ///
-  /// api: GET /api/v0/reading/recent
+  /// api: GET /api/v1/reading/recent
   static Future<List<RecentReading>> listRecent({int? limit}) async {
     final response = await instance.authenticatedGet(
       apiBaseUri.replace(
@@ -98,7 +99,7 @@ class ReadingStateService with AuthenticatedService {
   /// Records [seconds] of active reading time for the book at [relPath] on the
   /// reader's local `YYYY-MM-DD` [day] (#4917, #4918).
   ///
-  /// api: POST /api/v0/reading/time
+  /// api: POST /api/v1/reading/time
   static Future<RecordedReadingTime> recordTime(
     String relPath, {
     String? serial,
@@ -129,7 +130,7 @@ class ReadingStateService with AuthenticatedService {
   /// Fetches the signed-in reader's reading statistics for the inclusive
   /// `YYYY-MM-DD` range `[from, to]` (#4917, #4918).
   ///
-  /// api: GET /api/v0/reading/stats
+  /// api: GET /api/v1/reading/stats
   static Future<ReadingStats> getStats({
     required String from,
     required String to,
@@ -152,7 +153,7 @@ class ReadingStateService with AuthenticatedService {
   /// Deletes all recorded daily reading time rows for the signed-in reader
   /// (#4917, #4918). Reading place, finished status, and annotations are kept.
   ///
-  /// api: DELETE /api/v0/reading/history
+  /// api: DELETE /api/v1/reading/history
   static Future<void> clearHistory() async {
     final response = await instance.authenticatedDelete(
       apiBaseUri.replace(path: _historyPath),

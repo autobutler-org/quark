@@ -26,7 +26,7 @@ OpenSubsonic v1 layer** built directly in-repo with zero new Go dependencies:
    OpenSubsonic specification (`opensubsonic.netlify.app`, Apache License 2.0) is clean-room compatible with Quark's
    MIT-0 license and requires zero network calls or external metadata services.
 2. **Ship the exact 17-endpoint first slice that Symfonium, Amperfy, DSub, and play:Sub actually need.** Mount at
-   `/rest/*` (accepting both `/rest/<method>` and `/rest/<method>.view`, outside `/api/v0`) with both XML and JSON
+   `/rest/*` (accepting both `/rest/<method>` and `/rest/<method>.view`, outside `/api/v1`) with both XML and JSON
    (`f=json`) responses plus OpenSubsonic `formPost`: `ping`, `getLicense`, `getOpenSubsonicExtensions`, `tokenInfo`,
    `getMusicFolders`, `getIndexes`, `getMusicDirectory`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList2`,
    `getAlbum`, `getSong`, `search3`, `stream` (and `download`), `getCoverArt`, `scrobble`, `getPlaylists`, and
@@ -38,8 +38,8 @@ OpenSubsonic v1 layer** built directly in-repo with zero new Go dependencies:
    store server-generated 100-bit Crockford Base32 app passwords scoped strictly to `music:subsonic`, sealed at rest
    with AES-256-GCM derived from `Settings.AuthSaltSecret()` (the exact same pattern Quark already uses for TOTP
    secrets in `pkg/util/totputil/totputil.go:219-258`), and also support OpenSubsonic's `apiKeyAuthentication`
-   (`?apiKey=...`) hashed with SHA-256 for modern clients. `TestExtensionContract` (`/api/v0/auth/*`,
-   `/api/v0/vault/*`) does not change by a single byte.
+   (`?apiKey=...`) hashed with SHA-256 for modern clients. `TestExtensionContract` (`/api/v1/auth/*`,
+   `/api/v1/vault/*`) does not change by a single byte.
 4. **Enforce Quark's exact per-account visibility everywhere.** Every browse list, album/artist/genre aggregate,
    search hit, folder node, stream, cover fetch, scrobble, and playlist enforces `accessutil.Access` and maps
    unreadable or missing IDs identically to OpenSubsonic error `70` (no existence leaks). Playlists stay scoped to
@@ -63,7 +63,7 @@ OpenSubsonic v1 layer** built directly in-repo with zero new Go dependencies:
 | **User value** | Single cohesive player (`#2983`) with ReplayGain, EQ, synced lyrics, offline cache, and photo-frame integration. | Lets enthusiasts keep using Symfonium, Amperfy, DSub, or play:Sub against Quark's library without duplicating files. | Adds cellular bitrate transcoding, starring, ratings, playlist editing, and podcasts from third-party clients. |
 | **Server & maintenance cost** | Zero new protocol code, zero third-party client quirks to triage. | Moderate (~1,200–1,600 LoC in `internal/opensubsonic/`, small `music` query helpers, shared app-password UI). | High (50+ endpoints, client-specific workarounds, server-side audio encoding pipeline). |
 | **Compliance with `#2378` (no `ffmpeg`)** | Full compliance. | **Full compliance** (direct-stream only; original audio bytes served via `http.ServeContent`). | **Violates `#2378`** (real-time MP3/Opus/AAC transcoding needs `ffmpeg` or native encoders + high ARM CPU). |
-| **Security & auth impact** | Zero new auth surface. | Bounded: scoped `music:subsonic` app passwords sealed via existing `AuthSaltSecret()` pattern; private-network-only; isolated lockout; `/api/v0/*` and Vault untouched. | Larger write surface (playlist/rating/star mutations, transcode process execution). |
+| **Security & auth impact** | Zero new auth surface. | Bounded: scoped `music:subsonic` app passwords sealed via existing `AuthSaltSecret()` pattern; private-network-only; isolated lockout; `/api/v1/*` and Vault untouched. | Larger write surface (playlist/rating/star mutations, transcode process execution). |
 | **Local-first guarantee** | Full compliance. | **Full compliance** (zero external lookups, zero Last.fm/MusicBrainz/LRCLIB calls). | Clients expect external artist bios/similar artists unless stubbed. |
 
 **Recommendation:** Quark does **not** need OpenSubsonic to have a great music experience (`#2983` owns the primary
@@ -82,9 +82,9 @@ Almost every piece OpenSubsonic needs is already built and tested on `origin/mai
 | **Play history & Now Playing** | Per-user `music_play_history (user_id, serial, rel_path, play_count, last_played_at)` with `RecordPlay` and `ListHistory` (`recent` / `most`). In-memory `NowPlayingStore` (stale after 2 min playing / 30 min paused), shared with photo frames (`#4720`). | `internal/db/migrations/081_music_play_history.up.sql`, `internal/music/history.go`, `internal/music/now_playing.go` | **Reuse directly:** `scrobble?submission=true` -> `music.RecordPlay`; `scrobble?submission=false` -> `music.DescribeNowPlaying` + `NowPlayingStore.Set` (third-party playback shows on the household photo frame for free!). |
 | **Playlists** | Per-user `.m3u8` files stored in `users/<username>/Playlists/` on the internal drive; `ListPlaylists` and `GetPlaylist` resolve entries against `music_tracks` and `accessutil.Access`, preserving order and marking missing/unreadable entries. | `internal/music/playlists.go`, `internal/music/m3u8.go` | **Reuse directly** for read-only `getPlaylists` and `getPlaylist` (skipping `Missing == true` entries on the wire). |
 | **Cover art** | `photos.PrepareCover` + `photos.GenerateCover` extract embedded pictures (via bounded `music.ReadPicture`, `MaxTagBytes = 16 MiB`) or folder covers (`cover`/`folder`/`front`/`album` `.jpg`/`.png`), decode under `iosemutil.Decode`, and serve cached JPEGs (`SizeSm` 96 px, `SizeMd` 240 px, `SizeLg` 400 px) keyed by `cover_key` + size. | `internal/photos/thumbnails.go:973-1070`, `internal/thumbnails/routes.go:459-515`, `internal/music/tags.go:108-145` | **Reuse directly** for `getCoverArt` — never serve raw untrusted bytes from audio tags, and never allow arbitrary uncached pixel sizes. |
-| **Audio streaming & MIME types** | `vfs.FilesFS(registry, serial).Open` returns a seekable `vfs.File`; `internal/files/handlers_transfer.go:210` serves with `http.ServeContent` (RFC 7233 `Range` + `HEAD`, zero buffering). `storageutil.AudioMIMETypeFromExtension` maps `.mp3`, `.wav`, `.flac`, `.aac`, `.ogg`, `.m4a`, `.wma`, `.opus`. Quark's `http.Server` has no `WriteTimeout` (`internal/server/server.go:1075-1089`). | `internal/files/handlers_transfer.go:195-215`, `pkg/util/storageutil/storageutil.go:139-167`, `pkg/vfs/` | **Reuse exact pattern** inside `/rest/stream` and `/rest/download` so OpenSubsonic credentials never need `/api/v0/files/*`. |
+| **Audio streaming & MIME types** | `vfs.FilesFS(registry, serial).Open` returns a seekable `vfs.File`; `internal/files/handlers_transfer.go:210` serves with `http.ServeContent` (RFC 7233 `Range` + `HEAD`, zero buffering). `storageutil.AudioMIMETypeFromExtension` maps `.mp3`, `.wav`, `.flac`, `.aac`, `.ogg`, `.m4a`, `.wma`, `.opus`. Quark's `http.Server` has no `WriteTimeout` (`internal/server/server.go:1075-1089`). | `internal/files/handlers_transfer.go:195-215`, `pkg/util/storageutil/storageutil.go:139-167`, `pkg/vfs/` | **Reuse exact pattern** inside `/rest/stream` and `/rest/download` so OpenSubsonic credentials never need `/api/v1/files/*`. |
 | **Decoding / transcoding policy** | No `ffmpeg` and no `x265` on the container or NixOS appliance (`Dockerfile:63`, `nix/modules/appliance.nix:73,354`, verified by `nix/checks/appliance-vm.nix:145`). `pkg/util/transcodeutil` is strictly stream-copy video remuxing via `sprocket`. | `Dockerfile:63`, `nix/modules/appliance.nix:73`, `pkg/util/transcodeutil/transcodeutil.go` | Enforces **direct-stream only** in `/rest/stream`. |
-| **Auth, TOTP sealing, & extension contract** | Derived auth keys (`HKDF(Argon2id)`), `426` on raw passwords, `TestExtensionContract` pinning `/api/v0/auth/*` and `/api/v0/vault/*`. `totputil.SealSecret`/`OpenSecret` seals per-user secrets at rest in PostgreSQL using AES-256-GCM keyed via HKDF from `Settings.AuthSaltSecret()` with `userID` AAD. `music.NewRouter` is mounted in `apiRouters` (there is no `AppMusic` grant in `pkg/util/authutil/apps.go:18-40`). | `docs/auth.md`, `internal/server/extension_contract_test.go`, `pkg/util/totputil/totputil.go:191-258`, `internal/auth/totp.go:132-137`, `internal/server/routes.go:187` | **Keep untouched:** `/api/v0/auth/*`, `/api/v0/vault/*`, `requireAuth`. **Reuse patterns:** `AuthSaltSecret()` + AES-256-GCM sealing, session-only + `authKey` re-confirm for credential creation, `ratelimitutil.LoginGuard`. |
+| **Auth, TOTP sealing, & extension contract** | Derived auth keys (`HKDF(Argon2id)`), `426` on raw passwords, `TestExtensionContract` pinning `/api/v1/auth/*` and `/api/v1/vault/*`. `totputil.SealSecret`/`OpenSecret` seals per-user secrets at rest in PostgreSQL using AES-256-GCM keyed via HKDF from `Settings.AuthSaltSecret()` with `userID` AAD. `music.NewRouter` is mounted in `apiRouters` (there is no `AppMusic` grant in `pkg/util/authutil/apps.go:18-40`). | `docs/auth.md`, `internal/server/extension_contract_test.go`, `pkg/util/totputil/totputil.go:191-258`, `internal/auth/totp.go:132-137`, `internal/server/routes.go:187` | **Keep untouched:** `/api/v1/auth/*`, `/api/v1/vault/*`, `requireAuth`. **Reuse patterns:** `AuthSaltSecret()` + AES-256-GCM sealing, session-only + `authKey` re-confirm for credential creation, `ratelimitutil.LoginGuard`. |
 | **Non-`/api` route mounting** | `/sites/<slug>/*` (`internal/sites/routes.go`) and `/frame` (`internal/server/frame/frame.go`) mount directly on `*gin.Engine` ahead of the Flutter SPA `NoRoute` fallback, outside `requireAuth`'s `/api/` prefix check (`internal/server/middleware/middleware.go:148`). | `internal/server/routes.go:262,482`, `internal/server/middleware/middleware.go:148` | **Reuse:** Mount `/rest/*` directly on `*gin.Engine` ahead of `setupStaticRoutes` with its own dedicated OpenSubsonic middleware stack. |
 | **Bonus already built for Phase 2** | `internal/music/lyrics.go` reads sidecar `.lrc`, embedded ID3 `SYLT`/`USLT`, Vorbis `LYRICS`, MP4 lyrics, and `.txt` sidecars locally (`MaxLyricsBytes = 256 KiB`, zero online lookup); `internal/music/gain.go` reads ReplayGain/R128 tags. | `internal/music/lyrics.go`, `internal/music/gain.go` | Makes OpenSubsonic's `songLyrics` (`getLyricsBySongId`) and `replayGain` fields trivial Phase 2 additions later. |
 
@@ -209,19 +209,19 @@ makes parsing unambiguous and prevents type confusion:
 
 ## Decision 3: authentication, app passwords, vault isolation, and security review
 
-### Hard constraint: `/api/v0/auth/*`, `/api/v0/vault/*`, and `TestExtensionContract` do not change
+### Hard constraint: `/api/v1/auth/*`, `/api/v1/vault/*`, and `TestExtensionContract` do not change
 
 Quark never stores or accepts raw account passwords (`docs/auth.md`, `#2430`, `#2687`): the app derives
 `authKey = HKDF-SHA256(Argon2id(password, salt), "auth")` client-side, and `internal/server/extension_contract_test.go`
-pins `/api/v0/auth/salt`, `/auth/login`, `/auth/logout`, `/vault/key`, and `/vault/items` for
+pins `/api/v1/auth/salt`, `/auth/login`, `/auth/logout`, `/vault/key`, and `/vault/items` for
 `autobutler-org/quark-browser-extensions`.
 
 Third-party Subsonic apps **cannot** run Quark's Argon2id+HKDF derivation, **cannot** answer TOTP 2FA challenges,
 and **must never** receive the user's real account password or `authKey` (which would hand a third-party mobile app
 full access to Files, Photos, Chat, Settings, and Vault ciphertext, with no per-device revocation).
 
-**Design invariant:** `/rest/*` runs behind its own dedicated middleware stack outside `/api/v0/`. No OpenSubsonic
-credential is ever accepted on `/api/v0/*`, `/api/v0/vault/*`, `/api/v0/events`, or `/api/v0/files/*`. Conversely,
+**Design invariant:** `/rest/*` runs behind its own dedicated middleware stack outside `/api/v1/`. No OpenSubsonic
+credential is ever accepted on `/api/v1/*`, `/api/v1/vault/*`, `/api/v1/events`, or `/api/v1/files/*`. Conversely,
 `/rest/*` never accepts Quark's account password, `authKey`, session cookie, Bearer token, download token, or
 calendar link key. `TestExtensionContract` stays byte-for-byte untouched.
 
@@ -287,8 +287,8 @@ OpenSubsonic (`#3003`):
     **90-day revoked-credential grace window** (pruned by periodic maintenance, matching WebDAV `#5302`): if a
     background music player on an old phone keeps polling with a revoked app password, Quark recognizes the revoked
     credential for that user and returns Subsonic error `40` **without incrementing lockout counters**.
-  - Account recovery (`POST /api/v0/auth/recover`), disable, and delete (`ON DELETE CASCADE`) automatically revoke all
-    `music:subsonic` app passwords in the same transaction. Voluntary password changes (`PUT /api/v0/auth/password`)
+  - Account recovery (`POST /api/v1/auth/recover`), disable, and delete (`ON DELETE CASCADE`) automatically revoke all
+    `music:subsonic` app passwords in the same transaction. Voluntary password changes (`PUT /api/v1/auth/password`)
     keep device passwords independent (or follow the single policy the owner picks across OPDS/WebDAV/OpenSubsonic).
 
 ### Rate limiting, lockout, and network reach
@@ -327,7 +327,7 @@ operator-supplied cert (`--tls-cert`), or plain HTTP only under `--insecure` / `
 | **User types real Quark password into a Subsonic app** | `/rest/*` only checks `music:subsonic` app passwords; real password is never verified against `users.auth_key_hash`, never stored, and never logged (and `t=md5(password+s)` never sends the plaintext password anyway). | None on Quark side. |
 | **Stolen browser session tries to mint a persistent music password** | `POST` requires `sessionID` + `authutil.VerifyPassword` (`authKey` re-confirmation). | Same trust boundary as TOTP setup or password change. |
 | **URL query-string secret leakage in logs** | Token auth sends only `t = md5(secret + s)` with fresh `s` (reusable only with that same `s`, never reveals `secret`). Rejecting `p=` keeps raw passwords out of URLs; if `apiKey` is used, scrub `apiKey` query parameter in `serverutil.AccessLogger` before writing access logs. | Scrubbing `apiKey` in access logs is an explicit acceptance criterion of Ticket 3. |
-| **Cross-account library, playlist, or cover leakage** | `accessutil.Access` checked on every endpoint; unreadable or missing IDs always return error `70`; playlists read only `users/<username>/Playlists/`; `Cache-Control: private, no-store` on API responses. | Same boundary as `GET /api/v0/music/*`. |
+| **Cross-account library, playlist, or cover leakage** | `accessutil.Access` checked on every endpoint; unreadable or missing IDs always return error `70`; playlists read only `users/<username>/Playlists/`; `Cache-Control: private, no-store` on API responses. | Same boundary as `GET /api/v1/music/*`. |
 | **Malicious audio tags or cover images** | Covers are always decoded under `iosemutil.Decode` and re-encoded as cached JPEGs (`MaxTagBytes = 16 MiB`); XML/JSON serialized via stdlib `encoding/xml` and `encoding/json`. | Bounded by existing `iosemutil` and tag size limits. |
 
 ## Decision 4: per-account visibility and app grants
@@ -339,7 +339,7 @@ Every authenticated `/rest/*` handler runs the exact same visibility rules as `i
 2. **App grant check:** On `origin/main`, `pkg/util/authutil/apps.go:18-40` defines `AppFiles`, `AppPhotos`,
    `AppCalendar`, `AppDocs`, `AppSheets`, `AppSlides`, `AppBooks`, `AppChat`, and `AppVault` — there is **no**
    `AppMusic` grant yet, and `music.NewRouter` is mounted in `apiRouters` (`internal/server/routes.go:187`) for every
-   active signed-in account. By default, `/rest/*` matches `GET /api/v0/music/*` (available to any active account,
+   active signed-in account. By default, `/rest/*` matches `GET /api/v1/music/*` (available to any active account,
    strictly filtered by `accessutil.Access`). If Brandon and James prefer gating third-party music streaming behind
    `AppFiles` (or adding an `AppMusic` grant), that is a one-line middleware check — flagged in
    [Open question 5](#open-questions-for-the-owner).
@@ -465,7 +465,7 @@ order so each PR is small, testable, and independently reviewable:
    `(user_id, row_id, scope)` AAD (matching `totputil.SealSecret`), constant-time token+salt verification
    (`md5(secret + s)` across grouped and normalized forms) plus SHA-256 `apiKey` verification, 1-minute throttled
    `last_used_at`, 90-day revoked-row grace, and automatic bulk revocation on `POST /auth/recover`, disable, and
-   delete. Wire `/api/v0/auth/device-passwords` (or `/app-passwords`) management routes with session-only + `authKey`
+   delete. Wire `/api/v1/auth/device-passwords` (or `/app-passwords`) management routes with session-only + `authKey`
    re-confirmation and confirm `TestExtensionContract` passes unchanged.
    **Difficulty: hard (security-sensitive credential sealing, constant-time token+salt verification, and lifecycle
    revocation).**
@@ -489,7 +489,7 @@ order so each PR is small, testable, and independently reviewable:
    `getLicense`, `getOpenSubsonicExtensions`, `tokenInfo`, `getMusicFolders`, `getIndexes`, `getMusicDirectory`,
    `getGenres`, `getArtists`, `getArtist`, `getAlbumList2`, `getAlbum`, `getSong`, and `search3`. Add comprehensive
    integration tests for auth rejection (raw password, `authKey`, cookies, Bearer, Error `43`/`44`), cross-account
-   isolation (Error `70`), lockout isolation from `/api/v0/auth/login`, and XML/JSON conformance.
+   isolation (Error `70`), lockout isolation from `/api/v1/auth/login`, and XML/JSON conformance.
    **Difficulty: hard (new external protocol surface with dedicated auth middleware, isolated lockout, private-network
    guard, and dual XML/JSON conformance).**
 
@@ -545,7 +545,7 @@ Difficulty: standard], and `star`/`unstar`/`getStarred2` once Quark adds music f
    (`403` on public IPs, matching OPDS `#5300`), and confirm whether `/rest/*` should also sit behind a default-off
    admin toggle in Settings (`opensubsonicEnabled`, matching WebDAV `#5302`) or activate per account as soon as a user
    creates a music app password.
-5. **App-grant requirement:** Confirm whether `/rest/*` matches `GET /api/v0/music/*` (available to any `StatusActive`
+5. **App-grant requirement:** Confirm whether `/rest/*` matches `GET /api/v1/music/*` (available to any `StatusActive`
    account, strictly filtered by `accessutil.Access`) or should also require `AppFiles` (or a future `AppMusic`
    grant).
 6. **Direct-stream only & read-only playlists in v1:** Confirm shipping direct-stream only (no server-side audio

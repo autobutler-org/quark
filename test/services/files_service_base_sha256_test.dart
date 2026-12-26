@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/upload_batch.dart';
@@ -38,7 +39,7 @@ void main() {
   test('a save sends the hash of the copy it started from', () async {
     expect(await save(baseSha256: base), ['docs/a.qdoc']);
 
-    expect(requests.single.path, '/api/v0/files/upload/docs');
+    expect(requests.single.path, '$apiBasePath/files/upload/docs');
     expect(requests.single.queryParameters, {
       'overwrite': 'true',
       'baseSha256': base,

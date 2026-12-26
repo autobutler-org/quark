@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/user_invitation.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/auth_service.dart';
@@ -19,10 +20,10 @@ class InvitationsService with AuthenticatedService {
 
   /// Lists every non-expired pending invitation, newest first. Admin-only.
   ///
-  /// api: GET /api/v0/admin/invitations
+  /// api: GET /api/v1/admin/invitations
   static Future<List<UserInvitation>> list() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/admin/invitations'),
+      apiBaseUri.resolve('$apiBasePath/admin/invitations'),
     );
     throwUnlessOk(response, 'load pending invitations', genericForbidden: true);
     return (jsonDecode(response.body) as List? ?? const [])
@@ -33,14 +34,14 @@ class InvitationsService with AuthenticatedService {
 
   /// Creates a single-use, 7-day invitation for [username]. Admin-only.
   ///
-  /// api: POST /api/v0/admin/invitations
+  /// api: POST /api/v1/admin/invitations
   static Future<CreatedInvitation> create({
     required String username,
     List<String>? apps,
     String? landingApp,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/admin/invitations'),
+      apiBaseUri.resolve('$apiBasePath/admin/invitations'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'username': username,
@@ -60,10 +61,10 @@ class InvitationsService with AuthenticatedService {
 
   /// Cancels the pending invitation with [id]. Admin-only.
   ///
-  /// api: DELETE /api/v0/admin/invitations/{id}
+  /// api: DELETE /api/v1/admin/invitations/{id}
   static Future<void> cancel(int id) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/admin/invitations/$id'),
+      apiBaseUri.resolve('$apiBasePath/admin/invitations/$id'),
     );
     throwUnlessOk(response, 'cancel the invitation', genericForbidden: true);
   }
@@ -72,11 +73,11 @@ class InvitationsService with AuthenticatedService {
   /// session. Throws [MessageException] with [Errors.invitationExpired] when
   /// the Quark answers 404.
   ///
-  /// api: POST /api/v0/auth/invitations/check
+  /// api: POST /api/v1/auth/invitations/check
   static Future<CheckedInvitation> check(String code) async {
     final response = await AuthService.sendNoRedirect(
       'POST',
-      _baseUri.resolve('/api/v0/auth/invitations/check'),
+      _baseUri.resolve('$apiBasePath/auth/invitations/check'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'code': code}),
     );
@@ -94,7 +95,7 @@ class InvitationsService with AuthenticatedService {
   /// the single-use invitation, and returns the new session and recovery
   /// phrase (without storing the session until the user saves the phrase).
   ///
-  /// api: POST /api/v0/auth/invitations/accept
+  /// api: POST /api/v1/auth/invitations/accept
   static Future<AcceptedInvitation> accept({
     required String code,
     required String username,
@@ -110,7 +111,7 @@ class InvitationsService with AuthenticatedService {
     try {
       final response = await AuthService.sendNoRedirect(
         'POST',
-        _baseUri.resolve('/api/v0/auth/invitations/accept'),
+        _baseUri.resolve('$apiBasePath/auth/invitations/accept'),
         headers: const {'Content-Type': 'application/json'},
         body: jsonEncode({
           'code': code,

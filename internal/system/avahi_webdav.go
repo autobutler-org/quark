@@ -172,7 +172,7 @@ func (a *WebDAVAdvertiser) SetEnabled(ctx context.Context, enabled bool) error {
 }
 
 // Refresh re-publishes _webdavs._tcp under the current hostname when the
-// advertiser is active (for example after PUT /api/v0/hostname renames the
+// advertiser is active (for example after PUT /api/v1/hostname renames the
 // Quark). When disabled or inactive, Refresh is a no-op.
 func (a *WebDAVAdvertiser) Refresh(ctx context.Context) error {
 	if a == nil {

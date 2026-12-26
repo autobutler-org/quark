@@ -22,6 +22,7 @@ import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/models/transcode_format.dart';
 import 'package:quark/models/video_edit_state.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/file_save.dart';
@@ -69,7 +70,7 @@ typedef DocumentConversion = ({
 /// cannot remove it from that type (#4177).
 typedef SavedDownload = ({String savedAt, bool locationKept});
 
-/// Calls `/api/v0/files` and its neighbors: listing, searching, uploading and downloading files, archives, photos
+/// Calls `/api/v1/files` and its neighbors: listing, searching, uploading and downloading files, archives, photos
 /// and thumbnails; deleting, moving, converting and extracting them; video edits; and the installed version and
 /// updates.
 class FilesService with AuthenticatedService {
@@ -100,16 +101,16 @@ class FilesService with AuthenticatedService {
     );
   }
 
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Uri constructMediaUrl(String filePath, {String? serial}) =>
-      _tokenUrl('/api/v0/files/download', 'filePath', filePath, serial);
+      _tokenUrl('$apiBasePath/files/download', 'filePath', filePath, serial);
 
   /// The URL a player streams a motion photo's embedded video from (#3502).
   /// [relPath] names the photo; the video is read out of it.
   ///
-  /// api: GET /api/v0/photos/motion-video
+  /// api: GET /api/v1/photos/motion-video
   static Uri constructMotionVideoUrl(String relPath, {String? serial}) =>
-      _tokenUrl('/api/v0/photos/motion-video', 'relPath', relPath, serial);
+      _tokenUrl('$apiBasePath/photos/motion-video', 'relPath', relPath, serial);
 
   /// A media URL at [endpoint] for the file named by [pathParam], carrying
   /// the session token.
@@ -138,14 +139,14 @@ class FilesService with AuthenticatedService {
   }
 
   /// Construct a URL for the thumbnail endpoint.
-  /// The backend exposes thumbnails at /api/v0/thumbnails/*filePath where filePath is a
+  /// The backend exposes thumbnails at /api/v1/thumbnails/*filePath where filePath is a
   /// path-like segment. Each path segment is percent-encoded to preserve slashes.
   ///
   /// [version], from `thumbnailVersion`, goes in `v`: when it is current the
   /// Quark answers with an immutable response, so the thumbnail is not asked
   /// for again until a rotation or a new file changes the URL (#4217).
   ///
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Uri constructThumbnailUrl(
     String filePath, {
     String? serial,
@@ -158,7 +159,9 @@ class FilesService with AuthenticatedService {
         .split('/')
         .map((s) => Uri.encodeComponent(s))
         .join('/');
-    final endpointUri = apiBaseUri.resolve('/api/v0/thumbnails/$encodedPath');
+    final endpointUri = apiBaseUri.resolve(
+      '$apiBasePath/thumbnails/$encodedPath',
+    );
 
     // Build query params — include token when set so Image.network() (which
     // cannot set custom headers) can still authenticate.
@@ -193,7 +196,7 @@ class FilesService with AuthenticatedService {
   /// [collection] lists one of those instead (#4487): the archive, or the
   /// private collection, which answers 403 while it is locked.
   ///
-  /// api: GET /api/v0/photos
+  /// api: GET /api/v1/photos
   static Future<PaginatedPhotosResponse> getPhotos({
     int offset = 0,
     int limit = 50,
@@ -219,7 +222,7 @@ class FilesService with AuthenticatedService {
   /// Quark matches the capture dates it has already read, so a photo it has
   /// not dated yet is left out and counted in `pendingDates`.
   ///
-  /// api: GET /api/v0/photos
+  /// api: GET /api/v1/photos
   static Future<PaginatedPhotosResponse> getPhotosTakenBetween(
     DateTime from,
     DateTime to, {
@@ -238,7 +241,7 @@ class FilesService with AuthenticatedService {
   /// page at a time, for the Photos storage view (#4189). The library's own
   /// sort menu never offers size, so it is not a [PhotoSortField].
   ///
-  /// api: GET /api/v0/photos
+  /// api: GET /api/v1/photos
   static Future<PaginatedPhotosResponse> getLargestPhotos({
     int offset = 0,
     int limit = 50,
@@ -252,10 +255,10 @@ class FilesService with AuthenticatedService {
   /// Where the caller's photo and video space went (#4189): per drive, per
   /// account for an admin, and what each drive's trash holds.
   ///
-  /// api: GET /api/v0/photos/storage
+  /// api: GET /api/v1/photos/storage
   static Future<PhotoStorageUsage> getPhotoStorageUsage() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/photos/storage'),
+      apiBaseUri.resolve('$apiBasePath/photos/storage'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to load photo storage');
@@ -272,14 +275,14 @@ class FilesService with AuthenticatedService {
   /// this device's time zone. [sort] has to be a date sort. [filter] narrows
   /// the count the way it narrows [getPhotos].
   ///
-  /// api: GET /api/v0/photos/timeline
+  /// api: GET /api/v1/photos/timeline
   static Future<PhotoTimelineResponse> getPhotoTimeline({
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
     PhotoFilter filter = PhotoFilter.none,
   }) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/timeline')
+        .resolve('$apiBasePath/photos/timeline')
         .replace(
           queryParameters: {
             'sort': sort.apiValue,
@@ -306,10 +309,10 @@ class FilesService with AuthenticatedService {
   /// (#4178), for the Media types section of the Photos sidebar. The Quark
   /// reads the kinds from file names and headers, once per file.
   ///
-  /// api: GET /api/v0/photos/kinds
+  /// api: GET /api/v1/photos/kinds
   static Future<PhotoMediaTypeCounts> getMediaTypeCounts() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/photos/kinds'),
+      apiBaseUri.resolve('$apiBasePath/photos/kinds'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to load media types');
@@ -325,10 +328,10 @@ class FilesService with AuthenticatedService {
   /// calendar day, and in this week, in earlier years, with this device's
   /// time zone deciding what today is.
   ///
-  /// api: GET /api/v0/photos/look-back
+  /// api: GET /api/v1/photos/look-back
   static Future<LookBackResponse> getLookBack() async {
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/look-back')
+        .resolve('$apiBasePath/photos/look-back')
         .replace(
           queryParameters: {
             'utcOffset': '${DateTime.now().timeZoneOffset.inMinutes}',
@@ -348,13 +351,13 @@ class FilesService with AuthenticatedService {
   /// Keeps the photo at [relPath] on [serial] out of the account's
   /// look-back from now on.
   ///
-  /// api: POST /api/v0/photos/look-back/dismiss
+  /// api: POST /api/v1/photos/look-back/dismiss
   static Future<void> dismissLookBackPhoto({
     required String relPath,
     String serial = '',
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/look-back/dismiss'),
+      apiBaseUri.resolve('$apiBasePath/photos/look-back/dismiss'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'serial': serial, 'relPath': relPath}),
     );
@@ -363,7 +366,7 @@ class FilesService with AuthenticatedService {
     }
   }
 
-  /// One page of `GET /api/v0/photos`, for [getPhotos] and
+  /// One page of `GET /api/v1/photos`, for [getPhotos] and
   /// [getLargestPhotos].
   ///
   /// api: none
@@ -407,7 +410,7 @@ class FilesService with AuthenticatedService {
       querySegments.add('$name=$value');
     }
 
-    final endpointUri = apiBaseUri.resolve('/api/v0/photos');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/photos');
     final uri = endpointUri.replace(query: querySegments.join('&'));
 
     final response = await instance.authenticatedGet(uri);
@@ -426,10 +429,10 @@ class FilesService with AuthenticatedService {
   /// The cleanup review (#3500): bursts, screenshots and very large videos
   /// in the caller's library. It lists only; nothing is deleted.
   ///
-  /// api: GET /api/v0/photos/cleanup
+  /// api: GET /api/v1/photos/cleanup
   static Future<CleanupQueue> getCleanupQueue() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/photos/cleanup'),
+      apiBaseUri.resolve('$apiBasePath/photos/cleanup'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to load cleanup review');
@@ -443,10 +446,10 @@ class FilesService with AuthenticatedService {
 
   /// The groups of duplicate photos the caller can see (#1666).
   ///
-  /// api: GET /api/v0/photos/duplicates
+  /// api: GET /api/v1/photos/duplicates
   static Future<List<DuplicateGroup>> getDuplicates() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/photos/duplicates'),
+      apiBaseUri.resolve('$apiBasePath/photos/duplicates'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to load duplicates');
@@ -465,13 +468,13 @@ class FilesService with AuthenticatedService {
   /// favorites, album memberships and rotation onto the copy [keep] (#4185).
   /// A failure leaves both copies and their rows as they were.
   ///
-  /// api: POST /api/v0/photos/duplicates/merge
+  /// api: POST /api/v1/photos/duplicates/merge
   static Future<void> mergeDuplicate({
     required DuplicateCopy keep,
     required DuplicateCopy delete,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/duplicates/merge'),
+      apiBaseUri.resolve('$apiBasePath/photos/duplicates/merge'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'keep': {'deviceSerial': keep.deviceSerial, 'relPath': keep.relPath},
@@ -493,7 +496,7 @@ class FilesService with AuthenticatedService {
     for (final serial in serials ?? const <String>[]) serial.trim(),
   ];
 
-  /// api: GET /api/v0/files
+  /// api: GET /api/v1/files
   static Future<List<FileNode>> getFiles(
     String path, {
     List<String>? serials,
@@ -510,7 +513,7 @@ class FilesService with AuthenticatedService {
       querySegments.add('serial=${Uri.encodeQueryComponent(serial)}');
     }
 
-    final endpointUri = apiBaseUri.resolve('/api/v0/files');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files');
     final uri = querySegments.isEmpty
         ? endpointUri
         : endpointUri.replace(query: querySegments.join('&'));
@@ -543,7 +546,7 @@ class FilesService with AuthenticatedService {
   /// Returns all files of [fileType] across all devices, newest-modified first.
   /// [fileType] should be one of the server-defined type strings: 'qdoc', 'qsheet', etc.
   ///
-  /// api: GET /api/v0/files/by-type
+  /// api: GET /api/v1/files/by-type
   static Future<List<FileNode>> getFilesByType(
     String fileType, {
     List<String>? serials,
@@ -555,7 +558,7 @@ class FilesService with AuthenticatedService {
       querySegments.add('serial=${Uri.encodeQueryComponent(serial)}');
     }
     final uri = apiBaseUri
-        .resolve('/api/v0/files/by-type')
+        .resolve('$apiBasePath/files/by-type')
         .replace(query: querySegments.join('&'));
 
     final response = await instance.authenticatedGet(uri);
@@ -580,7 +583,7 @@ class FilesService with AuthenticatedService {
 
   /// Returns recently modified files across all devices, newest first.
   ///
-  /// api: GET /api/v0/files/recent
+  /// api: GET /api/v1/files/recent
   static Future<List<FileNode>> getRecentFiles({
     int limit = 20,
     List<String>? serials,
@@ -590,7 +593,7 @@ class FilesService with AuthenticatedService {
       querySegments.add('serial=${Uri.encodeQueryComponent(serial)}');
     }
     final uri = apiBaseUri
-        .resolve('/api/v0/files/recent')
+        .resolve('$apiBasePath/files/recent')
         .replace(query: querySegments.join('&'));
 
     final response = await instance.authenticatedGet(uri);
@@ -607,7 +610,7 @@ class FilesService with AuthenticatedService {
         .toList(growable: false);
   }
 
-  /// api: GET /api/v0/files/search
+  /// api: GET /api/v1/files/search
   static Future<List<FileNode>> searchFiles(
     String query, {
     List<String>? serials,
@@ -618,7 +621,7 @@ class FilesService with AuthenticatedService {
     for (final serial in serialValues) {
       querySegments.add('serial=${Uri.encodeQueryComponent(serial)}');
     }
-    final endpointUri = apiBaseUri.resolve('/api/v0/files/search');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files/search');
     final uri = querySegments.isEmpty
         ? endpointUri
         : endpointUri.replace(query: querySegments.join('&'));
@@ -642,7 +645,7 @@ class FilesService with AuthenticatedService {
   /// Returns the entries as [FileNode]s with [isDir] set appropriately.
   /// No data is extracted to disk — only archive headers are read.
   ///
-  /// api: GET /api/v0/files/list-archive
+  /// api: GET /api/v1/files/list-archive
   static Future<List<FileNode>> listArchiveEntries(
     String filePath, {
     String subPath = '',
@@ -658,7 +661,7 @@ class FilesService with AuthenticatedService {
     if (serialValue.isNotEmpty) {
       querySegments.add('serial=${Uri.encodeQueryComponent(serialValue)}');
     }
-    final endpointUri = apiBaseUri.resolve('/api/v0/files/list-archive');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files/list-archive');
     final uri = endpointUri.replace(query: querySegments.join('&'));
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -674,7 +677,7 @@ class FilesService with AuthenticatedService {
         .toList(growable: false);
   }
 
-  /// api: POST /api/v0/files/extract
+  /// api: POST /api/v1/files/extract
   static Future<void> extractFile(String filePath, {String? serial}) async {
     final querySegments = <String>[
       'filePath=${Uri.encodeQueryComponent(filePath)}',
@@ -683,7 +686,7 @@ class FilesService with AuthenticatedService {
     if (serialValue.isNotEmpty) {
       querySegments.add('serial=${Uri.encodeQueryComponent(serialValue)}');
     }
-    final endpointUri = apiBaseUri.resolve('/api/v0/files/extract');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files/extract');
     final uri = endpointUri.replace(query: querySegments.join('&'));
     final response = await instance.authenticatedPost(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -698,7 +701,7 @@ class FilesService with AuthenticatedService {
   /// already exists and [overwrite] was not set, so the caller can offer to
   /// replace it rather than silently overwriting the user's own work.
   ///
-  /// api: POST /api/v0/files/convert/xlsx
+  /// api: POST /api/v1/files/convert/xlsx
   static Future<String> convertXlsxToQsheet(
     String filePath, {
     String? serial,
@@ -714,7 +717,7 @@ class FilesService with AuthenticatedService {
     if (overwrite) {
       querySegments.add('overwrite=true');
     }
-    final endpointUri = apiBaseUri.resolve('/api/v0/files/convert/xlsx');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files/convert/xlsx');
     final uri = endpointUri.replace(query: querySegments.join('&'));
     final response = await instance.authenticatedPost(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -741,7 +744,7 @@ class FilesService with AuthenticatedService {
   /// already exists and [overwrite] was not set, so the caller can offer to
   /// replace it rather than silently overwriting the user's own work.
   ///
-  /// api: POST /api/v0/files/convert/document
+  /// api: POST /api/v1/files/convert/document
   static Future<DocumentConversion> convertDocumentToQdoc(
     String filePath, {
     String? serial,
@@ -749,7 +752,7 @@ class FilesService with AuthenticatedService {
   }) async {
     final serialValue = serial?.trim() ?? '';
     final uri = apiBaseUri
-        .resolve('/api/v0/files/convert/document')
+        .resolve('$apiBasePath/files/convert/document')
         .replace(
           query: [
             'filePath=${Uri.encodeQueryComponent(filePath)}',
@@ -789,7 +792,7 @@ class FilesService with AuthenticatedService {
   /// Throws if the path does not exist or the request fails: a
   /// [DriveNotConnected] when [serial] names a drive that is not attached.
   ///
-  /// api: GET /api/v0/files/stat
+  /// api: GET /api/v1/files/stat
   static Future<({bool isDir, String fileType, String name})> statFile(
     String filePath, {
     String? serial,
@@ -801,7 +804,7 @@ class FilesService with AuthenticatedService {
     if (serialValue.isNotEmpty) {
       querySegments.add('serial=${Uri.encodeQueryComponent(serialValue)}');
     }
-    final endpointUri = apiBaseUri.resolve('/api/v0/files/stat');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files/stat');
     final uri = endpointUri.replace(query: querySegments.join('&'));
     final response = await instance.authenticatedGet(uri);
     if (isNoDeviceRefusal(response.statusCode, response.body)) {
@@ -837,14 +840,14 @@ class FilesService with AuthenticatedService {
   /// [Exception] when the answer is not the endpoint's, as from a Quark too
   /// old to have it, which answers with its web app.
   ///
-  /// api: PUT /api/v0/files/modified-time
+  /// api: PUT /api/v1/files/modified-time
   static Future<void> setModifiedTime(
     String filePath, {
     String? serial,
     required DateTime modifiedAt,
   }) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/files/modified-time'),
+      apiBaseUri.resolve('$apiBasePath/files/modified-time'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'filePath': filePath,
@@ -870,7 +873,7 @@ class FilesService with AuthenticatedService {
     }
   }
 
-  /// api: DELETE /api/v0/files
+  /// api: DELETE /api/v1/files
   static Future<void> deleteFile(
     String rootDir,
     String fileName, {
@@ -885,7 +888,7 @@ class FilesService with AuthenticatedService {
       queryParams['serial'] = serial;
     }
 
-    final endpointUri = apiBaseUri.resolve('/api/v0/files');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files');
     final uri = endpointUri.replace(queryParameters: queryParams);
 
     final response = await instance.authenticatedDelete(uri);
@@ -900,7 +903,7 @@ class FilesService with AuthenticatedService {
   /// internal storage). Callers are responsible for grouping nodes by serial
   /// before calling this method.
   ///
-  /// api: DELETE /api/v0/files
+  /// api: DELETE /api/v1/files
   static Future<void> deleteFiles(
     List<String> filePaths, {
     String? rootDir,
@@ -920,7 +923,7 @@ class FilesService with AuthenticatedService {
       querySegments.add('serial=${Uri.encodeQueryComponent(serial)}');
     }
     final uri = apiBaseUri
-        .resolve('/api/v0/files')
+        .resolve('$apiBasePath/files')
         .replace(query: querySegments.join('&'));
     final response = await instance.authenticatedDelete(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -928,14 +931,14 @@ class FilesService with AuthenticatedService {
     }
   }
 
-  /// api: PUT /api/v0/files
+  /// api: PUT /api/v1/files
   static Future<void> moveFile(
     String oldPath,
     String newPath, {
     String? oldDeviceSerial,
     String? newDeviceSerial,
   }) async {
-    final endpointUri = apiBaseUri.resolve('/api/v0/files');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/files');
     final requestBody = <String, String>{
       'oldFilePath': oldPath,
       'newFilePath': newPath,
@@ -975,7 +978,7 @@ class FilesService with AuthenticatedService {
   /// Creates [folderName] inside [folderPath] on the device with [serial],
   /// or on built-in storage when it is null or empty.
   ///
-  /// api: POST /api/v0/files/folder/{folderDir}
+  /// api: POST /api/v1/files/folder/{folderDir}
   static Future<void> createFolder(
     String folderPath,
     String folderName, {
@@ -983,8 +986,8 @@ class FilesService with AuthenticatedService {
   }) async {
     final trimmedFolderPath = folderPath.trim();
     final endpointPath = trimmedFolderPath.isEmpty
-        ? '/api/v0/files/folder/'
-        : _joinPaths('/api/v0/files/folder', trimmedFolderPath);
+        ? '$apiBasePath/files/folder/'
+        : _joinPaths('$apiBasePath/files/folder', trimmedFolderPath);
     final trimmedSerial = serial?.trim() ?? '';
     final endpointUri = apiBaseUri
         .resolve(endpointPath)
@@ -1025,8 +1028,8 @@ class FilesService with AuthenticatedService {
   /// the files that landed before it (#3533); [sendUploadBatch] resends only
   /// the rest.
   ///
-  /// api: POST /api/v0/files/upload
-  /// api: POST /api/v0/files/upload/{rootDir}
+  /// api: POST /api/v1/files/upload
+  /// api: POST /api/v1/files/upload/{rootDir}
   static Future<List<String>> uploadFilesFromFormData(
     String uploadPath,
     List<http.MultipartFile> formDataFiles, {
@@ -1035,7 +1038,10 @@ class FilesService with AuthenticatedService {
     bool keepBoth = false,
     String? baseSha256,
   }) async {
-    final uploadEndpointPath = _joinPaths('/api/v0/files/upload', uploadPath);
+    final uploadEndpointPath = _joinPaths(
+      '$apiBasePath/files/upload',
+      uploadPath,
+    );
     final endpointUri = apiBaseUri.resolve(uploadEndpointPath);
 
     final serialValue = serial?.trim() ?? '';
@@ -1087,11 +1093,11 @@ class FilesService with AuthenticatedService {
   /// Uploads a photo or video's client-rendered [thumbnail] for the file at
   /// [path] (#2379), a HEIC's or video's screen-sized [preview] (#4470), or
   /// an audio file's waveform [peaks] (#4929), any of them:
-  /// `PUT /api/v0/thumbnails/{path}`. Used after a resumable upload, whose
+  /// `PUT /api/v1/thumbnails/{path}`. Used after a resumable upload, whose
   /// session ends when the file lands, by the backfill, and by the audio
   /// player once it has measured a recording.
   ///
-  /// api: PUT /api/v0/thumbnails/{filePath}
+  /// api: PUT /api/v1/thumbnails/{filePath}
   static Future<void> putThumbnail({
     required String path,
     String? serial,
@@ -1106,7 +1112,7 @@ class FilesService with AuthenticatedService {
         .join('/');
     final serialValue = serial?.trim() ?? '';
     final uri = apiBaseUri
-        .resolve('/api/v0/thumbnails/$encodedPath')
+        .resolve('$apiBasePath/thumbnails/$encodedPath')
         .replace(
           queryParameters: serialValue.isEmpty ? null : {'serial': serialValue},
         );
@@ -1139,7 +1145,7 @@ class FilesService with AuthenticatedService {
   /// on the web, where the browser saves the file and the app never sees the
   /// answer, from the extension ([DownloadStrip.keepsLocationOf]).
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<SavedDownload?> saveFile(
     String filePath, {
     String? serial,
@@ -1196,7 +1202,7 @@ class FilesService with AuthenticatedService {
   /// [paths] holds 1 to [maxSelectionZipPaths] files. Returns where it was
   /// saved, or null when the save was canceled or the browser has it.
   ///
-  /// api: POST /api/v0/files/download-selection
+  /// api: POST /api/v1/files/download-selection
   static Future<String?> saveSelectionZip(
     List<({String serial, String filePath})> paths,
   ) async {
@@ -1224,7 +1230,7 @@ class FilesService with AuthenticatedService {
   /// [saveSelectionZip] does on a native platform. The caller owns the
   /// returned file and must delete it. Not available on web.
   ///
-  /// api: POST /api/v0/files/download-selection
+  /// api: POST /api/v1/files/download-selection
   static Future<DownloadedFile> downloadSelectionZip(
     List<({String serial, String filePath})> paths,
   ) => instance.authenticatedDownload(
@@ -1236,13 +1242,13 @@ class FilesService with AuthenticatedService {
   /// exactly [paths], and the selection it is bound to, which the download
   /// passes back as `filePath`.
   ///
-  /// api: POST /api/v0/files/download-selection-token
+  /// api: POST /api/v1/files/download-selection-token
   static Future<({String token, String selection})>
   createSelectionDownloadToken(
     List<({String serial, String filePath})> paths,
   ) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/files/download-selection-token'),
+      apiBaseUri.resolve('$apiBasePath/files/download-selection-token'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'paths': _selectionJson(paths)}),
     );
@@ -1266,7 +1272,7 @@ class FilesService with AuthenticatedService {
   ///
   /// api: none
   static Uri get _selectionUri =>
-      apiBaseUri.resolve('/api/v0/files/download-selection');
+      apiBaseUri.resolve('$apiBasePath/files/download-selection');
 
   static List<Map<String, String>> _selectionJson(
     List<({String serial, String filePath})> paths,
@@ -1318,11 +1324,11 @@ class FilesService with AuthenticatedService {
 
   /// Saves the spreadsheet at [filePath] as an Excel workbook under
   /// [fileName], every tab a worksheet (#2696): `GET
-  /// /api/v0/files/export/xlsx`. The Quark builds it from the sheet as last
+  /// /api/v1/files/export/xlsx`. The Quark builds it from the sheet as last
   /// saved, so a caller with unsaved edits saves them first. Returns where it
   /// was saved, or null when the save was canceled.
   ///
-  /// api: GET /api/v0/files/export/xlsx
+  /// api: GET /api/v1/files/export/xlsx
   static Future<String?> saveSheetAsXlsx(
     String filePath, {
     String? serial,
@@ -1331,16 +1337,16 @@ class FilesService with AuthenticatedService {
     filePath,
     serial: serial,
     fileName: fileName,
-    endpoint: '/api/v0/files/export/xlsx',
+    endpoint: '$apiBasePath/files/export/xlsx',
   );
 
   /// Saves the presentation at [filePath] as a PowerPoint file under
   /// [fileName], its pictures embedded (#1172): `GET
-  /// /api/v0/files/export/pptx`. The Quark builds it from the presentation as
+  /// /api/v1/files/export/pptx`. The Quark builds it from the presentation as
   /// last saved, so a caller with unsaved edits saves them first. Returns
   /// where it was saved, or null when the save was canceled.
   ///
-  /// api: GET /api/v0/files/export/pptx
+  /// api: GET /api/v1/files/export/pptx
   static Future<String?> savePresentationAsPptx(
     String filePath, {
     String? serial,
@@ -1349,7 +1355,7 @@ class FilesService with AuthenticatedService {
     filePath,
     serial: serial,
     fileName: fileName,
-    endpoint: '/api/v0/files/export/pptx',
+    endpoint: '$apiBasePath/files/export/pptx',
   );
 
   /// Saves what [endpoint] exports the file at [filePath] as, under
@@ -1430,7 +1436,7 @@ class FilesService with AuthenticatedService {
   /// cannot remove it from that type (#4177). It shares the one file on disk
   /// with [downloadForOpenWith]. Not available on web.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<SavedDownload> downloadForSending(
     String filePath, {
     String? serial,
@@ -1461,7 +1467,7 @@ class FilesService with AuthenticatedService {
   /// memory: what Save to phone hands the photo library (#4167). The caller
   /// owns the returned file and must delete it. Not available on web.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<DownloadedFile> downloadToTemporaryFile(
     String filePath, {
     String? serial,
@@ -1486,7 +1492,7 @@ class FilesService with AuthenticatedService {
   /// as a JPEG (#1851). `isJpeg` says whether one came back: an older Quark,
   /// or a camera RAW entry, answers with the original bytes instead.
   ///
-  /// api: GET /api/v0/files/download-archive-file
+  /// api: GET /api/v1/files/download-archive-file
   static Future<({Uint8List bytes, bool isJpeg})> downloadArchiveFileBytes(
     String archivePath,
     String entryPath, {
@@ -1518,7 +1524,7 @@ class FilesService with AuthenticatedService {
   /// any other image among the originals. So does a photo opened in an
   /// earlier session open with no network.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<Uint8List?> downloadFileBytes(
     String filePath, {
     String? serial,
@@ -1546,8 +1552,8 @@ class FilesService with AuthenticatedService {
   /// (#4222), which files it among its own. A HEIC comes as its
   /// preview, any other photo as its original.
   ///
-  /// api: GET /api/v0/files/download
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/files/download
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Future<Uint8List?> fetchPhotoBytes(
     String filePath, {
     String? serial,
@@ -1557,7 +1563,7 @@ class FilesService with AuthenticatedService {
 
   /// The file at [filePath] from the Quark, as [downloadFileBytes] gives it.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<Uint8List?> _downloadBytes(
     String filePath, {
     String? serial,
@@ -1598,7 +1604,7 @@ class FilesService with AuthenticatedService {
   /// and uploads one where it can (#4470), and otherwise the answer is its
   /// largest thumbnail, rendered and uploaded first with none stored yet.
   ///
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Future<Uint8List> _storedPreviewBytes(
     String filePath, {
     String? serial,
@@ -1637,7 +1643,7 @@ class FilesService with AuthenticatedService {
   /// `clientRender`, meaning a client may render one and PUT it, and with the
   /// `reason` the Quark could not (#3559).
   ///
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Future<ThumbnailProbe> probeThumbnail(
     String filePath, {
     String? serial,
@@ -1671,7 +1677,7 @@ class FilesService with AuthenticatedService {
   /// The original bytes of [filePath], never converted. For files a client
   /// renders a thumbnail from itself: a HEIC is a few MB.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<Uint8List> downloadOriginalBytes(
     String filePath, {
     String? serial,
@@ -1689,7 +1695,7 @@ class FilesService with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// api: GET /api/v0/photos/metadata
+  /// api: GET /api/v1/photos/metadata
   static Future<PhotoMetadata> getPhotoMetadata(
     String relPath, {
     String? serial,
@@ -1698,7 +1704,7 @@ class FilesService with AuthenticatedService {
     final serialValue = serial?.trim() ?? '';
     if (serialValue.isNotEmpty) params['serial'] = serialValue;
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/metadata')
+        .resolve('$apiBasePath/photos/metadata')
         .replace(queryParameters: params);
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -1712,13 +1718,13 @@ class FilesService with AuthenticatedService {
   /// Persists [rotationQuarters] (0–3) for a photo on the server.
   /// A value of 0 removes the rotation record entirely.
   ///
-  /// api: POST /api/v0/photos/rotate
+  /// api: POST /api/v1/photos/rotate
   static Future<void> rotatePhoto(
     String relPath, {
     String? serial,
     required int rotationQuarters,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/rotate');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/rotate');
     final body = jsonEncode({
       'relPath': relPath,
       'serial': serial?.trim() ?? '',
@@ -1741,13 +1747,13 @@ class FilesService with AuthenticatedService {
   /// typed one, so the caption the file carries shows again. Needs write
   /// access to the photo; the file itself is never changed.
   ///
-  /// api: PUT /api/v0/photos/caption
+  /// api: PUT /api/v1/photos/caption
   static Future<String> savePhotoCaption(
     String relPath, {
     String? serial,
     required String caption,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/caption');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/caption');
     final response = await instance.authenticatedPut(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -1769,7 +1775,7 @@ class FilesService with AuthenticatedService {
   /// Quark recorded it. The choice of an account that can write the photo is
   /// the one everyone sees; one that can only read it chooses for itself.
   ///
-  /// api: PUT /api/v0/photos/key-frame
+  /// api: PUT /api/v1/photos/key-frame
   static Future<PhotoKeyFrame> savePhotoKeyFrame(
     String relPath, {
     String? serial,
@@ -1778,7 +1784,7 @@ class FilesService with AuthenticatedService {
   }) async {
     final serialValue = serial?.trim() ?? '';
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/key-frame')
+        .resolve('$apiBasePath/photos/key-frame')
         .replace(
           queryParameters: {
             'relPath': relPath,
@@ -1807,14 +1813,14 @@ class FilesService with AuthenticatedService {
   /// Puts the Live Photo at [relPath] back to the camera's still (#4159): for
   /// everyone when the account can write it, for itself alone otherwise.
   ///
-  /// api: DELETE /api/v0/photos/key-frame
+  /// api: DELETE /api/v1/photos/key-frame
   static Future<void> resetPhotoKeyFrame(
     String relPath, {
     String? serial,
   }) async {
     final serialValue = serial?.trim() ?? '';
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/key-frame')
+        .resolve('$apiBasePath/photos/key-frame')
         .replace(
           queryParameters: {
             'relPath': relPath,
@@ -1839,7 +1845,7 @@ class FilesService with AuthenticatedService {
   /// The Quark answers 422 to a save over a photo in another format than
   /// [bytes], which a caller answers by offering the copy.
   ///
-  /// api: POST /api/v0/photos/edit
+  /// api: POST /api/v1/photos/edit
   static Future<String> savePhotoEdit(
     String relPath,
     Uint8List bytes, {
@@ -1848,7 +1854,7 @@ class FilesService with AuthenticatedService {
     String? destDir,
   }) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/edit')
+        .resolve('$apiBasePath/photos/edit')
         .replace(
           queryParameters: {
             'relPath': relPath,
@@ -1879,12 +1885,12 @@ class FilesService with AuthenticatedService {
   /// (#4197): levels chosen from its own histogram, every slider 0, the same
   /// every time for the same photo. Nothing is saved.
   ///
-  /// api: POST /api/v0/photos/edit/adjust/auto
+  /// api: POST /api/v1/photos/edit/adjust/auto
   static Future<PhotoAdjustments> autoPhotoAdjustments(
     String relPath, {
     String? serial,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/adjust/auto');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/adjust/auto');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -1904,14 +1910,14 @@ class FilesService with AuthenticatedService {
   /// [maxSide] on its long side, and returns it as JPEG bytes. The Quark
   /// draws it with the formula [savePhotoAdjustments] saves with.
   ///
-  /// api: POST /api/v0/photos/edit/adjust/preview
+  /// api: POST /api/v1/photos/edit/adjust/preview
   static Future<Uint8List> previewPhotoAdjustments(
     String relPath,
     Map<String, Object> adjustments, {
     String? serial,
     int maxSide = 1280,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/adjust/preview');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/adjust/preview');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -1937,7 +1943,7 @@ class FilesService with AuthenticatedService {
   /// The Quark can save over a JPEG or a PNG only; any other format answers
   /// 422, and [asCopy] is the way to keep the edit.
   ///
-  /// api: POST /api/v0/photos/edit/adjust
+  /// api: POST /api/v1/photos/edit/adjust
   static Future<String> savePhotoAdjustments(
     String relPath,
     Map<String, Object> adjustments, {
@@ -1945,7 +1951,7 @@ class FilesService with AuthenticatedService {
     bool asCopy = false,
     String? destDir,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/adjust');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/adjust');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -1979,7 +1985,7 @@ class FilesService with AuthenticatedService {
   /// The Quark can save over a JPEG or a PNG only; any other format answers
   /// 422, and [asCopy] is the way to keep the edit.
   ///
-  /// api: POST /api/v0/photos/edit/retouch
+  /// api: POST /api/v1/photos/edit/retouch
   static Future<String> savePhotoRetouch(
     String relPath,
     List<Map<String, Object?>> regions, {
@@ -1987,7 +1993,7 @@ class FilesService with AuthenticatedService {
     bool asCopy = false,
     String? destDir,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/retouch');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/retouch');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -2020,14 +2026,14 @@ class FilesService with AuthenticatedService {
   /// The Quark can save over a JPEG or a PNG only; any other format answers
   /// 422, and [asCopy] is the way to keep the edit.
   ///
-  /// api: POST /api/v0/photos/edit/markup
+  /// api: POST /api/v1/photos/edit/markup
   static Future<String> savePhotoMarkup(
     String relPath,
     List<Map<String, Object?>> marks, {
     String? serial,
     bool asCopy = false,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/markup');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/markup');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -2057,13 +2063,13 @@ class FilesService with AuthenticatedService {
   /// by anything else, or was reverted. They are drawn over the photo's
   /// original, which [downloadPhotoMarkupBase] previews.
   ///
-  /// api: GET /api/v0/photos/edit/markup
+  /// api: GET /api/v1/photos/edit/markup
   static Future<List<Map<String, dynamic>>> loadPhotoMarkup(
     String relPath, {
     String? serial,
   }) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/edit/markup')
+        .resolve('$apiBasePath/photos/edit/markup')
         .replace(
           queryParameters: {
             'relPath': relPath,
@@ -2087,14 +2093,14 @@ class FilesService with AuthenticatedService {
   /// photo's original when it carries kept marks, so they can be changed
   /// without the old ones showing through, and the photo itself otherwise.
   ///
-  /// api: GET /api/v0/photos/edit/markup/base
+  /// api: GET /api/v1/photos/edit/markup/base
   static Future<Uint8List> downloadPhotoMarkupBase(
     String relPath, {
     String? serial,
     int maxSide = 1280,
   }) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/edit/markup/base')
+        .resolve('$apiBasePath/photos/edit/markup/base')
         .replace(
           queryParameters: {
             'relPath': relPath,
@@ -2115,14 +2121,14 @@ class FilesService with AuthenticatedService {
   /// larger than [maxSide] on its long side, and returns it as JPEG bytes.
   /// The Quark draws it with the mapping [savePhotoGeometry] saves with.
   ///
-  /// api: POST /api/v0/photos/edit/geometry/preview
+  /// api: POST /api/v1/photos/edit/geometry/preview
   static Future<Uint8List> previewPhotoGeometry(
     String relPath,
     Map<String, Object?> geometry, {
     String? serial,
     int maxSide = 1280,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/geometry/preview');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/geometry/preview');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -2148,7 +2154,7 @@ class FilesService with AuthenticatedService {
   /// The Quark can save over a JPEG or a PNG only; any other format answers
   /// 422, and [asCopy] is the way to keep the edit.
   ///
-  /// api: POST /api/v0/photos/edit/geometry
+  /// api: POST /api/v1/photos/edit/geometry
   static Future<String> savePhotoGeometry(
     String relPath,
     Map<String, Object?> geometry, {
@@ -2156,7 +2162,7 @@ class FilesService with AuthenticatedService {
     bool asCopy = false,
     String? destDir,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/geometry');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/geometry');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -2180,9 +2186,9 @@ class FilesService with AuthenticatedService {
   /// Puts the photo at [relPath] back to its original, the file it held
   /// before the first edit saved over it (#4163).
   ///
-  /// api: POST /api/v0/photos/edit/revert
+  /// api: POST /api/v1/photos/edit/revert
   static Future<void> revertPhotoEdit(String relPath, {String? serial}) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/edit/revert');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/edit/revert');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -2200,14 +2206,14 @@ class FilesService with AuthenticatedService {
   /// the new file; several run as one job on the Quark, and the answer names
   /// the job, whose progress the Jobs list shows.
   ///
-  /// api: POST /api/v0/photos/export
+  /// api: POST /api/v1/photos/export
   static Future<PhotoExportOutcome> exportPhotos(
     List<({String serial, String relPath})> photos,
     PhotoExportSettings settings, {
     String? folder,
     String folderSerial = '',
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/export');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/export');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -2235,14 +2241,14 @@ class FilesService with AuthenticatedService {
   /// device as `<name> (export).<ext>` (#4209). Nothing is written on the
   /// Quark. Returns where it was saved, or null when the save was canceled.
   ///
-  /// api: GET /api/v0/photos/export
+  /// api: GET /api/v1/photos/export
   static Future<String?> savePhotoExport(
     String relPath,
     PhotoExportSettings settings, {
     String? serial,
   }) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/photos/export')
+        .resolve('$apiBasePath/photos/export')
         .replace(
           queryParameters: {
             'relPath': relPath,
@@ -2283,9 +2289,9 @@ class FilesService with AuthenticatedService {
   /// Duplicates a photo on the server. Returns the relative path of the new
   /// file (e.g. "photos/IMG_001_copy.jpg").
   ///
-  /// api: POST /api/v0/photos/copy
+  /// api: POST /api/v1/photos/copy
   static Future<String> copyPhoto(String relPath, {String? serial}) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/copy');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/copy');
     final body = jsonEncode({
       'relPath': relPath,
       'serial': serial?.trim() ?? '',
@@ -2307,13 +2313,13 @@ class FilesService with AuthenticatedService {
   /// motion photo's embedded video is written out as `<name>.mp4`. The photo
   /// and its clip are left as they are.
   ///
-  /// api: POST /api/v0/photos/export-clip
+  /// api: POST /api/v1/photos/export-clip
   static Future<String> exportPhotoClip(
     String relPath, {
     required String destDir,
     String? serial,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/photos/export-clip');
+    final uri = apiBaseUri.resolve('$apiBasePath/photos/export-clip');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -2333,12 +2339,12 @@ class FilesService with AuthenticatedService {
   /// Asks the Quark for a token that authenticates one download of the file
   /// [downloadQuery] names, so the browser can fetch it with a plain link.
   ///
-  /// api: POST /api/v0/files/download-token
+  /// api: POST /api/v1/files/download-token
   static Future<String> _createDownloadToken(
     Map<String, String> downloadQuery,
   ) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/files/download-token')
+        .resolve('$apiBasePath/files/download-token')
         .replace(queryParameters: downloadQuery);
     final response = await instance.authenticatedPost(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -2372,7 +2378,7 @@ class FilesService with AuthenticatedService {
       querySegments.add('format=jpeg');
     }
     final endpointUri = apiBaseUri.resolve(
-      '/api/v0/files/download-archive-file',
+      '$apiBasePath/files/download-archive-file',
     );
     return endpointUri.replace(query: querySegments.join('&'));
   }
@@ -2394,7 +2400,7 @@ class FilesService with AuthenticatedService {
   static Uri _buildDownloadUri(
     String filePath, {
     String? serial,
-    String endpoint = '/api/v0/files/download',
+    String endpoint = '$apiBasePath/files/download',
     Map<String, String> query = const {},
   }) {
     final querySegments = <String>[
@@ -2489,9 +2495,9 @@ class FilesService with AuthenticatedService {
     return '$normalizedBase/$strippedAppend';
   }
 
-  /// api: GET /api/v0/version
+  /// api: GET /api/v1/version
   static Future<Map<String, dynamic>> getInstalledVersion() async {
-    final endpointUri = apiBaseUri.resolve('/api/v0/version');
+    final endpointUri = apiBaseUri.resolve('$apiBasePath/version');
     final response = await instance.authenticatedGet(endpointUri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
@@ -2511,14 +2517,14 @@ class FilesService with AuthenticatedService {
   /// completes the clip and where it really starts, arrive as for any job.
   /// An audio-only file, such as a voice memo, is cut the same way (#4930).
   ///
-  /// api: POST /api/v0/videos/trim
+  /// api: POST /api/v1/videos/trim
   static Future<int> trimVideo(
     String relPath, {
     String? serial,
     required int startMs,
     required int endMs,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/videos/trim');
+    final uri = apiBaseUri.resolve('$apiBasePath/videos/trim');
     final body = jsonEncode({
       'relPath': relPath,
       'serial': serial?.trim() ?? '',
@@ -2545,13 +2551,13 @@ class FilesService with AuthenticatedService {
   /// [listTranscodeFormats] lists for it, and returns the job's id, which
   /// `JobsService` can look up. The streams are copied, never re-encoded.
   ///
-  /// api: POST /api/v0/videos/transcode
+  /// api: POST /api/v1/videos/transcode
   static Future<int> transcodeVideo(
     String relPath, {
     String? serial,
     required String format,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/videos/transcode');
+    final uri = apiBaseUri.resolve('$apiBasePath/videos/transcode');
     final body = jsonEncode({
       'relPath': relPath,
       'serial': serial?.trim() ?? '',
@@ -2581,13 +2587,13 @@ class FilesService with AuthenticatedService {
   /// along with any detected tracks, subtitles, chapters, rotation, or
   /// metadata that converting into each format would drop.
   ///
-  /// api: GET /api/v0/videos/transcode/formats
+  /// api: GET /api/v1/videos/transcode/formats
   static Future<List<TranscodeFormat>> listTranscodeFormats(
     String relPath, {
     String? serial,
   }) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/videos/transcode/formats')
+        .resolve('$apiBasePath/videos/transcode/formats')
         .replace(
           queryParameters: {'relPath': relPath, 'serial': serial?.trim() ?? ''},
         );
@@ -2606,13 +2612,13 @@ class FilesService with AuthenticatedService {
 
   /// Reads the saved edit state and playback instructions of [relPath] (#4210).
   ///
-  /// api: GET /api/v0/videos/edit
+  /// api: GET /api/v1/videos/edit
   static Future<VideoEditState> getVideoEdit(
     String relPath, {
     String? serial,
   }) async {
     final uri = apiBaseUri
-        .resolve('/api/v0/videos/edit')
+        .resolve('$apiBasePath/videos/edit')
         .replace(
           queryParameters: {'relPath': relPath, 'serial': serial?.trim() ?? ''},
         );
@@ -2632,7 +2638,7 @@ class FilesService with AuthenticatedService {
   /// Queues a video edit job (rotate, flip, crop, color) for [relPath] and
   /// returns its job id (#4210).
   ///
-  /// api: POST /api/v0/videos/edit
+  /// api: POST /api/v1/videos/edit
   static Future<int> editVideo(
     String relPath, {
     String? serial,
@@ -2641,7 +2647,7 @@ class FilesService with AuthenticatedService {
     VideoPlaybackEdits edits = VideoPlaybackEdits.none,
     String? destDir,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/videos/edit');
+    final uri = apiBaseUri.resolve('$apiBasePath/videos/edit');
     final payload = <String, Object?>{
       'relPath': relPath,
       'serial': serial?.trim() ?? '',
@@ -2669,9 +2675,9 @@ class FilesService with AuthenticatedService {
   /// Reverts [relPath] to its untouched original and clears saved playback
   /// instructions, returning whether the video file bytes were restored (#4210).
   ///
-  /// api: POST /api/v0/videos/edit/revert
+  /// api: POST /api/v1/videos/edit/revert
   static Future<bool> revertVideoEdit(String relPath, {String? serial}) async {
-    final uri = apiBaseUri.resolve('/api/v0/videos/edit/revert');
+    final uri = apiBaseUri.resolve('$apiBasePath/videos/edit/revert');
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},

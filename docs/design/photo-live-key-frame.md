@@ -138,11 +138,11 @@ fails on a read-only drive.
 
 ## API
 
-- **`PUT /api/v0/photos/key-frame`**, multipart: `serial`, `relPath`, `offsetMs`, `scope` (`mine` or `everyone`),
+- **`PUT /api/v1/photos/key-frame`**, multipart: `serial`, `relPath`, `offsetMs`, `scope` (`mine` or `everyone`),
   and an `image` part holding the JPEG. The image is read through `io.LimitReader` with a cap (say 20 MB), checked as
   a JPEG whose dimensions match the photo's within a few pixels, and streamed to disk. `scope=everyone` needs write
   access to the photo (`accessutil.Write`); `scope=mine` needs read.
-- **`DELETE /api/v0/photos/key-frame`** with `serial`, `relPath`, `scope`: **Reset to original**. Resetting your
+- **`DELETE /api/v1/photos/key-frame`** with `serial`, `relPath`, `scope`: **Reset to original**. Resetting your
   own choice falls back to the shared one; resetting the shared one needs write.
 - **`GET /photos/metadata`** gains the key frame in effect, whose choice it is, and the shared one, so the picker
   can place both markers.

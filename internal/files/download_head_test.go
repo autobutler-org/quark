@@ -82,7 +82,7 @@ func (h headHarness) do(method, target string, bearer bool) *httptest.ResponseRe
 }
 
 func downloadURL(filePath string) string {
-	return "/api/v0/files/download?filePath=" + url.QueryEscape(filePath)
+	return "/api/v1/files/download?filePath=" + url.QueryEscape(filePath)
 }
 
 // TestDownloadHead_SendsTheHeadersOfAGet verifies HEAD answers what GET does
@@ -164,7 +164,7 @@ func TestDownloadHead_LeavesTheDownloadToken(t *testing.T) {
 	h := newHeadHarness(t)
 	for _, path := range []string{"shared/doc.pdf", "shared/album"} {
 		t.Run(path, func(t *testing.T) {
-			w := h.do(http.MethodPost, "/api/v0/files/download-token?filePath="+url.QueryEscape(path), true)
+			w := h.do(http.MethodPost, "/api/v1/files/download-token?filePath="+url.QueryEscape(path), true)
 			if w.Code != http.StatusOK {
 				t.Fatalf("download-token = %d: %s", w.Code, w.Body.String())
 			}

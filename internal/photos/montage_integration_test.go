@@ -50,16 +50,16 @@ func TestCreateCollage_AccessAndResult(t *testing.T) {
 	h := newPhotoHarness(t)
 	*h.principal = accessutil.Principal{UserID: h.userID}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/collage", collageBody); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/collage", collageBody); w.Code != http.StatusNotFound {
 		t.Errorf("no access = %d, want 404: %s", w.Code, w.Body.String())
 	}
 	h.grant(t, "shared", accessutil.Read)
-	if w := h.do(http.MethodPost, "/api/v0/photos/collage", collageBody); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodPost, "/api/v1/photos/collage", collageBody); w.Code != http.StatusForbidden {
 		t.Errorf("read only = %d, want 403: %s", w.Code, w.Body.String())
 	}
 	h.grant(t, "shared", accessutil.Write)
 	before := h.fileSHA(t, "shared/a.jpg")
-	w := h.do(http.MethodPost, "/api/v0/photos/collage", collageBody)
+	w := h.do(http.MethodPost, "/api/v1/photos/collage", collageBody)
 	if w.Code != http.StatusOK {
 		t.Fatalf("collage = %d %s", w.Code, w.Body.String())
 	}
@@ -81,18 +81,18 @@ func TestCreateCollage_AccessAndResult(t *testing.T) {
 		t.Error("the source photo changed")
 	}
 	// The caller owns the new file, so they can see it.
-	if w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath=shared/a%20collage.jpg", ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath=shared/a%20collage.jpg", ""); w.Code != http.StatusOK {
 		t.Errorf("metadata of the collage = %d", w.Code)
 	}
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/collage", `{"tiles":[{"relPath":"shared/a.jpg","rect":{"x":0,"y":0,"w":1,"h":1}}],"width":10,"height":10}`); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/photos/collage", `{"tiles":[{"relPath":"shared/a.jpg","rect":{"x":0,"y":0,"w":1,"h":1}}],"width":10,"height":10}`); w.Code != http.StatusBadRequest {
 		t.Errorf("one tile = %d, want 400", w.Code)
 	}
 }
 
 func TestCreateAnimation_Bounce(t *testing.T) {
 	h := newPhotoHarness(t)
-	w := h.do(http.MethodPost, "/api/v0/photos/animation", `{
+	w := h.do(http.MethodPost, "/api/v1/photos/animation", `{
 		"photos": [{"relPath": "shared/a.jpg"}, {"relPath": "shared/sub/b.jpg"}, {"relPath": "private/c.jpg"}],
 		"frameDelayMs": 250, "bounce": true, "destDir": "private"
 	}`)
@@ -120,7 +120,7 @@ func TestCreateAnimation_Bounce(t *testing.T) {
 		return nil
 	})
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/animation", `{"photos":[{"relPath":"shared/a.jpg"},{"relPath":"nope.jpg"}],"frameDelayMs":100}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/animation", `{"photos":[{"relPath":"shared/a.jpg"},{"relPath":"nope.jpg"}],"frameDelayMs":100}`); w.Code != http.StatusNotFound {
 		t.Errorf("missing photo = %d, want 404: %s", w.Code, w.Body.String())
 	}
 }
@@ -149,10 +149,10 @@ func TestMontage_PrivateAndArchivedVisibility(t *testing.T) {
 	}`
 
 	// While locked, any private source makes both endpoints answer 404.
-	if w := h.do(http.MethodPost, "/api/v0/photos/collage", collageReq); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/collage", collageReq); w.Code != http.StatusNotFound {
 		t.Errorf("locked collage with private source = %d, want 404: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/animation", animReq); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/animation", animReq); w.Code != http.StatusNotFound {
 		t.Errorf("locked animation with private source = %d, want 404: %s", w.Code, w.Body.String())
 	}
 	for _, rel := range []string{"shared/a collage.jpg", "shared/a animation.gif"} {
@@ -163,7 +163,7 @@ func TestMontage_PrivateAndArchivedVisibility(t *testing.T) {
 
 	// Unlocking lets both succeed, and each saved file inherits both marks from
 	// the non-first source photos.
-	if w := h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+bob.authKey+`"}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/private/unlock", `{"password":"`+bob.authKey+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("unlock = %d: %s", w.Code, w.Body.String())
 	}
 
@@ -180,11 +180,11 @@ func TestMontage_PrivateAndArchivedVisibility(t *testing.T) {
 		return resp.RelPath
 	}
 
-	collagePath := create("/api/v0/photos/collage", collageReq)
-	animPath := create("/api/v0/photos/animation", animReq)
+	collagePath := create("/api/v1/photos/collage", collageReq)
+	animPath := create("/api/v1/photos/animation", animReq)
 
 	for _, rel := range []string{collagePath, animPath} {
-		w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+url.QueryEscape(rel), "")
+		w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+url.QueryEscape(rel), "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("metadata %s = %d: %s", rel, w.Code, w.Body.String())
 		}
@@ -211,11 +211,11 @@ func TestMontage_PrivateAndArchivedVisibility(t *testing.T) {
 	}
 
 	// Locking again hides both saved montages.
-	if w := h.do(http.MethodPost, "/api/v0/photos/private/lock", ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/private/lock", ""); w.Code != http.StatusOK {
 		t.Fatalf("lock = %d", w.Code)
 	}
 	for _, rel := range []string{collagePath, animPath} {
-		if w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+url.QueryEscape(rel), ""); w.Code != http.StatusNotFound {
+		if w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+url.QueryEscape(rel), ""); w.Code != http.StatusNotFound {
 			t.Errorf("locked metadata %s = %d, want 404", rel, w.Code)
 		}
 	}

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/previews_service.dart';
@@ -69,7 +70,7 @@ void main() {
 
       final request = requests.single;
       expect(request.method, 'GET');
-      expect(request.url.path, '/api/v0/previews/document');
+      expect(request.url.path, '$apiBasePath/previews/document');
       expect(request.url.queryParameters['filePath'], 'papers/my cv.docx');
       expect(request.url.queryParameters['serial'], 'usb1');
       expect(document.metadata?.title, 'Café menu');
@@ -139,7 +140,7 @@ void main() {
         serial: 'usb1',
       );
 
-      expect(url.path, '/api/v0/previews/part');
+      expect(url.path, '$apiBasePath/previews/part');
       expect(url.queryParameters['part'], 'word/media/image 1.png');
       expect(url.queryParameters['filePath'], 'papers/my cv.docx');
       expect(url.queryParameters['serial'], 'usb1');
@@ -187,7 +188,7 @@ void main() {
       final deck = await PreviewsService.slides('talk.pptx', version: 'v1');
 
       final url = requests.single.url;
-      expect(url.path, '/api/v0/previews/slides');
+      expect(url.path, '$apiBasePath/previews/slides');
       expect(url.queryParameters['filePath'], 'talk.pptx');
       expect(url.queryParameters['version'], 'v1');
       expect(deck.slides, hasLength(2));
@@ -200,7 +201,7 @@ void main() {
       final bytes = await PreviewsService.sheet('budget.xlsx', version: 'v1');
 
       final url = requests.single.url;
-      expect(url.path, '/api/v0/previews/sheet');
+      expect(url.path, '$apiBasePath/previews/sheet');
       expect(url.queryParameters['filePath'], 'budget.xlsx');
       expect(url.queryParameters['version'], 'v1');
       expect(utf8.decode(bytes), body);
@@ -250,7 +251,7 @@ void main() {
       );
 
       final url = requests.single.url;
-      expect(url.path, '/api/v0/previews/slides');
+      expect(url.path, '$apiBasePath/previews/slides');
       expect(url.queryParameters['filePath'], 'talks/deck.pptx');
       expect(url.queryParameters['serial'], 'usb1');
       expect(result.presentation.slides, hasLength(2));
@@ -296,7 +297,7 @@ void main() {
 
       final request = requests.single;
       expect(request.method, 'GET');
-      expect(request.url.path, '/api/v0/previews/properties');
+      expect(request.url.path, '$apiBasePath/previews/properties');
       expect(request.url.queryParameters['filePath'], 'papers/q3 report.docx');
       expect(request.url.queryParameters['serial'], 'usb1');
       expect(props.title, 'Quarterly Report');
@@ -361,7 +362,7 @@ void main() {
 
       final request = requests.single;
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/v0/files/convert/document');
+      expect(request.url.path, '$apiBasePath/files/convert/document');
       expect(request.url.queryParameters, {
         'filePath': 'papers/cv.docx',
         'serial': 'usb1',

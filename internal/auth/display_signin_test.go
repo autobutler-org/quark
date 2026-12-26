@@ -50,7 +50,7 @@ func newDisplayEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 // token.
 func startScreen(t *testing.T, engine *gin.Engine) (code, pollToken string) {
 	t.Helper()
-	w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/display-sign-in", nil)
+	w := testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/display-sign-in", nil)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("start = %d, want 201: %s", w.Code, w.Body.String())
 	}
@@ -67,11 +67,11 @@ func startScreen(t *testing.T, engine *gin.Engine) (code, pollToken string) {
 }
 
 func claim(engine *gin.Engine, pollToken string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/display-sign-in/claim", map[string]string{"pollToken": pollToken})
+	return testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/display-sign-in/claim", map[string]string{"pollToken": pollToken})
 }
 
 func approve(engine *gin.Engine, token, code string) *httptest.ResponseRecorder {
-	return testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/display-sign-in/approve", token, map[string]string{"code": code})
+	return testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/display-sign-in/approve", token, map[string]string{"code": code})
 }
 
 // A screen asks, a signed-in phone approves the code, and the screen collects
@@ -124,7 +124,7 @@ func TestDisplaySignIn_PhoneApprovesAndScreenCollects(t *testing.T) {
 	}
 
 	// It is the owner's account, listed beside the phone's own session.
-	w = testkit.DoBearer(engine, http.MethodGet, "/api/v0/auth/sessions", setup.SessionToken, nil)
+	w = testkit.DoBearer(engine, http.MethodGet, "/api/v1/auth/sessions", setup.SessionToken, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list sessions = %d", w.Code)
 	}
@@ -142,29 +142,29 @@ func TestDisplaySignIn_SessionIsViewOnly(t *testing.T) {
 	engine := newDisplayEngine(t, database)
 	display := signInScreen(t, engine, setup.SessionToken)
 
-	w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/trip/beach.JPG", display, nil)
+	w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath=/trip/beach.JPG", display, nil)
 	if w.Code != http.StatusOK || decodeBody(t, w)["display"] != true {
 		t.Fatalf("display reads a photo = %d %s, want 200 as a display session", w.Code, w.Body.String())
 	}
 	// So does a track, to play the account's music (#5463).
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/music/song.FLAC", display, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath=/music/song.FLAC", display, nil); w.Code != http.StatusOK {
 		t.Errorf("display reads a track = %d, want 200", w.Code)
 	}
 	for _, path := range []string{"/notes/taxes.pdf", "/notes/archive.zip", "/.trash/song.mp3/song.mp3", "/drawing.svg", "/.trash/beach.jpg/beach.jpg", "/notes"} {
-		if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath="+path, display, nil); w.Code != http.StatusForbidden {
+		if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath="+path, display, nil); w.Code != http.StatusForbidden {
 			t.Errorf("display reads %s = %d, want 403", path, w.Code)
 		}
 	}
 	// The owner's own session reads anything the route serves.
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/notes/taxes.pdf", setup.SessionToken, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath=/notes/taxes.pdf", setup.SessionToken, nil); w.Code != http.StatusOK {
 		t.Errorf("owner reads a document = %d, want 200", w.Code)
 	}
 
 	code, _ := startScreen(t, engine)
 	refused := []struct{ method, path string }{
-		{http.MethodGet, "/api/v0/private"},
-		{http.MethodGet, "/api/v0/auth/sessions"},
-		{http.MethodDelete, "/api/v0/auth/sessions"},
+		{http.MethodGet, "/api/v1/private"},
+		{http.MethodGet, "/api/v1/auth/sessions"},
+		{http.MethodDelete, "/api/v1/auth/sessions"},
 	}
 	for _, r := range refused {
 		if w := testkit.DoBearer(engine, r.method, r.path, display, nil); w.Code != http.StatusForbidden {
@@ -175,14 +175,14 @@ func TestDisplaySignIn_SessionIsViewOnly(t *testing.T) {
 		t.Errorf("display approves another screen = %d, want 403", w.Code)
 	}
 	// The cookie is refused the same way as the bearer.
-	if w := testkit.DoCookie(engine, http.MethodGet, "/api/v0/private", testkit.SessionCookie(display), nil); w.Code != http.StatusForbidden {
+	if w := testkit.DoCookie(engine, http.MethodGet, "/api/v1/private", testkit.SessionCookie(display), nil); w.Code != http.StatusForbidden {
 		t.Errorf("display cookie on a private route = %d, want 403", w.Code)
 	}
 
-	if w := testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/logout", display, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/logout", display, nil); w.Code != http.StatusOK {
 		t.Fatalf("display signs out = %d, want 200", w.Code)
 	}
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/a.jpg", display, nil); w.Code != http.StatusUnauthorized {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath=/a.jpg", display, nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("display after signing out = %d, want 401", w.Code)
 	}
 }
@@ -193,7 +193,7 @@ func TestDisplaySignIn_DisabledAccountEndsIt(t *testing.T) {
 	database := dbtest.NewDB(t)
 	owner, _ := testkit.CreateAdmin(t, database, "owner", "owner-password", nil)
 	testkit.CreateUserWithAuthKey(t, database, "grandma", "grandma-password")
-	login := postJSON(newPublicAuthEngine(t, database), "/api/v0/auth/login", map[string]string{
+	login := postJSON(newPublicAuthEngine(t, database), "/api/v1/auth/login", map[string]string{
 		"username": "grandma", "authKey": dbtest.AuthKey("grandma-password"),
 	})
 	if login.Code != http.StatusOK {
@@ -203,13 +203,13 @@ func TestDisplaySignIn_DisabledAccountEndsIt(t *testing.T) {
 
 	engine := newDisplayEngine(t, database)
 	display := signInScreen(t, engine, phone)
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/a.jpg", display, nil); w.Code != http.StatusOK {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath=/a.jpg", display, nil); w.Code != http.StatusOK {
 		t.Fatalf("display before disable = %d, want 200", w.Code)
 	}
 	if _, err := authutil.DisableUser(t.Context(), authutil.DisableUserParams{Database: database, ActorUserID: owner.ID, Username: "grandma"}); err != nil {
 		t.Fatal(err)
 	}
-	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/a.jpg", display, nil); w.Code != http.StatusUnauthorized {
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/photo?filePath=/a.jpg", display, nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("display after disable = %d, want 401", w.Code)
 	}
 }

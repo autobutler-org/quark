@@ -21,9 +21,9 @@ typedef LoadPresentationPreviewFn =
 /// speaker notes visibility, the dismissible import warning notice, and whether
 /// "Open as Quark slides" is running.
 ///
-/// The Quark does the conversion: [load] asks `GET /api/v0/previews/slides`
+/// The Quark does the conversion: [load] asks `GET /api/v1/previews/slides`
 /// and holds the decoded deck and warning count, and [importAsSlides] asks
-/// `POST /api/v0/files/import/pptx` or `POST /api/v0/files/import/odp`
+/// `POST /api/v1/files/import/pptx` or `POST /api/v1/files/import/odp`
 /// according to [path]'s extension. Both calls and the URL builders are
 /// parameters, so tests pass fakes.
 class PresentationViewerController extends ChangeNotifier

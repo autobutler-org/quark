@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/code_viewer_controller.dart';
 import 'package:quark/pages/code_viewer_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -143,7 +144,7 @@ void main() {
     await pumpViewer(
       tester,
       readRange: (path, {required start, required length, serial}) =>
-          throw const ApiException(500, 'GET /api/v0/files/download boom'),
+          throw const ApiException(500, 'GET $apiBasePath/files/download boom'),
     );
 
     final viewer = tester.widget<QuarkCodeViewer>(find.byType(QuarkCodeViewer));

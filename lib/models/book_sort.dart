@@ -1,5 +1,5 @@
 /// The orders the Books page offers, each with the `sort` value
-/// `GET /api/v0/books` takes and the words its menu shows.
+/// `GET /api/v1/books` takes and the words its menu shows.
 enum BookSort {
   /// The book last read first, then the newest added.
   recent('recent', 'Recently read'),

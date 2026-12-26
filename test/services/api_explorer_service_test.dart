@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/api_explorer_service.dart';
 import 'package:quark/utils/api_explorer_config.dart';
 
@@ -30,17 +31,17 @@ class _TestService extends ApiExplorerService {
 /// never reads more than [ApiExplorerConfig.maxResponseBytes] of a body.
 void main() {
   const cap = ApiExplorerConfig.maxResponseBytes;
-  final uri = Uri.parse('https://quark.local/api/v0/files/download');
+  final uri = Uri.parse('https://quark.local$apiBasePath/files/download');
 
   test('resolves path parameters as one encoded segment each', () {
     expect(
       ApiExplorerService.resolveUri(
-        pathTemplate: '/api/v0/albums/{id}/items/{name}',
+        pathTemplate: '$apiBasePath/albums/{id}/items/{name}',
         pathParameters: {'id': '7', 'name': 'a/b c'},
         queryParameters: {'serial': 'X1', 'empty': ''},
         base: Uri.parse('https://quark.local'),
       ).toString(),
-      'https://quark.local/api/v0/albums/7/items/a%2Fb%20c?serial=X1',
+      'https://quark.local$apiBasePath/albums/7/items/a%2Fb%20c?serial=X1',
     );
   });
 

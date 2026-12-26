@@ -5,6 +5,7 @@ import 'package:quark/controllers/api_explorer_controller.dart';
 import 'package:quark/models/api_endpoint.dart' as model;
 import 'package:quark/pages/api_explorer_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/widgets/settings/settings_about_tab.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
@@ -60,7 +61,7 @@ void main() {
     expect(find.byType(ApiExplorerPage), findsOneWidget);
     expect(find.byKey(const ValueKey('api_search')), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('api_endpoint_get_api_v0_access')),
+      find.byKey(const ValueKey('api_endpoint_get_api_v1_access')),
       findsOneWidget,
     );
   });
@@ -78,7 +79,7 @@ void main() {
               loadEndpoints: () async => const [
                 model.ApiEndpoint(
                   method: 'DELETE',
-                  path: '/api/v0/albums/{id}',
+                  path: '$apiBasePath/albums/{id}',
                   inSwagger: true,
                   tags: ['albums'],
                   parameters: [
@@ -91,7 +92,7 @@ void main() {
                 ),
                 model.ApiEndpoint(
                   method: 'GET',
-                  path: '/api/v0/health',
+                  path: '$apiBasePath/health',
                   inSwagger: true,
                   tags: ['health'],
                 ),
@@ -117,13 +118,13 @@ void main() {
     testWidgets('a DELETE names its URL and sends nothing on cancel', (
       tester,
     ) async {
-      await pumpExpanded(tester, 'delete_api_v0_albums_id');
+      await pumpExpanded(tester, 'delete_api_v1_albums_id');
       await tester.enterText(find.byKey(const ValueKey('api_param_id')), '7');
       await tester.tap(find.byKey(const ValueKey('api_send')));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('DELETE '), findsWidgets);
-      expect(find.textContaining('/api/v0/albums/7'), findsOneWidget);
+      expect(find.textContaining('$apiBasePath/albums/7'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('api_confirm_cancel')));
       await tester.pumpAndSettle();
@@ -134,12 +135,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('api_confirm_confirm')));
       await tester.pumpAndSettle();
       expect(sent.single.$1, 'DELETE');
-      expect(sent.single.$2.path, '/api/v0/albums/7');
+      expect(sent.single.$2.path, '$apiBasePath/albums/7');
       expect(find.byKey(const ValueKey('api_response_status')), findsOneWidget);
     });
 
     testWidgets('a GET goes without asking', (tester) async {
-      await pumpExpanded(tester, 'get_api_v0_health');
+      await pumpExpanded(tester, 'get_api_v1_health');
       await tester.tap(find.byKey(const ValueKey('api_send')));
       await tester.pumpAndSettle();
 

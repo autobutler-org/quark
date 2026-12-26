@@ -4,13 +4,14 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/comic_manifest.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The CBZ comic reader's API (#4909): a comic's manifest and bounded page
-/// image streaming from `GET /api/v0/books/comic` and
-/// `GET /api/v0/books/comic/page`.
+/// image streaming from `GET /api/v1/books/comic` and
+/// `GET /api/v1/books/comic/page`.
 class ComicReaderService with AuthenticatedService {
   ComicReaderService._();
 
@@ -21,10 +22,10 @@ class ComicReaderService with AuthenticatedService {
   /// Reads the CBZ comic's manifest, including natural-ordered image pages,
   /// ComicInfo.xml metadata, and default reading direction.
   ///
-  /// api: GET /api/v0/books/comic
+  /// api: GET /api/v1/books/comic
   static Future<ComicManifest> manifest(String path, {String? serial}) async {
     final response = await instance.authenticatedGet(
-      _uri('/api/v0/books/comic', path, serial),
+      _uri('$apiBasePath/books/comic', path, serial),
     );
     if (response.statusCode != 200) {
       throwBookApiError(response.statusCode, response.body, 'open a comic');
@@ -39,7 +40,7 @@ class ComicReaderService with AuthenticatedService {
   /// Throws [BookRefusal] with [BookRefusalCode.tooLarge] if the server or
   /// stream exceeds [maxBytes].
   ///
-  /// api: GET /api/v0/books/comic/page
+  /// api: GET /api/v1/books/comic/page
   static Future<Uint8List> pageBytes(
     String path,
     int index, {
@@ -49,7 +50,9 @@ class ComicReaderService with AuthenticatedService {
     final response = await instance.authenticatedSend(
       http.Request(
         'GET',
-        _uri('/api/v0/books/comic/page', path, serial, {'index': '$index'}),
+        _uri('$apiBasePath/books/comic/page', path, serial, {
+          'index': '$index',
+        }),
       ),
     );
     final status = response.statusCode;

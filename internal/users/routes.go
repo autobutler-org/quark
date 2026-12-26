@@ -23,7 +23,7 @@ type Deps struct {
 	EventBus *eventbus.Bus
 }
 
-// NewRouter returns the router for /api/v0/users.
+// NewRouter returns the router for /api/v1/users.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps}
 }

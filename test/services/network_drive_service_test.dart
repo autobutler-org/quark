@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/network_drive_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -43,7 +44,7 @@ void main() {
     final info = await NetworkDriveService.getInfo();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/webdav/info');
+    expect(requests.single.url.path, '$apiBasePath/webdav/info');
     expect(info.enabled, isTrue);
     expect(info.username, 'alice');
     expect(info.addresses.map((a) => a.origin), [
@@ -85,7 +86,7 @@ void main() {
 
     expect(enabled, isTrue);
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/settings/network-drive');
+    expect(requests.single.url.path, '$apiBasePath/settings/network-drive');
     expect(jsonDecode(requests.single.body), {'enabled': true});
   });
 

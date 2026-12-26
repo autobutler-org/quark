@@ -16,7 +16,7 @@
 // leaving out every book the caller cannot read; [ListAuthors] and
 // [ListSeries] group what the caller can read.
 //
-// It serves /api/v0/books: GET /books lists the library, sorted, searched and
+// It serves /api/v1/books: GET /books lists the library, sorted, searched and
 // filtered, and GET /books/authors and GET /books/series list its authors and
 // series. A drive whose first backfill has not finished ([Backfilled]) is
 // listed from its files instead.

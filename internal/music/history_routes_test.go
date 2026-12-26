@@ -18,7 +18,7 @@ import (
 func (h musicHarness) postPlay(t *testing.T, body string) int {
 	t.Helper()
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/music/plays", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/music/plays", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	h.engine.ServeHTTP(w, req)
 	return w.Code
@@ -27,8 +27,8 @@ func (h musicHarness) postPlay(t *testing.T, body string) int {
 func (h musicHarness) history(t *testing.T, query string) music.HistoryResponse {
 	t.Helper()
 	var got music.HistoryResponse
-	if code := h.get(t, "/api/v0/music/history"+query, &got); code != http.StatusOK {
-		t.Fatalf("GET /api/v0/music/history%s = %d, want 200", query, code)
+	if code := h.get(t, "/api/v1/music/history"+query, &got); code != http.StatusOK {
+		t.Fatalf("GET /api/v1/music/history%s = %d, want 200", query, code)
 	}
 	return got
 }
@@ -86,7 +86,7 @@ func TestPlayHistoryRoutes(t *testing.T) {
 		}
 	}
 	for _, query := range []string{"?sort=bogus", "?limit=-1", "?limit=x"} {
-		if code := h.get(t, "/api/v0/music/history"+query, nil); code != http.StatusBadRequest {
+		if code := h.get(t, "/api/v1/music/history"+query, nil); code != http.StatusBadRequest {
 			t.Errorf("GET history%s = %d, want 400", query, code)
 		}
 	}
@@ -115,7 +115,7 @@ func TestPlayHistoryRoutes(t *testing.T) {
 	}
 	h.as(h.member)
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/music/history", nil))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/music/history", nil))
 	var afterRevoke music.HistoryResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &afterRevoke); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET after revoke = %d %s: %v", w.Code, w.Body.String(), err)

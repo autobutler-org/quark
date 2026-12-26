@@ -6,6 +6,7 @@ import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -73,7 +74,7 @@ void main() {
     listAlbums: ({bool tree = true}) async => [],
     listDevices: () async => [],
     thumbnailUrl: (path, {serial, size}) =>
-        Uri.parse('http://quark.local/api/v0/thumbnails$path'),
+        Uri.parse('http://quark.local$apiBasePath/thumbnails$path'),
   );
 
   /// Every text naming a month or, under the Days level's headers (#4494),

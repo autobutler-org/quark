@@ -11,13 +11,13 @@ import (
 // off and on, refusing a body that does not say which.
 func TestUpdateAccessRequests_AdminRouterOnly(t *testing.T) {
 	public := newSettingsHarness(t)
-	if w := doSettingsReq(public.engine, http.MethodPut, "/api/v0/settings/access-requests", []byte(`{"enabled":false}`)); w.Code != http.StatusNotFound {
+	if w := doSettingsReq(public.engine, http.MethodPut, "/api/v1/settings/access-requests", []byte(`{"enabled":false}`)); w.Code != http.StatusNotFound {
 		t.Errorf("PUT on the public router = %d, want 404", w.Code)
 	}
 
 	h := newSettingsHarnessWithAdmin(t)
 	for _, body := range [][]byte{nil, []byte(`{}`), []byte(`{"enabled":"no"}`)} {
-		if w := doSettingsReq(h.engine, http.MethodPut, "/api/v0/settings/access-requests", body); w.Code != http.StatusBadRequest {
+		if w := doSettingsReq(h.engine, http.MethodPut, "/api/v1/settings/access-requests", body); w.Code != http.StatusBadRequest {
 			t.Errorf("PUT %q = %d, want 400", body, w.Code)
 		}
 	}
@@ -27,7 +27,7 @@ func TestUpdateAccessRequests_AdminRouterOnly(t *testing.T) {
 
 	for _, enabled := range []bool{false, true} {
 		raw, _ := json.Marshal(map[string]bool{"enabled": enabled})
-		w := doSettingsReq(h.engine, http.MethodPut, "/api/v0/settings/access-requests", raw)
+		w := doSettingsReq(h.engine, http.MethodPut, "/api/v1/settings/access-requests", raw)
 		if w.Code != http.StatusOK {
 			t.Fatalf("PUT enabled=%v = %d: %s", enabled, w.Code, w.Body.String())
 		}

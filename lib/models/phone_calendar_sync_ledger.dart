@@ -645,7 +645,7 @@ class PhoneCalendarSyncLedger {
       ? (cloudPrivateOptIn && includePrivateEvents)
       : includePrivateEvents;
 
-  /// Opaque cursor returned by the last `GET /api/v0/calendar/sync` call.
+  /// Opaque cursor returned by the last `GET /api/v1/calendar/sync` call.
   final String? sinceCursor;
 
   /// Highest `syncVersion` observed from Quark as of the last sync pass.

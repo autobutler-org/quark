@@ -9,6 +9,7 @@ import 'package:quark/controllers/slide_editor_controller.dart';
 import 'package:quark/pages/slide_editor_page.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
@@ -3010,7 +3011,7 @@ void main() {
       );
       await tester.tap(key('file_version_restore_confirm'));
       await tester.pumpAndSettle();
-      expect(requests, contains('POST /api/v0/versions/v1/restore'));
+      expect(requests, contains('POST $apiBasePath/versions/v1/restore'));
       expect(find.text(FileVersionsSheet.restored), findsOneWidget);
       expect(loads, 2);
       expect([for (final s in c.slides) s.id], ['s1', 's2', 's3']);

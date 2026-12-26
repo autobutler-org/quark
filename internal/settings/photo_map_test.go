@@ -11,7 +11,7 @@ import (
 // photoMapOf reads GET /settings/photo-map as user.
 func (h featuresHarness) photoMapOf(t *testing.T, user string) usersettingsutil.ResolvePhotoMapResult {
 	t.Helper()
-	w := h.do(user, http.MethodGet, "/api/v0/settings/photo-map", "")
+	w := h.do(user, http.MethodGet, "/api/v1/settings/photo-map", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET photo-map as %s = %d: %s", user, w.Code, w.Body.String())
 	}
@@ -32,7 +32,7 @@ func TestPhotoMap_AdminDefaultAndAccountChoice(t *testing.T) {
 		t.Fatalf("fresh Quark = %+v; want on, quark tiles, OpenStreetMap allowed", got)
 	}
 
-	w := h.do("admin", http.MethodPut, "/api/v0/settings/photo-map", `{"enabled":false,"openStreetMapAllowed":true}`)
+	w := h.do("admin", http.MethodPut, "/api/v1/settings/photo-map", `{"enabled":false,"openStreetMapAllowed":true}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT defaults = %d: %s", w.Code, w.Body.String())
 	}
@@ -40,7 +40,7 @@ func TestPhotoMap_AdminDefaultAndAccountChoice(t *testing.T) {
 		t.Errorf("after the admin turned it off, an account that never chose = %+v; want off", got)
 	}
 
-	w = h.do("member", http.MethodPut, "/api/v0/settings/me", `{"photoMapEnabled":true,"photoMapTiles":"openStreetMap"}`)
+	w = h.do("member", http.MethodPut, "/api/v1/settings/me", `{"photoMapEnabled":true,"photoMapTiles":"openStreetMap"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT me = %d: %s", w.Code, w.Body.String())
 	}
@@ -51,7 +51,7 @@ func TestPhotoMap_AdminDefaultAndAccountChoice(t *testing.T) {
 		t.Errorf("one account's choice reached another: %+v", got)
 	}
 
-	if w := h.do("admin", http.MethodPut, "/api/v0/settings/photo-map", `{"enabled":false,"openStreetMapAllowed":false}`); w.Code != http.StatusOK {
+	if w := h.do("admin", http.MethodPut, "/api/v1/settings/photo-map", `{"enabled":false,"openStreetMapAllowed":false}`); w.Code != http.StatusOK {
 		t.Fatalf("PUT defaults = %d: %s", w.Code, w.Body.String())
 	}
 	if got := h.photoMapOf(t, "member"); got.Tiles != "quark" || got.Defaults.OpenStreetMapAllowed {
@@ -67,12 +67,12 @@ func TestPhotoMap_Refusals(t *testing.T) {
 		name, user, method, path, body string
 		want                           int
 	}{
-		{"member sets defaults", "member", http.MethodPut, "/api/v0/settings/photo-map", `{"enabled":false,"openStreetMapAllowed":false}`, http.StatusForbidden},
-		{"nobody reads", "", http.MethodGet, "/api/v0/settings/photo-map", "", http.StatusUnauthorized},
-		{"half a body", "admin", http.MethodPut, "/api/v0/settings/photo-map", `{"enabled":false}`, http.StatusBadRequest},
-		{"unknown tiles", "member", http.MethodPut, "/api/v0/settings/me", `{"photoMapTiles":"google"}`, http.StatusBadRequest},
-		{"tile URL without placeholders", "member", http.MethodPut, "/api/v0/settings/me", `{"photoMapCustomTileUrl":"https://tiles.example/map.png"}`, http.StatusBadRequest},
-		{"tile URL not http", "member", http.MethodPut, "/api/v0/settings/me", `{"photoMapCustomTileUrl":"file:///{z}/{x}/{y}.png"}`, http.StatusBadRequest},
+		{"member sets defaults", "member", http.MethodPut, "/api/v1/settings/photo-map", `{"enabled":false,"openStreetMapAllowed":false}`, http.StatusForbidden},
+		{"nobody reads", "", http.MethodGet, "/api/v1/settings/photo-map", "", http.StatusUnauthorized},
+		{"half a body", "admin", http.MethodPut, "/api/v1/settings/photo-map", `{"enabled":false}`, http.StatusBadRequest},
+		{"unknown tiles", "member", http.MethodPut, "/api/v1/settings/me", `{"photoMapTiles":"google"}`, http.StatusBadRequest},
+		{"tile URL without placeholders", "member", http.MethodPut, "/api/v1/settings/me", `{"photoMapCustomTileUrl":"https://tiles.example/map.png"}`, http.StatusBadRequest},
+		{"tile URL not http", "member", http.MethodPut, "/api/v1/settings/me", `{"photoMapCustomTileUrl":"file:///{z}/{x}/{y}.png"}`, http.StatusBadRequest},
 	} {
 		if w := h.do(tc.user, tc.method, tc.path, tc.body); w.Code != tc.want {
 			t.Errorf("%s: %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())

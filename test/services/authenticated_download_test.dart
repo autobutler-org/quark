@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -47,7 +48,7 @@ void main() {
     );
 
     final downloaded = await service.authenticatedDownload(
-      Uri.parse('https://quark.local/api/v0/files/download'),
+      Uri.parse('https://quark.local$apiBasePath/files/download'),
     );
 
     try {

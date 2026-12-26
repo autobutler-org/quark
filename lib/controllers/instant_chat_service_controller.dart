@@ -9,7 +9,7 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 /// Controls Android's opt-in zero-Google instant chat foreground service
 /// (#5525).
 ///
-/// Keeps `/api/v0/events` alive in the background behind a quiet status
+/// Keeps `/api/v1/events` alive in the background behind a quiet status
 /// notification so chat messages alert immediately with zero Firebase or
 /// Google Play Services. Stops automatically when the user opts out or signs
 /// out.

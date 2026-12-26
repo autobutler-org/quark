@@ -54,7 +54,7 @@ func TestGetThumbnail_RetryContract(t *testing.T) {
 				testkit.WithRouter(thumbnails.NewRouter(deps)),
 			)
 
-			req := httptest.NewRequest(http.MethodGet, "/api/v0/thumbnails/photo.png", nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/thumbnails/photo.png", nil)
 			if tt.busy {
 				ctx, cancel := context.WithCancel(req.Context())
 				cancel()

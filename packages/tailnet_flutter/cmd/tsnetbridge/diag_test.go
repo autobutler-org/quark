@@ -110,13 +110,13 @@ func TestRecordPath_ChangesOnly(t *testing.T) {
 	}
 }
 
-// TestRouteOf keeps only the first segment after /api/v0, so a request log
+// TestRouteOf keeps only the first segment after /api/v1, so a request log
 // never holds a file name.
 func TestRouteOf(t *testing.T) {
 	for path, want := range map[string]string{
-		"/api/v0/files/Photos/beach.jpg": "files",
-		"/api/v0/thumbnails":             "thumbnails",
-		"/api/v0/":                       "other",
+		"/api/v1/files/Photos/beach.jpg": "files",
+		"/api/v1/thumbnails":             "thumbnails",
+		"/api/v1/":                       "other",
 		"/index.html":                    "other",
 	} {
 		if got := routeOf(path); got != want {

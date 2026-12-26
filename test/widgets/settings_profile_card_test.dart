@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
 
 import '../support/tap_target_guidelines.dart'
@@ -80,7 +81,7 @@ void main() {
 
     final image = tester.widget<Image>(find.byType(Image));
     final url = Uri.parse((image.image as NetworkImage).url);
-    expect(url.path, '/api/v0/users/4/avatar');
+    expect(url.path, '$apiBasePath/users/4/avatar');
     expect(url.queryParameters['v'], '1790000000000');
     await tester.tap(remove);
     expect(calls, ['remove']);

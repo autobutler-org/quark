@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/lyrics_lookup.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/lyrics_lookup_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -19,7 +20,10 @@ void main() {
     final settings = await LyricsLookupService.getSettings();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/music/lyrics/lookup/settings');
+    expect(
+      requests.single.url.path,
+      '$apiBasePath/music/lyrics/lookup/settings',
+    );
     expect(settings.enabled, isFalse);
     expect(settings.service, 'LRCLIB');
     expect(settings.host, 'lrclib.net');
@@ -29,7 +33,10 @@ void main() {
     final saved = await LyricsLookupService.setEnabled(true);
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/music/lyrics/lookup/settings');
+    expect(
+      requests.single.url.path,
+      '$apiBasePath/music/lyrics/lookup/settings',
+    );
     expect(jsonDecode(requests.single.body), {'enabled': true});
     expect(saved.enabled, isTrue);
   });
@@ -57,7 +64,7 @@ void main() {
     );
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/music/lyrics/lookup');
+    expect(requests.single.url.path, '$apiBasePath/music/lyrics/lookup');
     expect(jsonDecode(requests.single.body), {
       'serial': 'STICK',
       'relPath': 'Music/chain.mp3',
@@ -111,7 +118,7 @@ void main() {
     final lyrics = await LyricsLookupService.save(relPath: 'Music/song.mp3');
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/music/lyrics/lookup/save');
+    expect(requests.single.url.path, '$apiBasePath/music/lyrics/lookup/save');
     expect(jsonDecode(requests.single.body), {
       'serial': '',
       'relPath': 'Music/song.mp3',

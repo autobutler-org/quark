@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/settings_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -64,7 +65,7 @@ void main() {
     sharedHttpClientFactory = () => MockClient((request) async {
       // A save of the user's own color reads their settings first, so it
       // can send the rest back unchanged (#2493).
-      final isMine = request.url.path == '/api/v0/settings/me';
+      final isMine = request.url.path == '$apiBasePath/settings/me';
       if (request.method == 'GET' && isMine) {
         return http.Response(mySettings, 200);
       }
@@ -124,7 +125,7 @@ void main() {
     await tester.tap(within(userPicker, 'theme_color_swatch_violet'));
     await tester.pump();
 
-    expect(saves.single.url.path, '/api/v0/settings/me');
+    expect(saves.single.url.path, '$apiBasePath/settings/me');
     expect(jsonDecode(saves.single.body), {'themeColor': 'violet'});
     expect(settings.themeColor.value, QuarkThemeColor.violet);
     expect(picker(tester, userPicker).value, QuarkThemeColor.violet);
@@ -148,7 +149,7 @@ void main() {
     await tester.tap(within(quarkPicker, 'theme_color_swatch_pink'));
     await tester.pump();
 
-    expect(saves.single.url.path, '/api/v0/settings/theme-color');
+    expect(saves.single.url.path, '$apiBasePath/settings/theme-color');
     expect(jsonDecode(saves.single.body), {'themeColor': 'pink'});
     expect(settings.quarkThemeColor.value, 'pink');
     // The admin follows the Quark, so their own color moves with it.
@@ -236,7 +237,7 @@ void main() {
     await pumpSettings(tester, isAdmin: true, tab: SettingsTab.appearance);
     await tester.tap(within(userPicker, 'theme_color_swatch_violet'));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(saves.last.url.path, '/api/v0/settings/me');
+    expect(saves.last.url.path, '$apiBasePath/settings/me');
     final savedBody = jsonDecode(saves.last.body) as Map<String, dynamic>;
     expect(savedBody['themeColor'], 'violet');
     expect(

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/code_viewer_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -54,7 +55,7 @@ void main() {
     expect(range.bytes, [1, 2, 3, 4]);
     expect(range.totalSize, 1000);
     final request = requests.single;
-    expect(request.url.path, '/api/v0/files/download');
+    expect(request.url.path, '$apiBasePath/files/download');
     expect(request.url.queryParameters['filePath'], 'logs/server.log');
     expect(request.url.queryParameters['serial'], 'usb1');
     expect(request.headers['Range'], 'bytes=8-11');

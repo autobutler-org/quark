@@ -52,7 +52,7 @@ func TestMotionVideo_MetadataAndRangedPlayback(t *testing.T) {
 	}
 
 	get := func(route, name, byteRange string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/api/v0/photos/"+route+"?relPath="+url.QueryEscape(name), nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/photos/"+route+"?relPath="+url.QueryEscape(name), nil)
 		if byteRange != "" {
 			req.Header.Set("Range", byteRange)
 		}

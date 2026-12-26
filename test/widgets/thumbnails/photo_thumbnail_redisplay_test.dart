@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/widgets/photos/photo_thumbnail.dart';
 
@@ -55,7 +56,7 @@ void main() {
         child: SizedBox.square(
           dimension: 100,
           child: PhotoThumbnail(
-            url: Uri.parse('http://quark.local/api/v0/thumbnails/a.png'),
+            url: Uri.parse('http://quark.local$apiBasePath/thumbnails/a.png'),
           ),
         ),
       ),

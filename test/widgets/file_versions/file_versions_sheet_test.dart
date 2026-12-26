@@ -13,6 +13,7 @@ import 'package:quark/pages/file_version_compare_page.dart';
 import 'package:quark/pages/file_version_preview_page.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
@@ -92,7 +93,7 @@ void main() {
                 versionUrl:
                     versionUrl ??
                     (path, id) => Uri.parse(
-                      'http://quark.test/api/v0/versions/$id/content',
+                      'http://quark.test$apiBasePath/versions/$id/content',
                     ),
                 loadCurrent:
                     loadCurrent ??
@@ -330,7 +331,7 @@ void main() {
       },
       versionUrl: (path, id) {
         asked.add('$path $id');
-        return Uri.parse('http://quark.test/api/v0/versions/$id/content');
+        return Uri.parse('http://quark.test$apiBasePath/versions/$id/content');
       },
     );
 
@@ -342,7 +343,7 @@ void main() {
 
     final player = tester.widget<VideoViewerPage>(find.byType(VideoViewerPage));
     expect(player.readOnly, isTrue);
-    expect(player.url.path, '/api/v0/versions/v1/content');
+    expect(player.url.path, '$apiBasePath/versions/v1/content');
     expect(asked, ['Docs/movie.mp4 v1']);
     expect(fetched, 0);
     expect(find.byKey(const ValueKey('video_viewer_more')), findsNothing);
@@ -577,7 +578,7 @@ void main() {
       find.byType(VersionQslideView),
     );
     final url = view.partUrl!('ppt/media/image1.png');
-    expect(url.path, '/api/v0/previews/part');
+    expect(url.path, '$apiBasePath/previews/part');
     expect(url.queryParameters['filePath'], 'Docs/talk.pptx');
     expect(url.queryParameters['version'], 'v1');
   });

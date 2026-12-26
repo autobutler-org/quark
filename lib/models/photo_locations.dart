@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 /// One photo the Locations view places on its map (#3557), at the GPS
 /// position read from its own EXIF data. Read from
-/// `GET /api/v0/photos/locations`.
+/// `GET /api/v1/photos/locations`.
 @immutable
 class PhotoLocationPoint {
   /// Creates a point.
@@ -63,7 +63,7 @@ class PhotoLocationPoint {
 }
 
 /// Where the caller's photos were taken, and how the rest of the library
-/// stands: `GET /api/v0/photos/locations` (#3557).
+/// stands: `GET /api/v1/photos/locations` (#3557).
 @immutable
 class PhotoLocations {
   /// Creates the result.

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/activity_service.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/error_text.dart';
 
 import '../support/fake_quark_http.dart';
@@ -39,7 +40,7 @@ void main() {
     final page = await ActivityService.listAccount();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/account/activity');
+    expect(requests.single.url.path, '$apiBasePath/account/activity');
     expect(requests.single.url.queryParameters, isEmpty);
     expect(page.nextBefore, 12);
     final event = page.events.single;
@@ -57,7 +58,7 @@ void main() {
 
     final page = await ActivityService.listHousehold(before: 40);
 
-    expect(requests.single.url.path, '/api/v0/admin/activity');
+    expect(requests.single.url.path, '$apiBasePath/admin/activity');
     expect(requests.single.url.queryParameters, {'before': '40'});
     expect(page.events, isEmpty);
     expect(page.nextBefore, isNull, reason: 'the last page has no cursor');
@@ -77,8 +78,8 @@ void main() {
 
     expect(requests.map((r) => r.method), ['PUT', 'PUT']);
     expect(requests.map((r) => r.url.path), [
-      '/api/v0/account/activity/seen',
-      '/api/v0/admin/activity/seen',
+      '$apiBasePath/account/activity/seen',
+      '$apiBasePath/admin/activity/seen',
     ]);
     expect(requests.map((r) => jsonDecode(r.body)), [
       {'eventId': 12},

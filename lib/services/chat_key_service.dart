@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'package:quark/models/chat_keys.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 
 /// The chat key routes (#2416): the caller's wrapped identity under
-/// `/api/v0/chat/keys/me` and anyone's public keys under
-/// `/api/v0/chat/keys/:id`. Recovery's fetch, which has no session, is
+/// `/api/v1/chat/keys/me` and anyone's public keys under
+/// `/api/v1/chat/keys/:id`. Recovery's fetch, which has no session, is
 /// `AuthService.fetchRecoveryChatKeys`.
 ///
 /// Everything here is ciphertext or public keys; `ChatCrypto` does the crypto.
@@ -21,7 +22,7 @@ class ChatKeyService with AuthenticatedService {
   /// [sessionToken] is for a session the app hasn't stored yet: a first
   /// sign-in whose recovery phrase is still on screen.
   ///
-  /// api: GET /api/v0/chat/keys/me
+  /// api: GET /api/v1/chat/keys/me
   static Future<WrappedChatKeys?> fetchMine({String? sessionToken}) async {
     final response = await instance.authenticatedGet(
       _uri('/me'),
@@ -36,7 +37,7 @@ class ChatKeyService with AuthenticatedService {
 
   /// Stores [keys] as the signed-in account's identity, replacing any.
   ///
-  /// api: PUT /api/v0/chat/keys/me
+  /// api: PUT /api/v1/chat/keys/me
   static Future<void> putMine(
     WrappedChatKeys keys, {
     String? sessionToken,
@@ -51,7 +52,7 @@ class ChatKeyService with AuthenticatedService {
 
   /// Account [userId]'s published public keys, or null when it has none yet.
   ///
-  /// api: GET /api/v0/chat/keys/{userId}
+  /// api: GET /api/v1/chat/keys/{userId}
   static Future<ChatPublicKeys?> fetchForUser(int userId) async {
     final response = await instance.authenticatedGet(_uri('/$userId'));
     if (response.statusCode == 404) return null;
@@ -66,5 +67,5 @@ class ChatKeyService with AuthenticatedService {
 
   /// api: none
   static Uri _uri(String suffix) =>
-      apiBaseUri.resolve('/api/v0/chat/keys$suffix');
+      apiBaseUri.resolve('$apiBasePath/chat/keys$suffix');
 }

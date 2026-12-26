@@ -15,7 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const loginPath = "/api/v0/auth/login"
+const loginPath = "/api/v1/auth/login"
 
 // newLoginEngine builds the production engine with the middleware stack and a
 // stub login handler, so the rate limiter sees the client IP the real server
@@ -29,7 +29,7 @@ func newLoginEngine(t *testing.T) *gin.Engine {
 	}
 	policies := serverutil.NewRoutePolicies()
 	middleware.Use(engine, NewDeps().MiddlewareConfig(policies))
-	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(
+	policies.RegisterRoute(engine.Group("/api/v1"), serverutil.NewRoute(
 		http.MethodPost, "/auth/login",
 		func(c *gin.Context) { c.Status(http.StatusOK) },
 		serverutil.WithAuthExempt(),
@@ -145,16 +145,16 @@ func TestAccessLog_RedactsQueryToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newEngine: %v", err)
 	}
-	engine.GET("/api/v0/videos/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
+	engine.GET("/api/v1/videos/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/videos/stream?filePath=clip.mp4&token=live-session-token", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/videos/stream?filePath=clip.mp4&token=live-session-token", nil)
 	engine.ServeHTTP(httptest.NewRecorder(), req)
 
 	line := logged.String()
 	if strings.Contains(line, "live-session-token") {
 		t.Fatalf("access log carries the session token: %q", line)
 	}
-	if !strings.Contains(line, "/api/v0/videos/stream?filePath=clip.mp4&token=REDACTED") {
+	if !strings.Contains(line, "/api/v1/videos/stream?filePath=clip.mp4&token=REDACTED") {
 		t.Fatalf("access log lost the request line: %q", line)
 	}
 }
@@ -297,7 +297,7 @@ func TestWatchUsbDevicesWith_NilEventsExitsCleanly(t *testing.T) {
 }
 
 // TestStartupProbeHandlerAndSwap verifies that the startup handler answers 200
-// on /api/v0/health/live and 503 on /api/v0/health/ready until the full router
+// on /api/v1/health/live and 503 on /api/v1/health/ready until the full router
 // is swapped in (#2970).
 func TestStartupProbeHandlerAndSwap(t *testing.T) {
 	h := newSwappableHandler(startupProbeHandler())
@@ -308,13 +308,13 @@ func TestStartupProbeHandlerAndSwap(t *testing.T) {
 		return rec
 	}
 
-	if rec := do(http.MethodGet, "/api/v0/health/live"); rec.Code != http.StatusOK {
+	if rec := do(http.MethodGet, "/api/v1/health/live"); rec.Code != http.StatusOK {
 		t.Fatalf("startup /health/live = %d, want 200", rec.Code)
 	}
-	if rec := do(http.MethodGet, "/api/v0/health/ready"); rec.Code != http.StatusServiceUnavailable {
+	if rec := do(http.MethodGet, "/api/v1/health/ready"); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("startup /health/ready = %d, want 503", rec.Code)
 	}
-	if rec := do(http.MethodGet, "/api/v0/files"); rec.Code != http.StatusServiceUnavailable {
+	if rec := do(http.MethodGet, "/api/v1/files"); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("startup /files = %d, want 503", rec.Code)
 	}
 
@@ -323,7 +323,7 @@ func TestStartupProbeHandlerAndSwap(t *testing.T) {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	}))
 
-	if rec := do(http.MethodGet, "/api/v0/health/ready"); rec.Code != http.StatusOK {
+	if rec := do(http.MethodGet, "/api/v1/health/ready"); rec.Code != http.StatusOK {
 		t.Fatalf("swapped /health/ready = %d, want 200", rec.Code)
 	}
 }

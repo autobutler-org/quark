@@ -15,7 +15,7 @@ class FeatureFlag {
     required this.enabled,
   });
 
-  /// Reads one entry of `GET /api/v0/settings/features`.
+  /// Reads one entry of `GET /api/v1/settings/features`.
   factory FeatureFlag.fromJson(Map<String, dynamic> json) => FeatureFlag(
     key: json['key'] as String? ?? '',
     label: json['label'] as String? ?? '',

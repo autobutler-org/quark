@@ -3,12 +3,13 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/vault_item.dart';
 import 'package:quark/models/vault_key.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Raised when `POST /api/v0/vault/commit` rejects a stale `expectedCounter`
+/// Raised when `POST /api/v1/vault/commit` rejects a stale `expectedCounter`
 /// with `409 Conflict` because another device committed first (#3617, #3703).
 class VaultCommitConflictException extends ApiException {
   /// Creates a commit conflict carrying the server's [serverCounter] if sent.
@@ -19,7 +20,7 @@ class VaultCommitConflictException extends ApiException {
   final int? serverCounter;
 }
 
-/// The signed-in account's own vault under `/api/v0/vault` (#3459): its
+/// The signed-in account's own vault under `/api/v1/vault` (#3459): its
 /// wrapped vault key and its items.
 ///
 /// Everything here is ciphertext: `VaultController` encrypts and decrypts
@@ -37,7 +38,7 @@ class VaultService with AuthenticatedService {
   /// [sessionToken] is for a session the app has not stored yet: a sign-in
   /// whose recovery phrase is still on screen.
   ///
-  /// api: GET /api/v0/vault/key
+  /// api: GET /api/v1/vault/key
   static Future<WrappedVaultKey?> fetchKey({String? sessionToken}) async {
     final response = await instance.authenticatedGet(
       _uri('/key'),
@@ -59,7 +60,7 @@ class VaultService with AuthenticatedService {
   /// confirms it matches the account's recovery key before writing (#3530).
   /// It and [authKey] are the only auth keys sent; [key] holds only wraps.
   ///
-  /// api: PUT /api/v0/vault/key
+  /// api: PUT /api/v1/vault/key
   static Future<void> putKey(
     WrappedVaultKey key,
     String authKey, {
@@ -88,10 +89,10 @@ class VaultService with AuthenticatedService {
   /// [putKey]'s does: a wrong one is a 403 and nothing is deleted, so a
   /// session alone cannot wipe a vault (#3615).
   ///
-  /// api: DELETE /api/v0/vault
+  /// api: DELETE /api/v1/vault
   static Future<void> deleteVault(String authKey) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/vault'),
+      apiBaseUri.resolve('$apiBasePath/vault'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'password': authKey}),
     );
@@ -100,7 +101,7 @@ class VaultService with AuthenticatedService {
 
   /// Every item the account stores.
   ///
-  /// api: GET /api/v0/vault/items
+  /// api: GET /api/v1/vault/items
   static Future<List<VaultCiphertext>> listItems() async {
     final response = await instance.authenticatedGet(_uri('/items'));
     _check(response, 'list vault items');
@@ -112,7 +113,7 @@ class VaultService with AuthenticatedService {
 
   /// Fetches item [id] along with its current `ETag` response header (#3206).
   ///
-  /// api: GET /api/v0/vault/items/{id}
+  /// api: GET /api/v1/vault/items/{id}
   static Future<VaultCiphertext> fetchItem(int id) async {
     final response = await instance.authenticatedGet(_uri('/items/$id'));
     _check(response, 'fetch vault item $id');
@@ -124,7 +125,7 @@ class VaultService with AuthenticatedService {
 
   /// Stores a new item and returns it with its id and `ETag`.
   ///
-  /// api: POST /api/v0/vault/items
+  /// api: POST /api/v1/vault/items
   static Future<VaultCiphertext> createItem(VaultCiphertext item) async {
     final response = await instance.authenticatedPost(
       _uri('/items'),
@@ -142,7 +143,7 @@ class VaultService with AuthenticatedService {
   /// `ETag`. When [ifMatch] is set, sends `If-Match` so a concurrent write
   /// fails with `412 Precondition Failed` instead of overwriting (#3206).
   ///
-  /// api: PUT /api/v0/vault/items/{id}
+  /// api: PUT /api/v1/vault/items/{id}
   static Future<VaultCiphertext> updateItem(
     int id,
     VaultCiphertext item, {
@@ -165,7 +166,7 @@ class VaultService with AuthenticatedService {
 
   /// Deletes item [id].
   ///
-  /// api: DELETE /api/v0/vault/items/{id}
+  /// api: DELETE /api/v1/vault/items/{id}
   static Future<void> deleteItem(int id) async {
     final response = await instance.authenticatedDelete(_uri('/items/$id'));
     _check(response, 'delete vault item $id');
@@ -175,7 +176,7 @@ class VaultService with AuthenticatedService {
   /// counter, and every encrypted item in one snapshot, or returns null when
   /// the account has no vault yet (#3617, #3703).
   ///
-  /// api: GET /api/v0/vault/state
+  /// api: GET /api/v1/vault/state
   static Future<VaultIntegrityState?> fetchState() async {
     final response = await instance.authenticatedGet(_uri('/state'));
     if (response.statusCode == 404) return null;
@@ -191,7 +192,7 @@ class VaultService with AuthenticatedService {
   /// Returns the newly committed counter, or throws
   /// [VaultCommitConflictException] on a `409` compare-and-swap conflict.
   ///
-  /// api: POST /api/v0/vault/commit
+  /// api: POST /api/v1/vault/commit
   static Future<int> commit(VaultIntegrityCommit commit) async {
     final response = await instance.authenticatedPost(
       _uri('/commit'),
@@ -219,7 +220,8 @@ class VaultService with AuthenticatedService {
       token == null ? const {} : {'Authorization': 'Bearer $token'};
 
   /// api: none
-  static Uri _uri(String suffix) => apiBaseUri.resolve('/api/v0/vault$suffix');
+  static Uri _uri(String suffix) =>
+      apiBaseUri.resolve('$apiBasePath/vault$suffix');
 
   // The Quark's text for a refused vault request is not copy: every status it
   // sends has a sentence of its own in Errors.

@@ -116,7 +116,7 @@ func newSearchHarness(t *testing.T) searchHarness {
 		c = ctxutil.With(c, "principal", *h.principal)
 		c.Next()
 	})
-	group := h.engine.Group("/api/v0")
+	group := h.engine.Group("/api/v1")
 	serverutil.RegisterRouterWithGroup(group, photos.NewRouter(photos.Deps{
 		Database:    h.database,
 		EventBus:    bus,
@@ -169,7 +169,7 @@ func (h searchHarness) do(t *testing.T, method, path, contentType string, body [
 // match in response order.
 func (h searchHarness) search(t *testing.T, query string) []string {
 	t.Helper()
-	body := h.do(t, http.MethodGet, "/api/v0/files/search?query="+query, "", nil)
+	body := h.do(t, http.MethodGet, "/api/v1/files/search?query="+query, "", nil)
 	var files []struct {
 		FullPath string `json:"fullPath"`
 	}
@@ -208,7 +208,7 @@ func (h searchHarness) listAll(t *testing.T, query string, limit int) ([]string,
 	var paths []string
 	var totals []int
 	for offset := 0; ; offset += limit {
-		body := h.do(t, http.MethodGet, fmt.Sprintf("/api/v0/photos?%s&offset=%d&limit=%d", query, offset, limit), "", nil)
+		body := h.do(t, http.MethodGet, fmt.Sprintf("/api/v1/photos?%s&offset=%d&limit=%d", query, offset, limit), "", nil)
 		var page photos.PaginatedPhotosResponse
 		if err := json.Unmarshal(body, &page); err != nil {
 			t.Fatalf("decode %s: %v", body, err)
@@ -310,7 +310,7 @@ func TestPhotoSearch_LibraryPagesCoverEveryPhotoOnceInSortOrder(t *testing.T) {
 func TestPhotoSearch_NoMatchIsAnEmptyListNotAnError(t *testing.T) {
 	h := newSearchHarness(t)
 	for _, query := range []string{"zebra", "", "%20%20"} {
-		body := h.do(t, http.MethodGet, "/api/v0/files/search?query="+query, "", nil)
+		body := h.do(t, http.MethodGet, "/api/v1/files/search?query="+query, "", nil)
 		if got := strings.TrimSpace(string(body)); got != "[]" {
 			t.Errorf("search %q = %s, want []", query, got)
 		}
@@ -333,7 +333,7 @@ func TestPhotoSearch_FollowsUploadDeleteAndRename(t *testing.T) {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	h.do(t, http.MethodPost, "/api/v0/files/upload/shared", mw.FormDataContentType(), form.Bytes())
+	h.do(t, http.MethodPost, "/api/v1/files/upload/shared", mw.FormDataContentType(), form.Bytes())
 	h.eventually(t, "the uploaded match", func(got []string) bool {
 		return slices.Contains(got, "shared/beach_new.jpg")
 	})
@@ -341,12 +341,12 @@ func TestPhotoSearch_FollowsUploadDeleteAndRename(t *testing.T) {
 	// A deleted match leaves the results, and its metadata, the viewer's
 	// first request, is gone with it.
 	deleted := searchLibraryPath(0)
-	h.do(t, http.MethodDelete, "/api/v0/files?filePaths="+deleted, "", nil)
+	h.do(t, http.MethodDelete, "/api/v1/files?filePaths="+deleted, "", nil)
 	h.eventually(t, "the deleted match gone", func(got []string) bool {
 		return !slices.Contains(got, deleted)
 	})
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/photos/metadata?relPath="+deleted, nil))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/photos/metadata?relPath="+deleted, nil))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("metadata of the deleted match = %d, want 404: %s", w.Code, w.Body.String())
 	}
@@ -357,7 +357,7 @@ func TestPhotoSearch_FollowsUploadDeleteAndRename(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.do(t, http.MethodPut, "/api/v0/files", "application/json", body)
+		h.do(t, http.MethodPut, "/api/v1/files", "application/json", body)
 	}
 	move("shared/IMG_0001.jpg", "shared/beach_renamed.jpg")
 	move("shared/beach_0004.jpg", "shared/IMG_renamed.jpg")

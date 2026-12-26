@@ -38,8 +38,8 @@ func TestFavorites_Refusals(t *testing.T) {
 		path   string
 		body   []byte
 	}{
-		{"toggle missing relPath", http.MethodPost, "/api/v0/photos/favorite", []byte(`{"deviceSerial":"DEV-001"}`)},
-		{"isFavorite missing relPath", http.MethodGet, "/api/v0/photos/favorite", nil},
+		{"toggle missing relPath", http.MethodPost, "/api/v1/photos/favorite", []byte(`{"deviceSerial":"DEV-001"}`)},
+		{"isFavorite missing relPath", http.MethodGet, "/api/v1/photos/favorite", nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -57,7 +57,7 @@ func TestFavorites_Refusals(t *testing.T) {
 func TestFavorites_RoundTrip(t *testing.T) {
 	engine := newFavoritesEngine(t)
 
-	w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
+	w := doFavReq(engine, http.MethodGet, "/api/v1/photos/favorites", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos/favorites returned %d: %s", w.Code, w.Body.String())
 	}
@@ -69,7 +69,7 @@ func TestFavorites_RoundTrip(t *testing.T) {
 		t.Fatalf("expected empty non-nil slice, got %#v", empty)
 	}
 
-	checkURL := "/api/v0/photos/favorite?relPath=photos%2Fbeach.jpg&serial=DEV-002"
+	checkURL := "/api/v1/photos/favorite?relPath=photos%2Fbeach.jpg&serial=DEV-002"
 	w = doFavReq(engine, http.MethodGet, checkURL, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos/favorite returned %d: %s", w.Code, w.Body.String())
@@ -87,7 +87,7 @@ func TestFavorites_RoundTrip(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{
 		"relPath": "photos/beach.jpg", "deviceSerial": "DEV-002",
 	})
-	if w := doFavReq(engine, http.MethodPost, "/api/v0/photos/favorite", body); w.Code != http.StatusOK {
+	if w := doFavReq(engine, http.MethodPost, "/api/v1/photos/favorite", body); w.Code != http.StatusOK {
 		t.Fatalf("POST /photos/favorite returned %d: %s", w.Code, w.Body.String())
 	}
 
@@ -103,7 +103,7 @@ func TestFavorites_RoundTrip(t *testing.T) {
 		t.Error("expected isFavorite=true after toggle")
 	}
 
-	w = doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
+	w = doFavReq(engine, http.MethodGet, "/api/v1/photos/favorites", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos/favorites after toggle returned %d: %s", w.Code, w.Body.String())
 	}
@@ -140,13 +140,13 @@ func TestFavorites_PerUser(t *testing.T) {
 	as := func(name string) { principal = accessutil.Principal{UserID: ids[name], IsAdmin: true} }
 	toggle := func() {
 		t.Helper()
-		if w := doFavReq(engine, http.MethodPost, "/api/v0/photos/favorite", []byte(`{"relPath":"beach.jpg"}`)); w.Code != http.StatusOK {
+		if w := doFavReq(engine, http.MethodPost, "/api/v1/photos/favorite", []byte(`{"relPath":"beach.jpg"}`)); w.Code != http.StatusOK {
 			t.Fatalf("toggle = %d: %s", w.Code, w.Body.String())
 		}
 	}
 	isFavorite := func() bool {
 		t.Helper()
-		w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorite?relPath=beach.jpg", nil)
+		w := doFavReq(engine, http.MethodGet, "/api/v1/photos/favorite?relPath=beach.jpg", nil)
 		var resp struct {
 			IsFavorite bool `json:"isFavorite"`
 		}
@@ -158,7 +158,7 @@ func TestFavorites_PerUser(t *testing.T) {
 	listed := func() int {
 		t.Helper()
 		var items []any
-		w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
+		w := doFavReq(engine, http.MethodGet, "/api/v1/photos/favorites", nil)
 		if err := json.Unmarshal(w.Body.Bytes(), &items); w.Code != http.StatusOK || err != nil {
 			t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)
 		}

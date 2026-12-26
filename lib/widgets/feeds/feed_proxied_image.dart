@@ -33,7 +33,7 @@ class FeedProxiedImage extends StatefulWidget {
   /// Effective per-feed image loading policy (`proxy` default or `block`).
   final FeedImagePolicy policy;
 
-  /// Authenticated byte loader backed by `GET /api/v0/feeds/entries/{id}/images/{key}`.
+  /// Authenticated byte loader backed by `GET /api/v1/feeds/entries/{id}/images/{key}`.
   final Future<Uint8List> Function(int entryId, String imageKey) fetchImage;
 
   /// Alternate text shown while loading, when blocked, or for accessibility.

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/cache_manager_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,7 +63,7 @@ void main() {
           200,
         );
       }
-      if (path.endsWith('/api/v0/files')) {
+      if (path.endsWith('$apiBasePath/files')) {
         return http.Response(
           jsonEncode([for (final name in names) image(name, serial)]),
           200,

@@ -36,7 +36,7 @@ func TestGetBookDetails(t *testing.T) {
 	l.principal = accessutil.Principal{UserID: user.ID, IsAdmin: true}
 
 	var got books.BookDetailsJSON
-	l.get("/api/v0/books/details?path=earthsea/tombs.epub", &got)
+	l.get("/api/v1/books/details?path=earthsea/tombs.epub", &got)
 	want := books.BookDetailsJSON{
 		Language: "en", Publisher: "Atheneum", Published: "1971", Description: "One.\n\nTwo.",
 		StartedAt: finished.Format(time.RFC3339), FinishedAt: finished.Format(time.RFC3339),
@@ -50,15 +50,15 @@ func TestGetBookDetails(t *testing.T) {
 	// sees none of this one's.
 	l.principal = accessutil.System
 	got = books.BookDetailsJSON{}
-	l.get("/api/v0/books/details?path=earthsea/tombs.epub", &got)
+	l.get("/api/v1/books/details?path=earthsea/tombs.epub", &got)
 	if got.StartedAt != "" || got.FinishedAt != "" || got.Publisher != "Atheneum" {
 		t.Errorf("another account's details = %+v", got)
 	}
 
 	for path, code := range map[string]int{
-		"/api/v0/books/details":                     http.StatusBadRequest,
-		"/api/v0/books/details?path=missing.epub":   http.StatusNotFound,
-		"/api/v0/books/details?path=x&serial=gone1": http.StatusNotFound,
+		"/api/v1/books/details":                     http.StatusBadRequest,
+		"/api/v1/books/details?path=missing.epub":   http.StatusNotFound,
+		"/api/v1/books/details?path=x&serial=gone1": http.StatusNotFound,
 	} {
 		if w := doGet(l.engine, path); w.Code != code {
 			t.Errorf("%s = %d %s, want %d", path, w.Code, w.Body.String(), code)

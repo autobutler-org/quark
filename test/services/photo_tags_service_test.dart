@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/photo_tags_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -26,7 +27,7 @@ void main() {
     final tags = await PhotoTagsService.listTags();
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/photos/tags');
+    expect(requests.single.url.path, '$apiBasePath/photos/tags');
     expect(tags.map((t) => (t.id, t.name, t.count)), [
       (1, 'receipts', 4),
       (2, 'garden', 0),
@@ -39,7 +40,7 @@ void main() {
     final tag = await PhotoTagsService.createTag('school');
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/photos/tags');
+    expect(requests.single.url.path, '$apiBasePath/photos/tags');
     expect(jsonDecode(requests.single.body), {'name': 'school'});
     expect((tag.id, tag.name), (3, 'school'));
   });
@@ -50,7 +51,7 @@ void main() {
     final tag = await PhotoTagsService.renameTag(3, 'School');
 
     expect(requests.single.method, 'PATCH');
-    expect(requests.single.url.path, '/api/v0/photos/tags/3');
+    expect(requests.single.url.path, '$apiBasePath/photos/tags/3');
     expect(jsonDecode(requests.single.body), {'name': 'School'});
     expect(tag.name, 'School');
   });
@@ -61,7 +62,7 @@ void main() {
     await PhotoTagsService.deleteTag(3);
 
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/photos/tags/3');
+    expect(requests.single.url.path, '$apiBasePath/photos/tags/3');
   });
 
   test('applies names and removes ids on a batch of photos', () async {
@@ -80,7 +81,7 @@ void main() {
     );
 
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/photos/tags/apply');
+    expect(requests.single.url.path, '$apiBasePath/photos/tags/apply');
     expect(jsonDecode(requests.single.body), {
       'photos': [
         {'deviceSerial': '', 'relPath': 'a.jpg'},
@@ -106,7 +107,7 @@ void main() {
     ));
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/photos/tags/photo');
+    expect(requests.single.url.path, '$apiBasePath/photos/tags/photo');
     expect(requests.single.url.queryParameters, {
       'serial': 'USB1',
       'relPath': 'b/c d.jpg',

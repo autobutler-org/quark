@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -119,11 +120,11 @@ class MapPackService with AuthenticatedService {
 
   /// The installed map, or null when there is none.
   ///
-  /// api: GET /api/v0/photos/map-pack
+  /// api: GET /api/v1/photos/map-pack
   static Future<InstalledMapPack?> fetchInstalled() async {
     final body = _read(
       await instance.authenticatedGet(
-        apiBaseUri.resolve('/api/v0/photos/map-pack'),
+        apiBaseUri.resolve('$apiBasePath/photos/map-pack'),
       ),
       'load the offline map status',
     );
@@ -133,11 +134,11 @@ class MapPackService with AuthenticatedService {
   /// The catalog and the installed map. Throws a [MessageException] when the
   /// Quark cannot reach the catalog.
   ///
-  /// api: GET /api/v0/photos/map-packs
+  /// api: GET /api/v1/photos/map-packs
   static Future<MapPackCatalog> fetchCatalog() async {
     final body = _read(
       await instance.authenticatedGet(
-        apiBaseUri.resolve('/api/v0/photos/map-packs'),
+        apiBaseUri.resolve('$apiBasePath/photos/map-packs'),
       ),
       'load the map catalog',
     );
@@ -155,11 +156,11 @@ class MapPackService with AuthenticatedService {
   /// Queues the download of [packId] and returns the job's id. Its progress
   /// is a `map-pack-install` job.
   ///
-  /// api: POST /api/v0/photos/map-pack
+  /// api: POST /api/v1/photos/map-pack
   static Future<int> install(String packId) async {
     final body = _read(
       await instance.authenticatedPost(
-        apiBaseUri.resolve('/api/v0/photos/map-pack'),
+        apiBaseUri.resolve('$apiBasePath/photos/map-pack'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'packId': packId}),
       ),
@@ -172,11 +173,11 @@ class MapPackService with AuthenticatedService {
 
   /// Deletes the installed map.
   ///
-  /// api: DELETE /api/v0/photos/map-pack
+  /// api: DELETE /api/v1/photos/map-pack
   static Future<void> remove() async {
     _read(
       await instance.authenticatedDelete(
-        apiBaseUri.resolve('/api/v0/photos/map-pack'),
+        apiBaseUri.resolve('$apiBasePath/photos/map-pack'),
       ),
       'remove the map',
     );

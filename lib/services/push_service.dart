@@ -1,11 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Registration answer returned once by `PUT /api/v0/push/tokens` (#5526).
+/// Registration answer returned once by `PUT /api/v1/push/tokens` (#5526).
 @immutable
 class PushRegistration {
   /// Creates a push registration result.
@@ -21,11 +22,11 @@ class PushRegistration {
   /// Registered push platform (`ios`).
   final String platform;
 
-  /// Narrow read-only secret accepted solely by `GET /api/v0/push/wake-summary`.
+  /// Narrow read-only secret accepted solely by `GET /api/v1/push/wake-summary`.
   final String wakeToken;
 }
 
-/// Push relay configuration status from `GET /api/v0/push/status`.
+/// Push relay configuration status from `GET /api/v1/push/status`.
 @immutable
 class PushStatus {
   /// Creates a push status value.
@@ -41,7 +42,7 @@ class PushStatus {
   final int registeredDevices;
 }
 
-/// Calls `/api/v0/push/*` for zero-knowledge iOS APNs wake token registration
+/// Calls `/api/v1/push/*` for zero-knowledge iOS APNs wake token registration
 /// (#5523, #5526).
 class PushService with AuthenticatedService {
   static final PushService _instance = PushService._();
@@ -51,14 +52,14 @@ class PushService with AuthenticatedService {
   /// Registers or refreshes this device's iOS APNs token and returns a fresh
   /// narrow [PushRegistration.wakeToken] for the `NotificationServiceExtension`.
   ///
-  /// api: PUT /api/v0/push/tokens
+  /// api: PUT /api/v1/push/tokens
   static Future<PushRegistration> registerToken({
     required String deviceId,
     required String token,
     bool sandbox = false,
   }) async {
     final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/push/tokens'),
+      apiBaseUri.resolve('$apiBasePath/push/tokens'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'deviceId': deviceId,
@@ -88,11 +89,11 @@ class PushService with AuthenticatedService {
   /// Removes [deviceId]'s registered APNs token and immediately invalidates its
   /// wake secret on the Quark.
   ///
-  /// api: DELETE /api/v0/push/tokens/{deviceId}
+  /// api: DELETE /api/v1/push/tokens/{deviceId}
   static Future<void> unregisterToken(String deviceId) async {
     final encoded = Uri.encodeComponent(deviceId);
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/push/tokens/$encoded'),
+      apiBaseUri.resolve('$apiBasePath/push/tokens/$encoded'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
@@ -105,10 +106,10 @@ class PushService with AuthenticatedService {
   /// Fetches push relay availability and registered device count without
   /// exposing raw tokens.
   ///
-  /// api: GET /api/v0/push/status
+  /// api: GET /api/v1/push/status
   static Future<PushStatus> status() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/push/status'),
+      apiBaseUri.resolve('$apiBasePath/push/status'),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to read push status');

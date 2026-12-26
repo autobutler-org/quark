@@ -38,7 +38,7 @@ In Quark, "backup" also refers to the snapshot backup of the whole Quark to an e
 `backup_jobs`, JN-SD-008). In user-facing copy, people expect "Phone backup" and "Backup status", so the UI keeps
 those words and separates the two rings of safety clearly ("safe on your Quark" vs "backed up to your backup
 drive"). In Go, SQL, and HTTP routes, the existing `photo_backup_devices`, `photo_backup_uploads`, and
-`/api/v0/photos/backup-devices` names stay in place so all changes are additive and backward-compatible.
+`/api/v1/photos/backup-devices` names stay in place so all changes are additive and backward-compatible.
 
 ## What exists today on `origin/main`
 
@@ -47,16 +47,16 @@ on `origin/main` and do not share state:
 
 | Area | Shipped on `origin/main` | Where it lives |
 | --- | --- | --- |
-| Automatic phone backup (#285, #4160–#4170, #4181) | Lists photos and videos via `photo_manager` (`RequestType.common`, including iOS Live Photo companion videos), hashes each file (SHA-256), dedupes via `POST /api/v0/photos/known-hashes`, uploads via resumable sessions with `conflict=keepBoth` and `sha256`, writes an append-only JSONL ledger per account, and dates files via `setModifiedTime`. Supports home folder or shared library, plus iOS/Android background runs. | `lib/controllers/phone_backup_controller.dart`, `lib/services/phone_backup_ledger*.dart`, `lib/services/phone_backup_library*.dart`, `lib/services/photo_hashes_service.dart` |
-| Phone-only backup status & pending list (#4166, #4452, #4736) | Reconciles local ledger hashes against `POST /api/v0/photos/known-hashes` on full runs and `checkLibrary()`, marking missing hashes `removedOnQuark` without re-uploading them automatically. Renders a status line and pending banner in Photos, `/photos/phone-backup`, and `/photos/phone-backup/pending`. | `lib/pages/phone_backup_page.dart`, `lib/pages/phone_backup_pending_page.dart`, `lib/widgets/photos/phone_backup_status_line.dart`, `lib/widgets/photos/phone_backup_pending_line.dart`, `packages/quark_widgets/lib/src/photos/phone_backup_*.dart` |
+| Automatic phone backup (#285, #4160–#4170, #4181) | Lists photos and videos via `photo_manager` (`RequestType.common`, including iOS Live Photo companion videos), hashes each file (SHA-256), dedupes via `POST /api/v1/photos/known-hashes`, uploads via resumable sessions with `conflict=keepBoth` and `sha256`, writes an append-only JSONL ledger per account, and dates files via `setModifiedTime`. Supports home folder or shared library, plus iOS/Android background runs. | `lib/controllers/phone_backup_controller.dart`, `lib/services/phone_backup_ledger*.dart`, `lib/services/phone_backup_library*.dart`, `lib/services/photo_hashes_service.dart` |
+| Phone-only backup status & pending list (#4166, #4452, #4736) | Reconciles local ledger hashes against `POST /api/v1/photos/known-hashes` on full runs and `checkLibrary()`, marking missing hashes `removedOnQuark` without re-uploading them automatically. Renders a status line and pending banner in Photos, `/photos/phone-backup`, and `/photos/phone-backup/pending`. | `lib/pages/phone_backup_page.dart`, `lib/pages/phone_backup_pending_page.dart`, `lib/widgets/photos/phone_backup_status_line.dart`, `lib/widgets/photos/phone_backup_pending_line.dart`, `packages/quark_widgets/lib/src/photos/phone_backup_*.dart` |
 | Free up space (#4168) | Re-verifies every candidate asset's SHA-256 against `known-hashes` right before invoking the OS trash/Recently Deleted prompt. | `lib/controllers/phone_free_up_controller.dart` |
 | Server-side upload durability & hash index (#4160, #4212, #4736) | Resumable upload commits call `f.Sync()`, verify staged SHA-256 before placement (`422 ErrChecksumMismatch` on mismatch), link/rename with `SyncFile` + `SyncDir`, and immediately call `photos.StoreContentHash` for images and videos. `BackfillHashes` fills missing hashes on startup. | `internal/files/upload.go`, `internal/files/handlers_transfer.go`, `pkg/vfs/internal/hostfs/hostfs.go`, `pkg/util/storageutil/durable.go`, `internal/photos/duplicates_backup.go`, `internal/photos/library.go` |
-| Cross-device backup record (#3569, migration 059) | PostgreSQL tables `photo_backup_devices` and `photo_backup_uploads`, routes `GET`/`PUT`/`DELETE /api/v0/photos/backup-devices` and `POST .../uploads`, and `/photos/backup`. Only wired to manual uploads in `PhotosController` (`lib/controllers/photos_controller.dart:278`). | `internal/db/migrations/059_photo_backup_devices.up.sql`, `sql/queries/photo_backup.sql`, `internal/photos/handlers_backup.go`, `lib/controllers/photo_backup_controller.dart`, `lib/pages/photo_backup_page.dart`, `lib/utils/photo_backup_status.dart` |
+| Cross-device backup record (#3569, migration 059) | PostgreSQL tables `photo_backup_devices` and `photo_backup_uploads`, routes `GET`/`PUT`/`DELETE /api/v1/photos/backup-devices` and `POST .../uploads`, and `/photos/backup`. Only wired to manual uploads in `PhotosController` (`lib/controllers/photos_controller.dart:278`). | `internal/db/migrations/059_photo_backup_devices.up.sql`, `sql/queries/photo_backup.sql`, `internal/photos/handlers_backup.go`, `lib/controllers/photo_backup_controller.dart`, `lib/pages/photo_backup_page.dart`, `lib/utils/photo_backup_status.dart` |
 
 ### Gaps found by auditing `origin/main`
 
 1. **Split brain between the two backup screens.** `PhoneBackupController` never calls `PhotoBackupReporter` or
-   `/api/v0/photos/backup-devices`. Someone who turns on automatic phone backup and opens **Backup** from the Photos
+   `/api/v1/photos/backup-devices`. Someone who turns on automatic phone backup and opens **Backup** from the Photos
    bar (`/photos/backup`) sees 0 photos copied — or a stale manual-upload count — even while `/photos/phone-backup`
    says all 4,212 photos are backed up. Meanwhile, another device (a laptop browser or another phone) cannot see
    automatic backup status at all.
@@ -122,18 +122,18 @@ flowchart LR
   that landed between hashing and uploading.
 - **Server upload session (`internal/files/upload.go`):**
   - `CreateSession` validates `TotalSize > 0` and the 64-char lowercase hex `SHA256`.
-  - Every `PUT /api/v0/files/upload-session/{id}` chunk validates `Content-Range` strictly (`0 <= start <= end <
+  - Every `PUT /api/v1/files/upload-session/{id}` chunk validates `Content-Range` strictly (`0 <= start <= end <
     total`, exact body length, matching session `totalSize`), so a truncated or oversized transfer can never commit.
   - At `commit` / `commitDB`, after `offset == totalSize`, the server streams the staged file through SHA-256 and
     compares it to `sess.sha256`. Any mismatch ends the session with `422 ErrChecksumMismatch` and deletes the
     staged bytes **before** touching the destination directory.
 - **Deduplication and collision check:**
-  - Before uploading, the phone asks `POST /api/v0/photos/known-hashes` (batches of up to 1,000 SHA-256 hashes). A
+  - Before uploading, the phone asks `POST /api/v1/photos/known-hashes` (batches of up to 1,000 SHA-256 hashes). A
     hash matches only when `photo_hashes` has an entry for a photo or video that is outside `.trash/` and
     `backups/`, readable by the caller (`accessutil.Read`), and still present on disk. This covers both the user's
     home folders and the household shared library (`#4181`), so a second phone or a Takeout import never re-uploads
     identical bytes.
-  - Near-duplicate detection (`GET /api/v0/photos/duplicates`, 64-bit upright `dHash` with Hamming distance <= 10,
+  - Near-duplicate detection (`GET /api/v1/photos/duplicates`, 64-bit upright `dHash` with Hamming distance <= 10,
     tightened for low-signal images) is **strictly separate**. Near-duplicates are never treated as a backup match;
     only an exact SHA-256 match proves the original bytes are on the Quark.
   - At destination placement (`nameSession` / `placeUnderFreeName`), if the target filename is already taken, the
@@ -182,7 +182,7 @@ status.
 Each phone or browser install keeps its stable random `client_id` (`BackupDeviceIdentity.id()`, 24 alphanumeric
 characters stored locally). Every time automatic phone backup finishes a run, completes a `checkLibrary()`
 reconciliation, or a manual upload completes on any device, the app reports its status to
-`PUT /api/v0/photos/backup-devices/{id}`.
+`PUT /api/v1/photos/backup-devices/{id}`.
 
 Each `photo_backup_devices` row stores:
 
@@ -344,7 +344,7 @@ Whether to keep originals-only or also capture iOS rendered edits is recorded in
 ## Schema and API shape
 
 Everything builds additively on the existing PostgreSQL tables (`photo_hashes`, `photo_backup_devices`,
-`photo_backup_uploads`) and existing `/api/v0/photos/` routes. No old client breaks.
+`photo_backup_uploads`) and existing `/api/v1/photos/` routes. No old client breaks.
 
 ### Database migration (PostgreSQL)
 
@@ -382,7 +382,7 @@ ALTER TABLE photo_backup_devices
 
 ### API routes (all additive)
 
-#### 1. `POST /api/v0/photos/known-hashes`
+#### 1. `POST /api/v1/photos/known-hashes`
 
 Request (unchanged):
 
@@ -413,7 +413,7 @@ Response (additive fields; older clients read `known` and ignore the rest):
 - `hashEpoch`: monotonic integer bumped on every photo/video delete, trash, restore, edit, access change, or drive
   mount/unmount.
 
-#### 2. `GET /api/v0/photos/backup-devices` (optional `?clientId=<id>`)
+#### 2. `GET /api/v1/photos/backup-devices` (optional `?clientId=<id>`)
 
 Response (keeps `devices` array with all existing fields; adds `library` summary and per-device status fields):
 
@@ -466,7 +466,7 @@ Response (keeps `devices` array with all existing fields; adds `library` summary
 }
 ```
 
-#### 3. `PUT /api/v0/photos/backup-devices/{id}`
+#### 3. `PUT /api/v1/photos/backup-devices/{id}`
 
 Called by `PhoneBackupController` at the end of every full run and every verified `checkLibrary()`, and by
 `PhotoBackupReporter` on manual uploads. Accepts all existing fields plus the optional new ones (`label`,
@@ -475,15 +475,15 @@ Called by `PhoneBackupController` at the end of every full run and every verifie
 account-scoped `photo_backup_devices_changed` event (`Audience: [userID]`) on `eventbus` so other open devices
 refresh automatically.
 
-#### 4. `POST /api/v0/files/upload-session` & `POST /api/v0/photos/backup-devices/{id}/uploads`
+#### 4. `POST /api/v1/files/upload-session` & `POST /api/v1/photos/backup-devices/{id}/uploads`
 
-- `POST /api/v0/files/upload-session` gains optional `backupDeviceId` and `backupPlatform` fields. When set, the
+- `POST /api/v1/files/upload-session` gains optional `backupDeviceId` and `backupPlatform` fields. When set, the
   server automatically calls `RecordBackupUploads` inside `uploadSessionChunk` on commit (and on `Existing: true`),
   ignoring any backup-record error so an upload never fails because of status bookkeeping. This means **iOS
   background `URLSession` hand-offs** record server-side provenance the instant they finish, even while the app is
   suspended.
-- `POST /api/v0/photos/backup-devices/{id}/uploads` stays unchanged for manual multipart uploads and older clients.
-- `DELETE /api/v0/photos/backup-devices/{id}` stays unchanged (forgets the device record; leaves all files intact).
+- `POST /api/v1/photos/backup-devices/{id}/uploads` stays unchanged for manual multipart uploads and older clients.
+- `DELETE /api/v1/photos/backup-devices/{id}` stays unchanged (forgets the device record; leaves all files intact).
 
 ## Cost for large libraries (50,000–100,000 photos & videos)
 
@@ -516,7 +516,7 @@ that consume them, and `docs/swagger/` is regenerated per backend PR.
    `ListPhotosByContentHash` loop in `internal/photos/duplicates_backup.go` with one batched PostgreSQL query
    matching `content_hash = ANY($1) OR original_content_hash = ANY($1)`. Populate `file_size`/`file_mtime` in
    `StoreContentHash` and `StorePhotoHashes`, validate them in `KnownHashes`, return `unavailable` instead of
-   deleting rows for unplugged USB drives, and expose `indexComplete` + `hashEpoch` in `POST /api/v0/photos/known-hashes`.
+   deleting rows for unplugged USB drives, and expose `indexComplete` + `hashEpoch` in `POST /api/v1/photos/known-hashes`.
    Paths: `internal/db/migrations/`, `sql/queries/photo_hashes.sql`, `internal/photos/duplicates_backup.go`,
    `internal/photos/handlers_backup.go`, `internal/photos/routes.go`, `docs/swagger/`, and Go unit/integration tests.
 
@@ -532,12 +532,12 @@ that consume them, and `docs/swagger/` is regenerated per backend PR.
 
 3. **`photos: extend backup-devices API with per-phone snapshot, library summary, and upload-session tagging`** — **Size: M.**
    **Difficulty: standard (additive handler/query updates, eventbus audience event, and upload-session hook).**
-   Extend `GET` and `PUT /api/v0/photos/backup-devices` (`internal/photos/handlers_backup.go`, `duplicates_backup.go`,
+   Extend `GET` and `PUT /api/v1/photos/backup-devices` (`internal/photos/handlers_backup.go`, `duplicates_backup.go`,
    `sql/queries/photo_backup.sql`) with `label`, `backupEnabled`, `targetSerial`, `targetDriveOnline`,
    `deletedSinceReport`, extended `library` counts/access, and the top-level `library` summary (including
    `offlineDrives`, `indexComplete`, `hashEpoch`, and drive backup summary). Publish account-scoped
    `photo_backup_devices_changed` on `eventbus`. Add optional `backupDeviceId` / `backupPlatform` to
-   `POST /api/v0/files/upload-session` (`internal/files/handlers_transfer.go`, `upload.go`) so resumable uploads and
+   `POST /api/v1/files/upload-session` (`internal/files/handlers_transfer.go`, `upload.go`) so resumable uploads and
    iOS background hand-offs record into `photo_backup_uploads` on commit without failing uploads. Stacked on Ticket 1.
 
 4. **`mobile: wire PhoneBackupController to backup-devices, epoch-gated reconciliation, and ledger compaction`** — **Size: M.**
@@ -545,8 +545,8 @@ that consume them, and `docs/swagger/` is regenerated per backend PR.
    Have `PhoneBackupController` pass `backupDeviceId` / `backupPlatform` on upload sessions and report its reconciled
    per-phone summary (`label` from `phoneName`, `access`, `safeCount`, `pendingCount`, `failedCount`,
    `waitingICloudCount`, `removedOnQuarkCount`, `newestSafeAt`, `lastFinishedAt`) to
-   `PUT /api/v0/photos/backup-devices/{id}` after every run and verified `checkLibrary()`. Handle `unavailable`
-   hashes and `indexComplete == false` from `POST /api/v0/photos/known-hashes` without marking items deleted. Gate
+   `PUT /api/v1/photos/backup-devices/{id}` after every run and verified `checkLibrary()`. Handle `unavailable`
+   hashes and `indexComplete == false` from `POST /api/v1/photos/known-hashes` without marking items deleted. Gate
    routine `checkLibrary()` full-ledger reconciliation on `hashEpoch` (with a 24 h safety sweep and manual bypass),
    add fast `assetCountAsync` + newest pre-check for the Photos banner, and add atomic compaction to
    `FilePhoneBackupLedger`. Update `PhotoBackupService` and `PhotoHashesService` models. Stacked on Tickets 1 and 3.

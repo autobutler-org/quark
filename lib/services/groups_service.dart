@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/group.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The group routes an admin uses, under `/api/v0/admin/groups` (#1910). The
+/// The group routes an admin uses, under `/api/v1/admin/groups` (#1910). The
 /// Quark answers anyone else with 403.
 ///
 /// A refusal the Quark explains in its own words, such as "a group with that
@@ -25,7 +26,7 @@ class GroupsService with AuthenticatedService {
 
   /// Every group, `everyone` first, each with its members.
   ///
-  /// api: GET /api/v0/admin/groups
+  /// api: GET /api/v1/admin/groups
   static Future<List<Group>> list() async {
     final response = await instance.authenticatedGet(_groupsUri());
     _check(response, 'list groups');
@@ -37,7 +38,7 @@ class GroupsService with AuthenticatedService {
 
   /// Creates a group named [name], with no members.
   ///
-  /// api: POST /api/v0/admin/groups
+  /// api: POST /api/v1/admin/groups
   static Future<void> create(String name) async {
     final response = await instance.authenticatedPost(
       _groupsUri(),
@@ -50,7 +51,7 @@ class GroupsService with AuthenticatedService {
   /// Renames the group [id] to [name]. The Quark's answer leaves the members
   /// out, so a caller lists the groups again rather than reading it.
   ///
-  /// api: PUT /api/v0/admin/groups/{id}
+  /// api: PUT /api/v1/admin/groups/{id}
   static Future<void> rename(int id, String name) async {
     final response = await instance.authenticatedPut(
       _groupsUri('/$id'),
@@ -63,7 +64,7 @@ class GroupsService with AuthenticatedService {
   /// Deletes the group [id]. Whatever was shared with it stops being shared
   /// with its members.
   ///
-  /// api: DELETE /api/v0/admin/groups/{id}
+  /// api: DELETE /api/v1/admin/groups/{id}
   static Future<void> delete(int id) async {
     final response = await instance.authenticatedDelete(_groupsUri('/$id'));
     _check(response, 'delete group $id');
@@ -72,7 +73,7 @@ class GroupsService with AuthenticatedService {
   /// Adds the account [userId] to the group [groupId]. Adding a member twice
   /// changes nothing. Only an account that can sign in can be added.
   ///
-  /// api: PUT /api/v0/admin/groups/{id}/members/{userId}
+  /// api: PUT /api/v1/admin/groups/{id}/members/{userId}
   static Future<void> addMember(int groupId, int userId) async {
     final response = await instance.authenticatedPut(
       _groupsUri('/$groupId/members/$userId'),
@@ -86,7 +87,7 @@ class GroupsService with AuthenticatedService {
 
   /// Takes the account [userId] out of the group [groupId].
   ///
-  /// api: DELETE /api/v0/admin/groups/{id}/members/{userId}
+  /// api: DELETE /api/v1/admin/groups/{id}/members/{userId}
   static Future<void> removeMember(int groupId, int userId) async {
     final response = await instance.authenticatedDelete(
       _groupsUri('/$groupId/members/$userId'),
@@ -96,7 +97,7 @@ class GroupsService with AuthenticatedService {
 
   /// api: none
   static Uri _groupsUri([String suffix = '']) =>
-      apiBaseUri.resolve('/api/v0/admin/groups$suffix');
+      apiBaseUri.resolve('$apiBasePath/admin/groups$suffix');
 
   /// Throws for a refused [response].
   static void _check(http.Response response, String context) =>

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/music_history_entry.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -34,7 +35,7 @@ void main() {
       serial: 'STICK',
     );
 
-    expect(requests.single.url.path, '/api/v0/music/lyrics');
+    expect(requests.single.url.path, '$apiBasePath/music/lyrics');
     expect(requests.single.url.queryParameters, {
       'relPath': 'Music/song.mp3',
       'serial': 'STICK',
@@ -84,7 +85,7 @@ void main() {
     );
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/music/lyrics');
+    expect(requests.single.url.path, '$apiBasePath/music/lyrics');
     expect(jsonDecode(requests.single.body), {
       'serial': 'STICK',
       'relPath': 'Music/song.mp3',
@@ -110,7 +111,7 @@ void main() {
     await MusicService.deleteLyrics(relPath: 'Music/song.mp3');
 
     expect(requests.single.method, 'DELETE');
-    expect(requests.single.url.path, '/api/v0/music/lyrics');
+    expect(requests.single.url.path, '$apiBasePath/music/lyrics');
     expect(requests.single.url.queryParameters, {'relPath': 'Music/song.mp3'});
 
     answer(404, {'error': 'no lyrics file'});
@@ -139,7 +140,7 @@ void main() {
       serial: 'STICK',
     );
 
-    expect(requests.single.url.path, '/api/v0/music/gain');
+    expect(requests.single.url.path, '$apiBasePath/music/gain');
     expect(requests.single.url.queryParameters, {
       'relPath': 'Music/song.mp3',
       'serial': 'STICK',
@@ -171,7 +172,7 @@ void main() {
 
     final album = (await MusicService.listAlbums()).single;
 
-    expect(requests.single.url.path, '/api/v0/music/albums');
+    expect(requests.single.url.path, '$apiBasePath/music/albums');
     expect(requests.single.url.queryParameters['limit'], '200');
     expect(album.key, 'k1');
     expect(album.title, 'Blue');
@@ -193,7 +194,7 @@ void main() {
 
     final track = (await MusicService.listAlbumTracks('k 1')).single;
 
-    expect(requests.single.url.path, '/api/v0/music/tracks');
+    expect(requests.single.url.path, '$apiBasePath/music/tracks');
     expect(requests.single.url.queryParameters['albumKey'], 'k 1');
     expect(track.relPath, 'Music/Blue/01 All I Want.mp3');
     expect(track.serial, 'STICK');
@@ -260,7 +261,7 @@ void main() {
     answerWith(
       (request) => http.Response(
         jsonEncode(switch (request.url.path) {
-          '/api/v0/music/artists' => {
+          '$apiBasePath/music/artists' => {
             'artists': [
               {
                 'name': 'Nina Simone',
@@ -272,7 +273,7 @@ void main() {
             ],
             'total': 1,
           },
-          '/api/v0/music/genres' => {
+          '$apiBasePath/music/genres' => {
             'genres': [
               {'name': 'Soul', 'trackCount': 20},
             ],
@@ -320,7 +321,7 @@ void main() {
 
     final hit = (await MusicService.search('feeling')).single;
 
-    expect(requests.single.url.path, '/api/v0/music/search');
+    expect(requests.single.url.path, '$apiBasePath/music/search');
     expect(requests.single.url.queryParameters['q'], 'feeling');
     expect(hit.track.title, 'Feeling Good');
     expect(hit.snippet, '<b>Feeling</b> Good');
@@ -348,7 +349,7 @@ void main() {
     answer(202, {'id': 9, 'kind': 'music_rescan'});
     await MusicService.rescan();
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/music/rescan');
+    expect(requests.single.url.path, '$apiBasePath/music/rescan');
 
     answer(403, {'error': 'admin only'});
     await expectLater(
@@ -372,7 +373,7 @@ void main() {
       relPath: 'Music/Blue/01.mp3',
     );
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/music/plays');
+    expect(requests.single.url.path, '$apiBasePath/music/plays');
     expect(jsonDecode(requests.single.body), {
       'serial': 'STICK',
       'relPath': 'Music/Blue/01.mp3',
@@ -411,7 +412,7 @@ void main() {
 
     final recent = await MusicService.listHistory();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/music/history');
+    expect(requests.single.url.path, '$apiBasePath/music/history');
     expect(requests.single.url.queryParameters, {'sort': 'recent'});
     expect(recent.single.track.title, 'All I Want');
     expect(recent.single.track.hasCover, isTrue);
@@ -443,7 +444,7 @@ void main() {
     });
     final list = await MusicService.listPlaylists();
     expect(requests.last.method, 'GET');
-    expect(requests.last.url.path, '/api/v0/music/playlists');
+    expect(requests.last.url.path, '$apiBasePath/music/playlists');
     expect(list.single.name, 'Road Trip');
     expect(list.single.missingCount, 1);
 
@@ -469,13 +470,13 @@ void main() {
       tracks: const [(serial: '', relPath: 'shared/a.flac')],
     );
     expect(requests.last.method, 'POST');
-    expect(requests.last.url.path, '/api/v0/music/playlists');
+    expect(requests.last.url.path, '$apiBasePath/music/playlists');
     expect(created.tracks.single.title, 'Alpha');
 
     answer(200, {'name': 'Road Trip', 'trackCount': 1, 'tracks': []});
     await MusicService.getPlaylist('Road Trip');
     expect(requests.last.method, 'GET');
-    expect(requests.last.url.path, '/api/v0/music/playlists/Road%20Trip');
+    expect(requests.last.url.path, '$apiBasePath/music/playlists/Road%20Trip');
 
     answer(200, {'name': 'Highway', 'trackCount': 1, 'tracks': []});
     final updated = await MusicService.updatePlaylist(
@@ -484,7 +485,7 @@ void main() {
       tracks: const [(serial: '', relPath: 'shared/a.flac')],
     );
     expect(requests.last.method, 'PUT');
-    expect(requests.last.url.path, '/api/v0/music/playlists/Road%20Trip');
+    expect(requests.last.url.path, '$apiBasePath/music/playlists/Road%20Trip');
     expect(updated.name, 'Highway');
 
     answer(200, {'name': 'Highway', 'trackCount': 2, 'tracks': []});
@@ -492,12 +493,15 @@ void main() {
       (serial: '', relPath: 'shared/b.flac'),
     ]);
     expect(requests.last.method, 'POST');
-    expect(requests.last.url.path, '/api/v0/music/playlists/Highway/tracks');
+    expect(
+      requests.last.url.path,
+      '$apiBasePath/music/playlists/Highway/tracks',
+    );
 
     answer(204, null);
     await MusicService.deletePlaylist('Highway');
     expect(requests.last.method, 'DELETE');
-    expect(requests.last.url.path, '/api/v0/music/playlists/Highway');
+    expect(requests.last.url.path, '$apiBasePath/music/playlists/Highway');
   });
 
   test('lists composers, works, work detail, and person detail', () async {
@@ -514,7 +518,7 @@ void main() {
       'total': 1,
     });
     final composers = await MusicService.listComposers();
-    expect(requests.last.url.path, '/api/v0/music/composers');
+    expect(requests.last.url.path, '$apiBasePath/music/composers');
     expect(composers.single.name, 'Ludwig van Beethoven');
 
     answer(200, {
@@ -533,7 +537,7 @@ void main() {
     final works = await MusicService.listWorks(
       composer: 'Ludwig van Beethoven',
     );
-    expect(requests.last.url.path, '/api/v0/music/works');
+    expect(requests.last.url.path, '$apiBasePath/music/works');
     expect(
       requests.last.url.queryParameters['composer'],
       'Ludwig van Beethoven',
@@ -562,7 +566,7 @@ void main() {
       ],
     });
     final detail = await MusicService.getWork('mb:sym5');
-    expect(requests.last.url.path, '/api/v0/music/works/mb:sym5');
+    expect(requests.last.url.path, '$apiBasePath/music/works/mb:sym5');
     expect(detail.recordings.single.movements.single.movementNo, 1);
 
     answer(200, {
@@ -573,7 +577,10 @@ void main() {
       'albums': [],
     });
     final person = await MusicService.getPerson('Leonard Bernstein');
-    expect(requests.last.url.path, '/api/v0/music/people/Leonard%20Bernstein');
+    expect(
+      requests.last.url.path,
+      '$apiBasePath/music/people/Leonard%20Bernstein',
+    );
     expect(person.roles, ['composer', 'conductor']);
   });
 }

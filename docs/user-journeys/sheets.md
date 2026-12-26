@@ -118,7 +118,7 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 
 - Tapping an `.xlsx`, `.xlsm`, `.ods`, or `.xls` file in Files opens the read-only workbook viewer (`WorkbookViewerPage`) directly at `/workbook/<path>` (keeping `?serial=<device-serial>`) rather than prompting to convert to `.qsheet` upfront.
 - Sheets render in a read-only `DataSheet` with a tab strip to switch tabs; cells and the formula bar are read-only and the add-tab button is hidden.
-- **Properties** opens a bottom sheet showing saved metadata from `GET /api/v0/previews/properties` with the viewer's parsed sheet count taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
+- **Properties** opens a bottom sheet showing saved metadata from `GET /api/v1/previews/properties` with the viewer's parsed sheet count taking precedence, labeled "Counts from this preview.". If loading fails, a plain error message and **Retry** are shown.
 - **Open as Quark sheet** converts the workbook into a sibling `<name>.qsheet` without changing the original and opens it in the spreadsheet editor (back returns to `/workbook/<path>`). If that `.qsheet` already exists, a conflict dialog offers **Open existing**, **Replace**, or **Cancel**.
 - **Download** saves the original file.
 

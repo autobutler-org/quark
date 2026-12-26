@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/gyroscope_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/widgets/image_viewer/current_photo.dart';
@@ -61,7 +62,7 @@ void main() {
   /// A Quark describing the photo with [projection], or as flat without one.
   void fakeQuark(Map<String, Object>? projection) {
     answerWith((request) {
-      if (request.url.path == '/api/v0/photos/metadata') {
+      if (request.url.path == '$apiBasePath/photos/metadata') {
         return http.Response(
           jsonEncode({
             'fileName': 'view.png',

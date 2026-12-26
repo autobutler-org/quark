@@ -230,7 +230,7 @@ class BookOfflineSyncReport {
 typedef ListPendingPlacesFn =
     Future<List<BookOfflinePendingPlace>> Function({String? scope});
 
-/// Pushes a reading place to `PUT /api/v0/reading`, including [clientUpdatedAt]
+/// Pushes a reading place to `PUT /api/v1/reading`, including [clientUpdatedAt]
 /// so the Quark enforces Last-Write-Wins atomically.
 typedef PushReadingStateFn =
     Future<ReadingState> Function(
@@ -277,7 +277,7 @@ class BookOfflineSyncManager {
   /// Reads all unsynced local places for the active account scope.
   final ListPendingPlacesFn listPendingPlaces;
 
-  /// Calls `PUT /api/v0/reading` with `clientUpdatedAt`.
+  /// Calls `PUT /api/v1/reading` with `clientUpdatedAt`.
   final PushReadingStateFn pushReadingState;
 
   /// Persists the reconciled local place (`pendingSync: false`).

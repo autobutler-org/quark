@@ -50,7 +50,7 @@ func TestCopyPhoto_Refusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", tc.body)
+			w := doPhotosReq(engine, http.MethodPost, "/api/v1/photos/copy", tc.body)
 			if w.Code != tc.wantCode {
 				t.Errorf("expected %d, got %d: %s", tc.wantCode, w.Code, w.Body.String())
 			}
@@ -84,7 +84,7 @@ func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
 	)
 
 	body, _ := json.Marshal(map[string]string{"relPath": "a.jpg", "serial": serial})
-	w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)
+	w := doPhotosReq(engine, http.MethodPost, "/api/v1/photos/copy", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("copy returned %d: %s", w.Code, w.Body.String())
 	}
@@ -107,7 +107,7 @@ func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
 		t.Error("copy landed on the internal drive")
 	}
 
-	w = doPhotosReq(engine, http.MethodGet, "/api/v0/photos/metadata?serial="+serial+"&relPath=a.jpg", nil)
+	w = doPhotosReq(engine, http.MethodGet, "/api/v1/photos/metadata?serial="+serial+"&relPath=a.jpg", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("metadata returned %d: %s", w.Code, w.Body.String())
 	}
@@ -119,7 +119,7 @@ func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
 		t.Errorf("metadata = size %d, live %q; want the usb drive's photo", meta.FileSize, meta.LivePhotoVideoPath)
 	}
 
-	w = doPhotosReq(engine, http.MethodGet, "/api/v0/photos/metadata?serial=UNPLUGGED&relPath=a.jpg", nil)
+	w = doPhotosReq(engine, http.MethodGet, "/api/v1/photos/metadata?serial=UNPLUGGED&relPath=a.jpg", nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("metadata on an unplugged drive returned %d, want 404", w.Code)
 	}

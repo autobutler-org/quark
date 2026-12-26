@@ -1,4 +1,4 @@
-/// One album in the Quark's music library, as `GET /api/v0/music/albums`
+/// One album in the Quark's music library, as `GET /api/v1/music/albums`
 /// lists it.
 class MusicAlbum {
   const MusicAlbum({
@@ -22,7 +22,7 @@ class MusicAlbum {
     coverSerial: json['coverSerial']?.toString() ?? '',
   );
 
-  /// The album's identity, which `GET /api/v0/music/tracks` filters on.
+  /// The album's identity, which `GET /api/v1/music/tracks` filters on.
   final String key;
 
   /// The album's title.

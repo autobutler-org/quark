@@ -200,7 +200,7 @@ func restoreVault(engine restoreEngine, serial string) *httptest.ResponseRecorde
 
 func restoreVaultBody(engine restoreEngine, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/storage/devices/snapshot-backup/restore-vault",
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-vault",
 		strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(w, req)

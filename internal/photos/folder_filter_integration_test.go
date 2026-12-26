@@ -31,7 +31,7 @@ func TestListPhotos_FollowsTheCallersPhotoFolders(t *testing.T) {
 
 	list := func() photos.PaginatedPhotosResponse {
 		t.Helper()
-		w := h.do(http.MethodGet, "/api/v0/photos?sort=name&order=asc", "")
+		w := h.do(http.MethodGet, "/api/v1/photos?sort=name&order=asc", "")
 		var page photos.PaginatedPhotosResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 			t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)

@@ -30,7 +30,7 @@ type backupDeviceJSON struct {
 
 func (h photoHarness) backupDevices(t *testing.T) []backupDeviceJSON {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/backup-devices", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("backup-devices = %d: %s", w.Code, w.Body.String())
 	}
@@ -54,7 +54,7 @@ func (h photoHarness) recordUploads(t *testing.T, paths ...string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := h.do(http.MethodPost, "/api/v0/photos/backup-devices/"+phone+"/uploads", string(body))
+	w := h.do(http.MethodPost, "/api/v1/photos/backup-devices/"+phone+"/uploads", string(body))
 	if w.Code != http.StatusOK {
 		t.Fatalf("record uploads = %d: %s", w.Code, w.Body.String())
 	}
@@ -154,7 +154,7 @@ func TestBackupDevices_StoresAndClearsTheLibraryReport(t *testing.T) {
 	h := newPhotoHarness(t)
 	h.asUser(t)
 	put := func(body string) int {
-		return h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone, body).Code
+		return h.do(http.MethodPut, "/api/v1/photos/backup-devices/"+phone, body).Code
 	}
 
 	if code := put(`{"platform":"android","library":{"count":1240,"newestAt":"2026-11-30T09:15:00+01:00"}}`); code != http.StatusNoContent {
@@ -198,7 +198,7 @@ func TestBackupDevices_BelongToTheirAccount(t *testing.T) {
 	if got := h.backupDevices(t); len(got) != 0 {
 		t.Errorf("another account's devices = %+v, want none", got)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/photos/backup-devices/"+phone, ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/backup-devices/"+phone, ""); w.Code != http.StatusNotFound {
 		t.Errorf("forgetting another account's device = %d, want %d", w.Code, http.StatusNotFound)
 	}
 
@@ -206,7 +206,7 @@ func TestBackupDevices_BelongToTheirAccount(t *testing.T) {
 	if got := h.backupDevices(t); len(got) != 1 {
 		t.Fatalf("devices = %+v, want the phone still there", got)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/photos/backup-devices/"+phone, ""); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodDelete, "/api/v1/photos/backup-devices/"+phone, ""); w.Code != http.StatusNoContent {
 		t.Errorf("forget = %d, want %d: %s", w.Code, http.StatusNoContent, w.Body.String())
 	}
 	if got := h.backupDevices(t); len(got) != 0 {
@@ -222,15 +222,15 @@ func TestBackupDevices_RejectsABadRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct{ method, path, body string }{
-		"short device id":      {http.MethodPut, "/api/v0/photos/backup-devices/short", `{"platform":"ios"}`},
-		"device id with a dot": {http.MethodPut, "/api/v0/photos/backup-devices/phone.3569", `{"platform":"ios"}`},
-		"long device id":       {http.MethodPut, "/api/v0/photos/backup-devices/" + strings.Repeat("a", 65), `{"platform":"ios"}`},
-		"unknown platform":     {http.MethodPut, "/api/v0/photos/backup-devices/" + phone, `{"platform":"toaster"}`},
-		"no platform":          {http.MethodPut, "/api/v0/photos/backup-devices/" + phone, `{}`},
-		"negative count":       {http.MethodPut, "/api/v0/photos/backup-devices/" + phone, `{"platform":"ios","library":{"count":-1}}`},
-		"not json":             {http.MethodPut, "/api/v0/photos/backup-devices/" + phone, `library`},
-		"no paths":             {http.MethodPost, "/api/v0/photos/backup-devices/" + phone + "/uploads", `{"platform":"ios"}`},
-		"more than 1000 paths": {http.MethodPost, "/api/v0/photos/backup-devices/" + phone + "/uploads", string(tooMany)},
+		"short device id":      {http.MethodPut, "/api/v1/photos/backup-devices/short", `{"platform":"ios"}`},
+		"device id with a dot": {http.MethodPut, "/api/v1/photos/backup-devices/phone.3569", `{"platform":"ios"}`},
+		"long device id":       {http.MethodPut, "/api/v1/photos/backup-devices/" + strings.Repeat("a", 65), `{"platform":"ios"}`},
+		"unknown platform":     {http.MethodPut, "/api/v1/photos/backup-devices/" + phone, `{"platform":"toaster"}`},
+		"no platform":          {http.MethodPut, "/api/v1/photos/backup-devices/" + phone, `{}`},
+		"negative count":       {http.MethodPut, "/api/v1/photos/backup-devices/" + phone, `{"platform":"ios","library":{"count":-1}}`},
+		"not json":             {http.MethodPut, "/api/v1/photos/backup-devices/" + phone, `library`},
+		"no paths":             {http.MethodPost, "/api/v1/photos/backup-devices/" + phone + "/uploads", `{"platform":"ios"}`},
+		"more than 1000 paths": {http.MethodPost, "/api/v1/photos/backup-devices/" + phone + "/uploads", string(tooMany)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if w := h.do(c.method, c.path, c.body); w.Code != http.StatusBadRequest {

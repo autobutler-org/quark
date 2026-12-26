@@ -11,10 +11,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const apiV0Prefix = "/api/v0"
-
 // TestOpenAPICoverageAndSecurity verifies that the runtime Huma OpenAPI 3.1
-// specification covers every mounted /api/v0 route with summary, tags, and
+// specification covers every mounted /api/v1 route with summary, tags, and
 // security matching RoutePolicies.
 func TestOpenAPICoverageAndSecurity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -84,7 +82,7 @@ func TestOpenAPICoverageAndSecurity(t *testing.T) {
 	live := make(map[string]bool)
 	var missing, undocumentedMeta []string
 	for _, route := range engine.Routes() {
-		if !strings.HasPrefix(route.Path, apiV0Prefix+"/") {
+		if !strings.HasPrefix(route.Path, apiPrefix+"/") {
 			continue
 		}
 		specPath := serverutil.OpenAPIPathFromGin(route.Path)

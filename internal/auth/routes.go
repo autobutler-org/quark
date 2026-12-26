@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies for the /api/v0/auth router.
+// Deps holds the dependencies for the /api/v1/auth router.
 type Deps struct {
 	AuthRateLimiter *ratelimitutil.Limiter
 	// Certificate returns the certificate this Quark serves, whose
@@ -44,7 +44,7 @@ type Deps struct {
 	VFSRegistry vfs.Registry
 }
 
-// NewRouter returns the router for /api/v0/auth.
+// NewRouter returns the router for /api/v1/auth.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.AuthRateLimiter == nil {
 		deps.AuthRateLimiter = ratelimitutil.New()

@@ -34,7 +34,7 @@ func TestCreateUser_Endpoint(t *testing.T) {
 	ctx := context.Background()
 
 	key := dbtest.AuthKey("initial-password")
-	w := h.postJSON("/api/v0/admin/users", map[string]any{"username": "bob", "authKey": key})
+	w := h.postJSON("/api/v1/admin/users", map[string]any{"username": "bob", "authKey": key})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
 	}
@@ -81,7 +81,7 @@ func TestCreateUser_Endpoint(t *testing.T) {
 		{"raw password", map[string]any{"username": "carol", "password": "initial-password"}, http.StatusUpgradeRequired, authutil.ErrAppTooOld.Error()},
 		{"raw password beside a key", map[string]any{"username": "carol", "password": "initial-password", "authKey": key}, http.StatusUpgradeRequired, authutil.ErrAppTooOld.Error()},
 	} {
-		w := h.postJSON("/api/v0/admin/users", tc.body)
+		w := h.postJSON("/api/v1/admin/users", tc.body)
 		if w.Code != tc.want {
 			t.Errorf("%s = %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())
 			continue
@@ -102,7 +102,7 @@ func TestCreateUser_StartsFromTheAdminsSettings(t *testing.T) {
 	h := newAdminHarness(t)
 	create := func(username string) int64 {
 		t.Helper()
-		w := h.postJSON("/api/v0/admin/users", map[string]any{"username": username, "authKey": dbtest.AuthKey("initial-password")})
+		w := h.postJSON("/api/v1/admin/users", map[string]any{"username": username, "authKey": dbtest.AuthKey("initial-password")})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("create %s = %d: %s", username, w.Code, w.Body.String())
 		}

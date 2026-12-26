@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/widgets/image_viewer/current_photo.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,7 +35,7 @@ void main() {
 
   void fakeQuark({required bool hdr, Map<String, bool>? hdrByPath}) =>
       answerWith((request) {
-        if (request.url.path == '/api/v0/photos/metadata') {
+        if (request.url.path == '$apiBasePath/photos/metadata') {
           final relPath = request.url.queryParameters['relPath'] ?? '';
           final isHdr = hdrByPath != null ? (hdrByPath[relPath] ?? hdr) : hdr;
           final fileName = relPath.isEmpty

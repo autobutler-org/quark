@@ -119,8 +119,8 @@ func TestInspectCustomDomain(t *testing.T) {
 }
 
 // TestCustomDomainRoutes_AdminLifecycle verifies GET, PUT, and DELETE on
-// /api/v0/settings/custom-domain, on-demand re-checking when DNS changes,
-// validation refusals, and additive fields on GET /api/v0/settings/remote-access
+// /api/v1/settings/custom-domain, on-demand re-checking when DNS changes,
+// validation refusals, and additive fields on GET /api/v1/settings/remote-access
 // (#1558).
 func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 	t.Setenv("QUARK_TAILSCALE_SOCKET", filepath.Join(t.TempDir(), "missing.sock"))
@@ -153,7 +153,7 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 	// Public router must not expose custom-domain endpoints.
 	pubEngine := testkit.NewTestEngine(testkit.WithRouter(settingspkg.NewRouter(deps)))
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
-		if w := doSettingsReq(pubEngine, method, "/api/v0/settings/custom-domain", []byte(`{"domain":"home.example.com"}`)); w.Code != http.StatusNotFound {
+		if w := doSettingsReq(pubEngine, method, "/api/v1/settings/custom-domain", []byte(`{"domain":"home.example.com"}`)); w.Code != http.StatusNotFound {
 			t.Errorf("%s /settings/custom-domain on public router = %d; want 404", method, w.Code)
 		}
 	}
@@ -161,7 +161,7 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 	engine := testkit.NewTestEngine(testkit.WithRouter(settingspkg.NewRouter(deps), settingspkg.NewAdminRouter(deps)))
 
 	// Initial GET: unconfigured, but surfaces cnameTarget.
-	w := doSettingsReq(engine, http.MethodGet, "/api/v0/settings/custom-domain", nil)
+	w := doSettingsReq(engine, http.MethodGet, "/api/v1/settings/custom-domain", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET = %d: %s", w.Code, w.Body.String())
 	}
@@ -182,13 +182,13 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 		`{"domain":"https://home.example.com"}`,
 		`{"domain":"quark.tailnet.ts.net"}`,
 	} {
-		if w := doSettingsReq(engine, http.MethodPut, "/api/v0/settings/custom-domain", []byte(body)); w.Code != http.StatusBadRequest {
+		if w := doSettingsReq(engine, http.MethodPut, "/api/v1/settings/custom-domain", []byte(body)); w.Code != http.StatusBadRequest {
 			t.Errorf("PUT %s = %d; want 400: %s", body, w.Code, w.Body.String())
 		}
 	}
 
 	// Valid PUT before DNS propagates -> saved, returns record instructions and not_propagated.
-	w = doSettingsReq(engine, http.MethodPut, "/api/v0/settings/custom-domain", []byte(`{"domain":"Home.MyDomain.COM."}`))
+	w = doSettingsReq(engine, http.MethodPut, "/api/v1/settings/custom-domain", []byte(`{"domain":"Home.MyDomain.COM."}`))
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT valid = %d: %s", w.Code, w.Body.String())
 	}
@@ -203,8 +203,8 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 		t.Fatalf("PUT record = %+v", resp.Record)
 	}
 
-	// GET /api/v0/settings/remote-access surfaces customDomain and dnsName.
-	w = doSettingsReq(engine, http.MethodGet, "/api/v0/settings/remote-access", nil)
+	// GET /api/v1/settings/remote-access surfaces customDomain and dnsName.
+	w = doSettingsReq(engine, http.MethodGet, "/api/v1/settings/remote-access", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET remote-access = %d: %s", w.Code, w.Body.String())
 	}
@@ -219,7 +219,7 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 	// Once DNS propagates, GET re-checks live and returns verified.
 	cnameResult = "quark-a1b2c3d4.tailnet.ts.net."
 	cnameErr = nil
-	w = doSettingsReq(engine, http.MethodGet, "/api/v0/settings/custom-domain", nil)
+	w = doSettingsReq(engine, http.MethodGet, "/api/v1/settings/custom-domain", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET after propagation = %d: %s", w.Code, w.Body.String())
 	}
@@ -233,7 +233,7 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 
 	// If DNS later changes to a different target, GET detects mismatch on demand.
 	cnameResult = "wrong.example.net."
-	w = doSettingsReq(engine, http.MethodGet, "/api/v0/settings/custom-domain", nil)
+	w = doSettingsReq(engine, http.MethodGet, "/api/v1/settings/custom-domain", nil)
 	resp = settingspkg.CustomDomainResponse{}
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode GET mismatch: %v", err)
@@ -243,7 +243,7 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 	}
 
 	// DELETE clears the stored custom domain.
-	w = doSettingsReq(engine, http.MethodDelete, "/api/v0/settings/custom-domain", nil)
+	w = doSettingsReq(engine, http.MethodDelete, "/api/v1/settings/custom-domain", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("DELETE = %d: %s", w.Code, w.Body.String())
 	}

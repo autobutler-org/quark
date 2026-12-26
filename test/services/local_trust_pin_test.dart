@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/local_trust_pin_io.dart';
@@ -76,7 +77,10 @@ void main() {
     final forged = _FakeCertificate('forged');
 
     expect(acceptsPinnedCertificate(genuine, home), isTrue);
-    expect(acceptsPinnedCertificate(genuine, '$home/api/v0/health'), isTrue);
+    expect(
+      acceptsPinnedCertificate(genuine, '$home$apiBasePath/health'),
+      isTrue,
+    );
     expect(acceptsPinnedCertificate(forged, home), isFalse);
     expect(AppSettings.instance.certificateChangedFor(home), isTrue);
   });

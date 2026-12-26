@@ -232,7 +232,7 @@ func newChapterHarness(t *testing.T) playbackHarness {
 // chapters lists the chapter titles of the video at relPath.
 func (h playbackHarness) chapters(t *testing.T, relPath string) []string {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/playback/chapters?relPath="+relPath, "")
+	w := h.do(http.MethodGet, "/api/v1/playback/chapters?relPath="+relPath, "")
 	var listed []playback.Chapter
 	if err := json.Unmarshal(w.Body.Bytes(), &listed); w.Code != http.StatusOK || err != nil || listed == nil {
 		t.Fatalf("GET chapters for %s = %d %s: %v", relPath, w.Code, w.Body.String(), err)
@@ -275,7 +275,7 @@ func TestChapters_Route(t *testing.T) {
 		t.Errorf("bob's chapters from a readable file = %v, want three", got)
 	}
 	for relPath, want := range map[string]int{"Films/Plain.mp4": 404, "Films/Missing.mp4": 404, "": 400} {
-		if w := h.do(http.MethodGet, "/api/v0/playback/chapters?relPath="+relPath, ""); w.Code != want {
+		if w := h.do(http.MethodGet, "/api/v1/playback/chapters?relPath="+relPath, ""); w.Code != want {
 			t.Errorf("bob's chapters for %q = %d, want %d", relPath, w.Code, want)
 		}
 	}
@@ -314,7 +314,7 @@ func TestChapters_RouteAudio(t *testing.T) {
 		t.Errorf("chapters of unreadable tags = %v, want none", got)
 	}
 	*h.principal = h.user
-	if w := h.do(http.MethodGet, "/api/v0/playback/chapters?relPath=Books/Tagged.m4b", ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodGet, "/api/v1/playback/chapters?relPath=Books/Tagged.m4b", ""); w.Code != http.StatusNotFound {
 		t.Errorf("bob's chapters for an audiobook he cannot read = %d, want 404", w.Code)
 	}
 }

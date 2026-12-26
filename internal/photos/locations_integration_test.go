@@ -18,7 +18,7 @@ import (
 // locations lists GET /photos/locations as whoever the harness acts as.
 func (h photoHarness) locations(t *testing.T) photos.LocationsResult {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/locations", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/locations", "")
 	var got photos.LocationsResult
 	if w.Code != http.StatusOK {
 		t.Fatalf("locations = %d %s", w.Code, w.Body.String())
@@ -74,12 +74,12 @@ func TestGetMapTile(t *testing.T) {
 	if err := os.WriteFile(dir, []byte("\x89PNG tile"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	w := h.do(http.MethodGet, "/api/v0/photos/map-tiles/3/4/2", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/map-tiles/3/4/2", "")
 	if w.Code != http.StatusOK || w.Body.String() != "\x89PNG tile" || w.Header().Get("Content-Type") != "image/png" {
 		t.Errorf("tile = %d %q %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 	}
 	for _, path := range []string{"3/4/3", "3/8/0", "-1/0/0", "3/..%2F..%2F/2", "20/0/0"} {
-		if w := h.do(http.MethodGet, "/api/v0/photos/map-tiles/"+path, ""); w.Code != http.StatusNotFound {
+		if w := h.do(http.MethodGet, "/api/v1/photos/map-tiles/"+path, ""); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", path, w.Code)
 		}
 	}

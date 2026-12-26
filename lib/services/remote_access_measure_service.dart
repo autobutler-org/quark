@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -10,7 +11,7 @@ import 'package:quark/utils/remote_access_measure_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The connection check's calls to the Quark and its saved results (#4469):
-/// times a download from `/api/v0/settings/remote-access/measure`, reads the
+/// times a download from `/api/v1/settings/remote-access/measure`, reads the
 /// Quark's own network check for an admin, and keeps the last measurement
 /// per network on this device.
 class RemoteAccessMeasureService with AuthenticatedService {
@@ -27,13 +28,13 @@ class RemoteAccessMeasureService with AuthenticatedService {
   /// counted and thrown away as it arrives. After [limit] the download is
   /// stopped and what arrived so far is the result.
   ///
-  /// api: GET /api/v0/settings/remote-access/measure
+  /// api: GET /api/v1/settings/remote-access/measure
   static Future<MeasureDownload> timeDownload({
     int bytes = RemoteAccessMeasureConfig.downloadBytes,
     Duration limit = RemoteAccessMeasureConfig.downloadLimit,
   }) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/settings/remote-access/measure?bytes=$bytes',
+      '$apiBasePath/settings/remote-access/measure?bytes=$bytes',
     );
     final sent = Stopwatch()..start();
     final response = await instance.authenticatedSend(http.Request('GET', uri));
@@ -59,10 +60,10 @@ class RemoteAccessMeasureService with AuthenticatedService {
   /// The Quark's own network check in a few words, run fresh, or null when
   /// it has none. Admin only; takes up to ten seconds.
   ///
-  /// api: GET /api/v0/settings/remote-access/paths
+  /// api: GET /api/v1/settings/remote-access/paths
   static Future<String?> quarkNetworkCheck() async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/settings/remote-access/paths?refresh=true',
+      '$apiBasePath/settings/remote-access/paths?refresh=true',
     );
     final response = await instance.authenticatedGet(uri);
     throwUnlessOk(

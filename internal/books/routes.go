@@ -30,7 +30,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Deps holds the dependencies required by the /api/v0/books router.
+// Deps holds the dependencies required by the /api/v1/books router.
 type Deps struct {
 	Database *db.DatabaseSqlc
 	// EventBus hears book_library_changed when a book's details are

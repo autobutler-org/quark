@@ -1,7 +1,7 @@
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// One household member's share on a photo album as returned by
-/// `/api/v0/albums/{id}/shares` (#1952).
+/// `/api/v1/albums/{id}/shares` (#1952).
 class AlbumShare {
   const AlbumShare({
     required this.userId,

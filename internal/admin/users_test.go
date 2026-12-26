@@ -166,7 +166,7 @@ func TestListUsers_IncludesStatus(t *testing.T) {
 	h.addUser(t, "waiting", authutil.StatusPending, false)
 	h.addUser(t, "off", authutil.StatusDisabled, false)
 
-	w := h.do(http.MethodGet, "/api/v0/admin/users")
+	w := h.do(http.MethodGet, "/api/v1/admin/users")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list = %d: %s", w.Code, w.Body.String())
 	}
@@ -217,7 +217,7 @@ func TestListUsers_ShortRecoveryPhrase(t *testing.T) {
 	}
 	h.addUser(t, "keyless", authutil.StatusActive, false)
 
-	w := h.do(http.MethodGet, "/api/v0/admin/users")
+	w := h.do(http.MethodGet, "/api/v1/admin/users")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list = %d: %s", w.Code, w.Body.String())
 	}
@@ -250,7 +250,7 @@ func TestDemoteUser_LastActiveAdminIsConflict(t *testing.T) {
 	h := newAdminHarness(t)
 	h.addUser(t, "sleeping", authutil.StatusDisabled, true)
 
-	w := h.do(http.MethodPut, "/api/v0/admin/demote/admin")
+	w := h.do(http.MethodPut, "/api/v1/admin/demote/admin")
 	if w.Code != http.StatusConflict {
 		t.Fatalf("demote last active admin = %d, want 409: %s", w.Code, w.Body.String())
 	}
@@ -262,10 +262,10 @@ func TestDemoteUser_LastActiveAdminIsConflict(t *testing.T) {
 	}
 
 	h.addUser(t, "deputy", authutil.StatusActive, true)
-	if w := h.do(http.MethodPut, "/api/v0/admin/demote/deputy"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/demote/deputy"); w.Code != http.StatusOK {
 		t.Errorf("demote with two active admins = %d: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPut, "/api/v0/admin/demote/admin"); w.Code != http.StatusConflict {
+	if w := h.do(http.MethodPut, "/api/v1/admin/demote/admin"); w.Code != http.StatusConflict {
 		t.Errorf("demote the only active admin once the second is gone = %d, want 409", w.Code)
 	}
 }
@@ -279,14 +279,14 @@ func TestPromoteUser_OnlyActive(t *testing.T) {
 	h.addUser(t, "member", authutil.StatusActive, false)
 
 	for _, name := range []string{"waiting", "off", "nobody"} {
-		if w := h.do(http.MethodPut, "/api/v0/admin/promote/"+name); w.Code != http.StatusNotFound {
+		if w := h.do(http.MethodPut, "/api/v1/admin/promote/"+name); w.Code != http.StatusNotFound {
 			t.Errorf("promote %s = %d, want 404: %s", name, w.Code, w.Body.String())
 		}
 	}
 	if n := h.drainEvents(); n != 0 {
 		t.Errorf("refused promotes published %d events", n)
 	}
-	if w := h.do(http.MethodPut, "/api/v0/admin/promote/member"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/promote/member"); w.Code != http.StatusOK {
 		t.Errorf("promote member = %d: %s", w.Code, w.Body.String())
 	}
 	if n := h.drainEvents(); n != 1 {
@@ -315,7 +315,7 @@ func TestDeleteUser_RemovesProfilePicture(t *testing.T) {
 
 	h.saveSettings(t, bob.ID)
 
-	if w := h.do(http.MethodDelete, "/api/v0/admin/users/bob"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodDelete, "/api/v1/admin/users/bob"); w.Code != http.StatusOK {
 		t.Fatalf("DELETE = %d: %s", w.Code, w.Body.String())
 	}
 	if _, err := os.Stat(picture); !os.IsNotExist(err) {
@@ -345,7 +345,7 @@ func TestDeleteUser_RemovesSettingsWhenPictureRemovalFails(t *testing.T) {
 
 	h.saveSettings(t, bob.ID)
 
-	if w := h.do(http.MethodDelete, "/api/v0/admin/users/bob"); w.Code != http.StatusInternalServerError {
+	if w := h.do(http.MethodDelete, "/api/v1/admin/users/bob"); w.Code != http.StatusInternalServerError {
 		t.Fatalf("DELETE = %d, want 500: %s", w.Code, w.Body.String())
 	}
 	if h.hasSettings(t, bob.ID) {

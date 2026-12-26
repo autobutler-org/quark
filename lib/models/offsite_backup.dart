@@ -77,7 +77,7 @@ enum OffsiteFailure {
   }
 }
 
-/// The off-site copy as `GET /api/v0/storage/offsite` reports it: where it
+/// The off-site copy as `GET /api/v1/storage/offsite` reports it: where it
 /// goes, when, and how the last copy went. It never carries a key.
 @immutable
 class OffsiteBackupStatus {
@@ -169,7 +169,7 @@ class OffsiteBackupStatus {
 }
 
 /// What an admin entered to set up or change the off-site copy, as
-/// `PUT /api/v0/storage/offsite` takes it.
+/// `PUT /api/v1/storage/offsite` takes it.
 @immutable
 class OffsiteBackupSettings {
   /// Creates the settings. Both keys empty keeps the stored pair; an empty

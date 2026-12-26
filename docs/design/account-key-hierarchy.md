@@ -111,7 +111,7 @@ names today. The recommendation:
 
 - **Call it the account identity** in documents and in new code. `AccountCrypto` and `lib/models/account_keys.dart`
   already do.
-- **Do not rename what is stored or served.** `user_chat_keys`, `/api/v0/chat/keys/*`, and the `quark-chat-*` labels
+- **Do not rename what is stored or served.** `user_chat_keys`, `/api/v1/chat/keys/*`, and the `quark-chat-*` labels
   inside signatures and key derivations stay. A rename is an expand-and-contract migration, a change in every client,
   and for the labels a break of every stored grant, and it changes nothing a person can see.
 - **One identity for every feature.** A second keypair per feature would need its own wrap (against the closed
@@ -130,7 +130,7 @@ two ways, and the rule for choosing is fixed:
 | Survives a new identity | yes | no: grants to the old identity are deleted, and holders refill them |
 | Can reach a second account | no | yes, with one more grant |
 
-- **The vault stays wrapped directly.** It shipped that way, `GET` and `PUT /api/v0/vault/key` are pinned by the
+- **The vault stays wrapped directly.** It shipped that way, `GET` and `PUT /api/v1/vault/key` are pinned by the
   extension contract, and it has a property worth keeping: a vault opens with nothing but the password, even on an
   account whose identity was replaced.
 - **Everything new is a grant, even when only its owner reads it.** A private resource is a resource with one grant,
@@ -328,7 +328,7 @@ Each step can ship by itself, and none of them changes a route the extension con
    readable until its ciphertext is verified. That plan belongs to #2625 and #2626; the constraint from here is
    only that it reads no account key.
 5. **The first grant outside chat,** if one is built. Whichever feature it is, it also has to move the identity
-   routes out from under the Chat app: `/api/v0/chat/keys/*` is mounted with chat (`internal/server/routes.go`), so
+   routes out from under the Chat app: `/api/v1/chat/keys/*` is mounted with chat (`internal/server/routes.go`), so
    an account with Chat hidden cannot publish or fetch a public key today. Serving the same handlers to every signed-in
    account, at the paths they have now, is enough.
 

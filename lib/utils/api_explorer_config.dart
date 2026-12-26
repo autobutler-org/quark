@@ -7,7 +7,7 @@ abstract final class ApiExplorerConfig {
   static const int maxResponseBytes = 64 * 1024;
 
   /// The longest the explorer reads a response body. A stream that stays open
-  /// under [maxResponseBytes], like `/api/v0/events`, is cut off here and
+  /// under [maxResponseBytes], like `/api/v1/events`, is cut off here and
   /// marked truncated.
   static const Duration maxResponseReadTime = Duration(seconds: 10);
 }

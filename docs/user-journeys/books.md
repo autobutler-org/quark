@@ -40,8 +40,8 @@ The page has six tabs with their own URLs: **Library** (`/books/library`), which
 - The app bar's refresh button, beside the brand button, fetches the books again. A phone, whose bar has no
   refresh button, pulls the grid down instead.
 
-**Notes:** The listing is `GET /api/v0/books?sort=<order>`. A file the user cannot read is left out, per drive.
-The cover image is the book's thumbnail (`GET /api/v0/thumbnails/<path>`, #4888), asked for only when the book
+**Notes:** The listing is `GET /api/v1/books?sort=<order>`. A file the user cannot read is left out, per drive.
+The cover image is the book's thumbnail (`GET /api/v1/thumbnails/<path>`, #4888), asked for only when the book
 index recorded a cover. Book tiles keep the keys the old rows had, in the grid and the list alike: a book on the
 internal drive is `book_tile_<path>`, and one on another drive `book_tile_<serial>_<path>`. On the cover,
 `book_cover_placeholder` is the drawn board, `book_cover_progress` the bar, `book_cover_finished` the check,
@@ -169,7 +169,7 @@ its own.
 - After step 3 the chosen order is still in use: it is remembered on this device.
 
 **Notes:** The sort button is `books_sort` and each entry `books_sort_<order>`, where the order is `recent`,
-`title`, `author` or `added`, as `GET /api/v0/books?sort=` takes it. The order is stored on the device under
+`title`, `author` or `added`, as `GET /api/v1/books?sort=` takes it. The order is stored on the device under
 `books_sort`.
 
 ---
@@ -195,7 +195,7 @@ its own.
 - Tapping a book opens it as JN-BK-002 does.
 - With no book in progress the row is not there at all.
 
-**Notes:** The shelf comes from the same `GET /api/v0/books` listing, which carries each book's `lastRead`. The row
+**Notes:** The shelf comes from the same `GET /api/v1/books` listing, which carries each book's `lastRead`. The row
 is `book_shelf`, the arrows `book_shelf_back` and `book_shelf_forward`, each book `book_shelf_tile_<id>` and its
 menu button `book_shelf_menu_<id>`, where `<id>` is the id `book_tile_` uses. Opening the book where the user
 stopped comes with the reader (#4849).
@@ -217,7 +217,7 @@ stopped comes with the reader (#4849).
 - The book leaves the Continue reading shelf (JN-BK-008).
 - A finished book's menu no longer offers **Mark as finished**, only **Mark as unread**.
 
-**Notes:** This is `PUT /api/v0/reading/finished` with `finished: true`; the user's place in the book is kept. The
+**Notes:** This is `PUT /api/v1/reading/finished` with `finished: true`; the user's place in the book is kept. The
 three-dot button is `book_menu_<id>` (`book_shelf_menu_<id>` on the shelf) and the entry
 `book_mark_finished_<id>`. A book never opened offers only **Mark as finished**.
 
@@ -241,7 +241,7 @@ three-dot button is `book_menu_<id>` (`book_shelf_menu_<id>` on the shelf) and t
 - **Cancel** changes nothing.
 - If the Quark refuses, a message reads "Couldn't mark the book unread." and nothing changes.
 
-**Notes:** This is `PUT /api/v0/reading/finished` with `finished: false`, which forgets the user's place in the
+**Notes:** This is `PUT /api/v1/reading/finished` with `finished: false`, which forgets the user's place in the
 book; bookmarks and notes are kept. The entry is `book_mark_unread_<id>`; the question's buttons are
 `book_unread_confirm` and `book_unread_cancel`.
 
@@ -267,7 +267,7 @@ book; bookmarks and notes are kept. The entry is `book_mark_unread_<id>`; the qu
   every filter off and shows every book.
 - The search is kept while Books is open, and starts empty when Books is opened again.
 
-**Notes:** The Quark does the searching, `GET /api/v0/books?q=<words>`, so it covers the whole library, not just
+**Notes:** The Quark does the searching, `GET /api/v1/books?q=<words>`, so it covers the whole library, not just
 the books already on screen. One request goes out once typing has paused for 300 ms; a newer search replaces one
 still on its way. The field is `books_search`, its clear button `books_search_clear`, and the no-match button
 `books_clear_filters`.
@@ -293,7 +293,7 @@ still on its way. The field is `books_search`, its clear button `books_search_cl
 - On a phone the chips wrap onto a second line rather than running off the screen, and each is easy to tap.
 - The chip is kept while Books is open, and is back to **All** when Books is opened again.
 
-**Notes:** This is `GET /api/v0/books?status=unread|reading|finished`. The chips are `book_filter_all`,
+**Notes:** This is `GET /api/v1/books?status=unread|reading|finished`. The chips are `book_filter_all`,
 `book_filter_unread`, `book_filter_reading` and `book_filter_finished`.
 
 ---
@@ -313,7 +313,7 @@ still on its way. The field is `books_search`, its clear button `books_search_cl
 - **PDFs** shows only PDF files and **Books** only EPUB books; **All kinds** shows both.
 - While a kind is picked the chip reads **More filters (1)** and is tinted.
 
-**Notes:** This is `GET /api/v0/books?format=pdf|epub`. The chip is `book_filter_more` and the entries
+**Notes:** This is `GET /api/v1/books?format=pdf|epub`. The chip is `book_filter_more` and the entries
 `book_filter_kind_all`, `book_filter_kind_epub` and `book_filter_kind_pdf`. Comics join this menu when Books
 reads them.
 
@@ -366,8 +366,8 @@ entries are `book_filter_drive_all`, `book_filter_drive_internal` for the intern
   shows instead.
 
 **Notes:** The page is `/read/<path>`, with `?serial=` for a book on an attached drive. It reads
-`GET /api/v0/books/manifest`, then each chapter from `GET /api/v0/books/chapter` as it scrolls near, and keeps a
-few chapters loaded besides the ones on screen. Pictures come from `GET /api/v0/books/part`. The menu button is
+`GET /api/v1/books/manifest`, then each chapter from `GET /api/v1/books/chapter` as it scrolls near, and keeps a
+few chapters loaded besides the ones on screen. Pictures come from `GET /api/v1/books/part`. The menu button is
 `book_reader_menu`, its entries `book_reader_download` and `book_reader_open_with`. An account with Books and not
 Files can read the books Books lists.
 
@@ -388,7 +388,7 @@ Files can read the books Books lists.
 - On Books, the book is on the Continue reading shelf (JN-BK-008) with how far along it is.
 - A book never opened, or marked unread (JN-BK-010), opens at its start.
 
-**Notes:** The place is saved through `PUT /api/v0/reading` a few seconds after the user stops scrolling
+**Notes:** The place is saved through `PUT /api/v1/reading` a few seconds after the user stops scrolling
 (`BookReaderConfig.saveDelay`), on close, and when the app goes to the background; never on every scroll. The locator
 is the reader's own, `{"chapter":3,"block":12,"offset":40}`; progress is measured in the chapters' sizes. See
 JN-BK-031, JN-BK-032 and JN-BK-033 for background saving, picking up from another device, and reading through a
@@ -489,7 +489,7 @@ which the user has started reading, kept in a folder.
 - **Show in Files** closes the sheet and opens the book's folder in Files; **Continue** opens the book where the user
   left off.
 
-**Notes:** The details come from `GET /api/v0/books/details`, read from the library index. The Quark removes any
+**Notes:** The details come from `GET /api/v1/books/details`, read from the library index. The Quark removes any
 markup from a book's description before storing it (#4884), and the app never shows it as a web page. A book the
 Quark has not indexed yet shows what the listing holds. The menu entry is `book_about_<id>`; the sheet's parts are
 `book_details_read`, `book_details_mark_finished`, `book_details_mark_unread`, `book_details_download`,
@@ -521,7 +521,7 @@ series waits for #4893.
 - In step 4 the dialog stays open and says a collection with that name already exists. Names are compared without
   case.
 
-**Notes:** `POST /api/v0/books/collections`. The bar's chip is `books_new_collection`, the empty state's button
+**Notes:** `POST /api/v1/books/collections`. The bar's chip is `books_new_collection`, the empty state's button
 `book_collections_new_first`, and each card `book_collection_<id>`. A person keeps at most 200 collections, and a
 name holds 1 to 100 characters.
 
@@ -550,8 +550,8 @@ name holds 1 to 100 characters.
 - In step 4 the card's count matches.
 - The book itself does not move: it stays in its folder in Files.
 
-**Notes:** `POST` and `DELETE /api/v0/books/collections/{id}/books`. The checks come from
-`GET /api/v0/books/collections/{id}/books` for each collection that is not empty. The menu entry is
+**Notes:** `POST` and `DELETE /api/v1/books/collections/{id}/books`. The checks come from
+`GET /api/v1/books/collections/{id}/books` for each collection that is not empty. The menu entry is
 `book_add_to_collection_<id>`; the sheet's rows are `book_collection_sheet_<id>`, then
 `book_collection_sheet_new` and `book_collection_sheet_done`. The Continue reading shelf's menus offer it too.
 
@@ -578,7 +578,7 @@ name holds 1 to 100 characters.
 - After **Done**, both books are in **Book club** and selecting ends.
 - The close button in the bar ends selecting without adding anything. Switching to the Collections tab ends it too.
 
-**Notes:** One `POST /api/v0/books/collections/{id}/books` carries every picked book. The bar's Select is
+**Notes:** One `POST /api/v1/books/collections/{id}/books` carries every picked book. The bar's Select is
 `books_select`, each book's menu entry `book_select_<id>`, each check `book_check_<id>`, and the bar's action
 `books_selection_add_to_collection`.
 
@@ -611,8 +611,8 @@ name holds 1 to 100 characters.
 - A collection deleted on another device says **This collection is gone**, with a button back to the Collections
   tab.
 
-**Notes:** `GET /api/v0/books/collections/{id}/books` sends the books oldest added first; the page sorts them.
-`PATCH` and `DELETE /api/v0/books/collections/{id}` rename and delete. The keys are `book_collection_back`,
+**Notes:** `GET /api/v1/books/collections/{id}/books` sends the books oldest added first; the page sorts them.
+`PATCH` and `DELETE /api/v1/books/collections/{id}` rename and delete. The keys are `book_collection_back`,
 `book_collection_rename`, `book_collection_delete`, `book_collection_delete_confirm`,
 `book_collection_delete_cancel`, `book_remove_from_collection_<id>`, and `book_collection_missing_back`.
 
@@ -680,7 +680,7 @@ to the Quark. The keys are `reader_settings` on the bar button, `reader_size_dow
   **Books** folder in `ada`'s home, `users/ada/Books` on built-in storage, which is the only place that account may
   write, and show up in `ada`'s library.
 
-**Notes:** The books go through `POST /api/v0/files/folder/` (`POST /api/v0/files/folder/users/<name>` for an
+**Notes:** The books go through `POST /api/v1/files/folder/` (`POST /api/v1/files/folder/users/<name>` for an
 account that is not an admin) and the upload routes Files uses; the Quark reads each
 book once it lands, so the app does not open them. The keys are `books_add` (the chip, or the phone's floating
 button) and `books_add_empty`.
@@ -732,8 +732,8 @@ as a PDF of scanned letters.
 - Closing the book in step 3 comes back to the author's page.
 - With no books at all, the tab says **No authors yet**.
 
-**Notes:** `GET /api/v0/books/authors`, which leaves out books with no author; the app counts those itself. An
-author's page lists `GET /api/v0/books` and keeps that author's books. **Rename author** is JN-BK-076. **Unknown author** is
+**Notes:** `GET /api/v1/books/authors`, which leaves out books with no author; the app counts those itself. An
+author's page lists `GET /api/v1/books` and keeps that author's books. **Rename author** is JN-BK-076. **Unknown author** is
 `/books/authors/-`. Each row is `book_author_<name in lower case>`, **Unknown author** `book_author_-`, and the way
 back `book_group_back`.
 
@@ -756,7 +756,7 @@ back `book_group_back`.
   **Book 2: …**, **Book 4: …**. A book of the series with no number comes last.
 - With no series at all, the tab says **No series yet**.
 
-**Notes:** `GET /api/v0/books/series`. Each card is `book_series_<name in lower case>`.
+**Notes:** `GET /api/v1/books/series`. Each card is `book_series_<name in lower case>`.
 
 ---
 
@@ -780,7 +780,7 @@ back `book_group_back`.
 - The last book of a series, and a book in no series, show **You've reached the end** with **Back to Books** and no
   next-book card.
 
-**Notes:** The reader asks `GET /api/v0/books` once, when the last chapter comes near. The button is
+**Notes:** The reader asks `GET /api/v1/books` once, when the last chapter comes near. The button is
 `book_next_<id>`, where the id is the book's path, after its drive's serial and `_` on a USB drive.
 
 ---
@@ -840,7 +840,7 @@ back `book_group_back`.
   (JN-BK-034).
 - A book without a table of contents says so in the panel.
 
-**Notes:** The contents come from `contents` in `GET /api/v0/books/manifest`. An entry that points inside a chapter
+**Notes:** The contents come from `contents` in `GET /api/v1/books/manifest`. An entry that points inside a chapter
 opens at the paragraph it names. The keys are `reader_contents` on the bar button, `book_contents_panel`,
 `book_contents_entry_<n>` (numbered in reading order, nested entries counted), `book_contents_empty` and
 `book_contents_close`.
@@ -951,7 +951,7 @@ and `reader_font_geist`.
 - On step 3 the book opens directly at the paragraph where the user stopped, with no notice or prompt.
 - A book that has never been opened, or was marked unread (JN-BK-010), opens at its beginning.
 
-**Notes:** `BookReaderController` loads both the Quark's state (`GET /api/v0/reading`) and the device-local cache
+**Notes:** `BookReaderController` loads both the Quark's state (`GET /api/v1/reading`) and the device-local cache
 (`ReadingPlaceStore`) before the first page is shown. Debounce timing lives in `BookReaderConfig.saveDelay`, and
 `BookReaderPage` flushes on background transitions through `WidgetsBindingObserver`.
 
@@ -978,7 +978,7 @@ iPad named "Dana's iPad"). The book has already been opened on this device.
   the new current spot.
 - After step 4 the notice clears and the reader stays at Dana's iPad's place.
 
-**Notes:** `PUT /api/v0/reading` carries this device's human-readable name (`readingDeviceName`). The notice keys
+**Notes:** `PUT /api/v1/reading` carries this device's human-readable name (`readingDeviceName`). The notice keys
 are `book_resume_notice`, `book_resume_go_back` and `book_resume_dismiss`.
 
 ---
@@ -1136,7 +1136,7 @@ computer).
 - After step 10, **Bedtime** is removed from the account on every device, while the second device's current reading
   settings stay as they are.
 
-**Notes:** Saved styles travel with the account in `readerStyles` on `GET` / `PUT /api/v0/settings/me` (at most 20
+**Notes:** Saved styles travel with the account in `readerStyles` on `GET` / `PUT /api/v1/settings/me` (at most 20
 styles, unique non-empty names up to 100 bytes), while each device's currently active `ReaderSettings` stays local in
 `AppSettings`. The keys are `reader_style_<id>`, `reader_style_menu_<id>`, `reader_style_rename_<id>`,
 `reader_style_delete_<id>`, `reader_style_edited`, `reader_style_update`, `reader_style_save`, and
@@ -1286,7 +1286,7 @@ JN-BK-050); Search in book joined in #4876 (JN-BK-047); Look up joins in #4879.
 - Step 8 opens the search panel pre-populated with the selected text and runs the search immediately.
 - Nothing is remembered when the book is closed: there is no search history.
 
-**Notes:** Searches run on the Quark via `GET /api/v0/books/search` (#4874) with cursor pagination. Starting a newer
+**Notes:** Searches run on the Quark via `GET /api/v1/books/search` (#4874) with cursor pagination. Starting a newer
 query cancels any in-flight request. `QuarkBookSearchResults` owns keys `book_search_panel`, `book_search_close`,
 `book_search_field`, `book_search_clear`, `book_search_count`, `book_search_chapter_<n>`, `book_search_result_<n>`,
 `book_search_empty`, `book_search_error`, `book_search_retry`, `book_search_stepper`, `book_search_reopen`,
@@ -1319,8 +1319,8 @@ query cancels any in-flight request. `QuarkBookSearchResults` owns keys `book_se
 - Step 5 removes the bookmark and its ribbon at once. If saving or removing still fails after automatic retries, the
   mark reverts and a plain message says what failed.
 
-**Notes:** Bookmarks are stored through `GET /api/v0/reading/annotations`, `PUT /api/v0/reading/annotations/{id}`, and
-`DELETE /api/v0/reading/annotations/{id}` (`ReadingAnnotationsService`, #4868, #4870). The bar action is
+**Notes:** Bookmarks are stored through `GET /api/v1/reading/annotations`, `PUT /api/v1/reading/annotations/{id}`, and
+`DELETE /api/v1/reading/annotations/{id}` (`ReadingAnnotationsService`, #4868, #4870). The bar action is
 `reader_bookmark` (`QuarkBarIconButton`, tooltip "Bookmark this page") and the corner ribbon is `book_bookmark_ribbon`
 (`book_bookmark_ribbon_1` on the second column of a wide two-page spread).
 
@@ -1381,7 +1381,7 @@ and showing `Errors.message(error, 'save your highlight')`.
 - Step 4 updates the note at once (clearing the text and saving removes the margin marker while keeping the highlight).
 - Step 5 reloads the highlight, its note, and its margin marker with the book.
 
-**Notes:** Notes are stored in the `note` field of a highlight annotation (`PUT /api/v0/reading/annotations/{id}`). The
+**Notes:** Notes are stored in the `note` field of a highlight annotation (`PUT /api/v1/reading/annotations/{id}`). The
 margin marker is `book_note_marker_<id>` and the note dialog (`QuarkBookNoteDialog`) uses `book_note_field`,
 `book_note_cancel`, and `book_note_save`.
 
@@ -1428,7 +1428,7 @@ holds Files.
 `book_notebook_entry_<id>`, inline actions `book_notebook_edit_<id>` and `book_notebook_remove_<id>`, inline note
 editor `book_notebook_note_field_<id>`, `book_notebook_note_save_<id>`, `book_notebook_note_cancel_<id>`, and export
 buttons `book_notebook_copy_all` and `book_notebook_save_file`). The Markdown is built by `buildBookNotebookMarkdown`
-and saved via `FilesService.uploadBytes` (`POST /api/v0/files/upload/{rootDir}`, `keepBoth: true`).
+and saved via `FilesService.uploadBytes` (`POST /api/v1/files/upload/{rootDir}`, `keepBoth: true`).
 
 ---
 
@@ -1752,7 +1752,7 @@ layer.
 - Nested `<section>` titles populate the table of contents and chapter headings; `<epigraph>` and `<cite>` render as quotes; `<poem>` stanzas keep their verse line breaks; `<empty-line/>` inserts vertical spacing; tables and embedded `<binary>` pictures stream on demand without buffering the whole file or picture.
 - Note bodies from `<body name="notes">` are linked from footnote references for pop-up footnote display.
 
-**Notes:** `GET /api/v0/books` accepts `format=fb2` alongside `epub`, `pdf`, `cbz`, and `audiobook`, and `GET /api/v0/books/manifest`, `/chapter`, `/part`, and `/search` all accept `.fb2`, `.fb2.zip`, and `.fbz` under the Books app grant (`#4121`, `#4908`).
+**Notes:** `GET /api/v1/books` accepts `format=fb2` alongside `epub`, `pdf`, `cbz`, and `audiobook`, and `GET /api/v1/books/manifest`, `/chapter`, `/part`, and `/search` all accept `.fb2`, `.fb2.zip`, and `.fbz` under the Books app grant (`#4121`, `#4908`).
 
 ---
 
@@ -1781,10 +1781,10 @@ exists in Files.
   Books library grid/list), and tapping it resumes in the book reader at `/read/novels/pride-and-prejudice.txt`.
 
 **Notes:** The menu action is `file_menu_readAsBook` (hidden when the account lacks Books access). The backend streams
-`.txt` files through `GET /api/v0/books/manifest`, `GET /api/v0/books/chapter`, and `GET /api/v0/books/search`,
+`.txt` files through `GET /api/v1/books/manifest`, `GET /api/v1/books/chapter`, and `GET /api/v1/books/search`,
 decoding UTF-8 (with or without BOM), UTF-16 LE/BE with BOM, and Windows-1252 fallback without loading the file whole.
-Reading progress is stored via `PUT /api/v0/reading` and surfaced on the Continue reading shelf via
-`GET /api/v0/reading/recent`. An account granted Books without Files still cannot read arbitrary `.txt` files.
+Reading progress is stored via `PUT /api/v1/reading` and surfaced on the Continue reading shelf via
+`GET /api/v1/reading/recent`. An account granted Books without Files still cannot read arbitrary `.txt` files.
 
 ---
 
@@ -1811,8 +1811,8 @@ Kindle file exist somewhere in Files.
 - Step 4 opens the reader and shows the locked-book refusal ("This book is locked by the store it came from, so Quark
   can't open it.") with a **Download** button (JN-BK-018), without attempting decryption.
 
-**Notes:** `GET /api/v0/books/manifest`, `GET /api/v0/books/chapter`, `GET /api/v0/books/part`, and
-`GET /api/v0/books/search` serve unprotected Kindle files through `pkg/util/mobiutil` using the same NDJSON block
+**Notes:** `GET /api/v1/books/manifest`, `GET /api/v1/books/chapter`, `GET /api/v1/books/part`, and
+`GET /api/v1/books/search` serve unprotected Kindle files through `pkg/util/mobiutil` using the same NDJSON block
 stream as EPUB. A Kindle header with a non-zero encryption type answers `unreadable.code` `protected` on the manifest
 and HTTP 422 `protected` on chapter, part, and search requests.
 
@@ -1843,7 +1843,7 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 - The next page is preloaded ahead; any image exceeding the stated byte limit is refused before client decoding.
 - Step 6 refuses the password-locked archive with the same locked refusal state (`protected`) as a DRM-protected EPUB, offering **Download**.
 
-**Notes:** The manifest comes from `GET /api/v0/books/comic` and each page streams from `GET /api/v0/books/comic/page`. The layout menu is `comic_layout_menu` with entries `comic_layout_singlePage`, `comic_layout_fitWidth`, `comic_layout_twoPage`, and `comic_layout_continuous`.
+**Notes:** The manifest comes from `GET /api/v1/books/comic` and each page streams from `GET /api/v1/books/comic/page`. The layout menu is `comic_layout_menu` with entries `comic_layout_singlePage`, `comic_layout_fitWidth`, `comic_layout_twoPage`, and `comic_layout_continuous`.
 
 ---
 
@@ -1879,11 +1879,11 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 
 **Expected result:**
 
-- Turning pages saves the comic's page locator (`{"page": 3}`) and progress through `PUT /api/v0/reading`.
+- Turning pages saves the comic's page locator (`{"page": 3}`) and progress through `PUT /api/v1/reading`.
 - Reopening the comic restores the saved page directly instead of starting back at the cover.
 - The comic's progress bar updates in the library and appears on **Continue reading** until the final page is reached.
 
-**Notes:** Reading state uses the same `GET`/`PUT /api/v0/reading` endpoints as EPUB books, authorized by the Books or Files app grant.
+**Notes:** Reading state uses the same `GET`/`PUT /api/v1/reading` endpoints as EPUB books, authorized by the Books or Files app grant.
 
 ---
 
@@ -1909,8 +1909,8 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 - After step 4, **You've reached the end** and **Back to Books** still show, and **Mark as finished** is hidden
   because the book is already finished.
 
-**Notes:** Auto-marking rides on `PUT /api/v0/reading` with `progress: 1.0` (which marks finished on the server);
-**Mark as finished** calls `PUT /api/v0/reading/finished` (`BooksService.setFinished`). The end-of-book buttons are
+**Notes:** Auto-marking rides on `PUT /api/v1/reading` with `progress: 1.0` (which marks finished on the server);
+**Mark as finished** calls `PUT /api/v1/reading/finished` (`BooksService.setFinished`). The end-of-book buttons are
 `book_end_finish` and `book_end_back`.
 
 ---
@@ -1936,10 +1936,10 @@ and HTTP 422 `protected` on chapter, part, and search requests.
 - For someone who has not read yet, the tab shows "Your reading will show up here." alongside the privacy note.
 - Tapping a book opens it in the viewer.
 
-**Notes:** Active reading time is sent in batches by `POST /api/v0/reading/time` while a book is open in the foreground
+**Notes:** Active reading time is sent in batches by `POST /api/v1/reading/time` while a book is open in the foreground
 and a page was turned or scrolled within 2 minutes (`BookReaderConfig.readingIdleCutoff`), flushed when the app moves
 to the background or the book closes, and retried locally if a send fails. The Insights tab reads
-`GET /api/v0/reading/stats`. The keys are `reading_week_bars`, `reading_week_total`, `reading_week_bar_<YYYY-MM-DD>`,
+`GET /api/v1/reading/stats`. The keys are `reading_week_bars`, `reading_week_total`, `reading_week_bar_<YYYY-MM-DD>`,
 `reading_streak_tile`, `reading_streak_current`, `reading_streak_longest`, `reading_insights_right_now`,
 `reading_insights_right_now_time`, `finished_books_row`, `finished_books_count`, `finished_book_tile_<id>`, and
 `books_insights_privacy_note`.
@@ -1964,7 +1964,7 @@ to the background or the book closes, and retried locally if a send fails. The I
 - During step 3, no reading time requests are sent and totals do not increase.
 - After step 4, reading history is recorded again for new sessions.
 
-**Notes:** Stored on the account via `PUT /api/v0/settings/me` (`readingHistoryEnabled`). The menu button is
+**Notes:** Stored on the account via `PUT /api/v1/settings/me` (`readingHistoryEnabled`). The menu button is
 `books_insights_menu`, the checkbox `books_insights_keep_history`, and the paused-history notice
 `books_insights_history_off`.
 
@@ -1988,7 +1988,7 @@ to the background or the book closes, and retried locally if a send fails. The I
 - **Clear history** removes recorded daily reading times and resets streaks to zero. If no books were finished this
   year, the page returns to the empty state "Your reading will show up here."
 
-**Notes:** Calls `DELETE /api/v0/reading/history`. The menu item is `books_insights_clear_history` and the dialog
+**Notes:** Calls `DELETE /api/v1/reading/history`. The menu item is `books_insights_clear_history` and the dialog
 buttons are `reading_history_clear_confirm` and `reading_history_clear_cancel`.
 
 ---
@@ -2017,7 +2017,7 @@ buttons are `reading_history_clear_confirm` and `reading_history_clear_cancel`.
   "Daily goal reached." acknowledgment on the Insights page, with no popup, sound, reminder, or notification.
 - After step 5, both goals return to off and the ring and yearly progress bar disappear.
 
-**Notes:** Stored per account on `PUT /api/v0/settings/me` as `readingDailyGoalMinutes` (1–1440) and
+**Notes:** Stored per account on `PUT /api/v1/settings/me` as `readingDailyGoalMinutes` (1–1440) and
 `readingYearlyGoalBooks` (1–1000), both omitted when off and excluded when copying settings to new accounts. The keys
 are `books_reading_goals_card`, `books_insights_edit_goals`, `books_insights_set_goals_empty`,
 `books_insights_goals_menu_item`, `reading_goal_ring`, `reading_goal_ring_value`, `reading_daily_goal_summary`,
@@ -2126,7 +2126,7 @@ it.
 - Clearing the series takes the book out of it. A field set back to what the book says is no longer a correction.
 - If the Quark refuses the change, the form stays open with what was typed and says why.
 
-**Notes:** The API is `GET`, `PUT` and `DELETE /api/v0/books/edits`, and each needs write access to the book: 403 for
+**Notes:** The API is `GET`, `PUT` and `DELETE /api/v1/books/edits`, and each needs write access to the book: 403 for
 someone who can only read it, 404 for someone who cannot see it. Corrections are kept in `book_edits`, not in the
 book ([design](../design/book-corrections.md)), and beat a Calibre `metadata.opf`. They work on every kind of book, a
 folder audiobook included. The button is `book_details_edit`; the form's parts are `book_edit_title`,
@@ -2163,7 +2163,7 @@ end in `.jpg`, and a picture over 10 MB on their device.
 - In step 6 the form says the book's own cover comes back when it is saved. After that the own cover shows again. A
   book without one shows a drawn cover. Corrections to the title, authors and series stay.
 
-**Notes:** The API is `PUT` and `DELETE /api/v0/books/cover`, and each needs write access to the book: 403 for someone
+**Notes:** The API is `PUT` and `DELETE /api/v1/books/cover`, and each needs write access to the book: 403 for someone
 who can only read it, 404 for someone who cannot see it, 413 for a picture that is too large, 415 for a file that is
 not one. The Quark keeps its own JPEG in `book_edits`, at most 1,600 pixels on the long side, and the book file is
 never changed. Nothing is looked up on the internet. The form's parts are `book_edit_cover`,
@@ -2199,7 +2199,7 @@ Guin".
 - Step 5 shows no **Rename author**.
 - Someone who can change none of the author's books is told so, and nothing changes.
 
-**Notes:** The API is `POST /api/v0/books/authors/rename`, and `/undo` under it takes back the `before` of the answer.
+**Notes:** The API is `POST /api/v1/books/authors/rename`, and `/undo` under it takes back the `before` of the answer.
 Both change only the books the caller can write to, in one transaction, and open no book file. A rename of more than
 1,000 books is refused. The result is a correction to each book (JN-BK-074), so **Use the book's own details** works on
 one of them. A book added later with the old spelling shows as a second author again. The button is
@@ -2218,14 +2218,14 @@ Kindle, or FB2) in the library, and is on home Wi-Fi or Quark Remote Access.
 **Steps:**
 
 1. Create a **Reading app password** (scope `books:opds`) with a device label such as `Paperwhite`, confirming the
-   account's current password (`POST /api/v0/auth/device-passwords`), and read the catalog addresses and setup steps
-   (`GET /api/v0/opds/info`).
+   account's current password (`POST /api/v1/auth/device-passwords`), and read the catalog addresses and setup steps
+   (`GET /api/v1/opds/info`).
 2. In an OPDS 1.2 reading app (such as KOReader on Kindle or Kobo, PocketBook, or Moon+ Reader), add a catalog at
    `https://<quark>/opds` using the Quark username and the one-time reading app password (hyphens and letter case are
    optional).
 3. Browse **Continue reading**, **Recently added**, **All books**, **By author**, **By series**, **My collections**,
    and **By format**, search for a book by title, author, or series, view a book's cover, and download the book file.
-4. Revoke the `Paperwhite` reading app password (`DELETE /api/v0/auth/device-passwords/{id}`), then try to browse
+4. Revoke the `Paperwhite` reading app password (`DELETE /api/v1/auth/device-passwords/{id}`), then try to browse
    `/opds` again from that device.
 
 **Expected result:**
@@ -2234,7 +2234,7 @@ Kindle, or FB2) in the library, and is on home Wi-Fi or Quark Remote Access.
   private books and collections.
 - Covers load as server-re-encoded JPEGs, and book downloads stream with byte-range resume support.
 - Requests using the account's main password, `authKey`, or session cookie are refused on `/opds/*`, and the reading
-  app password is never accepted on `/api/v0/*`.
+  app password is never accepted on `/api/v1/*`.
 - Requests from public internet IP addresses are refused with `403 Forbidden`.
 - After step 4, the revoked reading app loses access immediately (`401 Unauthorized`) without locking the owner out
   of Quark's main sign-in.
@@ -2242,9 +2242,9 @@ Kindle, or FB2) in the library, and is on home Wi-Fi or Quark Remote Access.
 **Notes:** The OPDS 1.2 Atom catalog is mounted at `/opds` (and `/opds/*`: `/continue`, `/recent`, `/all`, `/authors`,
 `/series`, `/collections`, `/formats`, `/opensearch.xml`, `/search`, `/books/{id}/cover`, `/books/{id}/thumbnail`,
 `/books/{id}/download/{filename}`). Every acquisition and navigation feed paginates at 50 entries per page via
-`?cursor=` and `<link rel="next">`. Device passwords are managed at `/api/v0/auth/device-passwords` (interactive
+`?cursor=` and `<link rel="next">`. Device passwords are managed at `/api/v1/auth/device-passwords` (interactive
 session only, `authKey` re-confirmation on create, auto-revoked on account recovery or disable) and setup addresses
-and plain-language instructions come from `GET /api/v0/opds/info`. See JN-BK-084 for the in-app setup flow (#4921).
+and plain-language instructions come from `GET /api/v1/opds/info`. See JN-BK-084 for the in-app setup flow (#4921).
 
 ---
 
@@ -2298,8 +2298,8 @@ Kindle, or FB2) indexed in Quark, and is on home Wi-Fi or Quark Remote Access.
 
 1. In Quark, create a **Reading app password** with scope `books:koreader` (or `books:opds,books:koreader` so one
    password covers both the OPDS catalog and Progress sync) and a friendly device name such as `Kobo Clara`,
-   confirming the account's current password (`POST /api/v0/auth/device-passwords`). Fetch the sync addresses and
-   plain-language instructions (`GET /api/v0/kosync/info`).
+   confirming the account's current password (`POST /api/v1/auth/device-passwords`). Fetch the sync addresses and
+   plain-language instructions (`GET /api/v1/kosync/info`).
 2. On the e-reader (Kindle, Kobo, PocketBook, Boox, or Android running KOReader), open any book, tap the top of the
    screen to open the menu, then tap **Tools** (the wrench icon) -> **Progress sync**.
 3. Tap **Custom sync server**, enter `https://<quark>/kosync` (your home Wi-Fi or Quark Remote Access address), and
@@ -2312,7 +2312,7 @@ Kindle, or FB2) indexed in Quark, and is on home Wi-Fi or Quark Remote Access.
    outside Quark while keeping the same filename).
 6. Read a chapter on KOReader and push progress (close the book, sleep, or tap **Push progress from this device
    now**), then open the book in Quark — and read further in Quark, then pull progress on KOReader.
-7. Revoke the `Kobo Clara` reading app password (`DELETE /api/v0/auth/device-passwords/{id}`), then try to sync
+7. Revoke the `Kobo Clara` reading app password (`DELETE /api/v1/auth/device-passwords/{id}`), then try to sync
    again from that e-reader.
 
 **Expected result:**
@@ -2335,9 +2335,9 @@ Kindle, or FB2) indexed in Quark, and is on home Wi-Fi or Quark Remote Access.
 - After step 7, the revoked e-reader immediately loses sync access (`401 Unauthorized`) without locking the owner
   out of Quark's main sign-in.
 
-**Notes:** KOReader's `kosync` HTTP protocol is mounted outside `/api/v0` at `/kosync/*` (`GET /healthcheck`,
+**Notes:** KOReader's `kosync` HTTP protocol is mounted outside `/api/v1` at `/kosync/*` (`GET /healthcheck`,
 `POST /users/create` -> `402`, `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/{document}`, and `403`
-refusals on `DELETE /users/me` and `PUT /users/password`), with Huma-documented setup info at `GET /api/v0/kosync/info`.
+refusals on `DELETE /users/me` and `PUT /users/password`), with Huma-documented setup info at `GET /api/v1/kosync/info`.
 Books are matched by KOReader's 12 KiB partial-MD5 hash first, then unambiguous filename MD5, with a per-account
 500-entry fallback store for sideloaded books. Reflowable percentage-locator resolution in `BookReaderController`
 and the Settings UI toggle follow in separate frontend tickets (#4922).
@@ -2396,7 +2396,7 @@ pinned Flutter SDK renders web soft hyphens follow in separate tickets ([design]
 2. Observe the lookup sheet as an admin (and separately as a non-admin member), then dismiss it with **×**, tapping the
    page behind it, or pressing `Escape`.
 3. Install a per-language `.qdict` dictionary pack (for example `en`, built from Wiktionary/Kaikki under CC-BY-SA 4.0)
-   into `<data dir>/dictionaries/` via the admin install route (`POST /api/v0/books/dictionaries`).
+   into `<data dir>/dictionaries/` via the admin install route (`POST /api/v1/books/dictionaries`).
 4. Select an inflected word such as `"running"` (or a word with outer punctuation/footnote superscripts such as
    `"“whaling,”¹"` or a possessive `"Captain’s"`), and tap **Look up**.
 5. Tap **More** in the lookup sheet to expand remaining senses, examples, synonyms, and license attribution.
@@ -2410,7 +2410,7 @@ pinned Flutter SDK renders web soft hyphens follow in separate tickets ([design]
   behind it and says plainly `"No English dictionary installed yet."` with the install step in plain words: admins see
   **Open Settings** (navigating to **Settings > Maintenance > Keep it running**) alongside **Search the web**; regular
   members see guidance to ask their Quark admin and **Search the web**.
-- With an English `.qdict` pack installed, **Look up** sends `POST /api/v0/books/dictionary/lookup` to the household's
+- With an English `.qdict` pack installed, **Look up** sends `POST /api/v1/books/dictionary/lookup` to the household's
   Quark with zero external network requests, `Cache-Control: no-store`, and no queried word in URLs, access logs, or
   server logs.
 - Inflected words resolve to their base lemma (for example `"running"` shows **run** with IPA and
@@ -2456,7 +2456,7 @@ least one EPUB, PDF, or comic book in `/books`.
   plain words (for example, `1 book · 4.2 MB of 2 GB used on this phone`).
 - While offline, `/books` shows a quiet **Offline — showing books saved on this phone** banner with pending reading
   position count and **Retry**; saved EPUBs, PDFs, and comics open locally from private app storage with no network.
-- When connectivity returns, reading positions sync back to `PUT /api/v0/reading` with `clientUpdatedAt` using
+- When connectivity returns, reading positions sync back to `PUT /api/v1/reading` with `clientUpdatedAt` using
   Last-Write-Wins: a newer offline read updates the Quark, while a newer read made on another device wins and is
   adopted locally without overwriting the newer place. If a book was deleted on the Quark while offline, its stale
   pending position is cleared cleanly.
@@ -2613,7 +2613,7 @@ one PDF.
   the list. Its marks are kept and the book returns to the list when it can be read again.
 - Another account's marks are never counted, an admin's included.
 
-**Notes:** `GET /api/v0/reading/annotations/books` (`ReadingAnnotationsService.listMarkedBooks`, #5454) answers at
+**Notes:** `GET /api/v1/reading/annotations/books` (`ReadingAnnotationsService.listMarkedBooks`, #5454) answers at
 most 200 books with `bookmarks`, `highlights`, `notes` and `lastMarkedAt`. The tab is `BookNotesBody` over
 `BookNotesController`; rows are `QuarkBookListRow` (`book_tile_<id>`), and the empty state is `book_notes_empty`. A
 book opens at `/read/<path>?notebook=1`, a PDF at `/view/<path>?notebook=1`, both with `from=/books/notes`.

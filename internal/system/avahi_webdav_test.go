@@ -292,7 +292,7 @@ func TestWebDAVAdvertiser_CollisionRetryAndHostnameRefresh(t *testing.T) {
 		t.Fatalf("collision events = %v, want %v", got, want)
 	}
 
-	// Renaming the device via PUT /api/v0/hostname refreshes the published
+	// Renaming the device via PUT /api/v1/hostname refreshes the published
 	// _webdavs._tcp service name immediately when enabled.
 	system := syspkg.HostnameSystem{
 		Unavailable: func() syspkg.Reason { return syspkg.ReasonNone },
@@ -313,9 +313,9 @@ func TestWebDAVAdvertiser_CollisionRetryAndHostnameRefresh(t *testing.T) {
 			WebDAVAdvertiser: adv,
 		})),
 	)
-	w := testkit.DoJSON(engine, http.MethodPut, "/api/v0/hostname", `{"hostname":"kitchen"}`)
+	w := testkit.DoJSON(engine, http.MethodPut, "/api/v1/hostname", `{"hostname":"kitchen"}`)
 	if w.Code != http.StatusOK {
-		t.Fatalf("PUT /api/v0/hostname = %d: %s", w.Code, w.Body.String())
+		t.Fatalf("PUT /api/v1/hostname = %d: %s", w.Code, w.Body.String())
 	}
 	if len(bus.groups) != 2 || !bus.groups[1].committed {
 		t.Fatalf("expected second EntryGroup committed after rename, got %d", len(bus.groups))

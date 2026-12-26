@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/path_grant.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The sharing routes under `/api/v0/access` (#1911), open to any signed-in
+/// The sharing routes under `/api/v1/access` (#1911), open to any signed-in
 /// account.
 ///
 /// Every refusal the Quark sends from these routes is written for the person
@@ -20,7 +21,7 @@ class SharingService with AuthenticatedService {
   /// Who has access to [relPath] on [deviceSerial], and whether the signed-in
   /// account may change it. A reader or writer is refused with 403.
   ///
-  /// api: GET /api/v0/access
+  /// api: GET /api/v1/access
   static Future<PathAccess> load({
     required String deviceSerial,
     required String relPath,
@@ -37,7 +38,7 @@ class SharingService with AuthenticatedService {
   /// path, `read`, `write` or `owner`, or changes the level it has. Answers
   /// with the path's access afterward.
   ///
-  /// api: PUT /api/v0/access
+  /// api: PUT /api/v1/access
   static Future<PathAccess> grant({
     required String deviceSerial,
     required String relPath,
@@ -62,7 +63,7 @@ class SharingService with AuthenticatedService {
   /// Removes the access set on the path for the account [userId] or the group
   /// [groupId]. Answers with the path's access afterward.
   ///
-  /// api: DELETE /api/v0/access
+  /// api: DELETE /api/v1/access
   static Future<PathAccess> revoke({
     required String deviceSerial,
     required String relPath,
@@ -84,10 +85,10 @@ class SharingService with AuthenticatedService {
 
   /// Every account and group a path can be shared with.
   ///
-  /// api: GET /api/v0/access/principals
+  /// api: GET /api/v1/access/principals
   static Future<SharePrincipals> principals() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/access/principals'),
+      apiBaseUri.resolve('$apiBasePath/access/principals'),
     );
     throwUnlessOk(response, 'list principals');
     return SharePrincipals.fromJson(
@@ -99,10 +100,10 @@ class SharingService with AuthenticatedService {
   /// the file browser's Shared with me shortcut. An admin reaches every path
   /// without a grant, so the Quark answers them with an empty list.
   ///
-  /// api: GET /api/v0/access/mine
+  /// api: GET /api/v1/access/mine
   static Future<List<SharedRoot>> sharedWithMe() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/access/mine'),
+      apiBaseUri.resolve('$apiBasePath/access/mine'),
     );
     throwUnlessOk(response, 'list what is shared with you');
     final decoded = jsonDecode(response.body) as Map<String, dynamic>;
@@ -117,7 +118,7 @@ class SharingService with AuthenticatedService {
   /// Where the folder at [relPath] is published as a website, or null when it
   /// is not. Only its owner or an admin may ask.
   ///
-  /// api: GET /api/v0/sites
+  /// api: GET /api/v1/sites
   static Future<Uri?> site({
     required String deviceSerial,
     required String relPath,
@@ -133,8 +134,8 @@ class SharingService with AuthenticatedService {
   /// Publishes the folder at [relPath] to anyone who can reach the Quark, or
   /// takes its site down. Answers with the site's address, null once down.
   ///
-  /// api: PUT /api/v0/sites
-  /// api: DELETE /api/v0/sites
+  /// api: PUT /api/v1/sites
+  /// api: DELETE /api/v1/sites
   static Future<Uri?> setPublished({
     required String deviceSerial,
     required String relPath,
@@ -152,7 +153,7 @@ class SharingService with AuthenticatedService {
   }
 
   /// api: none
-  static Uri get _sitesUri => apiBaseUri.resolve('/api/v0/sites');
+  static Uri get _sitesUri => apiBaseUri.resolve('$apiBasePath/sites');
 
   static Uri? _siteUrl(http.Response response, String context) {
     throwUnlessOk(response, context);
@@ -162,7 +163,7 @@ class SharingService with AuthenticatedService {
   }
 
   /// api: none
-  static Uri get _accessUri => apiBaseUri.resolve('/api/v0/access');
+  static Uri get _accessUri => apiBaseUri.resolve('$apiBasePath/access');
 
   static PathAccess _access(http.Response response, String context) {
     throwUnlessOk(response, context);

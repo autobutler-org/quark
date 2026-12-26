@@ -8,7 +8,7 @@ enum FeedNotifyMode {
 
   const FeedNotifyMode(this.apiValue, this.label);
 
-  /// Wire value sent to and returned by `/api/v0/feeds*`.
+  /// Wire value sent to and returned by `/api/v1/feeds*`.
   final String apiValue;
 
   /// Human-readable label shown in feed settings.
@@ -23,7 +23,7 @@ enum FeedNotifyMode {
   };
 }
 
-/// A subscribed RSS/Atom/JSON feed returned by `/api/v0/feeds` (#3714, #3719).
+/// A subscribed RSS/Atom/JSON feed returned by `/api/v1/feeds` (#3714, #3719).
 class FeedSubscription {
   /// Builds a subscription model.
   const FeedSubscription({
@@ -477,7 +477,7 @@ class FeedEntryState {
       Object.hash(entryId, feedId, read, readAt, starred, updatedAt);
 }
 
-/// Paginated response from `GET /api/v0/feeds/entries`.
+/// Paginated response from `GET /api/v1/feeds/entries`.
 class FeedEntryListResult {
   /// Builds a paginated entry list response.
   const FeedEntryListResult({
@@ -592,7 +592,7 @@ class FeedMarkAllReadOp {
   int get hashCode => Object.hash(feedId, folder, before);
 }
 
-/// Result returned by `POST /api/v0/feeds/entries/state/reconcile`.
+/// Result returned by `POST /api/v1/feeds/entries/state/reconcile`.
 class FeedReconcileResult {
   /// Builds a reconciliation result.
   const FeedReconcileResult({required this.states, required this.changed});
@@ -797,7 +797,7 @@ class OpmlImportItem {
       Object.hash(title, url, folder, siteLink, status, reason, feedId);
 }
 
-/// Non-mutating preview returned by `POST /api/v0/feeds/opml/preview` (#3718).
+/// Non-mutating preview returned by `POST /api/v1/feeds/opml/preview` (#3718).
 @immutable
 class OpmlPreviewResult {
   /// Builds an OPML preview summary.
@@ -838,7 +838,7 @@ class OpmlPreviewResult {
       );
 }
 
-/// Result returned by `POST /api/v0/feeds/opml/import` (#3718).
+/// Result returned by `POST /api/v1/feeds/opml/import` (#3718).
 @immutable
 class OpmlImportResult {
   /// Builds an OPML import result summary.

@@ -5,6 +5,7 @@ import 'package:http/testing.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/trash_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
@@ -41,7 +42,7 @@ void main() {
     favoritesRequests = 0;
     sharedHttpClientFactory = () => MockClient((request) async {
       requests++;
-      if (request.url.path == '/api/v0/photos/favorites') {
+      if (request.url.path == '$apiBasePath/photos/favorites') {
         favoritesRequests++;
       }
       return http.Response('[]', 200);

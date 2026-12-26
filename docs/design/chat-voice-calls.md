@@ -16,7 +16,7 @@ sharing are out of scope.
 | Question | Recommendation |
 | --- | --- |
 | **1:1 media** | WebRTC through `flutter_webrtc`, Opus audio, directly between the two devices at home. DTLS-SRTP makes it end to end encrypted. |
-| **Signaling** | Offers, answers and candidates are encrypted under the direct message's channel key, signed by the sender's identity key, posted over REST, and delivered on the existing `/api/v0/events` socket. |
+| **Signaling** | Offers, answers and candidates are encrypted under the direct message's channel key, signed by the sender's identity key, posted over REST, and delivered on the existing `/api/v1/events` socket. |
 | **Away from home** | A TURN server inside the Quark (`pion/turn`), reached **through the tunnel the app already has**. No router port, no third-party STUN or TURN server, nothing new exposed to the internet. |
 | **What that needs** | The app's tunnel carries only HTTP today, and WebRTC cannot use it. `tsnetbridge` gains one loopback UDP forwarder to the Quark's TURN port. This is the riskiest assumption, so a spike comes first. |
 | **Group voice** | An SFU inside the Quark (`pion/webrtc`) that forwards audio it cannot decrypt: each frame is encrypted with a key derived from the channel key. No participant count is promised until it is measured on both supported boards. |
@@ -87,11 +87,11 @@ All of them need the `chat` app and a signed-in account.
 
 | Route | Purpose |
 | --- | --- |
-| `POST /api/v0/chat/channels/:id/calls` | Start a call with the sealed offer. Needs `send_messages`. Returns the call and relay credentials. |
-| `GET /api/v0/chat/calls` | The caller's own ringing and active calls, with the sealed signals addressed to them. Read after every reconnect and when a push wakes the app. |
-| `POST /api/v0/chat/calls/:callId/answer` | First device wins. Returns relay credentials. |
-| `POST /api/v0/chat/calls/:callId/signals` | One sealed candidate batch or ICE restart, addressed to the other device. |
-| `POST /api/v0/chat/calls/:callId/end` | Decline, cancel or hang up. |
+| `POST /api/v1/chat/channels/:id/calls` | Start a call with the sealed offer. Needs `send_messages`. Returns the call and relay credentials. |
+| `GET /api/v1/chat/calls` | The caller's own ringing and active calls, with the sealed signals addressed to them. Read after every reconnect and when a push wakes the app. |
+| `POST /api/v1/chat/calls/:callId/answer` | First device wins. Returns relay credentials. |
+| `POST /api/v1/chat/calls/:callId/signals` | One sealed candidate batch or ICE restart, addressed to the other device. |
+| `POST /api/v1/chat/calls/:callId/end` | Decline, cancel or hang up. |
 
 Events `chat_call_ringing`, `chat_call_answered`, `chat_call_signal` and `chat_call_ended` go to the two accounts and no
 one else: not an admin, and not a delegated manager. That is the rule `chat_typing` already has.

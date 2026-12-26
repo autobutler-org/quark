@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
@@ -32,7 +33,7 @@ void main() {
     );
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/reading');
+    expect(requests.single.url.path, '$apiBasePath/reading');
     expect(requests.single.url.queryParameters, {
       'relPath': 'books/treasure-island.epub',
       'deviceSerial': 'USB1',
@@ -61,7 +62,7 @@ void main() {
     );
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/reading');
+    expect(requests.single.url.path, '$apiBasePath/reading');
     expect(jsonDecode(requests.single.body), {
       'relPath': 'books/treasure-island.epub',
       'deviceSerial': 'USB1',

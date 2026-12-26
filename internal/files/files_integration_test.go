@@ -105,10 +105,10 @@ func uploadFile(t *testing.T, engine *gin.Engine, uploadPath, filename, content 
 	return doRequest(engine, http.MethodPost, uploadPath, &buf, mw.FormDataContentType())
 }
 
-// listFiles returns parsed file nodes from GET /api/v0/files.
+// listFiles returns parsed file nodes from GET /api/v1/files.
 func listFiles(t *testing.T, engine *gin.Engine, rootDir string) []map[string]any {
 	t.Helper()
-	path := "/api/v0/files"
+	path := "/api/v1/files"
 	if rootDir != "" {
 		path += "?rootDir=" + rootDir
 	}
@@ -155,7 +155,7 @@ func TestUploadAndList(t *testing.T) {
 	engine, _ := newStorageVFSTestEngine(t)
 
 	for _, name := range []string{"hello.txt", "second.txt", "third.txt"} {
-		w := uploadFile(t, engine, "/api/v0/files/upload", name, "content of "+name)
+		w := uploadFile(t, engine, "/api/v1/files/upload", name, "content of "+name)
 		if w.Code != http.StatusOK {
 			t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
 		}
@@ -183,7 +183,7 @@ func TestUploadToSubdirectory(t *testing.T) {
 	// The route is registered as /files//upload/*rootDir (double slash avoids gin conflict
 	// with the top-level /files/upload route), but gin normalizes request URLs so the
 	// actual path to call is /files/upload/{subdir}.
-	w := uploadFile(t, engine, "/api/v0/files/upload/docs", "readme.txt", "docs content")
+	w := uploadFile(t, engine, "/api/v1/files/upload/docs", "readme.txt", "docs content")
 	if w.Code != http.StatusOK {
 		t.Fatalf("upload to subdir returned %d: %s", w.Code, w.Body.String())
 	}
@@ -214,7 +214,7 @@ func TestListings_ReportModifiedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, path := range []string{"/api/v0/files", "/api/v0/files/recent", "/api/v0/files/search?query=notes"} {
+	for _, path := range []string{"/api/v1/files", "/api/v1/files/recent", "/api/v1/files/search?query=notes"} {
 		w := doRequest(engine, http.MethodGet, path, nil, "")
 		var files []struct {
 			ModifiedAt time.Time `json:"modifiedAt"`
@@ -232,7 +232,7 @@ func TestListings_ReportModifiedAt(t *testing.T) {
 func TestListFiles_NonExistentSubdirectoryReturnsNotFound(t *testing.T) {
 	engine, _ := newTestEngine(t)
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files?rootDir=ghosts", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files?rootDir=ghosts", nil, "")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}
@@ -247,7 +247,7 @@ func TestDownloadFile(t *testing.T) {
 		t.Fatalf("failed to write test file: %v", err)
 	}
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/download?filePath=download.txt", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/download?filePath=download.txt", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("download returned %d: %s", w.Code, w.Body.String())
 	}
@@ -259,7 +259,7 @@ func TestDownloadFile(t *testing.T) {
 func TestDownloadNonExistentFile(t *testing.T) {
 	engine, _ := newTestEngine(t)
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/download?filePath=ghost.txt", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/download?filePath=ghost.txt", nil, "")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}
@@ -274,10 +274,10 @@ func TestDeleteFile(t *testing.T) {
 		}
 	}
 
-	if w := doRequest(engine, http.MethodDelete, "/api/v0/files?filePaths=todelete.txt", nil, ""); w.Code != http.StatusOK {
+	if w := doRequest(engine, http.MethodDelete, "/api/v1/files?filePaths=todelete.txt", nil, ""); w.Code != http.StatusOK {
 		t.Fatalf("single delete returned %d: %s", w.Code, w.Body.String())
 	}
-	if w := doRequest(engine, http.MethodDelete, "/api/v0/files?filePaths=a.txt&filePaths=b.txt", nil, ""); w.Code != http.StatusOK {
+	if w := doRequest(engine, http.MethodDelete, "/api/v1/files?filePaths=a.txt&filePaths=b.txt", nil, ""); w.Code != http.StatusOK {
 		t.Fatalf("batch delete returned %d: %s", w.Code, w.Body.String())
 	}
 
@@ -292,7 +292,7 @@ func TestDeleteFile(t *testing.T) {
 func TestDeleteWithoutFilePaths(t *testing.T) {
 	engine, _ := newTestEngine(t)
 
-	w := doRequest(engine, http.MethodDelete, "/api/v0/files", nil, "")
+	w := doRequest(engine, http.MethodDelete, "/api/v1/files", nil, "")
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
@@ -309,7 +309,7 @@ func TestMoveFile(t *testing.T) {
 		"oldFilePath": "original.txt",
 		"newFilePath": "renamed.txt",
 	})
-	w := doRequest(engine, http.MethodPut, "/api/v0/files", bytes.NewReader(body), "application/json")
+	w := doRequest(engine, http.MethodPut, "/api/v1/files", bytes.NewReader(body), "application/json")
 	if w.Code != http.StatusOK {
 		t.Fatalf("move returned %d: %s", w.Code, w.Body.String())
 	}
@@ -332,7 +332,7 @@ func TestCreateFolder(t *testing.T) {
 	mw.WriteField("folderName", "myfolder")
 	mw.Close()
 
-	w := doRequest(engine, http.MethodPost, "/api/v0/files/folder//", &buf, mw.FormDataContentType())
+	w := doRequest(engine, http.MethodPost, "/api/v1/files/folder//", &buf, mw.FormDataContentType())
 	if w.Code != http.StatusOK {
 		t.Fatalf("create folder returned %d: %s", w.Code, w.Body.String())
 	}
@@ -360,7 +360,7 @@ func TestSearchFiles(t *testing.T) {
 		}
 	}
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/search?query=ap", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/search?query=ap", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("search returned %d: %s", w.Code, w.Body.String())
 	}
@@ -414,7 +414,7 @@ func TestDeleteEscapingPathIsBadRequest(t *testing.T) {
 		"rootDir=photos&filePaths=../../etc/passwd",
 		"rootDir=../..&filePaths=etc/passwd",
 	} {
-		w := doRequest(engine, http.MethodDelete, "/api/v0/files?"+query, nil, "")
+		w := doRequest(engine, http.MethodDelete, "/api/v1/files?"+query, nil, "")
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: expected 400, got %d: %s", query, w.Code, w.Body.String())
 		}
@@ -435,7 +435,7 @@ func TestDeleteOversizedBatchIsBadRequest(t *testing.T) {
 		query.Add("filePaths", fmt.Sprintf("missing-%d.txt", i))
 	}
 
-	w := doRequest(engine, http.MethodDelete, "/api/v0/files?"+query.Encode(), nil, "")
+	w := doRequest(engine, http.MethodDelete, "/api/v1/files?"+query.Encode(), nil, "")
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
@@ -450,9 +450,9 @@ func TestEscapingPathIsBadRequestOnListAndMove(t *testing.T) {
 	engine, _ := newTestEngine(t)
 
 	for _, r := range []struct{ method, path, body string }{
-		{http.MethodGet, "/api/v0/files?rootDir=../..", ""},
-		{http.MethodPut, "/api/v0/files", `{"oldFilePath":"../../etc/passwd","newFilePath":"x"}`},
-		{http.MethodPut, "/api/v0/files", `{"oldFilePath":"x","newFilePath":"../../x"}`},
+		{http.MethodGet, "/api/v1/files?rootDir=../..", ""},
+		{http.MethodPut, "/api/v1/files", `{"oldFilePath":"../../etc/passwd","newFilePath":"x"}`},
+		{http.MethodPut, "/api/v1/files", `{"oldFilePath":"x","newFilePath":"../../x"}`},
 	} {
 		w := doRequest(engine, r.method, r.path, strings.NewReader(r.body), "application/json")
 		if w.Code != http.StatusBadRequest {

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/login_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -77,7 +78,7 @@ void main() {
     setViewport(tester, const Size(1200, 2400));
     authHttpClientFactory = () => AuthSaltClient(
       MockClient(
-        (request) async => request.url.path == '/api/v0/auth/recovery-key'
+        (request) async => request.url.path == '$apiBasePath/auth/recovery-key'
             ? http.Response('', rotation)
             : http.Response(jsonEncode(loginBody), 200),
       ),

@@ -75,7 +75,7 @@ func TestTrips_SuggestsHomeThenGroups(t *testing.T) {
 	h := tripHarness(t)
 
 	var got photos.TripsResult
-	h.getJSON(t, "/api/v0/photos/trips", &got)
+	h.getJSON(t, "/api/v1/photos/trips", &got)
 	if !got.Enabled || got.Home != nil || got.SuggestedHome == nil || len(got.Trips) != 0 {
 		t.Fatalf("no home = %+v, want a suggestion and no trips", got)
 	}
@@ -89,7 +89,7 @@ func TestTrips_SuggestsHomeThenGroups(t *testing.T) {
 		TripHome:      &home,
 		TripOverrides: map[string]usersettingsutil.TripOverride{"2025-06-12": {Name: "Lisbon", Hidden: true}},
 	})
-	h.getJSON(t, "/api/v0/photos/trips", &got)
+	h.getJSON(t, "/api/v1/photos/trips", &got)
 	if got.SuggestedHome != nil || len(got.Trips) != 1 {
 		t.Fatalf("trips = %+v, want one", got)
 	}
@@ -100,7 +100,7 @@ func TestTrips_SuggestsHomeThenGroups(t *testing.T) {
 	}
 
 	var one photos.Trip
-	h.getJSON(t, "/api/v0/photos/trips/2025-06-12", &one)
+	h.getJSON(t, "/api/v1/photos/trips/2025-06-12", &one)
 	if len(one.Photos) != 12 || one.Photos[0].RelPath != "shared/trip/00.jpg" {
 		t.Errorf("trip photos = %d, first %+v, want 12 oldest first", len(one.Photos), one.Photos)
 	}
@@ -109,7 +109,7 @@ func TestTrips_SuggestsHomeThenGroups(t *testing.T) {
 			t.Error("bob's trip holds a photo bob cannot read")
 		}
 	}
-	if w := h.do(http.MethodGet, "/api/v0/photos/trips/2025-06-13", ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodGet, "/api/v1/photos/trips/2025-06-13", ""); w.Code != http.StatusNotFound {
 		t.Errorf("unknown trip = %d, want 404", w.Code)
 	}
 }
@@ -122,11 +122,11 @@ func TestTrips_OffWithPhotoMap(t *testing.T) {
 	h.saveSettings(t, usersettingsutil.Settings{PhotoMapEnabled: &off, TripHome: &home})
 
 	var got photos.TripsResult
-	h.getJSON(t, "/api/v0/photos/trips", &got)
+	h.getJSON(t, "/api/v1/photos/trips", &got)
 	if got.Enabled || len(got.Trips) != 0 || got.SuggestedHome != nil {
 		t.Errorf("off = %+v, want disabled and empty", got)
 	}
-	if w := h.do(http.MethodGet, "/api/v0/photos/trips/2025-06-12", ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodGet, "/api/v1/photos/trips/2025-06-12", ""); w.Code != http.StatusNotFound {
 		t.Errorf("trip while off = %d, want 404", w.Code)
 	}
 }

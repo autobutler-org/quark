@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/photo_adjust_page.dart';
 import 'package:quark/pages/photo_geometry_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,7 +35,7 @@ void main() {
     ThumbnailCacheManager.instance = FakeThumbnailStore.of(bytes);
     answerWith((request) {
       switch (request.url.path) {
-        case '/api/v0/photos/metadata':
+        case '$apiBasePath/photos/metadata':
           return http.Response(
             jsonEncode({
               'fileName': 'beach.png',
@@ -46,7 +47,7 @@ void main() {
             }),
             200,
           );
-        case '/api/v0/photos/edit/geometry':
+        case '$apiBasePath/photos/edit/geometry':
           return http.Response(jsonEncode({'relPath': 'Trip/beach.png'}), 200);
       }
       return http.Response.bytes(bytes, 200);
@@ -90,7 +91,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       final previews = requests.where(
-        (r) => r.url.path == '/api/v0/photos/edit/geometry/preview',
+        (r) => r.url.path == '$apiBasePath/photos/edit/geometry/preview',
       );
       if (previews.length >= 2 &&
           find
@@ -107,7 +108,7 @@ void main() {
     }
 
     final save = requests.singleWhere(
-      (r) => r.url.path == '/api/v0/photos/edit/geometry',
+      (r) => r.url.path == '$apiBasePath/photos/edit/geometry',
     );
     final body = jsonDecode(save.body) as Map<String, dynamic>;
     expect(body['relPath'], 'Trip/beach.png');
@@ -133,7 +134,7 @@ void main() {
     };
     answerWith((request) {
       switch (request.url.path) {
-        case '/api/v0/photos/metadata':
+        case '$apiBasePath/photos/metadata':
           return http.Response(
             jsonEncode({
               'fileName': 'beach.png',
@@ -146,7 +147,7 @@ void main() {
             }),
             200,
           );
-        case '/api/v0/photos/edit/geometry':
+        case '$apiBasePath/photos/edit/geometry':
           return http.Response(jsonEncode({'relPath': 'Trip/beach.png'}), 200);
       }
       return http.Response.bytes(bytes, 200);
@@ -176,7 +177,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       final previews = requests.where(
-        (r) => r.url.path == '/api/v0/photos/edit/geometry/preview',
+        (r) => r.url.path == '$apiBasePath/photos/edit/geometry/preview',
       );
       if (previews.isNotEmpty &&
           find
@@ -201,7 +202,7 @@ void main() {
     }
 
     final save = requests.singleWhere(
-      (r) => r.url.path == '/api/v0/photos/edit/geometry',
+      (r) => r.url.path == '$apiBasePath/photos/edit/geometry',
     );
     final body = jsonDecode(save.body) as Map<String, dynamic>;
     expect((body['geometry'] as Map)['lensProfile'], profileJson);

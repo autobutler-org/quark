@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -9,7 +10,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// one, and its path on that drive.
 typedef PresetPhoto = ({String serial, String relPath});
 
-/// Calls `/api/v0/photos/presets` and `/api/v0/photos/edit/adjust/batch`:
+/// Calls `/api/v1/photos/presets` and `/api/v1/photos/edit/adjust/batch`:
 /// the photo edit presets an account saves (#4205), and applying one to many
 /// photos as a job, a preset's or pasted ones (#4197).
 ///
@@ -23,11 +24,12 @@ class PhotoPresetService with AuthenticatedService {
   static PhotoPresetService get instance => _instance;
 
   /// api: none
-  static Uri _apiUri(String path) => apiBaseUri.replace(path: '/api/v0$path');
+  static Uri _apiUri(String path) =>
+      apiBaseUri.replace(path: '$apiBasePath$path');
 
   /// The account's presets, oldest first.
   ///
-  /// api: GET /api/v0/photos/presets
+  /// api: GET /api/v1/photos/presets
   static Future<List<PhotoPreset>> listPresets() async {
     final response = await instance.authenticatedGet(
       _apiUri('/photos/presets'),
@@ -45,7 +47,7 @@ class PhotoPresetService with AuthenticatedService {
   /// Saves [adjustments] as a new preset called [name]. A name another of
   /// the account's presets has is a 409.
   ///
-  /// api: POST /api/v0/photos/presets
+  /// api: POST /api/v1/photos/presets
   static Future<PhotoPreset> createPreset(
     String name,
     PhotoAdjustments adjustments,
@@ -65,7 +67,7 @@ class PhotoPresetService with AuthenticatedService {
 
   /// Renames the preset [id] to [name].
   ///
-  /// api: PATCH /api/v0/photos/presets/{id}
+  /// api: PATCH /api/v1/photos/presets/{id}
   static Future<PhotoPreset> renamePreset(String id, String name) async {
     final response = await instance.authenticatedPatch(
       _apiUri('/photos/presets/${Uri.encodeComponent(id)}'),
@@ -82,7 +84,7 @@ class PhotoPresetService with AuthenticatedService {
 
   /// Deletes the preset [id]. Photos it was applied to keep their edit.
   ///
-  /// api: DELETE /api/v0/photos/presets/{id}
+  /// api: DELETE /api/v1/photos/presets/{id}
   static Future<void> deletePreset(String id) async {
     final response = await instance.authenticatedDelete(
       _apiUri('/photos/presets/${Uri.encodeComponent(id)}'),
@@ -113,7 +115,7 @@ class PhotoPresetService with AuthenticatedService {
   /// original kept, or [asCopies]. [presetName] names the job in the jobs
   /// list; without one it reads "Edit n photos". Returns the job's id.
   ///
-  /// api: POST /api/v0/photos/edit/adjust/batch
+  /// api: POST /api/v1/photos/edit/adjust/batch
   static Future<int> applyAdjustments(
     PhotoAdjustments adjustments,
     List<PresetPhoto> photos, {

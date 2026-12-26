@@ -169,7 +169,7 @@ func (h *guestHarness) createLink(t *testing.T, payload map[string]any) albums.G
 	if payload == nil {
 		payload = map[string]any{}
 	}
-	w := h.doJSON(http.MethodPost, "/api/v0/albums/"+itoa(h.albumID)+"/guest-upload-links?as=bob", payload)
+	w := h.doJSON(http.MethodPost, "/api/v1/albums/"+itoa(h.albumID)+"/guest-upload-links?as=bob", payload)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create guest upload link = %d: %s", w.Code, w.Body.String())
 	}
@@ -287,7 +287,7 @@ func TestGuestUpload_CreateUploadAttributeAndSummarize(t *testing.T) {
 	}
 
 	// Verify album items are attributed "Added by a guest" + optional guest name.
-	itemsW := h.doJSON(http.MethodGet, "/api/v0/albums/"+itoa(h.albumID)+"/items?as=bob", nil)
+	itemsW := h.doJSON(http.MethodGet, "/api/v1/albums/"+itoa(h.albumID)+"/items?as=bob", nil)
 	if itemsW.Code != http.StatusOK {
 		t.Fatalf("list album items = %d: %s", itemsW.Code, itemsW.Body.String())
 	}
@@ -313,7 +313,7 @@ func TestGuestUpload_CreateUploadAttributeAndSummarize(t *testing.T) {
 	}
 
 	// Owner lists guest upload links and sees who & how many added.
-	listW := h.doJSON(http.MethodGet, "/api/v0/albums/"+itoa(h.albumID)+"/guest-upload-links?as=bob", nil)
+	listW := h.doJSON(http.MethodGet, "/api/v1/albums/"+itoa(h.albumID)+"/guest-upload-links?as=bob", nil)
 	if listW.Code != http.StatusOK {
 		t.Fatalf("list links = %d: %s", listW.Code, listW.Body.String())
 	}
@@ -420,7 +420,7 @@ func TestGuestUpload_SecurityCannotReadOrDeleteOrCrossUseTokens(t *testing.T) {
 	}
 
 	// 3. Download share link token MUST NOT be accepted on /u/:token.
-	shareW := h.doJSON(http.MethodPost, "/api/v0/shares?as=bob", map[string]any{
+	shareW := h.doJSON(http.MethodPost, "/api/v1/shares?as=bob", map[string]any{
 		"deviceSerial": "",
 		"relPath":      link.RelPath + "/existing_secret.jpg",
 	})
@@ -438,8 +438,8 @@ func TestGuestUpload_SecurityCannotReadOrDeleteOrCrossUseTokens(t *testing.T) {
 		t.Errorf("POST /u/<download-token>/upload = %d, want 404", upWithDl.Code)
 	}
 
-	// 4. /api/v0/shares MUST NOT list or mutate guest upload links.
-	listSharesW := h.doJSON(http.MethodGet, "/api/v0/shares?as=bob", nil)
+	// 4. /api/v1/shares MUST NOT list or mutate guest upload links.
+	listSharesW := h.doJSON(http.MethodGet, "/api/v1/shares?as=bob", nil)
 	if listSharesW.Code != http.StatusOK {
 		t.Fatalf("list shares = %d", listSharesW.Code)
 	}
@@ -447,12 +447,12 @@ func TestGuestUpload_SecurityCannotReadOrDeleteOrCrossUseTokens(t *testing.T) {
 	_ = json.Unmarshal(listSharesW.Body.Bytes(), &sharesList)
 	for _, s := range sharesList.Items {
 		if s.ID == link.ID {
-			t.Errorf("guest upload link %d leaked into /api/v0/shares", link.ID)
+			t.Errorf("guest upload link %d leaked into /api/v1/shares", link.ID)
 		}
 	}
-	delViaShares := h.doJSON(http.MethodDelete, "/api/v0/shares/"+itoa(link.ID)+"?as=bob", nil)
+	delViaShares := h.doJSON(http.MethodDelete, "/api/v1/shares/"+itoa(link.ID)+"?as=bob", nil)
 	if delViaShares.Code != http.StatusNotFound {
-		t.Errorf("DELETE /api/v0/shares/<guest-link-id> = %d, want 404", delViaShares.Code)
+		t.Errorf("DELETE /api/v1/shares/<guest-link-id> = %d, want 404", delViaShares.Code)
 	}
 }
 
@@ -511,7 +511,7 @@ func TestGuestUpload_SecurityCannotWriteOutsideAlbumOrOverwrite(t *testing.T) {
 		"users/bob/../carol/Photos",
 		"users/carol/Photos",
 	} {
-		w := h.doJSON(http.MethodPost, "/api/v0/albums/"+itoa(h.albumID)+"/guest-upload-links?as=bob", map[string]any{
+		w := h.doJSON(http.MethodPost, "/api/v1/albums/"+itoa(h.albumID)+"/guest-upload-links?as=bob", map[string]any{
 			"relPath": badFolder,
 		})
 		if w.Code != http.StatusBadRequest {
@@ -583,7 +583,7 @@ func TestGuestUpload_ExpiryRenewRevokeAndPurge(t *testing.T) {
 	}
 
 	// Renewing extends expiry and revives uploads immediately.
-	renewW := h.doJSON(http.MethodPatch, "/api/v0/albums/"+itoa(h.albumID)+"/guest-upload-links/"+itoa(link.ID)+"?as=bob", map[string]any{
+	renewW := h.doJSON(http.MethodPatch, "/api/v1/albums/"+itoa(h.albumID)+"/guest-upload-links/"+itoa(link.ID)+"?as=bob", map[string]any{
 		"expiresInSeconds": 7200,
 	})
 	if renewW.Code != http.StatusOK {
@@ -594,7 +594,7 @@ func TestGuestUpload_ExpiryRenewRevokeAndPurge(t *testing.T) {
 	}
 
 	// Revoking stops uploads immediately while keeping previously uploaded photos.
-	revokeW := h.doJSON(http.MethodDelete, "/api/v0/albums/"+itoa(h.albumID)+"/guest-upload-links/"+itoa(link.ID)+"?as=bob", nil)
+	revokeW := h.doJSON(http.MethodDelete, "/api/v1/albums/"+itoa(h.albumID)+"/guest-upload-links/"+itoa(link.ID)+"?as=bob", nil)
 	if revokeW.Code != http.StatusNoContent {
 		t.Fatalf("revoke = %d: %s", revokeW.Code, revokeW.Body.String())
 	}
@@ -603,7 +603,7 @@ func TestGuestUpload_ExpiryRenewRevokeAndPurge(t *testing.T) {
 	}
 
 	// Previously uploaded photos still live in the album with guest attribution.
-	itemsW := h.doJSON(http.MethodGet, "/api/v0/albums/"+itoa(h.albumID)+"/items?as=bob", nil)
+	itemsW := h.doJSON(http.MethodGet, "/api/v1/albums/"+itoa(h.albumID)+"/items?as=bob", nil)
 	var items []albums.AlbumItemJSON
 	_ = json.Unmarshal(itemsW.Body.Bytes(), &items)
 	if len(items) != 2 {
@@ -657,11 +657,11 @@ func TestGuestUpload_ManagementAccessControl(t *testing.T) {
 		{"dave", http.StatusNotFound},
 		{"admin", http.StatusNotFound},
 	} {
-		wList := h.doJSON(http.MethodGet, "/api/v0/albums/"+itoa(h.albumID)+"/guest-upload-links?as="+tc.as, nil)
+		wList := h.doJSON(http.MethodGet, "/api/v1/albums/"+itoa(h.albumID)+"/guest-upload-links?as="+tc.as, nil)
 		if wList.Code != tc.want {
 			t.Errorf("GET as %s = %d, want %d", tc.as, wList.Code, tc.want)
 		}
-		wCreate := h.doJSON(http.MethodPost, "/api/v0/albums/"+itoa(h.albumID)+"/guest-upload-links?as="+tc.as, map[string]any{})
+		wCreate := h.doJSON(http.MethodPost, "/api/v1/albums/"+itoa(h.albumID)+"/guest-upload-links?as="+tc.as, map[string]any{})
 		if wCreate.Code != tc.want {
 			t.Errorf("POST as %s = %d, want %d", tc.as, wCreate.Code, tc.want)
 		}
@@ -672,7 +672,7 @@ func TestGuestUpload_ManagementAccessControl(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ensure favorites: %v", err)
 	}
-	wFav := h.doJSON(http.MethodPost, "/api/v0/albums/"+itoa(fav.ID)+"/guest-upload-links?as=bob", map[string]any{})
+	wFav := h.doJSON(http.MethodPost, "/api/v1/albums/"+itoa(fav.ID)+"/guest-upload-links?as=bob", map[string]any{})
 	if wFav.Code != http.StatusForbidden {
 		t.Errorf("POST on Favorites = %d, want 403", wFav.Code)
 	}

@@ -12,12 +12,12 @@ func TestSettingsMe_ReaderStyles(t *testing.T) {
 	h := newFeaturesHarness(t)
 
 	body := `{"themeColor":"teal","readerStyles":[{"id":"evening","name":"Evening","font":"literata","textSize":22,"weight":500,"lineHeight":1.8,"sideMargin":24,"paragraphStyle":"indent","textAlign":"justify","letterSpacing":0.5,"wordSpacing":1.5,"pageColor":"sepia","dimPictures":true}]}`
-	w := h.do("member", http.MethodPut, "/api/v0/settings/me", body)
+	w := h.do("member", http.MethodPut, "/api/v1/settings/me", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /settings/me = %d: %s", w.Code, w.Body.String())
 	}
 
-	w = h.do("member", http.MethodGet, "/api/v0/settings/me", "")
+	w = h.do("member", http.MethodGet, "/api/v1/settings/me", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/me = %d: %s", w.Code, w.Body.String())
 	}
@@ -37,7 +37,7 @@ func TestSettingsMe_ReaderStyles(t *testing.T) {
 		`{"readerStyles":[{"id":"bad","name":"Off step","font":"newsreader","textSize":19,"weight":400,"lineHeight":1.6,"sideMargin":24,"paragraphStyle":"gap","textAlign":"left","letterSpacing":0,"wordSpacing":0}]}`,
 		`{"readerStyles":[{"id":"bad","name":"Bad custom","font":"newsreader","textSize":20,"weight":400,"lineHeight":1.6,"sideMargin":24,"paragraphStyle":"gap","textAlign":"left","letterSpacing":0,"wordSpacing":0,"pageColor":"custom","customPage":"#000000"}]}`,
 	} {
-		if w := h.do("member", http.MethodPut, "/api/v0/settings/me", bad); w.Code != http.StatusBadRequest {
+		if w := h.do("member", http.MethodPut, "/api/v1/settings/me", bad); w.Code != http.StatusBadRequest {
 			t.Errorf("PUT %s = %d, want 400: %s", bad, w.Code, w.Body.String())
 		}
 	}

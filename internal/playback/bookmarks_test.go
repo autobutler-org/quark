@@ -12,7 +12,7 @@ import (
 	"github.com/autobutler-org/quark/internal/playback"
 )
 
-const bookmarksShared = "/api/v0/playback/bookmarks?relPath=shared/clip.mp4"
+const bookmarksShared = "/api/v1/playback/bookmarks?relPath=shared/clip.mp4"
 
 // bookmarks lists the caller's bookmarks in shared/clip.mp4.
 func (h playbackHarness) bookmarks(t *testing.T) []playback.Bookmark {
@@ -30,7 +30,7 @@ func (h playbackHarness) bookmarks(t *testing.T) []playback.Bookmark {
 func (h playbackHarness) addBookmark(t *testing.T, positionMs int64, note string) playback.Bookmark {
 	t.Helper()
 	body := fmt.Sprintf(`{"relPath":"shared/clip.mp4","positionMs":%d,"note":%q}`, positionMs, note)
-	w := h.do(http.MethodPost, "/api/v0/playback/bookmarks", body)
+	w := h.do(http.MethodPost, "/api/v1/playback/bookmarks", body)
 	var got playback.Bookmark
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusCreated || err != nil {
 		t.Fatalf("POST bookmark = %d %s: %v", w.Code, w.Body.String(), err)
@@ -56,13 +56,13 @@ func TestBookmarks_RoundTrip(t *testing.T) {
 		t.Fatalf("GET = %+v, want [%+v %+v] in file order", got, earlier, later)
 	}
 
-	if w := h.do(http.MethodDelete, fmt.Sprintf("/api/v0/playback/bookmarks/%d", earlier.ID), ""); w.Code != http.StatusNoContent {
+	if w := h.do(http.MethodDelete, fmt.Sprintf("/api/v1/playback/bookmarks/%d", earlier.ID), ""); w.Code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d %s, want 204", w.Code, w.Body.String())
 	}
 	if got := h.bookmarks(t); len(got) != 1 || got[0] != later {
 		t.Errorf("GET after DELETE = %+v, want only %+v", got, later)
 	}
-	if w := h.do(http.MethodDelete, fmt.Sprintf("/api/v0/playback/bookmarks/%d", earlier.ID), ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodDelete, fmt.Sprintf("/api/v1/playback/bookmarks/%d", earlier.ID), ""); w.Code != http.StatusNotFound {
 		t.Errorf("DELETE again = %d, want 404", w.Code)
 	}
 }
@@ -75,7 +75,7 @@ func TestBookmarks_ArePerUser(t *testing.T) {
 	if got := h.bookmarks(t); len(got) != 0 {
 		t.Errorf("another user sees %+v, want none", got)
 	}
-	if w := h.do(http.MethodDelete, fmt.Sprintf("/api/v0/playback/bookmarks/%d", mine.ID), ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodDelete, fmt.Sprintf("/api/v1/playback/bookmarks/%d", mine.ID), ""); w.Code != http.StatusNotFound {
 		t.Errorf("another user's DELETE = %d, want 404", w.Code)
 	}
 
@@ -92,14 +92,14 @@ func TestBookmarks_Refusals(t *testing.T) {
 		method, path, body string
 		want               int
 	}{
-		"list without relPath":     {http.MethodGet, "/api/v0/playback/bookmarks", "", http.StatusBadRequest},
-		"add without relPath":      {http.MethodPost, "/api/v0/playback/bookmarks", `{"positionMs":1}`, http.StatusBadRequest},
-		"negative position":        {http.MethodPost, "/api/v0/playback/bookmarks", `{"relPath":"shared/clip.mp4","positionMs":-1}`, http.StatusBadRequest},
-		"note too long":            {http.MethodPost, "/api/v0/playback/bookmarks", `{"relPath":"shared/clip.mp4","positionMs":1,"note":"` + long + `"}`, http.StatusBadRequest},
-		"bad id":                   {http.MethodDelete, "/api/v0/playback/bookmarks/nope", "", http.StatusBadRequest},
-		"missing file":             {http.MethodGet, "/api/v0/playback/bookmarks?relPath=shared/gone.mp3", "", http.StatusNotFound},
-		"unreadable file for list": {http.MethodGet, "/api/v0/playback/bookmarks?relPath=private/clip.mp4", "", http.StatusNotFound},
-		"unreadable file for add":  {http.MethodPost, "/api/v0/playback/bookmarks", `{"relPath":"private/clip.mp4","positionMs":1}`, http.StatusNotFound},
+		"list without relPath":     {http.MethodGet, "/api/v1/playback/bookmarks", "", http.StatusBadRequest},
+		"add without relPath":      {http.MethodPost, "/api/v1/playback/bookmarks", `{"positionMs":1}`, http.StatusBadRequest},
+		"negative position":        {http.MethodPost, "/api/v1/playback/bookmarks", `{"relPath":"shared/clip.mp4","positionMs":-1}`, http.StatusBadRequest},
+		"note too long":            {http.MethodPost, "/api/v1/playback/bookmarks", `{"relPath":"shared/clip.mp4","positionMs":1,"note":"` + long + `"}`, http.StatusBadRequest},
+		"bad id":                   {http.MethodDelete, "/api/v1/playback/bookmarks/nope", "", http.StatusBadRequest},
+		"missing file":             {http.MethodGet, "/api/v1/playback/bookmarks?relPath=shared/gone.mp3", "", http.StatusNotFound},
+		"unreadable file for list": {http.MethodGet, "/api/v1/playback/bookmarks?relPath=private/clip.mp4", "", http.StatusNotFound},
+		"unreadable file for add":  {http.MethodPost, "/api/v1/playback/bookmarks", `{"relPath":"private/clip.mp4","positionMs":1}`, http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			*h.principal = h.user

@@ -92,15 +92,15 @@ test("the seed plan is the #4215 library and is deterministic", () => {
 });
 
 test("request classification tells grid thumbnails from viewer images", () => {
-  assert.ok(isGridThumbnail("http://q/api/v0/thumbnails/mobile-bench/photos/IMG_0001.jpg?size=lg&v=1.0"));
-  assert.ok(!isGridThumbnail("http://q/api/v0/thumbnails/a.jpg?size=preview"));
-  assert.ok(!isGridThumbnail("http://q/api/v0/photos?limit=50"));
-  assert.deepEqual(viewerImagePath("http://q/api/v0/files/download?filePath=a%2Fb.jpg"), { path: "a/b.jpg", kind: "original" });
-  assert.deepEqual(viewerImagePath("http://q/api/v0/thumbnails/a/b%20c.jpg?size=preview"), {
+  assert.ok(isGridThumbnail("http://q/api/v1/thumbnails/mobile-bench/photos/IMG_0001.jpg?size=lg&v=1.0"));
+  assert.ok(!isGridThumbnail("http://q/api/v1/thumbnails/a.jpg?size=preview"));
+  assert.ok(!isGridThumbnail("http://q/api/v1/photos?limit=50"));
+  assert.deepEqual(viewerImagePath("http://q/api/v1/files/download?filePath=a%2Fb.jpg"), { path: "a/b.jpg", kind: "original" });
+  assert.deepEqual(viewerImagePath("http://q/api/v1/thumbnails/a/b%20c.jpg?size=preview"), {
     path: "a/b c.jpg",
     kind: "preview",
   });
-  assert.equal(viewerImagePath("http://q/api/v0/thumbnails/a.jpg?size=lg"), null);
+  assert.equal(viewerImagePath("http://q/api/v1/thumbnails/a.jpg?size=lg"), null);
 });
 
 test("median and summarize skip unmeasured values", () => {

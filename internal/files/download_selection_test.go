@@ -47,7 +47,7 @@ func postSelection(t *testing.T, engine *gin.Engine, query string, paths []files
 		t.Fatal(err)
 	}
 	form := url.Values{"paths": {string(encoded)}}.Encode()
-	return doRequest(engine, http.MethodPost, "/api/v0/files/download-selection"+query,
+	return doRequest(engine, http.MethodPost, "/api/v1/files/download-selection"+query,
 		strings.NewReader(form), "application/x-www-form-urlencoded")
 }
 
@@ -136,7 +136,7 @@ func TestDownloadSelection_SkipsWhatTheCallerCannotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := doRequest(h.engine, http.MethodPost, "/api/v0/files/download-selection",
+	w := doRequest(h.engine, http.MethodPost, "/api/v1/files/download-selection",
 		strings.NewReader(url.Values{"paths": {string(encoded)}}.Encode()), "application/x-www-form-urlencoded")
 	names, contents := zipEntries(t, w)
 	if want := []string{"a.jpg", files.SkippedListName}; !slices.Equal(names, want) {
@@ -182,11 +182,11 @@ func TestDownloadSelection_RefusesOversizedSelections(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if w := doRequest(engine, http.MethodPost, "/api/v0/files/download-selection-token", bytes.NewReader(body), "application/json"); w.Code != http.StatusBadRequest {
+		if w := doRequest(engine, http.MethodPost, "/api/v1/files/download-selection-token", bytes.NewReader(body), "application/json"); w.Code != http.StatusBadRequest {
 			t.Errorf("%s token = %d, want 400", name, w.Code)
 		}
 	}
-	if w := doRequest(engine, http.MethodPost, "/api/v0/files/download-selection",
+	if w := doRequest(engine, http.MethodPost, "/api/v1/files/download-selection",
 		strings.NewReader("paths=not-json"), "application/x-www-form-urlencoded"); w.Code != http.StatusBadRequest {
 		t.Errorf("malformed paths = %d, want 400", w.Code)
 	}
@@ -204,7 +204,7 @@ func TestDownloadSelection_TokenIsBoundToItsSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := doRequest(selectionEngine(deps, false), http.MethodPost, "/api/v0/files/download-selection-token", bytes.NewReader(body), "application/json")
+	w := doRequest(selectionEngine(deps, false), http.MethodPost, "/api/v1/files/download-selection-token", bytes.NewReader(body), "application/json")
 	if w.Code != http.StatusOK {
 		t.Fatalf("token = %d: %s", w.Code, w.Body.String())
 	}

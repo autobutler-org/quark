@@ -14,7 +14,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The fallback viewer for a file Quark has no dedicated viewer for: its
 /// details (including embedded document properties for office formats supported
-/// by `GET /api/v0/previews/properties`, #3275), with download and
+/// by `GET /api/v1/previews/properties`, #3275), with download and
 /// open-with-another-app actions.
 class GenericFileViewerPage extends StatefulWidget {
   final FileNode node;

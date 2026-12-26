@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -89,7 +90,7 @@ void main() {
     settings.trustCertificate(home, first);
 
     expect(
-      settings.trustCertificate('wss://HOME.local/api/v0/events', other),
+      settings.trustCertificate('wss://HOME.local$apiBasePath/events', other),
       isFalse,
     );
     expect(

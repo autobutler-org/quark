@@ -163,7 +163,7 @@ trashed folder it would read as emptying that folder.
 
 - The file appears in the first client's trash without a manual refresh.
 
-**Notes:** Driven by the `trash_changed` event on `/api/v0/events`, which also fires when the hourly purge removes
+**Notes:** Driven by the `trash_changed` event on `/api/v1/events`, which also fires when the hourly purge removes
 expired items. The page also refreshes on `access_changed` (JN-TR-013).
 
 ---

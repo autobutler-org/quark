@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/theater.dart';
 
-/// The theater as `/api/v0/playback/theater` sends it (#4709).
+/// The theater as `/api/v1/playback/theater` sends it (#4709).
 void main() {
   test('reads films, shows, seasons and episodes with their state', () {
     final theater = Theater.fromJson({

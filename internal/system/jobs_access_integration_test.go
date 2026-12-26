@@ -184,7 +184,7 @@ func TestJobAccess(t *testing.T) {
 			{"an admin sees every job and its error", admin, []int64{bobsPrivate.ID, unowned.ID, carols.ID, bobs.ID}, true},
 			{"nobody sees nothing", accessutil.Principal{}, []int64{}, false},
 		} {
-			w := h.do(tc.principal, http.MethodGet, "/api/v0/jobs?kind="+testKind)
+			w := h.do(tc.principal, http.MethodGet, "/api/v1/jobs?kind="+testKind)
 			jobs := decode[[]jobutil.Job](t, w)
 			ids := make([]int64, 0, len(jobs))
 			for _, job := range jobs {
@@ -206,33 +206,33 @@ func TestJobAccess(t *testing.T) {
 			path      string
 			want      int
 		}{
-			{bob, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", bobs.ID), http.StatusOK},
-			{bob, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", carols.ID), http.StatusNotFound},
-			{bob, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", unowned.ID), http.StatusNotFound},
-			{bob, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", bobsPrivate.ID), http.StatusNotFound},
-			{bob, http.MethodGet, "/api/v0/jobs/9999", http.StatusNotFound},
-			{carol, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", bobs.ID), http.StatusNotFound},
-			{bob, http.MethodDelete, fmt.Sprintf("/api/v0/jobs/%d", carols.ID), http.StatusNotFound},
-			{bob, http.MethodDelete, fmt.Sprintf("/api/v0/jobs/%d", bobs.ID), http.StatusConflict},
-			{bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", carols.ID), http.StatusNotFound},
-			{bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", unowned.ID), http.StatusNotFound},
-			{bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", bobsPrivate.ID), http.StatusNotFound},
+			{bob, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", bobs.ID), http.StatusOK},
+			{bob, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", carols.ID), http.StatusNotFound},
+			{bob, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", unowned.ID), http.StatusNotFound},
+			{bob, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", bobsPrivate.ID), http.StatusNotFound},
+			{bob, http.MethodGet, "/api/v1/jobs/9999", http.StatusNotFound},
+			{carol, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", bobs.ID), http.StatusNotFound},
+			{bob, http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", carols.ID), http.StatusNotFound},
+			{bob, http.MethodDelete, fmt.Sprintf("/api/v1/jobs/%d", bobs.ID), http.StatusConflict},
+			{bob, http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", carols.ID), http.StatusNotFound},
+			{bob, http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", unowned.ID), http.StatusNotFound},
+			{bob, http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", bobsPrivate.ID), http.StatusNotFound},
 		} {
 			if w := h.do(tc.principal, tc.method, tc.path); w.Code != tc.want {
 				t.Errorf("%s %s as %d = %d, want %d: %s", tc.method, tc.path, tc.principal.UserID, w.Code, tc.want, w.Body.String())
 			}
 		}
-		if got := decode[jobutil.Job](t, h.do(bob, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", bobs.ID))); got.Error != "" {
+		if got := decode[jobutil.Job](t, h.do(bob, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", bobs.ID))); got.Error != "" {
 			t.Errorf("bob's job error = %q, want it blank", got.Error)
 		}
-		if got := decode[jobutil.Job](t, h.do(admin, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", unowned.ID))); got.Error == "" {
+		if got := decode[jobutil.Job](t, h.do(admin, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", unowned.ID))); got.Error == "" {
 			t.Error("an admin's view of a job has no error")
 		}
 	})
 
 	t.Run("retry needs the creator to still write the folder", func(t *testing.T) {
 		retry := func(principal accessutil.Principal, job jobutil.Job) int {
-			return h.do(principal, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", job.ID)).Code
+			return h.do(principal, http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", job.ID)).Code
 		}
 		h.grant(t, h.bob, "shared", accessutil.Read)
 		if got := retry(bob, bobs); got != http.StatusForbidden {
@@ -292,7 +292,7 @@ func TestJobAccess(t *testing.T) {
 		}
 
 		// Bob has write on users/bob (not on users/), so retrying into his home root succeeds.
-		if w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", res.Job.ID)); w.Code != http.StatusAccepted {
+		if w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", res.Job.ID)); w.Code != http.StatusAccepted {
 			t.Fatalf("bob retry into home root = %d, want 202: %s", w.Code, w.Body.String())
 		}
 		// Wait for the retried job to fail again, then revoke write and confirm 403.
@@ -311,7 +311,7 @@ func TestJobAccess(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		h.grant(t, h.bob, "users/bob", accessutil.Read)
-		if w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", res.Job.ID)); w.Code != http.StatusForbidden {
+		if w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", res.Job.ID)); w.Code != http.StatusForbidden {
 			t.Errorf("bob retry after losing write on home root = %d, want 403", w.Code)
 		}
 	})
@@ -375,14 +375,14 @@ func TestPhotoApplyPresetJobRedactsPathsAndRefusesRetry(t *testing.T) {
 
 	bob := accessutil.Principal{UserID: h.bob}
 	for name, principal := range map[string]accessutil.Principal{"bob": bob, "admin": accessutil.System} {
-		w := h.do(principal, http.MethodGet, "/api/v0/jobs?kind="+photos.ApplyKind)
+		w := h.do(principal, http.MethodGet, "/api/v1/jobs?kind="+photos.ApplyKind)
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s GET /jobs = %d %s", name, w.Code, w.Body.String())
 		}
 		if strings.Contains(w.Body.String(), "private/secret.jpg") || strings.Contains(w.Body.String(), `"photos"`) {
 			t.Fatalf("%s GET /jobs leaked photo paths: %s", name, w.Body.String())
 		}
-		w = h.do(principal, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", started))
+		w = h.do(principal, http.MethodGet, fmt.Sprintf("/api/v1/jobs/%d", started))
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s GET /jobs/%d = %d %s", name, started, w.Code, w.Body.String())
 		}
@@ -433,7 +433,7 @@ func TestPhotoApplyPresetJobRedactsPathsAndRefusesRetry(t *testing.T) {
 	}
 
 	// Retrying a failed photo_apply_preset job is refused with 409 Conflict.
-	w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", started))
+	w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", started))
 	if w.Code != http.StatusConflict {
 		t.Fatalf("POST /jobs/%d/retry = %d %s, want 409", started, w.Code, w.Body.String())
 	}

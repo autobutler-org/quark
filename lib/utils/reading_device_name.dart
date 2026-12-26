@@ -7,7 +7,7 @@ import 'package:quark/utils/reading_device_name_stub.dart'
     as platform;
 
 /// Resolves a human-readable name for this device to send with `PUT
-/// /api/v0/reading` (#4849), such as a phone model, computer hostname, or
+/// /api/v1/reading` (#4849), such as a phone model, computer hostname, or
 /// browser label, capped to [BookReaderConfig.maxDeviceNameBytes].
 Future<String> readingDeviceName() async =>
     trimReadingDeviceName(await platform.platformReadingDeviceName());

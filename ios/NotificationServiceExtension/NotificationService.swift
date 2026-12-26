@@ -6,7 +6,7 @@ import UserNotifications
 /// Signal-style zero-knowledge iOS Notification Service Extension (#5526).
 ///
 /// Wakes when an identical static `mutable-content: 1` APNs wake ping arrives
-/// from `cmd/push-relay`, calls `GET /api/v0/push/wake-summary` directly on the
+/// from `cmd/push-relay`, calls `GET /api/v1/push/wake-summary` directly on the
 /// user's Quark using the isolated per-device wake secret, and replaces the
 /// fallback alert with the unread channel/DM display label and deep link.
 ///

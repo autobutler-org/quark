@@ -24,7 +24,7 @@ func TestToDoCollection(t *testing.T) {
 	toDo := func() *albums.AlbumJSON {
 		t.Helper()
 		var listed []albums.AlbumJSON
-		if code := f.do(http.MethodGet, "/api/v0/albums", "", &listed); code != http.StatusOK {
+		if code := f.do(http.MethodGet, "/api/v1/albums", "", &listed); code != http.StatusOK {
 			t.Fatalf("list albums = %d, want 200", code)
 		}
 		for i, a := range listed {

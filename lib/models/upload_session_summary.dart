@@ -33,7 +33,7 @@ enum UploadSessionState {
   );
 }
 
-/// One resumable upload as `GET /api/v0/files/upload-sessions` describes it.
+/// One resumable upload as `GET /api/v1/files/upload-sessions` describes it.
 ///
 /// [error] is a server diagnostic and is never shown: what a user reads about
 /// a failed upload comes from `Errors`.

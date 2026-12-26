@@ -48,7 +48,7 @@ require_cmd wrk
 
 wait_for_server() {
   local retries=60
-  local status_url="$BASE_URL/api/v0/auth/status"
+  local status_url="$BASE_URL/api/v1/auth/status"
   for _ in $(seq 1 "$retries"); do
     if curl -sS -f "$status_url" >/dev/null 2>&1; then
       return 0
@@ -70,7 +70,7 @@ auth_setup_if_needed() {
   local setup_resp
   local setup_status
   local cookie_file="$WORK_DIR/auth_cookie_setup.txt"
-  setup_resp="$(curl -sS "$BASE_URL/api/v0/auth/status")"
+  setup_resp="$(curl -sS "$BASE_URL/api/v1/auth/status")"
 
   if echo "$setup_resp" | grep -q '"setup":true'; then
     return 0
@@ -78,12 +78,12 @@ auth_setup_if_needed() {
 
   setup_status="$(curl -sS -o /dev/null -w "%{http_code}" \
     -c "$cookie_file" \
-    -X POST "$BASE_URL/api/v0/auth/setup" \
+    -X POST "$BASE_URL/api/v1/auth/setup" \
     -H "Content-Type: application/json" \
     -d "{\"username\":\"$AUTH_USER\",\"authKey\":\"$AUTH_KEY\"}")"
 
   if [[ "$setup_status" != "200" ]]; then
-    echo "failed to initialize auth via /api/v0/auth/setup (status=$setup_status)." >&2
+    echo "failed to initialize auth via /api/v1/auth/setup (status=$setup_status)." >&2
     return 1
   fi
 
@@ -106,7 +106,7 @@ auth_login_and_get_token() {
   local cookie_file="$WORK_DIR/auth_cookie_login.txt"
   login_status="$(curl -sS -o /dev/null -w "%{http_code}" \
     -c "$cookie_file" \
-    -X POST "$BASE_URL/api/v0/auth/login" \
+    -X POST "$BASE_URL/api/v1/auth/login" \
     -H "Content-Type: application/json" \
     -d "{\"username\":\"$AUTH_USER\",\"authKey\":\"$AUTH_KEY\"}")"
 
@@ -134,7 +134,7 @@ setup_reader() {
 
   create_resp="$WORK_DIR/reader_create.json"
   create_status="$(curl -sS -o "$create_resp" -w "%{http_code}" \
-    -X POST "$BASE_URL/api/v0/admin/users" \
+    -X POST "$BASE_URL/api/v1/admin/users" \
     -H "Authorization: Bearer $ACCESS_TOKEN" \
     -H "Content-Type: application/json" \
     -d "{\"username\":\"$READER_USER\",\"authKey\":\"$READER_KEY\"}")"
@@ -143,23 +143,23 @@ setup_reader() {
   if [[ "$create_status" == "201" ]]; then
     reader_id="$(sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p' "$create_resp")"
     grant_status="$(curl -sS -o /dev/null -w "%{http_code}" \
-      -X PUT "$BASE_URL/api/v0/access" \
+      -X PUT "$BASE_URL/api/v1/access" \
       -H "Authorization: Bearer $ACCESS_TOKEN" \
       -H "Content-Type: application/json" \
       -d "{\"deviceSerial\":\"\",\"relPath\":\"\",\"userId\":$reader_id,\"level\":\"read\"}")"
     if [[ "$grant_status" != "200" ]]; then
-      echo "failed to grant $READER_USER read access via /api/v0/access (status=$grant_status)." >&2
+      echo "failed to grant $READER_USER read access via /api/v1/access (status=$grant_status)." >&2
       return 1
     fi
   elif [[ "$create_status" != "409" ]]; then
-    echo "failed to create $READER_USER via /api/v0/admin/users (status=$create_status)." >&2
+    echo "failed to create $READER_USER via /api/v1/admin/users (status=$create_status)." >&2
     return 1
   fi
 
   local login_status
   login_status="$(curl -sS -o /dev/null -w "%{http_code}" \
     -c "$cookie_file" \
-    -X POST "$BASE_URL/api/v0/auth/login" \
+    -X POST "$BASE_URL/api/v1/auth/login" \
     -H "Content-Type: application/json" \
     -d "{\"username\":\"$READER_USER\",\"authKey\":\"$READER_KEY\"}")"
   if [[ "$login_status" != "200" ]]; then
@@ -181,13 +181,13 @@ prepare_fixtures() {
 }
 
 seed_albums() {
-  curl -sS -X POST "$BASE_URL/api/v0/albums" \
+  curl -sS -X POST "$BASE_URL/api/v1/albums" \
     -H "Authorization: Bearer $ACCESS_TOKEN" \
     -H "Content-Type: application/json" \
     -d '{"name":"perf-root"}' >/dev/null || true
 
   for i in $(seq 1 25); do
-    curl -sS -X POST "$BASE_URL/api/v0/albums" \
+    curl -sS -X POST "$BASE_URL/api/v1/albums" \
       -H "Authorization: Bearer $ACCESS_TOKEN" \
       -H "Content-Type: application/json" \
       -d "{\"name\":\"perf-album-$i\"}" >/dev/null || true
@@ -218,7 +218,7 @@ run_upload_stress() {
   ls "$WORK_DIR/upload-fixtures"/*.bin | \
     xargs -I{} -P "$UPLOAD_CONCURRENCY" \
       curl -sS -o /dev/null -w "%{http_code}\n" \
-        -X POST "$BASE_URL/api/v0/files/upload" \
+        -X POST "$BASE_URL/api/v1/files/upload" \
         -H "Authorization: Bearer $ACCESS_TOKEN" \
         -F "files=@{}" > "$WORK_DIR/upload_status_codes.txt"
 

@@ -1,5 +1,5 @@
 /// The episode that follows a video in its show, as
-/// `/api/v0/playback/next` gives it: the next one by season and episode
+/// `/api/v1/playback/next` gives it: the next one by season and episode
 /// number in the video's TV library.
 class UpNextEpisode {
   const UpNextEpisode({

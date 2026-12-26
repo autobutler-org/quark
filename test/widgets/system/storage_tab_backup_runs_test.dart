@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/restore_vault_controller.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
@@ -17,7 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-const _runsPath = '/api/v0/storage/devices/snapshot-backup/runs';
+const _runsPath = '$apiBasePath/storage/devices/snapshot-backup/runs';
 
 /// #4044: an admin sees each backup drive's backups on its card, collapsed
 /// at first, and deletes one after a confirm; a deletion anywhere reloads
@@ -72,7 +73,7 @@ void main() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       switch ((request.method, request.url.path)) {
-        case (_, '/api/v0/storage/devices/status'):
+        case (_, '$apiBasePath/storage/devices/status'):
           return http.Response(
             jsonEncode({
               'devices': [
@@ -87,7 +88,7 @@ void main() {
             }),
             200,
           );
-        case (_, '/api/v0/storage/protection'):
+        case (_, '$apiBasePath/storage/protection'):
           protectionCalls++;
           return http.Response(
             jsonEncode({'level': 'basic', 'sentence': 'One copy.'}),

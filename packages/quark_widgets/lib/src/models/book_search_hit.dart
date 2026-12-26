@@ -7,7 +7,7 @@ import 'book_locator.dart';
 ///
 /// [locator] points to the start of the match in the book's reading order, with
 /// [BookLocator.offset] and [length] counted in Unicode code points (matching
-/// `GET /api/v0/books/search`). [snippet] holds surrounding text on one line,
+/// `GET /api/v1/books/search`). [snippet] holds surrounding text on one line,
 /// with [matchStart] and [matchEnd] marking the match inside it in code points.
 @immutable
 class BookSearchHit {

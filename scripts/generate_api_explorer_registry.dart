@@ -2,7 +2,7 @@
 // in-app API explorer shows (#4077), from two sources:
 //
 // 1. the runtime OpenAPI 3.1 spec emitted by `go run ./cmd/quark openapi`;
-// 2. the `/// api: METHOD /api/v0/path` tags on the members of lib/services/.
+// 2. the `/// api: METHOD /api/v1/path` tags on the members of lib/services/.
 //
 // An endpoint is the union of both: the spec's details, plus the service
 // members whose tags name it.
@@ -16,7 +16,7 @@
 //   - names an HTTP client (an identifier containing `HttpClient`, or
 //     `httpClient`) or `window.fetch`,
 //   - calls http.get/post/put/patch/delete/head/read/readBytes, or
-//   - has a string literal containing `/api/v0`.
+//   - names `apiBasePath`, or has a string literal containing `/api/v1`.
 //
 // Such a member needs at least one tag, and generation fails, naming the
 // file and line, when it has none. A member that names no endpoint of its own
@@ -50,7 +50,7 @@ const String outputPath = 'lib/generated/api_explorer_registry.g.dart';
 const List<String> httpMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 /// The prefix every tagged path starts with.
-const String apiPrefix = '/api/v0';
+const String apiPrefix = '/api/v1';
 
 Future<void> main(List<String> args) async {
   final specJson = await _loadSpecJson(args);
@@ -152,7 +152,7 @@ class Endpoint {
   /// The upper-case HTTP method.
   final String method;
 
-  /// The full path, `/api/v0/...`.
+  /// The full path, `/api/v1/...`.
   final String path;
 
   /// The spec's operation object, or null when it is not in the spec.
@@ -291,7 +291,9 @@ List<ServiceMember> scanMembers(String source, String file) {
     if (declaration < 0 || name == null) return;
     final callsQuark =
         _callPattern.hasMatch(code.substring(bodyStart, end)) ||
-        noComments.substring(bodyStart, end).contains(apiPrefix);
+        noComments
+            .substring(bodyStart, end)
+            .contains(RegExp('${RegExp.escape(apiPrefix)}|apiBasePath'));
     final tags = [
       for (final m in docPattern.allMatches(source.substring(start, bodyStart)))
         (line: lineOf(start + m.start), text: m[1]!.trim()),

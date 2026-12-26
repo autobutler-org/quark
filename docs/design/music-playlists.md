@@ -34,7 +34,7 @@ on every file read:
    shared audio files.
 5. **Design smart playlist evaluation for 100,000 tracks from day one.** Targeted B-tree and `pg_trgm` indexes, a
    conditional `LEFT JOIN` on per-user listening state, SQL path-prefix pushdown for non-admin access rules, lazy
-   summary loading on `GET /api/v0/music/playlists`, deterministic seeded shuffling instead of `ORDER BY RANDOM()`, and
+   summary loading on `GET /api/v1/music/playlists`, deterministic seeded shuffling instead of `ORDER BY RANDOM()`, and
    true server-side pagination in Flutter instead of eager full-list fetching.
 6. **Upgrade Quark's existing PostgreSQL full-text search (`internal/db/music_search.go`) instead of reverting to SQLite
    FTS5.** Fix plain multi-word non-adjacent matching and search-as-you-type prefix matching (`:*`), add structured
@@ -52,8 +52,8 @@ existing contracts.
 | Area | What exists today on `origin/main` | Where it lives & what to build on (or fix) |
 | --- | --- | --- |
 | **Static `.m3u8` playlists (#4371)** | Per-user UTF-8 `.m3u8` files at `users/<username>/Playlists/<name>.m3u8` on the internal drive (no DB rows). Stores POSIX relative paths (`RelativePlaylistPath`), `#EXTINF:<sec>,<Artist - Title>`, and `#EXT-QUARK-SERIAL:<serial>` for USB drives. Enforces `MaxPlaylistBytes = 4 << 20` (4 MiB) and `MaxPlaylistEntries = 10000`. Preserves missing/unreadable tracks greyed out (`missing: true`) and rewrites paths on file/folder moves (`RewritePlaylistsOnMove`). | `internal/music/m3u8.go:29-34,158,186,240,327`, `internal/music/playlists.go:93,472,718`, `internal/music/routes.go:359-410`, `internal/files/files.go:764`, `internal/server/ingestion.go:378`, `lib/pages/music_playlist_page.dart`, `lib/widgets/music/music_playlist_list.dart`, `lib/widgets/music/music_playlist_header.dart`, `docs/user-journeys/music.md` (JN-MU-022). **Note:** `ResolvePlaylistPath` currently drops absolute, Windows, and `file://` paths; `ListPlaylists` currently `Stat`s every track in every `.m3u8` on list load. |
-| **Music library schema & tag reader (#2982, #4370)** | `music_tracks` stores `id`, `serial`, `rel_path`, `size`, `mtime` (Unix seconds), `scanner_version` (`ScannerVersion = 2`), `title`, `artist`, `album_artist`, `album`, `album_key`, `genre`, `track_no`, `disc_no`, `year`, `duration_ms`, `duration_exact`, `cover_source`, `cover_key`. Indexes exist on `(serial, rel_path)`, `(album_key)`, `(LOWER(album_artist))`, `(LOWER(genre))`. Tag reader (`dhowden/tag` + custom readers, `MaxTagBytes = 16 MiB`) reads MP3, FLAC, Ogg, Opus, M4A/AAC, WAV, WMA; tag editor (`PATCH /api/v0/music/tags`) writes tags safely with version snapshots. | `internal/db/migrations/036_music_library.up.sql`, `internal/music/tags.go`, `internal/music/library.go:30,555,792`, `internal/music/tags_edit.go`. **Gaps to add:** `isrc` (not read or stored yet), `added_at` (`ListMusicTracks` currently sorts `added` by `id` in `sql/queries/music.sql:237`), and B-tree indexes on `year`, `added_at`, and `duration_ms` for smart playlists. |
-| **Per-user play history (#3284)** | `music_play_history` stores `(user_id, serial, rel_path)` PK with `play_count` (`BIGINT`) and `last_played_at` (`TIMESTAMPTZ`), indexed by `(user_id, last_played_at DESC, serial, rel_path)` and `(user_id, play_count DESC, last_played_at DESC, serial, rel_path)`. Exposed via `POST /api/v0/music/plays` and `GET /api/v0/music/history`. | `internal/db/migrations/081_music_play_history.up.sql`, `sql/queries/music.sql:296-323`, `internal/music/history.go`. **Gaps to add:** No per-user `rating` (1–5 stars) or `loved` (favorite) flag exists yet, and file moves (`MovePath` / `RewritePlaylistsOnMove`) do not yet rewrite `music_play_history.(serial, rel_path)`. |
+| **Music library schema & tag reader (#2982, #4370)** | `music_tracks` stores `id`, `serial`, `rel_path`, `size`, `mtime` (Unix seconds), `scanner_version` (`ScannerVersion = 2`), `title`, `artist`, `album_artist`, `album`, `album_key`, `genre`, `track_no`, `disc_no`, `year`, `duration_ms`, `duration_exact`, `cover_source`, `cover_key`. Indexes exist on `(serial, rel_path)`, `(album_key)`, `(LOWER(album_artist))`, `(LOWER(genre))`. Tag reader (`dhowden/tag` + custom readers, `MaxTagBytes = 16 MiB`) reads MP3, FLAC, Ogg, Opus, M4A/AAC, WAV, WMA; tag editor (`PATCH /api/v1/music/tags`) writes tags safely with version snapshots. | `internal/db/migrations/036_music_library.up.sql`, `internal/music/tags.go`, `internal/music/library.go:30,555,792`, `internal/music/tags_edit.go`. **Gaps to add:** `isrc` (not read or stored yet), `added_at` (`ListMusicTracks` currently sorts `added` by `id` in `sql/queries/music.sql:237`), and B-tree indexes on `year`, `added_at`, and `duration_ms` for smart playlists. |
+| **Per-user play history (#3284)** | `music_play_history` stores `(user_id, serial, rel_path)` PK with `play_count` (`BIGINT`) and `last_played_at` (`TIMESTAMPTZ`), indexed by `(user_id, last_played_at DESC, serial, rel_path)` and `(user_id, play_count DESC, last_played_at DESC, serial, rel_path)`. Exposed via `POST /api/v1/music/plays` and `GET /api/v1/music/history`. | `internal/db/migrations/081_music_play_history.up.sql`, `sql/queries/music.sql:296-323`, `internal/music/history.go`. **Gaps to add:** No per-user `rating` (1–5 stars) or `loved` (favorite) flag exists yet, and file moves (`MovePath` / `RewritePlaylistsOnMove`) do not yet rewrite `music_play_history.(serial, rel_path)`. |
 | **PostgreSQL music search (#4606)** | `066_music_search.up.sql` installs `unaccent` in `public`, defines text search config `music_search` (`unaccent, pg_catalog.simple` — folds `Dvořák` -> `Dvorak` without stemming artist names), and builds GIN expression index `idx_music_tracks_search_vector` (`title` weight A, `artist`/`album_artist` B, `album` C, `genre` D). `internal/db/music_search.go` translates plain text to `phraseto_tsquery`, boolean syntax to `websearch_to_tsquery`, and `title:`/`artist:`/`album_artist:`/`album:`/`genre:` filters, ranked by `ts_rank` and excerpted by `ts_headline`. `067_file_index_trgm.up.sql` already installs `pg_trgm` in `public`. | `internal/db/migrations/066_music_search.up.sql`, `internal/db/migrations/067_file_index_trgm.up.sql`, `internal/db/music_search.go:30,64,74,97`, `internal/db/content_search.go:98,120`, `internal/music/library.go:1288`. **Gaps to fix:** Plain multi-word queries require adjacent words (`phraseto_tsquery`), no prefix matching while typing (`:*`), no `pg_trgm` typo fallback, and no `year:` / `folder:` / `format:` / `rating:` / `unplayed:` / catalog-number operators. |
 | **Music UI & client paging** | Five tabs under `/music/<tab>` (`Songs`, `Albums`, `Artists`, `Genres`, `Playlists`), search bar above tabs (`FileTypeSearchBar`), playlist detail page at `/music/playlists/<name>` with drag-to-reorder, remove, play, rename, delete. `MusicService._pages` currently fetches every page up to `total` into memory (marked with a `ponytail:` note). | `lib/pages/music_page.dart`, `lib/pages/music_playlist_page.dart`, `lib/widgets/music/music_library_body.dart`, `lib/services/music_service.dart:417`, `lib/router.dart:180,212,786`. **Constraint:** Smart playlists and 100k-track views must paginate on the server rather than calling `_pages`. |
 | **Sibling music work** | Queue, shuffle, repeat, offline lyrics (`.lrc`/tags/`.txt`), ReplayGain, gapless playback, equalizer, and audiobooks have already shipped (JN-MU-010 through JN-MU-022). Classical music data model (`composer`, `work`, `movement`, `recording`, CUE sheets) is a separate open spike (#2995). | `docs/user-journeys/music.md`, `docs/architecture/music-library.md`, #2995. **Boundary:** This design defines clean extension points for `composer:`, `work:`, and catalog numbers without blocking on #2995. |
@@ -228,7 +228,7 @@ Incoming entry (rawPath?, isrc?, title?, artist?, album?, durationMs?)
 
 Imports never silently write a half-broken playlist:
 
-1. **Preview (`POST /api/v0/music/playlists/import/preview`):** Parses and matches the file without modifying disk or
+1. **Preview (`POST /api/v1/music/playlists/import/preview`):** Parses and matches the file without modifying disk or
    database. Returns a structured preview with a short-lived server-side preview token (or stateless client-submitted
    resolved list on commit) showing:
    - Counts by bucket: `matchedExactPath`, `matchedRelocated`, `matchedByIsrc`, `matchedByTags`, `needsReview`,
@@ -237,7 +237,7 @@ Imports never silently write a half-broken playlist:
      artist, album, duration, match reason) so the user can tap the right one or skip.
    - For `unmatched` entries: original title, artist, album, duration, raw path, and plain reason (`"Not in your
      library"`, `"Remote stream URL not supported"`).
-2. **Commit (`POST /api/v0/music/playlists/import`):** Writes the final `.m3u8` file to
+2. **Commit (`POST /api/v1/music/playlists/import`):** Writes the final `.m3u8` file to
    `users/<username>/Playlists/<name>.m3u8` using the existing `CreatePlaylist` / `FormatM3U8` pipeline and publishes
    `EventUpload`.
    - **Unmatched handling toggle:** Defaults to **Keep as missing placeholders** for file-based playlists (`.m3u8`,
@@ -246,7 +246,7 @@ Imports never silently write a half-broken playlist:
    - **Download unmatched report:** One tap downloads `<name>-missing.csv` (`Title,Artist,Album,Duration,Original Path,Reason`)
      generated directly from the preview response (zero extra server storage).
 3. **Bonus win — "Fix missing songs" on existing playlists:** Reuse the exact same 4-tier matcher on
-   `POST /api/v0/music/playlists/{name}/relink` so if a user moved music outside Quark (e.g., on a USB drive plugged
+   `POST /api/v1/music/playlists/{name}/relink` so if a user moved music outside Quark (e.g., on a USB drive plugged
    into a laptop) and an existing `.m3u8` shows missing tracks, one tap re-matches them in place.
 
 ## Decision 3: smart playlists — rule model, storage, ratings, and 100k performance
@@ -413,11 +413,11 @@ documented dynamic-query exception to sqlc, identical to `internal/db/music_sear
 
 #### Four 100,000-track scaling traps prevented by design
 
-1. **Trap 1 — Evaluating every smart playlist on `GET /api/v0/music/playlists`:**
+1. **Trap 1 — Evaluating every smart playlist on `GET /api/v1/music/playlists`:**
    - Today `ListPlaylists` (`internal/music/playlists.go:93`) parses every `.m3u8` and `Stat`s every track inside it.
      If a user has 15 smart playlists on a 100k-track library, running 15 SQL queries on every tab open would stall the
      Playlists tab.
-   - **Fix:** `GET /api/v0/music/playlists` returns smart playlist summaries straight from their small `.nsp` files
+   - **Fix:** `GET /api/v1/music/playlists` returns smart playlist summaries straight from their small `.nsp` files
      (`kind: "smart"`, `ruleSummary`, `updatedAt`, `trackCount: null` until evaluated or served from a tiny per-user
      in-memory TTL cache invalidated on `music_library_changed` / play / rating mutations). Full evaluation runs only
      when the user opens or plays that smart playlist. (As a companion cleanup in Ticket 5, batch `GetMusicTrack` calls
@@ -442,7 +442,7 @@ documented dynamic-query exception to sqlc, identical to `internal/db/music_sear
 4. **Trap 4 — Eager full-list loading in Flutter (`MusicService._pages`):**
    - `lib/services/music_service.dart:417` fetches every page of a listing into memory up front. On a 10,000-track
      smart playlist that would issue 50 sequential HTTP requests before rendering row 1.
-   - **Fix:** `GET /api/v0/music/smart-playlists/{name}?offset=0&limit=100&seed=...` returns one page plus `total`
+   - **Fix:** `GET /api/v1/music/smart-playlists/{name}?offset=0&limit=100&seed=...` returns one page plus `total`
      (capped/exact) so the Flutter playlist detail view paginates lazily with `ListView.builder`. Tapping **Play** loads
      a bounded playback snapshot (first `500` tracks by default, up to `2,000`) into `PlayQueueController`.
 
@@ -540,7 +540,7 @@ schema of `unaccent` and `pg_trgm` via `pg_extension` inside a `DO $$` block so 
   `to_tsvector('music_search', ...)` tokenizer parse sanitized terms (and never injecting raw punctuation into
   `to_tsquery` syntax). A plain query like `AC/DC` or `P!nk` never throws a PostgreSQL syntax error.
 - **Keep songs out of global file-content search** (consistent with `docs/architecture/music-library.md`). Music search
-  stays scoped to `/music` and `GET /api/v0/music/search`.
+  stays scoped to `/music` and `GET /api/v1/music/search`.
 
 ## Decision 5: plain wording for the UI
 
@@ -655,19 +655,19 @@ readable files:
 
 | Method & path | Purpose | Notes |
 | --- | --- | --- |
-| `GET /api/v0/music/playlists/{name}/export` | Stream playlist download in `?format=m3u8\|m3u\|pls\|xspf\|csv\|nsp` | Works for both static `.m3u8` and smart `.nsp` playlists (`format=nsp` valid for smart only). |
-| `POST /api/v0/music/playlists/import/preview` | Parse & run 4-tier matcher on an uploaded file or `{serial, relPath}` from Files | No side effects; bounded to `4 MiB` sync (or `64 MiB` Apple Music XML via `music_playlist_import` job). Returns matched, `needsReview` (with top 3 candidates), `unmatched`, and `skippedRemote`. |
-| `POST /api/v0/music/playlists/import` | Commit resolved import into `users/<username>/Playlists/<name>.m3u8` (and optional play counts / ratings for Apple Music XML) | Publishes `EventUpload` + `music_library_changed`. Enforces `409 Conflict` on case-insensitive duplicate name unless `overwrite` is false/auto-renamed by UI. |
-| `POST /api/v0/music/playlists/{name}/relink` | Re-run 4-tier matcher on `missing: true` entries of an existing `.m3u8` | Supports `?dryRun=true` preview before rewriting the `.m3u8`. |
-| `GET /api/v0/music/playlists` *(extended)* | List both static `.m3u8` and smart `.nsp` playlists in one unified list | Adds `kind: "static" \| "smart"` and `ruleSummary` on `PlaylistSummary`; never evaluates smart playlist SQL on list load. |
-| `POST /api/v0/music/smart-playlists` | Create `users/<username>/Playlists/<name>.nsp` | Validates rule tree against allowlist, enforces case-insensitive uniqueness across `.m3u8` and `.nsp`. |
-| `GET /api/v0/music/smart-playlists/{name}` | Evaluate smart playlist with `?offset=0&limit=100&seed=...` | Returns rule definition, paginated readable tracks, and `total`. |
-| `PUT /api/v0/music/smart-playlists/{name}` | Rename and/or update rules of a smart playlist | Atomic VFS write; publishes `EventUpload` / `EventMove`. |
-| `DELETE /api/v0/music/smart-playlists/{name}` | Delete `.nsp` file without touching audio files | Publishes `EventDelete`. |
-| `POST /api/v0/music/smart-playlists/preview` | Return live match count + first 10 sample tracks for unsaved rules | Used by the rule builder (debounced, 5 s query timeout). |
-| `POST /api/v0/music/smart-playlists/{name}/snapshot` | Materialize current smart playlist matches as a static `.m3u8` playlist | Body `{targetName}`; standard `409` conflict checks. |
-| `PUT /api/v0/music/tracks/rating` | Set or clear the caller's 1–5 star `rating` and/or `loved` flag on `{serial, relPath}` | Requires `accessutil.Read` on the track; updates caller's own row in `music_play_history`. |
-| `GET /api/v0/music/search` *(extended)* | Upgraded PostgreSQL FTS + operators + `pg_trgm` fuzzy fallback | Adds `fuzzy: bool` on each `SearchResult`; preserves existing `{results: [{track, snippet}]}` shape so older clients keep working. |
+| `GET /api/v1/music/playlists/{name}/export` | Stream playlist download in `?format=m3u8\|m3u\|pls\|xspf\|csv\|nsp` | Works for both static `.m3u8` and smart `.nsp` playlists (`format=nsp` valid for smart only). |
+| `POST /api/v1/music/playlists/import/preview` | Parse & run 4-tier matcher on an uploaded file or `{serial, relPath}` from Files | No side effects; bounded to `4 MiB` sync (or `64 MiB` Apple Music XML via `music_playlist_import` job). Returns matched, `needsReview` (with top 3 candidates), `unmatched`, and `skippedRemote`. |
+| `POST /api/v1/music/playlists/import` | Commit resolved import into `users/<username>/Playlists/<name>.m3u8` (and optional play counts / ratings for Apple Music XML) | Publishes `EventUpload` + `music_library_changed`. Enforces `409 Conflict` on case-insensitive duplicate name unless `overwrite` is false/auto-renamed by UI. |
+| `POST /api/v1/music/playlists/{name}/relink` | Re-run 4-tier matcher on `missing: true` entries of an existing `.m3u8` | Supports `?dryRun=true` preview before rewriting the `.m3u8`. |
+| `GET /api/v1/music/playlists` *(extended)* | List both static `.m3u8` and smart `.nsp` playlists in one unified list | Adds `kind: "static" \| "smart"` and `ruleSummary` on `PlaylistSummary`; never evaluates smart playlist SQL on list load. |
+| `POST /api/v1/music/smart-playlists` | Create `users/<username>/Playlists/<name>.nsp` | Validates rule tree against allowlist, enforces case-insensitive uniqueness across `.m3u8` and `.nsp`. |
+| `GET /api/v1/music/smart-playlists/{name}` | Evaluate smart playlist with `?offset=0&limit=100&seed=...` | Returns rule definition, paginated readable tracks, and `total`. |
+| `PUT /api/v1/music/smart-playlists/{name}` | Rename and/or update rules of a smart playlist | Atomic VFS write; publishes `EventUpload` / `EventMove`. |
+| `DELETE /api/v1/music/smart-playlists/{name}` | Delete `.nsp` file without touching audio files | Publishes `EventDelete`. |
+| `POST /api/v1/music/smart-playlists/preview` | Return live match count + first 10 sample tracks for unsaved rules | Used by the rule builder (debounced, 5 s query timeout). |
+| `POST /api/v1/music/smart-playlists/{name}/snapshot` | Materialize current smart playlist matches as a static `.m3u8` playlist | Body `{targetName}`; standard `409` conflict checks. |
+| `PUT /api/v1/music/tracks/rating` | Set or clear the caller's 1–5 star `rating` and/or `loved` flag on `{serial, relPath}` | Requires `accessutil.Read` on the track; updates caller's own row in `music_play_history`. |
+| `GET /api/v1/music/search` *(extended)* | Upgraded PostgreSQL FTS + operators + `pg_trgm` fuzzy fallback | Adds `fuzzy: bool` on each `SearchResult`; preserves existing `{results: [{track, snippet}]}` shape so older clients keep working. |
 
 ## Deliberately not covered in v1
 
@@ -697,7 +697,7 @@ with their Flutter consumers per `AGENTS.md`):
    indexes (making `last_played_at` nullable and `play_count` default 0). Read `ISRC` in `internal/music/tags.go`
    (ID3 `TSRC`, Vorbis `ISRC`, MP4 freeform) and bump `ScannerVersion` to `3`. Add `MoveMusicPlayHistory` alongside
    `MoveMusicTracks` (`internal/music/library.go`, `internal/files/files.go:764`, `internal/server/ingestion.go:378`),
-   add `PUT /api/v0/music/tracks/rating`, regenerate sqlc and OpenAPI artifacts, and cover with unit and Postgres tests.
+   add `PUT /api/v1/music/tracks/rating`, regenerate sqlc and OpenAPI artifacts, and cover with unit and Postgres tests.
    **Difficulty: standard (backward-compatible migration, bounded ISRC tag reading, move-path propagation, and rating endpoint).**
 
 2. **`music: upgrade PostgreSQL library search with prefix matching, structured operators, catalog-number normalization, and pg_trgm fuzzy fallback`** — **Size: M.**
@@ -718,8 +718,8 @@ with their Flutter consumers per `AGENTS.md`):
    `.m3u` with CP1252 fallback, `.pls`, `.xspf`, Spotify/Exportify `.csv`) in `internal/music/` using Go stdlib only.
    Build the 4-tier matcher (exact relative path -> normalized path suffix with NFC + generic-filename guard + format
    upgrade -> exact ISRC -> normalized tag + duration composite scorer) strictly bounded to `accessutil.Access`
-   readable tracks. Mount `GET /api/v0/music/playlists/{name}/export`, `POST /api/v0/music/playlists/import/preview`,
-   `POST /api/v0/music/playlists/import`, and `POST /api/v0/music/playlists/{name}/relink`, with fuzz tests on every
+   readable tracks. Mount `GET /api/v1/music/playlists/{name}/export`, `POST /api/v1/music/playlists/import/preview`,
+   `POST /api/v1/music/playlists/import`, and `POST /api/v1/music/playlists/{name}/relink`, with fuzz tests on every
    parser and cross-account isolation tests.
    **Difficulty: hard (untrusted-file parser safety, 4-tier matching accuracy without false positives, and strict per-user access isolation).**
 

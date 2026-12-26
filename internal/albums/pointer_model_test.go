@@ -140,7 +140,7 @@ func (f *pointerFixture) do(method, path, body string, out any) int {
 	return w.Code
 }
 
-func albumPath(id int64) string { return "/api/v0/albums/" + strconv.FormatInt(id, 10) }
+func albumPath(id int64) string { return "/api/v1/albums/" + strconv.FormatInt(id, 10) }
 
 func photoBody(p string) string { return `{"relPath":"` + p + `"}` }
 
@@ -175,7 +175,7 @@ func (f *pointerFixture) items(album int64, query string) []string {
 func (f *pointerFixture) counts() map[int64]int64 {
 	f.t.Helper()
 	var list []albums.AlbumJSON
-	if code := f.do(http.MethodGet, "/api/v0/albums", "", &list); code != http.StatusOK {
+	if code := f.do(http.MethodGet, "/api/v1/albums", "", &list); code != http.StatusOK {
 		f.t.Fatalf("list albums = %d, want 200", code)
 	}
 	got := map[int64]int64{}

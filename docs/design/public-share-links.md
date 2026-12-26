@@ -273,11 +273,11 @@ Everything here is additive.
 
 | Endpoint | Change |
 | --- | --- |
-| `GET /api/v0/settings/public-links` | Admin only. `enabled`, `state`, `host`, and `message` when something is wrong |
-| `PUT /api/v0/settings/public-links` | Admin only. `{"enabled": true}` |
-| `POST /api/v0/settings/public-links/reset` | Admin only. Makes a new address and breaks the links already sent |
-| `POST`, `PATCH /api/v0/shares` | Accept `public`. Refused with 409 when the feature is off, 400 when the link would never expire |
-| `POST`, `PATCH /api/v0/albums/{id}/guest-upload-links` | The same |
+| `GET /api/v1/settings/public-links` | Admin only. `enabled`, `state`, `host`, and `message` when something is wrong |
+| `PUT /api/v1/settings/public-links` | Admin only. `{"enabled": true}` |
+| `POST /api/v1/settings/public-links/reset` | Admin only. Makes a new address and breaks the links already sent |
+| `POST`, `PATCH /api/v1/shares` | Accept `public`. Refused with 409 when the feature is off, 400 when the link would never expire |
+| `POST`, `PATCH /api/v1/albums/{id}/guest-upload-links` | The same |
 | Both lists | Each link gains `public` and, when it is public, `url`: the full address to copy |
 
 `state` is one of `off`, `connecting`, `getting_certificate`, `on`, `unreachable` and `replaced`. The server returns
@@ -370,7 +370,7 @@ thousands do not arrive at once.
 3. **Accounts and domain.** Needs a person, and the approvals take time, so it starts early.
 4. **Infrastructure.** Done when a test Quark's link opens from a phone on mobile data and the relay's log holds no
    visitor address.
-5. **Listener.** Done when the route-list test passes, `/`, `/api/v0/auth/login` and `/health` answer 404 on the public
+5. **Listener.** Done when the route-list test passes, `/`, `/api/v1/auth/login` and `/health` answer 404 on the public
    name, a forged `X-Forwarded-For` changes nothing, and a certificate is issued and renewed against Let's Encrypt's
    test server, [Pebble](https://github.com/letsencrypt/pebble).
 6. **Per-link choice.** Done when a link that existed before the upgrade answers 404 on the public name, and no path

@@ -91,7 +91,7 @@ func (h lookupHarness) send(t *testing.T, method, path string, body, out any) in
 		reader = bytes.NewReader(encoded)
 	}
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(method, "/api/v0/music/lyrics/lookup"+path, reader)
+	req := httptest.NewRequest(method, "/api/v1/music/lyrics/lookup"+path, reader)
 	req.Header.Set("Content-Type", "application/json")
 	h.engine.ServeHTTP(w, req)
 	if w.Code == http.StatusOK && out != nil {

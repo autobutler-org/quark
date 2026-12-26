@@ -26,20 +26,20 @@ func TestRawSecrets_UpdateTheApp(t *testing.T) {
 		path string
 		body map[string]string
 	}{
-		{"/api/v0/auth/login", map[string]string{"username": "bob", "password": "original-password"}},
-		{"/api/v0/auth/login", map[string]string{"username": "old", "password": "old-password"}},
-		{"/api/v0/auth/login", map[string]string{"username": "nobody", "password": "anything"}},
-		{"/api/v0/auth/setup", map[string]string{"username": "owner", "password": "long-enough"}},
-		{"/api/v0/auth/setup", map[string]string{"username": "owner", "password": "long-enough", "authKey": key}},
-		{"/api/v0/auth/request-account", map[string]string{"username": "asker", "password": "long-enough"}},
-		{"/api/v0/auth/request-account", map[string]string{"username": "asker", "password": "long-enough", "authKey": key, "recoveryKey": recoveryKey}},
-		{"/api/v0/auth/recover", map[string]string{"username": "bob", "recoveryPhrase": "bob-phrase", "newPassword": "brand-new-password"}},
-		{"/api/v0/auth/recover", map[string]string{"username": "bob", "recoveryPhrase": "bob-phrase", "newAuthKey": key}},
-		{"/api/v0/auth/recover", map[string]string{"username": "bob", "recoveryKey": recoveryKey, "newPassword": "brand-new-password"}},
-		{"/api/v0/auth/recover", map[string]string{"username": "bob", "recoveryPhrase": "bob-phrase", "recoveryKey": recoveryKey, "newAuthKey": key}},
-		{"/api/v0/auth/recover", map[string]string{"username": "old", "recoveryPhrase": "old-phrase", "newPassword": "brand-new-password"}},
-		{"/api/v0/auth/recover", map[string]string{"username": "old", "recoveryPhrase": "old-phrase", "newAuthKey": key}},
-		{"/api/v0/auth/recover", map[string]string{"username": "old", "recoveryPhrase": "old-phrase", "newRecoveryKey": recoveryKey}},
+		{"/api/v1/auth/login", map[string]string{"username": "bob", "password": "original-password"}},
+		{"/api/v1/auth/login", map[string]string{"username": "old", "password": "old-password"}},
+		{"/api/v1/auth/login", map[string]string{"username": "nobody", "password": "anything"}},
+		{"/api/v1/auth/setup", map[string]string{"username": "owner", "password": "long-enough"}},
+		{"/api/v1/auth/setup", map[string]string{"username": "owner", "password": "long-enough", "authKey": key}},
+		{"/api/v1/auth/request-account", map[string]string{"username": "asker", "password": "long-enough"}},
+		{"/api/v1/auth/request-account", map[string]string{"username": "asker", "password": "long-enough", "authKey": key, "recoveryKey": recoveryKey}},
+		{"/api/v1/auth/recover", map[string]string{"username": "bob", "recoveryPhrase": "bob-phrase", "newPassword": "brand-new-password"}},
+		{"/api/v1/auth/recover", map[string]string{"username": "bob", "recoveryPhrase": "bob-phrase", "newAuthKey": key}},
+		{"/api/v1/auth/recover", map[string]string{"username": "bob", "recoveryKey": recoveryKey, "newPassword": "brand-new-password"}},
+		{"/api/v1/auth/recover", map[string]string{"username": "bob", "recoveryPhrase": "bob-phrase", "recoveryKey": recoveryKey, "newAuthKey": key}},
+		{"/api/v1/auth/recover", map[string]string{"username": "old", "recoveryPhrase": "old-phrase", "newPassword": "brand-new-password"}},
+		{"/api/v1/auth/recover", map[string]string{"username": "old", "recoveryPhrase": "old-phrase", "newAuthKey": key}},
+		{"/api/v1/auth/recover", map[string]string{"username": "old", "recoveryPhrase": "old-phrase", "newRecoveryKey": recoveryKey}},
 	} {
 		w := postJSON(engine, tc.path, tc.body)
 		if w.Code != http.StatusUpgradeRequired || decodeBody(t, w)["error"] != authutil.ErrAppTooOld.Error() {
@@ -59,7 +59,7 @@ func TestRawSecrets_UpdateTheApp(t *testing.T) {
 		}
 	}
 	// The key flows next to them are untouched.
-	if w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "bob", "authKey": key}); w.Code != http.StatusOK {
+	if w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": "bob", "authKey": key}); w.Code != http.StatusOK {
 		t.Errorf("auth key login = %d %s, want 200", w.Code, w.Body)
 	}
 }

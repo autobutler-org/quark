@@ -22,7 +22,7 @@ class ChatPublicKeys {
   /// before it existed, until the account's app publishes one.
   final Uint8List? kemPublicKey;
 
-  /// Reads `GET /api/v0/chat/keys/:userId`.
+  /// Reads `GET /api/v1/chat/keys/:userId`.
   factory ChatPublicKeys.fromJson(Map<String, dynamic> json) {
     final kem = json['kemPublicKey'] as String?;
     return ChatPublicKeys(
@@ -32,8 +32,8 @@ class ChatPublicKeys {
     );
   }
 
-  /// The public keys as `PUT /api/v0/chat/keys/me` and
-  /// `PUT /api/v0/chat/channels/:id/keys/me` take them.
+  /// The public keys as `PUT /api/v1/chat/keys/me` and
+  /// `PUT /api/v1/chat/channels/:id/keys/me` take them.
   Map<String, dynamic> toJson() => {
     'boxPublicKey': base64Encode(boxPublicKey),
     'signPublicKey': base64Encode(signPublicKey),
@@ -69,7 +69,7 @@ class WrappedChatKeys {
   /// The Argon2id cost both wraps used, and the scheme of each.
   final KdfParams kdfParams;
 
-  /// Reads `GET /api/v0/chat/keys/me`.
+  /// Reads `GET /api/v1/chat/keys/me`.
   factory WrappedChatKeys.fromJson(Map<String, dynamic> json) {
     final byPhrase = json['wrappedByPhrase'] as String?;
     final saltRp = json['saltRp'] as String?;
@@ -89,8 +89,8 @@ class WrappedChatKeys {
     );
   }
 
-  /// The body of `PUT /api/v0/chat/keys/me` and of `chatKeys` in
-  /// `POST /api/v0/auth/recover`.
+  /// The body of `PUT /api/v1/chat/keys/me` and of `chatKeys` in
+  /// `POST /api/v1/auth/recover`.
   Map<String, dynamic> toJson() => {
     ...publicKeys.toJson(),
     'wrappedByPassword': base64Encode(byPassword.wrapped),

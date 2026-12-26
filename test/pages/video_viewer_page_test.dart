@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/pages/video_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -13,7 +14,7 @@ import '../support/fake_video_player_platform.dart';
 /// behind it, the browser rejected it, and the controller went erroneous:
 /// the progress bar spun indeterminately and play did nothing.
 void main() {
-  final url = Uri.parse('http://quark.test/api/v0/files/download?token=t');
+  final url = Uri.parse('http://quark.test$apiBasePath/files/download?token=t');
 
   Future<void> pumpPage(WidgetTester tester, Widget page) async {
     await tester.pumpWidget(MaterialApp(home: page));
@@ -63,7 +64,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  final fileUrl = Uri.http('quark.test', '/api/v0/files/download', {
+  final fileUrl = Uri.http('quark.test', '$apiBasePath/files/download', {
     'filePath': 'Movies/clip.mp4',
     'serial': 'USB1',
   });
@@ -241,7 +242,7 @@ void main() {
       tester,
       VideoViewerPage(
         url: Uri.parse(
-          'http://quark.test/api/v0/files/download?filePath=a.mp4&token=t',
+          'http://quark.test$apiBasePath/files/download?filePath=a.mp4&token=t',
         ),
         name: 'clip.mp4',
         canAutoplay: () => false,

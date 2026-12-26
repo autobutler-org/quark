@@ -72,13 +72,13 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 	originalSHA := h.fileSHA(t, rel)
 
 	// 1. Non-RAW JPEG is refused with 422.
-	w := h.do(http.MethodGet, "/api/v0/photos/edit/raw-develop?relPath=shared/a.jpg", "")
+	w := h.do(http.MethodGet, "/api/v1/photos/edit/raw-develop?relPath=shared/a.jpg", "")
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("GET non-RAW = %d %s, want 422", w.Code, w.Body.String())
 	}
 
 	// 2. GET initial state returns empty recipe.
-	w = h.do(http.MethodGet, "/api/v0/photos/edit/raw-develop?relPath="+rel, "")
+	w = h.do(http.MethodGet, "/api/v1/photos/edit/raw-develop?relPath="+rel, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET raw-develop = %d %s", w.Code, w.Body.String())
 	}
@@ -94,7 +94,7 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 	}
 
 	// 3. PUT invalid recipe returns 400.
-	w = h.do(http.MethodPut, "/api/v0/photos/edit/raw-develop", adjustBody(t, map[string]any{
+	w = h.do(http.MethodPut, "/api/v1/photos/edit/raw-develop", adjustBody(t, map[string]any{
 		"relPath": rel,
 		"recipe":  map[string]any{"exposure": 5.0},
 	}))
@@ -104,7 +104,7 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 
 	// 4. PUT valid recipe stores it without modifying the original RAW.
 	recipe := map[string]any{"exposure": 0.75, "warmth": 0.3, "highlights": 0.5}
-	w = h.do(http.MethodPut, "/api/v0/photos/edit/raw-develop", adjustBody(t, map[string]any{
+	w = h.do(http.MethodPut, "/api/v1/photos/edit/raw-develop", adjustBody(t, map[string]any{
 		"relPath": rel,
 		"recipe":  recipe,
 	}))
@@ -116,7 +116,7 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 	}
 
 	// 5. GET now returns the saved recipe.
-	w = h.do(http.MethodGet, "/api/v0/photos/edit/raw-develop?relPath="+rel, "")
+	w = h.do(http.MethodGet, "/api/v1/photos/edit/raw-develop?relPath="+rel, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET after PUT = %d %s", w.Code, w.Body.String())
 	}
@@ -136,13 +136,13 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 	}
 
 	// 6. POST preview returns JPEG bytes reflecting exposure increase.
-	wBase := h.do(http.MethodPost, "/api/v0/photos/edit/raw-develop/preview", adjustBody(t, map[string]any{
+	wBase := h.do(http.MethodPost, "/api/v1/photos/edit/raw-develop/preview", adjustBody(t, map[string]any{
 		"relPath": rel, "maxSide": 24, "recipe": map[string]any{},
 	}))
 	if wBase.Code != http.StatusOK || wBase.Header().Get("Content-Type") != "image/jpeg" {
 		t.Fatalf("POST preview base = %d %q %s", wBase.Code, wBase.Header().Get("Content-Type"), wBase.Body.String())
 	}
-	wBright := h.do(http.MethodPost, "/api/v0/photos/edit/raw-develop/preview", adjustBody(t, map[string]any{
+	wBright := h.do(http.MethodPost, "/api/v1/photos/edit/raw-develop/preview", adjustBody(t, map[string]any{
 		"relPath": rel, "maxSide": 24, "recipe": recipe,
 	}))
 	if wBright.Code != http.StatusOK {
@@ -155,7 +155,7 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 	}
 
 	// 7. POST auto returns a valid recipe.
-	w = h.do(http.MethodPost, "/api/v0/photos/edit/raw-develop/auto", adjustBody(t, map[string]any{
+	w = h.do(http.MethodPost, "/api/v1/photos/edit/raw-develop/auto", adjustBody(t, map[string]any{
 		"relPath": rel,
 	}))
 	if w.Code != http.StatusOK {
@@ -163,7 +163,7 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 	}
 
 	// 8. POST export saves a new JPEG copy, records owner, and keeps RAW untouched.
-	w = h.do(http.MethodPost, "/api/v0/photos/edit/raw-develop/export", adjustBody(t, map[string]any{
+	w = h.do(http.MethodPost, "/api/v1/photos/edit/raw-develop/export", adjustBody(t, map[string]any{
 		"relPath": rel,
 		"recipe":  recipe,
 	}))

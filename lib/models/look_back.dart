@@ -1,6 +1,6 @@
 import 'package:quark/models/paginated_photos_response.dart';
 
-/// One photo of the look-back, as `GET /api/v0/photos/look-back` sends it
+/// One photo of the look-back, as `GET /api/v1/photos/look-back` sends it
 /// (#3497): the photo, how many years back its week is, and whether it was
 /// taken on this very day.
 class LookBackPhoto {

@@ -294,7 +294,7 @@ func newSubsonicFixture(t *testing.T) *subsonicFixture {
 	// Mint music:subsonic device passwords through the real shared device-passwords API.
 	mintSubsonicPW := func(sessionToken, authKey, label string) string {
 		t.Helper()
-		w := testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", sessionToken, map[string]string{
+		w := testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", sessionToken, map[string]string{
 			"label":    label,
 			"scope":    authutil.ScopeMusicSubsonic,
 			"password": authKey,
@@ -690,10 +690,10 @@ func TestOpenSubsonicClientFlowsAndBrowse(t *testing.T) {
 		t.Fatalf("getPlaylist = %+v", pl.SubsonicResponse.Playlist)
 	}
 
-	// 10. Setup info endpoint under /api/v0/opensubsonic/info.
-	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v0/opensubsonic/info", f.aliceToken, nil)
+	// 10. Setup info endpoint under /api/v1/opensubsonic/info.
+	w = testkit.DoBearer(f.engine, http.MethodGet, "/api/v1/opensubsonic/info", f.aliceToken, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v0/opensubsonic/info status = %d (%s)", w.Code, w.Body.String())
+		t.Fatalf("GET /api/v1/opensubsonic/info status = %d (%s)", w.Code, w.Body.String())
 	}
 	info := testkit.DecodeJSON[opensubsonic.SetupInfo](t, w)
 	if info.Scope != authutil.ScopeMusicSubsonic || info.Username != "alice" || len(info.Addresses) < 2 || len(info.Guides) < 2 {
@@ -927,16 +927,16 @@ func TestOpenSubsonicAuthIsolationAndSecurity(t *testing.T) {
 		t.Fatalf("session cookie/Bearer authenticated /rest/ping: %+v", r.SubsonicResponse)
 	}
 
-	// 6. music:subsonic device password cannot open /api/v0/* routes.
-	apiReq := httptest.NewRequest(http.MethodGet, "/api/v0/music/tracks", nil)
+	// 6. music:subsonic device password cannot open /api/v1/* routes.
+	apiReq := httptest.NewRequest(http.MethodGet, "/api/v1/music/tracks", nil)
 	apiReq.SetBasicAuth("alice", f.aliceSubPW)
 	w = testkit.Serve(f.engine, apiReq)
 	if w.Code != http.StatusUpgradeRequired && w.Code != http.StatusUnauthorized {
-		t.Fatalf("subsonic password on /api/v0/music/tracks status = %d, want 401/426", w.Code)
+		t.Fatalf("subsonic password on /api/v1/music/tracks status = %d, want 401/426", w.Code)
 	}
 
 	// 7. Isolated SubsonicLoginGuard: 5 failures lock out /rest/* (429 + Retry-After)
-	// without locking Alice out of /api/v0/auth/login!
+	// without locking Alice out of /api/v1/auth/login!
 	lockIP := "10.0.0.99:5555"
 	for range 5 {
 		w := doSubsonicGET(f.engine, "/rest/ping", tokenParams("alice", "0000-0000-0000-0000-0000", "Symfonium", "json", nil), lockIP)
@@ -946,8 +946,8 @@ func TestOpenSubsonicAuthIsolationAndSecurity(t *testing.T) {
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("expected 429 + Retry-After after 5 subsonic failures, got %d (Retry-After=%q)", w.Code, w.Header().Get("Retry-After"))
 	}
-	// Main /api/v0/auth/login from the same IP still succeeds!
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/v0/auth/login", strings.NewReader(fmt.Sprintf(`{"username":"alice","authKey":%q}`, dbtest.AuthKey("alice-pw"))))
+	// Main /api/v1/auth/login from the same IP still succeeds!
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(fmt.Sprintf(`{"username":"alice","authKey":%q}`, dbtest.AuthKey("alice-pw"))))
 	loginReq.Header.Set("Content-Type", "application/json")
 	loginReq.RemoteAddr = lockIP
 	w = testkit.Serve(f.engine, loginReq)

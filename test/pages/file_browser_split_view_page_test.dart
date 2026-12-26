@@ -8,6 +8,7 @@ import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/pages/code_viewer_page.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
@@ -31,7 +32,7 @@ void main() {
   late FakeIoQuark quark;
 
   FakeIoQuark buildQuark() => FakeIoQuark((method, url) async {
-    if (url.path.endsWith('/api/v0/files/stat')) {
+    if (url.path.endsWith('$apiBasePath/files/stat')) {
       final path = url.queryParameters['filePath'] ?? '';
       final isFile = path.endsWith('.txt');
       return (
@@ -43,7 +44,7 @@ void main() {
         }),
       );
     }
-    if (url.path.endsWith('/api/v0/files')) {
+    if (url.path.endsWith('$apiBasePath/files')) {
       final rootDir = url.queryParameters['rootDir'] ?? '';
       if (rootDir == 'work') {
         return (
@@ -79,7 +80,7 @@ void main() {
         ]),
       );
     }
-    if (url.path.endsWith('/api/v0/files/download')) {
+    if (url.path.endsWith('$apiBasePath/files/download')) {
       final path = url.queryParameters['filePath'] ?? '';
       if (path == 'work/report.txt') {
         return (status: 200, body: 'Report body contents\n');
@@ -172,13 +173,13 @@ void main() {
         expect(find.byType(FileBrowserSplitView), findsOneWidget);
         expect(find.text('Select a file to preview'), findsOneWidget);
 
-        // Expanding `work` lazily requests `/api/v0/files?rootDir=work`.
+        // Expanding `work` lazily requests `/api/v1/files?rootDir=work`.
         await tester.tap(find.byKey(const ValueKey('file_tree_row_:work')));
         await tester.pumpAndSettle();
         expect(
           quark.requested.where(
             (u) =>
-                u.path.endsWith('/api/v0/files') &&
+                u.path.endsWith('$apiBasePath/files') &&
                 u.queryParameters['rootDir'] == 'work',
           ),
           isNotEmpty,

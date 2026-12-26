@@ -1,4 +1,4 @@
-/// One saved version of a file, as `/api/v0/versions` describes it.
+/// One saved version of a file, as `/api/v1/versions` describes it.
 class FileVersion {
   const FileVersion({
     required this.id,

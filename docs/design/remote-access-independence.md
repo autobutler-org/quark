@@ -116,7 +116,7 @@ Reading the current code shows four concrete details that shape the design:
 1. **Env-var-only control URL:** `internal/settings/remote.go:1248` (`controlURL()`) reads `QUARK_HEADSCALE_URL` and
    `internal/settings/provision.go:152` reads `QUARK_PROVISIONING_URL`. Neither is stored in `settingsutil`, neither
    has an API or UI, and neither can be changed on a NixOS appliance without SSH or rebuilding the system closure.
-2. **Manual auth-key join breaks across reboot:** `POST /api/v0/settings/remote-access` (`internal/settings/handlers.go:55`)
+2. **Manual auth-key join breaks across reboot:** `POST /api/v1/settings/remote-access` (`internal/settings/handlers.go:55`)
    already accepts an optional `authKey` override. However, using it never writes a household credential to
    `settingsutil`. Because `Manager.Enrolled()` (`internal/settings/remote.go:133`) checks `household != "" && token != ""`,
    on the next boot `EnsureStarted()` (`:496`) sees `!m.Enrolled()` and refuses to start `tailscaled`, while
@@ -126,7 +126,7 @@ Reading the current code shows four concrete details that shape the design:
    a compatible custom `QUARK_PROVISIONING_URL`.
 4. **The phone bridge is already control-URL-agnostic, with one migration edge case:**
    `packages/tailnet_flutter/cmd/tsnetbridge/bridge.go` and `tunnel_session.dart` already accept and persist arbitrary
-   `controlUrl` values per host in `hosts/<base64url(host)>/tunnel.json`. However, `GET /api/v0/settings/remote-access`
+   `controlUrl` values per host in `hosts/<base64url(host)>/tunnel.json`. However, `GET /api/v1/settings/remote-access`
    does not return `controlUrl`, and `ConnectionController._ensureDeviceNode` (`lib/controllers/connection_controller.dart:623`)
    only detects a Quark re-enrollment when `stored.quarkAddress != quarkUrl`. If a Quark switches control servers and
    receives the same `100.64.0.x` IP on the new server, already-paired phones will not notice and will stay stuck on
@@ -142,7 +142,7 @@ If `quark.ts.autobutler.org` disappears permanently tomorrow with no migration p
 | **Already-established direct WireGuard session** between a paired phone and Quark | **Briefly** | **Minutes to a few hours** | Once both peers hold each other's WireGuard public key and direct UDP endpoint from the last network map, WireGuard rekeys peer-to-peer every ~2 minutes without contacting Headscale. It breaks the first time either peer's IP or NAT mapping changes (switching Wi-Fi/cellular, router reboot, ISP IP rotation) or either process restarts. |
 | **Phone app restart or failed background resume** | **No** | **Breaks immediately** | `tsnetbridge`'s `upNode()` calls `srv.Up(ctx)` (`bridge.go:224`, 60 s timeout), which waits for control to authenticate and fetch the network map. `resumeTunnelNode()` (`tunnel_resume.dart:54`) restarts the node whenever the proxy health probe fails after returning from the background. |
 | **Quark reboot or `Disable` then `Enable`** | **No** | **Breaks immediately** | Re-enrolling needs `/provision`, and cold `tailscaled` needs control to distribute updated peer endpoints and DERP maps. |
-| **Pairing a new phone on home Wi-Fi** | **No** | **Breaks immediately** | `POST /api/v0/settings/remote-access/devices` calls `ProvisionAuthKey` against `quark.ts.autobutler.org/provision`. |
+| **Pairing a new phone on home Wi-Fi** | **No** | **Breaks immediately** | `POST /api/v1/settings/remote-access/devices` calls `ProvisionAuthKey` against `quark.ts.autobutler.org/provision`. |
 | **Custom domain (`#1558`)** | **No** | **Breaks with tailnet** | The `CNAME` points to the Headscale MagicDNS name (`docs/custom-domain.md`), which stops resolving or routing once the tailnet dies. |
 
 **Honest takeaway for buyers:** Today, if Autobutler's server disappears without warning, **your home cloud keeps
@@ -235,7 +235,7 @@ A pure WireGuard escape hatch with **zero coordination server, zero relay, and z
        app on iOS, Android, macOS, Windows, or Linux. Inside the tunnel, Quark's app talks to the Quark's private
        WireGuard IP over HTTPS with the locally pinned TLS certificate.
      - **Optional later slice (in-app `wireguard-go`):** On home Wi-Fi, the Quark mobile app generates its WireGuard
-       keypair locally, posts only its **public key** to an authenticated endpoint (`POST /api/v0/settings/remote-access/wg-peers`),
+       keypair locally, posts only its **public key** to an authenticated endpoint (`POST /api/v1/settings/remote-access/wg-peers`),
        and Quark returns `{quarkPublicKey, endpoint, presharedKey, assignedIP, tlsCertSha256}` — zero second app
        required.
 
@@ -394,13 +394,13 @@ set, while the stored setting takes over on appliances managed from the UI.
 **Switching a live Quark from Autobutler to a new control server:**
 
 1. Admin submits the new mode + `controlUrl` (and optional `provisioningUrl` or `authKey`) via
-   `PUT /api/v0/settings/remote-access/config` (admin only, 409 in multi-instance mode).
+   `PUT /api/v1/settings/remote-access/config` (admin only, 409 in multi-instance mode).
 2. Quark calls `Disable()` (`tailscaled` logout), clears the old `remoteAccessHousehold` / `remoteAccessHouseholdToken`
    if the control URL changed, writes the new settings atomically, and calls `Enable()` against the new `controlUrl`.
 3. `Manager.Enrolled()` is updated so `"custom_tailnet"` and manual `"custom_headscale"` count as set up once
    `tailscaled` has saved a node key (`HaveNodeKey == true` or explicit `remoteAccessEnrolled` flag), fixing the
    current boot-time bug where manual-key joins refuse to start after reboot.
-4. `GET /api/v0/settings/remote-access` adds two non-secret fields: `mode` and `controlUrl` (omitting any tokens or
+4. `GET /api/v1/settings/remote-access` adds two non-secret fields: `mode` and `controlUrl` (omitting any tokens or
    keys, preserving `#3613` rules).
 
 ### 2. Paired phones and Linux desktops (`ConnectionController` + `tailnet_flutter`)
@@ -500,7 +500,7 @@ Run the 6-step procedure in `docs/remote-access-path.md` on all four networks re
 4. **Phone tethering / hotspot** (tests double-NAT mobile hotspot).
 
 **Recommended extra control (10 minutes, isolates `#4273`):** On **LTE/5G**, run once with home router UPnP (or UDP
-`41641` port forward) **ON**, and once with it **OFF** (triggering `GET /api/v0/settings/remote-access/paths?refresh=true`
+`41641` port forward) **ON**, and once with it **OFF** (triggering `GET /api/v1/settings/remote-access/paths?refresh=true`
 after toggling). That directly proves how much `#4273` (fixed UDP `41641`) moves cellular connections from `relay` to
 `direct (internet)`.
 
@@ -575,7 +575,7 @@ round trips and a timed 10 MiB download per network and copies them as a redacte
 **Difficulty: hard (infrastructure security, bandwidth cost, and reliability judgment in `iac`).** Size: **S**.
 In `autobutler-org/iac` (`modules/headscale/templates/setup-headscale.bash.tftpl`, `modules/headscale/network.tf`),
 implement Outcome A (enable embedded DERP + STUN on UDP `3478` with `verify_clients: true` and egress monitoring,
-verified via `GET /api/v0/settings/remote-access/paths` and `EmbeddedTunnel.ping()`) or Outcome B (delete the unused
+verified via `GET /api/v1/settings/remote-access/paths` and `EmbeddedTunnel.ping()`) or Outcome B (delete the unused
 UDP `3478` firewall rule and document the rationale in `#3883`/`#4274`).
 
 #### 3. Publish wind-down commitment, open self-hosted Headscale + DERP recipe, and honest site copy
@@ -600,14 +600,14 @@ UDP `3478` firewall rule and document the rationale in `#3883`/`#4274`).
 **Difficulty: hard (cross-package state transitions, `tailscaled` LocalAPI lifecycle, and security validation).** Size: **M**.
 - Store `remoteAccessMode`, `remoteAccessControlUrl`, `remoteAccessProvisioningUrl`, and `remoteAccessAuthMode` in
   `pkg/util/settingsutil/settingsutil.go` (no SQL migration needed).
-- Add admin-only `PUT /api/v0/settings/remote-access/config` (`internal/settings/handlers.go`, `routes.go`) validating
+- Add admin-only `PUT /api/v1/settings/remote-access/config` (`internal/settings/handlers.go`, `routes.go`) validating
   HTTPS URLs (rejecting plaintext HTTP unless explicit dev flag, rejecting loopback/private SSRF targets for
   `provisioningUrl` on appliances unless explicitly allowed).
 - Fix `Manager.Enrolled()` and `EnsureStarted()` (`internal/settings/remote.go`) so manual-key / BYO-tailnet
   enrollments persist and reconnect across reboots, and support `tailscaled`'s interactive `AuthURL` in BYO mode
   without `superviseLogin` tearing it down prematurely.
 - Allow `PairDevice()` / `CanPairDevices()` on `"custom_headscale"` when a `remoteAccessProvisioningUrl` is configured.
-- Include non-secret `mode` and `controlUrl` fields in `GET /api/v0/settings/remote-access` (and regenerate OpenAPI).
+- Include non-secret `mode` and `controlUrl` fields in `GET /api/v1/settings/remote-access` (and regenerate OpenAPI).
 - Cover all transitions (default → custom Headscale → BYO Tailnet → back to default, reboot persistence, SSRF checks)
   with unit and integration tests.
 

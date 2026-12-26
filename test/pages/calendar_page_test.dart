@@ -12,6 +12,7 @@ import 'package:http/testing.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/pages/calendar_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -150,7 +151,7 @@ void main() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
-      if (request.url.path == '/api/v0/admin/users') {
+      if (request.url.path == '$apiBasePath/admin/users') {
         return http.Response(
           jsonEncode([
             {'id': 1, 'username': 'me', 'status': 'active'},
@@ -160,7 +161,7 @@ void main() {
           200,
         );
       }
-      if (request.url.path == '/api/v0/calendar/events/1/move') {
+      if (request.url.path == '$apiBasePath/calendar/events/1/move') {
         if (updateStatus != 200) {
           return http.Response('{"error":"no"}', updateStatus);
         }
@@ -179,7 +180,7 @@ void main() {
           200,
         );
       }
-      if (request.url.path == '/api/v0/calendar/events/1/occurrence') {
+      if (request.url.path == '$apiBasePath/calendar/events/1/occurrence') {
         if (updateStatus != 200) {
           return http.Response('{"error":"no"}', updateStatus);
         }
@@ -199,19 +200,19 @@ void main() {
         return http.Response(jsonEncode({'series': series}), 200);
       }
       if (request.method == 'GET' &&
-          request.url.path == '/api/v0/calendar/events/deleted') {
+          request.url.path == '$apiBasePath/calendar/events/deleted') {
         return http.Response(jsonEncode({'events': deletedEvents}), 200);
       }
       if (request.method == 'POST' &&
           request.url.path.endsWith('/restore') &&
-          request.url.path.startsWith('/api/v0/calendar/events/')) {
+          request.url.path.startsWith('$apiBasePath/calendar/events/')) {
         final id = int.parse(request.url.pathSegments[4]);
         if (id == 1) plumberDeleted = false;
         deletedEvents.removeWhere((e) => e['id'] == id);
         return http.Response(jsonEncode(plumber()), 200);
       }
       if (request.method == 'DELETE' &&
-          request.url.path.startsWith('/api/v0/calendar/events/')) {
+          request.url.path.startsWith('$apiBasePath/calendar/events/')) {
         final id = int.parse(request.url.pathSegments[4]);
         if (id == 1) {
           plumberDeleted = true;
@@ -226,7 +227,7 @@ void main() {
         }
         return http.Response('', 204);
       }
-      if (request.url.path == '/api/v0/calendar/events/1') {
+      if (request.url.path == '$apiBasePath/calendar/events/1') {
         if (request.method == 'PUT' && updateStatus == 200) {
           plumberSaved = {
             ...plumber(),
@@ -235,10 +236,10 @@ void main() {
         }
         return http.Response(jsonEncode(plumber()), updateStatus);
       }
-      if (request.url.path == '/api/v0/settings/me') {
+      if (request.url.path == '$apiBasePath/settings/me') {
         return http.Response(jsonEncode(mySettings), 200);
       }
-      if (request.url.path == '/api/v0/calendar/people') {
+      if (request.url.path == '$apiBasePath/calendar/people') {
         return http.Response(
           jsonEncode({
             'people': [
@@ -249,7 +250,7 @@ void main() {
           200,
         );
       }
-      if (request.url.path == '/api/v0/calendar/followed') {
+      if (request.url.path == '$apiBasePath/calendar/followed') {
         return http.Response(
           jsonEncode({
             'calendars': [
@@ -260,14 +261,14 @@ void main() {
           200,
         );
       }
-      if (request.url.path == '/api/v0/calendar/events/search') {
+      if (request.url.path == '$apiBasePath/calendar/events/search') {
         final q = request.url.queryParameters['q'] ?? '';
         if (searchResponder != null) {
           return searchResponder!(q);
         }
         return http.Response(jsonEncode({'results': const []}), 200);
       }
-      if (request.url.path == '/api/v0/calendar/events') {
+      if (request.url.path == '$apiBasePath/calendar/events') {
         if (request.method == 'POST') {
           return http.Response(jsonEncode(event(9, 'Dentist', 10)), 201);
         }
@@ -350,7 +351,7 @@ void main() {
 
   List<http.Request> listCalls() => [
     for (final r in requests)
-      if (r.method == 'GET' && r.url.path == '/api/v0/calendar/events') r,
+      if (r.method == 'GET' && r.url.path == '$apiBasePath/calendar/events') r,
   ];
 
   for (final (name, size) in [
@@ -624,7 +625,7 @@ void main() {
           requests.where(
             (r) =>
                 r.method == 'DELETE' &&
-                r.url.path == '/api/v0/calendar/events/1',
+                r.url.path == '$apiBasePath/calendar/events/1',
           ),
           hasLength(1),
         );
@@ -1084,7 +1085,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final post = requests.lastWhere(
-      (r) => r.method == 'POST' && r.url.path == '/api/v0/calendar/events',
+      (r) => r.method == 'POST' && r.url.path == '$apiBasePath/calendar/events',
     );
     final body = jsonDecode(post.body) as Map<String, dynamic>;
     expect(body['people'], ['me', 'sam']);
@@ -1546,7 +1547,7 @@ void main() {
         final put = requests.lastWhere(
           (r) =>
               r.method == 'PUT' &&
-              r.url.path == '/api/v0/calendar/events/1/occurrence',
+              r.url.path == '$apiBasePath/calendar/events/1/occurrence',
         );
         expect(put.url.queryParameters['scope'], 'following');
         expect(
@@ -1595,7 +1596,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         requests.where(
-          (r) => r.url.path == '/api/v0/calendar/events/1/occurrence',
+          (r) => r.url.path == '$apiBasePath/calendar/events/1/occurrence',
         ),
         isEmpty,
       );
@@ -1636,7 +1637,7 @@ void main() {
         final del = requests.lastWhere(
           (r) =>
               r.method == 'DELETE' &&
-              r.url.path == '/api/v0/calendar/events/1/occurrence',
+              r.url.path == '$apiBasePath/calendar/events/1/occurrence',
         );
         expect(del.url.queryParameters['scope'], 'all');
         expect(find.byType(CalendarEventEditor), findsNothing);
@@ -1806,7 +1807,7 @@ void main() {
         requests.where(
           (r) =>
               r.method == 'POST' &&
-              r.url.path == '/api/v0/calendar/events/1/restore',
+              r.url.path == '$apiBasePath/calendar/events/1/restore',
         ),
         hasLength(1),
       );
@@ -1835,7 +1836,7 @@ void main() {
           requests.where(
             (r) =>
                 r.method == 'POST' &&
-                r.url.path == '/api/v0/calendar/events/1/restore',
+                r.url.path == '$apiBasePath/calendar/events/1/restore',
           ),
           hasLength(1),
         );
@@ -1895,7 +1896,7 @@ void main() {
           requests.where(
             (r) =>
                 r.method == 'POST' &&
-                r.url.path == '/api/v0/calendar/events/1/restore',
+                r.url.path == '$apiBasePath/calendar/events/1/restore',
           ),
           hasLength(1),
         );
@@ -1944,7 +1945,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final put = requests.lastWhere(
-          (r) => r.method == 'PUT' && r.url.path == '/api/v0/calendar/events/1',
+          (r) =>
+              r.method == 'PUT' &&
+              r.url.path == '$apiBasePath/calendar/events/1',
         );
         final body = jsonDecode(put.body) as Map<String, dynamic>;
         expect(body['private'], isFalse);

@@ -11,10 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// statPath calls GET /api/v0/files/stat and returns the decoded JSON body.
+// statPath calls GET /api/v1/files/stat and returns the decoded JSON body.
 func statPath(t *testing.T, engine *gin.Engine, filePath string) (map[string]any, int) {
 	t.Helper()
-	url := fmt.Sprintf("/api/v0/files/stat?filePath=%s", filePath)
+	url := fmt.Sprintf("/api/v1/files/stat?filePath=%s", filePath)
 	w := doRequest(engine, http.MethodGet, url, nil, "")
 	if w.Code == http.StatusOK {
 		var result map[string]any

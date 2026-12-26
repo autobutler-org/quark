@@ -35,7 +35,7 @@ below land.
   `.iges`, and `.igs` return null and fall back to the generic file view.
 - **3D model thumbnails today.** The server never renders 3D models: `internal/thumbnails/routes.go` answers `404`
   with `"clientRender": true`, and the client renders a 400 px PNG off-screen (`lib/services/model_thumbnails.dart`)
-  from the parsed `QuarkModelMesh` and uploads it via `PUT /api/v0/thumbnails/*`.
+  from the parsed `QuarkModelMesh` and uploads it via `PUT /api/v1/thumbnails/*`.
 - **Agreed CAD pipeline (#3230).** [`docs/architecture/cad-formats.md`](../architecture/cad-formats.md) settled the
   contract: the viewer stays on `QuarkModelMesh` fed binary STL, and tessellation runs on the Quark in a short-lived
   child process writing to `<data>/cache/models/`, served with `http.ServeContent`, bounded on input size, output

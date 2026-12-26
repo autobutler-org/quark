@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 /// One category of content that converting a video into a target format will
-/// not carry across, as reported in `GET /api/v0/videos/transcode/formats`.
+/// not carry across, as reported in `GET /api/v1/videos/transcode/formats`.
 @immutable
 class TranscodeDrop {
   const TranscodeDrop({
@@ -36,7 +36,7 @@ class TranscodeDrop {
 }
 
 /// A video format the Quark can convert to, as
-/// `GET /api/v0/videos/transcode/formats` lists it.
+/// `GET /api/v1/videos/transcode/formats` lists it.
 @immutable
 class TranscodeFormat {
   const TranscodeFormat({

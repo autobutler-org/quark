@@ -15,7 +15,7 @@ Old links still work: `/settings/general` opens `/settings/device` (where backen
 and `/settings/features` open `/settings/maintenance`, and `/admin/<tab>` opens `/settings/<tab>`.
 
 The list has three groups, with live status lines and count badges drawn from local state and one lightweight summary
-call (`GET /api/v0/settings/summary`). **For you**: Account, Appearance, Notifications, Apps, and This device.
+call (`GET /api/v1/settings/summary`). **For you**: Account, Appearance, Notifications, Apps, and This device.
 **This Quark**, under the line "Changes here apply to the whole household.": People ([users.md](users.md)), Storage
 and backups ([storage-devices.md](storage-devices.md)), Health ([health.md](health.md)), Jobs ([jobs.md](jobs.md)),
 Network and remote access, and Updates and maintenance. **Help**: About. Every **This Quark** section but Jobs is
@@ -450,12 +450,12 @@ Access takes both admin actions: a key with the switch off lets no one in, and t
 in. There is no password login on the appliance, at the console or over SSH: the image sets no password for `quark`
 or `root`, so a keyboard and monitor give no way to sign in.
 
-**Notes:** Admin-only; other accounts don't see the section, and `/api/v0/ssh/*` answers them 403. Keys live in
+**Notes:** Admin-only; other accounts don't see the section, and `/api/v1/ssh/*` answers them 403. Keys live in
 `/var/lib/quark/.ssh/authorized_keys`.
 
 ### JN-ST-025: Repair the installation
 
-**Retired.** #4683 removed **Repair installation**, the `/api/v0/admin/repair` routes and `quark install`,
+**Retired.** #4683 removed **Repair installation**, the `/api/v1/admin/repair` routes and `quark install`,
 whose setup the repair reapplied. Nothing replaces it: a NixOS appliance's system is declarative and changes only
 through an OTA update. The steps below describe the removed feature.
 
@@ -479,7 +479,7 @@ through an OTA update. The steps below describe the removed feature.
   `sudo quark install`. After running it, the button appears.
 - On a Quark that is not Linux or not the installed service, the section does not appear at all.
 
-**Notes:** Admin-only; other accounts don't see the section, and `/api/v0/admin/repair` answers them 403. The button
+**Notes:** Admin-only; other accounts don't see the section, and `/api/v1/admin/repair` answers them 403. The button
 asks for a restart and nothing more: no new privileges or sudoers entries.
 
 ### JN-ST-026: Delete your account
@@ -746,7 +746,7 @@ The Quark has at least one feature still in beta.
   enforces the same 1 MiB cap before anything leaves the app.
 - Before an entry is written, and again before it is sent, saved or copied, `redactLogText` replaces anything shaped
   like a credential (a token, a password, an `Authorization` header, or an API/auth/vault/private key) with
-  `[redacted]`, quoted text with `"[text]"`, a folder path with `[path]`, a URL's path after `/api/v0/<area>` with
+  `[redacted]`, quoted text with `"[text]"`, a folder path with `[path]`, a URL's path after `/api/v1/<area>` with
   `/[path]`, and a file name with a known extension with `[file]`. A secret with no label, quotes or extension cannot be
   recognized.
 - Only `AppLog.readForSharing()` output is ever shared or saved, never the raw log file. Nothing is sent in the
@@ -884,7 +884,7 @@ systemd, as on the NixOS appliance, or in a container with a restart policy and 
 - On a Quark nothing would start again (a container without `QUARK_RESTART_SUPERVISED`, `quark serve` by hand), the
   section does not appear at all.
 
-**Notes:** Admin-only; other accounts don't see the section, and `/api/v0/admin/restart` answers them 403.
+**Notes:** Admin-only; other accounts don't see the section, and `/api/v1/admin/restart` answers them 403.
 
 ---
 
@@ -969,8 +969,8 @@ systemd, as on the NixOS appliance, or in a container with a restart policy and 
 - If the Quark cannot reach the catalog, the card says "Your Quark couldn't reach the map download site. Check its
   internet connection and try again."
 
-**Notes:** Admin-only; other accounts don't see the card, and `/api/v0/photos/map-packs` and the install and remove
-calls answer them 403. Anyone may read which map is installed (`GET /api/v0/photos/map-pack`).
+**Notes:** Admin-only; other accounts don't see the card, and `/api/v1/photos/map-packs` and the install and remove
+calls answer them 403. Anyone may read which map is installed (`GET /api/v1/photos/map-pack`).
 
 ---
 
@@ -1089,7 +1089,7 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 
 **Notes:**
 
-- `GET /api/v0/identity` lets a client check the ID: it signs a random challenge the client sends with the Quark's
+- `GET /api/v1/identity` lets a client check the ID: it signs a random challenge the client sends with the Quark's
   key, needs no session, and shares the sign-in rate limit. The apps and the browser extension do not check it yet.
 
 ---
@@ -1147,9 +1147,9 @@ Network (`/settings/network`).
 
 **Notes:**
 
-- Admin-only; non-admin accounts do not see the card, and `/api/v0/settings/custom-domain` answers them 403.
-- On an older Quark that does not serve `/api/v0/settings/custom-domain` (404), the card hides cleanly.
-- Live verification runs on demand (`GET /api/v0/settings/custom-domain`) with a short timeout rather than caching past
+- Admin-only; non-admin accounts do not see the card, and `/api/v1/settings/custom-domain` answers them 403.
+- On an older Quark that does not serve `/api/v1/settings/custom-domain` (404), the card hides cleanly.
+- Live verification runs on demand (`GET /api/v1/settings/custom-domain`) with a short timeout rather than caching past
   results, so later DNS changes are detected immediately.
 
 ---
@@ -1172,7 +1172,7 @@ Network (`/settings/network`).
 
 - Step 1 opens `/settings/import` with a back button and shows six selectable providers: Google Takeout, Apple iCloud, Amazon Photos, Microsoft OneDrive, Dropbox, and Other .zip archive.
 - Step 3 lists each queued `.zip` with its human-readable size and a remove button, warns if any non-zip file is dropped or picked, and explains Google Takeout handling before starting.
-- Step 4 streams large archives in chunks with file count and byte/percent progress, then dispatches the Quark's Google Takeout importer (`POST /api/v0/photos/takeout-imports`) and tracks the job's live progress.
+- Step 4 streams large archives in chunks with file count and byte/percent progress, then dispatches the Quark's Google Takeout importer (`POST /api/v1/photos/takeout-imports`) and tracks the job's live progress.
 - When finished, Step 4 shows the destination folder (`<folder>/Google Photos`) and offers **Open in Photos**, **Open in Files**, and **Import more**.
 - An admin's folder is at the top of the chosen drive. An account that is not an admin is offered built-in storage alone, and its folder goes in its home, `users/<name>/<folder>`, the only place it may write (#5140); Step 4 shows that path and **Open in Files** opens it.
 
@@ -1258,7 +1258,7 @@ is downloaded: Settings › Maintenance › Updates (`/settings/maintenance/upda
 - **Restart device** does not appear when no update is ready. **Restart Quark** (JN-ST-039) restarts only the app, so it
   does not finish an update.
 
-**Notes:** Admin-only; `/api/v0/updates/restart-device` answers other accounts 403. How updates are staged and undone is
+**Notes:** Admin-only; `/api/v1/updates/restart-device` answers other accounts 403. How updates are staged and undone is
 in [nixos-ota.md](../architecture/nixos-ota.md).
 
 ---
@@ -1315,7 +1315,7 @@ home and away, on every platform; a member can run it.
   network check. An admin's report also carries the Quark's network check. It holds no keys, names or addresses.
 - A check that fails says it couldn't check the connection, and keeps the earlier results.
 
-**Notes:** The download is `GET /api/v0/settings/remote-access/measure`, random bytes the app counts and throws away,
+**Notes:** The download is `GET /api/v1/settings/remote-access/measure`, random bytes the app counts and throws away,
 stopped after 20 seconds on a slow connection. The route and the round trips inside remote access come from the device's
 own node, so a browser and the macOS and Windows apps report the speed and the answer time only. This is the in-app form
 of the measurement in [remote-access-path.md](../remote-access-path.md) (#4469).
@@ -1355,8 +1355,8 @@ switch; any member for the device passwords.
 - Nothing a person reads says WebDAV, Basic auth or a vendor's name, apart from the menu item an Android file app
   itself calls **WebDAV server**.
 
-**Notes:** `GET /api/v0/webdav/info`, `PUT /api/v0/settings/network-drive` (admin only) and
-`/api/v0/auth/device-passwords` with the scopes `dav:read-write` and `dav:read` (#5438). Backed by
+**Notes:** `GET /api/v1/webdav/info`, `PUT /api/v1/settings/network-drive` (admin only) and
+`/api/v1/auth/device-passwords` with the scopes `dav:read-write` and `dav:read` (#5438). Backed by
 `NetworkDriveService`, `NetworkDriveController`, `NetworkDriveSection`, `OpdsSetupSection` with
 `DeviceAppSetupConfig.networkDrive`, `WebdavMountGuideCard`, and the `quark_widgets` components
 `NetworkDriveSwitchCard`, `OpdsSetupSectionCard`, `OpdsSetupCreateDialog` and `OpdsSetupRevealDialog` (#5442). A USB

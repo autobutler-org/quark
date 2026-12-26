@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -95,7 +96,7 @@ void main() {
       MockClient((request) async {
         sent.add(request);
         final path = request.url.path;
-        if (path == '/api/v0/storage/devices/status') {
+        if (path == '$apiBasePath/storage/devices/status') {
           return http.Response(
             jsonEncode({
               'devices': [...others, deviceJson],
@@ -103,13 +104,13 @@ void main() {
             200,
           );
         }
-        if (path == '/api/v0/storage/devices/role') {
+        if (path == '$apiBasePath/storage/devices/role') {
           return http.Response(
             jsonEncode({'serial': 'USB1', 'role': 'default-storage'}),
             200,
           );
         }
-        if (path == '/api/v0/storage/devices/snapshot-backup') {
+        if (path == '$apiBasePath/storage/devices/snapshot-backup') {
           return http.Response(jsonEncode({'jobId': 'job-1'}), 200);
         }
         return http.Response(jsonEncode({'error': ''}), 404);

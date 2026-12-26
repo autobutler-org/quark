@@ -311,7 +311,7 @@ class SaveToPhoneController extends ChangeNotifier {
   /// a Live Photo's video. A video, or a photo whose metadata cannot be read,
   /// keeps what its listing said, which only means fewer skips.
   ///
-  /// api: GET /api/v0/photos/metadata
+  /// api: GET /api/v1/photos/metadata
   static Future<SaveToPhoneDetails> describeOnQuark(
     SaveToPhoneItem item,
   ) async {
@@ -339,7 +339,7 @@ class SaveToPhoneController extends ChangeNotifier {
   /// under it: what Restore to this phone saves from a phone backup folder.
   /// A file the photo library does not take is left out.
   ///
-  /// api: GET /api/v0/files
+  /// api: GET /api/v1/files
   static Future<List<SaveToPhoneItem>> folderItems(
     String serial,
     String path, {
@@ -377,7 +377,7 @@ class SaveToPhoneController extends ChangeNotifier {
   /// Every photo and video in the album [albumId]: what Restore to this
   /// phone saves from an album.
   ///
-  /// api: GET /api/v0/albums/{id}/items
+  /// api: GET /api/v1/albums/{id}/items
   static Future<List<SaveToPhoneItem>> albumItems(
     int albumId, {
     Future<List<PhotoAlbumItem>> Function(int albumId) listItems =

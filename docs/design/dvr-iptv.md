@@ -229,7 +229,7 @@ only add (#2970).
 ### The app
 
 `AppLiveTV = "livetv"` in `grantableApps`, routes under `/livetv/<tab>` through `tabbedRoutes`, endpoints under
-`/api/v0/livetv` mounted with `mountAppRouters`. The upgrade migration grants it to nobody: a household that
+`/api/v1/livetv` mounted with `mountAppRouters`. The upgrade migration grants it to nobody: a household that
 never adds a TV source never sees a new drawer entry. An admin switches it on per account in Settings > People.
 
 ## Legal and household caveats

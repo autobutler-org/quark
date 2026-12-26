@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'package:quark/models/upload_session_summary.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The account's resumable uploads as the Quark sees them:
-/// `GET /api/v0/files/upload-sessions`, and `DELETE` on one session to cancel
+/// `GET /api/v1/files/upload-sessions`, and `DELETE` on one session to cancel
 /// it from any device.
 ///
 /// A refusal throws [ApiException]: a session's error text is a diagnostic,
@@ -19,9 +20,9 @@ class UploadSessionsService with AuthenticatedService {
 
   /// The caller's sessions, in flight and recently ended.
   ///
-  /// api: GET /api/v0/files/upload-sessions
+  /// api: GET /api/v1/files/upload-sessions
   static Future<UploadSessionList> listSessions() async {
-    final uri = apiBaseUri.resolve('/api/v0/files/upload-sessions');
+    final uri = apiBaseUri.resolve('$apiBasePath/files/upload-sessions');
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to list upload sessions');
@@ -35,10 +36,10 @@ class UploadSessionsService with AuthenticatedService {
   /// Cancels session [sessionId] and drops what it had staged. A 404 means it
   /// had already ended.
   ///
-  /// api: DELETE /api/v0/files/upload-session/{sessionId}
+  /// api: DELETE /api/v1/files/upload-session/{sessionId}
   static Future<void> cancelSession(String sessionId) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/files/upload-session/${Uri.encodeComponent(sessionId)}',
+      '$apiBasePath/files/upload-session/${Uri.encodeComponent(sessionId)}',
     );
     final response = await instance.authenticatedDelete(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {

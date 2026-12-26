@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -81,7 +82,7 @@ void main() {
 
     final request = client.requests.single;
     expect(request.method, 'DELETE');
-    expect(request.url.path, '/api/v0/auth/account');
+    expect(request.url.path, '$apiBasePath/auth/account');
     // Not "account plus some false flags": the appliance-wide aspects are not
     // this call's to send, so they are not in it at all.
     expect(request.url.queryParameters, {'account': 'true'});

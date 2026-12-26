@@ -26,7 +26,7 @@ flowchart TB
         qi["quark_icons<br/>icon font"]
     end
 
-    backend[["Quark backend<br/>/api/v0"]]
+    backend[["Quark backend<br/>/api/v1"]]
 
     main --> router --> pages
     pages --> controllers --> services --> backend
@@ -71,7 +71,7 @@ self-signed certificate on native platforms), bearer auth from `AppSettings`, an
 login. That trust is pinned (#2721): the first self-signed certificate a saved Quark presents has its SHA-256
 stored in `AppSettings`, and every certificate callback — the shared client, the events WebSocket, the media
 proxy, the app-wide `HttpOverrides` — refuses any other through `local_trust_pin_io.dart` until the user picks
-**Forget certificate** on that host. The browser owns TLS on web, so nothing is pinned there. `EventsService` keeps one WebSocket to `/api/v0/events` and rebroadcasts `FileEvent`s to whoever listens.
+**Forget certificate** on that host. The browser owns TLS on web, so nothing is pinned there. `EventsService` keeps one WebSocket to `/api/v1/events` and rebroadcasts `FileEvent`s to whoever listens.
 Anything touching `dart:io` or the browser sits behind a conditional import (`foo_io.dart` / `foo_web.dart` /
 `foo_stub.dart`) — `upload_chunk_source`, `ws_connect`, `local_media_proxy`.
 

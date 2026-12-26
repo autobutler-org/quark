@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/photo_tag.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// Calls `/api/v0/photos/tags` (#3567): the signed-in account's own photo
+/// Calls `/api/v1/photos/tags` (#3567): the signed-in account's own photo
 /// tags, putting them on and taking them off photos, and every account's
 /// tags on one photo.
 ///
@@ -23,7 +24,7 @@ class PhotoTagsService with AuthenticatedService {
 
   /// The account's tags, each with how many photos it can read carry it.
   ///
-  /// api: GET /api/v0/photos/tags
+  /// api: GET /api/v1/photos/tags
   static Future<List<PhotoTag>> listTags() async {
     final response = await instance.authenticatedGet(_tagsUri());
     _check(response, 'list photo tags');
@@ -35,7 +36,7 @@ class PhotoTagsService with AuthenticatedService {
 
   /// Creates a tag named [name], on no photos yet.
   ///
-  /// api: POST /api/v0/photos/tags
+  /// api: POST /api/v1/photos/tags
   static Future<PhotoTag> createTag(String name) async {
     final response = await instance.authenticatedPost(
       _tagsUri(),
@@ -48,7 +49,7 @@ class PhotoTagsService with AuthenticatedService {
 
   /// Renames the account's tag [id] to [name]. The photos keep it.
   ///
-  /// api: PATCH /api/v0/photos/tags/{id}
+  /// api: PATCH /api/v1/photos/tags/{id}
   static Future<PhotoTag> renameTag(int id, String name) async {
     final response = await instance.authenticatedPatch(
       _tagsUri('/$id'),
@@ -62,7 +63,7 @@ class PhotoTagsService with AuthenticatedService {
   /// Deletes the account's tag [id], taking it off every photo. The photos
   /// themselves are untouched.
   ///
-  /// api: DELETE /api/v0/photos/tags/{id}
+  /// api: DELETE /api/v1/photos/tags/{id}
   static Future<void> deleteTag(int id) async {
     final response = await instance.authenticatedDelete(_tagsUri('/$id'));
     _check(response, 'delete photo tag $id');
@@ -72,7 +73,7 @@ class PhotoTagsService with AuthenticatedService {
   /// name the account has no tag for, and takes the tags with the ids in
   /// [remove] off them. A photo the account cannot read is skipped.
   ///
-  /// api: POST /api/v0/photos/tags/apply
+  /// api: POST /api/v1/photos/tags/apply
   static Future<PhotoTagsApplied> applyTags(
     List<PhotoTagTarget> photos, {
     List<String> add = const [],
@@ -99,7 +100,7 @@ class PhotoTagsService with AuthenticatedService {
   /// Every account's tags on [photo], the account's own marked
   /// [PhotoTagOnPhoto.mine]. A photo the account cannot read is a 404.
   ///
-  /// api: GET /api/v0/photos/tags/photo
+  /// api: GET /api/v1/photos/tags/photo
   static Future<List<PhotoTagOnPhoto>> listTagsOnPhoto(
     PhotoTagTarget photo,
   ) async {
@@ -117,7 +118,7 @@ class PhotoTagsService with AuthenticatedService {
 
   /// api: none
   static Uri _tagsUri([String suffix = '']) =>
-      apiBaseUri.resolve('/api/v0/photos/tags$suffix');
+      apiBaseUri.resolve('$apiBasePath/photos/tags$suffix');
 
   /// Throws for a refused [response]. The Quark's text is copy for a 4xx and
   /// a diagnostic for a 5xx.

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
@@ -43,7 +44,7 @@ void main() {
     var isEdited = edited;
     answerWith((request) {
       switch (request.url.path) {
-        case '/api/v0/photos/metadata':
+        case '$apiBasePath/photos/metadata':
           return http.Response(
             jsonEncode({
               'fileName': 'beach.png',
@@ -56,10 +57,10 @@ void main() {
             }),
             200,
           );
-        case '/api/v0/photos/edit/revert':
+        case '$apiBasePath/photos/edit/revert':
           isEdited = false;
           return http.Response('{}', 200);
-        case '/api/v0/files/download':
+        case '$apiBasePath/files/download':
           return http.Response.bytes(bytes, 200);
       }
       return http.Response('{}', 200);
@@ -102,7 +103,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Revert to original?'), findsOneWidget);
     expect(
-      requests.where((r) => r.url.path == '/api/v0/photos/edit/revert'),
+      requests.where((r) => r.url.path == '$apiBasePath/photos/edit/revert'),
       isEmpty,
     );
 
@@ -110,7 +111,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final revert = requests.singleWhere(
-      (r) => r.url.path == '/api/v0/photos/edit/revert',
+      (r) => r.url.path == '$apiBasePath/photos/edit/revert',
     );
     expect(jsonDecode(revert.body), {
       'relPath': 'Trip/beach.png',
@@ -133,7 +134,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      requests.where((r) => r.url.path == '/api/v0/photos/edit/revert'),
+      requests.where((r) => r.url.path == '$apiBasePath/photos/edit/revert'),
       isEmpty,
     );
   });

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/backup_status.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -22,13 +23,13 @@ class PhotoHashesService with AuthenticatedService {
   /// whether the server hash index pass is complete, and the current library
   /// hash epoch (#3701).
   ///
-  /// api: POST /api/v0/photos/known-hashes
+  /// api: POST /api/v1/photos/known-hashes
   static Future<BackupHashesResult> knownHashesStatus(
     List<String> hashes,
   ) async {
     if (hashes.isEmpty) return BackupHashesResult.empty;
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/known-hashes'),
+      apiBaseUri.resolve('$apiBasePath/photos/known-hashes'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({'hashes': hashes}),
     );

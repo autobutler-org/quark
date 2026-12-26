@@ -1753,7 +1753,7 @@ abstract final class Errors {
       "Sample albums can't be changed in demo mode.";
 
   /// Why SSH access can't be managed on this Quark.
-  /// [reason] is the code `GET /api/v0/ssh/status` sends (#2131, #2969).
+  /// [reason] is the code `GET /api/v1/ssh/status` sends (#2131, #2969).
   static String sshUnavailable(String? reason) => switch (reason) {
     'unsupported_os' =>
       'SSH access can only be managed on a Quark running Linux.',
@@ -1769,7 +1769,7 @@ abstract final class Errors {
   };
 
   /// Why remote access can't be managed on this Quark (#2969).
-  /// [reason] is the code `GET /api/v0/settings/remote-access` sends.
+  /// [reason] is the code `GET /api/v1/settings/remote-access` sends.
   static String remoteAccessUnavailable(String? reason) => switch (reason) {
     'multi_instance' =>
       'Remote access is unavailable in multi-instance mode. Route external '
@@ -1778,7 +1778,7 @@ abstract final class Errors {
   };
 
   /// Why the device name can't be changed on this Quark (#2969).
-  /// [reason] is the code `GET /api/v0/hostname` sends.
+  /// [reason] is the code `GET /api/v1/hostname` sends.
   static String hostnameUnavailable(String? reason) => switch (reason) {
     'multi_instance' =>
       'Device name changes are unavailable in multi-instance mode. Manage '
@@ -1787,7 +1787,7 @@ abstract final class Errors {
   };
 
   /// Why restarting Quark from Settings is unavailable (#2969).
-  /// [reason] is the code `GET /api/v0/admin/restart` sends.
+  /// [reason] is the code `GET /api/v1/admin/restart` sends.
   static String restartUnavailable(String? reason) => switch (reason) {
     'multi_instance' =>
       'Restarting an individual instance is unavailable in multi-instance '
@@ -1797,7 +1797,7 @@ abstract final class Errors {
 
   /// Shown on Settings' Storage section when the Quark manages no drives:
   /// in multi-instance mode (#2969) and on a shared host (#5458). [reason] is
-  /// the code `GET /api/v0/storage/devices/status` sends.
+  /// the code `GET /api/v1/storage/devices/status` sends.
   static String storageHardwareUnavailable(String? reason) => switch (reason) {
     'multi_instance' =>
       'Hardware drive management is unavailable in multi-instance mode. Only '

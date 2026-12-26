@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,7 +28,7 @@ void main() {
     expect(
       FilesService.downloadUrl('docs/my report.pdf', serial: 'a1', page: page),
       Uri.parse(
-        'http://127.0.0.1:8087/api/v0/files/download'
+        'http://127.0.0.1:8087$apiBasePath/files/download'
         '?filePath=docs%2Fmy+report.pdf&serial=a1',
       ),
     );
@@ -39,7 +40,7 @@ void main() {
     expect(
       FilesService.downloadUrl('docs/report.pdf', page: page),
       Uri.parse(
-        'https://quark.local/api/v0/files/download?filePath=docs%2Freport.pdf',
+        'https://quark.local$apiBasePath/files/download?filePath=docs%2Freport.pdf',
       ),
     );
   });

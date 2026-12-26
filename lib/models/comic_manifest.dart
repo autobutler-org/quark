@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-/// Metadata for a single page inside a CBZ comic, from `GET /api/v0/books/comic`
+/// Metadata for a single page inside a CBZ comic, from `GET /api/v1/books/comic`
 /// (#4909).
 @immutable
 class ComicPageInfo {
@@ -14,7 +14,7 @@ class ComicPageInfo {
     required this.size,
   });
 
-  /// Reads one page entry from `GET /api/v0/books/comic`.
+  /// Reads one page entry from `GET /api/v1/books/comic`.
   factory ComicPageInfo.fromJson(Map<String, dynamic> json) => ComicPageInfo(
     index: math.max(0, (json['index'] as num?)?.toInt() ?? 0),
     name: json['name']?.toString() ?? '',
@@ -54,7 +54,7 @@ class ComicManifest {
   /// Default per-page byte limit (32 MiB) when the server omits `maxPageBytes`.
   static const int defaultMaxPageBytes = 32 * 1024 * 1024;
 
-  /// Reads the body of `GET /api/v0/books/comic`.
+  /// Reads the body of `GET /api/v1/books/comic`.
   factory ComicManifest.fromJson(Map<String, dynamic> json) {
     final metadata = json['metadata'];
     final metaMap = metadata is Map<String, dynamic>

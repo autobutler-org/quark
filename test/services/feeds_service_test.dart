@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/models/feed.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/feeds_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -81,7 +82,7 @@ void main() {
     mockRespond(200, [_feedJson]);
     final feeds = await FeedsService.listFeeds();
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/feeds');
+    expect(requests.single.url.path, '$apiBasePath/feeds');
     expect(feeds.single.unreadCount, 4);
 
     mockRespond(201, _feedJson);
@@ -95,7 +96,7 @@ void main() {
 
     mockRespond(200, _feedJson);
     final fetched = await FeedsService.getFeed(7);
-    expect(requests.last.url.path, '/api/v0/feeds/7');
+    expect(requests.last.url.path, '$apiBasePath/feeds/7');
     expect(fetched.unreadCount, 4);
 
     mockRespond(200, _feedJson);
@@ -115,7 +116,7 @@ void main() {
     mockRespond(200, {'dismissedCount': 2});
     final dismissed = await FeedsService.dismissNotifications(feedId: 7);
     expect(requests.last.method, 'POST');
-    expect(requests.last.url.path, '/api/v0/feeds/notifications/dismiss');
+    expect(requests.last.url.path, '$apiBasePath/feeds/notifications/dismiss');
     expect(jsonDecode(requests.last.body), {'feedId': 7});
     expect(dismissed, 2);
 
@@ -126,7 +127,7 @@ void main() {
     mockRespond(204);
     await FeedsService.deleteFeed(7);
     expect(requests.last.method, 'DELETE');
-    expect(requests.last.url.path, '/api/v0/feeds/7');
+    expect(requests.last.url.path, '$apiBasePath/feeds/7');
 
     mockRespond(200, {
       'startedAt': '2026-06-15T10:00:00Z',
@@ -147,7 +148,7 @@ void main() {
       ],
     });
     final run = await FeedsService.syncAllFeeds();
-    expect(requests.last.url.path, '/api/v0/feeds/sync');
+    expect(requests.last.url.path, '$apiBasePath/feeds/sync');
     expect(run.newEntries, 2);
 
     mockRespond(200, {
@@ -159,7 +160,7 @@ void main() {
       'failing': false,
     });
     final oneSync = await FeedsService.syncFeed(7);
-    expect(requests.last.url.path, '/api/v0/feeds/7/sync');
+    expect(requests.last.url.path, '$apiBasePath/feeds/7/sync');
     expect(oneSync.newEntries, 1);
   });
 
@@ -189,7 +190,7 @@ void main() {
     mockRespond(200, {..._feedJson, 'published': true});
     await FeedsService.updateFeed(7, groupIds: const [4]);
     expect(requests.last.method, 'PATCH');
-    expect(requests.last.url.path, '/api/v0/feeds/7');
+    expect(requests.last.url.path, '$apiBasePath/feeds/7');
     expect(jsonDecode(requests.last.body), {
       'groupIds': [4],
     });
@@ -202,12 +203,12 @@ void main() {
     mockRespond(204);
     await FeedsService.hideFeed(7);
     expect(requests.last.method, 'PUT');
-    expect(requests.last.url.path, '/api/v0/feeds/7/hidden');
+    expect(requests.last.url.path, '$apiBasePath/feeds/7/hidden');
 
     mockRespond(204);
     await FeedsService.showFeed(7);
     expect(requests.last.method, 'DELETE');
-    expect(requests.last.url.path, '/api/v0/feeds/7/hidden');
+    expect(requests.last.url.path, '$apiBasePath/feeds/7/hidden');
   });
 
   test(
@@ -292,7 +293,7 @@ void main() {
         limit: 25,
         offset: 5,
       );
-      expect(requests.last.url.path, '/api/v0/feeds/entries');
+      expect(requests.last.url.path, '$apiBasePath/feeds/entries');
       expect(requests.last.url.queryParameters, {
         'feedId': '7',
         'folder': '',
@@ -305,13 +306,13 @@ void main() {
 
       mockRespond(200, _entryJson);
       final detail = await FeedsService.getEntry(11);
-      expect(requests.last.url.path, '/api/v0/feeds/entries/11');
+      expect(requests.last.url.path, '$apiBasePath/feeds/entries/11');
       expect(detail.starred, isTrue);
 
       mockRespond(200, _stateJson);
       final updated = await FeedsService.updateEntryState(11, read: true);
       expect(requests.last.method, 'PATCH');
-      expect(requests.last.url.path, '/api/v0/feeds/entries/11/state');
+      expect(requests.last.url.path, '$apiBasePath/feeds/entries/11/state');
       expect(jsonDecode(requests.last.body), {'read': true});
       expect(updated.read, isTrue);
 
@@ -323,7 +324,10 @@ void main() {
         FeedStateOp(entryId: 11, read: true, starred: false),
       ]);
       expect(requests.last.method, 'POST');
-      expect(requests.last.url.path, '/api/v0/feeds/entries/state/reconcile');
+      expect(
+        requests.last.url.path,
+        '$apiBasePath/feeds/entries/state/reconcile',
+      );
       expect(jsonDecode(requests.last.body), {
         'items': [
           {'entryId': 11, 'read': true, 'starred': false},
@@ -339,7 +343,7 @@ void main() {
         before: before,
       );
       expect(requests.last.method, 'POST');
-      expect(requests.last.url.path, '/api/v0/feeds/mark-read');
+      expect(requests.last.url.path, '$apiBasePath/feeds/mark-read');
       expect(jsonDecode(requests.last.body), {
         'feedId': 7,
         'folder': 'News',
@@ -372,7 +376,7 @@ void main() {
     'builds entryImageUrl and fetches entry image bytes with auth headers',
     () async {
       final url = FeedsService.entryImageUrl(11, 'img-key/1');
-      expect(url.path, '/api/v0/feeds/entries/11/images/img-key%2F1');
+      expect(url.path, '$apiBasePath/feeds/entries/11/images/img-key%2F1');
 
       resetSharedHttpClient();
       sharedHttpClientFactory = () => MockClient((request) async {
@@ -386,7 +390,10 @@ void main() {
 
       final bytes = await FeedsService.fetchEntryImage(11, 'img-1');
       expect(requests.last.method, 'GET');
-      expect(requests.last.url.path, '/api/v0/feeds/entries/11/images/img-1');
+      expect(
+        requests.last.url.path,
+        '$apiBasePath/feeds/entries/11/images/img-1',
+      );
       expect(bytes, [0x89, 0x50, 0x4E, 0x47]);
 
       mockRespond(404, {'error': 'feed image not found'});
@@ -413,7 +420,7 @@ void main() {
 
       final exported = await FeedsService.exportOpml();
       expect(requests.last.method, 'GET');
-      expect(requests.last.url.path, '/api/v0/feeds/opml');
+      expect(requests.last.url.path, '$apiBasePath/feeds/opml');
       expect(utf8.decode(exported), sampleXml);
 
       mockRespond(200, {
@@ -441,7 +448,7 @@ void main() {
         utf8.encode(sampleXml),
       );
       expect(requests.last.method, 'POST');
-      expect(requests.last.url.path, '/api/v0/feeds/opml/preview');
+      expect(requests.last.url.path, '$apiBasePath/feeds/opml/preview');
       expect(requests.last.headers['Content-Type'], startsWith('text/x-opml'));
       expect(preview.toAdd, 1);
       expect(preview.duplicates, 1);
@@ -470,7 +477,7 @@ void main() {
       });
       final imported = await FeedsService.importOpml(utf8.encode(sampleXml));
       expect(requests.last.method, 'POST');
-      expect(requests.last.url.path, '/api/v0/feeds/opml/import');
+      expect(requests.last.url.path, '$apiBasePath/feeds/opml/import');
       expect(imported.added, 1);
       expect(imported.failed, 1);
       expect(imported.items.first.feedId, 42);

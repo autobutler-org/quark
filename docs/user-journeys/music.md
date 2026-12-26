@@ -23,7 +23,7 @@ of every drive; see [`docs/architecture/music-library.md`](../architecture/music
 - The app bar's refresh button, beside the brand button, fetches the library again. On a phone, where the bar has
   no refresh button, pulling the list down does.
 
-**Notes:** The list is `GET /api/v0/music/tracks`, every page of it, in album order. Each tab has its own URL
+**Notes:** The list is `GET /api/v1/music/tracks`, every page of it, in album order. Each tab has its own URL
 (`/music/songs`, `/music/albums`, `/music/artists`, `/music/genres`), so reload and Back keep the tab. Rows are
 keyed `music_track_<path>`.
 
@@ -129,7 +129,7 @@ keyed `music_artist_<name>`.
 - Step 2 plays the song as in JN-MU-002.
 - Step 3 brings the tabs back.
 
-**Notes:** `GET /api/v0/music/search`. The field is keyed `music_search`.
+**Notes:** `GET /api/v1/music/search`. The field is keyed `music_search`.
 
 ---
 
@@ -148,7 +148,7 @@ keyed `music_artist_<name>`.
 - An admin also gets a **Scan music** button, which queues a scan (JN-MU-008) and shows the scanning state.
 - When the scan finishes and finds music, the page lists it without a refresh (JN-MU-009).
 
-**Notes:** `GET /api/v0/music/status`: `trackCount` 0 is the empty state, and a `scanJobId` means scanning. The
+**Notes:** `GET /api/v1/music/status`: `trackCount` 0 is the empty state, and a `scanJobId` means scanning. The
 button is keyed `music_scan`.
 
 ---
@@ -167,7 +167,7 @@ button is keyed `music_scan`.
 - The card reads "Scan queued. Its progress shows in Jobs." and the jobs badge shows the scan running.
 - A member can't open Settings › Maintenance, so has no rescan.
 
-**Notes:** `POST /api/v0/music/rescan` (admin only), which answers 202 with the queued job. The button is keyed
+**Notes:** `POST /api/v1/music/rescan` (admin only), which answers 202 with the queued job. The button is keyed
 `rescan_music_button`, the line under it `rescan_music_status`.
 
 ---
@@ -257,7 +257,7 @@ and `music_queue_clear`.
 - **Songs** shows **Recently played** and **Most played** strips at the top, with play counts shown on **Most played** cards.
 - Tapping a history card opens the song in the player with that strip's tracks queued.
 
-**Notes:** #3284. `POST /api/v0/music/plays` records plays per account; `GET /api/v0/music/history?sort=recent|most`
+**Notes:** #3284. `POST /api/v1/music/plays` records plays per account; `GET /api/v1/music/history?sort=recent|most`
 lists readable played tracks. The strips are keyed `music_recent_section` (`music_recent_<id>`) and
 `music_most_section` (`music_most_<id>`).
 
@@ -292,7 +292,7 @@ lists readable played tracks. The strips are keyed `music_recent_section` (`musi
 **Notes:** #4767, #3002. The Quark reads lyrics only from its own files, in this order: the `.lrc` beside the song,
 then its tags (ID3 `SYLT`/`SLT` millisecond frames across all frames, ID3 `USLT`/`ULT`, Vorbis `LYRICS` and
 `UNSYNCEDLYRICS`, MP4 `©lyr`, WAV embedded ID3 tags, and WMA `WM/Lyrics_Synchronised` and `WM/Lyrics`), then a
-`.txt` beside it. Reading lyrics looks nothing up online (JN-MU-027 is the lookup a person asks for). A sidecar above 256 KiB is passed over. `GET /api/v0/music/lyrics`
+`.txt` beside it. Reading lyrics looks nothing up online (JN-MU-027 is the lookup a person asks for). A sidecar above 256 KiB is passed over. `GET /api/v1/music/lyrics`
 also reports `editable` and `canEmbed`; `editable` is what offers the editor (JN-MU-029). The button is keyed `audio_player_lyrics`, the
 layout `music_player_lyrics_sheet` (narrow) or `music_player_lyrics_split` (wide), the compact bar
 `music_compact_playback_bar` (`music_compact_play`), the panel `audio_player_lyrics_view`, its lines
@@ -387,7 +387,7 @@ other.
 - **Off** plays every song at the volume it was made.
 
 **Notes:** #4765. The choice is this device's, kept in its app storage; it starts **Off**. The Quark reads the
-values from each song's own tags (`GET /api/v0/music/gain`) and never measures loudness itself. The options are
+values from each song's own tags (`GET /api/v1/music/gain`) and never measures loudness itself. The options are
 keyed `settings_replay_gain_<off|track|album|auto>`. When one song runs straight into the next (JN-MU-019), the
 next song's leveling applies a moment after it starts, not on its first sample.
 
@@ -421,12 +421,12 @@ more, ideally with chapters in its tags (or a `Book.chapters.txt` beside `Book.m
 
 **Notes:** #2984, #4932. `.m4b` files and detected audiobook folders are excluded from the music library and appear
 in **Books** instead; a folder of audio files that makes one audiobook plays seamlessly across files in deterministic
-natural order via `GET /api/v0/playback/audiobook`, with unified chapters and one account-level resume position stored
-against the folder path. Positions are stored per account on the Quark (`/api/v0/playback`), and started audiobooks
-appear in **Continue listening** (`GET /api/v0/playback/in-progress?kind=audio`), separate from videos' **Continue
+natural order via `GET /api/v1/playback/audiobook`, with unified chapters and one account-level resume position stored
+against the folder path. Positions are stored per account on the Quark (`/api/v1/playback`), and started audiobooks
+appear in **Continue listening** (`GET /api/v1/playback/in-progress?kind=audio`), separate from videos' **Continue
 watching**. Chapters come from a `.chapters.xml`, `.chapters.txt` or `.chapters.vtt` file beside the audio first, then
 from its tags: ID3 chapter frames in an MP3, the Nero `chpl` chapter list of an M4A or M4B, or an M4B's QuickTime
-chapter track (`tref`/`chap`) when no `chpl` list is present (`GET /api/v0/playback/chapters`). The row is keyed
+chapter track (`tref`/`chap`) when no `chpl` list is present (`GET /api/v1/playback/chapters`). The row is keyed
 `audio_player_chapter_bar`, its parts `music_chapter_bar_previous`, `music_chapter_bar_next` and
 `music_chapter_bar_title`.
 
@@ -455,7 +455,7 @@ chapter track (`tref`/`chap`) when no `chpl` list is present (`GET /api/v0/playb
 - The bookmark lists with its time and note, and picking it jumps there. The other account sees none of them.
 - The system's skip controls move back 15 and forward 30 seconds.
 
-**Notes:** #4931. Bookmarks are stored per account on the Quark (`/api/v0/playback/bookmarks`), at most 500 a file,
+**Notes:** #4931. Bookmarks are stored per account on the Quark (`/api/v1/playback/bookmarks`), at most 500 a file,
 with notes of up to 500 characters. The speed is kept on the device. The row is keyed
 `audio_player_audiobook_controls`, its buttons `music_audiobook_skip_back`, `music_audiobook_skip_forward`,
 `music_audiobook_sleep`, `music_audiobook_add_bookmark` and `music_audiobook_bookmarks`.
@@ -553,8 +553,8 @@ a minute or two long, in a folder the account may write. A second account may on
   phone with no decoder for the format, and a browser given a compressed recording longer than 15 minutes.
 
 **Notes:** #4929. The Quark decodes no audio (#2378), so the app measures a WAV itself, streaming it once and
-keeping only 512 peaks, and uploads them as the file's `peaks` part (`PUT /api/v0/thumbnails/{filePath}`). It reads
-them back with `GET /api/v0/thumbnails/{filePath}?size=peaks`, which answers 404 with `clientRender` until someone
+keeping only 512 peaks, and uploads them as the file's `peaks` part (`PUT /api/v1/thumbnails/{filePath}`). It reads
+them back with `GET /api/v1/thumbnails/{filePath}?size=peaks`, which answers 404 with `clientRender` until someone
 who may write the file has measured it. A reading account that opens a WAV nobody measured measures it for itself and
 keeps nothing. An `.m4a` or `.opus` of up to 32 MiB is measured with the decoder the platform ships, not a bundled
 one: `decodeAudioData` in a browser, `AVAudioFile` on iOS and `MediaCodec` on Android. The waveform is keyed
@@ -583,7 +583,7 @@ one: `decodeAudioData` in a browser, `AVAudioFile` on iOS and `MediaCodec` on An
 - A track whose file is later deleted or unreadable stays in the playlist greyed out ("Missing file") rather than disappearing, and can still be reordered or removed. Moving a track or album folder inside Quark rewrites its path in the `.m3u8` file.
 - Step 6 shows none of the first account's playlists and returns 404 on direct URL access.
 
-**Notes:** #4371. Playlists live per user at `users/<username>/Playlists/*.m3u8` on the internal drive (no database rows), managed through `/api/v0/music/playlists`. Keys: `music_new_playlist`, `music_playlist_<name>`, `music_playlist_play`, `music_playlist_rename`, `music_playlist_delete`, `music_playlist_track_<index>`, `music_playlist_track_drag_<index>`, `music_playlist_track_remove_<index>`, `music_track_add_to_playlist_<path>`, and `music_album_add_to_playlist_<albumKey>`.
+**Notes:** #4371. Playlists live per user at `users/<username>/Playlists/*.m3u8` on the internal drive (no database rows), managed through `/api/v1/music/playlists`. Keys: `music_new_playlist`, `music_playlist_<name>`, `music_playlist_play`, `music_playlist_rename`, `music_playlist_delete`, `music_playlist_track_<index>`, `music_playlist_track_drag_<index>`, `music_playlist_track_remove_<index>`, `music_track_add_to_playlist_<path>`, and `music_album_add_to_playlist_<albumKey>`.
 
 ---
 
@@ -604,7 +604,7 @@ one: `decodeAudioData` in a browser, `AVAudioFile` on iOS and `MediaCodec` on An
 - Step 2 displays a plain summary (for example, `"14 of 16 songs found; 2 are not on this Quark"`) together with each unmatched song, and **Open playlist** opens the newly saved `.m3u8` playlist with any missing songs preserved in order.
 - Steps 3 and 4 stream the playlist download in the chosen format with relative paths for internal-drive songs so other players can open it directly.
 
-**Notes:** #3001. `POST /api/v0/music/playlists/import` caps uploaded playlist files at 4 MiB and 10,000 tracks, disables XML DTD/entity expansion on `.xspf`, and decodes legacy CP1252 `.m3u`/`.pls` lines safely. `GET /api/v0/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf` streams the export directly from the caller's own `Playlists/` folder. Keys: `music_import_playlist`, `music_playlist_export`, `music_playlist_export_<name>`, `playlist_io_export_dialog`, `playlist_io_export_option_<id>`, `playlist_io_export_confirm`, `playlist_io_result_dialog`, `playlist_io_result_summary`, `playlist_io_result_missing_<index>`, `playlist_io_result_open`, and `playlist_io_result_close`.
+**Notes:** #3001. `POST /api/v1/music/playlists/import` caps uploaded playlist files at 4 MiB and 10,000 tracks, disables XML DTD/entity expansion on `.xspf`, and decodes legacy CP1252 `.m3u`/`.pls` lines safely. `GET /api/v1/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf` streams the export directly from the caller's own `Playlists/` folder. Keys: `music_import_playlist`, `music_playlist_export`, `music_playlist_export_<name>`, `playlist_io_export_dialog`, `playlist_io_export_option_<id>`, `playlist_io_export_confirm`, `playlist_io_result_dialog`, `playlist_io_result_summary`, `playlist_io_result_missing_<index>`, `playlist_io_result_open`, and `playlist_io_result_close`.
 
 ---
 
@@ -618,8 +618,8 @@ Wi-Fi or Quark Remote Access.
 **Steps:**
 
 1. Create a **Music app password** (scope `music:subsonic`) with a device label such as `Phone`, confirming the
-   account's current password (`POST /api/v0/auth/device-passwords`), and read the server addresses and setup steps
-   (`GET /api/v0/opensubsonic/info`).
+   account's current password (`POST /api/v1/auth/device-passwords`), and read the server addresses and setup steps
+   (`GET /api/v1/opensubsonic/info`).
 2. Connect a third-party OpenSubsonic player:
    - **Symfonium (Android):** Open **Manage media providers**, tap **Add media provider**, choose **Subsonic**, and
      enter your Quark server address (for example `https://quark.local`, without `/rest`), your Quark username, and
@@ -630,7 +630,7 @@ Wi-Fi or Quark Remote Access.
      username, and the one-time music app password, and tap **Login**.
 3. Browse artists, albums, folders, genres, and your playlists, search for a song, view album covers, play a song
    and scrub to the middle of the track.
-4. Revoke the `Phone` music app password (`DELETE /api/v0/auth/device-passwords/{id}`), then try to refresh or play
+4. Revoke the `Phone` music app password (`DELETE /api/v1/auth/device-passwords/{id}`), then try to refresh or play
    a song in that app.
 
 **Expected result:**
@@ -641,17 +641,17 @@ Wi-Fi or Quark Remote Access.
 - Audio streams directly in its original format with byte-range seeking (no server-side transcoding), covers load as
   server-re-encoded cached JPEGs, and plays recorded by the player appear in Quark's play history and Now Playing.
 - Requests using the account's real password, `authKey`, session cookie, Bearer token, plaintext `p=` parameter, or
-  an OPDS password are refused on `/rest/*`, and a `music:subsonic` password is never accepted on `/api/v0/*`.
+  an OPDS password are refused on `/rest/*`, and a `music:subsonic` password is never accepted on `/api/v1/*`.
 - Requests from public internet IP addresses are refused with `403 Forbidden`.
 - After step 4, the revoked music app loses access immediately without locking the owner out of Quark's main sign-in.
 
-**Notes:** #3003. The OpenSubsonic v1.16.1 REST API is mounted outside `/api/v0` at `/rest/<method>` (also accepting
+**Notes:** #3003. The OpenSubsonic v1.16.1 REST API is mounted outside `/api/v1` at `/rest/<method>` (also accepting
 `/rest/<method>.view`), supporting XML and JSON (`f=json`), `formPost`, token+salt (`u`/`t`/`s`) and
 `apiKeyAuthentication` (`apiKey`), and endpoints `ping`, `getLicense`, `getOpenSubsonicExtensions`, `tokenInfo`,
 `getMusicFolders`, `getIndexes`, `getMusicDirectory`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList2`,
 `getAlbum`, `getSong`, `search3`, `stream`, `download`, `getCoverArt`, `scrobble`, `getPlaylists`, and `getPlaylist`.
-Device passwords are managed at `/api/v0/auth/device-passwords` (reusing the shared `device_passwords` store from
-#4921) and setup addresses and plain-language instructions come from `GET /api/v0/opensubsonic/info`. In the app
+Device passwords are managed at `/api/v1/auth/device-passwords` (reusing the shared `device_passwords` store from
+#4921) and setup addresses and plain-language instructions come from `GET /api/v1/opensubsonic/info`. In the app
 this is the **Music player apps** card on Settings > Account (#5424): **Add music app** asks for a device name and
 the current Quark password, then shows the server address, username, one-time password and setup steps once;
 **Setup instructions** shows the same without a password; the bin on a row removes that device after a
@@ -677,14 +677,14 @@ confirmation. Keys: `music_apps_card`, `music_apps_add`, `music_apps_show_guides
 
 **Expected result:**
 
-- Step 1 keeps the five existing tabs (**Songs**, **Albums**, **Artists**, **Genres**, **Playlists**) with zero classical clutter when `GET /api/v0/music/status` reports `hasClassical: false`.
+- Step 1 keeps the five existing tabs (**Songs**, **Albums**, **Artists**, **Genres**, **Playlists**) with zero classical clutter when `GET /api/v1/music/status` reports `hasClassical: false`.
 - Step 2 reveals the **Composers** (`/music/composers`) and **Works** (`/music/works`) tabs automatically when `hasClassical: true`, sorting composers by `COMPOSERSORT` when tagged (and alphabetically by display name otherwise) while always showing natural names and plain counts.
 - Step 3 opens the work page with a plain breadcrumb (`Composers > <Composer> > <Work>`) and lists every readable recording of that work — unifying recordings across albums by `MUSICBRAINZ_WORKID` first and conservative normalized `(composer, work_title)` second, with zero online lookups.
 - Step 4 queues that recording's movements in playback order with shuffle turned off, playing seamlessly into the audio player. Recordings with more than eight movements collapse behind **Show all N movements**.
 - Step 5 lists tracks lacking a `WORK` tag under **Albums & other tracks**, so a composer page never comes back empty.
 - Step 6 groups movements under a work header with **Play work** and a link to the work comparison page, while untagged tracks render normally.
 
-**Notes:** #2995. All classical metadata is derived strictly from embedded file tags (ID3v2, Vorbis/FLAC/Ogg/Opus, MP4/M4A, WAV `id3 `, and WMA) into `music_tracks` and `music_track_credits` (`ScannerVersion = 3`), with per-user read isolation on `GET /api/v0/music/composers`, `GET /api/v0/music/works`, `GET /api/v0/music/works/{workKey}`, and `GET /api/v0/music/people/{name}`, plus full-text search filters (`composer:`, `work:`, `conductor:`, `ensemble:`, `soloist:`, `catalog:`). Keys: `classical_composer_<name>`, `classical_work_<workKey>`, `classical_breadcrumb`, `classical_breadcrumb_<index>`, `classical_recording_<recordingKey>`, `classical_recording_play_<recordingKey>`, `classical_recording_expand_<recordingKey>`, `classical_movement_<path>`, `classical_work_header_<workKey>`, and `classical_work_header_play_<workKey>`.
+**Notes:** #2995. All classical metadata is derived strictly from embedded file tags (ID3v2, Vorbis/FLAC/Ogg/Opus, MP4/M4A, WAV `id3 `, and WMA) into `music_tracks` and `music_track_credits` (`ScannerVersion = 3`), with per-user read isolation on `GET /api/v1/music/composers`, `GET /api/v1/music/works`, `GET /api/v1/music/works/{workKey}`, and `GET /api/v1/music/people/{name}`, plus full-text search filters (`composer:`, `work:`, `conductor:`, `ensemble:`, `soloist:`, `catalog:`). Keys: `classical_composer_<name>`, `classical_work_<workKey>`, `classical_breadcrumb`, `classical_breadcrumb_<index>`, `classical_recording_<recordingKey>`, `classical_recording_play_<recordingKey>`, `classical_recording_expand_<recordingKey>`, `classical_movement_<path>`, `classical_work_header_<workKey>`, and `classical_work_header_play_<workKey>`.
 
 ---
 
@@ -707,7 +707,7 @@ confirmation. Keys: `music_apps_card`, `music_apps_add`, `music_apps_show_guides
 - Step 4 updates the `.nsp` file, creates a frozen static `.m3u8` snapshot, or streams the requested export format cleanly.
 - Step 5 shows none of the first account's smart playlists and returns 404 on direct URL access.
 
-**Notes:** #3001. Smart playlist endpoints live at `POST /api/v0/music/smart-playlists`, `POST /api/v0/music/smart-playlists/preview`, `GET/PUT/DELETE /api/v0/music/smart-playlists/{name}`, and `POST /api/v0/music/smart-playlists/{name}/snapshot`, with per-account track ratings and favorites via `PUT /api/v0/music/tracks/rating` (sharing `music_ratings` and `music_favorites` with OpenSubsonic, #3003) and export support on `GET /api/v0/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf|nsp`. Keys: `music_new_smart_playlist`, `smart_playlist_editor`, `smart_playlist_name_input`, `smart_playlist_preset_<id>`, `smart_playlist_match_mode`, `smart_playlist_rule_<index>`, `smart_playlist_add_rule`, `smart_playlist_plain_summary`, `smart_playlist_preview_count`, `smart_playlist_save`, `smart_playlist_header`, `smart_playlist_play`, `smart_playlist_edit`, `smart_playlist_snapshot`, `smart_playlist_export`, `smart_playlist_rename`, `smart_playlist_delete`, and `smart_playlist_load_more`.
+**Notes:** #3001. Smart playlist endpoints live at `POST /api/v1/music/smart-playlists`, `POST /api/v1/music/smart-playlists/preview`, `GET/PUT/DELETE /api/v1/music/smart-playlists/{name}`, and `POST /api/v1/music/smart-playlists/{name}/snapshot`, with per-account track ratings and favorites via `PUT /api/v1/music/tracks/rating` (sharing `music_ratings` and `music_favorites` with OpenSubsonic, #3003) and export support on `GET /api/v1/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf|nsp`. Keys: `music_new_smart_playlist`, `smart_playlist_editor`, `smart_playlist_name_input`, `smart_playlist_preset_<id>`, `smart_playlist_match_mode`, `smart_playlist_rule_<index>`, `smart_playlist_add_rule`, `smart_playlist_plain_summary`, `smart_playlist_preview_count`, `smart_playlist_save`, `smart_playlist_header`, `smart_playlist_play`, `smart_playlist_edit`, `smart_playlist_snapshot`, `smart_playlist_export`, `smart_playlist_rename`, `smart_playlist_delete`, and `smart_playlist_load_more`.
 
 ---
 
@@ -745,13 +745,13 @@ its tags, no lyrics in its tags, and no `.lrc` or `.txt` file beside it. The Qua
   minute, then try again.").
 
 **Notes:** #3002, design in [`docs/design/music-lyrics.md`](../design/music-lyrics.md) section 5 (Option L1). The
-switch is the household setting `music.lyricsLookup` (`GET`/`PUT /api/v0/music/lyrics/lookup/settings`, `PUT`
-admin-only). `POST /api/v0/music/lyrics/lookup` makes the Quark send one HTTPS `GET` to `lrclib.net/api/get` with
+switch is the household setting `music.lyricsLookup` (`GET`/`PUT /api/v1/music/lyrics/lookup/settings`, `PUT`
+admin-only). `POST /api/v1/music/lyrics/lookup` makes the Quark send one HTTPS `GET` to `lrclib.net/api/get` with
 `track_name`, `artist_name`, `album_name` and `duration` and a `User-Agent` naming the Quark software: no cookie,
 account, device id, path or file name, a 5-second timeout, a 256 KiB answer cap, redirects not followed, and a
 per-account and whole-Quark rate limit (`429` with `Retry-After`, which also honors the service's own). Answers are
 remembered per track under `cache/lyrics-lookup` in the data directory ("not found" for a week).
-`POST /api/v0/music/lyrics/lookup/save` writes `<song>.lrc` and refuses to replace one (`409`). Nothing runs on a
+`POST /api/v1/music/lyrics/lookup/save` writes `<song>.lrc` and refuses to replace one (`409`). Nothing runs on a
 scan, on play, or on opening the lyrics panel. Keys: `settings_lyrics_lookup`, `audio_player_lyrics_lookup`,
 `lyrics_lookup_find`, `lyrics_lookup_title`, `lyrics_lookup_artist`, `lyrics_lookup_album`, `lyrics_lookup_send`,
 `lyrics_lookup_cancel`, `lyrics_lookup_preview`, `lyrics_lookup_save`, `lyrics_lookup_retry`, `lyrics_lookup_close`
@@ -779,7 +779,7 @@ and `lyrics_lookup_error`.
 - Step 4 shows **Works composed** and **Recordings** on the same page, after **Albums** and **Songs** when the person is also an album artist.
 - Step 5 shows **Albums** and **Songs** exactly as before, with no classical tabs.
 
-**Notes:** #2995. Reads `GET /api/v0/music/people/{name}`; a 404 means the name has no credits and is not an error. Keys: `classical_recording_performer_<recordingKey>_<name>`, `classical_person_recording_<role>_<recordingKey>`, and `classical_work_<workKey>`.
+**Notes:** #2995. Reads `GET /api/v1/music/people/{name}`; a 404 means the name has no credits and is not an error. Keys: `classical_recording_performer_<recordingKey>_<name>`, `classical_person_recording_<role>_<recordingKey>`, and `classical_work_<workKey>`.
 
 ---
 
@@ -816,9 +816,9 @@ One song has no lyrics; another has lyrics in its tags with a typo.
 - With the online lookup on (JN-MU-027), a song with no lyrics offers **Add lyrics** beside **Find lyrics online**.
 
 **Notes:** #5445, design in [`docs/design/music-lyrics.md`](../design/music-lyrics.md) section 3 (the sidecar half
-of Option W1). `PUT /api/v0/music/lyrics` takes `{serial, relPath, text}`, reads `text` as it would a `.lrc` file
+of Option W1). `PUT /api/v1/music/lyrics` takes `{serial, relPath, text}`, reads `text` as it would a `.lrc` file
 (a `[mm:ss.xx]` time before a line makes the lyrics timed), and writes `<song>.lrc`, replacing the one there; a
-lyrics file on the internal drive is kept in version history first. `DELETE /api/v0/music/lyrics` moves
+lyrics file on the internal drive is kept in version history first. `DELETE /api/v1/music/lyrics` moves
 `<song>.lrc` to the trash. Both need write access on the audio file and the lyrics file (`403`), and publish
 `upload` or `delete` for the lyrics file. Not built yet: the **Sync timing** tab, saving inside the audio file, and
 **Edit lyrics** in a song's menu. Keys: `music_lyrics_add`, `lyrics_lookup_add`, `music_lyrics_edit`,

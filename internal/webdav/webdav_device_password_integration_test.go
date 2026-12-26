@@ -122,7 +122,7 @@ func TestWebDAVDevicePasswordSignIn(t *testing.T) {
 	}
 	mint := func(token, password, scope string) (int, created) {
 		t.Helper()
-		w := testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", token, map[string]string{
+		w := testkit.DoBearer(engine, http.MethodPost, "/api/v1/auth/device-passwords", token, map[string]string{
 			"label":    "MacBook",
 			"scope":    scope,
 			"password": dbtest.AuthKey(password),
@@ -137,7 +137,7 @@ func TestWebDAVDevicePasswordSignIn(t *testing.T) {
 	// https addresses, before and after an admin turns the drive on.
 	info := func() webdav.SetupInfo {
 		t.Helper()
-		w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/webdav/info", aliceToken, nil)
+		w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/webdav/info", aliceToken, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET /webdav/info = %d: %s", w.Code, w.Body.String())
 		}
@@ -207,7 +207,7 @@ func TestWebDAVDevicePasswordSignIn(t *testing.T) {
 
 	// Revoking takes effect on the next request. A stale mount retrying the
 	// revoked password past the lockout threshold never locks the account.
-	w := testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v0/auth/device-passwords/%d", readWrite.ID), aliceToken, nil)
+	w := testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v1/auth/device-passwords/%d", readWrite.ID), aliceToken, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("revoke = %d: %s", w.Code, w.Body.String())
 	}

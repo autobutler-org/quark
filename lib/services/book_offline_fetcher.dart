@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/comic_manifest.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/book_offline_download_manager.dart';
@@ -20,12 +21,12 @@ class BookOfflineFetcher with AuthenticatedService {
   /// Shared authenticated instance.
   static final BookOfflineFetcher instance = BookOfflineFetcher._();
 
-  /// Fetches the raw `GET /api/v0/books/manifest` JSON bytes.
+  /// Fetches the raw `GET /api/v1/books/manifest` JSON bytes.
   ///
-  /// api: GET /api/v0/books/manifest
+  /// api: GET /api/v1/books/manifest
   static Future<Uint8List> manifestBytes(String path, {String? serial}) async {
     final response = await instance.authenticatedGet(
-      _bookUri('/api/v0/books/manifest', path, serial),
+      _bookUri('$apiBasePath/books/manifest', path, serial),
     );
     if (response.statusCode != 200) {
       throwBookApiError(response.statusCode, response.body, 'save the book');
@@ -33,10 +34,10 @@ class BookOfflineFetcher with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// Fetches the raw `GET /api/v0/books/chapter` NDJSON bytes up to
+  /// Fetches the raw `GET /api/v1/books/chapter` NDJSON bytes up to
   /// [BookReaderConfig.maxChapterBytes].
   ///
-  /// api: GET /api/v0/books/chapter
+  /// api: GET /api/v1/books/chapter
   static Future<Uint8List> chapterBytes(
     String path,
     int index, {
@@ -45,7 +46,9 @@ class BookOfflineFetcher with AuthenticatedService {
     final response = await instance.authenticatedSend(
       http.Request(
         'GET',
-        _bookUri('/api/v0/books/chapter', path, serial, {'index': '$index'}),
+        _bookUri('$apiBasePath/books/chapter', path, serial, {
+          'index': '$index',
+        }),
       ),
     );
     if (response.statusCode != 200) {
@@ -64,14 +67,14 @@ class BookOfflineFetcher with AuthenticatedService {
 
   /// Fetches the raw bytes of one raster picture inside a reflowable book.
   ///
-  /// api: GET /api/v0/books/part
+  /// api: GET /api/v1/books/part
   static Future<Uint8List> partBytes(
     String path,
     String part, {
     String? serial,
   }) async {
     final response = await instance.authenticatedGet(
-      _bookUri('/api/v0/books/part', path, serial, {'part': part}),
+      _bookUri('$apiBasePath/books/part', path, serial, {'part': part}),
     );
     if (response.statusCode != 200) {
       throwBookApiError(response.statusCode, response.body, 'save the book');
@@ -79,10 +82,10 @@ class BookOfflineFetcher with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// Streams a PDF directly from `GET /api/v0/files/download`, requesting a
+  /// Streams a PDF directly from `GET /api/v1/files/download`, requesting a
   /// `Range` header when [offset] > 0 to resume an interrupted download.
   ///
-  /// api: GET /api/v0/files/download
+  /// api: GET /api/v1/files/download
   static Future<BookOfflineByteStream> pdfStream(
     String path, {
     String? serial,
@@ -113,15 +116,15 @@ class BookOfflineFetcher with AuthenticatedService {
     );
   }
 
-  /// Fetches the raw `GET /api/v0/books/comic` manifest JSON bytes.
+  /// Fetches the raw `GET /api/v1/books/comic` manifest JSON bytes.
   ///
-  /// api: GET /api/v0/books/comic
+  /// api: GET /api/v1/books/comic
   static Future<Uint8List> comicManifestBytes(
     String path, {
     String? serial,
   }) async {
     final response = await instance.authenticatedGet(
-      _bookUri('/api/v0/books/comic', path, serial),
+      _bookUri('$apiBasePath/books/comic', path, serial),
     );
     if (response.statusCode != 200) {
       throwBookApiError(response.statusCode, response.body, 'save the comic');
@@ -131,7 +134,7 @@ class BookOfflineFetcher with AuthenticatedService {
 
   /// Fetches one comic page's bytes via [ComicReaderService.pageBytes].
   ///
-  /// api: GET /api/v0/books/comic/page
+  /// api: GET /api/v1/books/comic/page
   static Future<Uint8List> comicPageBytes(
     String path,
     int index, {
@@ -146,7 +149,7 @@ class BookOfflineFetcher with AuthenticatedService {
 
   /// Fetches a book's cover thumbnail bytes for pinning beside the saved book.
   ///
-  /// api: GET /api/v0/thumbnails/{filePath}
+  /// api: GET /api/v1/thumbnails/{filePath}
   static Future<Uint8List?> coverBytes(Book book) async {
     final uri = FilesService.constructThumbnailUrl(
       book.path,

@@ -32,7 +32,7 @@ func TestGetAvatar_VersionedIsImmutable(t *testing.T) {
 		{fmt.Sprintf("?v=%d", resp.AvatarUpdatedAt), photos.Immutable},
 		{fmt.Sprintf("?v=%d", resp.AvatarUpdatedAt-1), "no-cache"},
 	} {
-		got := h.do(httptest.NewRequest(http.MethodGet, "/api/v0/users/7/avatar"+tc.query, nil))
+		got := h.do(httptest.NewRequest(http.MethodGet, "/api/v1/users/7/avatar"+tc.query, nil))
 		if got.Code != http.StatusOK {
 			t.Fatalf("GET%s = %d", tc.query, got.Code)
 		}

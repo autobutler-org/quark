@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/takeout_import.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -28,13 +29,13 @@ class TakeoutImportService with AuthenticatedService {
   /// not a zip, 403 when the account can't add files beside it, 404 when the
   /// zip is not there.
   ///
-  /// api: POST /api/v0/photos/takeout-imports
+  /// api: POST /api/v1/photos/takeout-imports
   static Future<QueuedTakeoutImport> start(
     String archivePath, {
     String? serial,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/photos/takeout-imports'),
+      apiBaseUri.resolve('$apiBasePath/photos/takeout-imports'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'deviceSerial': serial?.trim() ?? '',

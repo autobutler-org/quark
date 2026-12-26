@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -21,7 +22,7 @@ class GoogleDriveImportConfig {
   final List<GoogleDriveDestinationDrive> drives;
 }
 
-/// Queued Google Drive import confirmation returned by `POST /api/v0/gdrive/imports`.
+/// Queued Google Drive import confirmation returned by `POST /api/v1/gdrive/imports`.
 @immutable
 class QueuedGoogleDriveImport {
   /// Creates a queued import reference.
@@ -41,7 +42,7 @@ class QueuedGoogleDriveImport {
   final String relPath;
 }
 
-/// Calls `/api/v0/gdrive/*` to configure, authorize, start, inspect, resume,
+/// Calls `/api/v1/gdrive/*` to configure, authorize, start, inspect, resume,
 /// and cancel Google Drive library imports (#3985).
 class GoogleDriveImportService with AuthenticatedService {
   GoogleDriveImportService._();
@@ -52,10 +53,10 @@ class GoogleDriveImportService with AuthenticatedService {
   /// Reads whether operator relay OAuth is configured and lists writable
   /// destination drives with available free space.
   ///
-  /// api: GET /api/v0/gdrive/config
+  /// api: GET /api/v1/gdrive/config
   static Future<GoogleDriveImportConfig> fetchConfig() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/gdrive/config'),
+      apiBaseUri.resolve('$apiBasePath/gdrive/config'),
     );
     throwUnlessOk(
       response,
@@ -90,7 +91,7 @@ class GoogleDriveImportService with AuthenticatedService {
   /// Starts a PKCE OAuth authorization session on the Quark and returns the
   /// browser consent URL.
   ///
-  /// api: POST /api/v0/gdrive/auth/start
+  /// api: POST /api/v1/gdrive/auth/start
   static Future<GoogleDriveAuthSession> startAuth({
     required String mode,
     String clientId = '',
@@ -98,7 +99,7 @@ class GoogleDriveImportService with AuthenticatedService {
     String redirectUri = '',
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/gdrive/auth/start'),
+      apiBaseUri.resolve('$apiBasePath/gdrive/auth/start'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'mode': mode,
@@ -127,7 +128,7 @@ class GoogleDriveImportService with AuthenticatedService {
   /// Exchanges the authorization code (from pasted loopback redirect URL/code
   /// or operator relay) and queues the Google Drive import job.
   ///
-  /// api: POST /api/v0/gdrive/imports
+  /// api: POST /api/v1/gdrive/imports
   static Future<QueuedGoogleDriveImport> startImport({
     required String deviceSerial,
     required String state,
@@ -135,7 +136,7 @@ class GoogleDriveImportService with AuthenticatedService {
     bool useRelay = false,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/gdrive/imports'),
+      apiBaseUri.resolve('$apiBasePath/gdrive/imports'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'deviceSerial': deviceSerial,
@@ -162,10 +163,10 @@ class GoogleDriveImportService with AuthenticatedService {
 
   /// Lists the signed-in account's Google Drive import jobs, newest first.
   ///
-  /// api: GET /api/v0/gdrive/imports
+  /// api: GET /api/v1/gdrive/imports
   static Future<List<GoogleDriveImportJob>> listImports() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/gdrive/imports'),
+      apiBaseUri.resolve('$apiBasePath/gdrive/imports'),
     );
     throwUnlessOk(
       response,
@@ -185,10 +186,10 @@ class GoogleDriveImportService with AuthenticatedService {
   /// Resumes a paused or failed Google Drive import job using its existing
   /// destination folder, checkpoint, and stored refresh token.
   ///
-  /// api: POST /api/v0/gdrive/imports/{id}/resume
+  /// api: POST /api/v1/gdrive/imports/{id}/resume
   static Future<GoogleDriveImportJob> resumeImport(int jobId) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/gdrive/imports/$jobId/resume'),
+      apiBaseUri.resolve('$apiBasePath/gdrive/imports/$jobId/resume'),
     );
     throwUnlessOk(
       response,
@@ -205,10 +206,10 @@ class GoogleDriveImportService with AuthenticatedService {
   /// Cancels a Google Drive import job, revokes the refresh token at Google,
   /// and deletes the stored token file from the Quark.
   ///
-  /// api: POST /api/v0/gdrive/imports/{id}/cancel
+  /// api: POST /api/v1/gdrive/imports/{id}/cancel
   static Future<GoogleDriveImportJob> cancelImport(int jobId) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/gdrive/imports/$jobId/cancel'),
+      apiBaseUri.resolve('$apiBasePath/gdrive/imports/$jobId/cancel'),
     );
     throwUnlessOk(
       response,

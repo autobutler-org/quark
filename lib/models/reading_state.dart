@@ -5,7 +5,7 @@ import 'package:quark/models/pdf_locator.dart';
 import 'package:quark_widgets/quark_widgets.dart' show BookLocator;
 
 /// The signed-in reader's place in one book, as `GET` and `PUT
-/// /api/v0/reading` carry it (#4847, #4849).
+/// /api/v1/reading` carry it (#4847, #4849).
 ///
 /// The Quark keeps [locator] as an opaque string. The EPUB reader spells it
 /// as JSON, `{"chapter":3,"block":12,"offset":40}`: see [bookLocator] and
@@ -24,7 +24,7 @@ class ReadingState {
     this.updatedAt,
   });
 
-  /// Reads the body of `GET` or `PUT /api/v0/reading`.
+  /// Reads the body of `GET` or `PUT /api/v1/reading`.
   factory ReadingState.fromJson(Map<String, dynamic> json) => ReadingState(
     locator: json['locator'] as String? ?? '',
     progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
@@ -112,7 +112,7 @@ class ReadingState {
   static String encodeComicPage(int page) => jsonEncode({'page': page});
 }
 
-/// One entry of `GET /api/v0/reading/recent`: a book the signed-in reader has
+/// One entry of `GET /api/v1/reading/recent`: a book the signed-in reader has
 /// started and not finished, including plain-text files opened as books
 /// (#4847, #4911).
 @immutable
@@ -128,7 +128,7 @@ class RecentReading {
     this.updatedAt,
   });
 
-  /// Reads one object from `GET /api/v0/reading/recent`.
+  /// Reads one object from `GET /api/v1/reading/recent`.
   factory RecentReading.fromJson(Map<String, dynamic> json) => RecentReading(
     deviceSerial: json['deviceSerial']?.toString() ?? '',
     relPath: (json['relPath']?.toString() ?? '').replaceAll(

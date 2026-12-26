@@ -28,7 +28,7 @@ func run(stdin string, args ...string) (stdout, stderr string, err error) {
 func quarkAnswering(t *testing.T, status int, body string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v0/auth/salt" || r.URL.Query().Get("username") != "ada" {
+		if r.URL.Path != "/api/v1/auth/salt" || r.URL.Query().Get("username") != "ada" {
 			t.Errorf("asked for %s, want the salt of ada", r.URL)
 		}
 		w.WriteHeader(status)
@@ -94,7 +94,7 @@ func TestAuthKey_ErrorsSayWhatToDo(t *testing.T) {
 		args        []string
 		want        []string
 	}{
-		{"an unreachable host", "pw\n", []string{"--host", closed.URL, "-u", "ada"}, []string{"could not reach " + closed.URL + "/api/v0/auth/salt", "curl " + closed.URL + "/api/v0/auth/status"}},
+		{"an unreachable host", "pw\n", []string{"--host", closed.URL, "-u", "ada"}, []string{"could not reach " + closed.URL + "/api/v1/auth/salt", "curl " + closed.URL + "/api/v1/auth/status"}},
 		{"a self-signed certificate", "pw\n", []string{"--host", selfSigned.URL, "-u", "ada"}, []string{selfSigned.URL, "pass -k"}},
 		{"a Quark with no salt endpoint", "pw\n", []string{"--host", quarkAnswering(t, http.StatusNotFound, "404 page not found").URL, "-u", "ada"}, []string{"404", "Update the Quark"}},
 		{"a rate-limited request", "pw\n", []string{"--host", quarkAnswering(t, http.StatusTooManyRequests, "{}").URL, "-u", "ada"}, []string{"429", "Wait a minute"}},

@@ -15,7 +15,7 @@ Passkeys follow the same zero-knowledge contract as `matchMode` (#3207):
 
 - **No plaintext `rpId` on the wire or in the database.** Sending `?rpId=example.com` to the server would
   reveal every relying party a user holds passkeys for, weakening the vault's E2EE guarantee. Instead, clients
-  fetch the encrypted vault via `GET /api/v0/vault/items`, decrypt in memory using the unlocked vault key, and
+  fetch the encrypted vault via `GET /api/v1/vault/items`, decrypt in memory using the unlocked vault key, and
   filter matching passkeys locally by `rpId` (exact match or registrable-domain / subdomain match per WebAuthn
   relying-party scoping rules).
 - **No separate item `kind` or new `formatVersion`.** Passkeys live inside Plaintext Layout 1 as an optional
@@ -87,10 +87,10 @@ issued offline or concurrently from multiple devices.
 For clients that choose to update an item conditionally (for example, incrementing `signCount` or editing an
 entry that another device may also be modifying), the vault item API provides RFC 9110 strong entity-tags:
 
-- `GET /api/v0/vault/items/{id}`, `POST /api/v0/vault/items`, and `PUT /api/v0/vault/items/{id}` each return
+- `GET /api/v1/vault/items/{id}`, `POST /api/v1/vault/items`, and `PUT /api/v1/vault/items/{id}` each return
   a strong `ETag` response header (quoted SHA-256 hex digest of the stored item revision: `id`, `updatedAt`,
   `formatVersion`, `nonce`, and `ciphertext`).
-- `PUT /api/v0/vault/items/{id}` accepts an optional `If-Match` request header:
+- `PUT /api/v1/vault/items/{id}` accepts an optional `If-Match` request header:
   - **Omitted:** replaces the item unconditionally (full backward compatibility with existing clients).
   - **Matching strong ETag (or `*`):** locks the row (`SELECT ... FOR UPDATE`), verifies the ETag inside the
     transaction, replaces the ciphertext, commits, publishes `vault_changed`, and returns `200 OK` with the
@@ -114,7 +114,7 @@ entry that another device may also be modifying), the vault item API provides RF
 4. Encrypt the UTF-8 JSON with the unlocked vault key (`formatVersion: 1`) and send:
 
 ```http
-POST /api/v0/vault/items HTTP/1.1
+POST /api/v1/vault/items HTTP/1.1
 Authorization: Bearer <session-token>
 Content-Type: application/json
 
@@ -144,7 +144,7 @@ Content-Type: application/json
 
 ### 2. List and match passkeys (`navigator.credentials.get` / conditional UI)
 
-1. Call `GET /api/v0/vault/items` (or read from the unlocked in-memory cache refreshed on `vault_changed` SSE
+1. Call `GET /api/v1/vault/items` (or read from the unlocked in-memory cache refreshed on `vault_changed` SSE
    events).
 2. Decrypt each `formatVersion: 1` item locally.
 3. Filter entries where `entry.passkey != null` and `entry.passkey.rpId` matches the page's effective relying
@@ -154,7 +154,7 @@ Content-Type: application/json
 ### 3. Conditional compare-and-set update (optional `signCount` increment)
 
 ```http
-PUT /api/v0/vault/items/42 HTTP/1.1
+PUT /api/v1/vault/items/42 HTTP/1.1
 Authorization: Bearer <session-token>
 Content-Type: application/json
 If-Match: "9f2c..."
@@ -168,4 +168,4 @@ If-Match: "9f2c..."
 
 - On success: `200 OK` with a new `ETag` header.
 - On concurrent edit: `412 Precondition Failed` with `{"error": "vault item changed since it was last read"}`.
-  The extension fetches `GET /api/v0/vault/items/42`, re-applies the increment, and retries.
+  The extension fetches `GET /api/v1/vault/items/42`, re-applies the increment, and retries.

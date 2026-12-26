@@ -302,7 +302,7 @@ type TagsDeps struct {
 	Storage      *storageutil.StorageService
 }
 
-// NewTagsRouter returns the file tag routes under /api/v0/files/tags.
+// NewTagsRouter returns the file tag routes under /api/v1/files/tags.
 func NewTagsRouter(deps TagsDeps) serverutil.Router {
 	return &tagsRouter{deps: deps}
 }

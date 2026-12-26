@@ -54,7 +54,7 @@ func newHostnameHarness(t *testing.T, reason syspkg.Reason, advertised string) h
 }
 
 func (h hostnameHarness) do(method, body string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(h.engine, method, "/api/v0/hostname", body)
+	return testkit.DoJSON(h.engine, method, "/api/v1/hostname", body)
 }
 
 // published drains the hostname_changed events so far.
@@ -185,7 +185,7 @@ func TestHostname_MultiInstance(t *testing.T) {
 			HostnameSystem: syspkg.UnavailableHostnameSystem(syspkg.ReasonMultiInstance),
 		})),
 	)
-	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/hostname", "")
+	w := testkit.DoJSON(engine, http.MethodGet, "/api/v1/hostname", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /hostname = %d: %s", w.Code, w.Body.String())
 	}
@@ -197,7 +197,7 @@ func TestHostname_MultiInstance(t *testing.T) {
 		t.Errorf("GET = %v, want advertisedHostname omitted", got)
 	}
 
-	w = testkit.DoJSON(engine, http.MethodPut, "/api/v0/hostname", `{"hostname":"kitchen"}`)
+	w = testkit.DoJSON(engine, http.MethodPut, "/api/v1/hostname", `{"hostname":"kitchen"}`)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("PUT /hostname = %d: %s, want 409", w.Code, w.Body.String())
 	}

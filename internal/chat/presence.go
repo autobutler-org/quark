@@ -12,7 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
 
-// PresenceTracker counts each account's live /api/v0/events sockets and says
+// PresenceTracker counts each account's live /api/v1/events sockets and says
 // who is online (#4636): an account is online from its first socket until
 // Grace after its last one closes, so a phone changing networks does not
 // flicker. It lives in memory alone. Nothing is stored or logged, and a

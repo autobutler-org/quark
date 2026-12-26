@@ -31,8 +31,8 @@ Only the key goes to stdout, so a script can capture it:
 ```bash
 Q=http://localhost:8080
 KEY="$(quark auth-key --host "$Q" -u you)"
-curl -X POST "$Q/api/v0/auth/login" -H "Content-Type: application/json" -d "{\"username\": \"you\", \"authKey\": \"$KEY\"}"
-curl -u "you:$KEY" "$Q/api/v0/auth/sessions"
+curl -X POST "$Q/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\": \"you\", \"authKey\": \"$KEY\"}"
+curl -u "you:$KEY" "$Q/api/v1/auth/sessions"
 ```
 
 `--recovery` reads the recovery phrase instead and prints its recovery key. `-k` skips the certificate check, as
@@ -42,7 +42,7 @@ below are what these print.
 By hand, ask for the account's salt first; this needs no session:
 
 ```bash
-curl 'http://localhost:8080/api/v0/auth/salt?username=you'
+curl 'http://localhost:8080/api/v1/auth/salt?username=you'
 ```
 
 ```json
@@ -84,7 +84,7 @@ fingerprint them (#2784), and receive `legacyRecovery: true` from `POST /auth/lo
 When you start Quark for the first time, there are no users. Everything is wide open until you run setup — so do that first.
 
 ```bash
-curl -X POST http://localhost:8080/api/v0/auth/setup \
+curl -X POST http://localhost:8080/api/v1/auth/setup \
   -H "Content-Type: application/json" \
   -d '{"username": "you", "authKey": "<auth key>", "recoveryKey": "<recovery key>"}'
 ```
@@ -96,7 +96,7 @@ forget it.
 ## Logging in
 
 ```bash
-curl -X POST http://localhost:8080/api/v0/auth/login \
+curl -X POST http://localhost:8080/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username": "you", "authKey": "<auth key>"}'
 ```
@@ -107,7 +107,7 @@ answers 401.
 A legacy account signs in once with both credentials:
 
 ```bash
-curl -X POST http://localhost:8080/api/v0/auth/login \
+curl -X POST http://localhost:8080/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username": "you", "password": "<password>", "authKey": "<auth key>"}'
 ```
@@ -127,7 +127,7 @@ sends the auth key as the password; a raw password there is a 426 too. HTTP Basi
 Pass it as a Bearer token:
 
 ```bash
-curl http://localhost:8080/api/v0/some-endpoint \
+curl http://localhost:8080/api/v1/some-endpoint \
   -H "Authorization: Bearer <your-token>"
 ```
 
@@ -169,7 +169,7 @@ cookie session.
 ## Logging out
 
 ```bash
-curl -X POST http://localhost:8080/api/v0/auth/logout \
+curl -X POST http://localhost:8080/api/v1/auth/logout \
   -H "Authorization: Bearer <your-token>"
 ```
 
@@ -181,7 +181,7 @@ cookie.
 Use your recovery phrase. The app derives its recovery key and the new password's auth key with the account's salt:
 
 ```bash
-curl -X POST http://localhost:8080/api/v0/auth/recover \
+curl -X POST http://localhost:8080/api/v1/auth/recover \
   -H "Content-Type: application/json" \
   -d '{"username": "you", "recoveryKey": "<recovery key>", "newAuthKey": "<new auth key>"}'
 ```
@@ -194,7 +194,7 @@ re-wrap first, and `/auth/recover/vault-key` the wrapped vault key; `/auth/recov
 An account with `legacyRecovery: true` and a phrase the Quark once made recovers with that phrase once:
 
 ```bash
-curl -X POST http://localhost:8080/api/v0/auth/recover \
+curl -X POST http://localhost:8080/api/v1/auth/recover \
   -H "Content-Type: application/json" \
   -d '{"username": "you", "recoveryPhrase": "<phrase>", "newAuthKey": "<new auth key>", "newRecoveryKey": "<new phrase'"'"'s key>"}'
 ```
@@ -209,7 +209,7 @@ for an account that has no recovery key. An account that has one refuses every r
 - **New accounts.** `/auth/setup` and `/auth/request-account` take `recoveryKey` beside `authKey`. The Quark never
   makes a phrase. An account made without one, and every account an admin adds, has no recovery credential until a
   sign-in gives it one.
-- **Giving an account a key.** `PUT /api/v0/auth/recovery-key` with a session, body
+- **Giving an account a key.** `PUT /api/v1/auth/recovery-key` with a session, body
   `{password, recoveryKey, chatKeys?, vaultKey?}`, stores the key and answers 204. `password` carries the caller's
   auth key, so a stolen session cannot replace the recovery credential; a wrong or missing one is a 403 and nothing
   is written. `chatKeys` and `vaultKey` are the chat identity and the vault key re-wrapped under the new phrase,
@@ -226,7 +226,7 @@ for an account that has no recovery key. An account that has one refuses every r
 
 ### Changing a password
 
-`PUT /api/v0/auth/password` with a session, body `{password, newAuthKey, chatKeys?, vaultKey?}`, answers 204.
+`PUT /api/v1/auth/password` with a session, body `{password, newAuthKey, chatKeys?, vaultKey?}`, answers 204.
 `password` carries the auth key of the password the account has now, so a stolen session cannot change it; a wrong
 or missing one is a 403, a raw password a 426, and nothing is written. `newAuthKey` is derived from the new password
 and the salt `GET /auth/salt` returns, which the account keeps. `chatKeys` and `vaultKey` are the chat identity and
@@ -237,7 +237,7 @@ the route shares the sign-in rate limit (#3022).
 ## Check setup status
 
 ```bash
-curl http://localhost:8080/api/v0/auth/status
+curl http://localhost:8080/api/v1/auth/status
 ```
 
 Returns `{"setup": true}` or `{"setup": false}`. Useful for the frontend to know whether to show the onboarding flow.

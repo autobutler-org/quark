@@ -38,7 +38,7 @@ func TestLoginUser_LockoutIs429WithRetryAfter(t *testing.T) {
 		})),
 	)
 	login := func(username, password string) (int, string, map[string]any) {
-		w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": username, "authKey": dbtest.AuthKey(password)})
+		w := postJSON(engine, "/api/v1/auth/login", map[string]string{"username": username, "authKey": dbtest.AuthKey(password)})
 		return w.Code, w.Header().Get("Retry-After"), decodeBody(t, w)
 	}
 

@@ -66,14 +66,14 @@ func (h harness) upload(t *testing.T, body []byte) *httptest.ResponseRecorder {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/users/me/avatar", &buf)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/users/me/avatar", &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	return h.do(req)
 }
 
 func (h harness) get(t *testing.T, etag string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/users/7/avatar", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/users/7/avatar", nil)
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
@@ -198,7 +198,7 @@ func TestDeleteAvatar(t *testing.T) {
 	}
 	h.expectAccountChanged(t)
 
-	del := h.do(httptest.NewRequest(http.MethodDelete, "/api/v0/users/me/avatar", nil))
+	del := h.do(httptest.NewRequest(http.MethodDelete, "/api/v1/users/me/avatar", nil))
 	if del.Code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d: %s", del.Code, del.Body.String())
 	}
@@ -208,7 +208,7 @@ func TestDeleteAvatar(t *testing.T) {
 	}
 
 	// Removing nothing succeeds and tells nobody.
-	if again := h.do(httptest.NewRequest(http.MethodDelete, "/api/v0/users/me/avatar", nil)); again.Code != http.StatusNoContent {
+	if again := h.do(httptest.NewRequest(http.MethodDelete, "/api/v1/users/me/avatar", nil)); again.Code != http.StatusNoContent {
 		t.Errorf("second DELETE = %d, want 204", again.Code)
 	}
 	select {
@@ -247,7 +247,7 @@ func TestSetAvatar_NonImageIs400(t *testing.T) {
 
 func TestSetAvatar_MissingFileFieldIs400(t *testing.T) {
 	h := newHarness(t)
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/users/me/avatar", io.NopCloser(bytes.NewReader([]byte("x"))))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/users/me/avatar", io.NopCloser(bytes.NewReader([]byte("x"))))
 	if w := h.do(req); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT without multipart = %d, want 400", w.Code)
 	}
@@ -255,7 +255,7 @@ func TestSetAvatar_MissingFileFieldIs400(t *testing.T) {
 
 func TestGetAvatar_BadID(t *testing.T) {
 	h := newHarness(t)
-	if w := h.do(httptest.NewRequest(http.MethodGet, "/api/v0/users/me/avatar", nil)); w.Code != http.StatusBadRequest {
+	if w := h.do(httptest.NewRequest(http.MethodGet, "/api/v1/users/me/avatar", nil)); w.Code != http.StatusBadRequest {
 		t.Errorf("GET /users/me/avatar = %d, want 400", w.Code)
 	}
 }

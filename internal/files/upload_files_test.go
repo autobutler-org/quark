@@ -57,7 +57,7 @@ func TestUploadStripsDirectoryFromFileName(t *testing.T) {
 			t.Run(tc.name+" ("+target.name+")", func(t *testing.T) {
 				t.Parallel()
 				e, filesDir := target.engine(t)
-				assertUploadLandsAt(t, e, target.on("/api/v0/files/upload"), filesDir, tc.uploaded, tc.want, tc.wantGone)
+				assertUploadLandsAt(t, e, target.on("/api/v1/files/upload"), filesDir, tc.uploaded, tc.want, tc.wantGone)
 			})
 		}
 	}
@@ -71,7 +71,7 @@ func TestUploadIntoNestedRootDirKeepsTheDirectory(t *testing.T) {
 	t.Parallel()
 
 	e, filesDir := newStorageVFSTestEngine(t)
-	w := uploadFile(t, e, "/api/v0/files/upload/notes", "meeting.qdoc", "{}")
+	w := uploadFile(t, e, "/api/v1/files/upload/notes", "meeting.qdoc", "{}")
 	if w.Code != http.StatusOK {
 		t.Fatalf("upload returned %d: %s", w.Code, w.Body.String())
 	}
@@ -135,7 +135,7 @@ func TestConcurrentUploadsIntoTheSameNestedDir(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					name := fmt.Sprintf("file%d.txt", i)
-					w := uploadFile(t, e, tc.on("/api/v0/files/upload/notes/2024"), name, name)
+					w := uploadFile(t, e, tc.on("/api/v1/files/upload/notes/2024"), name, name)
 					codes[i] = w.Code
 				}()
 			}
@@ -166,7 +166,7 @@ const noFilesUploadMessage = "no files in upload; send each file as a multipart 
 func TestUploadWithoutFilesPartIsBadRequest(t *testing.T) {
 	t.Parallel()
 
-	routes := []string{"/api/v0/files/upload", "/api/v0/files/upload/notes"}
+	routes := []string{"/api/v1/files/upload", "/api/v1/files/upload/notes"}
 	cases := []struct {
 		name    string
 		build   func(t *testing.T, mw *multipart.Writer)
@@ -217,7 +217,7 @@ func TestUploadWithoutFilesPartIsBadRequest(t *testing.T) {
 					if w.Code != tc.want {
 						t.Fatalf("returned %d, want %d: %s", w.Code, tc.want, w.Body.String())
 					}
-					nested := route == "/api/v0/files/upload/notes"
+					nested := route == "/api/v1/files/upload/notes"
 					if tc.want == http.StatusBadRequest {
 						var body struct {
 							Error string `json:"error"`
@@ -276,10 +276,10 @@ func TestUploadOverwriteSnapshotsEditorDocuments(t *testing.T) {
 	t.Parallel()
 	e, filesDir := newStorageVFSTestEngine(t)
 	for _, name := range []string{"deck.qslide", "notes.txt"} {
-		if w := uploadFile(t, e, "/api/v0/files/upload/docs", name, "first"); w.Code != http.StatusOK {
+		if w := uploadFile(t, e, "/api/v1/files/upload/docs", name, "first"); w.Code != http.StatusOK {
 			t.Fatalf("upload %s returned %d: %s", name, w.Code, w.Body.String())
 		}
-		if w := uploadFile(t, e, "/api/v0/files/upload/docs?overwrite=true", name, "second"); w.Code != http.StatusOK {
+		if w := uploadFile(t, e, "/api/v1/files/upload/docs?overwrite=true", name, "second"); w.Code != http.StatusOK {
 			t.Fatalf("overwrite %s returned %d: %s", name, w.Code, w.Body.String())
 		}
 	}

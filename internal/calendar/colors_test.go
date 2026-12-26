@@ -67,7 +67,7 @@ func TestPeopleColorsByCreationOrder(t *testing.T) {
 		}
 	}
 
-	people := decode[PeopleJSON](t, do(h.asChild, http.MethodGet, "/api/v0/calendar/people", "")).People
+	people := decode[PeopleJSON](t, do(h.asChild, http.MethodGet, "/api/v1/calendar/people", "")).People
 	byName := map[string]PersonJSON{}
 	for _, p := range people {
 		byName[p.Username] = p
@@ -81,7 +81,7 @@ func TestPeopleColorsByCreationOrder(t *testing.T) {
 // color is the one /settings/me holds.
 func TestSetPersonColor(t *testing.T) {
 	h := newHousehold(t)
-	w := do(h.asChild, http.MethodPut, "/api/v0/calendar/people/child/color", `{"colorIndex":4}`)
+	w := do(h.asChild, http.MethodPut, "/api/v1/calendar/people/child/color", `{"colorIndex":4}`)
 	if got := decode[PersonJSON](t, w); w.Code != http.StatusOK || got.ColorIndex != 4 || !got.ColorChosen {
 		t.Fatalf("own color = %d %+v, want 200 with color 4 chosen", w.Code, got)
 	}
@@ -90,7 +90,7 @@ func TestSetPersonColor(t *testing.T) {
 		t.Errorf("stored settings = %+v (%v), want calendarColor 4", loaded.Settings, err)
 	}
 
-	if w := do(h.asSibling, http.MethodPut, "/api/v0/calendar/people/child/color", `{"colorIndex":2}`); w.Code != http.StatusForbidden {
+	if w := do(h.asSibling, http.MethodPut, "/api/v1/calendar/people/child/color", `{"colorIndex":2}`); w.Code != http.StatusForbidden {
 		t.Errorf("a sibling setting the child's color = %d, want 403", w.Code)
 	}
 	admin := testkit.NewTestEngine(
@@ -98,7 +98,7 @@ func TestSetPersonColor(t *testing.T) {
 		testkit.WithSession("", "tok"),
 		testkit.WithRouter(NewRouter(Deps{Database: h.database})),
 	)
-	if w := do(admin, http.MethodPut, "/api/v0/calendar/people/child/color", `{"colorIndex":2}`); w.Code != http.StatusOK {
+	if w := do(admin, http.MethodPut, "/api/v1/calendar/people/child/color", `{"colorIndex":2}`); w.Code != http.StatusOK {
 		t.Errorf("an admin setting the child's color = %d %s, want 200", w.Code, w.Body.String())
 	}
 	for body, want := range map[string]int{
@@ -106,11 +106,11 @@ func TestSetPersonColor(t *testing.T) {
 		`{"colorIndex":-1}`: http.StatusBadRequest,
 		`{}`:                http.StatusBadRequest,
 	} {
-		if w := do(admin, http.MethodPut, "/api/v0/calendar/people/child/color", body); w.Code != want {
+		if w := do(admin, http.MethodPut, "/api/v1/calendar/people/child/color", body); w.Code != want {
 			t.Errorf("color body %s = %d, want %d", body, w.Code, want)
 		}
 	}
-	if w := do(admin, http.MethodPut, "/api/v0/calendar/people/nobody/color", `{"colorIndex":1}`); w.Code != http.StatusNotFound {
+	if w := do(admin, http.MethodPut, "/api/v1/calendar/people/nobody/color", `{"colorIndex":1}`); w.Code != http.StatusNotFound {
 		t.Errorf("an unknown account = %d, want 404", w.Code)
 	}
 }
@@ -138,7 +138,7 @@ func TestAutomaticEventColor(t *testing.T) {
 		}
 	}
 
-	if w := do(h.asChild, http.MethodPut, "/api/v0/calendar/people/child/color", `{"colorIndex":3}`); w.Code != http.StatusOK {
+	if w := do(h.asChild, http.MethodPut, "/api/v1/calendar/people/child/color", `{"colorIndex":3}`); w.Code != http.StatusOK {
 		t.Fatalf("set color = %d", w.Code)
 	}
 	if got := fetch(t, h.asParent, practice.ID); !colorIs(got.ColorIndex, 3) {
@@ -149,7 +149,7 @@ func TestAutomaticEventColor(t *testing.T) {
 	}
 
 	// An update that sends a color picks it; one that sends none is Automatic again.
-	w := do(h.asParent, http.MethodPut, "/api/v0/calendar/events/"+strconv.FormatInt(picked.ID, 10), event("Recital", `,"people":["child"]`))
+	w := do(h.asParent, http.MethodPut, "/api/v1/calendar/events/"+strconv.FormatInt(picked.ID, 10), event("Recital", `,"people":["child"]`))
 	if got := decode[EventJSON](t, w); !got.AutoColor || !colorIs(got.ColorIndex, 3) {
 		t.Errorf("updated without a color = auto %v color %v, want Automatic in the child's 3", got.AutoColor, deref(got.ColorIndex))
 	}

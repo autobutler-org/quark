@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/camera_card_offer.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -221,7 +222,7 @@ class StorageDevice {
   }
 }
 
-/// Calls `/api/v0/storage`: the drives the Quark manages, mounting, renaming and assigning roles, snapshot
+/// Calls `/api/v1/storage`: the drives the Quark manages, mounting, renaming and assigning roles, snapshot
 /// backups, and restoring vaults from a snapshot-backup drive. Device listings are cached briefly.
 class StorageService with AuthenticatedService {
   static final StorageService _instance = StorageService._();
@@ -238,7 +239,7 @@ class StorageService with AuthenticatedService {
   static Future<List<StorageDevice>>? _inFlight;
 
   /// Why the Quark manages no drives, as the code the last
-  /// `GET /api/v0/storage/devices/status` sent: [multiInstance] (#2969) or
+  /// `GET /api/v1/storage/devices/status` sent: [multiInstance] (#2969) or
   /// [sharedHost] (#5458). Null when it mounts, ejects and assigns them.
   static String? get hardwareUnavailableReason => _hardwareUnavailableReason;
 
@@ -283,9 +284,9 @@ class StorageService with AuthenticatedService {
     return _inFlight!;
   }
 
-  /// api: GET /api/v0/storage/devices/status
+  /// api: GET /api/v1/storage/devices/status
   static Future<List<StorageDevice>> _fetchDevices() async {
-    final uri = apiBaseUri.resolve('/api/v0/storage/devices/status');
+    final uri = apiBaseUri.resolve('$apiBasePath/storage/devices/status');
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to list storage devices');
@@ -308,9 +309,9 @@ class StorageService with AuthenticatedService {
 
   /// Mounts a USB device by serial. Requires the quark to be running as root.
   ///
-  /// api: POST /api/v0/storage/devices/usb/{serial}
+  /// api: POST /api/v1/storage/devices/usb/{serial}
   static Future<void> mountDevice(String serial) async {
-    final uri = apiBaseUri.resolve('/api/v0/storage/devices/usb/$serial');
+    final uri = apiBaseUri.resolve('$apiBasePath/storage/devices/usb/$serial');
     final response = await instance.authenticatedPost(uri);
     throwUnlessOk(response, 'Mount failed');
     // Device state changed — invalidate the cache so the next listDevices()
@@ -321,9 +322,9 @@ class StorageService with AuthenticatedService {
   /// Unmounts a USB storage device so it can be removed safely. The Storage
   /// tab's Eject action calls it (#1664).
   ///
-  /// api: DELETE /api/v0/storage/devices/usb/{serial}
+  /// api: DELETE /api/v1/storage/devices/usb/{serial}
   static Future<void> unmountDevice(String serial) async {
-    final uri = apiBaseUri.resolve('/api/v0/storage/devices/usb/$serial');
+    final uri = apiBaseUri.resolve('$apiBasePath/storage/devices/usb/$serial');
     final response = await instance.authenticatedDelete(uri);
     throwUnlessOk(response, 'Unmount failed');
     invalidateDeviceCache();
@@ -333,10 +334,10 @@ class StorageService with AuthenticatedService {
   /// folder holds, whether it was imported already, and where the last
   /// import went (#4186). Admin-only on the Quark.
   ///
-  /// api: GET /api/v0/storage/devices/camera-card
+  /// api: GET /api/v1/storage/devices/camera-card
   static Future<CameraCardOffer> getCameraCard(String deviceSerial) async {
     final uri = apiBaseUri.replace(
-      path: '/api/v0/storage/devices/camera-card',
+      path: '$apiBasePath/storage/devices/camera-card',
       queryParameters: {'deviceSerial': deviceSerial},
     );
     final response = await instance.authenticatedGet(uri);
@@ -351,7 +352,7 @@ class StorageService with AuthenticatedService {
   /// returns the camera-import job's id. With [eject] the Quark ejects the
   /// card once the import completes.
   ///
-  /// api: POST /api/v0/storage/devices/camera-card/import
+  /// api: POST /api/v1/storage/devices/camera-card/import
   static Future<int> startCameraImport({
     required String deviceSerial,
     required String destinationSerial,
@@ -359,7 +360,7 @@ class StorageService with AuthenticatedService {
     required bool eject,
   }) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/storage/devices/camera-card/import',
+      '$apiBasePath/storage/devices/camera-card/import',
     );
     final response = await instance.authenticatedPost(
       uri,
@@ -376,7 +377,7 @@ class StorageService with AuthenticatedService {
     return (data['jobId'] as num).toInt();
   }
 
-  /// api: PUT /api/v0/storage/devices/role
+  /// api: PUT /api/v1/storage/devices/role
   static Future<void> setDeviceRole({
     required String serial,
     required String role,
@@ -384,7 +385,7 @@ class StorageService with AuthenticatedService {
     required String password,
     bool acknowledgeHealth = false,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/storage/devices/role');
+    final uri = apiBaseUri.resolve('$apiBasePath/storage/devices/role');
     final secret = await AuthSecret.resolve(
       username: username,
       password: password,
@@ -410,13 +411,15 @@ class StorageService with AuthenticatedService {
   /// ""; null copies every data drive (#3984). It sends no password: the chat
   /// and vault are backed up as ciphertext (#3460).
   ///
-  /// api: POST /api/v0/storage/devices/snapshot-backup
+  /// api: POST /api/v1/storage/devices/snapshot-backup
   static Future<String> startSnapshotBackup({
     required String targetDeviceSerial,
     List<String>? sourceSerials,
     bool acknowledgeHealth = false,
   }) async {
-    final uri = apiBaseUri.resolve('/api/v0/storage/devices/snapshot-backup');
+    final uri = apiBaseUri.resolve(
+      '$apiBasePath/storage/devices/snapshot-backup',
+    );
     final response = await instance.authenticatedPost(
       uri,
       headers: {'Content-Type': 'application/json'},
@@ -431,10 +434,10 @@ class StorageService with AuthenticatedService {
     return data['jobId'] as String;
   }
 
-  /// api: GET /api/v0/storage/devices/snapshot-backup/status/{jobId}
+  /// api: GET /api/v1/storage/devices/snapshot-backup/status/{jobId}
   static Future<BackupJobStatus> getSnapshotBackupStatus(String jobId) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/storage/devices/snapshot-backup/status/$jobId',
+      '$apiBasePath/storage/devices/snapshot-backup/status/$jobId',
     );
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -447,14 +450,14 @@ class StorageService with AuthenticatedService {
   /// Checks the backup [run] on [deviceSerial] against its manifest, or the
   /// newest complete run when [run] is null. The answer names the run.
   ///
-  /// api: POST /api/v0/storage/devices/snapshot-backup/verify
+  /// api: POST /api/v1/storage/devices/snapshot-backup/verify
   static Future<VerifyResult> verifySnapshotBackup({
     required String deviceSerial,
     bool full = false,
     String? run,
   }) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/storage/devices/snapshot-backup/verify',
+      '$apiBasePath/storage/devices/snapshot-backup/verify',
     );
     final response = await instance.authenticatedPost(
       uri,
@@ -480,7 +483,7 @@ class StorageService with AuthenticatedService {
   ///
   /// [run] is the backup to restore from; null is the newest complete one.
   ///
-  /// api: POST /api/v0/storage/devices/snapshot-backup/restore-vault
+  /// api: POST /api/v1/storage/devices/snapshot-backup/restore-vault
   static Future<VaultRestoreResult> restoreSnapshotVault({
     required String deviceSerial,
     required String password,
@@ -503,7 +506,7 @@ class StorageService with AuthenticatedService {
   ///
   /// [run] is the backup to restore from; null is the newest complete one.
   ///
-  /// api: POST /api/v0/storage/devices/snapshot-backup/restore-chat
+  /// api: POST /api/v1/storage/devices/snapshot-backup/restore-chat
   static Future<ChatRestoreResult> restoreSnapshotChat({
     required String deviceSerial,
     required String password,
@@ -527,7 +530,7 @@ class StorageService with AuthenticatedService {
   ///
   /// [run] is the backup to restore from; null is the newest complete one.
   ///
-  /// api: POST /api/v0/storage/devices/snapshot-backup/restore-library
+  /// api: POST /api/v1/storage/devices/snapshot-backup/restore-library
   static Future<LibraryRestoreResult> restoreSnapshotLibrary({
     required String deviceSerial,
     required String password,
@@ -562,7 +565,7 @@ class StorageService with AuthenticatedService {
       use: AuthSecretUse.reconfirm,
     );
     final uri = apiBaseUri.resolve(
-      '/api/v0/storage/devices/snapshot-backup/$route',
+      '$apiBasePath/storage/devices/snapshot-backup/$route',
     );
     final response = await instance.authenticatedPost(
       uri,
@@ -583,14 +586,14 @@ class StorageService with AuthenticatedService {
   /// as a job; a 4xx whose body carries `error` is a [MessageException].
   /// [run] is the backup to restore; null is the newest complete one.
   ///
-  /// api: POST /api/v0/storage/devices/snapshot-backup/restore-files
+  /// api: POST /api/v1/storage/devices/snapshot-backup/restore-files
   static Future<FilesRestoreResult> restoreSnapshotFiles({
     required String deviceSerial,
     required bool missingToBuiltIn,
     String? run,
   }) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/storage/devices/snapshot-backup/restore-files',
+      '$apiBasePath/storage/devices/snapshot-backup/restore-files',
     );
     final response = await instance.authenticatedPost(
       uri,
@@ -609,10 +612,10 @@ class StorageService with AuthenticatedService {
   /// The complete backups on the backup drive [deviceSerial], newest first.
   /// Admin-only on the Quark.
   ///
-  /// api: GET /api/v0/storage/devices/snapshot-backup/runs
+  /// api: GET /api/v1/storage/devices/snapshot-backup/runs
   static Future<List<BackupRun>> listBackupRuns(String deviceSerial) async {
     final uri = apiBaseUri.replace(
-      path: '/api/v0/storage/devices/snapshot-backup/runs',
+      path: '$apiBasePath/storage/devices/snapshot-backup/runs',
       queryParameters: {'deviceSerial': deviceSerial},
     );
     final response = await instance.authenticatedGet(uri);
@@ -629,13 +632,13 @@ class StorageService with AuthenticatedService {
   /// or restore using the drive, is an [ApiException] for
   /// [Errors.backupRun] to word.
   ///
-  /// api: DELETE /api/v0/storage/devices/snapshot-backup/runs
+  /// api: DELETE /api/v1/storage/devices/snapshot-backup/runs
   static Future<void> deleteBackupRun({
     required String deviceSerial,
     required String run,
   }) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/storage/devices/snapshot-backup/runs',
+      '$apiBasePath/storage/devices/snapshot-backup/runs',
     );
     final response = await instance.authenticatedDelete(
       uri,
@@ -651,10 +654,10 @@ class StorageService with AuthenticatedService {
   /// The schedule of the backup drive [deviceSerial] (#3984). Admin-only on
   /// the Quark; a drive without the backup role is a 400.
   ///
-  /// api: GET /api/v0/storage/devices/snapshot-backup/schedule
+  /// api: GET /api/v1/storage/devices/snapshot-backup/schedule
   static Future<BackupSchedule> getBackupSchedule(String deviceSerial) async {
     final uri = apiBaseUri.replace(
-      path: '/api/v0/storage/devices/snapshot-backup/schedule',
+      path: '$apiBasePath/storage/devices/snapshot-backup/schedule',
       queryParameters: {'deviceSerial': deviceSerial},
     );
     final response = await instance.authenticatedGet(uri);
@@ -669,14 +672,14 @@ class StorageService with AuthenticatedService {
   /// every data drive. When the backup is due and the drive is attached, the
   /// Quark starts it at once and the answer's [BackupSchedule.jobId] names it.
   ///
-  /// api: PUT /api/v0/storage/devices/snapshot-backup/schedule
+  /// api: PUT /api/v1/storage/devices/snapshot-backup/schedule
   static Future<BackupSchedule> setBackupSchedule({
     required String deviceSerial,
     required BackupCadence cadence,
     required List<String> sourceSerials,
   }) async {
     final uri = apiBaseUri.resolve(
-      '/api/v0/storage/devices/snapshot-backup/schedule',
+      '$apiBasePath/storage/devices/snapshot-backup/schedule',
     );
     final response = await instance.authenticatedPut(
       uri,

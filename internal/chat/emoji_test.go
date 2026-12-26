@@ -72,7 +72,7 @@ func emojiUpload(t *testing.T, name string, body []byte) *http.Request {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/chat/emoji/"+name, &buf)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/chat/emoji/"+name, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	return req
 }
@@ -83,7 +83,7 @@ func (h emojiHarness) put(t *testing.T, name string, body []byte) *httptest.Resp
 }
 
 func (h emojiHarness) request(method, path string) *httptest.ResponseRecorder {
-	return testkit.Serve(h.engine, httptest.NewRequest(method, "/api/v0/chat/emoji"+path, nil))
+	return testkit.Serve(h.engine, httptest.NewRequest(method, "/api/v1/chat/emoji"+path, nil))
 }
 
 func (h emojiHarness) list(t *testing.T) []chat.Emoji {
@@ -255,7 +255,7 @@ func TestEmoji_AddListGetRemove(t *testing.T) {
 			t.Errorf("GET%s = %d %v, want 200 image/png %q", query, got.Code, got.Header(), want)
 		}
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/v0/chat/emoji/our-dog", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/emoji/our-dog", nil)
 	req.Header.Set("If-None-Match", h.request(http.MethodGet, "/our-dog").Header().Get("ETag"))
 	if got := testkit.Serve(h.engine, req); got.Code != http.StatusNotModified {
 		t.Errorf("GET with a matching If-None-Match = %d, want 304", got.Code)
@@ -413,7 +413,7 @@ func TestEmoji_Refusals(t *testing.T) {
 		t.Errorf("the library holds %d, want %d", got, chat.MaxEmoji)
 	}
 
-	req := httptest.NewRequest(http.MethodPut, "/api/v0/chat/emoji/dog", strings.NewReader("x"))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/chat/emoji/dog", strings.NewReader("x"))
 	if w := testkit.Serve(h.engine, req); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT without multipart = %d, want 400", w.Code)
 	}

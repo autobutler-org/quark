@@ -34,7 +34,7 @@ while it has none. Push delivery waits on #1150; this is in-app only (#2493, und
 
 **Notes:**
 
-- The list comes from `GET /api/v0/notifications`: one entry with `type` `backup_due`, `link` `/settings/storage`
+- The list comes from `GET /api/v1/notifications`: one entry with `type` `backup_due`, `link` `/settings/storage`
   and no `lastBackupAt`. The Quark sends no text; the app writes the row from the type.
 - A Quark whose last snapshot backup ran before this feature shipped also reads as due, because the completion
   time was not recorded then. Its next snapshot backup records it.
@@ -117,7 +117,7 @@ snapshot-backup role is connected.
 
 - The setting belongs to the account. Another admin still gets the reminder.
 - Each type is turned off separately.
-- The switches are saved as `disabledNotifications` in `PUT /api/v0/settings/me`, next to `themeColor`. That
+- The switches are saved as `disabledNotifications` in `PUT /api/v1/settings/me`, next to `themeColor`. That
   request replaces the settings whole, so the app reads the settings and sends them all back with the one change.
   This is what step 4 checks: a color save that sent only `themeColor` would turn every type back on.
 - An unknown type, or the same type listed twice, is refused with 400 and nothing is saved. If a save is refused,
@@ -143,7 +143,7 @@ snapshot-backup role is connected.
 
 **Notes:**
 
-- Only an admin can start a backup (JN-SD-010), so only admins receive backup or camera reminders, and `GET /api/v0/notifications` excludes them for non-admins.
+- Only an admin can start a backup (JN-SD-010), so only admins receive backup or camera reminders, and `GET /api/v1/notifications` excludes them for non-admins.
 - Feed notifications (`feed_new_entries`) are scoped per account and available to every signed-in account.
 
 ---
@@ -183,7 +183,7 @@ damaged (JN-SD-022).
 
 **Steps:**
 
-1. Wait for or trigger a non-first feed sync (`POST /api/v0/feeds/sync`) that adds new entries.
+1. Wait for or trigger a non-first feed sync (`POST /api/v1/feeds/sync`) that adds new entries.
 2. Tap the bell in the top bar.
 3. Tap the **New feed articles** or **Feed digest** row.
 4. Optionally configure **New feed articles** global mute or **Quiet hours** in Settings -> Notifications.
@@ -192,8 +192,8 @@ damaged (JN-SD-022).
 
 - After step 1, all qualifying `all`-mode feeds in the sync run combine into one notification row, and `digest`-mode feeds coalesce into a single pending **Feed digest** row.
 - After step 2, the row displays only entry and feed counts (and the feed's display name when a single feed triggered it, e.g. `"3 new articles in Tech Blog"` or `"12 new articles in 4 feeds"`), never article titles or feed URLs.
-- After step 3, tapping a single-feed notification navigates to `/feeds?feedId=<id>`, tapping a multi-feed notification opens `/feeds` (**All Unread**), and active batches are dismissed (`POST /api/v0/feeds/notifications/dismiss`).
-- While global mute (`disabledNotifications` containing `feed_new_entries`) or `notificationQuietHours` covers the current time, `GET /api/v0/notifications` omits `feed_new_entries`.
+- After step 3, tapping a single-feed notification navigates to `/feeds?feedId=<id>`, tapping a multi-feed notification opens `/feeds` (**All Unread**), and active batches are dismissed (`POST /api/v1/feeds/notifications/dismiss`).
+- While global mute (`disabledNotifications` containing `feed_new_entries`) or `notificationQuietHours` covers the current time, `GET /api/v1/notifications` omits `feed_new_entries`.
 
 **Notes:**
 
@@ -337,8 +337,8 @@ signed in on another device.
 - Each entry carries `activityCount` and the newest event's `activityAction` and `activityActor`
   (`household_activity` also `activityTarget`), never a path or a reason. An event older than 30 days raises no
   notice.
-- Opening the list is what clears the notice: the app sends `PUT /api/v0/account/activity/seen` or
-  `PUT /api/v0/admin/activity/seen` with the newest event shown. Quiet hours do not hold these back.
+- Opening the list is what clears the notice: the app sends `PUT /api/v1/account/activity/seen` or
+  `PUT /api/v1/admin/activity/seen` with the newest event shown. Quiet hours do not hold these back.
 - Each can be turned off in Settings under **Changes to my account** and **Changes to other accounts**
   (JN-NT-004).
 - Keys: `notification_tile_account_activity`, `notification_tile_household_activity`,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -39,7 +40,7 @@ void main() {
       answer(200, {'themeColor': 'violet'});
       expect(await SettingsService.getQuarkThemeColor(), 'violet');
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/settings/public');
+      expect(requests.single.url.path, '$apiBasePath/settings/public');
       expect(requests.single.headers, isNot(contains('Authorization')));
     });
 
@@ -47,7 +48,7 @@ void main() {
       answer(200, {'themeColor': ''});
       expect(await SettingsService.getMyThemeColor(), '');
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/settings/me');
+      expect(requests.single.url.path, '$apiBasePath/settings/me');
       expect(requests.single.headers['Authorization'], 'Bearer token');
     });
 
@@ -58,7 +59,7 @@ void main() {
         final custom = QuarkThemeColor.fromSeed(const Color(0xFFAABBCC));
         await SettingsService.setMyThemeColor(custom.storageValue);
         expect(requests.map((r) => r.method), ['GET', 'PUT']);
-        expect(requests.last.url.path, '/api/v0/settings/me');
+        expect(requests.last.url.path, '$apiBasePath/settings/me');
         expect(jsonDecode(requests.last.body), {'themeColor': '#aabbcc'});
       },
     );
@@ -85,7 +86,10 @@ void main() {
       );
       await SettingsService.setMyThemeColor('lime');
       expect(requests.map((r) => r.method), ['GET', 'PUT']);
-      expect(requests.every((r) => r.url.path == '/api/v0/settings/me'), true);
+      expect(
+        requests.every((r) => r.url.path == '$apiBasePath/settings/me'),
+        true,
+      );
       expect(jsonDecode(requests.last.body), {
         'themeColor': 'lime',
         'disabledNotifications': ['backup_due'],
@@ -105,7 +109,7 @@ void main() {
       answer(200, {'themeColor': 'lime'});
       await SettingsService.setQuarkThemeColor('lime');
       expect(requests.single.method, 'PUT');
-      expect(requests.single.url.path, '/api/v0/settings/theme-color');
+      expect(requests.single.url.path, '$apiBasePath/settings/theme-color');
       expect(jsonDecode(requests.single.body), {'themeColor': 'lime'});
       expect(requests.single.headers['Authorization'], 'Bearer token');
     });
@@ -151,7 +155,7 @@ void main() {
 
       await SettingsService.refreshThemeColor();
 
-      expect(requests.map((r) => r.url.path), ['/api/v0/settings/public']);
+      expect(requests.map((r) => r.url.path), ['$apiBasePath/settings/public']);
       expect(settings.quarkThemeColor.value, 'lime');
       expect(settings.userThemeColor.value, isNull);
       expect(settings.themeColor.value, QuarkThemeColor.lime);
@@ -164,8 +168,8 @@ void main() {
       await SettingsService.refreshThemeColor();
 
       expect(requests.map((r) => r.url.path).toSet(), {
-        '/api/v0/settings/public',
-        '/api/v0/settings/me',
+        '$apiBasePath/settings/public',
+        '$apiBasePath/settings/me',
       });
       expect(settings.quarkThemeColor.value, 'lime');
       expect(settings.userThemeColor.value, 'violet');

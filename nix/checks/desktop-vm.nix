@@ -48,7 +48,7 @@ pkgs.testers.runNixOSTest {
 
     # Quark Go server serves HTTPS on :443 and reports healthy=true.
     machine.wait_until_succeeds(
-        "curl -skf https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+        "curl -skf https://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
         timeout=wait_timeout,
     )
 

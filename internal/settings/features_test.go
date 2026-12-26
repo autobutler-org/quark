@@ -103,7 +103,7 @@ func (h featuresHarness) published() int {
 // listedFlags returns GET /settings/features as user.
 func (h featuresHarness) listedFlags(t *testing.T, user string) settings.ListFeaturesResponse {
 	t.Helper()
-	w := h.do(user, http.MethodGet, "/api/v0/settings/features", "")
+	w := h.do(user, http.MethodGet, "/api/v1/settings/features", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/features as %s = %d: %s", user, w.Code, w.Body.String())
 	}
@@ -132,13 +132,13 @@ func TestUpdateFeature_Refusals(t *testing.T) {
 		name, user, path, body string
 		want                   int
 	}{
-		{"member", "member", "/api/v0/settings/features/slides", `{"enabled":false}`, http.StatusForbidden},
-		{"empty body", "admin", "/api/v0/settings/features/slides", `{}`, http.StatusBadRequest},
-		{"unknown key", "admin", "/api/v0/settings/features/nope", `{"enabled":true}`, http.StatusNotFound},
-		{"retired chat flag", "admin", "/api/v0/settings/features/chat", `{"enabled":false}`, http.StatusNotFound},
-		{"retired calendar flag", "admin", "/api/v0/settings/features/calendar", `{"enabled":false}`, http.StatusNotFound},
-		{"retired slides flag", "admin", "/api/v0/settings/features/slides", `{"enabled":false}`, http.StatusNotFound},
-		{"retired key", "admin", "/api/v0/settings/features/chatEnabled", `{"enabled":false}`, http.StatusNotFound},
+		{"member", "member", "/api/v1/settings/features/slides", `{"enabled":false}`, http.StatusForbidden},
+		{"empty body", "admin", "/api/v1/settings/features/slides", `{}`, http.StatusBadRequest},
+		{"unknown key", "admin", "/api/v1/settings/features/nope", `{"enabled":true}`, http.StatusNotFound},
+		{"retired chat flag", "admin", "/api/v1/settings/features/chat", `{"enabled":false}`, http.StatusNotFound},
+		{"retired calendar flag", "admin", "/api/v1/settings/features/calendar", `{"enabled":false}`, http.StatusNotFound},
+		{"retired slides flag", "admin", "/api/v1/settings/features/slides", `{"enabled":false}`, http.StatusNotFound},
+		{"retired key", "admin", "/api/v1/settings/features/chatEnabled", `{"enabled":false}`, http.StatusNotFound},
 	} {
 		if w := h.do(tc.user, http.MethodPut, tc.path, tc.body); w.Code != tc.want {
 			t.Errorf("%s: PUT = %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())

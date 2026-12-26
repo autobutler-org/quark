@@ -60,7 +60,7 @@ func protectionEngine(t *testing.T, database *db.DatabaseSqlc, devices []storage
 
 func getProtectionBody(t *testing.T, engine *gin.Engine) []byte {
 	t.Helper()
-	w := testkit.DoGet(engine, "/api/v0/storage/protection")
+	w := testkit.DoGet(engine, "/api/v1/storage/protection")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /storage/protection = %d %s", w.Code, w.Body.String())
 	}

@@ -1,6 +1,6 @@
 import 'package:quark/models/duplicate_group.dart';
 
-/// The cleanup review from `GET /api/v0/photos/cleanup` (#3500): bursts,
+/// The cleanup review from `GET /api/v1/photos/cleanup` (#3500): bursts,
 /// screenshots and very large videos, each section with how many there are
 /// in all, since the Quark lists only the first of a long one.
 class CleanupQueue {

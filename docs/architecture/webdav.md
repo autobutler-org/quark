@@ -9,7 +9,7 @@ live event propagation as the Quark Files app.
 
 ## Mount topology & method split
 
-WebDAV is mounted directly on `*gin.Engine` outside `/api/v0` (`webdav.Register` in
+WebDAV is mounted directly on `*gin.Engine` outside `/api/v1` (`webdav.Register` in
 [`internal/webdav/routes.go`](../../internal/webdav/routes.go)) with its own dedicated middleware chain so
 `requireAuth` carries zero `/dav` carve-outs:
 
@@ -18,7 +18,7 @@ WebDAV is mounted directly on `*gin.Engine` outside `/api/v0` (`webdav.Register`
 - `https://<quark>/dav/drives/<serial>/` — each attached managed USB drive (`vfs.FilesNamespace(serial)`), kept under
   its own mount URL so unplugging a USB drive never strands a broken subfolder inside the internal mount.
 - `/dav/` and `/dav/drives/` — read-only discovery collections answering `OPTIONS` and `PROPFIND` (`Depth: 0` or `1`).
-- `GET /api/v0/webdav/info` ([`internal/webdav/info.go`](../../internal/webdav/info.go), gated by `authutil.AppFiles`) —
+- `GET /api/v1/webdav/info` ([`internal/webdav/info.go`](../../internal/webdav/info.go), gated by `authutil.AppFiles`) —
   returns `enabled`, the caller's `username`, `filesPath`, `homePath`, attached USB `drives`, `dav:read` and
   `dav:read-write` scope names, and copyable `https://` LAN `.local`, LAN IP, and remote-access origins for Settings.
 
@@ -49,7 +49,7 @@ Argon2id auth-key derivation (#2687). `/dav/` enforces five layers in
 [`internal/webdav/middleware.go`](../../internal/webdav/middleware.go) and
 [`internal/webdav/credentials.go`](../../internal/webdav/credentials.go):
 
-1. **Off by default:** Controlled by `networkDriveEnabled` in `settingsutil.Store` (`PUT /api/v0/settings/network-drive`,
+1. **Off by default:** Controlled by `networkDriveEnabled` in `settingsutil.Store` (`PUT /api/v1/settings/network-drive`,
    admin-only). While false, every `/dav/` request answers `404 Not Found` before inspecting headers.
 2. **TLS or loopback only:** Non-loopback plain HTTP requests are refused with `403 Forbidden` (`{"error": "Use the
    https:// address to connect"}`) and **no `WWW-Authenticate` header**, so clients are never prompted to transmit
@@ -57,14 +57,14 @@ Argon2id auth-key derivation (#2687). `/dav/` enforces five layers in
    port 443), `X-Forwarded-Proto: https` from `serverutil.IsTrustedProxy`, and loopback (`127.0.0.1` / `::1` for local
    dev and `litmus`) are accepted.
 3. **Scoped per-device passwords (`device_passwords`, #4921 / #5438):** Users mint 20-character Crockford Base32
-   (~100-bit) device passwords (`POST /api/v0/auth/device-passwords`, re-confirmed with the account's auth key) scoped
+   (~100-bit) device passwords (`POST /api/v1/auth/device-passwords`, re-confirmed with the account's auth key) scoped
    to `dav:read` or `dav:read-write`, stored salted and SHA-256 hashed in PostgreSQL and compared in constant time.
    `/dav/` ignores session cookies, Bearer tokens, query tokens, Argon2id auth keys, and device passwords issued for
    other protocols (`books:opds`, `books:koreader`, `music:subsonic`), and strips all CORS response headers.
    `dav:read` credentials receive `403 Forbidden` on `PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`, `PROPPATCH`, `LOCK`,
    and `UNLOCK`.
 4. **Shared persistent `LoginGuard` & 90-day revoked grace:** Guesses share the PostgreSQL-backed `LoginGuard` with
-   `/api/v0/auth/login` (`429 Too Many Requests` with `Retry-After` and the fail2ban-compatible `sign-in failed` log
+   `/api/v1/auth/login` (`429 Too Many Requests` with `Retry-After` and the fail2ban-compatible `sign-in failed` log
    line). Revoked `device_passwords` rows remain in PostgreSQL for 90 days (`DevicePasswordRevokedGrace`, swept daily
    by `device-password-purge`) and return `AuthRevoked` -> `401 Unauthorized` **without** calling
    `LoginGuard.RecordFailure`, preventing a sleeping laptop or phone with cached credentials from locking its owner out
@@ -125,7 +125,7 @@ dynamically over system D-Bus (#5501):
   `port = <httpsPort>`, `TXT = ["path=/dav/files/"]`) -> `Commit`, using `dbus.FlagNoAutoStart` on a dedicated private
   D-Bus connection.
 - **Lifecycle:** Synced at startup in `webdav.Register` from `settingsutil.Store.GetNetworkDriveEnabled()`, toggled
-  live by `PUT /api/v0/settings/network-drive`, refreshed on `PUT /api/v0/hostname` (`WebDAVAdvertiser.Refresh`), and
+  live by `PUT /api/v1/settings/network-drive`, refreshed on `PUT /api/v1/hostname` (`WebDAVAdvertiser.Refresh`), and
   withdrawn immediately (`EntryGroup.Reset` + `Free` + connection `Close` within a 3-second timeout) when an admin
   turns Network drive off or when `server.StartServer` shuts down.
 - **Guards & degradation:** Clean no-op on non-Linux builds (`avahi_webdav_other.go`), in multi-instance mode
@@ -155,7 +155,7 @@ instance before shipping changes to `internal/webdav/`:
    make watch/backend/secure
    ```
 2. **Enable Network drive and mint a dedicated test account + `dav:read-write` device password:**
-   - Sign in as admin, turn **Settings → Network drive** on (`PUT /api/v0/settings/network-drive` with
+   - Sign in as admin, turn **Settings → Network drive** on (`PUT /api/v1/settings/network-drive` with
      `{"enabled": true}`), create or use a test account (for example `litmus`) granted the **Files** app, and create a
      `dav:read-write` device password in **Settings → Network drive**.
    - Create an empty scratch directory under the test account's home folder so `litmus` owns its target collection:

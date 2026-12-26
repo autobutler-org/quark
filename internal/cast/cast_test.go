@@ -155,7 +155,7 @@ func TestCastShowsPhotosInOrderAndStopRevokes(t *testing.T) {
 
 	// A wrong token, or a photo past the end, opens nothing.
 	u, _ := url.Parse(first)
-	for _, path := range []string{"/cast/nope/0.jpg", strings.Replace(u.Path, "0.jpg", "9.jpg", 1), "/", "/api/v0/photos"} {
+	for _, path := range []string{"/cast/nope/0.jpg", strings.Replace(u.Path, "0.jpg", "9.jpg", 1), "/", "/api/v1/photos"} {
 		if status, _, _ := fetch(t, "http://"+u.Host+path); status != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", path, status)
 		}

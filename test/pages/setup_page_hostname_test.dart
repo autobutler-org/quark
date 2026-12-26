@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/setup_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -71,7 +72,7 @@ void main() {
     );
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path != '/api/v0/hostname') {
+      if (request.url.path != '$apiBasePath/hostname') {
         return http.Response(jsonEncode({'error': ''}), 404);
       }
       hostnameRequests.add(request);

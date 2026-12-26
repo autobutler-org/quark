@@ -87,12 +87,12 @@ func newOffsiteEngine(t *testing.T, now time.Time) offsiteEngine {
 }
 
 func (e offsiteEngine) put(body map[string]string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(e.Engine, http.MethodPut, "/api/v0/storage/offsite", body)
+	return testkit.DoJSON(e.Engine, http.MethodPut, "/api/v1/storage/offsite", body)
 }
 
 func (e offsiteEngine) status(t *testing.T) backup.OffsiteStatus {
 	t.Helper()
-	w := testkit.DoGet(e.Engine, "/api/v0/storage/offsite")
+	w := testkit.DoGet(e.Engine, "/api/v1/storage/offsite")
 	var status backup.OffsiteStatus
 	if err := json.Unmarshal(w.Body.Bytes(), &status); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET = %d %s (%v)", w.Code, w.Body.String(), err)
@@ -171,10 +171,10 @@ func TestOffsite_SetUpOverHTTP(t *testing.T) {
 func TestOffsite_CopyNowAndTurnOff(t *testing.T) {
 	e := newOffsiteEngine(t, offsiteAfternoon)
 	start := func() *httptest.ResponseRecorder {
-		return testkit.DoJSON(e.Engine, http.MethodPost, "/api/v0/storage/offsite/backup", nil)
+		return testkit.DoJSON(e.Engine, http.MethodPost, "/api/v1/storage/offsite/backup", nil)
 	}
 	turnOff := func() *httptest.ResponseRecorder {
-		return testkit.DoJSON(e.Engine, http.MethodDelete, "/api/v0/storage/offsite", nil)
+		return testkit.DoJSON(e.Engine, http.MethodDelete, "/api/v1/storage/offsite", nil)
 	}
 	if w := start(); w.Code != http.StatusNotFound {
 		t.Fatalf("copy with nothing set up = %d %s, want 404", w.Code, w.Body.String())
@@ -223,7 +223,7 @@ func TestOffsite_SetUpInsideTheWindowStartsTheCopy(t *testing.T) {
 	if got := e.status(t); got.State != backup.OffsiteCopying || got.JobID == "" {
 		t.Errorf("status = %+v, want the first copy started", got)
 	}
-	if w := testkit.DoJSON(e.Engine, http.MethodPost, "/api/v0/storage/offsite/backup", nil); w.Code != http.StatusConflict {
+	if w := testkit.DoJSON(e.Engine, http.MethodPost, "/api/v1/storage/offsite/backup", nil); w.Code != http.StatusConflict {
 		t.Errorf("copy now = %d %s, want 409", w.Code, w.Body.String())
 	}
 }

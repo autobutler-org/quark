@@ -87,7 +87,7 @@ type JobsDeps struct {
 	Storage  *storageutil.StorageService
 }
 
-// NewJobsRouter returns the jobsRouter for /api/v0/jobs, the background job queue.
+// NewJobsRouter returns the jobsRouter for /api/v1/jobs, the background job queue.
 func NewJobsRouter(deps JobsDeps) serverutil.Router {
 	return &jobsRouter{deps: deps}
 }

@@ -73,7 +73,7 @@ Every code reference below is verified against `origin/main`:
   (with a clock guard). `CheckDueBackups` (`pkg/backup/check.go`) runs `restic check` (metadata and structure) within
   15 minutes of a backup and every 7 days (`CheckEvery`), storing `backupCheck:<serial>`.
 - **Protection status and alerts (`internal/storage/protection.go`, `internal/notifications/notifications.go`):**
-  `GET /api/v0/storage/protection` computes `unprotected`, `basic` (1 counting copy), or `protected` (2+ counting
+  `GET /api/v1/storage/protection` computes `unprotected`, `basic` (1 counting copy), or `protected` (2+ counting
   copies on different physical disks, inside 30 days, healthy/watch/unknown, check passed), using cached
   `backupRuns:<serial>` rows when a backup drive is unplugged (`away`). Admins see derived bell alerts for
   `backup_due`, `backup_stale` (30 days), and `backup_check_failed` (push delivery to closed phones is tracked in
@@ -489,7 +489,7 @@ storage classes either fail those reads or trigger steep retrieval and minimum-d
 
 ### Honest off-site status on the Storage page
 
-Today `GET /api/v0/storage/protection` (`internal/storage/protection.go`) reports `unprotected`, `basic`, or
+Today `GET /api/v1/storage/protection` (`internal/storage/protection.go`) reports `unprotected`, `basic`, or
 `protected` without knowing whether any copy is outside the house.
 
 **Recommended update:** Keep the three familiar meter levels (`Unprotected`, `Basic`, `Protected`) and add an
@@ -589,7 +589,7 @@ on owner sign-off on the open questions below.
 4. **`backup: rotated "away" USB drive setting, swap schedule, and honest off-site protection status`** — **Size: M.**
    **Difficulty: standard (additive settings row, `internal/storage/protection.go` off-site status rules, and derived notifications).**
    Store away-drive flag and swap rhythm (`weekly` / `monthly` / `quarterly`) per `snapshot-backup` serial, extend
-   `GET /api/v0/storage/protection` with an `offsite` status (`none`, `current`, `at-home`, `behind`, `failed`) that
+   `GET /api/v1/storage/protection` with an `offsite` status (`none`, `current`, `at-home`, `behind`, `failed`) that
    counts an away drive as off-site only while unplugged after a fresh checked backup, and add `offsite_swap_due`,
    `offsite_drive_still_home`, and `offsite_key_untested` in `internal/notifications/notifications.go`.
 

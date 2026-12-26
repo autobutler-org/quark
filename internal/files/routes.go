@@ -76,7 +76,7 @@ type ImportWarningJSON struct {
 	Message string `json:"message"`
 }
 
-// Deps holds the dependencies for the /api/v0/files router.
+// Deps holds the dependencies for the /api/v1/files router.
 type Deps struct {
 	Background     *sync.WaitGroup
 	Database       *db.DatabaseSqlc
@@ -92,7 +92,7 @@ type Deps struct {
 	ZipSlots       *downloadutil.ZipSlots
 }
 
-// SlidesDeps holds the dependencies for the /api/v0/files presentation export
+// SlidesDeps holds the dependencies for the /api/v1/files presentation export
 // and import router.
 type SlidesDeps struct {
 	Database    *db.DatabaseSqlc
@@ -101,7 +101,7 @@ type SlidesDeps struct {
 	VFSRegistry vfs.Registry
 }
 
-// NewRouter returns the router for /api/v0/files.
+// NewRouter returns the router for /api/v1/files.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.DownloadTokens == nil {
 		deps.DownloadTokens = downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
@@ -526,7 +526,7 @@ func (r *router) Routes() []*serverutil.Route {
 	// /files/upload/session. POST /files//upload/*rootDir looks like it reserves
 	// a different subtree, but gin runs the group prefix and the route path
 	// through path.Join, which collapses that deliberate double slash — so the
-	// route actually registered is /api/v0/files/upload/*rootDir, and any static
+	// route actually registered is /api/v1/files/upload/*rootDir, and any static
 	// child under /files/upload/ panics at startup with a wildcard conflict.
 	// Verified by TestUploadSessionRoutesRegisterWithoutConflict.
 	return serverutil.AttachOperations([]*serverutil.Route{

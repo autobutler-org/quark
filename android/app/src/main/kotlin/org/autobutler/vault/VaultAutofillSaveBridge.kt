@@ -18,7 +18,7 @@ import java.util.Arrays
  * service (#3602).
  */
 sealed class AutofillSaveOutcome {
-    /** The new login was encrypted by Dart and uploaded via `POST /api/v0/vault/items`. */
+    /** The new login was encrypted by Dart and uploaded via `POST /api/v1/vault/items`. */
     data class Saved(val itemId: Long) : AutofillSaveOutcome()
 
     /** The login was not saved; [message] is plain-language copy safe to show the user. */

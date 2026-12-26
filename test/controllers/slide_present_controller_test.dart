@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/slide_present_controller.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/fullscreen.dart';
 import 'package:quark_slides/quark_slides.dart';
 
@@ -138,7 +139,7 @@ void main() {
     addTearDown(c.dispose);
 
     final url = c.imageUrl('part:ppt/media/image3.png');
-    expect(url.path, '/api/v0/previews/part');
+    expect(url.path, '$apiBasePath/previews/part');
     expect(url.queryParameters['filePath'], 'talks/My Deck.pptx');
     expect(url.queryParameters['part'], 'ppt/media/image3.png');
     expect(url.queryParameters['serial'], 'usb1');

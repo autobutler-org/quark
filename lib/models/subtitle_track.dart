@@ -4,7 +4,7 @@ import 'package:quark/utils/subtitle_language.dart';
 import 'package:quark_widgets/quark_widgets.dart' show SubtitleTrackOption;
 
 /// A subtitle track for a video — either a subtitle file beside it or a track
-/// stored inside the video file — as `GET /api/v0/playback/subtitles` lists it.
+/// stored inside the video file — as `GET /api/v1/playback/subtitles` lists it.
 class SubtitleTrack {
   /// Creates a track for the file or embedded video track at [relPath].
   const SubtitleTrack({

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/auth_session.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -14,7 +15,7 @@ typedef ConnectCode = ({
   String? certificateSha256,
 });
 
-/// The session-management API: `/api/v0/auth/sessions` (#1663).
+/// The session-management API: `/api/v1/auth/sessions` (#1663).
 ///
 /// The Quark's `error` on these routes is a Go error's text, not copy written
 /// for a user, so a failure is always a bare [ApiException].
@@ -26,10 +27,10 @@ class SessionsService with AuthenticatedService {
 
   /// The account's active sessions, with the one in use marked current.
   ///
-  /// api: GET /api/v0/auth/sessions
+  /// api: GET /api/v1/auth/sessions
   static Future<List<AuthSession>> list() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/auth/sessions'),
+      apiBaseUri.resolve('$apiBasePath/auth/sessions'),
     );
     _check(response, 'load sessions');
     final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -41,20 +42,22 @@ class SessionsService with AuthenticatedService {
 
   /// Signs out the session with [id].
   ///
-  /// api: DELETE /api/v0/auth/sessions/{id}
+  /// api: DELETE /api/v1/auth/sessions/{id}
   static Future<void> revoke(String id) async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/auth/sessions/${Uri.encodeComponent(id)}'),
+      apiBaseUri.resolve(
+        '$apiBasePath/auth/sessions/${Uri.encodeComponent(id)}',
+      ),
     );
     _check(response, 'revoke the session');
   }
 
   /// Signs out every session of the account except the one in use.
   ///
-  /// api: DELETE /api/v0/auth/sessions
+  /// api: DELETE /api/v1/auth/sessions
   static Future<void> revokeOthers() async {
     final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/auth/sessions'),
+      apiBaseUri.resolve('$apiBasePath/auth/sessions'),
     );
     _check(response, 'revoke the other sessions');
   }
@@ -71,13 +74,13 @@ class SessionsService with AuthenticatedService {
   /// change album or sign out (#4722). The Quark refuses a code that was not
   /// asked for as what [unlock] says, the same as one that ran out.
   ///
-  /// api: POST /api/v0/auth/display-sign-in/approve
+  /// api: POST /api/v1/auth/display-sign-in/approve
   static Future<void> approveDisplaySignIn(
     String code, {
     bool unlock = false,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/auth/display-sign-in/approve'),
+      apiBaseUri.resolve('$apiBasePath/auth/display-sign-in/approve'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'code': code, if (unlock) 'unlock': true}),
     );
@@ -92,10 +95,10 @@ class SessionsService with AuthenticatedService {
   /// at home, best first, and the SHA-256 of its certificate, null on plain
   /// HTTP. The code works once and lasts [ConnectCode.expiresIn].
   ///
-  /// api: POST /api/v0/auth/connect-code
+  /// api: POST /api/v1/auth/connect-code
   static Future<ConnectCode> createConnectCode() async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/auth/connect-code'),
+      apiBaseUri.resolve('$apiBasePath/auth/connect-code'),
     );
     _check(response, 'make a connect code');
     final body = jsonDecode(response.body) as Map<String, dynamic>;

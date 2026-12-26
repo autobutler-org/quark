@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 ///
 /// `lib/generated/api_explorer_registry.g.dart` builds every one of these from
 /// two sources: the Swagger spec (`docs/swagger/swagger.json`) and the
-/// `/// api: METHOD /api/v0/path` tags on the service methods in
+/// `/// api: METHOD /api/v1/path` tags on the service methods in
 /// `lib/services/`. An endpoint in both carries the spec's details and the
 /// methods that call it. One only in the spec has no [callers]. One only in a
 /// service has [inSwagger] false and nothing but its method, path and
@@ -29,7 +29,7 @@ class ApiEndpoint {
   final String method;
 
   /// The full URL path the app calls, with path parameters in braces:
-  /// `/api/v0/albums/{id}/items`.
+  /// `/api/v1/albums/{id}/items`.
   final String path;
 
   /// Whether the Swagger spec documents this endpoint.

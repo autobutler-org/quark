@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -26,13 +27,13 @@ class ChatEmojiService with AuthenticatedService {
   ///
   /// api: none
   static Uri _uri([String name = '']) => apiBaseUri.resolve(
-    name.isEmpty ? '/api/v0/chat/emoji' : '/api/v0/chat/emoji/$name',
+    name.isEmpty ? '$apiBasePath/chat/emoji' : '$apiBasePath/chat/emoji/$name',
   );
 
   /// Every emoji's version (its `updatedAt`) by name, in name order. Null from
   /// a Quark that predates household emoji, whose answer is a 404.
   ///
-  /// api: GET /api/v0/chat/emoji
+  /// api: GET /api/v1/chat/emoji
   static Future<Map<String, int>?> list() async {
     final response = await instance.authenticatedGet(_uri());
     if (response.statusCode == 404) return null;
@@ -51,7 +52,7 @@ class ChatEmojiService with AuthenticatedService {
 
   /// The PNG of emoji [name] at [version], from [list].
   ///
-  /// api: GET /api/v0/chat/emoji/{name}
+  /// api: GET /api/v1/chat/emoji/{name}
   static Future<Uint8List> read(String name, int version) async {
     final response = await instance.authenticatedGet(
       _uri(name).replace(queryParameters: {'v': '$version'}),
@@ -66,7 +67,7 @@ class ChatEmojiService with AuthenticatedService {
   /// Over [maxBytes] throws [Errors.pictureTooLarge] without sending
   /// anything. A refusal carries the Quark's own reason.
   ///
-  /// api: PUT /api/v0/chat/emoji/{name}
+  /// api: PUT /api/v1/chat/emoji/{name}
   static Future<void> add(
     String name, {
     required Uint8List bytes,
@@ -89,7 +90,7 @@ class ChatEmojiService with AuthenticatedService {
   /// Removes emoji [name], which only an admin may. One that is already gone
   /// is no failure.
   ///
-  /// api: DELETE /api/v0/chat/emoji/{name}
+  /// api: DELETE /api/v1/chat/emoji/{name}
   static Future<void> remove(String name) async {
     final response = await instance.authenticatedDelete(_uri(name));
     if (response.statusCode == 404) return;

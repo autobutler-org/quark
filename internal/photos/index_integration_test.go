@@ -79,9 +79,9 @@ func TestPhotoIndex_StatusPauseResume(t *testing.T) {
 	username := "member"
 	engine, deps := newIndexEngine(t, &username)
 	for _, r := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v0/photos/index-status"},
-		{http.MethodPost, "/api/v0/photos/index/pause"},
-		{http.MethodPost, "/api/v0/photos/index/resume"},
+		{http.MethodGet, "/api/v1/photos/index-status"},
+		{http.MethodPost, "/api/v1/photos/index/pause"},
+		{http.MethodPost, "/api/v1/photos/index/resume"},
 	} {
 		if code, _ := doIndexReq(t, engine, r.method, r.path); code != http.StatusForbidden {
 			t.Errorf("member %s %s = %d, want 403", r.method, r.path, code)
@@ -103,18 +103,18 @@ func TestPhotoIndex_StatusPauseResume(t *testing.T) {
 		}
 	}
 
-	code, status := doIndexReq(t, engine, http.MethodGet, "/api/v0/photos/index-status")
+	code, status := doIndexReq(t, engine, http.MethodGet, "/api/v1/photos/index-status")
 	if code != http.StatusOK || status.Running || status.Paused || status.LastRunAt != nil || status.Failures == nil {
 		t.Fatalf("status = %d %+v, want 200, idle, never run, an empty failure list", code, status)
 	}
-	if code, status = doIndexReq(t, engine, http.MethodPost, "/api/v0/photos/index/pause"); code != http.StatusOK || !status.Paused {
+	if code, status = doIndexReq(t, engine, http.MethodPost, "/api/v1/photos/index/pause"); code != http.StatusOK || !status.Paused {
 		t.Fatalf("pause = %d %+v, want 200 and paused", code, status)
 	}
 	expectEvent("pause")
-	if _, status = doIndexReq(t, engine, http.MethodGet, "/api/v0/photos/index-status"); !status.Paused {
+	if _, status = doIndexReq(t, engine, http.MethodGet, "/api/v1/photos/index-status"); !status.Paused {
 		t.Errorf("status after pause = %+v, want paused", status)
 	}
-	if code, status = doIndexReq(t, engine, http.MethodPost, "/api/v0/photos/index/resume"); code != http.StatusOK || status.Paused {
+	if code, status = doIndexReq(t, engine, http.MethodPost, "/api/v1/photos/index/resume"); code != http.StatusOK || status.Paused {
 		t.Fatalf("resume = %d %+v, want 200 and not paused", code, status)
 	}
 	expectEvent("resume")
@@ -150,7 +150,7 @@ func TestPhotoIndex_StatusReportsThePass(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	code, status := doIndexReq(t, engine, http.MethodGet, "/api/v0/photos/index-status")
+	code, status := doIndexReq(t, engine, http.MethodGet, "/api/v1/photos/index-status")
 	want := []photos.IndexFailure{{RelPath: "broken.jpg", Reason: photos.IndexFailureUndecodable}}
 	if code != http.StatusOK || status.Running || status.LastRunAt == nil ||
 		status.Total != 2 || status.Hashed != 1 || status.DatesRead != 2 || status.Failed != 1 ||

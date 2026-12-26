@@ -32,7 +32,7 @@ class UserInvitation {
   /// When the admin created this invitation.
   final DateTime createdAt;
 
-  /// Parses one element of `GET /api/v0/admin/invitations`.
+  /// Parses one element of `GET /api/v1/admin/invitations`.
   factory UserInvitation.fromJson(Map<String, dynamic> json) {
     final rawApps = json['apps'];
     final rawLanding = json['landingApp'];
@@ -51,7 +51,7 @@ class UserInvitation {
   }
 }
 
-/// Returned once by `POST /api/v0/admin/invitations` with the one-time secret
+/// Returned once by `POST /api/v1/admin/invitations` with the one-time secret
 /// [code] and the Quark's home-network connection details (#4450).
 @immutable
 class CreatedInvitation {
@@ -99,7 +99,7 @@ class CreatedInvitation {
   /// Optional landing app id.
   final String? landingApp;
 
-  /// Parses `POST /api/v0/admin/invitations`.
+  /// Parses `POST /api/v1/admin/invitations`.
   factory CreatedInvitation.fromJson(Map<String, dynamic> json) {
     final rawApps = json['apps'];
     final rawLanding = json['landingApp'];
@@ -125,7 +125,7 @@ class CreatedInvitation {
   }
 }
 
-/// Returned by `POST /api/v0/auth/invitations/check` before the invited person
+/// Returned by `POST /api/v1/auth/invitations/check` before the invited person
 /// chooses a password (#4450).
 @immutable
 class CheckedInvitation {
@@ -145,7 +145,7 @@ class CheckedInvitation {
   /// When the invitation expires.
   final DateTime expiresAt;
 
-  /// Parses `POST /api/v0/auth/invitations/check`.
+  /// Parses `POST /api/v1/auth/invitations/check`.
   factory CheckedInvitation.fromJson(Map<String, dynamic> json) =>
       CheckedInvitation(
         username: json['username'] as String? ?? '',
@@ -154,7 +154,7 @@ class CheckedInvitation {
       );
 }
 
-/// Result of `POST /api/v0/auth/invitations/accept` (#4450): the new session
+/// Result of `POST /api/v1/auth/invitations/accept` (#4450): the new session
 /// token, the recovery phrase generated on this device (shown once before
 /// storing the session), and the account's granted apps and opening app.
 @immutable

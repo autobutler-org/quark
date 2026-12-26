@@ -48,7 +48,7 @@ func TestInvitations_CheckAndAcceptEndpoints(t *testing.T) {
 	)
 
 	// Unknown code returns 404.
-	w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/invitations/check", map[string]string{
+	w := testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/invitations/check", map[string]string{
 		"code": "nonexistent",
 	})
 	if w.Code != http.StatusNotFound {
@@ -56,7 +56,7 @@ func TestInvitations_CheckAndAcceptEndpoints(t *testing.T) {
 	}
 
 	// Valid code returns username and quarkName.
-	w = testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/invitations/check", map[string]string{
+	w = testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/invitations/check", map[string]string{
 		"code": created.Code,
 	})
 	if w.Code != http.StatusOK {
@@ -68,7 +68,7 @@ func TestInvitations_CheckAndAcceptEndpoints(t *testing.T) {
 	}
 
 	// Raw password is refused with 426 without consuming the code.
-	w = testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/invitations/accept", map[string]any{
+	w = testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/invitations/accept", map[string]any{
 		"code":     created.Code,
 		"password": "plaintext-password",
 	})
@@ -77,7 +77,7 @@ func TestInvitations_CheckAndAcceptEndpoints(t *testing.T) {
 	}
 
 	// Accept creates the account, signs the phone in, and defaults landingApp to photos.
-	w = testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/invitations/accept", map[string]any{
+	w = testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/invitations/accept", map[string]any{
 		"code":                created.Code,
 		"authKey":             dbtest.AuthKey("grandma-password"),
 		"recoveryKey":         dbtest.AuthKey("grandma-recovery"),
@@ -93,7 +93,7 @@ func TestInvitations_CheckAndAcceptEndpoints(t *testing.T) {
 	}
 
 	// The issued token works immediately on GET /auth/status.
-	w = testkit.DoBearer(engine, http.MethodGet, "/api/v0/auth/status", token, nil)
+	w = testkit.DoBearer(engine, http.MethodGet, "/api/v1/auth/status", token, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
@@ -103,7 +103,7 @@ func TestInvitations_CheckAndAcceptEndpoints(t *testing.T) {
 	}
 
 	// A second accept with the same code fails with 404.
-	w = testkit.DoJSON(engine, http.MethodPost, "/api/v0/auth/invitations/accept", map[string]any{
+	w = testkit.DoJSON(engine, http.MethodPost, "/api/v1/auth/invitations/accept", map[string]any{
 		"code":    created.Code,
 		"authKey": dbtest.AuthKey("grandma-password"),
 	})

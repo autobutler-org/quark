@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/models/job.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/jobs_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -17,7 +18,7 @@ void main() {
 
     expect(
       uri.toString(),
-      'https://quark.local:8443/api/v0/jobs?kind=video-transcode&kind=backup',
+      'https://quark.local:8443$apiBasePath/jobs?kind=video-transcode&kind=backup',
     );
     expect(uri.queryParametersAll['kind'], ['video-transcode', 'backup']);
   });

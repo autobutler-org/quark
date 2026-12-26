@@ -21,11 +21,11 @@ func TestAdjustPhotoDates(t *testing.T) {
 	*h.principal = accessutil.Principal{UserID: h.userID}
 	const set = `{"action":"set","takenAt":"1994-07-01T12:00:00+02:00","photos":[{"relPath":"shared/a.jpg"},{"relPath":"shared/sub/b.jpg"}]}`
 
-	if w := h.do(http.MethodPost, "/api/v0/photos/date", set); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/date", set); w.Code != http.StatusNotFound {
 		t.Fatalf("no access = %d, want 404: %s", w.Code, w.Body.String())
 	}
 	h.grant(t, "shared", accessutil.Read)
-	if w := h.do(http.MethodPost, "/api/v0/photos/date", set); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodPost, "/api/v1/photos/date", set); w.Code != http.StatusForbidden {
 		t.Fatalf("read only = %d, want 403: %s", w.Code, w.Body.String())
 	}
 	if meta := h.dateMetadata(t, "shared/a.jpg"); meta.CanEditDate {
@@ -33,14 +33,14 @@ func TestAdjustPhotoDates(t *testing.T) {
 	}
 	mixed := `{"action":"revert","photos":[{"relPath":"shared/a.jpg"},{"relPath":"private/c.jpg"}]}`
 	h.grant(t, "shared", accessutil.Write)
-	if w := h.do(http.MethodPost, "/api/v0/photos/date", mixed); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/date", mixed); w.Code != http.StatusNotFound {
 		t.Fatalf("one unreadable photo = %d, want 404 for all: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/date", `{"action":"set","takenAt":"1994-07-01","photos":[{"relPath":"shared/a.jpg"}]}`); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPost, "/api/v1/photos/date", `{"action":"set","takenAt":"1994-07-01","photos":[{"relPath":"shared/a.jpg"}]}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("a date with no zone = %d, want 400", w.Code)
 	}
 
-	w := h.do(http.MethodPost, "/api/v0/photos/date", set)
+	w := h.do(http.MethodPost, "/api/v1/photos/date", set)
 	if w.Code != http.StatusOK {
 		t.Fatalf("set = %d: %s", w.Code, w.Body.String())
 	}
@@ -70,7 +70,7 @@ func TestAdjustPhotoDates(t *testing.T) {
 	if !meta.CanEditDate || meta.Date == nil || !meta.Date.Edited || meta.Date.TakenAt != "1994-07-01T12:00:00+02:00" {
 		t.Fatalf("metadata after set = %+v, want the correction, editable", meta)
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/date", `{"action":"revert","photos":[{"relPath":"shared/a.jpg"}]}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPost, "/api/v1/photos/date", `{"action":"revert","photos":[{"relPath":"shared/a.jpg"}]}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d: %s", w.Code, w.Body.String())
 	}
 	if meta := h.dateMetadata(t, "shared/a.jpg"); meta.Date != nil {
@@ -89,7 +89,7 @@ type photoDateMetadata struct {
 
 func (h photoHarness) dateMetadata(t *testing.T, rel string) photoDateMetadata {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+rel, "")
+	w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+rel, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("metadata %s = %d: %s", rel, w.Code, w.Body.String())
 	}

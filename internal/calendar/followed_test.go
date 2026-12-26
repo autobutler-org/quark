@@ -142,7 +142,7 @@ var (
 
 func (h *followHarness) follow(t *testing.T, body string) FollowedCalendarJSON {
 	t.Helper()
-	w := do(h.engine, http.MethodPost, "/api/v0/calendar/followed", body)
+	w := do(h.engine, http.MethodPost, "/api/v1/calendar/followed", body)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("follow = %d %s, want 201", w.Code, w.Body.String())
 	}
@@ -151,7 +151,7 @@ func (h *followHarness) follow(t *testing.T, body string) FollowedCalendarJSON {
 
 func (h *followHarness) listDecember(t *testing.T) []EventJSON {
 	t.Helper()
-	w := do(h.engine, http.MethodGet, "/api/v0/calendar/events?from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z", "")
+	w := do(h.engine, http.MethodGet, "/api/v1/calendar/events?from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list = %d %s", w.Code, w.Body.String())
 	}
@@ -205,11 +205,11 @@ func TestFollowStoresReadOnlyEvents(t *testing.T) {
 
 	id := events[0].ID
 	for _, req := range []struct{ method, path, body string }{
-		{http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", id), vet},
-		{http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=all", id), vet},
-		{http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d", id), ""},
-		{http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=all", id), ""},
-		{http.MethodPost, fmt.Sprintf("/api/v0/calendar/events/%d/move", id),
+		{http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", id), vet},
+		{http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d/occurrence?scope=all", id), vet},
+		{http.MethodDelete, fmt.Sprintf("/api/v1/calendar/events/%d", id), ""},
+		{http.MethodDelete, fmt.Sprintf("/api/v1/calendar/events/%d/occurrence?scope=all", id), ""},
+		{http.MethodPost, fmt.Sprintf("/api/v1/calendar/events/%d/move", id),
 			`{"scope":"all","occurrenceStart":"2026-12-05T15:00:00Z","start":"2026-12-06T15:00:00Z","end":"2026-12-06T17:00:00Z"}`},
 	} {
 		if w := do(h.engine, req.method, req.path, req.body); w.Code != http.StatusForbidden {
@@ -217,12 +217,12 @@ func TestFollowStoresReadOnlyEvents(t *testing.T) {
 		}
 	}
 
-	w := do(h.engine, http.MethodGet, "/api/v0/calendar/ical", "")
+	w := do(h.engine, http.MethodGet, "/api/v1/calendar/ical", "")
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "Home game") {
 		t.Errorf("export = %d, want 200 without the followed calendar's events", w.Code)
 	}
 
-	w = do(h.engine, http.MethodGet, "/api/v0/calendar/followed", "")
+	w = do(h.engine, http.MethodGet, "/api/v1/calendar/followed", "")
 	list := decode[FollowedListJSON](t, w)
 	if len(list.Calendars) != 1 || list.Calendars[0].URL != secretURL || list.Calendars[0].LastFetchedAt == nil {
 		t.Errorf("list = %+v, want the calendar with its address for its adder", list)
@@ -236,7 +236,7 @@ func TestFollowedAddressHiddenFromHousemates(t *testing.T) {
 	if _, err := h.follower.Follow(context.Background(), other.ID, "Club", secretURL, 0); err != nil {
 		t.Fatal(err)
 	}
-	w := do(h.engine, http.MethodGet, "/api/v0/calendar/followed", "")
+	w := do(h.engine, http.MethodGet, "/api/v1/calendar/followed", "")
 	if strings.Contains(w.Body.String(), "s3cr3t") {
 		t.Errorf("list = %s, want no address for an account that did not add it", w.Body.String())
 	}
@@ -332,7 +332,7 @@ func TestRefreshTooLargeKeepsLastGoodEvents(t *testing.T) {
 	}
 
 	h.fetcher.set(fakeAnswer{body: huge})
-	w := do(h.engine, http.MethodPost, "/api/v0/calendar/followed", `{"url":"https://other.example.com/big.ics"}`)
+	w := do(h.engine, http.MethodPost, "/api/v1/calendar/followed", `{"url":"https://other.example.com/big.ics"}`)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "8 MiB") {
 		t.Errorf("follow of a calendar over the cap = %d %s, want 400 naming the cap", w.Code, w.Body.String())
 	}
@@ -352,7 +352,7 @@ func TestFollowRefusesAddresses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newFollowHarness(t, tc.lookup)
 			h.fetcher.set(fakeAnswer{body: icsOf("", homeGame)})
-			w := do(h.engine, http.MethodPost, "/api/v0/calendar/followed", `{"url":"`+tc.url+`"}`)
+			w := do(h.engine, http.MethodPost, "/api/v1/calendar/followed", `{"url":"`+tc.url+`"}`)
 			if w.Code != http.StatusBadRequest {
 				t.Errorf("follow = %d %s, want 400", w.Code, w.Body.String())
 			}
@@ -369,12 +369,12 @@ func TestFollowRefusesAddresses(t *testing.T) {
 func TestFollowRefusesWhatIsNotACalendar(t *testing.T) {
 	h := newFollowHarness(t, publicLookup)
 	h.fetcher.set(fakeAnswer{body: "<!doctype html><html><body>Sign in</body></html>"})
-	w := do(h.engine, http.MethodPost, "/api/v0/calendar/followed", `{"url":"`+secretURL+`"}`)
+	w := do(h.engine, http.MethodPost, "/api/v1/calendar/followed", `{"url":"`+secretURL+`"}`)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not a calendar") {
 		t.Errorf("follow of a web page = %d %s, want 400 saying it is not a calendar", w.Code, w.Body.String())
 	}
 	h.fetcher.set(fakeAnswer{status: http.StatusNotFound})
-	w = do(h.engine, http.MethodPost, "/api/v0/calendar/followed", `{"url":"`+secretURL+`"}`)
+	w = do(h.engine, http.MethodPost, "/api/v1/calendar/followed", `{"url":"`+secretURL+`"}`)
 	if w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "s3cr3t") || !strings.Contains(w.Body.String(), "404") {
 		t.Errorf("follow of a missing calendar = %d %s, want 400 naming the status and not the address", w.Code, w.Body.String())
 	}
@@ -402,7 +402,7 @@ func TestFollowLimitAndDuplicates(t *testing.T) {
 	h := newFollowHarness(t, publicLookup)
 	h.fetcher.set(fakeAnswer{body: icsOf("", homeGame)})
 	h.follow(t, `{"url":"`+secretURL+`"}`)
-	if w := do(h.engine, http.MethodPost, "/api/v0/calendar/followed", `{"url":"`+secretURL+`"}`); w.Code != http.StatusConflict {
+	if w := do(h.engine, http.MethodPost, "/api/v1/calendar/followed", `{"url":"`+secretURL+`"}`); w.Code != http.StatusConflict {
 		t.Errorf("second follow of one address = %d %s, want 409", w.Code, w.Body.String())
 	}
 	for i := 1; i < MaxFollowedCalendars; i++ {
@@ -412,7 +412,7 @@ func TestFollowLimitAndDuplicates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w := do(h.engine, http.MethodPost, "/api/v0/calendar/followed", `{"url":"https://example.com/one-more.ics"}`)
+	w := do(h.engine, http.MethodPost, "/api/v1/calendar/followed", `{"url":"https://example.com/one-more.ics"}`)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "at most 20") {
 		t.Errorf("follow past the limit = %d %s, want 409", w.Code, w.Body.String())
 	}
@@ -422,7 +422,7 @@ func TestRenameRecolorAndUnfollow(t *testing.T) {
 	h := newFollowHarness(t, publicLookup)
 	h.fetcher.set(fakeAnswer{body: icsOf("", homeGame)})
 	followed := h.follow(t, `{"url":"`+secretURL+`"}`)
-	path := fmt.Sprintf("/api/v0/calendar/followed/%d", followed.ID)
+	path := fmt.Sprintf("/api/v1/calendar/followed/%d", followed.ID)
 
 	w := do(h.engine, http.MethodPatch, path, `{"colorIndex":5}`)
 	if got := decode[FollowedCalendarJSON](t, w); w.Code != http.StatusOK || got.ColorIndex != 5 || got.Name != "Fixtures" {

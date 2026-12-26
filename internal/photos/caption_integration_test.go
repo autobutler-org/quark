@@ -17,7 +17,7 @@ import (
 // searchNames answers GET /photos?q=query plus extra, as file names, sorted.
 func (h photoHarness) searchNames(t *testing.T, query, extra string) []string {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos?limit=50&q="+query+extra, "")
+	w := h.do(http.MethodGet, "/api/v1/photos?limit=50&q="+query+extra, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /photos?q=%s%s = %d %s", query, extra, w.Code, w.Body.String())
 	}
@@ -47,10 +47,10 @@ func TestPhotoCaption_SaveShowAndSearch(t *testing.T) {
 	*h.principal = accessutil.Principal{UserID: h.userID}
 
 	// Read access: the caption cannot be changed.
-	if w := h.do(http.MethodPut, "/api/v0/photos/caption", `{"relPath":"shared/a.jpg","caption":"Mine now"}`); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodPut, "/api/v1/photos/caption", `{"relPath":"shared/a.jpg","caption":"Mine now"}`); w.Code != http.StatusForbidden {
 		t.Errorf("PUT caption with read access = %d, want 403: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPut, "/api/v0/photos/caption", `{"relPath":"private/c.jpg","caption":"Hidden"}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPut, "/api/v1/photos/caption", `{"relPath":"private/c.jpg","caption":"Hidden"}`); w.Code != http.StatusNotFound {
 		t.Errorf("PUT caption on an unreadable photo = %d, want 404: %s", w.Code, w.Body.String())
 	}
 	if meta := h.metadataOf(t, "shared/a.jpg"); meta.CanEditCaption || meta.Caption != "" {
@@ -58,7 +58,7 @@ func TestPhotoCaption_SaveShowAndSearch(t *testing.T) {
 	}
 
 	// Write access: saved, trimmed, shown.
-	w := h.do(http.MethodPut, "/api/v0/photos/caption", `{"relPath":"shared/sub/b.jpg","caption":"  Grandma's 90th, back garden  "}`)
+	w := h.do(http.MethodPut, "/api/v1/photos/caption", `{"relPath":"shared/sub/b.jpg","caption":"  Grandma's 90th, back garden  "}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"caption":"Grandma's 90th, back garden"`) {
 		t.Fatalf("PUT caption = %d %s", w.Code, w.Body.String())
 	}
@@ -66,7 +66,7 @@ func TestPhotoCaption_SaveShowAndSearch(t *testing.T) {
 		t.Errorf("metadata = caption %q, canEdit %v", meta.Caption, meta.CanEditCaption)
 	}
 	long := strings.Repeat("a", photos.MaxCaptionRunes+1)
-	if w := h.do(http.MethodPut, "/api/v0/photos/caption", `{"relPath":"shared/sub/b.jpg","caption":"`+long+`"}`); w.Code != http.StatusBadRequest {
+	if w := h.do(http.MethodPut, "/api/v1/photos/caption", `{"relPath":"shared/sub/b.jpg","caption":"`+long+`"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("an overlong caption = %d, want 400", w.Code)
 	}
 
@@ -106,7 +106,7 @@ func TestPhotoCaption_SaveShowAndSearch(t *testing.T) {
 
 	// Clearing it removes the typed caption.
 	*h.principal = accessutil.Principal{UserID: h.userID}
-	if w := h.do(http.MethodPut, "/api/v0/photos/caption", `{"relPath":"shared/sub/b.jpg","caption":""}`); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/photos/caption", `{"relPath":"shared/sub/b.jpg","caption":""}`); w.Code != http.StatusOK {
 		t.Fatalf("clear caption = %d %s", w.Code, w.Body.String())
 	}
 	if meta := h.metadataOf(t, "shared/sub/b.jpg"); meta.Caption != "" {

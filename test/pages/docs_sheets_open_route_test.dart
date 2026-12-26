@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/sheets_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/content_result_tile.dart';
@@ -24,7 +25,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path == '/api/v0/files/search/content') {
+      if (request.url.path == '$apiBasePath/files/search/content') {
         return http.Response(
           jsonEncode([
             {'serial': '', 'relPath': 'notes/plan.qsheet', 'snippet': 'q3'},
@@ -32,7 +33,7 @@ void main() {
           200,
         );
       }
-      if (request.url.path != '/api/v0/files/by-type') {
+      if (request.url.path != '$apiBasePath/files/by-type') {
         return http.Response('[]', 200);
       }
       final type = request.url.queryParameters['fileType'];
@@ -132,7 +133,7 @@ void main() {
       AppSettings.instance.setApps([AppId.docs]);
       final requestedTypes = <String?>[];
       sharedHttpClientFactory = () => MockClient((request) async {
-        if (request.url.path == '/api/v0/files/search/content') {
+        if (request.url.path == '$apiBasePath/files/search/content') {
           return http.Response(
             jsonEncode([
               {'serial': '', 'relPath': 'notes/plan.qsheet', 'snippet': 'q3'},
@@ -140,7 +141,7 @@ void main() {
             200,
           );
         }
-        if (request.url.path == '/api/v0/files/by-type') {
+        if (request.url.path == '$apiBasePath/files/by-type') {
           final type = request.url.queryParameters['fileType'];
           requestedTypes.add(type);
           if (type == 'qsheet') {

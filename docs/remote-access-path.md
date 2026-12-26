@@ -34,7 +34,7 @@ account name, file path, or full IP address (the #3613 redaction rules). A direc
   and the order they were first seen, never by their key or hostname.
   (`pkg/util/remoteutil/path.go`)
 
-- **Admin endpoint.** `GET /api/v0/settings/remote-access/paths` (admins only) returns the same data
+- **Admin endpoint.** `GET /api/v1/settings/remote-access/paths` (admins only) returns the same data
   on demand: `connected`, the last `network` check, and one entry per peer with `path` (`direct`, `relay`,
   `peer-relay`, `idle`), `network`, `relayRegion`, `lastHandshake`, `rxBytes` and `txBytes`. The network
   check refreshes on its own every half minute or so while the node is active. `at` gives its age.
@@ -49,7 +49,7 @@ The bridge (`packages/tailnet_flutter/cmd/tsnetbridge/diag.go`) keeps:
   its preferred relay's latency;
 - the last 32 path changes, each with a timestamp, read every 5 s while the node runs;
 - the last 64 requests the local proxy carried, each with its route (only the first segment after
-  `/api/v0`, so `files` or `thumbnails`), status, time to response headers, time to the end of the body,
+  `/api/v1`, so `files` or `thumbnails`), status, time to response headers, time to the end of the body,
   and size.
 
 `EmbeddedTunnel.peerStatus()` returns all of that. `EmbeddedTunnel.ping(count: n)` pings the Quark `n`
@@ -71,7 +71,7 @@ A release build can take most of the measurements below without a debugger. **Se
 Connection speed** asks which network the device is on (home Wi-Fi, other Wi-Fi, mobile data, phone hotspot), then
 records the route (home network, direct, or relayed, read before and after the download so an upgrade from relay to
 direct shows), the tunnel and TCP round trips, and a timed 10 MiB download from
-`GET /api/v0/settings/remote-access/measure`. It keeps the last result per network and shows each in plain words.
+`GET /api/v1/settings/remote-access/measure`. It keeps the last result per network and shows each in plain words.
 **Copy results** gives one line per network in the terms of the table below, with the phone's network check and, for an
 admin, the Quark's. Run it once on each network and paste the copied results into #4469.
 

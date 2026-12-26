@@ -74,8 +74,8 @@ global.window = {
     }
     const playing = { serial: '', relPath: 'Music/a.flac', title: 'Alpha', artist: 'Ann', album: 'Mixed', hasCover: true,
       positionMs: 0, durationMs: 60000, paused: true };
-    const body = url === '/api/v0/albums' ? [{ id: 5, name: 'Home', itemCount: 1 }] :
-      url.indexOf('/items') > 0 ? [{ relPath: 'a.jpg' }] : url === '/api/v0/music/now-playing' ? { playing } : { sharedScreens: true };
+    const body = url === '/api/v1/albums' ? [{ id: 5, name: 'Home', itemCount: 1 }] :
+      url.indexOf('/items') > 0 ? [{ relPath: 'a.jpg' }] : url === '/api/v1/music/now-playing' ? { playing } : { sharedScreens: true };
     return Promise.resolve({ status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(body)) });
   },
 };
@@ -112,7 +112,7 @@ setTimeout(() => {
 	if !got.Music || !got.Now || got.Title != "Alpha" || got.Artist != "Ann \u00b7 Mixed" || got.Time != "0:00 / 1:00 \u00b7 Paused" {
 		t.Errorf("screen shows %+v, want bob's track", got)
 	}
-	if got.Cover != "/api/v0/thumbnails/Music/a.flac?size=lg&token=b1" {
+	if got.Cover != "/api/v1/thumbnails/Music/a.flac?size=lg&token=b1" {
 		t.Errorf("cover = %q, want the track's cover with bob's sign-in", got.Cover)
 	}
 	if !got.MenuMusic || got.MenuCalendar {
@@ -121,7 +121,7 @@ setTimeout(() => {
 	if got.Album {
 		t.Error("Now playing asked for the album list")
 	}
-	if len(got.Asked) != 1 || got.Asked[0] != "/api/v0/music/now-playing Bearer b1" {
+	if len(got.Asked) != 1 || got.Asked[0] != "/api/v1/music/now-playing Bearer b1" {
 		t.Errorf("asked %v, want one question as bob", got.Asked)
 	}
 	// Play/pause and next (#4730) name the track on screen and go as bob, and a tap on them does not open the menu.
@@ -129,8 +129,8 @@ setTimeout(() => {
 		t.Errorf("play/pause reads %q for a paused track, want Play", got.Label)
 	}
 	want := []string{
-		`/api/v0/music/now-playing/command Bearer b1 {"action":"toggle","serial":"","relPath":"Music/a.flac"}`,
-		`/api/v0/music/now-playing/command Bearer b1 {"action":"next","serial":"","relPath":"Music/a.flac"}`,
+		`/api/v1/music/now-playing/command Bearer b1 {"action":"toggle","serial":"","relPath":"Music/a.flac"}`,
+		`/api/v1/music/now-playing/command Bearer b1 {"action":"next","serial":"","relPath":"Music/a.flac"}`,
 	}
 	if strings.Join(got.Posted, "\n") != strings.Join(want, "\n") || got.Stopped != 2 {
 		t.Errorf("taps sent %v and stopped %d, want %v and 2", got.Posted, got.Stopped, want)

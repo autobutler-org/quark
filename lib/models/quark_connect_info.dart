@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 /// How a device reaches this Quark and checks it is the real one, from
-/// `GET /api/v0/identity/connect` (#3217). Nothing in it is secret.
+/// `GET /api/v1/identity/connect` (#3217). Nothing in it is secret.
 @immutable
 class QuarkConnectInfo {
   /// Creates the info.

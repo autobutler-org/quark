@@ -52,7 +52,7 @@ func newRestoreFilesEngine(t *testing.T, role string) *gin.Engine {
 }
 
 func restoreFiles(engine *gin.Engine, body string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(engine, http.MethodPost, "/api/v0/storage/devices/snapshot-backup/restore-files", body)
+	return testkit.DoJSON(engine, http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-files", body)
 }
 
 func TestRestoreSnapshotFiles_QueuesTheRestore(t *testing.T) {

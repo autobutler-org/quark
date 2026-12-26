@@ -86,7 +86,7 @@ func TestGetThumbnail_TrackCover(t *testing.T) {
 	})
 
 	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/thumbnails/Album/01.flac?size=sm", nil))
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/thumbnails/Album/01.flac?size=sm", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("cover: got %d: %s", w.Code, w.Body.String())
 	}
@@ -101,10 +101,10 @@ func TestGetThumbnail_TrackCover(t *testing.T) {
 		t.Errorf("cover is %dx%d, want 96x96", cfg.Width, cfg.Height)
 	}
 
-	if code := h.get("/api/v0/thumbnails/Album/bare.flac"); code != http.StatusNotFound {
+	if code := h.get("/api/v1/thumbnails/Album/bare.flac"); code != http.StatusNotFound {
 		t.Errorf("track without a cover: got %d, want 404", code)
 	}
-	if code := h.get("/api/v0/thumbnails/Album/missing.flac"); code != http.StatusNotFound {
+	if code := h.get("/api/v1/thumbnails/Album/missing.flac"); code != http.StatusNotFound {
 		t.Errorf("missing track: got %d, want 404", code)
 	}
 }
@@ -122,15 +122,15 @@ func TestThumbnailAccess_SharedCover(t *testing.T) {
 	h.grantRead(t, "Shared")
 
 	// The admin warms the shared entry through the track the user cannot read.
-	if code := h.get("/api/v0/thumbnails/Private/02.flac"); code != http.StatusOK {
+	if code := h.get("/api/v1/thumbnails/Private/02.flac"); code != http.StatusOK {
 		t.Fatalf("admin: got %d, want 200", code)
 	}
 
 	h.asUser()
-	if code := h.get("/api/v0/thumbnails/Private/02.flac"); code != http.StatusNotFound {
+	if code := h.get("/api/v1/thumbnails/Private/02.flac"); code != http.StatusNotFound {
 		t.Errorf("unreadable track: got %d, want 404", code)
 	}
-	if code := h.get("/api/v0/thumbnails/Shared/01.flac"); code != http.StatusOK {
+	if code := h.get("/api/v1/thumbnails/Shared/01.flac"); code != http.StatusOK {
 		t.Errorf("readable track: got %d, want 200", code)
 	}
 }
@@ -153,19 +153,19 @@ func TestThumbnailDisplay_TrackCovers(t *testing.T) {
 	h.asUser()
 	*h.display = true
 
-	for _, cover := range []string{"/api/v0/thumbnails/Album/01.flac?size=sm", "/api/v0/thumbnails/Album/02.flac?size=sm"} {
+	for _, cover := range []string{"/api/v1/thumbnails/Album/01.flac?size=sm", "/api/v1/thumbnails/Album/02.flac?size=sm"} {
 		if code := h.get(cover); code != http.StatusOK {
 			t.Errorf("%s: got %d, want 200", cover, code)
 		}
 	}
 	h.nowPlaying.Set(h.userID, music.NowPlaying{RelPath: "Album/01.flac"})
-	if code := h.get("/api/v0/thumbnails/Album/01.flac?size=sm"); code != http.StatusOK {
+	if code := h.get("/api/v1/thumbnails/Album/01.flac?size=sm"); code != http.StatusOK {
 		t.Errorf("the playing track: got %d, want 200", code)
 	}
-	if code := h.get("/api/v0/thumbnails/Private/03.flac?size=sm"); code != http.StatusNotFound {
+	if code := h.get("/api/v1/thumbnails/Private/03.flac?size=sm"); code != http.StatusNotFound {
 		t.Errorf("unreadable track: got %d, want 404", code)
 	}
-	if code := h.get("/api/v0/thumbnails/" + storageutil.TrashPath(trashed, "") + "?size=sm"); code != http.StatusForbidden {
+	if code := h.get("/api/v1/thumbnails/" + storageutil.TrashPath(trashed, "") + "?size=sm"); code != http.StatusForbidden {
 		t.Errorf("trashed track: got %d, want 403", code)
 	}
 }

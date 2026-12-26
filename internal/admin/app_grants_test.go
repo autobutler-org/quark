@@ -28,7 +28,7 @@ func TestCreateUser_AppGrants(t *testing.T) {
 	key := dbtest.AuthKey("initial-password")
 
 	// Omitted apps defaults to all 9 grantable apps.
-	w := h.postJSON("/api/v0/admin/users", map[string]any{"username": "full", "authKey": key})
+	w := h.postJSON("/api/v1/admin/users", map[string]any{"username": "full", "authKey": key})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create full = %d: %s", w.Code, w.Body.String())
 	}
@@ -44,7 +44,7 @@ func TestCreateUser_AppGrants(t *testing.T) {
 	}
 
 	// Explicit subset without files still creates the user's home folder (#4116).
-	w = h.postJSON("/api/v0/admin/users", map[string]any{
+	w = h.postJSON("/api/v1/admin/users", map[string]any{
 		"username": "chatter",
 		"authKey":  key,
 		"apps":     []string{"vault", "chat", "chat"},
@@ -63,7 +63,7 @@ func TestCreateUser_AppGrants(t *testing.T) {
 	}
 
 	// Empty array grants no apps and still creates home.
-	w = h.postJSON("/api/v0/admin/users", map[string]any{
+	w = h.postJSON("/api/v1/admin/users", map[string]any{
 		"username": "restricted",
 		"authKey":  key,
 		"apps":     []string{},
@@ -83,7 +83,7 @@ func TestCreateUser_AppGrants(t *testing.T) {
 
 	// Unknown app id returns 400 and creates neither account nor home folder.
 	h.drainEvents()
-	w = h.postJSON("/api/v0/admin/users", map[string]any{
+	w = h.postJSON("/api/v1/admin/users", map[string]any{
 		"username": "invalid",
 		"authKey":  key,
 		"apps":     []string{"files", "bogus"},
@@ -109,7 +109,7 @@ func TestApproveUser_AppGrants(t *testing.T) {
 		h.addUser(t, name, authutil.StatusPending, false)
 	}
 
-	if w := h.do(http.MethodPut, "/api/v0/admin/approve/normal"); w.Code != http.StatusOK {
+	if w := h.do(http.MethodPut, "/api/v1/admin/approve/normal"); w.Code != http.StatusOK {
 		t.Fatalf("approve normal = %d: %s", w.Code, w.Body.String())
 	}
 	uAll, err := h.database.Queries.GetUserByUsername(ctx, "normal")
@@ -120,7 +120,7 @@ func TestApproveUser_AppGrants(t *testing.T) {
 		t.Errorf("normal grants = %v, %v; want %v", apps, err, authutil.AllApps())
 	}
 
-	if w := h.putJSON("/api/v0/admin/approve/subset", map[string]any{"apps": []string{"photos"}}); w.Code != http.StatusOK {
+	if w := h.putJSON("/api/v1/admin/approve/subset", map[string]any{"apps": []string{"photos"}}); w.Code != http.StatusOK {
 		t.Fatalf("approve subset = %d: %s", w.Code, w.Body.String())
 	}
 	uSubset, err := h.database.Queries.GetUserByUsername(ctx, "subset")
@@ -134,7 +134,7 @@ func TestApproveUser_AppGrants(t *testing.T) {
 		t.Errorf("subset home folder missing without files grant: %v", err)
 	}
 
-	if w := h.putJSON("/api/v0/admin/approve/none", map[string]any{"apps": []string{}}); w.Code != http.StatusOK {
+	if w := h.putJSON("/api/v1/admin/approve/none", map[string]any{"apps": []string{}}); w.Code != http.StatusOK {
 		t.Fatalf("approve none = %d: %s", w.Code, w.Body.String())
 	}
 	uNone, err := h.database.Queries.GetUserByUsername(ctx, "none")
@@ -146,7 +146,7 @@ func TestApproveUser_AppGrants(t *testing.T) {
 	}
 
 	h.drainEvents()
-	if w := h.putJSON("/api/v0/admin/approve/bad", map[string]any{"apps": []string{"nope"}}); w.Code != http.StatusBadRequest {
+	if w := h.putJSON("/api/v1/admin/approve/bad", map[string]any{"apps": []string{"nope"}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("approve bad = %d: %s", w.Code, w.Body.String())
 	}
 	uBad, err := h.database.Queries.GetUserByUsername(ctx, "bad")
@@ -166,7 +166,7 @@ func TestSetUserApps_AndListUsers(t *testing.T) {
 	h.addUser(t, "member", authutil.StatusActive, false)
 
 	// Replace another account's apps and leave isAdmin false.
-	w := h.putJSON("/api/v0/admin/users/member/apps", map[string]any{"apps": []string{"vault", "files"}})
+	w := h.putJSON("/api/v1/admin/users/member/apps", map[string]any{"apps": []string{"vault", "files"}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT member apps = %d: %s", w.Code, w.Body.String())
 	}
@@ -184,7 +184,7 @@ func TestSetUserApps_AndListUsers(t *testing.T) {
 	}
 
 	// Admin can update their own apps without losing isAdmin.
-	w = h.putJSON("/api/v0/admin/users/admin/apps", map[string]any{"apps": []string{"chat"}})
+	w = h.putJSON("/api/v1/admin/users/admin/apps", map[string]any{"apps": []string{"chat"}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT admin apps = %d: %s", w.Code, w.Body.String())
 	}
@@ -199,7 +199,7 @@ func TestSetUserApps_AndListUsers(t *testing.T) {
 	}
 
 	// GET /admin/users reports both accounts' updated grants and admin flags.
-	listW := h.do(http.MethodGet, "/api/v0/admin/users")
+	listW := h.do(http.MethodGet, "/api/v1/admin/users")
 	if listW.Code != http.StatusOK {
 		t.Fatalf("list users = %d: %s", listW.Code, listW.Body.String())
 	}
@@ -239,9 +239,9 @@ func TestSetUserApps_AndListUsers(t *testing.T) {
 		body any
 		want int
 	}{
-		{"missing apps", "/api/v0/admin/users/member/apps", map[string]any{}, http.StatusBadRequest},
-		{"unknown app", "/api/v0/admin/users/member/apps", map[string]any{"apps": []string{"unknown"}}, http.StatusBadRequest},
-		{"unknown user", "/api/v0/admin/users/nobody/apps", map[string]any{"apps": []string{"files"}}, http.StatusNotFound},
+		{"missing apps", "/api/v1/admin/users/member/apps", map[string]any{}, http.StatusBadRequest},
+		{"unknown app", "/api/v1/admin/users/member/apps", map[string]any{"apps": []string{"unknown"}}, http.StatusBadRequest},
+		{"unknown user", "/api/v1/admin/users/nobody/apps", map[string]any{"apps": []string{"files"}}, http.StatusNotFound},
 	} {
 		w := h.putJSON(tc.path, tc.body)
 		if w.Code != tc.want {
@@ -253,7 +253,7 @@ func TestSetUserApps_AndListUsers(t *testing.T) {
 	}
 
 	// Empty list clears every grantable app.
-	w = h.putJSON("/api/v0/admin/users/member/apps", map[string]any{"apps": []string{}})
+	w = h.putJSON("/api/v1/admin/users/member/apps", map[string]any{"apps": []string{}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT empty member apps = %d: %s", w.Code, w.Body.String())
 	}
@@ -271,7 +271,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 	key := dbtest.AuthKey("initial-password")
 
 	// Create with valid landingApp inside apps returns it and persists it.
-	w := h.postJSON("/api/v0/admin/users", map[string]any{
+	w := h.postJSON("/api/v1/admin/users", map[string]any{
 		"username":   "gallery",
 		"authKey":    key,
 		"apps":       []string{"files", "photos"},
@@ -291,7 +291,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	// Create with empty/null landingApp stores NULL and serializes null.
-	w = h.postJSON("/api/v0/admin/users", map[string]any{
+	w = h.postJSON("/api/v1/admin/users", map[string]any{
 		"username":   "auto",
 		"authKey":    key,
 		"landingApp": "",
@@ -309,7 +309,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 
 	// Create with landingApp outside granted apps returns 400 and creates nothing.
 	h.drainEvents()
-	w = h.postJSON("/api/v0/admin/users", map[string]any{
+	w = h.postJSON("/api/v1/admin/users", map[string]any{
 		"username":   "bad-landing",
 		"authKey":    key,
 		"apps":       []string{"files"},
@@ -332,7 +332,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 	for _, name := range []string{"req-ok", "req-empty", "req-bad"} {
 		h.addUser(t, name, authutil.StatusPending, false)
 	}
-	if w := h.putJSON("/api/v0/admin/approve/req-ok", map[string]any{
+	if w := h.putJSON("/api/v1/admin/approve/req-ok", map[string]any{
 		"apps":       []string{"chat", "vault"},
 		"landingApp": "vault",
 	}); w.Code != http.StatusOK {
@@ -346,7 +346,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 		t.Errorf("req-ok LandingApp = %+v, want vault", reqOkRow.LandingApp)
 	}
 
-	if w := h.putJSON("/api/v0/admin/approve/req-empty", map[string]any{
+	if w := h.putJSON("/api/v1/admin/approve/req-empty", map[string]any{
 		"apps":       []string{"chat"},
 		"landingApp": nil,
 	}); w.Code != http.StatusOK {
@@ -361,7 +361,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	h.drainEvents()
-	if w := h.putJSON("/api/v0/admin/approve/req-bad", map[string]any{
+	if w := h.putJSON("/api/v1/admin/approve/req-bad", map[string]any{
 		"apps":       []string{"chat"},
 		"landingApp": "photos",
 	}); w.Code != http.StatusBadRequest {
@@ -379,7 +379,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 
 	// PUT /admin/users/:username/apps tri-state behavior:
 	// 1. Omitting landingApp leaves stored landingApp intact even when revoked.
-	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/gallery/apps", map[string]any{
 		"apps": []string{"files"},
 	})
 	if w.Code != http.StatusOK {
@@ -396,7 +396,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 		t.Errorf("omitted landingApp after revoke = %v, want photos preserved", setResp.LandingApp)
 	}
 	// Re-granting photos preserves landingApp = photos automatically.
-	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/gallery/apps", map[string]any{
 		"apps": []string{"files", "photos"},
 	})
 	if w.Code != http.StatusOK {
@@ -410,7 +410,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	// 2. Explicit landingApp inside new apps updates atomically.
-	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/gallery/apps", map[string]any{
 		"apps":       []string{"files", "chat"},
 		"landingApp": "chat",
 	})
@@ -426,7 +426,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 
 	// 3. Explicit landingApp outside new apps returns 400 and changes neither apps nor landingApp.
 	h.drainEvents()
-	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/gallery/apps", map[string]any{
 		"apps":       []string{"files"},
 		"landingApp": "chat",
 	})
@@ -448,7 +448,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	// 4. Explicit null clears landingApp.
-	w = h.putJSON("/api/v0/admin/users/gallery/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/gallery/apps", map[string]any{
 		"apps":       []string{"files"},
 		"landingApp": nil,
 	})
@@ -463,7 +463,7 @@ func TestLandingApp_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	// GET /admin/users reports landingApp on every account (string or explicit null).
-	listW := h.do(http.MethodGet, "/api/v0/admin/users")
+	listW := h.do(http.MethodGet, "/api/v1/admin/users")
 	if listW.Code != http.StatusOK {
 		t.Fatalf("list users = %d: %s", listW.Code, listW.Body.String())
 	}
@@ -490,7 +490,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 	key := dbtest.AuthKey("initial-password")
 
 	// Create with ordered pinnedApps returns deduplicated pin order and persists it.
-	w := h.postJSON("/api/v0/admin/users", map[string]any{
+	w := h.postJSON("/api/v1/admin/users", map[string]any{
 		"username":   "pinner",
 		"authKey":    key,
 		"apps":       []string{"files", "photos", "chat"},
@@ -511,7 +511,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 
 	// Create with pinnedApps outside granted apps returns 400 and creates nothing.
 	h.drainEvents()
-	w = h.postJSON("/api/v0/admin/users", map[string]any{
+	w = h.postJSON("/api/v1/admin/users", map[string]any{
 		"username":   "bad-pinner",
 		"authKey":    key,
 		"apps":       []string{"files"},
@@ -531,7 +531,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 	for _, name := range []string{"pin-ok", "pin-bad"} {
 		h.addUser(t, name, authutil.StatusPending, false)
 	}
-	if w := h.putJSON("/api/v0/admin/approve/pin-ok", map[string]any{
+	if w := h.putJSON("/api/v1/admin/approve/pin-ok", map[string]any{
 		"apps":       []string{"chat", "vault"},
 		"pinnedApps": []string{"vault", "chat"},
 	}); w.Code != http.StatusOK {
@@ -546,7 +546,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	h.drainEvents()
-	if w := h.putJSON("/api/v0/admin/approve/pin-bad", map[string]any{
+	if w := h.putJSON("/api/v1/admin/approve/pin-bad", map[string]any{
 		"apps":       []string{"chat"},
 		"pinnedApps": []string{"photos"},
 	}); w.Code != http.StatusBadRequest {
@@ -558,7 +558,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 
 	// PUT /admin/users/:username/apps tri-state behavior for pinnedApps:
 	// 1. Omitting pinnedApps preserves stored pins across revoke and re-grant.
-	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/pinner/apps", map[string]any{
 		"apps": []string{"files"},
 	})
 	if w.Code != http.StatusOK {
@@ -576,7 +576,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	// 2. Explicit pinnedApps updates atomically.
-	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/pinner/apps", map[string]any{
 		"apps":       []string{"files", "vault"},
 		"pinnedApps": []string{"vault", "files"},
 	})
@@ -592,7 +592,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 
 	// 3. Explicit pinnedApps outside new apps returns 400 and changes nothing.
 	h.drainEvents()
-	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/pinner/apps", map[string]any{
 		"apps":       []string{"files"},
 		"pinnedApps": []string{"vault"},
 	})
@@ -611,7 +611,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	// 4. Explicit null clears pinnedApps to empty JSON array.
-	w = h.putJSON("/api/v0/admin/users/pinner/apps", map[string]any{
+	w = h.putJSON("/api/v1/admin/users/pinner/apps", map[string]any{
 		"apps":       []string{"files"},
 		"pinnedApps": nil,
 	})
@@ -626,7 +626,7 @@ func TestPinnedApps_CreateApproveAndSetApps(t *testing.T) {
 	}
 
 	// GET /admin/users reports pinnedApps as a JSON array on every account.
-	listW := h.do(http.MethodGet, "/api/v0/admin/users")
+	listW := h.do(http.MethodGet, "/api/v1/admin/users")
 	if listW.Code != http.StatusOK {
 		t.Fatalf("list users = %d: %s", listW.Code, listW.Body.String())
 	}
@@ -675,7 +675,7 @@ func TestDefaultApps_Endpoints(t *testing.T) {
 			Username string `json:"username"`
 			appsBody
 		}
-		if err := json.Unmarshal(h.do(http.MethodGet, "/api/v0/admin/users").Body.Bytes(), &users); err != nil {
+		if err := json.Unmarshal(h.do(http.MethodGet, "/api/v1/admin/users").Body.Bytes(), &users); err != nil {
 			t.Fatal(err)
 		}
 		out := make(map[string]appsBody, len(users))
@@ -685,18 +685,18 @@ func TestDefaultApps_Endpoints(t *testing.T) {
 		return out
 	}
 
-	if got := decode(h.do(http.MethodGet, "/api/v0/admin/apps/default")); !slices.Equal(got.Apps, authutil.AllApps()) {
+	if got := decode(h.do(http.MethodGet, "/api/v1/admin/apps/default")); !slices.Equal(got.Apps, authutil.AllApps()) {
 		t.Fatalf("fresh default = %v, want every app", got.Apps)
 	}
-	if got := decode(h.postJSON("/api/v0/admin/users", map[string]any{"username": "follower", "authKey": key})); got.AppsCustomized {
+	if got := decode(h.postJSON("/api/v1/admin/users", map[string]any{"username": "follower", "authKey": key})); got.AppsCustomized {
 		t.Error("account created without apps is customized")
 	}
-	if got := decode(h.postJSON("/api/v0/admin/users", map[string]any{"username": "custom", "authKey": key, "apps": []string{"chat"}})); !got.AppsCustomized {
+	if got := decode(h.postJSON("/api/v1/admin/users", map[string]any{"username": "custom", "authKey": key, "apps": []string{"chat"}})); !got.AppsCustomized {
 		t.Error("account created with apps follows the default")
 	}
 
 	h.drainEvents()
-	if got := decode(h.putJSON("/api/v0/admin/apps/default", map[string]any{"apps": []string{"vault", "files"}})); !slices.Equal(got.Apps, []string{"files", "vault"}) {
+	if got := decode(h.putJSON("/api/v1/admin/apps/default", map[string]any{"apps": []string{"vault", "files"}})); !slices.Equal(got.Apps, []string{"files", "vault"}) {
 		t.Errorf("saved default = %v, want [files vault]", got.Apps)
 	}
 	if n := h.drainEvents(); n != 1 {
@@ -710,19 +710,19 @@ func TestDefaultApps_Endpoints(t *testing.T) {
 		t.Errorf("custom = %+v, want [chat] customized", got)
 	}
 
-	if got := decode(h.putJSON("/api/v0/admin/users/follower/apps", map[string]any{"apps": []string{"photos"}})); !got.AppsCustomized {
+	if got := decode(h.putJSON("/api/v1/admin/users/follower/apps", map[string]any{"apps": []string{"photos"}})); !got.AppsCustomized {
 		t.Error("PUT apps left the account following the default")
 	}
-	if got := decode(h.do(http.MethodDelete, "/api/v0/admin/users/custom/apps")); got.AppsCustomized || !slices.Equal(got.Apps, []string{"files", "vault"}) {
+	if got := decode(h.do(http.MethodDelete, "/api/v1/admin/users/custom/apps")); got.AppsCustomized || !slices.Equal(got.Apps, []string{"files", "vault"}) {
 		t.Errorf("reset custom = %+v, want [files vault] following", got)
 	}
-	if w := h.do(http.MethodDelete, "/api/v0/admin/users/nobody/apps"); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodDelete, "/api/v1/admin/users/nobody/apps"); w.Code != http.StatusNotFound {
 		t.Errorf("reset unknown account = %d, want 404", w.Code)
 	}
-	if w := h.putJSON("/api/v0/admin/apps/default", map[string]any{"apps": []string{"bogus"}}); w.Code != http.StatusBadRequest {
+	if w := h.putJSON("/api/v1/admin/apps/default", map[string]any{"apps": []string{"bogus"}}); w.Code != http.StatusBadRequest {
 		t.Errorf("unknown default app = %d, want 400", w.Code)
 	}
-	if w := h.putJSON("/api/v0/admin/apps/default", map[string]any{}); w.Code != http.StatusBadRequest {
+	if w := h.putJSON("/api/v1/admin/apps/default", map[string]any{}); w.Code != http.StatusBadRequest {
 		t.Errorf("missing apps = %d, want 400", w.Code)
 	}
 }
@@ -738,12 +738,12 @@ func TestSetUserApps_WithoutAppsKeepsFollowing(t *testing.T) {
 		LandingApp     *string  `json:"landingApp"`
 		PinnedApps     []string `json:"pinnedApps"`
 	}
-	if w := h.postJSON("/api/v0/admin/users", map[string]any{"username": "follower", "authKey": dbtest.AuthKey("initial-password")}); w.Code != http.StatusCreated {
+	if w := h.postJSON("/api/v1/admin/users", map[string]any{"username": "follower", "authKey": dbtest.AuthKey("initial-password")}); w.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
 	}
 
 	h.drainEvents()
-	w := h.putJSON("/api/v0/admin/users/follower/apps", map[string]any{"landingApp": "photos", "pinnedApps": []string{"chat"}})
+	w := h.putJSON("/api/v1/admin/users/follower/apps", map[string]any{"landingApp": "photos", "pinnedApps": []string{"chat"}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("landing-only PUT = %d: %s", w.Code, w.Body.String())
 	}
@@ -760,13 +760,13 @@ func TestSetUserApps_WithoutAppsKeepsFollowing(t *testing.T) {
 	}
 
 	// It still follows: a default change reaches it.
-	if w := h.putJSON("/api/v0/admin/apps/default", map[string]any{"apps": []string{"photos"}}); w.Code != http.StatusOK {
+	if w := h.putJSON("/api/v1/admin/apps/default", map[string]any{"apps": []string{"photos"}}); w.Code != http.StatusOK {
 		t.Fatalf("set default = %d", w.Code)
 	}
-	if w := h.putJSON("/api/v0/admin/users/follower/apps", map[string]any{"landingApp": "files"}); w.Code != http.StatusBadRequest {
+	if w := h.putJSON("/api/v1/admin/users/follower/apps", map[string]any{"landingApp": "files"}); w.Code != http.StatusBadRequest {
 		t.Errorf("landing app the account cannot open = %d, want 400", w.Code)
 	}
-	if w := h.putJSON("/api/v0/admin/users/nobody/apps", map[string]any{"landingApp": "files"}); w.Code != http.StatusNotFound {
+	if w := h.putJSON("/api/v1/admin/users/nobody/apps", map[string]any{"landingApp": "files"}); w.Code != http.StatusNotFound {
 		t.Errorf("unknown account = %d, want 404", w.Code)
 	}
 }

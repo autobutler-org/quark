@@ -46,15 +46,15 @@ class VaultAutofillSnapshot {
   /// UTC timestamp when the server item list was last fetched.
   final DateTime syncedAt;
 
-  /// Compare-and-swap vault manifest counter from `GET /api/v0/vault/state`
+  /// Compare-and-swap vault manifest counter from `GET /api/v1/vault/state`
   /// (`0` for legacy pre-manifest vaults, #5486).
   final int counter;
 
-  /// Opaque MACed binary vault manifest from `GET /api/v0/vault/state`, or
+  /// Opaque MACed binary vault manifest from `GET /api/v1/vault/state`, or
   /// null for legacy pre-manifest vaults (#5486).
   final Uint8List? manifest;
 
-  /// Encrypted vault items verbatim as returned by `GET /api/v0/vault/state`.
+  /// Encrypted vault items verbatim as returned by `GET /api/v1/vault/state`.
   final List<VaultCiphertext> items;
 
   /// Whether this snapshot is older than [VaultAutofillCache.staleAfter] at
@@ -66,7 +66,7 @@ class VaultAutofillSnapshot {
 /// Shared encrypted vault ciphertext cache format and naming for native
 /// autofill on iOS and Android (#3596, #3706).
 ///
-/// The cache stores only what `GET /api/v0/vault/items` returns — each item's
+/// The cache stores only what `GET /api/v1/vault/items` returns — each item's
 /// `id`, `ciphertext`, `nonce`, and `formatVersion` in base64 — alongside the
 /// Quark address, username, sync time, and the 16-byte `keyFingerprint` from
 /// the platform keystore added in #5291. No plaintext secrets, passwords,

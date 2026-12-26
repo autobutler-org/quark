@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/photo_preview_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -30,7 +31,7 @@ void main() {
       serial: 'sd1',
     );
     expect(bytes, [1, 2, 3]);
-    expect(requested.path, '/api/v0/thumbnails/Trips/a%20b.jpg');
+    expect(requested.path, '$apiBasePath/thumbnails/Trips/a%20b.jpg');
     expect(requested.queryParameters['size'], 'preview');
     expect(requested.queryParameters['serial'], 'sd1');
   });

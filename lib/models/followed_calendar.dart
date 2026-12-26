@@ -1,5 +1,5 @@
 /// A calendar someone else keeps that the household follows from its link
-/// (#4882), as `GET /api/v0/calendar/followed` lists it.
+/// (#4882), as `GET /api/v1/calendar/followed` lists it.
 ///
 /// Its events come back with the household's own, read-only, carrying its
 /// [id] as their `calendarId`. Whether the signed-in account shows them is

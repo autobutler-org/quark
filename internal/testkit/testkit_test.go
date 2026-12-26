@@ -56,7 +56,7 @@ func TestNewTestEngine_InjectsContextAndRoutes(t *testing.T) {
 		testkit.WithRouter(router),
 	)
 
-	w := testkit.DoGet(engine, "/api/v0/ping")
+	w := testkit.DoGet(engine, "/api/v1/ping")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -100,11 +100,11 @@ func TestNewTestEngine_DynamicPrincipalAndAdminRoute(t *testing.T) {
 		testkit.WithAdminRouter(database, adminRouter),
 	)
 
-	if w := testkit.DoGet(engine, "/api/v0/admin-only"); w.Code != http.StatusForbidden {
+	if w := testkit.DoGet(engine, "/api/v1/admin-only"); w.Code != http.StatusForbidden {
 		t.Errorf("member status = %d, want 403", w.Code)
 	}
 	current = accessutil.Principal{UserID: admin.ID, IsAdmin: true}
-	if w := testkit.DoGet(engine, "/api/v0/admin-only"); w.Code != http.StatusOK {
+	if w := testkit.DoGet(engine, "/api/v1/admin-only"); w.Code != http.StatusOK {
 		t.Errorf("admin status = %d, want 200: %s", w.Code, w.Body.String())
 	}
 }
@@ -128,12 +128,12 @@ func TestNewAuthEngine_BearerAndCookieAuth(t *testing.T) {
 	engine := testkit.NewAuthEngine(t, middleware.Config{Database: database}, router)
 
 	// Unauthenticated request is rejected by requireAuth.
-	if w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/whoami", map[string]string{"msg": "hi"}); w.Code != http.StatusUnauthorized {
+	if w := testkit.DoJSON(engine, http.MethodPost, "/api/v1/whoami", map[string]string{"msg": "hi"}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth status = %d, want 401", w.Code)
 	}
 
 	// Bearer token passes requireAuth.
-	w := testkit.DoBearer(engine, http.MethodPost, "/api/v0/whoami", setup.SessionToken, map[string]string{"msg": "bearer"})
+	w := testkit.DoBearer(engine, http.MethodPost, "/api/v1/whoami", setup.SessionToken, map[string]string{"msg": "bearer"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("bearer status = %d, want 200: %s", w.Code, w.Body.String())
 	}
@@ -143,7 +143,7 @@ func TestNewAuthEngine_BearerAndCookieAuth(t *testing.T) {
 	}
 
 	// Session cookie passes requireAuth.
-	w = testkit.DoCookie(engine, http.MethodPost, "/api/v0/whoami", testkit.SessionCookie(setup.SessionToken), `{"msg":"cookie"}`)
+	w = testkit.DoCookie(engine, http.MethodPost, "/api/v1/whoami", testkit.SessionCookie(setup.SessionToken), `{"msg":"cookie"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("cookie status = %d, want 200: %s", w.Code, w.Body.String())
 	}

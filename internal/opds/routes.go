@@ -1,6 +1,6 @@
 // Package opds serves an OPDS 1.2 Atom book catalog at /opds, an OPDS 2.0 JSON
 // catalog at /opds/v2 (and via Accept: application/opds+json on /opds), and
-// setup info at /api/v0/opds/info so reading apps and e-ink devices (such as
+// setup info at /api/v1/opds/info so reading apps and e-ink devices (such as
 // KOReader, PocketBook, Moon+ Reader, Panels, Cantook, and Thorium) can browse,
 // search, view covers, and download books over HTTP Basic with per-device
 // scoped passwords (#4921, #5483).
@@ -20,7 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// CatalogPrefix is the short root URL mounted outside /api/v0 for e-ink
+// CatalogPrefix is the short root URL mounted outside /api/v1 for e-ink
 // keyboards and third-party OPDS reading apps.
 const CatalogPrefix = "/opds"
 
@@ -42,7 +42,7 @@ const (
 )
 
 // Deps holds the narrow dependencies required by the OPDS catalog and its
-// /api/v0/opds/info router.
+// /api/v1/opds/info router.
 type Deps struct {
 	Database    *db.DatabaseSqlc
 	IOSemaphore *iosemutil.Semaphore
@@ -95,7 +95,7 @@ func (d Deps) withDefaults() Deps {
 	return d
 }
 
-// NewRouter serves the authenticated /api/v0/opds/info setup endpoint mounted
+// NewRouter serves the authenticated /api/v1/opds/info setup endpoint mounted
 // under the Books app grant with Huma OpenAPI 3.1 coverage.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps.withDefaults()}
@@ -103,7 +103,7 @@ func NewRouter(deps Deps) serverutil.Router {
 
 // Register mounts the OPDS 1.2 Atom catalog at /opds and /opds/* (with
 // optional Accept: application/opds+json content negotiation) and the OPDS 2.0
-// JSON catalog at /opds/v2 and /opds/v2/* directly on engine outside /api/v0,
+// JSON catalog at /opds/v2 and /opds/v2/* directly on engine outside /api/v1,
 // protected by their shared dedicated middleware stack (private-network guard,
 // HTTP Basic device-password auth, isolated lockout, AppBooks grant, and
 // per-account accessutil visibility).

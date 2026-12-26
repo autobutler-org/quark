@@ -22,7 +22,7 @@ live updates they get in the Quark app.
    clients and Android WebDAV apps speak HTTP Basic Auth and cannot use Quark's `SameSite=Strict` session cookie or
    run client-side Argon2id auth-key derivation. Users generate random ~100-bit per-device app passwords in
    **Settings → Network drive** (shown once, stored SHA-256 hashed in PostgreSQL, scoped `read` or `read-write`,
-   revocable individually, never accepted on `/api/v0/*`). `/dav/` ignores cookies and Bearer tokens, sends no CORS
+   revocable individually, never accepted on `/api/v1/*`). `/dav/` ignores cookies and Bearer tokens, sends no CORS
    headers, enforces the `files` app grant (`authutil.AppFiles`), and shares the persistent PostgreSQL `LoginGuard`.
 3. **One permission and visibility model.** `/dav/files/` and `/dav/drives/<serial>/` expose the real tree filtered by
    `accessutil` (`404` for unreadable paths, `403` for read-only, home and group roots protected), hide the caller's
@@ -74,11 +74,11 @@ actual codebase on `origin/main`:
 | **VFS layer** (`pkg/vfs/vfs.go`, `pkg/vfs/internal/hostfs/hostfs.go`, `pkg/util/storageutil/durable.go`) | One namespace per managed drive: `files` (internal) and `files:<serial>` (USB), via `vfs.FilesFS` / `vfs.FilesNamespace`. `vfs.File` implements `io.ReadCloser`, `io.Seeker`, `io.ReaderAt`. `VFS.Write` streams through `storageutil.WriteFileAtomic` (`.vfs-write-*` temp + `fsync` + atomic rename + dir `fsync`). Optional interfaces already exist: `Trasher`, `SpaceReporter` (`FreeSpace`), `TimeSetter` (`SetModTime`), `FileMover`, `Walker`, `HostPather`. | Direct streaming `GET`/`HEAD` (`http.ServeContent`), atomic streamed `PUT` with upfront `FreeSpace` -> `507` check, `PROPPATCH` mtime via `TimeSetter`, and trash via `Trasher` — **no new VFS interfaces needed** (matching `BACKEND-CLEANUP.md`). |
 | **File mutations, trash, and versions** (`internal/files/files.go`, `internal/files/upload.go`, `internal/trash/`, `internal/versions/store.go`) | `files.DeleteFiles` trashes via `vfs.Trasher` (`TrashedBy`) and calls `trash.FinishDelete` (moves access rows and book edits into trash, cleans album/favorite/reading rows, publishes `EventDelete` + `EventTrashChanged`). `files.MoveFile` moves within or across drives, carries photo/reading/playlist/access rows, runs `BeforeOverwrite`, and publishes `EventMove` + `EventAccessChanged`. `files.CreateFolder` publishes `EventNewFolder`. `files.SetModifiedTime` sets mtime and publishes `EventUpload`. `versions.IsVersioned` currently snapshots `.qdoc`, `.qsheet`, and `.qslide` only (`AutoSnapshotInterval = 10m`, `MaxStoreBytes = 256 MiB`). | WebDAV `DELETE`, `MOVE`, and `PROPPATCH` mtime call `internal/files` directly. `PUT` and `MKCOL` need small WebDAV-specific wrappers: `files.Destination.WriteFile` calls `storageutil.SafeFileName` (which silently rewrites characters like `:` to `_`), and `files.CreateFolder` treats an existing directory as success — WebDAV must preserve exact valid names and return `409` on `MKCOL` over an existing or missing-parent path. |
 | **Access, app grants, and visibility** (`pkg/util/accessutil/accessutil.go`, `internal/apiutil/`, `pkg/util/visibilityutil/visibilityutil.go`) | `accessutil.Canonical` normalizes paths; `accessutil.Load` loads a principal's `path_access` rows once per request; `Access.Check(serial, path, level)` resolves symlinks and distinguishes `Readable` (`404`) from `Allowed` (`403`); `accessutil.VisibleChildren` filters directory listings; `IsHomeRoot`/`IsGroupRoot` protect `users/<name>` and `groups/<name>` (JN-FB-037); `GrantOwnerIfNeeded` grants ownership on creates in shared folders. `middleware.RequireApp` / `authutil.HasAnyApp` (#4115) gates per-user app access (`authutil.AppFiles`). `visibilityutil.View.Servable` (#3499) blocks an account's locked private photos (unlocking requires an interactive session — `ErrNoSession` on HTTP Basic). | Every `/dav/` request checks account `active` status, `authutil.HasAnyApp(..., authutil.AppFiles)`, `accessutil.Access.Check`, and `visibilityutil.View.Servable` (locked). Vault data lives in PostgreSQL (`internal/vault/`), never a VFS namespace, so it is structurally unreachable. |
-| **Router layout** (`internal/server/routes.go`, `internal/sites/routes.go`, `internal/server/middleware/middleware.go`) | Vertical domain packages live under `internal/<domain>/`. `requireAuth` only runs on `/api/*`. `sites.Register(engine, siteDeps)` mounts `/sites/<slug>/*path` directly on `engine` outside `/api/v0`. | Mount `/dav/*` via `dav.Register(engine, davDeps)` from `internal/dav/`, with its own dedicated middleware chain — **zero carve-outs in `requireAuth`**. |
+| **Router layout** (`internal/server/routes.go`, `internal/sites/routes.go`, `internal/server/middleware/middleware.go`) | Vertical domain packages live under `internal/<domain>/`. `requireAuth` only runs on `/api/*`. `sites.Register(engine, siteDeps)` mounts `/sites/<slug>/*path` directly on `engine` outside `/api/v1`. | Mount `/dav/*` via `dav.Register(engine, davDeps)` from `internal/dav/`, with its own dedicated middleware chain — **zero carve-outs in `requireAuth`**. |
 | **Auth, scoped keys, and lockouts** (`pkg/util/authutil/`, `pkg/util/ratelimitutil/ratelimitutil.go`, `internal/auth/routes.go`) | Client-side Argon2id auth keys (#2687) mean the server never sees raw passwords. `LoginGuard` (#3578, #2967) is now **persistent in PostgreSQL** (`login_guard_records`, `login_guard_known`) with hashed keys, exponential backoff (30 s to 15 m), and fail2ban-ready `sign-in failed` slog lines (`pkg/util/authutil/helpers.go:327`). `authutil.CalendarLinkKey` (`pkg/util/authutil/calendar_key.go`, #4872) establishes the PostgreSQL pattern for scoped, SHA-256-hashed, throttled-`last_used_at` credentials. | App passwords follow the same PostgreSQL hashed-credential pattern, plug straight into the existing persistent `LoginGuard`, and add a 90-day revoked-hash grace check so a stale mount cannot lock its owner out of the app. |
-| **Events and ingestion** (`pkg/util/eventbus/`, `internal/server/ingestion.go`, `internal/server/server.go`) | `eventbus.Bus` feeds `/api/v0/events`, the unified `ingestionSystem` (`file_index`, content FTS, music, books, photo hashes/EXIF, thumbnail warming), `versions.Store.Watch`, `photos.EditStore.Watch`, `albums.Watch`, and cross-instance PostgreSQL `LISTEN/NOTIFY` (`eventbus.PostgresRelay`, #2965). `queuedSubscriber` already coalesces same-path events (`defaultMaxPending = 4096`) and falls back to `EventResync`. | Calling `internal/files` (and publishing `EventUpload` on `PUT`/`COPY` and `EventNewFolder` on `MKCOL`) keeps every index, thumbnail, and open client automatically synchronized. |
+| **Events and ingestion** (`pkg/util/eventbus/`, `internal/server/ingestion.go`, `internal/server/server.go`) | `eventbus.Bus` feeds `/api/v1/events`, the unified `ingestionSystem` (`file_index`, content FTS, music, books, photo hashes/EXIF, thumbnail warming), `versions.Store.Watch`, `photos.EditStore.Watch`, `albums.Watch`, and cross-instance PostgreSQL `LISTEN/NOTIFY` (`eventbus.PostgresRelay`, #2965). `queuedSubscriber` already coalesces same-path events (`defaultMaxPending = 4096`) and falls back to `EventResync`. | Calling `internal/files` (and publishing `EventUpload` on `PUT`/`COPY` and `EventNewFolder` on `MKCOL`) keeps every index, thumbnail, and open client automatically synchronized. |
 | **TLS, HTTP server, and remote access** (`pkg/util/tlsutil/tlsutil.go`, `pkg/util/serverutil/http_server.go`, `internal/settings/remote.go`, `docs/custom-domain.md`) | `tlsutil.EnsureSelfSignedCert` generates a 365-day ECDSA P-256 leaf cert covering `localhost`, hostname, `.local`, and LAN IPs; the app pins its SHA-256 (#2721). `serverutil.NewHTTPServer` sets `ReadHeaderTimeout: 10s`, `IdleTimeout: 2m`, and **no `ReadTimeout`/`WriteTimeout`**. Remote access controls host `tailscaled` via LocalAPI (kernel WireGuard) and serves **HTTPS directly on port 443** (`tailnetURL` with TLS 1.3 `X25519MLKEM768`, #5245) — there is no port-80 loopback proxy anymore. Custom domains (#1558) are tailnet-only CNAMEs. | `/dav/` checks TLS (`c.Request.TLS != nil` or `X-Forwarded-Proto: https` from `serverutil.IsTrustedProxy`, matching `internal/auth/routes.go:634`) or loopback for dev. Remote WebDAV connections ride the same HTTPS/443 listener with real peer IPs — no `X-Quark-Transport` header needed. |
-| **Settings, diagnostics, and Avahi** (`pkg/util/settingsutil/`, `internal/settings/`, `internal/system/doctor.go`, `nix/modules/appliance.nix`) | `featureflagutil` was retired (#4596); appliance toggles live as rows in PostgreSQL `settings` via `settingsutil.Store` (like `SharedScreens`). `GET /api/v0/doctor` (#1655) is already shipped. `quark install` was deleted (#4683); Avahi runs on NixOS with `_quark._tcp` and `disable-user-service-publishing = false` already enabled (`nix/modules/appliance.nix:128`). | Store `networkDriveEnabled` (default `false`) in `settingsutil.Store`, expose diagnostics in `doctorutil`, and publish `_webdavs._tcp` dynamically via Avahi D-Bus (`org.freedesktop.Avahi`) when enabled — zero NixOS image changes required. |
+| **Settings, diagnostics, and Avahi** (`pkg/util/settingsutil/`, `internal/settings/`, `internal/system/doctor.go`, `nix/modules/appliance.nix`) | `featureflagutil` was retired (#4596); appliance toggles live as rows in PostgreSQL `settings` via `settingsutil.Store` (like `SharedScreens`). `GET /api/v1/doctor` (#1655) is already shipped. `quark install` was deleted (#4683); Avahi runs on NixOS with `_quark._tcp` and `disable-user-service-publishing = false` already enabled (`nix/modules/appliance.nix:128`). | Store `networkDriveEnabled` (default `false`) in `settingsutil.Store`, expose diagnostics in `doctorutil`, and publish `_webdavs._tcp` dynamically via Avahi D-Bus (`org.freedesktop.Avahi`) when enabled — zero NixOS image changes required. |
 | **Hidden names and temp cleanup** (`pkg/util/storageutil/storageutil.go`, `internal/server/server.go`) | `storageutil.IsInternalName` hides `.trash`, `.quark-versions`, `.quark-originals`, `.quark-avatars`, `.quark-emoji`, `.quark-client-thumbnails`, `.quark-uploads`, `.vfs-write-*`, etc. `storageutil.FoldName` already performs Unicode NFC + case folding. `reapStaleFileTemps` cleans orphaned `.vfs-write-*` temps older than 24 h. | Add one sibling predicate `storageutil.IsOSMetadataName` for `._*`, `.DS_Store`, `desktop.ini`, and `Thumbs.db`; reuse `IsInternalName` and `FoldName` directly in `internal/dav/`. |
 
 ## Decision 1: protocol, library, package layout, and zero-buffering streaming
@@ -133,7 +133,7 @@ same `LockSystem` (`Confirm`) and `accessutil`/`visibilityutil` checks.
 
 ### URL and package layout
 
-- **URLs (outside `/api/v0`):**
+- **URLs (outside `/api/v1`):**
   - `https://<quark>/dav/files/` — internal drive (`vfs.FilesNamespace("")`).
   - `https://<quark>/dav/drives/<serial>/` — each attached USB drive (`vfs.FilesNamespace(serial)`). Each drive gets
     its own mount URL so an unplugged USB drive does not appear as an empty or broken subfolder inside the internal
@@ -143,7 +143,7 @@ same `LockSystem` (`Confirm`) and `accessutil`/`visibilityutil` checks.
   - `/dav` and `/dav/` return `404` or a minimal collection listing of the mount points (`files/`, `drives/`) depending
     on method; mounting `/dav/files/` directly is the documented path.
 - **Package layout (matching `AGENTS.md` vertical domain structure):**
-  - `internal/dav/` — `routes.go` (`Register(engine, deps)` mounted directly on `*gin.Engine` outside `/api/v0`,
+  - `internal/dav/` — `routes.go` (`Register(engine, deps)` mounted directly on `*gin.Engine` outside `/api/v1`,
     mirroring `internal/sites/routes.go`), `middleware.go` (TLS/loopback check, Basic app-password auth, `LoginGuard`,
     `AppFiles` grant, no cookies/Bearer/CORS), `fs.go` (`webdav.FileSystem` adapter over `pkg/vfs`, `accessutil`, and
     `visibilityutil`), `handlers.go` (`GET`, `HEAD`, `PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`), `locks.go` (per-user
@@ -151,11 +151,11 @@ same `LockSystem` (`Confirm`) and `accessutil`/`visibilityutil` checks.
     hidden/OS-metadata rules).
   - `pkg/util/authutil/app_passwords.go` — create, list, revoke, bulk-revoke, and authenticate app passwords against
     PostgreSQL (sibling to `pkg/util/authutil/calendar_key.go`).
-  - `internal/auth/app_passwords.go` — authenticated `/api/v0/auth/app-passwords` routes (`GET`, `POST`, `DELETE
+  - `internal/auth/app_passwords.go` — authenticated `/api/v1/auth/app-passwords` routes (`GET`, `POST`, `DELETE
     /{id}`) on the existing auth router with full Huma OpenAPI specs.
-  - `internal/settings/` & `pkg/util/settingsutil/` — `PUT /api/v0/settings/network-drive` (admin-only) and
-    `networkDriveEnabled` field in `settingsutil.Store` (default `false`), surfaced in `GET /api/v0/settings/public`
-    and `GET /api/v0/doctor`.
+  - `internal/settings/` & `pkg/util/settingsutil/` — `PUT /api/v1/settings/network-drive` (admin-only) and
+    `networkDriveEnabled` field in `settingsutil.Store` (default `false`), surfaced in `GET /api/v1/settings/public`
+    and `GET /api/v1/doctor`.
   - `internal/server/deps.go` — add `DAVLocks *dav.LockManager` (or interface) to `server.Deps` so tests build
     isolated harnesses with zero globals.
 
@@ -245,8 +245,8 @@ Following the PostgreSQL hashed-credential pattern already established by `pkg/u
   `last_used_at` is throttled to at most once per minute per row (matching `calendarKeyTouchInterval` in
   `pkg/util/authutil/calendar_key.go:34`).
 - **Scope isolation & app grants:**
-  - App passwords are **only** checked by `internal/dav/middleware.go` — they are never accepted on `/api/v0/*`,
-    `/api/v0/events`, settings, chat, or the vault.
+  - App passwords are **only** checked by `internal/dav/middleware.go` — they are never accepted on `/api/v1/*`,
+    `/api/v1/events`, settings, chat, or the vault.
   - `/dav/` ignores cookies, Bearer tokens, query tokens, and calendar keys, and sends **no CORS headers** (and
     rejects `OPTIONS` preflight without auth or answers `DAV: 1, 2` only to authenticated clients).
   - Read-only app passwords (`scope = "read"`) receive `403 Forbidden` on every mutating method (`PUT`, `DELETE`,
@@ -274,7 +274,7 @@ Following the PostgreSQL hashed-credential pattern already established by `pkg/u
   looking up credentials, and calls `RecordFailure` / `RecordSuccess` afterward, keyed by lowercased username and
   `ratelimitutil.ExtractIP(c.ClientIP())`. Locked-out requests receive `429 Too Many Requests` with `Retry-After`.
   Failed guesses log through the exact same `sign-in failed ip=…` slog line so host-side fail2ban rules and persistent
-  PostgreSQL lockouts (#3578, #2967) protect `/dav/` and `/api/v0/auth/login` together.
+  PostgreSQL lockouts (#3578, #2967) protect `/dav/` and `/api/v1/auth/login` together.
 - **90-day revoked-password grace (preventing self-lockout):** Finder, Windows Explorer, and Android file managers
   aggressively retry cached credentials in parallel when a password is revoked. If those retries counted as guesses, a
   sleeping laptop with a revoked password would lock its owner out of the Quark app from their home IP. Keeping
@@ -442,7 +442,7 @@ Class 2 `LOCK`/`UNLOCK`. Class 2 locking therefore ships in v1.
     providers do not speak them.
   - **Guidance for users:** For multi-gigabyte uploads over unreliable Wi-Fi or cellular connections, the Settings card
     and docs recommend uploading through the **Quark app**, which already implements resumable chunked uploads
-    (`POST /api/v0/files/upload-sessions`, 24-hour TTL, `X-Upload-Offset` resync, SHA-256 verification, #1629).
+    (`POST /api/v1/files/upload-sessions`, 24-hour TTL, `X-Upload-Offset` resync, SHA-256 verification, #1629).
 - **Windows Explorer's 50 MB download cap:** Windows' WebClient service defaults to `FileSizeLimitInBytes = 50000000`
   and fails larger downloads with error `0x800700DF`. The server cannot override it; the Settings card (when Windows
   support is enabled) and docs explain the limit and the registry setting to raise it (up to 4 GiB) — the one registry
@@ -472,7 +472,7 @@ On `origin/main`, `versions.IsVersioned` (`internal/versions/store.go:140`) curr
 | Option | Behavior on WebDAV overwrite (`PUT` or `MOVE` with `Overwrite: T`) | Trade-offs |
 | --- | --- | --- |
 | **Option V1: Auto-snapshot regular files under `MaxStoreBytes`** *(recommended — **Owner call**)* | Call `FileVersions.Snapshot` (`KindAuto`, subject to `AutoSnapshotInterval = 10m` and `MaxStoreBytes = 256 MiB`) before replacing any regular non-OS-metadata file on the internal drive via WebDAV `PUT` or `MOVE`. | Protects users from accidental overwrites from Finder/Office without spamming Trash; 10-minute pacing prevents rapid autosaves from bloating disk; reuses `versions.Store` and its retention job as-is. Slightly widens version-history disk usage beyond `.qdoc`/`.qsheet`/`.qslide`. |
-| **Option V2: Keep today's `BeforeSave` scope** | Only `.qdoc`, `.qsheet`, and `.qslide` are snapshotted; other overwrites replace atomically with no snapshot or trash entry. | Zero extra disk usage and 100% consistent with `POST /api/v0/files/upload?overwrite=true`; accidental Finder drag-overwrites of a `.docx` or `.xlsx` cannot be rolled back. |
+| **Option V2: Keep today's `BeforeSave` scope** | Only `.qdoc`, `.qsheet`, and `.qslide` are snapshotted; other overwrites replace atomically with no snapshot or trash entry. | Zero extra disk usage and 100% consistent with `POST /api/v1/files/upload?overwrite=true`; accidental Finder drag-overwrites of a `.docx` or `.xlsx` cannot be rolled back. |
 | **Option V3: Move overwritten file to Trash** | Trash the replaced file before writing the new one. | **Rejected:** Every Word/Excel save would clutter Trash with dozens of copies. |
 
 **Recommendation: Option V1** (excluding OS metadata files like `._*` and `.DS_Store`, and skipping files over
@@ -482,7 +482,7 @@ preferred.
 ### Events published on every mutation
 
 Every mutating WebDAV method publishes the exact same `eventbus.Event` kinds that `internal/files` publishes, feeding
-the SSE/WebSocket `/api/v0/events` stream, `internal/server/ingestion.go` (`file_index`, content FTS, music, books,
+the SSE/WebSocket `/api/v1/events` stream, `internal/server/ingestion.go` (`file_index`, content FTS, music, books,
 photo hashes/EXIF, thumbnail warming), `versions.Store.Watch`, `photos.EditStore.Watch`, `albums.Watch`, and
 cross-instance `eventbus.PostgresRelay` (#2965):
 
@@ -650,7 +650,7 @@ loses access immediately — your Quark password and all your other devices keep
 | Threat | Mitigation |
 | --- | --- |
 | Credential guessing on LAN or remote access | 100-bit random app passwords; shared persistent PostgreSQL `LoginGuard` lockouts (per pair, IP, and account) with exponential backoff and fail2ban-ready `sign-in failed` log line. |
-| Lost or stolen laptop/phone with saved mount | Revoke that single app password in Settings; it never reaches `/api/v0/*`, settings, chat, or the vault, and can be created `read`-only. |
+| Lost or stolen laptop/phone with saved mount | Revoke that single app password in Settings; it never reaches `/api/v1/*`, settings, chat, or the vault, and can be created `read`-only. |
 | Browser CSRF driving `/dav/` with the user's cookie | `/dav/` ignores cookies and Bearer tokens and sends no CORS headers. |
 | Account without Files app grant tries to mount | `/dav/` enforces `authutil.HasAnyApp(..., authutil.AppFiles)` (#4115) on every request. |
 | Household member probes or reads another's files | `accessutil.Access.Check` on every path (`404` for unreadable, never `403`), `VisibleChildren` on `PROPFIND`, `IsHomeRoot`/`IsGroupRoot` protected. |
@@ -686,7 +686,7 @@ no root privileges:
   `StorageServiceVFS` + PostgreSQL test DB, driven with standard `net/http` WebDAV requests (zero extra test
   dependencies):
   - App-password sign-in, refusal of auth key / session cookie / Bearer token, refusal when `AppFiles` grant is absent,
-    immediate revocation, shared `LoginGuard` `429` + `Retry-After` (counted against `/api/v0/auth/login`), revoked
+    immediate revocation, shared `LoginGuard` `429` + `Retry-After` (counted against `/api/v1/auth/login`), revoked
     password excluded from `LoginGuard`.
   - Per-user isolation (including guessed/encoded paths and symlinks), household sharing at `read`/`write`/`owner`,
     private photo `404`, vault unreachable, `DELETE` -> trash -> app trash restore, `MOVE` carrying shares and
@@ -723,13 +723,13 @@ Ordered in landing order so every pull request is small, testable, and independe
    `sql/queries/app_passwords.sql`, regenerated `internal/db/`, `pkg/util/authutil/app_passwords.go` (100-bit
    Crockford-grouped secret, `sha256:` hash, constant-time verify, 1/min `last_used_at` throttle, 90-day revoked-hash
    grace, 25-active cap, bulk revoke in `Recover`/`DisableUser`/`DeleteUser`, 90-day maintenance prune in
-   `internal/server/server.go`), and `/api/v0/auth/app-passwords` (`GET`, `POST` with auth-key re-check, `DELETE
+   `internal/server/server.go`), and `/api/v1/auth/app-passwords` (`GET`, `POST` with auth-key re-check, `DELETE
    /{id}`) in `internal/auth/app_passwords.go` with Huma OpenAPI specs.
    **Difficulty: hard (new credential lifecycle, constant-time verification, and lockout interplay).**
 
 3. **`settings: Network drive toggle and app-password Settings card (backend + Flutter)`** — **Size: M.**
    *Waits for: Ticket 2 (stacked backend + frontend PRs per `AGENTS.md`).*
-   Add `networkDriveEnabled` (default `false`) in `pkg/util/settingsutil/`, admin `PUT /api/v0/settings/network-drive`
+   Add `networkDriveEnabled` (default `false`) in `pkg/util/settingsutil/`, admin `PUT /api/v1/settings/network-drive`
    in `internal/settings/` (publishing `EventPublicSettingsChanged`), and WebDAV readiness check in
    `pkg/util/doctorutil/` / `internal/system/doctor.go`. On Flutter, add `lib/services/app_password_service.dart`,
    `lib/controllers/network_drive_controller.dart`, reusable Settings card/dialog widgets in
@@ -801,7 +801,7 @@ Ordered in landing order so every pull request is small, testable, and independe
    prefer `github.com/emersion/go-webdav` or a hand-written implementation.
 2. **App password model & admin visibility:** Confirm per-device app passwords (`read` / `read-write`), 90-day
    revoked-hash grace (so stale mounts don't trigger `LoginGuard`), bypassing interactive TOTP (gated by auth-key
-   creation), surviving password changes, and never being valid on `/api/v0/*`. Also confirm whether an **admin's**
+   creation), surviving password changes, and never being valid on `/api/v1/*`. Also confirm whether an **admin's**
    app password should see **All files** (matching the Files app) or be restricted to their own home + shares unless
    explicitly opted in.
 3. **Default off & rollout gate:** Confirm `networkDriveEnabled` in `settingsutil.Store` starts **off** on every Quark

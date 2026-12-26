@@ -8,6 +8,7 @@ import 'package:quark/models/book.dart';
 import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_sort.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart'
@@ -15,7 +16,7 @@ import 'package:quark_widgets/quark_widgets.dart'
 
 import '../support/fake_quark_http.dart';
 
-/// The books API (#1678, #4886): `GET /api/v0/books`, read into `Book`s.
+/// The books API (#1678, #4886): `GET /api/v1/books`, read into `Book`s.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -46,7 +47,7 @@ void main() {
     final book = (await BooksService.list(BookSort.author)).single;
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/books');
+    expect(requests.single.url.path, '$apiBasePath/books');
     expect(requests.single.url.queryParameters, {'sort': 'author'});
     expect(book.path, 'library/sci-fi/Dune.epub');
     expect(book.fileName, 'Dune.epub');
@@ -163,7 +164,7 @@ void main() {
       );
 
       expect(requests.single.method, 'PUT');
-      expect(requests.single.url.path, '/api/v0/playback/watched');
+      expect(requests.single.url.path, '$apiBasePath/playback/watched');
       expect(jsonDecode(requests.single.body), {
         'relPath': 'Audiobooks/Dune',
         'deviceSerial': 'STICK',
@@ -220,7 +221,7 @@ void main() {
     );
 
     expect(requests.single.method, 'PUT');
-    expect(requests.single.url.path, '/api/v0/reading/finished');
+    expect(requests.single.url.path, '$apiBasePath/reading/finished');
     expect(jsonDecode(requests.single.body), {
       'relPath': 'a/Dune.epub',
       'deviceSerial': 'STICK',
@@ -257,7 +258,7 @@ void main() {
     );
 
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/v0/books/details');
+    expect(requests.single.url.path, '$apiBasePath/books/details');
     expect(requests.single.url.queryParameters, {
       'path': 'a/Tombs.epub',
       'serial': 'STICK',
@@ -293,7 +294,7 @@ void main() {
       answer(200, corrected);
       final edit = await BooksService.getEdit(book);
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/books/edits');
+      expect(requests.single.url.path, '$apiBasePath/books/edits');
       expect(requests.single.url.queryParameters, {
         'path': 'a/tombs.epub',
         'serial': 'STICK',
@@ -334,7 +335,7 @@ void main() {
         Uint8List.fromList(utf8.encode('picture bytes')),
       );
       expect(requests.single.method, 'PUT');
-      expect(requests.single.url.path, '/api/v0/books/cover');
+      expect(requests.single.url.path, '$apiBasePath/books/cover');
       expect(requests.single.url.queryParameters, {
         'path': 'a/tombs.epub',
         'serial': 'STICK',
@@ -347,7 +348,7 @@ void main() {
       answer(200, corrected);
       expect((await BooksService.dropCover(book)).coverVersion, '');
       expect(requests.single.method, 'DELETE');
-      expect(requests.single.url.path, '/api/v0/books/cover');
+      expect(requests.single.url.path, '$apiBasePath/books/cover');
 
       answer(415, {'error': 'not a picture'});
       await expectLater(
@@ -383,7 +384,7 @@ void main() {
     answer(200, {'changed': 1, 'leftAlone': 2, 'before': before});
     final done = await BooksService.renameAuthor('Le Guin, Ursula', 'Le Guin');
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/v0/books/authors/rename');
+    expect(requests.single.url.path, '$apiBasePath/books/authors/rename');
     expect(jsonDecode(requests.single.body), {
       'from': 'Le Guin, Ursula',
       'to': 'Le Guin',
@@ -393,7 +394,7 @@ void main() {
     requests.clear();
     answer(200, {'changed': 1, 'leftAlone': 0, 'before': before});
     await BooksService.undoRenameAuthor(done);
-    expect(requests.single.url.path, '/api/v0/books/authors/rename/undo');
+    expect(requests.single.url.path, '$apiBasePath/books/authors/rename/undo');
     expect(jsonDecode(requests.single.body), {'before': before});
 
     answer(400, {'error': 'too many books'});
@@ -459,7 +460,7 @@ void main() {
       final list = await BooksService.listCollections();
 
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/books/collections');
+      expect(requests.single.url.path, '$apiBasePath/books/collections');
       expect(list.map((c) => c.name), ['Book club', 'Empty']);
       expect(list.first.id, 3);
       expect(list.first.bookCount, 2);
@@ -474,20 +475,20 @@ void main() {
       answer(201, clubJson);
       final made = await BooksService.createCollection('Book club');
       expect(requests.last.method, 'POST');
-      expect(requests.last.url.path, '/api/v0/books/collections');
+      expect(requests.last.url.path, '$apiBasePath/books/collections');
       expect(jsonDecode(requests.last.body), {'name': 'Book club'});
       expect(made.name, 'Book club');
 
       answer(200, clubJson);
       await BooksService.renameCollection(3, 'Reading group');
       expect(requests.last.method, 'PATCH');
-      expect(requests.last.url.path, '/api/v0/books/collections/3');
+      expect(requests.last.url.path, '$apiBasePath/books/collections/3');
       expect(jsonDecode(requests.last.body), {'name': 'Reading group'});
 
       answer(204, null);
       await BooksService.deleteCollection(3);
       expect(requests.last.method, 'DELETE');
-      expect(requests.last.url.path, '/api/v0/books/collections/3');
+      expect(requests.last.url.path, '$apiBasePath/books/collections/3');
     });
 
     test('a name already taken carries the Quark\'s sentence', () async {
@@ -510,13 +511,13 @@ void main() {
         {'relPath': 'library/Dune.epub', 'fileName': 'Dune.epub'},
       ]);
       final books = await BooksService.listCollectionBooks(3);
-      expect(requests.last.url.path, '/api/v0/books/collections/3/books');
+      expect(requests.last.url.path, '$apiBasePath/books/collections/3/books');
       expect(books.single.path, 'library/Dune.epub');
 
       answer(200, clubJson);
       final after = await BooksService.addToCollection(3, [dune, emma]);
       expect(requests.last.method, 'POST');
-      expect(requests.last.url.path, '/api/v0/books/collections/3/books');
+      expect(requests.last.url.path, '$apiBasePath/books/collections/3/books');
       expect(jsonDecode(requests.last.body), {
         'books': [
           {'relPath': 'library/Dune.epub', 'deviceSerial': ''},
@@ -565,7 +566,7 @@ void main() {
       final list = await BooksService.listAuthors();
 
       expect(requests.single.method, 'GET');
-      expect(requests.single.url.path, '/api/v0/books/authors');
+      expect(requests.single.url.path, '$apiBasePath/books/authors');
       expect(list.map((a) => a.name), ['Jane Austen', 'Anon']);
       expect(list.first.bookCount, 6);
       expect(list.first.coverPath, 'Emma.epub');
@@ -581,7 +582,7 @@ void main() {
 
       final list = await BooksService.listSeries();
 
-      expect(requests.single.url.path, '/api/v0/books/series');
+      expect(requests.single.url.path, '$apiBasePath/books/series');
       expect(list.single.name, 'Little House');
       expect(list.single.bookCount, 41);
     });

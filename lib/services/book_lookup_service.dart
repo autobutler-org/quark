@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/book_lookup_models.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -19,13 +20,13 @@ class BookLookupService with AuthenticatedService {
   /// Looks up [word] in the Quark's installed local dictionary pack for [lang]
   /// (or the Quark's default installed pack when [lang] is empty).
   ///
-  /// api: POST /api/v0/books/dictionary/lookup
+  /// api: POST /api/v1/books/dictionary/lookup
   static Future<BookLookupResponseData> lookup({
     required String word,
     String? lang,
   }) async {
     final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('/api/v0/books/dictionary/lookup'),
+      apiBaseUri.resolve('$apiBasePath/books/dictionary/lookup'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'word': word,
@@ -47,10 +48,10 @@ class BookLookupService with AuthenticatedService {
 
   /// Lists the `.qdict` dictionary packs currently installed on the Quark.
   ///
-  /// api: GET /api/v0/books/dictionaries
+  /// api: GET /api/v1/books/dictionaries
   static Future<List<BookLookupPack>> listInstalled() async {
     final response = await instance.authenticatedGet(
-      apiBaseUri.resolve('/api/v0/books/dictionaries'),
+      apiBaseUri.resolve('$apiBasePath/books/dictionaries'),
     );
     if (response.statusCode != 200) {
       throwApiError(

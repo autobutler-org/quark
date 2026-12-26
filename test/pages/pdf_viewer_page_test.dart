@@ -14,6 +14,7 @@ import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_page_color_filter.dart';
@@ -209,7 +210,7 @@ void main() {
     final ref =
         tester.widget<PdfViewer>(find.byType(PdfViewer)).documentRef
             as PdfDocumentRefUri;
-    expect(ref.uri.path, '/api/v0/files/download');
+    expect(ref.uri.path, '$apiBasePath/files/download');
     expect(ref.uri.queryParameters, {'filePath': 'papers/report.pdf'});
     expect(ref.preferRangeAccess, isTrue);
     await tester.pumpWidget(const SizedBox());

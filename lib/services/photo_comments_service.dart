@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/photo_comments.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 
 /// Comments and reactions on photos in shared albums, under
-/// `/api/v0/albums/{id}/comments` and `/api/v0/albums/{id}/items/{itemId}`
+/// `/api/v1/albums/{id}/comments` and `/api/v1/albums/{id}/items/{itemId}`
 /// (#4182). Every change answers the photo's comments and reactions as they
 /// stand afterwards.
 class PhotoCommentsService with AuthenticatedService {
@@ -18,7 +19,7 @@ class PhotoCommentsService with AuthenticatedService {
   /// Counts the comments and reactions on each photo of [albumId] that has
   /// any, by album item id.
   ///
-  /// api: GET /api/v0/albums/{id}/comments
+  /// api: GET /api/v1/albums/{id}/comments
   static Future<Map<int, PhotoCommentSummary>> summaries(int albumId) async {
     final response = await instance.authenticatedGet(
       _uri('/albums/$albumId/comments'),
@@ -34,7 +35,7 @@ class PhotoCommentsService with AuthenticatedService {
 
   /// Lists the comments and reactions on the album item [itemId].
   ///
-  /// api: GET /api/v0/albums/{id}/items/{itemId}/comments
+  /// api: GET /api/v1/albums/{id}/items/{itemId}/comments
   static Future<PhotoCommentThread> thread(int albumId, int itemId) async =>
       _thread(
         await instance.authenticatedGet(_item(albumId, itemId, '/comments')),
@@ -43,7 +44,7 @@ class PhotoCommentsService with AuthenticatedService {
 
   /// Adds a comment with [text] under the album item [itemId].
   ///
-  /// api: POST /api/v0/albums/{id}/items/{itemId}/comments
+  /// api: POST /api/v1/albums/{id}/items/{itemId}/comments
   static Future<PhotoCommentThread> add(
     int albumId,
     int itemId,
@@ -59,7 +60,7 @@ class PhotoCommentsService with AuthenticatedService {
 
   /// Replaces the text of this account's own comment [commentId].
   ///
-  /// api: PATCH /api/v0/albums/{id}/items/{itemId}/comments/{commentId}
+  /// api: PATCH /api/v1/albums/{id}/items/{itemId}/comments/{commentId}
   static Future<PhotoCommentThread> edit(
     int albumId,
     int itemId,
@@ -76,7 +77,7 @@ class PhotoCommentsService with AuthenticatedService {
 
   /// Deletes the comment [commentId].
   ///
-  /// api: DELETE /api/v0/albums/{id}/items/{itemId}/comments/{commentId}
+  /// api: DELETE /api/v1/albums/{id}/items/{itemId}/comments/{commentId}
   static Future<PhotoCommentThread> delete(
     int albumId,
     int itemId,
@@ -91,8 +92,8 @@ class PhotoCommentsService with AuthenticatedService {
   /// Sets this account's reaction on the album item [itemId] to [reaction],
   /// as the API spells it, or takes it off for null.
   ///
-  /// api: PUT /api/v0/albums/{id}/items/{itemId}/reaction
-  /// api: DELETE /api/v0/albums/{id}/items/{itemId}/reaction
+  /// api: PUT /api/v1/albums/{id}/items/{itemId}/reaction
+  /// api: DELETE /api/v1/albums/{id}/items/{itemId}/reaction
   static Future<PhotoCommentThread> react(
     int albumId,
     int itemId,
@@ -114,7 +115,7 @@ class PhotoCommentsService with AuthenticatedService {
   /// Records that this account has looked at the comments on [itemId], so
   /// they stop counting as new.
   ///
-  /// api: PUT /api/v0/albums/{id}/items/{itemId}/comments/seen
+  /// api: PUT /api/v1/albums/{id}/items/{itemId}/comments/seen
   static Future<void> markSeen(int albumId, int itemId) async {
     final response = await instance.authenticatedPut(
       _item(albumId, itemId, '/comments/seen'),
@@ -125,7 +126,7 @@ class PhotoCommentsService with AuthenticatedService {
   static const _json = {'Content-Type': 'application/json'};
 
   /// api: none
-  static Uri _uri(String path) => apiBaseUri.resolve('/api/v0$path');
+  static Uri _uri(String path) => apiBaseUri.resolve('$apiBasePath$path');
 
   /// api: none
   static Uri _item(int albumId, int itemId, String path) =>

@@ -107,9 +107,9 @@ func (g *recordingAvahiGroup) Close() error {
 
 // TestNetworkDriveToggleAndStartup_DrivesAvahiAdvertiser verifies that:
 //  1. Startup with networkDriveEnabled=false in PostgreSQL does not publish _webdavs._tcp.
-//  2. PUT /api/v0/settings/network-drive {"enabled":true} publishes _webdavs._tcp
+//  2. PUT /api/v1/settings/network-drive {"enabled":true} publishes _webdavs._tcp
 //     (port 443, TXT path=/dav/files/) and opens /dav/files/; duplicate enable is idempotent.
-//  3. PUT /api/v0/settings/network-drive {"enabled":false} withdraws the Avahi
+//  3. PUT /api/v1/settings/network-drive {"enabled":false} withdraws the Avahi
 //     EntryGroup immediately (Reset + Free + Close) and closes /dav/files/ (404).
 //  4. Startup with networkDriveEnabled=true already stored in PostgreSQL publishes
 //     _webdavs._tcp automatically when TLS is active, and stays silent when TLS
@@ -170,7 +170,7 @@ func TestNetworkDriveToggleAndStartup_DrivesAvahiAdvertiser(t *testing.T) {
 		}
 		webdav.Register(engine, davDeps)
 
-		api := engine.Group("/api/v0")
+		api := engine.Group("/api/v1")
 		filesGroup := api.Group("", middleware.RequireApp(database, authutil.AppFiles))
 		policies.RegisterRouter(filesGroup, webdav.NewRouter(davDeps))
 
@@ -207,7 +207,7 @@ func TestNetworkDriveToggleAndStartup_DrivesAvahiAdvertiser(t *testing.T) {
 	}
 
 	toggle := func(eng *gin.Engine, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPut, "/api/v0/settings/network-drive", bytes.NewBufferString(body))
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/network-drive", bytes.NewBufferString(body))
 		req.Header.Set("Authorization", "Bearer "+adminSetup.SessionToken)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -304,7 +304,7 @@ func TestNetworkDriveToggleAndStartup_DrivesAvahiAdvertiser(t *testing.T) {
 		t.Fatalf("after Close active=%v closed=%d, want empty and closed=1", afterClose, bootClosed)
 	}
 
-	// 4d. Unavailable D-Bus / Avahi never fails startup or PUT /api/v0/settings/network-drive.
+	// 4d. Unavailable D-Bus / Avahi never fails startup or PUT /api/v1/settings/network-drive.
 	brokenBus := &recordingAvahiBus{failErr: errors.New("dbus unavailable")}
 	brokenAdv := system.NewWebDAVAdvertiser(system.WebDAVAdvertiserParams{
 		Bus:     brokenBus,

@@ -5,7 +5,7 @@ import 'package:quark/models/chat_channel.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A channel's key versions and the signed-in account's grants of them, from
-/// `GET /api/v0/chat/channels/:id/keys` (#2417).
+/// `GET /api/v1/chat/channels/:id/keys` (#2417).
 class ChatChannelKeys {
   /// Builds the state explicitly; tests use it.
   const ChatChannelKeys({
@@ -108,7 +108,7 @@ class ChatKeyGrant {
   );
 }
 
-/// What `GET /api/v0/chat/channels/:id/keys/pending` answers: the grants this
+/// What `GET /api/v1/chat/channels/:id/keys/pending` answers: the grants this
 /// account holds the key to fill.
 class ChatPendingGrants {
   /// Builds the answer explicitly; tests use it.

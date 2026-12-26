@@ -165,8 +165,8 @@ func TestPrivateEventInvisibleToOtherAccountsAndAdmins(t *testing.T) {
 		t.Errorf("create private bus events = %+v, want one calendar_changed with data 0", got)
 	}
 
-	const rangePath = "/api/v0/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-02T00:00:00Z"
-	privPath := fmt.Sprintf("/api/v0/calendar/events/%d", priv.ID)
+	const rangePath = "/api/v1/calendar/events?from=2026-10-01T00:00:00Z&to=2026-10-02T00:00:00Z"
+	privPath := fmt.Sprintf("/api/v1/calendar/events/%d", priv.ID)
 	movePath := privPath + "/move"
 	const updateBody = `{"title":"Changed","start":"2026-10-01T18:00:00Z","end":"2026-10-01T19:00:00Z"}`
 	const moveBody = `{"scope":"one","occurrenceStart":"2026-10-08T18:00:00Z","start":"2026-10-09T18:00:00Z","end":"2026-10-09T19:00:00Z"}`
@@ -183,7 +183,7 @@ func TestPrivateEventInvisibleToOtherAccountsAndAdmins(t *testing.T) {
 
 	makeLinkKey := func(tok string) string {
 		t.Helper()
-		w := testkit.DoBearer(h.authEngine, http.MethodPost, "/api/v0/calendar/ical/link", tok, nil)
+		w := testkit.DoBearer(h.authEngine, http.MethodPost, "/api/v1/calendar/ical/link", tok, nil)
 		if w.Code != http.StatusCreated {
 			t.Fatalf("make link = %d %s", w.Code, w.Body.String())
 		}
@@ -202,12 +202,12 @@ func TestPrivateEventInvisibleToOtherAccountsAndAdmins(t *testing.T) {
 		body string
 	}{
 		"alice session ical": {
-			code: testkit.DoBearer(h.authEngine, http.MethodGet, "/api/v0/calendar/ical", h.aliceTok, nil).Code,
-			body: testkit.DoBearer(h.authEngine, http.MethodGet, "/api/v0/calendar/ical", h.aliceTok, nil).Body.String(),
+			code: testkit.DoBearer(h.authEngine, http.MethodGet, "/api/v1/calendar/ical", h.aliceTok, nil).Code,
+			body: testkit.DoBearer(h.authEngine, http.MethodGet, "/api/v1/calendar/ical", h.aliceTok, nil).Body.String(),
 		},
 		"alice link ical": {
-			code: testkit.DoGet(h.authEngine, "/api/v0/calendar/ical?calendarKey="+url.QueryEscape(aliceKey)).Code,
-			body: testkit.DoGet(h.authEngine, "/api/v0/calendar/ical?calendarKey="+url.QueryEscape(aliceKey)).Body.String(),
+			code: testkit.DoGet(h.authEngine, "/api/v1/calendar/ical?calendarKey="+url.QueryEscape(aliceKey)).Code,
+			body: testkit.DoGet(h.authEngine, "/api/v1/calendar/ical?calendarKey="+url.QueryEscape(aliceKey)).Body.String(),
 		},
 	} {
 		if w.code != http.StatusOK || !strings.Contains(w.body, "Surprise party") || !strings.Contains(w.body, "Household dinner") {
@@ -268,8 +268,8 @@ func TestPrivateEventInvisibleToOtherAccountsAndAdmins(t *testing.T) {
 
 			// iCal download (session) and subscription link (?calendarKey=) omit it.
 			for label, w := range map[string]string{
-				"session": testkit.DoBearer(h.authEngine, http.MethodGet, "/api/v0/calendar/ical", other.tok, nil).Body.String(),
-				"link":    testkit.DoGet(h.authEngine, "/api/v0/calendar/ical?calendarKey="+url.QueryEscape(other.key)).Body.String(),
+				"session": testkit.DoBearer(h.authEngine, http.MethodGet, "/api/v1/calendar/ical", other.tok, nil).Body.String(),
+				"link":    testkit.DoGet(h.authEngine, "/api/v1/calendar/ical?calendarKey="+url.QueryEscape(other.key)).Body.String(),
 			} {
 				if strings.Contains(w, "Surprise party") || strings.Contains(w, "secret cake") {
 					t.Errorf("%s ical leaked private event:\n%s", label, w)
@@ -327,7 +327,7 @@ func TestPrivateEventInvisibleToOtherAccountsAndAdmins(t *testing.T) {
 	if !movedOne.Series.Private || movedOne.Created == nil || !movedOne.Created.Private {
 		t.Fatalf("move one = %+v, want series and created one-off both private", movedOne)
 	}
-	if w := do(h.asAdmin, http.MethodGet, fmt.Sprintf("/api/v0/calendar/events/%d", movedOne.Created.ID), ""); w.Code != http.StatusNotFound {
+	if w := do(h.asAdmin, http.MethodGet, fmt.Sprintf("/api/v1/calendar/events/%d", movedOne.Created.ID), ""); w.Code != http.StatusNotFound {
 		t.Errorf("admin GET moved private one-off = %d, want 404", w.Code)
 	}
 	if got := drainEvents(h.events); len(got) != 1 || got[0].Data != int64(0) {
@@ -342,7 +342,7 @@ func TestPrivateEventInvisibleToOtherAccountsAndAdmins(t *testing.T) {
 	if !movedFollow.Series.Private || movedFollow.Created == nil || !movedFollow.Created.Private {
 		t.Fatalf("move following = %+v, want both series private", movedFollow)
 	}
-	if w := do(h.asAdmin, http.MethodGet, fmt.Sprintf("/api/v0/calendar/events/%d", movedFollow.Created.ID), ""); w.Code != http.StatusNotFound {
+	if w := do(h.asAdmin, http.MethodGet, fmt.Sprintf("/api/v1/calendar/events/%d", movedFollow.Created.ID), ""); w.Code != http.StatusNotFound {
 		t.Errorf("admin GET moved private following series = %d, want 404", w.Code)
 	}
 
@@ -367,7 +367,7 @@ func TestPrivateEventInvisibleToOtherAccountsAndAdmins(t *testing.T) {
 
 	// Owner deleting a private event succeeds and publishes 0 on the bus.
 	drainEvents(h.events)
-	if w := do(h.asAlice, http.MethodDelete, fmt.Sprintf("/api/v0/calendar/events/%d", movedOne.Created.ID), ""); w.Code != http.StatusNoContent {
+	if w := do(h.asAlice, http.MethodDelete, fmt.Sprintf("/api/v1/calendar/events/%d", movedOne.Created.ID), ""); w.Code != http.StatusNoContent {
 		t.Fatalf("alice delete private = %d %s, want 204", w.Code, w.Body.String())
 	}
 	if got := drainEvents(h.events); len(got) != 1 || got[0].Data != int64(0) {
@@ -397,7 +397,7 @@ func TestPrivateEventValidationAndOwnershipRules(t *testing.T) {
 		"owner plus another":  `,"private":true,"people":["alice","bob"]`,
 		"the whole household": `,"private":true,"household":true`,
 	} {
-		w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events", event("Refused", extra))
+		w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events", event("Refused", extra))
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("create private for %s = %d %s, want 400", name, w.Code, w.Body.String())
 		}
@@ -426,7 +426,7 @@ func TestPrivateEventValidationAndOwnershipRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unownedPath := fmt.Sprintf("/api/v0/calendar/events/%d", unowned.Event.ID)
+	unownedPath := fmt.Sprintf("/api/v1/calendar/events/%d", unowned.Event.ID)
 	if w := do(h.asAdmin, http.MethodPut, unownedPath, event("Legacy", `,"private":true`)); w.Code != http.StatusBadRequest {
 		t.Errorf("make unowned event private = %d %s, want 400", w.Code, w.Body.String())
 	}
@@ -442,17 +442,17 @@ func TestPrivateEventValidationAndOwnershipRules(t *testing.T) {
 	if err := h.database.Queries.DeleteUser(ctx, doomed.ID); err != nil {
 		t.Fatalf("DeleteUser with private event failed: %v", err)
 	}
-	if w := do(h.asAdmin, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", doomedPublic.ID), event("Old public", `,"private":true`)); w.Code != http.StatusBadRequest {
+	if w := do(h.asAdmin, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", doomedPublic.ID), event("Old public", `,"private":true`)); w.Code != http.StatusBadRequest {
 		t.Errorf("make deleted-owner event private = %d %s, want 400", w.Code, w.Body.String())
 	}
 	// The deleted user's private event stays hidden from everyone (even admin).
-	if w := do(h.asAdmin, http.MethodGet, fmt.Sprintf("/api/v0/calendar/events/%d", doomedPrivate.ID), ""); w.Code != http.StatusNotFound {
+	if w := do(h.asAdmin, http.MethodGet, fmt.Sprintf("/api/v1/calendar/events/%d", doomedPrivate.ID), ""); w.Code != http.StatusNotFound {
 		t.Errorf("admin GET deleted-owner private event = %d, want 404", w.Code)
 	}
 
 	// Only the owner can turn private on for a public event (bob and admin both get 403).
 	alicePub := create(t, h.asAlice, event("Alice public", ""))
-	alicePubPath := fmt.Sprintf("/api/v0/calendar/events/%d", alicePub.ID)
+	alicePubPath := fmt.Sprintf("/api/v1/calendar/events/%d", alicePub.ID)
 	for name, eng := range map[string]*gin.Engine{"bob": h.asBob, "admin": h.asAdmin} {
 		if w := do(eng, http.MethodPut, alicePubPath, event("Alice public", `,"private":true`)); w.Code != http.StatusForbidden {
 			t.Errorf("%s turning alice's public event private = %d %s, want 403", name, w.Code, w.Body.String())
@@ -465,7 +465,7 @@ func TestPrivateEventValidationAndOwnershipRules(t *testing.T) {
 
 	// Updating a private event to add another person or household is refused
 	// unless private is turned off in the same update.
-	selfPath := fmt.Sprintf("/api/v0/calendar/events/%d", selfNamed.ID)
+	selfPath := fmt.Sprintf("/api/v1/calendar/events/%d", selfNamed.ID)
 	if w := do(h.asAlice, http.MethodPut, selfPath, event("Medical", `,"people":["bob"]`)); w.Code != http.StatusBadRequest {
 		t.Errorf("add bob to private event = %d %s, want 400", w.Code, w.Body.String())
 	}
@@ -522,7 +522,7 @@ func TestPrivateEventDisplaySessionPhotoFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const listPath = "/api/v0/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z"
+	const listPath = "/api/v1/calendar/events?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z"
 	titlesFor := func(userID int64) []string {
 		t.Helper()
 		display, err := authutil.NewDisplaySession(ctx, h.database.Queries, userID)
@@ -568,12 +568,12 @@ func TestPrivateEventICalImportIsolation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	aliceEvents := decode[EventListJSON](t, do(h.asAlice, http.MethodGet, "/api/v0/calendar/events?from=2026-11-01T00:00:00Z&to=2026-11-02T00:00:00Z", "")).Events
+	aliceEvents := decode[EventListJSON](t, do(h.asAlice, http.MethodGet, "/api/v1/calendar/events?from=2026-11-01T00:00:00Z&to=2026-11-02T00:00:00Z", "")).Events
 	if len(aliceEvents) != 1 {
 		t.Fatalf("alice imported events = %+v, want 1", aliceEvents)
 	}
 	privID := aliceEvents[0].ID
-	if w := do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v0/calendar/events/%d", privID),
+	if w := do(h.asAlice, http.MethodPut, fmt.Sprintf("/api/v1/calendar/events/%d", privID),
 		`{"title":"Private doctor","start":"2026-11-01T14:00:00Z","end":"2026-11-01T15:00:00Z","private":true}`); w.Code != http.StatusOK {
 		t.Fatalf("make imported event private = %d %s", w.Code, w.Body.String())
 	}
@@ -622,7 +622,7 @@ func TestPrivateEventICalImportIsolation(t *testing.T) {
 func TestPrivateEventsSearchAndScopedOccurrences(t *testing.T) {
 	h := newPrivateHarness(t)
 
-	w := do(h.asAlice, http.MethodPost, "/api/v0/calendar/events",
+	w := do(h.asAlice, http.MethodPost, "/api/v1/calendar/events",
 		`{"title":"Secret therapy","start":"2026-10-05T15:00:00Z","end":"2026-10-05T16:00:00Z","timeZone":"UTC","repeat":"weekly","private":true}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("alice create private series = %d %s", w.Code, w.Body.String())
@@ -630,17 +630,17 @@ func TestPrivateEventsSearchAndScopedOccurrences(t *testing.T) {
 	series := decode[EventJSON](t, w)
 
 	// Search returns Alice's private series only to Alice, never Bob or Admin.
-	if w := do(h.asAlice, http.MethodGet, "/api/v0/calendar/events/search?q=therapy", ""); w.Code != http.StatusOK || len(decode[SearchResultsJSON](t, w).Results) != 1 {
+	if w := do(h.asAlice, http.MethodGet, "/api/v1/calendar/events/search?q=therapy", ""); w.Code != http.StatusOK || len(decode[SearchResultsJSON](t, w).Results) != 1 {
 		t.Fatalf("alice search = %d %s, want 1 result", w.Code, w.Body.String())
 	}
 	for name, eng := range map[string]*gin.Engine{"bob": h.asBob, "admin": h.asAdmin} {
-		if w := do(eng, http.MethodGet, "/api/v0/calendar/events/search?q=therapy", ""); w.Code != http.StatusOK || len(decode[SearchResultsJSON](t, w).Results) != 0 {
+		if w := do(eng, http.MethodGet, "/api/v1/calendar/events/search?q=therapy", ""); w.Code != http.StatusOK || len(decode[SearchResultsJSON](t, w).Results) != 0 {
 			t.Errorf("%s search = %d %s, want 0 results", name, w.Code, w.Body.String())
 		}
 	}
 
 	// Non-owners (including admin) get 404 on scoped update and delete.
-	occURL := fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-10-12T15:00:00Z", series.ID)
+	occURL := fmt.Sprintf("/api/v1/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-10-12T15:00:00Z", series.ID)
 	for name, eng := range map[string]*gin.Engine{"bob": h.asBob, "admin": h.asAdmin} {
 		if w := do(eng, http.MethodPut, occURL,
 			`{"title":"Hacked","start":"2026-10-12T16:00:00Z","end":"2026-10-12T17:00:00Z","timeZone":"UTC"}`); w.Code != http.StatusNotFound {
@@ -663,7 +663,7 @@ func TestPrivateEventsSearchAndScopedOccurrences(t *testing.T) {
 	}
 
 	// Owner's scoped delete succeeds.
-	delURL := fmt.Sprintf("/api/v0/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-10-19T15:00:00Z", series.ID)
+	delURL := fmt.Sprintf("/api/v1/calendar/events/%d/occurrence?scope=one&occurrenceStart=2026-10-19T15:00:00Z", series.ID)
 	if w := do(h.asAlice, http.MethodDelete, delURL, ""); w.Code != http.StatusOK {
 		t.Fatalf("alice scoped delete = %d %s", w.Code, w.Body.String())
 	}

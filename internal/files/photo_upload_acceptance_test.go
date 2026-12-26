@@ -55,7 +55,7 @@ func newPhotoUploadHarness(t *testing.T) photoUploadHarness {
 	events, unsubscribe := deps.EventBus.Subscribe(t.Name())
 	t.Cleanup(unsubscribe)
 	engine := newEngineForDeps(deps)
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), photos.NewRouter(photos.Deps{
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), photos.NewRouter(photos.Deps{
 		Database:    deps.Database,
 		EventBus:    deps.EventBus,
 		Storage:     deps.Storage,
@@ -95,7 +95,7 @@ func multipartBody(t *testing.T, parts []photoPart) (*bytes.Buffer, string) {
 func (h photoUploadHarness) importPhotos(t *testing.T, parts []photoPart) (int, []string) {
 	t.Helper()
 	body, contentType := multipartBody(t, parts)
-	return h.decodeUpload(t, doRequest(h.engine, http.MethodPost, "/api/v0/files/upload?keepBoth=true", body, contentType))
+	return h.decodeUpload(t, doRequest(h.engine, http.MethodPost, "/api/v1/files/upload?keepBoth=true", body, contentType))
 }
 
 func (h photoUploadHarness) decodeUpload(t *testing.T, w *httptest.ResponseRecorder) (int, []string) {
@@ -115,7 +115,7 @@ func (h photoUploadHarness) decodeUpload(t *testing.T, w *httptest.ResponseRecor
 // library lists the whole photo library, sorted by capture date.
 func (h photoUploadHarness) library(t *testing.T) photos.PaginatedPhotosResponse {
 	t.Helper()
-	w := doRequest(h.engine, http.MethodGet, "/api/v0/photos?sort=taken&order=asc&limit=200", nil, "")
+	w := doRequest(h.engine, http.MethodGet, "/api/v1/photos?sort=taken&order=asc&limit=200", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("list photos returned %d: %s", w.Code, w.Body.String())
 	}
@@ -138,7 +138,7 @@ func libraryNames(page photos.PaginatedPhotosResponse) []string {
 // metadata reads the info sheet's view of one photo.
 func (h photoUploadHarness) metadata(t *testing.T, relPath string) photos.PhotoMetadataJSON {
 	t.Helper()
-	w := doRequest(h.engine, http.MethodGet, "/api/v0/photos/metadata?relPath="+url.QueryEscape(relPath), nil, "")
+	w := doRequest(h.engine, http.MethodGet, "/api/v1/photos/metadata?relPath="+url.QueryEscape(relPath), nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("metadata of %s returned %d: %s", relPath, w.Code, w.Body.String())
 	}
@@ -407,7 +407,7 @@ func TestPhotoUploadAcceptance_InterruptedBatch(t *testing.T) {
 	}
 	cut := io.LimitReader(body, int64(at+len(parts[2].body)/2))
 
-	w := doRequest(h.engine, http.MethodPost, "/api/v0/files/upload?keepBoth=true", cut, contentType)
+	w := doRequest(h.engine, http.MethodPost, "/api/v1/files/upload?keepBoth=true", cut, contentType)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("interrupted upload returned %d, want 400: %s", w.Code, w.Body.String())
 	}
@@ -523,7 +523,7 @@ func (h photoUploadHarness) queryKnownHashes(t *testing.T, hashes ...string) []s
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := doRequest(h.engine, http.MethodPost, "/api/v0/photos/known-hashes", bytes.NewReader(body), "application/json")
+	w := doRequest(h.engine, http.MethodPost, "/api/v1/photos/known-hashes", bytes.NewReader(body), "application/json")
 	if w.Code != http.StatusOK {
 		t.Fatalf("known-hashes returned %d: %s", w.Code, w.Body.String())
 	}
@@ -604,7 +604,7 @@ func TestPhotoUploadAcceptance_KnownHashesRecordsVideosAndDropsDeleted(t *testin
 	}
 
 	// Trashing VID_0001.mp4 stops reporting its hash while keeping the rest.
-	delReq := "/api/v0/files?rootDir=" + url.QueryEscape("Phone backup") + "&filePaths=" + url.QueryEscape("VID_0001.mp4")
+	delReq := "/api/v1/files?rootDir=" + url.QueryEscape("Phone backup") + "&filePaths=" + url.QueryEscape("VID_0001.mp4")
 	if w := doRequest(h.engine, http.MethodDelete, delReq, nil, ""); w.Code != http.StatusOK {
 		t.Fatalf("delete video returned %d: %s", w.Code, w.Body.String())
 	}

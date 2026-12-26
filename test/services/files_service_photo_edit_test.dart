@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -28,7 +29,7 @@ void main() {
     expect(saved, 'Trip/beach.jpg');
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.path, '/api/v0/photos/edit');
+    expect(request.url.path, '$apiBasePath/photos/edit');
     expect(request.url.queryParameters, {
       'relPath': 'Trip/beach.jpg',
       'serial': 'USB1',
@@ -71,7 +72,7 @@ void main() {
     await FilesService.revertPhotoEdit('Trip/beach.jpg', serial: 'USB1');
 
     final request = requests.single;
-    expect(request.url.path, '/api/v0/photos/edit/revert');
+    expect(request.url.path, '$apiBasePath/photos/edit/revert');
     expect(jsonDecode(request.body), {
       'relPath': 'Trip/beach.jpg',
       'serial': 'USB1',

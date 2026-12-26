@@ -15,7 +15,7 @@ import (
 // metadataOf is GET /photos/metadata for rel, as the harness's caller.
 func (h photoHarness) metadataOf(t *testing.T, rel string) photos.PhotoMetadataJSON {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/photos/metadata?relPath="+rel, "")
+	w := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+rel, "")
 	var got photos.PhotoMetadataJSON
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 		t.Fatalf("metadata %s = %d %s", rel, w.Code, w.Body.String())
@@ -35,15 +35,15 @@ func TestSetPhotoLocation_Access(t *testing.T) {
 	if got := h.metadataOf(t, "shared/a.jpg"); got.CanEditLocation {
 		t.Error("a read-only caller is offered the location controls")
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/location", remove); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodPost, "/api/v1/photos/location", remove); w.Code != http.StatusForbidden {
 		t.Errorf("read only = %d, want 403: %s", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodPost, "/api/v0/photos/location", `{"action":"remove","photos":[{"relPath":"private/c.jpg"}]}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPost, "/api/v1/photos/location", `{"action":"remove","photos":[{"relPath":"private/c.jpg"}]}`); w.Code != http.StatusNotFound {
 		t.Errorf("unreadable = %d, want 404: %s", w.Code, w.Body.String())
 	}
 
 	h.grant(t, "shared/sub", accessutil.Write)
-	if w := h.do(http.MethodPost, "/api/v0/photos/location", remove); w.Code != http.StatusForbidden {
+	if w := h.do(http.MethodPost, "/api/v1/photos/location", remove); w.Code != http.StatusForbidden {
 		t.Errorf("one photo read only = %d, want 403: %s", w.Code, w.Body.String())
 	}
 	if got := h.metadataOf(t, "shared/sub/b.jpg"); got.LocationOverridden || !got.CanEditLocation {
@@ -65,7 +65,7 @@ func TestSetPhotoLocation_SetRemoveRevert(t *testing.T) {
 		{"bad position", `{"action":"set","latitude":95,"longitude":2,"photos":[{"relPath":"shared/a.jpg"}]}`},
 		{"not a photo", `{"action":"remove","photos":[{"relPath":"shared/notes.txt"}]}`},
 	} {
-		if w := h.do(http.MethodPost, "/api/v0/photos/location", tc.body); w.Code != http.StatusBadRequest {
+		if w := h.do(http.MethodPost, "/api/v1/photos/location", tc.body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400: %s", tc.name, w.Code, w.Body.String())
 		}
 	}
@@ -81,7 +81,7 @@ func TestSetPhotoLocation_SetRemoveRevert(t *testing.T) {
 		{`{"action":"remove",` + photos + `}`, true, nil},
 		{`{"action":"revert",` + photos + `}`, false, nil},
 	} {
-		if w := h.do(http.MethodPost, "/api/v0/photos/location", step.body); w.Code != http.StatusOK {
+		if w := h.do(http.MethodPost, "/api/v1/photos/location", step.body); w.Code != http.StatusOK {
 			t.Fatalf("%s = %d: %s", step.body, w.Code, w.Body.String())
 		}
 		select {

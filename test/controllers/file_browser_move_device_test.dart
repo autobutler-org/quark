@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -17,7 +18,7 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 
 /// #3193: the Move / Rename dialog could not reliably move a file to another
 /// storage device. Each test drives the Files page's move action through the
-/// real dialog and reads the `PUT /api/v0/files` body it sends, if any.
+/// real dialog and reads the `PUT /api/v1/files` body it sends, if any.
 void main() {
   Map<String, Object?> device(
     String name, {
@@ -49,7 +50,7 @@ void main() {
   /// How many times the dialog asked for device status (#3995).
   late int statusCalls;
 
-  /// Answers `GET /api/v0/files` in place of [listing] when set.
+  /// Answers `GET /api/v1/files` in place of [listing] when set.
   late Future<http.Response> Function(http.BaseRequest request)? files;
 
   /// The folders on each drive, by serial. A listing is answered from this
@@ -108,7 +109,7 @@ void main() {
         moves.add(jsonDecode(request.body) as Map<String, dynamic>);
         return http.Response('{}', 202);
       }
-      if (request.url.path == '/api/v0/files') {
+      if (request.url.path == '$apiBasePath/files') {
         return files?.call(request) ?? listing(request.url);
       }
       return http.Response('[]', 200);

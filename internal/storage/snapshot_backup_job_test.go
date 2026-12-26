@@ -46,13 +46,13 @@ func newBackupJobEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 }
 
 func startBackup(engine *gin.Engine, serial string) *httptest.ResponseRecorder {
-	return testkit.DoJSON(engine, http.MethodPost, "/api/v0/storage/devices/snapshot-backup",
+	return testkit.DoJSON(engine, http.MethodPost, "/api/v1/storage/devices/snapshot-backup",
 		`{"targetDeviceSerial":"`+serial+`"}`)
 }
 
 func backupStatus(engine *gin.Engine, jobID string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/storage/devices/snapshot-backup/status/"+jobID, nil))
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/storage/devices/snapshot-backup/status/"+jobID, nil))
 	return w
 }
 
@@ -136,7 +136,7 @@ func TestSnapshotBackup_ChecksTheChosenSources(t *testing.T) {
 	engine := newBackupJobEngine(t, database)
 	post := func(sources string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/api/v0/storage/devices/snapshot-backup",
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup",
 			strings.NewReader(`{"targetDeviceSerial":"`+backupSerial+`","sourceSerials":`+sources+`}`))
 		req.Header.Set("Content-Type", "application/json")
 		engine.ServeHTTP(w, req)

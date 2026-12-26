@@ -16,12 +16,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// setModifiedTime calls PUT /api/v0/files/modified-time.
+// setModifiedTime calls PUT /api/v1/files/modified-time.
 func setModifiedTime(engine *gin.Engine, serial, filePath string, at time.Time) *httptest.ResponseRecorder {
 	body, _ := json.Marshal(map[string]string{
 		"filePath": filePath, "serial": serial, "modifiedAt": at.Format(time.RFC3339),
 	})
-	return doRequest(engine, http.MethodPut, "/api/v0/files/modified-time", bytes.NewReader(body), "application/json")
+	return doRequest(engine, http.MethodPut, "/api/v1/files/modified-time", bytes.NewReader(body), "application/json")
 }
 
 // hostModTime is the host file's modification time.
@@ -64,7 +64,7 @@ func TestSetModifiedTime_DatesAFileOnEachDevice(t *testing.T) {
 		}
 	}
 
-	w := doRequest(h.engine, http.MethodGet, "/api/v0/files?rootDir=Camera", nil, "")
+	w := doRequest(h.engine, http.MethodGet, "/api/v1/files?rootDir=Camera", nil, "")
 	var listed []struct {
 		ModifiedAt time.Time `json:"modifiedAt"`
 	}
@@ -102,7 +102,7 @@ func TestSetModifiedTime_RefusesBadRequests(t *testing.T) {
 			t.Errorf("%s: PUT = %d %s, want %d", name, w.Code, w.Body.String(), tc.want)
 		}
 	}
-	bad := doRequest(h.engine, http.MethodPut, "/api/v0/files/modified-time",
+	bad := doRequest(h.engine, http.MethodPut, "/api/v1/files/modified-time",
 		strings.NewReader(`{"filePath":"a.jpg","modifiedAt":"yesterday"}`), "application/json")
 	if bad.Code != http.StatusBadRequest {
 		t.Errorf("unparsable time: PUT = %d, want 400", bad.Code)

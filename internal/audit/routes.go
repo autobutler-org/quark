@@ -22,13 +22,13 @@ type Deps struct {
 	Database *db.DatabaseSqlc
 }
 
-// NewRouter returns the router for /api/v0/account/activity: what any
+// NewRouter returns the router for /api/v1/account/activity: what any
 // signed-in account reads about itself.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps, view: ViewAccount, path: "/account/activity"}
 }
 
-// NewAdminRouter returns the router for /api/v0/admin/activity: the whole
+// NewAdminRouter returns the router for /api/v1/admin/activity: the whole
 // log. Mount it behind the admin middleware.
 func NewAdminRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps, view: ViewHousehold, path: "/admin/activity"}

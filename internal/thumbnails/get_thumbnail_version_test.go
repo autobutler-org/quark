@@ -32,9 +32,9 @@ func TestGetThumbnail_VersionedIsImmutable(t *testing.T) {
 	mtime := info.ModTime().Unix()
 	url := func(v string) string {
 		if v == "" {
-			return "/api/v0/thumbnails/red.png?size=sm"
+			return "/api/v1/thumbnails/red.png?size=sm"
 		}
-		return "/api/v0/thumbnails/red.png?size=sm&v=" + v
+		return "/api/v1/thumbnails/red.png?size=sm&v=" + v
 	}
 
 	cases := []struct {
@@ -88,7 +88,7 @@ func TestGetThumbnail_VersionedIsImmutable(t *testing.T) {
 func TestGetThumbnail_ArchiveEntryNeverImmutable(t *testing.T) {
 	engine, dir, _ := newThumbnailEngine(t, true)
 	writeZipWithPNG(t, dir)
-	w := get(engine, "/api/v0/thumbnails/photos.zip/pics/red.png?size=sm&v=0.0")
+	w := get(engine, "/api/v1/thumbnails/photos.zip/pics/red.png?size=sm&v=0.0")
 	expectSmallPNG(t, w)
 	if got := w.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Errorf("Cache-Control = %q, want no-cache", got)

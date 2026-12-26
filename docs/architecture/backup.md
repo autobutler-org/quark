@@ -108,13 +108,13 @@ stateDiagram-v2
   Complete --> [*] : expired by the retention policy after a later backup
 ```
 
-- **Listing.** `GET /api/v0/storage/devices/snapshot-backup/runs?deviceSerial=` (`backup.ListDriveRuns`) lists a
+- **Listing.** `GET /api/v1/storage/devices/snapshot-backup/runs?deviceSerial=` (`backup.ListDriveRuns`) lists a
   backup drive's runs, newest first, from `restic snapshots --tag quark-backup`: each run's `folder` (its name),
   `completedAt`, `drives`, and `sizeBytes`, restic's `total_bytes_processed` for the snapshot. A file shared between
   runs counts in each, so deleting a run can free less than its size. `futureDated` marks a run stamped more than
   `clockTolerance` after now, which stops [retention](#retention). A drive with no repository yet has no runs. A
   drive without the `snapshot-backup` role is a 400, and one that is not attached is a 404.
-- **Deleting.** `DELETE /api/v0/storage/devices/snapshot-backup/runs`, body `{"deviceSerial": ..., "run": ...}`
+- **Deleting.** `DELETE /api/v1/storage/devices/snapshot-backup/runs`, body `{"deviceSerial": ..., "run": ...}`
   (`backup.DeleteRun`), runs `restic forget <id> --prune` on one listed run, for good; it does not go to the trash.
   Every run is complete on its own, so no other run loses a file. Any other name is a 404. It is a 409
   (`ErrDriveBusy`) while a backup onto the drive is pending or running, while a restore job for that run is pending or
@@ -193,10 +193,10 @@ being unplugged; one left on a drive that loses the role does nothing until the 
 - **Backoff.** A backup that fails leaves no run, so its drive stays due. The row records `lastStartedAt` each time
   the schedule queues a backup, and no other starts until 6 hours have passed (`scheduleRetryAfter`), or the cadence
   if that is shorter. Retry in Jobs still starts one at once, and saving the schedule clears `lastStartedAt`.
-- **API.** Both routes are admin-only. `GET /api/v0/storage/devices/snapshot-backup/schedule?deviceSerial=` answers
+- **API.** Both routes are admin-only. `GET /api/v1/storage/devices/snapshot-backup/schedule?deviceSerial=` answers
   `{deviceSerial, cadence, sourceSerials, due, waitingForDrive}`; `waitingForDrive` is `due` on a drive that is not
   attached, which the app shows as due and starting once the drive is plugged in.
-  `PUT /api/v0/storage/devices/snapshot-backup/schedule`, body `{deviceSerial, cadence, sourceSerials}`, saves it for
+  `PUT /api/v1/storage/devices/snapshot-backup/schedule`, body `{deviceSerial, cadence, sourceSerials}`, saves it for
   a drive that may be away. An unknown cadence, a drive without the role, or a source that is the drive or another
   backup drive is a 400; a source that is not attached is kept. When the new schedule is due and the drive is
   attached, the backup starts at once and the response carries its `jobId`. It publishes `backup_schedule_changed`
@@ -230,7 +230,7 @@ copy made after the failed check counts until its own check, which follows withi
 
 ## Restoring and verifying a run
 
-Restore files (`POST /api/v0/storage/devices/snapshot-backup/restore-files`), restore vaults (`.../restore-vault`),
+Restore files (`POST /api/v1/storage/devices/snapshot-backup/restore-files`), restore vaults (`.../restore-vault`),
 restore chat (`.../restore-chat`), restore albums and favorites (`.../restore-library`) and verify (`.../verify`) each
 take an optional `run`, a run name as the run list gives it or a restic snapshot id. Empty or absent is the newest
 run, and each answer's `run` names the one used. Only a listed run is read: an unknown name is a 404.
@@ -516,7 +516,7 @@ when it is asked for, and it follows the runs like the protection status does:
 ```mermaid
 flowchart LR
     repo[("backups/restic repository<br/>on each backup drive")] -- "RefreshRunCache:<br/>scan, backup, delete" --> cache[("settings rows<br/>backupRuns:&lt;serial&gt;")]
-    client["client"] -- "GET /api/v0/notifications" --> list["notificationutil.List"]
+    client["client"] -- "GET /api/v1/notifications" --> list["notificationutil.List"]
     cache -- "LastSnapshot" --> list
     prefs[("the caller's user_settings row<br/>disabledNotifications")] --> list
 ```
@@ -528,10 +528,10 @@ flowchart LR
    still counts, a drive that loses the role stops counting, and deleting the last run brings
    `backup_due` back. A failed backup leaves no run and changes nothing. Every instance on the database reads the
    same rows.
-2. `GET /api/v0/notifications` (`v0_notifications`) reads the caller's own settings and calls
+2. `GET /api/v1/notifications` (`v0_notifications`) reads the caller's own settings and calls
    `notificationutil.List`. A caller who is not an admin gets an empty list. An admin gets `backup_due` when no
    backup drive holds a run, `backup_stale` when the newest run is at least `notificationutil.BackupStaleAfter`
-   old, and nothing otherwise. A type the caller listed in `disabledNotifications` (`PUT /api/v0/settings/me`) is
+   old, and nothing otherwise. A type the caller listed in `disabledNotifications` (`PUT /api/v1/settings/me`) is
    left out.
 3. No event announces a notification. The list changes when a backup completes (`backup_completed`), when a run is
    deleted (`backup_deleted`), when a check finishes (`backup_checked`), when the caller saves their own
@@ -553,7 +553,7 @@ repository reads as never backed up until its next snapshot ([Older snapshots](#
 
 ## How protected the files are
 
-`GET /api/v0/storage/protection` reports how protected each drive's files are, worked out from the roles, the
+`GET /api/v1/storage/protection` reports how protected each drive's files are, worked out from the roles, the
 connected drives, and what the backup drives' runs hold. `protectionutil.Status` takes what the handler has
 already loaded, and it does not open the database or the filesystem.
 
@@ -626,7 +626,7 @@ these that applies:
 There is no live mirror: the `SyncWorker` that copied built-in storage onto a USB default-storage drive (#2791) went
 with #4686, and only snapshots count.
 
-The device list (`GET /api/v0/storage/devices/status`) carries `activeBackupJobId` on a backup drive with a pending
+The device list (`GET /api/v1/storage/devices/status`) carries `activeBackupJobId` on a backup drive with a pending
 or running backup, and the backup job's status carries `targetName`, `sourceNames`, and `currentSource`, so every
 open client can show and follow a backup it did not start. When a snapshot backup completes or fails,
 `SnapshotBackup` publishes `backup_completed` or `backup_failed`, and when a run is deleted,
@@ -733,7 +733,7 @@ stateDiagram-v2
 
 ## Drive health
 
-Every managed drive gets a verdict on `GET /api/v0/storage/devices/status`, in `health` on each device. The
+Every managed drive gets a verdict on `GET /api/v1/storage/devices/status`, in `health` on each device. The
 verdict is `healthy`, `watch`, `replace-soon`, or `unknown`, and `reason` is one sentence. `unknown` is what a
 failed read returns, including when the health tool is not installed. A failed read is never `healthy`.
 

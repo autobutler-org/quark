@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -68,7 +69,7 @@ void main() {
     statusReads = 0;
     changes.clear();
     sharedHttpClientFactory = () => MockClient((request) async {
-      if (request.url.path != '/api/v0/settings/remote-access') {
+      if (request.url.path != '$apiBasePath/settings/remote-access') {
         return http.Response('', 404);
       }
       switch (request.method) {

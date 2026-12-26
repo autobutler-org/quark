@@ -28,7 +28,7 @@ import io.flutter.plugin.common.MethodChannel
  *
  * While [MainActivity]'s own Flutter engine is alive, it handles live chat
  * alerts itself and any headless service engine stays stopped so only one
- * `/api/v0/events` WebSocket stays open. When the app UI closes while opted in,
+ * `/api/v1/events` WebSocket stays open. When the app UI closes while opted in,
  * [ChatAlertsForegroundService] starts a headless Flutter engine running
  * `chatAlertsForegroundMain` behind a quiet ongoing status notification.
  */

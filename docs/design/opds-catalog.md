@@ -14,17 +14,17 @@ to read there — without weakening Quark's account security or per-account file
 
 1. **Serve OPDS 1.2 (Atom XML) in v1; layer OPDS 2.0 (JSON) on top later.** OPDS 1.2 is the only version spoken by
    KOReader, PocketBook, Moon+ Reader, Librera, and every iOS/Android reading app. Mount it at the short path `/opds`
-   (outside `/api/v0`) so it is easy to type on an e-ink keyboard and cleanly separated from Quark's app API. Keep the
+   (outside `/api/v1`) so it is easy to type on an e-ink keyboard and cleanly separated from Quark's app API. Keep the
    catalog queries format-agnostic in Go so OPDS 2.0 (`application/opds+json`) can be added later at `/opds/v2` as a
    second serializer over the same data.
-2. **Expose the exact same books `GET /api/v0/books` gives that person.** Include **Continue reading**, **Recently
+2. **Expose the exact same books `GET /api/v1/books` gives that person.** Include **Continue reading**, **Recently
    added**, **All books**, **By author**, **By series**, **My collections** (#4894), **By format**, OpenSearch
    metadata search, safe server-re-encoded covers, and streamed book downloads with `Range` resume support. Leave
    audiobooks out of OPDS 1.2 in v1.
 3. **Never accept an account password or `authKey` over OPDS HTTP Basic.** Introduce revocable, server-generated
    **device passwords** (named **Reading app passwords** in Settings) — 20 characters of Crockford Base32 (100 bits
    of entropy), shown once after confirming the account's current password, scoped strictly to `/opds/*`, compatible
-   with TOTP 2FA, and stored as per-row salted SHA-256 hashes. `/api/v0/auth/*`, `/api/v0/vault/*`, and
+   with TOTP 2FA, and stored as per-row salted SHA-256 hashes. `/api/v1/auth/*`, `/api/v1/vault/*`, and
    `internal/server/extension_contract_test.go` do not change at all.
 4. **Private networks only by default (home Wi-Fi and Quark Remote Access, never the public internet).** Reject
    requests from public client IPs with `403 Forbidden`, keep HTTPS-only (no weakening TLS 1.3), and be upfront in the
@@ -44,9 +44,9 @@ the design in what is already shipped avoids duplicating logic and protects exis
 | Area | What exists today | What OPDS reuses — and what must stay untouched |
 | --- | --- | --- |
 | **Book library & shelves** (`internal/books/routes.go`, `library.go`, `collections.go`, `sql/queries/books.sql`, `090_book_library.up.sql`) | `book_library` indexes EPUB, PDF, FB2, MOBI, AZW3/AZW, CBZ, CBR, CB7, CBT, and audiobooks across internal and USB drives with a stable `id` (preserved across re-scans and `MoveBooks`), `title`, `sort_title`, `authors`, `author_sort`, `series`, `series_index`, `language`, `publisher`, `published`, `description`, `identifiers`, `cover_kind`, `cover_path`, `size`, `mtime`. `ListLibrary` pages with opaque cursors and joins `reading_state`; `ListAuthors`, `ListSeries`, and `ListCollections` (#4894) enforce `accessutil.Access`; `book_edits` (#5228, #5229) overlay corrected metadata and chosen covers directly onto `book_library`. | **Reuse:** `ListLibrary`, `ListAuthors`, `ListSeries`, `ListCollections`, `ListCollectionBooks`, and `book_library.id`. **Small gap to add:** `ListLibrary` filters by substring `q`, not exact author or series name, and does not yet sort a series feed by `series_index ASC`. Adding exact `Author` / `Series` filters and `SortSeries` in Ticket 2 gives clean author and series feeds. |
-| **Book covers** (`internal/photos/book_covers.go`, `internal/thumbnails/routes.go:519-581`) | `PrepareBookCover` and `GenerateBookCover` extract covers (EPUB package, Calibre sidecar, or user-chosen cover) under `iosemutil.Decode`, always re-encode them to safe on-disk cached JPEGs (`SizeMd` = 240 px, `SizeLg` = 400 px), and serve them with ETag and version. PDFs without a sidecar cover reuse client-rendered thumbnails (`photos.FromClientThumbnail`) when available, or return `errPDFNeedsClient`. | **Reuse:** `photos.PrepareBookCover`, `GenerateBookCover`, `FromClientThumbnail`, and `iosemutil.Decode` directly from the OPDS cover handler — so device passwords never need access to `/api/v0/thumbnails/*`, and untrusted cover bytes inside books are never served raw. |
-| **File downloads** (`internal/files/handlers_transfer.go:210`, `pkg/vfs/`) | Downloads open the file through `vfs.FilesFS` and stream via `http.ServeContent`, supporting `HEAD` and RFC 7233 `Range` requests with zero full-file RAM buffering. | **Reuse:** Same `vfs.FilesFS` + `http.ServeContent` streaming pattern directly from the OPDS download handler — so device passwords never need access to `/api/v0/files/download`. |
-| **Auth, Basic auth & extension contract** (`internal/server/middleware/middleware.go`, `pkg/util/authutil/authutil.go:1290-1356`, `internal/server/extension_contract_test.go`, `internal/auth/totp.go`, `internal/auth/connect_code.go`) | Quark never accepts raw passwords (`/auth/login` and `AuthenticateBasic` return HTTP `426` `ErrAppTooOld`); clients derive `authKey = HKDF(Argon2id(password, salt), "auth")`. `AuthenticateBasic` takes `authKey` as the Basic password, refuses accounts with TOTP 2FA (`ErrTotpRequired`), and sends no `WWW-Authenticate` challenge. `TestExtensionContract` pins `/api/v0/auth/salt`, `/auth/login`, `/auth/logout`, `/vault/key`, `/vault/items` (including the exact `"authentication required"` 401 text). Sensitive auth actions (`setupTotp`, `PUT /auth/password`) require a signed-in session plus re-confirming `authKey`; `issueConnectCode` requires a real session (`sessionID`). | **Keep untouched:** Every `/api/v0/auth/*` and `/api/v0/vault/*` route pinned by `TestExtensionContract`, plus `requireAuth`'s chain for `/api/*`. **Reuse patterns:** Session-only + `authutil.VerifyPassword` confirmation when creating a device password, and `middleware.RequireApp(AppBooks)` on OPDS requests. |
+| **Book covers** (`internal/photos/book_covers.go`, `internal/thumbnails/routes.go:519-581`) | `PrepareBookCover` and `GenerateBookCover` extract covers (EPUB package, Calibre sidecar, or user-chosen cover) under `iosemutil.Decode`, always re-encode them to safe on-disk cached JPEGs (`SizeMd` = 240 px, `SizeLg` = 400 px), and serve them with ETag and version. PDFs without a sidecar cover reuse client-rendered thumbnails (`photos.FromClientThumbnail`) when available, or return `errPDFNeedsClient`. | **Reuse:** `photos.PrepareBookCover`, `GenerateBookCover`, `FromClientThumbnail`, and `iosemutil.Decode` directly from the OPDS cover handler — so device passwords never need access to `/api/v1/thumbnails/*`, and untrusted cover bytes inside books are never served raw. |
+| **File downloads** (`internal/files/handlers_transfer.go:210`, `pkg/vfs/`) | Downloads open the file through `vfs.FilesFS` and stream via `http.ServeContent`, supporting `HEAD` and RFC 7233 `Range` requests with zero full-file RAM buffering. | **Reuse:** Same `vfs.FilesFS` + `http.ServeContent` streaming pattern directly from the OPDS download handler — so device passwords never need access to `/api/v1/files/download`. |
+| **Auth, Basic auth & extension contract** (`internal/server/middleware/middleware.go`, `pkg/util/authutil/authutil.go:1290-1356`, `internal/server/extension_contract_test.go`, `internal/auth/totp.go`, `internal/auth/connect_code.go`) | Quark never accepts raw passwords (`/auth/login` and `AuthenticateBasic` return HTTP `426` `ErrAppTooOld`); clients derive `authKey = HKDF(Argon2id(password, salt), "auth")`. `AuthenticateBasic` takes `authKey` as the Basic password, refuses accounts with TOTP 2FA (`ErrTotpRequired`), and sends no `WWW-Authenticate` challenge. `TestExtensionContract` pins `/api/v1/auth/salt`, `/auth/login`, `/auth/logout`, `/vault/key`, `/vault/items` (including the exact `"authentication required"` 401 text). Sensitive auth actions (`setupTotp`, `PUT /auth/password`) require a signed-in session plus re-confirming `authKey`; `issueConnectCode` requires a real session (`sessionID`). | **Keep untouched:** Every `/api/v1/auth/*` and `/api/v1/vault/*` route pinned by `TestExtensionContract`, plus `requireAuth`'s chain for `/api/*`. **Reuse patterns:** Session-only + `authutil.VerifyPassword` confirmation when creating a device password, and `middleware.RequireApp(AppBooks)` on OPDS requests. |
 | **Scoped third-party credential precedent** (`pkg/util/authutil/calendar_key.go`, `internal/calendar/link.go`, `088_calendar_link_keys.up.sql`, `pkg/util/serverutil/helpers.go:40`) | Calendar subscriptions (#4872) use a single revocable per-account `<selector>.<secret>` key hashed with SHA-256 (constant-time compare), throttled `last_used_at` updates (`calendarKeyTouchInterval = time.Minute`), shown once, scoped strictly to `GET /calendar/ical`. | **Reuse patterns:** SHA-256 constant-time verification for high-entropy server-generated secrets, 1-minute `last_used_at` throttling, show-once creation UX. **What differs:** OPDS needs **multiple named credentials per account** (one per reading device) sent via **HTTP Basic**, not a single query-string token. |
 | **Rate limiting & lockout** (`pkg/util/ratelimitutil/ratelimitutil.go`) | `Limiter` provides per-key token buckets; `LoginGuard` tracks failures per `(account, IP)`, per `IP`, and per `account` (default thresholds `5 / 20 / 50`, backoff `30s..15m`), backed by PostgreSQL using SHA-256 key digests so thresholds hold across instances without storing plaintext usernames or IPs. | **Reuse:** A dedicated `LoginGuard` instance (with isolated key namespace) for failed OPDS auth, plus per-IP/per-credential `Limiter` buckets sized for OPDS browsing and search. |
 | **Network reach & TLS** (`internal/server/server.go:970-1087`, `internal/settings/remote.go:735`, `docs/custom-domain.md`, `pkg/util/tlsutil/tlsutil.go:54`) | Quark serves HTTPS with `tls.VersionTLS13` minimum and a self-signed cert by default (`EnsureSelfSignedCert`), or an operator cert (`--tls-cert`), or plain HTTP in `--insecure` / `--multi-instance` mode. Remote access is a private Tailscale tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`); custom domains are tailnet-only CNAMEs. `tlsutil.LANAddresses()` returns `.local` names and private IPv4 addresses. | **Reuse:** Private-network classification (`IsLoopback`, `IsPrivate`, `IsLinkLocalUnicast`, IPv6 ULA, `100.64.0.0/10`) to keep OPDS off the public internet, and `LANAddresses()` + `Remote.Status()` to display copyable catalog URLs. |
@@ -66,22 +66,22 @@ the design in what is already shipped avoids duplicating logic and protects exis
 protocol-neutral catalog query service (wrapping `internal/books`) and an Atom 1.2 XML renderer — so OPDS 2.0 is a
 self-contained follow-up (Ticket 6, shipped in #5483) at `/opds/v2` and via `Accept: application/opds+json` on `/opds`.
 
-### Route prefix: `/opds` vs `/api/v0/opds`
+### Route prefix: `/opds` vs `/api/v1/opds`
 
 | Option | Root URL a person types on an e-ink keyboard | Trade-offs |
 | --- | --- | --- |
-| **Option R1: `/opds`** *(recommended)* | `https://quark.local/opds` (24 chars) | **For:** Short enough to type accurately on a Kindle/Kobo touch keyboard; matches industry convention (Calibre-Web `/opds`, Komga `/opds/v1.2/catalog`, Kavita `/api/opds`); lives outside `/api/v0` just like `/frame` and `/sites`, so it uses its own dedicated OPDS auth middleware with zero chance of changing `requireAuth` or `TestExtensionContract`, and does not distort Huma OpenAPI 3.1 JSON schemas with Atom XML endpoints. **Against:** Must be registered ahead of the Flutter SPA `NoRoute` fallback (exact same pattern as `/frame` and `/sites`, plus verify `/opds` is not a Flutter route in `lib/router.dart`). |
-| **Option R2: `/api/v0/opds`** | `https://quark.local/api/v0/opds` (31 chars) | **Against:** Longer to type on e-ink, forces special-casing inside `requireAuth`'s `/api/` middleware chain (which has to remain exact for `TestExtensionContract`), and ties a standard external protocol URL to Quark's internal `/api/v0` versioning. |
+| **Option R1: `/opds`** *(recommended)* | `https://quark.local/opds` (24 chars) | **For:** Short enough to type accurately on a Kindle/Kobo touch keyboard; matches industry convention (Calibre-Web `/opds`, Komga `/opds/v1.2/catalog`, Kavita `/api/opds`); lives outside `/api/v1` just like `/frame` and `/sites`, so it uses its own dedicated OPDS auth middleware with zero chance of changing `requireAuth` or `TestExtensionContract`, and does not distort Huma OpenAPI 3.1 JSON schemas with Atom XML endpoints. **Against:** Must be registered ahead of the Flutter SPA `NoRoute` fallback (exact same pattern as `/frame` and `/sites`, plus verify `/opds` is not a Flutter route in `lib/router.dart`). |
+| **Option R2: `/api/v1/opds`** | `https://quark.local/api/v1/opds` (31 chars) | **Against:** Longer to type on e-ink, forces special-casing inside `requireAuth`'s `/api/` middleware chain (which has to remain exact for `TestExtensionContract`), and ties a standard external protocol URL to Quark's internal `/api/v1` versioning. |
 
 **Recommendation: Option R1 (`/opds`).** Keep the management endpoints (creating, listing, and revoking device
-passwords from Settings) under `/api/v0/auth/device-passwords` as normal authenticated Huma JSON endpoints, and mount
+passwords from Settings) under `/api/v1/auth/device-passwords` as normal authenticated Huma JSON endpoints, and mount
 the OPDS catalog itself at `/opds` and `/opds/*` ahead of `setupStaticRoutes`.
 
 ## Decision 2: what the catalog exposes (shelves, series, authors, search, covers, downloads)
 
 ### Visibility rule and format scope
 
-- **Exact parity with `GET /api/v0/books`:** Every feed, group count, search result, cover, and download includes only
+- **Exact parity with `GET /api/v1/books`:** Every feed, group count, search result, cover, and download includes only
   books on mounted drives (`vfs.FilesNamespaces`) that pass `access.Check(serial, relPath, accessutil.Read).Readable`
   for the authenticated account, with `book_edits` metadata and chosen-cover corrections (#5228, #5229) already
   applied in `book_library`. Trash and backup folders are never exposed.
@@ -93,7 +93,7 @@ the OPDS catalog itself at `/opds` and `/opds/*` ahead of `setupStaticRoutes`.
   downloadable book, and e-ink OPDS clients cannot play `.m4b` audiobooks. Filtering `format <> 'audiobook'` avoids
   broken entries on Kindles and Kobos; OPDS 2.0 (which supports Readium Audiobook Manifests) can revisit audiobooks
   later.
-- **While a drive's first backfill is still running:** `GET /api/v0/books` temporarily appends not-yet-indexed files titled
+- **While a drive's first backfill is still running:** `GET /api/v1/books` temporarily appends not-yet-indexed files titled
   from filenames without stable `book_library.id` rows. OPDS lists only drives whose `book_library` backfill has
   completed (so every entry has a stable `book_library.id`, real metadata, and working covers); if no drive has
   finished backfilling yet, feeds return valid empty Atom XML with a plain subtitle (*"Your library is still being
@@ -175,11 +175,11 @@ and `Cache-Control: private, no-store` on feeds (so shared caches never cross-se
 
 `internal/server/extension_contract_test.go` pins the request/response shapes, status codes, exact error strings
 (`"authentication required"`), 426 raw-password refusal, TOTP/pending refusals, and CORS rules that
-`autobutler-org/quark-browser-extensions` relies on across `/api/v0/auth/salt`, `/api/v0/auth/login`,
-`/api/v0/auth/logout`, `/api/v0/vault/key`, and `/api/v0/vault/items`.
+`autobutler-org/quark-browser-extensions` relies on across `/api/v1/auth/salt`, `/api/v1/auth/login`,
+`/api/v1/auth/logout`, `/api/v1/vault/key`, and `/api/v1/vault/items`.
 
 **Design invariant:** OPDS does not modify any of those endpoints, does not alter `requireAuth`'s behavior on
-`/api/v0/*`, and never lets a device password authenticate any `/api/v0/*` route. `TestExtensionContract` stays
+`/api/v1/*`, and never lets a device password authenticate any `/api/v1/*` route. `TestExtensionContract` stays
 byte-for-byte unchanged.
 
 ### Comparing sign-in mechanisms for third-party OPDS clients
@@ -243,16 +243,16 @@ usability both win when the password is **server-generated** (never user-chosen)
   `calendarKeyTouchInterval` in `pkg/util/authutil/calendar_key.go:34`) so 50 parallel cover fetches never trigger 50
   database writes.
 
-### Management API (`/api/v0/auth/device-passwords`)
+### Management API (`/api/v1/auth/device-passwords`)
 
-All management routes live under `/api/v0/auth/device-passwords` as standard Huma-documented JSON routes:
+All management routes live under `/api/v1/auth/device-passwords` as standard Huma-documented JSON routes:
 
 | Route | Auth & guards | Behavior |
 | --- | --- | --- |
-| `GET /api/v0/auth/device-passwords` | Session only (`sessionID` present; refuses Basic, display, and device passwords). | Lists the caller's own active device passwords: `id`, `label`, `scope`, `prefix`, `createdAt`, `lastUsedAt`. Never returns `secret`, `salt`, or `secretHash`. |
-| `POST /api/v0/auth/device-passwords` | Session only + `WithAuthRateLimit()` + requires caller's current `authKey` (`password` field verified via `authutil.VerifyPassword`, matching `setupTotp` in `internal/auth/totp.go:116`: `403` on wrong key, `426` on raw password) + requires `AppBooks` grant when `scope == "books:opds"`. | Validates `label` (trimmed, 1–64 chars, no control chars), checks active cap (`<= 20`), generates 20-char Crockford Base32 secret, stores salted SHA-256 hash, returns `201 Created` with the metadata plus one-time `password` (`"K7M9-P2XQ-4VN8-R3WT-6BHY"`). |
-| `DELETE /api/v0/auth/device-passwords/:id` | Session only (owned by caller). | Immediately revokes (deletes) that device password; returns `204 No Content` (`404` if not owned by caller). |
-| `DELETE /api/v0/auth/device-passwords` | Session only. | Revokes all of the caller's device passwords (optionally filtered by `?scope=books:opds`). |
+| `GET /api/v1/auth/device-passwords` | Session only (`sessionID` present; refuses Basic, display, and device passwords). | Lists the caller's own active device passwords: `id`, `label`, `scope`, `prefix`, `createdAt`, `lastUsedAt`. Never returns `secret`, `salt`, or `secretHash`. |
+| `POST /api/v1/auth/device-passwords` | Session only + `WithAuthRateLimit()` + requires caller's current `authKey` (`password` field verified via `authutil.VerifyPassword`, matching `setupTotp` in `internal/auth/totp.go:116`: `403` on wrong key, `426` on raw password) + requires `AppBooks` grant when `scope == "books:opds"`. | Validates `label` (trimmed, 1–64 chars, no control chars), checks active cap (`<= 20`), generates 20-char Crockford Base32 secret, stores salted SHA-256 hash, returns `201 Created` with the metadata plus one-time `password` (`"K7M9-P2XQ-4VN8-R3WT-6BHY"`). |
+| `DELETE /api/v1/auth/device-passwords/:id` | Session only (owned by caller). | Immediately revokes (deletes) that device password; returns `204 No Content` (`404` if not owned by caller). |
+| `DELETE /api/v1/auth/device-passwords` | Session only. | Revokes all of the caller's device passwords (optionally filtered by `?scope=books:opds`). |
 
 ### Request-time authentication and per-account visibility on `/opds/*`
 
@@ -295,11 +295,11 @@ Every request to `/opds` or `/opds/*` passes through a dedicated OPDS middleware
 | --- | --- | --- |
 | **E-reader lost, stolen, or sold** (KOReader saves OPDS password in plaintext `settings/opds.lua`) | Credential is valid **only** on `/opds/*` (read-only books catalog, covers, book downloads). Attacker cannot reach Files, Photos, Chat, Calendar, Vault, or Settings. Owner revokes that single device in one tap from Settings without changing their Quark password or affecting other devices. | Until revoked, whoever holds the e-reader can download books that account can read (and already has any books downloaded on the device). |
 | **User mistakenly types their real Quark password into KOReader** | OPDS middleware checks only `device_passwords` (and rejects strings outside 20-char Crockford Base32). Real password is rejected with `401`, never stored, never logged, and never checked against `users.auth_key_hash`. | None on the Quark side (the user should clear the mistyped entry in the reading app). |
-| **Stolen browser session tries to mint a persistent device password** | `POST /api/v0/auth/device-passwords` requires re-confirming the account's `authKey` (`authutil.VerifyPassword`), matching TOTP setup and password change. | Same trust boundary as changing a password or enabling TOTP. |
+| **Stolen browser session tries to mint a persistent device password** | `POST /api/v1/auth/device-passwords` requires re-confirming the account's `authKey` (`authutil.VerifyPassword`), matching TOTP setup and password change. | Same trust boundary as changing a password or enabling TOTP. |
 | **Online brute force or credential stuffing against `/opds`** | 100-bit CSPRNG secret (`2^100` space) + dedicated `OpdsLoginGuard` exponential lockout (`30s..15m`) + private-network-only guard blocking public internet scanners. | Negligible; online guessing cannot succeed within the lifetime of the universe. |
 | **Offline cracking if Postgres backup leaks** | Per-row 16-byte random salt + SHA-256 over 100-bit CSPRNG secret. | Infeasible (`2^100` work per password). |
-| **Misconfigured e-reader locks user out of main Quark app** | `OpdsLoginGuard` uses its own isolated key namespace (`opds:`), separate from `deps.LoginGuard` used by `/api/v0/auth/login`. | Worst case: that e-reader IP is temporarily throttled on `/opds` until the user updates or removes the old password. |
-| **Cross-account book/collection/cover leakage** | `accessutil.Access` enforced on every feed, author/series group, collection, cover, and download; `Cache-Control: private, no-store` on feeds; unreadable or nonexistent `book_library.id` always answers `404 Not Found`. | Same guarantees as `GET /api/v0/books` and `GET /api/v0/thumbnails`. |
+| **Misconfigured e-reader locks user out of main Quark app** | `OpdsLoginGuard` uses its own isolated key namespace (`opds:`), separate from `deps.LoginGuard` used by `/api/v1/auth/login`. | Worst case: that e-reader IP is temporarily throttled on `/opds` until the user updates or removes the old password. |
+| **Cross-account book/collection/cover leakage** | `accessutil.Access` enforced on every feed, author/series group, collection, cover, and download; `Cache-Control: private, no-store` on feeds; unreadable or nonexistent `book_library.id` always answers `404 Not Found`. | Same guarantees as `GET /api/v1/books` and `GET /api/v1/thumbnails`. |
 | **Secret leakage in logs or XML** | HTTP Basic uses the `Authorization` header (never logged by `serverutil.AccessLogger`), never a query parameter; Atom XML contains zero credentials. | None in Quark logs. |
 | **Hostile book / archive / image bytes or OOM DoS** | Downloads stream via `pkg/vfs` + `http.ServeContent` (zero full-file RAM buffering); covers are always server-re-encoded JPEGs under `iosemutil.Decode`; XML is escaped by `encoding/xml`; descriptions are plain text; pagination caps pages at 50 entries. | Bounded by existing `iosemutil` and download concurrency caps. |
 
@@ -489,7 +489,7 @@ Ordered in landing order so each pull request is focused, testable, and independ
    Add a backward-compatible migration for `device_passwords`, sqlc queries in `sql/queries/device_passwords.sql`, and
    `pkg/util/authutil/device_password.go` implementing CSPRNG 20-char Crockford Base32 generation (100 bits),
    case/hyphen-insensitive normalization, per-row 16-byte salted SHA-256 constant-time verification across up to 20
-   active rows per account, and 1-minute throttled `last_used_at` updates. Add `/api/v0/auth/device-passwords`
+   active rows per account, and 1-minute throttled `last_used_at` updates. Add `/api/v1/auth/device-passwords`
    (`GET`, `POST`, `DELETE /:id`, `DELETE`) in `internal/auth/`: session-only (`sessionID` required), `authKey`
    re-confirmation via `authutil.VerifyPassword` on creation, `AppBooks` grant check for `books:opds`, auto-revocation
    on `POST /auth/recover` (and account delete/disable). Verify `internal/server/extension_contract_test.go` passes
@@ -518,7 +518,7 @@ Ordered in landing order so each pull request is focused, testable, and independ
    `FromClientThumbnail` under `iosemutil.Decode`), and streamed downloads (`/opds/books/:id/download/:filename` via
    `vfs.FilesFS` + `http.ServeContent` with `Range` support and 4-stream per-account cap). Add integration tests
    covering auth rejection of raw passwords / `authKey` / session cookies, cross-account isolation, lockout isolation
-   from `/api/v0/auth/login`, private-network blocking, and XML conformance.
+   from `/api/v1/auth/login`, private-network blocking, and XML conformance.
    **Difficulty: hard (new external protocol surface with dedicated auth middleware, isolated lockout/rate limits,
    private-network guard, per-account visibility, and streaming downloads).**
 

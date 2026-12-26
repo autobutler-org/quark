@@ -19,7 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Deps holds the dependencies for the /api/v0/gdrive router.
+// Deps holds the dependencies for the /api/v1/gdrive router.
 type Deps struct {
 	Database    *db.DatabaseSqlc
 	JobQueue    *jobutil.Queue
@@ -28,7 +28,7 @@ type Deps struct {
 	Service     *Service
 }
 
-// NewRouter returns the router for /api/v0/gdrive.
+// NewRouter returns the router for /api/v1/gdrive.
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.Service == nil {
 		deps.Service = NewService(Config{})

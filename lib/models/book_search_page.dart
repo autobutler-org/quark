@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// One page of results from `GET /api/v0/books/search` (#4874, #4876): the
+/// One page of results from `GET /api/v1/books/search` (#4874, #4876): the
 /// matches found so far and an optional [nextCursor] to continue scanning the
 /// rest of the book.
 @immutable
@@ -11,7 +11,7 @@ class BookSearchPage {
   /// Creates a page of search results.
   const BookSearchPage({required this.hits, this.nextCursor});
 
-  /// Parses the JSON body returned by `GET /api/v0/books/search`.
+  /// Parses the JSON body returned by `GET /api/v1/books/search`.
   factory BookSearchPage.fromJson(Map<String, dynamic> json) {
     final rawHits = json['hits'];
     final hits = <BookSearchHit>[];

@@ -63,7 +63,7 @@ func TestGroups_Endpoints(t *testing.T) {
 		}
 	}
 
-	w := h.doJSON(http.MethodPost, "/api/v0/admin/groups", `{"name":" Family "}`)
+	w := h.doJSON(http.MethodPost, "/api/v1/admin/groups", `{"name":" Family "}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
 	}
@@ -80,16 +80,16 @@ func TestGroups_Endpoints(t *testing.T) {
 		}
 	}
 	expectDir("create", "groups/Family", true)
-	familyPath := "/api/v0/admin/groups/" + strconv.FormatInt(family.ID, 10)
+	familyPath := "/api/v1/admin/groups/" + strconv.FormatInt(family.ID, 10)
 
-	expectError("create taken", h.doJSON(http.MethodPost, "/api/v0/admin/groups", `{"name":"FAMILY"}`), http.StatusConflict, admin.ErrGroupNameTaken)
-	expectError("create empty", h.doJSON(http.MethodPost, "/api/v0/admin/groups", `{"name":""}`), http.StatusBadRequest, admin.ErrInvalidGroupName)
-	expectError("create no body", h.doJSON(http.MethodPost, "/api/v0/admin/groups", ``), http.StatusBadRequest, admin.ErrInvalidGroupName)
-	expectError("create traversal", h.doJSON(http.MethodPost, "/api/v0/admin/groups", `{"name":"../escape"}`), http.StatusBadRequest, admin.ErrInvalidGroupName)
+	expectError("create taken", h.doJSON(http.MethodPost, "/api/v1/admin/groups", `{"name":"FAMILY"}`), http.StatusConflict, admin.ErrGroupNameTaken)
+	expectError("create empty", h.doJSON(http.MethodPost, "/api/v1/admin/groups", `{"name":""}`), http.StatusBadRequest, admin.ErrInvalidGroupName)
+	expectError("create no body", h.doJSON(http.MethodPost, "/api/v1/admin/groups", ``), http.StatusBadRequest, admin.ErrInvalidGroupName)
+	expectError("create traversal", h.doJSON(http.MethodPost, "/api/v1/admin/groups", `{"name":"../escape"}`), http.StatusBadRequest, admin.ErrInvalidGroupName)
 	expectDir("create traversal", "escape", false)
 	expectEvents("refused creates", nil)
 
-	w = h.do(http.MethodGet, "/api/v0/admin/groups")
+	w = h.do(http.MethodGet, "/api/v1/admin/groups")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"everyone","builtin":true,"members":[]`) {
 		t.Errorf("list = %d %s, want everyone with members []", w.Code, w.Body.String())
 	}
@@ -97,7 +97,7 @@ func TestGroups_Endpoints(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &groups); err != nil || len(groups) != 2 || groups[1].Name != "Family" {
 		t.Fatalf("list = %s, %v", w.Body.String(), err)
 	}
-	everyonePath := "/api/v0/admin/groups/" + strconv.FormatInt(groups[0].ID, 10)
+	everyonePath := "/api/v1/admin/groups/" + strconv.FormatInt(groups[0].ID, 10)
 
 	w = h.doJSON(http.MethodPut, familyPath, `{"name":"Household"}`)
 	if w.Code != http.StatusOK || decodeGroup(t, w).Name != "Household" {
@@ -114,8 +114,8 @@ func TestGroups_Endpoints(t *testing.T) {
 	expectError("rename everyone", h.doJSON(http.MethodPut, everyonePath, `{"name":"all"}`), http.StatusBadRequest, admin.ErrBuiltinGroup)
 	expectError("rename invalid", h.doJSON(http.MethodPut, familyPath, `{"name":"a\nb"}`), http.StatusBadRequest, admin.ErrInvalidGroupName)
 	expectError("rename onto everyone", h.doJSON(http.MethodPut, familyPath, `{"name":"Everyone"}`), http.StatusConflict, admin.ErrGroupNameTaken)
-	expectError("rename missing", h.doJSON(http.MethodPut, "/api/v0/admin/groups/999", `{"name":"x"}`), http.StatusNotFound, admin.ErrGroupNotFound)
-	expectError("rename non-numeric", h.doJSON(http.MethodPut, "/api/v0/admin/groups/abc", `{"name":"x"}`), http.StatusNotFound, admin.ErrGroupNotFound)
+	expectError("rename missing", h.doJSON(http.MethodPut, "/api/v1/admin/groups/999", `{"name":"x"}`), http.StatusNotFound, admin.ErrGroupNotFound)
+	expectError("rename non-numeric", h.doJSON(http.MethodPut, "/api/v1/admin/groups/abc", `{"name":"x"}`), http.StatusNotFound, admin.ErrGroupNotFound)
 	expectEvents("refused renames", nil)
 
 	expectError("delete everyone", h.do(http.MethodDelete, everyonePath), http.StatusBadRequest, admin.ErrBuiltinGroup)

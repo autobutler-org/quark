@@ -238,7 +238,7 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
   /// [progressMessage], or null when idle.
   double? get progressFraction => _checkProgress?.fraction;
 
-  /// Last hash-epoch verified against `POST /api/v0/photos/known-hashes`.
+  /// Last hash-epoch verified against `POST /api/v1/photos/known-hashes`.
   int? get lastVerifiedEpoch => _lastVerifiedEpoch;
 
   /// Plain-English notice when the Quark's background hash index pass is still

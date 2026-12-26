@@ -52,7 +52,7 @@ func TestDownloadFile_RawAsJPEGWithoutTools(t *testing.T) {
 				}
 			}
 
-			w := doRequest(engine, http.MethodGet, target.on("/api/v0/files/download?filePath=upright.cr2&format=jpeg"), nil, "")
+			w := doRequest(engine, http.MethodGet, target.on("/api/v1/files/download?filePath=upright.cr2&format=jpeg"), nil, "")
 			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" {
 				t.Fatalf("upright: got %d %q: %s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 			}
@@ -63,7 +63,7 @@ func TestDownloadFile_RawAsJPEGWithoutTools(t *testing.T) {
 				t.Errorf("upright: Content-Disposition = %q, want upright.jpg", cd)
 			}
 
-			w = doRequest(engine, http.MethodGet, target.on("/api/v0/files/download?filePath=turned.nef&format=jpeg"), nil, "")
+			w = doRequest(engine, http.MethodGet, target.on("/api/v1/files/download?filePath=turned.nef&format=jpeg"), nil, "")
 			if w.Code != http.StatusOK {
 				t.Fatalf("turned: got %d: %s", w.Code, w.Body.String())
 			}
@@ -72,7 +72,7 @@ func TestDownloadFile_RawAsJPEGWithoutTools(t *testing.T) {
 				t.Errorf("turned: got %dx%d (%v), want 12x16", cfg.Width, cfg.Height, err)
 			}
 
-			w = doRequest(engine, http.MethodGet, target.on("/api/v0/files/download?filePath=bare.dng&format=jpeg"), nil, "")
+			w = doRequest(engine, http.MethodGet, target.on("/api/v1/files/download?filePath=bare.dng&format=jpeg"), nil, "")
 			if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "no RAW converter available") {
 				t.Errorf("bare: got %d %s, want the missing-converter error", w.Code, w.Body.String())
 			}

@@ -109,7 +109,7 @@ func TestListFilesByType_FindsNestedDocs(t *testing.T) {
 	writeFixture(t, filesDir, "sub/nested/deeper.qdoc")
 	writeFixture(t, filesDir, "sub/ignored.txt")
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/by-type?fileType=qdoc", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/by-type?fileType=qdoc", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -135,7 +135,7 @@ func TestListRecentFiles_FindsNestedFiles(t *testing.T) {
 	writeFixture(t, filesDir, "root.txt")
 	writeFixture(t, filesDir, "sub/nested/deep.txt")
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files/recent", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files/recent", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -154,7 +154,7 @@ func TestListFiles_StaysAtOneLevel(t *testing.T) {
 	writeFixture(t, filesDir, "root.txt")
 	writeFixture(t, filesDir, "sub/deep.txt")
 
-	w := doRequest(engine, http.MethodGet, "/api/v0/files", nil, "")
+	w := doRequest(engine, http.MethodGet, "/api/v1/files", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}

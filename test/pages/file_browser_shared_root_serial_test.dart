@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/router.dart' as app;
 import 'package:quark/router.dart' show AppRoutes;
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -47,7 +48,7 @@ void main() {
           200,
         );
       }
-      if (url.path.endsWith('/api/v0/access/mine')) {
+      if (url.path.endsWith('$apiBasePath/access/mine')) {
         return http.Response(
           jsonEncode({
             'items': [
@@ -63,7 +64,7 @@ void main() {
           200,
         );
       }
-      if (url.path.endsWith('/api/v0/files/stat')) {
+      if (url.path.endsWith('$apiBasePath/files/stat')) {
         // Only the stick has them.
         if (url.queryParameters['serial'] != 'ABC123') {
           return http.Response('{"error":"not found"}', 404);
@@ -132,7 +133,9 @@ void main() {
   ) async {
     final router = await pickShare(tester, 'bob/report.pdf');
 
-    final stats = requested.where((u) => u.path.endsWith('/api/v0/files/stat'));
+    final stats = requested.where(
+      (u) => u.path.endsWith('$apiBasePath/files/stat'),
+    );
     expect(stats.map((u) => u.queryParameters['serial']), contains('ABC123'));
     final location = router.routeInformationProvider.value.uri;
     expect(location.path, '/view/bob/report.pdf');
@@ -150,7 +153,7 @@ void main() {
     );
     final listings = requested.where(
       (u) =>
-          u.path.endsWith('/api/v0/files') &&
+          u.path.endsWith('$apiBasePath/files') &&
           u.queryParameters['rootDir'] == 'bob/Trip',
     );
     expect(listings, isNotEmpty);

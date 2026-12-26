@@ -73,12 +73,12 @@ func WithMiddleware(mw ...gin.HandlerFunc) EngineOption {
 	return func(cfg *engineConfig) { cfg.middleware = append(cfg.middleware, mw...) }
 }
 
-// WithRouter mounts one or more routers under /api/v0.
+// WithRouter mounts one or more routers under /api/v1.
 func WithRouter(routers ...serverutil.Router) EngineOption {
 	return func(cfg *engineConfig) { cfg.routers = append(cfg.routers, routers...) }
 }
 
-// WithAdminRouter mounts one or more routers under /api/v0 behind
+// WithAdminRouter mounts one or more routers under /api/v1 behind
 // middleware.RequireAdmin(database).
 func WithAdminRouter(database *db.DatabaseSqlc, routers ...serverutil.Router) EngineOption {
 	return func(cfg *engineConfig) {
@@ -87,7 +87,7 @@ func WithAdminRouter(database *db.DatabaseSqlc, routers ...serverutil.Router) En
 }
 
 // NewTestEngine creates a Gin test engine with optional context injection,
-// custom middleware, and /api/v0 routers.
+// custom middleware, and /api/v1 routers.
 func NewTestEngine(opts ...EngineOption) *gin.Engine {
 	var cfg engineConfig
 	for _, opt := range opts {
@@ -122,7 +122,7 @@ func NewTestEngine(opts ...EngineOption) *gin.Engine {
 		engine.Use(cfg.middleware...)
 	}
 
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 	for _, r := range cfg.routers {
 		serverutil.RegisterRouterWithGroup(group, r)
 	}
@@ -150,7 +150,7 @@ func NewAuthEngine(t testing.TB, cfg middleware.Config, routers ...serverutil.Ro
 	engine := gin.New()
 	middleware.Use(engine, cfg)
 	t.Cleanup(cfg.Background.Wait)
-	group := engine.Group("/api/v0")
+	group := engine.Group("/api/v1")
 	for _, r := range routers {
 		cfg.Policies.RegisterRouter(group, r)
 	}

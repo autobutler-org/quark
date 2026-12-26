@@ -97,7 +97,7 @@ func (h harness) state(t *testing.T, method, path, body string) reading.State {
 // recent lists the caller's books in progress by relPath.
 func (h harness) recent(t *testing.T) []string {
 	t.Helper()
-	w := h.do(http.MethodGet, "/api/v0/reading/recent", "")
+	w := h.do(http.MethodGet, "/api/v1/reading/recent", "")
 	var books []reading.Recent
 	if err := json.Unmarshal(w.Body.Bytes(), &books); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("GET recent = %d %s: %v", w.Code, w.Body.String(), err)
@@ -110,7 +110,7 @@ func (h harness) recent(t *testing.T) []string {
 }
 
 const (
-	getNovel  = "/api/v0/reading?relPath=shared/novel.epub"
+	getNovel  = "/api/v1/reading?relPath=shared/novel.epub"
 	saveNovel = `{"relPath":"shared/novel.epub","locator":"epubcfi(/6/4!/4/2)","progress":0.25,"deviceName":"Kitchen tablet"}`
 )
 
@@ -122,7 +122,7 @@ func TestReading_RoundTrip(t *testing.T) {
 		t.Fatalf("GET with nothing stored = %d %s, want the zero state without times", w.Code, w.Body.String())
 	}
 
-	saved := h.state(t, http.MethodPut, "/api/v0/reading", saveNovel)
+	saved := h.state(t, http.MethodPut, "/api/v1/reading", saveNovel)
 	if saved.Locator != "epubcfi(/6/4!/4/2)" || saved.Progress != 0.25 || saved.Finished ||
 		saved.DeviceName != "Kitchen tablet" || saved.FinishedAt != "" {
 		t.Errorf("PUT = %+v, want the place at 0.25, unfinished, from the kitchen tablet", saved)
@@ -134,29 +134,29 @@ func TestReading_RoundTrip(t *testing.T) {
 	}
 	// The same book however the path is spelled.
 	for _, spelling := range []string{"shared/novel.epub", "/shared/novel.epub", "shared/../shared/novel.epub"} {
-		if got := h.state(t, http.MethodGet, "/api/v0/reading?relPath="+spelling, ""); got != saved {
+		if got := h.state(t, http.MethodGet, "/api/v1/reading?relPath="+spelling, ""); got != saved {
 			t.Errorf("GET %q = %+v, want %+v", spelling, got, saved)
 		}
 	}
 
-	done := h.state(t, http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","locator":"end","progress":1}`)
+	done := h.state(t, http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","locator":"end","progress":1}`)
 	if !done.Finished || done.FinishedAt == "" || done.StartedAt != saved.StartedAt {
 		t.Errorf("PUT at progress 1 = %+v, want finished, started when first saved", done)
 	}
 	// Leafing back through a finished book keeps it finished.
-	if got := h.state(t, http.MethodPut, "/api/v0/reading", saveNovel); !got.Finished || got.FinishedAt != done.FinishedAt || got.Progress != 0.25 {
+	if got := h.state(t, http.MethodPut, "/api/v1/reading", saveNovel); !got.Finished || got.FinishedAt != done.FinishedAt || got.Progress != 0.25 {
 		t.Errorf("PUT after finishing = %+v, want finished at %s with the new place", got, done.FinishedAt)
 	}
 
-	if got := h.state(t, http.MethodPut, "/api/v0/reading/finished", `{"relPath":"shared/novel.epub","finished":false}`); got != (reading.State{}) {
+	if got := h.state(t, http.MethodPut, "/api/v1/reading/finished", `{"relPath":"shared/novel.epub","finished":false}`); got != (reading.State{}) {
 		t.Errorf("PUT finished=false = %+v, want the zero state", got)
 	}
 	if got := h.state(t, http.MethodGet, getNovel, ""); got != (reading.State{}) {
 		t.Errorf("GET after marking unread = %+v, want the zero state", got)
 	}
 
-	h.state(t, http.MethodPut, "/api/v0/reading", saveNovel)
-	marked := h.state(t, http.MethodPut, "/api/v0/reading/finished", `{"relPath":"shared/novel.epub","finished":true}`)
+	h.state(t, http.MethodPut, "/api/v1/reading", saveNovel)
+	marked := h.state(t, http.MethodPut, "/api/v1/reading/finished", `{"relPath":"shared/novel.epub","finished":true}`)
 	if !marked.Finished || marked.Progress != 1 || marked.Locator != "epubcfi(/6/4!/4/2)" || marked.FinishedAt == "" {
 		t.Errorf("PUT finished=true = %+v, want finished at progress 1, place kept", marked)
 	}
@@ -164,7 +164,7 @@ func TestReading_RoundTrip(t *testing.T) {
 
 func TestReading_StateIsPerUser(t *testing.T) {
 	h := newHarness(t)
-	saved := h.state(t, http.MethodPut, "/api/v0/reading", saveNovel)
+	saved := h.state(t, http.MethodPut, "/api/v1/reading", saveNovel)
 
 	*h.principal = h.bob
 	if got := h.state(t, http.MethodGet, getNovel, ""); got != (reading.State{}) {
@@ -173,8 +173,8 @@ func TestReading_StateIsPerUser(t *testing.T) {
 	if got := h.recent(t); len(got) != 0 {
 		t.Errorf("another user's recent = %v, want none", got)
 	}
-	h.state(t, http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","locator":"elsewhere","progress":0.9}`)
-	h.state(t, http.MethodPut, "/api/v0/reading/finished", `{"relPath":"shared/novel.epub","finished":false}`)
+	h.state(t, http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","locator":"elsewhere","progress":0.9}`)
+	h.state(t, http.MethodPut, "/api/v1/reading/finished", `{"relPath":"shared/novel.epub","finished":false}`)
 
 	*h.principal = h.founder
 	if got := h.state(t, http.MethodGet, getNovel, ""); got != saved {
@@ -186,15 +186,15 @@ func TestReading_BadRequest(t *testing.T) {
 	h := newHarness(t)
 	long := strings.Repeat("x", reading.MaxLocatorBytes+1)
 	for name, req := range map[string][3]string{
-		"get without relPath":      {http.MethodGet, "/api/v0/reading", ""},
-		"save without relPath":     {http.MethodPut, "/api/v0/reading", `{"progress":0.5}`},
-		"save with a bad body":     {http.MethodPut, "/api/v0/reading", `{"relPath":`},
-		"progress below 0":         {http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","progress":-0.1}`},
-		"progress above 1":         {http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","progress":1.5}`},
-		"locator too long":         {http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","locator":"` + long + `"}`},
-		"device name too long":     {http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","deviceName":"` + long + `"}`},
-		"finished without relPath": {http.MethodPut, "/api/v0/reading/finished", `{"finished":true}`},
-		"finished with a bad body": {http.MethodPut, "/api/v0/reading/finished", `nope`},
+		"get without relPath":      {http.MethodGet, "/api/v1/reading", ""},
+		"save without relPath":     {http.MethodPut, "/api/v1/reading", `{"progress":0.5}`},
+		"save with a bad body":     {http.MethodPut, "/api/v1/reading", `{"relPath":`},
+		"progress below 0":         {http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","progress":-0.1}`},
+		"progress above 1":         {http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","progress":1.5}`},
+		"locator too long":         {http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","locator":"` + long + `"}`},
+		"device name too long":     {http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","deviceName":"` + long + `"}`},
+		"finished without relPath": {http.MethodPut, "/api/v1/reading/finished", `{"finished":true}`},
+		"finished with a bad body": {http.MethodPut, "/api/v1/reading/finished", `nope`},
 	} {
 		if w := h.do(req[0], req[1], req[2]); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s, want 400", name, w.Code, w.Body.String())
@@ -202,7 +202,7 @@ func TestReading_BadRequest(t *testing.T) {
 	}
 	// A locator of exactly the limit is stored.
 	exact := strings.Repeat("x", reading.MaxLocatorBytes)
-	if got := h.state(t, http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","locator":"`+exact+`"}`); got.Locator != exact {
+	if got := h.state(t, http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","locator":"`+exact+`"}`); got.Locator != exact {
 		t.Errorf("a %d-byte locator was not stored", reading.MaxLocatorBytes)
 	}
 }
@@ -212,9 +212,9 @@ func TestReading_NotFound(t *testing.T) {
 	notFound := func(who, relPath string) {
 		t.Helper()
 		for name, req := range map[string][3]string{
-			"get":      {http.MethodGet, "/api/v0/reading?relPath=" + relPath, ""},
-			"save":     {http.MethodPut, "/api/v0/reading", `{"relPath":"` + relPath + `","progress":0.5}`},
-			"finished": {http.MethodPut, "/api/v0/reading/finished", `{"relPath":"` + relPath + `","finished":true}`},
+			"get":      {http.MethodGet, "/api/v1/reading?relPath=" + relPath, ""},
+			"save":     {http.MethodPut, "/api/v1/reading", `{"relPath":"` + relPath + `","progress":0.5}`},
+			"finished": {http.MethodPut, "/api/v1/reading/finished", `{"relPath":"` + relPath + `","finished":true}`},
 		} {
 			if w := h.do(req[0], req[1], req[2]); w.Code != http.StatusNotFound {
 				t.Errorf("%s %s as %s = %d %s, want 404", name, relPath, who, w.Code, w.Body.String())
@@ -235,7 +235,7 @@ func TestReading_NotFound(t *testing.T) {
 	*h.principal = h.bob
 	notFound("a user without access", "private/diary.epub")
 	*h.principal = h.founder
-	if got := h.state(t, http.MethodGet, "/api/v0/reading?relPath=private/diary.epub", ""); got != (reading.State{}) {
+	if got := h.state(t, http.MethodGet, "/api/v1/reading?relPath=private/diary.epub", ""); got != (reading.State{}) {
 		t.Errorf("refused writes left %+v behind, want none", got)
 	}
 }
@@ -246,15 +246,15 @@ func TestReading_BooksGrantOnly(t *testing.T) {
 	h := newHarness(t)
 	*h.principal = h.carol
 	for _, book := range []string{"shared/novel.epub", "shared/manual.pdf"} {
-		got := h.state(t, http.MethodPut, "/api/v0/reading", `{"relPath":"`+book+`","progress":0.5}`)
+		got := h.state(t, http.MethodPut, "/api/v1/reading", `{"relPath":"`+book+`","progress":0.5}`)
 		if got.Progress != 0.5 {
 			t.Errorf("PUT %s as a Books-only account = %+v, want progress 0.5", book, got)
 		}
 	}
-	if w := h.do(http.MethodPut, "/api/v0/reading", `{"relPath":"shared/notes.txt","progress":0.5}`); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodPut, "/api/v1/reading", `{"relPath":"shared/notes.txt","progress":0.5}`); w.Code != http.StatusNotFound {
 		t.Errorf("PUT a text file as a Books-only account = %d %s, want 404", w.Code, w.Body.String())
 	}
-	if w := h.do(http.MethodGet, "/api/v0/reading?relPath=private/diary.epub", ""); w.Code != http.StatusNotFound {
+	if w := h.do(http.MethodGet, "/api/v1/reading?relPath=private/diary.epub", ""); w.Code != http.StatusNotFound {
 		t.Errorf("GET an unreadable book as a Books-only account = %d %s, want 404", w.Code, w.Body.String())
 	}
 	if got := h.recent(t); !slices.Equal(got, []string{"shared/manual.pdf", "shared/novel.epub"}) &&
@@ -282,20 +282,20 @@ func TestReading_Recent(t *testing.T) {
 	if got := h.recent(t); !slices.Equal(got, []string{"shared/novel.epub", "shared/manual.pdf"}) {
 		t.Errorf("recent = %v, want [shared/novel.epub shared/manual.pdf]", got)
 	}
-	h.state(t, http.MethodPut, "/api/v0/reading/finished", `{"relPath":"shared/novel.epub","finished":true}`)
+	h.state(t, http.MethodPut, "/api/v1/reading/finished", `{"relPath":"shared/novel.epub","finished":true}`)
 	if got := h.recent(t); !slices.Equal(got, []string{"shared/manual.pdf"}) {
 		t.Errorf("recent after finishing the novel = %v, want [shared/manual.pdf]", got)
 	}
-	if w := h.do(http.MethodGet, "/api/v0/reading/recent?limit=0", ""); w.Code != http.StatusOK {
+	if w := h.do(http.MethodGet, "/api/v1/reading/recent?limit=0", ""); w.Code != http.StatusOK {
 		t.Errorf("recent with limit 0 = %d, want 200", w.Code)
 	}
 }
 
 func TestReading_FollowsAMovedBook(t *testing.T) {
 	h := newHarness(t)
-	saved := h.state(t, http.MethodPut, "/api/v0/reading", saveNovel)
+	saved := h.state(t, http.MethodPut, "/api/v1/reading", saveNovel)
 	*h.principal = h.bob
-	bobs := h.state(t, http.MethodPut, "/api/v0/reading", `{"relPath":"shared/novel.epub","progress":0.75}`)
+	bobs := h.state(t, http.MethodPut, "/api/v1/reading", `{"relPath":"shared/novel.epub","progress":0.75}`)
 
 	// Renaming the folder the book is in carries every account's place.
 	if err := files.MoveFile(files.MoveFileParams{
@@ -305,11 +305,11 @@ func TestReading_FollowsAMovedBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	testkit.GrantPathAccess(t, h.database, h.bob.UserID, "library", accessutil.Read)
-	if got := h.state(t, http.MethodGet, "/api/v0/reading?relPath=library/novel.epub", ""); got != bobs {
+	if got := h.state(t, http.MethodGet, "/api/v1/reading?relPath=library/novel.epub", ""); got != bobs {
 		t.Errorf("bob's place after the move = %+v, want %+v", got, bobs)
 	}
 	*h.principal = h.founder
-	if got := h.state(t, http.MethodGet, "/api/v0/reading?relPath=library/novel.epub", ""); got != saved {
+	if got := h.state(t, http.MethodGet, "/api/v1/reading?relPath=library/novel.epub", ""); got != saved {
 		t.Errorf("the founder's place after the move = %+v, want %+v", got, saved)
 	}
 	row, err := h.database.Queries.GetReadingState(context.Background(), db.GetReadingStateParams{
@@ -322,8 +322,8 @@ func TestReading_FollowsAMovedBook(t *testing.T) {
 
 func TestReading_DeletedBookLosesItsPlace(t *testing.T) {
 	h := newHarness(t)
-	h.state(t, http.MethodPut, "/api/v0/reading", saveNovel)
-	h.state(t, http.MethodPut, "/api/v0/reading", `{"relPath":"shared/manual.pdf","progress":0.5}`)
+	h.state(t, http.MethodPut, "/api/v1/reading", saveNovel)
+	h.state(t, http.MethodPut, "/api/v1/reading", `{"relPath":"shared/manual.pdf","progress":0.5}`)
 
 	if err := files.DeleteFiles(files.DeleteFilesParams{
 		Registry: h.store.Registry, EventBus: newBus(t), Database: h.database,
@@ -357,7 +357,7 @@ func TestReading_ClientUpdatedAtLastWriteWins(t *testing.T) {
 	future := now.Add(24 * time.Hour).Format(time.RFC3339)
 
 	// Initial online save at middle timestamp.
-	first := h.state(t, http.MethodPut, "/api/v0/reading",
+	first := h.state(t, http.MethodPut, "/api/v1/reading",
 		`{"relPath":"shared/novel.epub","locator":"ch-5","progress":0.5,"deviceName":"Tablet","clientUpdatedAt":"`+middle+`"}`)
 	if first.Locator != "ch-5" || first.UpdatedAt != middle {
 		t.Fatalf("first save = %+v, want locator ch-5 at %s", first, middle)
@@ -365,7 +365,7 @@ func TestReading_ClientUpdatedAtLastWriteWins(t *testing.T) {
 
 	// A stale offline push from an earlier timestamp must NOT overwrite the newer
 	// server state, and must return the winning newer state.
-	stale := h.state(t, http.MethodPut, "/api/v0/reading",
+	stale := h.state(t, http.MethodPut, "/api/v1/reading",
 		`{"relPath":"shared/novel.epub","locator":"ch-2","progress":0.2,"deviceName":"Phone","clientUpdatedAt":"`+earlier+`"}`)
 	if stale.Locator != "ch-5" || stale.Progress != 0.5 || stale.DeviceName != "Tablet" || stale.UpdatedAt != middle {
 		t.Errorf("stale push returned %+v, want winning state %+v", stale, first)
@@ -374,7 +374,7 @@ func TestReading_ClientUpdatedAtLastWriteWins(t *testing.T) {
 	// A newer offline push (with a fast client clock in the future) wins and is
 	// clamped to <= server now so future clocks cannot lock out subsequent reads.
 	beforeFutureSave := time.Now().UTC().Truncate(time.Second)
-	newer := h.state(t, http.MethodPut, "/api/v0/reading",
+	newer := h.state(t, http.MethodPut, "/api/v1/reading",
 		`{"relPath":"shared/novel.epub","locator":"ch-8","progress":0.8,"deviceName":"Phone","clientUpdatedAt":"`+future+`"}`)
 	afterFutureSave := time.Now().UTC().Truncate(time.Second).Add(time.Second)
 	if newer.Locator != "ch-8" || newer.Progress != 0.8 || newer.DeviceName != "Phone" {
@@ -390,7 +390,7 @@ func TestReading_ClientUpdatedAtLastWriteWins(t *testing.T) {
 	}
 
 	// Malformed clientUpdatedAt is refused with 400.
-	w := h.do(http.MethodPut, "/api/v0/reading",
+	w := h.do(http.MethodPut, "/api/v1/reading",
 		`{"relPath":"shared/novel.epub","locator":"ch-9","progress":0.9,"clientUpdatedAt":"not-a-date"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("malformed clientUpdatedAt status = %d, want 400", w.Code)

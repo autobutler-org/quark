@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -41,7 +42,7 @@ void main() {
     settings.setApps([AppId.chat]);
 
     final client = MockClient((request) async {
-      if (request.url.path == '/api/v0/auth/sessions') {
+      if (request.url.path == '$apiBasePath/auth/sessions') {
         return http.Response('[]', 200);
       }
       return http.Response('{}', 200);

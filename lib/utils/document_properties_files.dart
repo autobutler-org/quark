@@ -1,7 +1,7 @@
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// File extensions whose embedded metadata `GET /api/v0/previews/properties`
+/// File extensions whose embedded metadata `GET /api/v1/previews/properties`
 /// reads (matching the server's `formatForName` table, #3275).
 const documentPropertiesExtensions = {
   '.docx',

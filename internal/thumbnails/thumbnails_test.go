@@ -43,10 +43,10 @@ func TestGetThumbnail_PathEscapingFilesDir(t *testing.T) {
 	)
 
 	for _, path := range []string{
-		"/api/v0/thumbnails/../secret.jpg",
-		"/api/v0/thumbnails/../secret.jpg?serial=unknown",
-		"/api/v0/thumbnails/../secret.mp4",
-		"/api/v0/thumbnails/%2e%2e/secret.jpg",
+		"/api/v1/thumbnails/../secret.jpg",
+		"/api/v1/thumbnails/../secret.jpg?serial=unknown",
+		"/api/v1/thumbnails/../secret.mp4",
+		"/api/v1/thumbnails/%2e%2e/secret.jpg",
 	} {
 		t.Run(path, func(t *testing.T) {
 			w := testkit.DoGet(engine, path)

@@ -1,5 +1,5 @@
 // Package shares manages expiring public share links (#1338). An owner of a
-// file or folder (or an admin) creates a link through /api/v0/shares with an
+// file or folder (or an admin) creates a link through /api/v1/shares with an
 // expiry duration and optional password; recipients open the link read-only at
 // /s/<token> with no Quark session.
 package shares
@@ -17,7 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Deps holds what the /api/v0/shares router and the public /s/:token routes use.
+// Deps holds what the /api/v1/shares router and the public /s/:token routes use.
 type Deps struct {
 	AuthRateLimiter *ratelimitutil.Limiter
 	Database        *db.DatabaseSqlc
@@ -36,7 +36,7 @@ func (d Deps) now() time.Time {
 	return time.Now().UTC()
 }
 
-// NewRouter serves the authenticated /api/v0/shares management routes.
+// NewRouter serves the authenticated /api/v1/shares management routes.
 func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps}
 }

@@ -740,7 +740,7 @@ func TestSyncRoutes_ManualSyncOwnershipAndResponses(t *testing.T) {
 	ts := testkit.NewServer(t, engine)
 
 	call := func(method, path, as string) (int, []byte) {
-		req, err := http.NewRequest(method, ts.URL+"/api/v0"+path+"?as="+as, nil)
+		req, err := http.NewRequest(method, ts.URL+"/api/v1"+path+"?as="+as, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
