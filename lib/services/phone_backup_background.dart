@@ -83,10 +83,6 @@ abstract class PhoneBackupBackground {
     required bool foreground,
   });
 
-  /// Asks to post notifications, which Android 13 and later want before a
-  /// long background run can show its progress. Nothing on iOS.
-  Future<void> requestNotifications();
-
   /// Gives the background uploader the bytes of the file at [path] from
   /// [offset] to [total], for upload session [sessionId]. Answers false when
   /// it was not taken and the app has to send the file itself.
@@ -177,12 +173,6 @@ class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
       'text': text,
       'foreground': foreground,
     });
-  }
-
-  @override
-  Future<void> requestNotifications() async {
-    if (!_isAndroid) return;
-    await _invoke<void>('requestNotifications');
   }
 
   @override

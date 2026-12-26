@@ -46,6 +46,7 @@ import 'package:quark/widgets/system/people_tab.dart';
 import 'package:quark/widgets/system/storage_tab.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark/widgets/settings/calendar_color_setting.dart';
+import 'package:quark/widgets/settings/backup_reminder_setting_section.dart';
 import 'package:quark/widgets/settings/calendar_alerts_setting_section.dart';
 import 'package:quark/widgets/settings/calendar_holidays_setting_section.dart';
 import 'package:quark/widgets/settings/chat_alerts_setting_section.dart';
@@ -667,6 +668,14 @@ class _SettingsPageState extends State<SettingsPage> {
                       showPermissionStatus: false,
                       embedded: true,
                     )
+                  : null,
+              // Backup is per Quark and account, so its reminder is too
+              // (#5572).
+              backupReminder:
+                  PhoneBackupController.instance.isSupported &&
+                      hasHost &&
+                      signedIn
+                  ? const BackupReminderSettingSection()
                   : null,
               // Account-wide Chat Do Not Disturb works on every platform;
               // phone-only alert copy appears only on iOS and Android (#5469).

@@ -191,6 +191,8 @@ final class PhoneBackupBackground: NSObject {
     }
     GeneratedPluginRegistrant.register(with: engine)
     AppChannels.register(messenger: engine.binaryMessenger)
+    // A finished run moves the backup reminder (#5572).
+    LocalAlerts.shared.attach(messenger: engine.binaryMessenger)
     let channel = FlutterMethodChannel(
       name: Self.channelName, binaryMessenger: engine.binaryMessenger)
     channel.setMethodCallHandler { [weak self] call, result in

@@ -27,6 +27,7 @@ Future<void> localAlertsSchedule(LocalAlert alert) async {
     'title': alert.title,
     'body': alert.body,
     'link': alert.link,
+    'channel': alert.channel.name,
   });
 }
 

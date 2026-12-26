@@ -43,6 +43,7 @@ object LocalAlertsChannel {
     private const val NOTIFICATION_CHANNEL = "calendar"
     private const val CHAT_NOTIFICATION_CHANNEL = "chat"
     private const val BELL_NOTIFICATION_CHANNEL = "notifications"
+    private const val BACKUP_REMINDER_NOTIFICATION_CHANNEL = "phone_backup_reminders"
     private const val PERMISSION_REQUEST = 4852
     private const val STALE_MS = 12 * 60 * 60 * 1000L
     internal const val EXTRA_ID = "id"
@@ -104,7 +105,7 @@ object LocalAlertsChannel {
             "schedule" -> {
                 val id = call.argument<Number>("id")!!.toInt()
                 val at = call.argument<Number>("at")!!.toLong()
-                val alert = alertOf(call).put("at", at)
+                val alert = alertOf(call).put("at", at).put("channel", call.argument<String>("channel") ?: "")
                 prefs(context).edit().putString(id.toString(), alert.toString()).apply()
                 arm(context, id, at)
                 result.success(null)
@@ -189,7 +190,11 @@ object LocalAlertsChannel {
         val store = prefs(context)
         val alert = store.getString(id.toString(), null)?.let { JSONObject(it) } ?: return
         store.edit().remove(id.toString()).apply()
-        post(context, id, alert, NOTIFICATION_CHANNEL, "Calendar", NotificationCompat.CATEGORY_REMINDER)
+        val (channel, name) = when (alert.optString("channel")) {
+            "phoneBackup" -> BACKUP_REMINDER_NOTIFICATION_CHANNEL to "Phone backup reminders"
+            else -> NOTIFICATION_CHANNEL to "Calendar"
+        }
+        post(context, id, alert, channel, name, NotificationCompat.CATEGORY_REMINDER)
     }
 
     /** Puts [alert] in the notification shade now, in place of any with its [id]. */

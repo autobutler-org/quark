@@ -621,6 +621,7 @@ export 'src/settings/new_event_reminder_setting.dart';
 export 'src/settings/opds_setup_create_dialog.dart';
 export 'src/settings/opds_setup_reveal_dialog.dart';
 export 'src/settings/opds_setup_section_card.dart';
+export 'src/settings/backup_reminder_setting.dart';
 export 'src/settings/calendar_alerts_setting.dart';
 export 'src/settings/chat_alerts_setting.dart';
 export 'src/settings/phone_alerts_permission_banner.dart';

@@ -137,6 +137,7 @@ List<SettingsHubGroup> settingsHubGroups({
                 'Calendar alerts',
                 'Morning summary',
               ],
+              if (supportsPhoneBackup) 'Backup reminders',
               if (hasChat) ...['Chat alerts', 'Do Not Disturb'],
             ],
           ],

@@ -1,11 +1,8 @@
 // cspell:ignore ryanheise audioservice
 package org.autobutler
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
-import android.os.Build
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -47,11 +44,8 @@ class MainActivity : AudioServiceActivity() {
         // Exact frames of a Live Photo's motion, for its key photo (#4159).
         VideoFramesChannel.register(flutterEngine.dartExecutor.binaryMessenger)
         AudioPeaksChannel.register(flutterEngine.dartExecutor.binaryMessenger)
-        // Background phone backup's wakes, schedule and notification
-        // permission (#4165).
-        PhoneBackupBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true) {
-            requestNotifications()
-        }
+        // Background phone backup's wakes and schedule (#4165).
+        PhoneBackupBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true)
         // Periodic background notification sync (#5524).
         NotificationSyncBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true)
         // Opt-in zero-Google instant chat foreground service (#5525).
@@ -103,17 +97,5 @@ class MainActivity : AudioServiceActivity() {
             VaultAutofillAppLinksChannel.detach()
             VaultAutofillSaveBridge.detachApp()
         }
-    }
-
-    // A long background run shows its progress, which Android 13 and later
-    // allow only once the user agrees.
-    private fun requestNotifications() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
-    }
-
-    private companion object {
-        const val NOTIFICATIONS_REQUEST = 4165
     }
 }

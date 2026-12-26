@@ -34,7 +34,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// when the Calendar page loads or refreshes ([sync]).
 ///
 /// iOS keeps 64 waiting alerts per app, the soonest, and the morning summary
-/// (#4852) takes up to 14 of them, so it schedules the [maxAlerts] soonest.
+/// (#4852) takes up to 14 of them and the backup reminder (#5572) 4, so it
+/// schedules the [maxAlerts] soonest.
 /// An event someone adds on another device reaches this phone's alerts only
 /// when the app next syncs.
 ///
@@ -102,8 +103,9 @@ class CalendarAlertsController extends ChangeNotifier {
   static const int alertDays = 14;
 
   /// The most alerts scheduled at once, the soonest first: iOS keeps 64
-  /// waiting per app, and the morning summary takes up to 14.
-  static const int maxAlerts = 50;
+  /// waiting per app, the morning summary takes up to 14 and the backup
+  /// reminder 4.
+  static const int maxAlerts = 46;
 
   /// Alert ids stay under this, the first id the morning summary uses.
   static const int _idLimit = 1000000000;

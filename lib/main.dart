@@ -11,6 +11,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/background_notifications_controller.dart';
+import 'package:quark/controllers/backup_reminder_controller.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/instant_chat_service_controller.dart';
@@ -80,7 +81,9 @@ void phoneBackupBackgroundMain() => AppLog.instance.guard(() async {
   AppLog.instance.info('Started in the background for phone backup');
   await AppSettings.instance.load();
   installLocalTrustHttpOverrides();
-  PhoneBackupController.instance.listenForWakes();
+  PhoneBackupController.instance.listenForWakes(
+    afterWake: BackupReminderController.instance.sync,
+  );
 });
 
 /// Headless entrypoint started by `NotificationSyncBackground.kt` on Android
@@ -194,10 +197,15 @@ Future<void> _startServices() async {
   AuthService.watchAccount();
   // Backs up the phone's photos while the app is open (#4162). Does
   // nothing off iOS and Android, or with backup off.
-  PhoneBackupController.instance.start();
+  PhoneBackupController.instance.start(
+    afterWake: BackupReminderController.instance.sync,
+  );
   // Tracks OS notification permission once for every phone alert controller
   // (#5469). Does nothing off iOS and Android.
   unawaited(LocalAlertsPermissionController.instance.start());
+  // The phone's own reminder that a week went by without a backup (#5572).
+  // Does nothing off iOS and Android.
+  unawaited(BackupReminderController.instance.start());
   // Plans the phone's morning summary of the calendar (#4852). Does nothing
   // off iOS and Android, or with the summary off.
   MorningSummaryController.instance.start();
