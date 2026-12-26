@@ -50,6 +50,10 @@ typedef PhoneBackupDevicePicker =
       String? notice,
     );
 
+/// Asks the user whether backup may also use mobile data (#5565). False when
+/// the question is dismissed, null when it could not be shown.
+typedef PhoneBackupMobileDataAsker = Future<bool?> Function();
+
 /// Backs up the phone's photo library to the Quark while the app is open
 /// (#4162), and holds the Phone backup settings.
 ///
@@ -257,6 +261,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// The run going now, which a second caller waits on rather than starting
   /// another.
   Future<void>? _current;
+
+  /// The mobile data question on screen now, which a second tap on the
+  /// switch waits on rather than asking again (#5565).
+  Future<bool?>? _askingMobileData;
 
   /// Set when the phone takes back the time it gave a background wake.
   bool _stopRequested = false;
@@ -803,9 +811,15 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   ///
   /// Backup stays off when the phone refuses access or the user dismisses
   /// the device picker. Throws when the storage devices cannot be listed.
+  ///
+  /// [askMobileData] is asked last, once per account on this phone (#5565),
+  /// and only a yes turns [PhoneBackupSettings.wifiOnly] off. Nothing is
+  /// saved until it is answered, so no run starts before then. Without an
+  /// answer **Wi-Fi only** stays on and the question waits for next time.
   Future<void> setEnabled(
     bool enabled, {
     required PhoneBackupDevicePicker pick,
+    PhoneBackupMobileDataAsker? askMobileData,
   }) async {
     if (!enabled) {
       await _save(_settings.copyWith(enabled: false));
@@ -822,11 +836,20 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final phoneName = _settings.phoneName.isEmpty
         ? cleanPhoneName(await _deviceModel())
         : _settings.phoneName;
+    final accountKey = _account()?.key;
+    final useMobileData = _settings.mobileDataAsked
+        ? null
+        : await (_askingMobileData ??= askMobileData?.call().whenComplete(
+            () => _askingMobileData = null,
+          ));
+    if (_account()?.key != accountKey) return;
     await _save(
       _settings.copyWith(
         enabled: true,
         serial: serial,
         phoneName: phoneName,
+        wifiOnly: useMobileData == true ? false : null,
+        mobileDataAsked: useMobileData == null ? null : true,
         // The seven-day warning counts from here until a run finishes.
         enabledAt: _settings.enabled ? null : _now(),
       ),

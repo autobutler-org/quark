@@ -5,6 +5,7 @@ import 'package:quark/router.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
+import 'package:quark/widgets/settings/ask_for_mobile_data_backup.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The invited family member's first-minute onboarding page (#4450): reached
@@ -117,8 +118,10 @@ class _InvitePageState extends State<InvitePage> {
                       _controller.recoveryPhrase,
                       message: 'Recovery words copied to clipboard',
                     ),
-              onEnableBackup: () =>
-                  _controller.enablePhotoBackup(pick: _pickDevice),
+              onEnableBackup: () => _controller.enablePhotoBackup(
+                pick: _pickDevice,
+                askMobileData: () => askForMobileDataBackup(this.context),
+              ),
               onSkipBackup: _controller.skipPhotoBackup,
               onOpenPhotos: _controller.openPhotos,
               onSignIn: _signIn,

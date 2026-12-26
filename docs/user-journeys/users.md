@@ -602,7 +602,7 @@ and has no account session yet.
    tap **Continue**.
 5. On **Back up your phone's photos?**, read that your photos and videos stay on your Quark at home, and tap
    **Turn on photo backup**.
-6. Allow photo library access when the phone asks, read the plain progress line (such as "Checking the photos on this
+6. Allow photo library access when the phone asks, answer **Also use mobile data when you're away?**, read the plain progress line (such as "Checking the photos on this
    phone" or "Backing up 12 of 480"), and tap **Go to Photos**.
 
 **Expected result:**
@@ -615,6 +615,7 @@ and has no account session yet.
   so Quark keeps working away from home when remote access is on.
 - After step 5 and 6, phone photo backup is on (#4162), shows a plain progress message, and tapping **Go to Photos**
   lands in **Photos** (`/photos`), not Settings.
+- The mobile data question in step 6 comes before anything is uploaded, and works as in Settings (JN-ST-040).
 - Tapping **Not now** on step 5 skips photo backup for now and still lands in **Photos**.
 - Opening an invitation that is older than 7 days, was canceled by an admin, or has already been used shows
   "This invitation has expired or has already been used. Ask the person who invited you to send a new invitation." with
@@ -631,7 +632,7 @@ and has no account session yet.
   `share_invitation_copy_link`, `share_invitation_copy_code`, `pending_invitation_<id>`,
   `pending_invitation_cancel_<id>`, `sign_in_have_invitation`, `invite_code_input`, `invite_password_field`,
   `invite_confirm_password_field`, `invite_password_submit`, `invite_phrase_ack`, `invite_phrase_continue`,
-  `invite_backup_enable`, `invite_backup_skip`, `invite_backup_progress`, `invite_open_photos`.
+  `invite_backup_enable`, `phone_backup_mobile_data_confirm`, `phone_backup_mobile_data_cancel`, `invite_backup_skip`, `invite_backup_progress`, `invite_open_photos`.
 
 ---
 

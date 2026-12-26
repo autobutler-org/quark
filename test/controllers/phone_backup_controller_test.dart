@@ -574,6 +574,159 @@ void main() {
       expect(quark.landed, hasLength(1));
     });
 
+    group('the mobile data question (#5565)', () {
+      late int asked;
+      setUp(() {
+        asked = 0;
+        phone.add('a');
+        phone.onWifi = false;
+      });
+
+      Future<void> turnOn(PhoneBackupController controller, bool? answer) =>
+          controller.setEnabled(
+            true,
+            pick: (_, initial, _) async => initial,
+            askMobileData: () async {
+              asked++;
+              return answer;
+            },
+          );
+
+      test('uploads nothing until it is answered', () async {
+        phone.onWifi = true;
+        final answer = Completer<bool?>();
+        final controller = build();
+
+        final turningOn = controller.setEnabled(
+          true,
+          pick: (_, initial, _) async => initial,
+          askMobileData: () => answer.future,
+        );
+        await pumpEventQueue();
+        await controller.run();
+
+        expect(settings.enabled, isFalse);
+        expect(quark.created, isEmpty);
+
+        answer.complete(false);
+        await turningOn;
+        await pumpEventQueue();
+        expect(settings.enabled, isTrue);
+        expect(quark.landed, hasLength(1));
+      });
+
+      test('a yes turns Wi-Fi only off and backs up on mobile data', () async {
+        final controller = build();
+
+        await turnOn(controller, true);
+        await pumpEventQueue();
+
+        expect(settings.wifiOnly, isFalse);
+        expect(settings.mobileDataAsked, isTrue);
+        expect(quark.landed, hasLength(1));
+      });
+
+      test('anything else keeps Wi-Fi only on', () async {
+        final controller = build();
+
+        await turnOn(controller, false);
+        await pumpEventQueue();
+
+        expect(settings.enabled, isTrue);
+        expect(settings.wifiOnly, isTrue);
+        expect(settings.mobileDataAsked, isTrue);
+        expect(quark.created, isEmpty);
+        expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+      });
+
+      test('comes once, across off and on and a restart', () async {
+        final first = build();
+        await turnOn(first, true);
+        await first.setEnabled(false, pick: (_, _, _) async => null);
+        await turnOn(first, false);
+        expect(asked, 1);
+
+        await first.setEnabled(false, pick: (_, _, _) async => null);
+        settings = PhoneBackupSettings.fromJson(settings.toJson());
+        final restarted = build();
+        await restarted.load();
+        await turnOn(restarted, false);
+
+        expect(asked, 1);
+        expect(settings.wifiOnly, isFalse);
+      });
+
+      test('comes next time when it could not be shown', () async {
+        final controller = build();
+
+        await turnOn(controller, null);
+        expect(settings.enabled, isTrue);
+        expect(settings.wifiOnly, isTrue);
+        expect(settings.mobileDataAsked, isFalse);
+
+        await turnOn(controller, true);
+        expect(asked, 2);
+        expect(settings.wifiOnly, isFalse);
+      });
+
+      test('a second tap while it is open does not ask again', () async {
+        final answer = Completer<bool?>();
+        final controller = build();
+        Future<void> tap() => controller.setEnabled(
+          true,
+          pick: (_, initial, _) async => initial,
+          askMobileData: () {
+            asked++;
+            return answer.future;
+          },
+        );
+
+        final taps = [tap(), tap()];
+        await pumpEventQueue();
+        answer.complete(true);
+        await Future.wait(taps);
+
+        expect(asked, 1);
+        expect(settings.wifiOnly, isFalse);
+      });
+
+      test('is not asked when the phone refuses access', () async {
+        phone.access = PhoneBackupAccess.denied;
+
+        await turnOn(build(), true);
+
+        expect(asked, 0);
+      });
+
+      test('a yes is dropped when another account signed in', () async {
+        PhoneBackupAccount account = (key: 'quark-ada', home: '/users/ada');
+        final controller = build(account: () => account);
+
+        await controller.setEnabled(
+          true,
+          pick: (_, initial, _) async => initial,
+          askMobileData: () async {
+            account = (key: 'quark-bob', home: '/users/bob');
+            return true;
+          },
+        );
+
+        expect(settings.enabled, isFalse);
+        expect(settings.wifiOnly, isTrue);
+      });
+
+      test('settings stored before it was kept count as asked while backup is '
+          'on or Wi-Fi only is off', () {
+        bool askedFor(Map<String, dynamic> json) =>
+            PhoneBackupSettings.fromJson(json).mobileDataAsked;
+
+        expect(askedFor({'enabled': true, 'wifiOnly': true}), isTrue);
+        expect(askedFor({'enabled': false, 'wifiOnly': false}), isTrue);
+        expect(askedFor({'enabled': false, 'wifiOnly': true}), isFalse);
+        expect(askedFor({}), isFalse);
+      });
+    });
+
     test('stays off when the phone refuses access', () async {
       phone.access = PhoneBackupAccess.denied;
       final controller = build();

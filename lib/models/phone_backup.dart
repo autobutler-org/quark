@@ -18,10 +18,13 @@ class PhoneBackupSettings {
     this.chargingOnly = false,
     this.enabledAt,
     this.toSharedLibrary = false,
+    this.mobileDataAsked = false,
   });
 
   /// Reads what [toJson] wrote. Anything missing or mistyped takes its
-  /// default.
+  /// default. Settings stored before the mobile data question was kept
+  /// (#5565) count as asked when backup was on or **Wi-Fi only** was already
+  /// turned off.
   factory PhoneBackupSettings.fromJson(Map<String, dynamic> json) {
     final enabled = json['enabled'];
     final serial = json['serial'];
@@ -30,6 +33,7 @@ class PhoneBackupSettings {
     final chargingOnly = json['chargingOnly'];
     final enabledAt = json['enabledAt'];
     final toSharedLibrary = json['toSharedLibrary'];
+    final mobileDataAsked = json['mobileDataAsked'];
     return PhoneBackupSettings(
       enabled: enabled is bool && enabled,
       serial: serial is String ? serial : null,
@@ -40,6 +44,9 @@ class PhoneBackupSettings {
           ? DateTime.fromMillisecondsSinceEpoch(enabledAt)
           : null,
       toSharedLibrary: toSharedLibrary is bool && toSharedLibrary,
+      mobileDataAsked: mobileDataAsked is bool
+          ? mobileDataAsked
+          : enabled == true || wifiOnly == false,
     );
   }
 
@@ -71,6 +78,10 @@ class PhoneBackupSettings {
   /// default. The library is on built-in storage, whatever [serial] says.
   final bool toSharedLibrary;
 
+  /// Whether this account has been asked on this phone if backup may use
+  /// mobile data (#5565). It is asked once, however it was answered.
+  final bool mobileDataAsked;
+
   /// A copy with the given fields replaced.
   PhoneBackupSettings copyWith({
     bool? enabled,
@@ -80,6 +91,7 @@ class PhoneBackupSettings {
     bool? chargingOnly,
     DateTime? enabledAt,
     bool? toSharedLibrary,
+    bool? mobileDataAsked,
   }) => PhoneBackupSettings(
     enabled: enabled ?? this.enabled,
     serial: serial ?? this.serial,
@@ -88,6 +100,7 @@ class PhoneBackupSettings {
     chargingOnly: chargingOnly ?? this.chargingOnly,
     enabledAt: enabledAt ?? this.enabledAt,
     toSharedLibrary: toSharedLibrary ?? this.toSharedLibrary,
+    mobileDataAsked: mobileDataAsked ?? this.mobileDataAsked,
   );
 
   /// The stored form.
@@ -99,6 +112,7 @@ class PhoneBackupSettings {
     'chargingOnly': chargingOnly,
     'enabledAt': ?enabledAt?.millisecondsSinceEpoch,
     'toSharedLibrary': toSharedLibrary,
+    'mobileDataAsked': mobileDataAsked,
   };
 }
 
