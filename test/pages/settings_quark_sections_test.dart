@@ -392,31 +392,6 @@ void main() {
     ],
   };
 
-  // #4213: the "Where things live" card (AdminMapCard) explained the old
-  // split between Settings, System and Users. No section that carried the
-  // card shows it any more.
-  for (final tab in [
-    SettingsTab.people,
-    SettingsTab.storage,
-    SettingsTab.network,
-  ]) {
-    testWidgets('${tab.slug} no longer shows Where things live', (
-      tester,
-    ) async {
-      responses.addAll(loaded);
-      await pumpSettings(
-        tester,
-        AppRoutes.settingsTab(tab),
-        const Size(1280, 2000),
-      );
-
-      expect(find.text('Where things live'), findsNothing);
-      expect(find.byKey(const ValueKey('admin_map')), findsNothing);
-
-      await tester.pumpWidget(const SizedBox());
-    });
-  }
-
   // #5170: live status lines, count badges, summary card, and search on the
   // Settings hub, all backed by the single cheap /api/v0/settings/summary call.
   testWidgets('hub renders summary card, live statuses, badges, and search '

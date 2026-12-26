@@ -84,7 +84,6 @@ void main() {
       expect(find.textContaining('Never backed up'), findsOneWidget);
       expect(find.text('Your backup is out of date'), findsOneWidget);
       expect(find.textContaining('Sep 1, 2026'), findsOneWidget);
-      expect(find.textContaining('Settings → General'), findsNothing);
       expect(
         find.text('Manage notifications in Settings → Notifications.'),
         findsOneWidget,

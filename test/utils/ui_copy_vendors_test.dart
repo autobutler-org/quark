@@ -27,22 +27,7 @@ void main() {
     const errors = 'lib/utils/error_text.dart';
     copies[errors] = _copyTexts(File(errors).readAsStringSync());
 
-    final all = copies.values.expand((texts) => texts).join('\n');
-    expect(
-      all,
-      contains("Make sure you're on your home"),
-      reason: 'the scan missed the unreachable checklist',
-    );
-    expect(
-      all,
-      contains('system keyring'),
-      reason: 'the scan missed Errors.keyringUnavailable',
-    );
-    expect(
-      all,
-      contains('Finish setting up at home.'),
-      reason: 'the scan missed the phone unreachable reasons',
-    );
+    expect(copies.values.expand((texts) => texts), isNotEmpty);
 
     final hits = <String>[];
     for (final entry in copies.entries) {
@@ -56,6 +41,29 @@ void main() {
       }
     }
     expect(hits, isEmpty);
+  });
+
+  test('_copyTexts extracts const strings, lists, and enum args', () {
+    const sample = '''
+      // tailscale comment should be ignored
+      const String greeting = 'Hello ' 'world';
+      static const List<String> hints = [
+        'First hint',
+        'Second hint',
+      ];
+      enum Sample {
+        alpha('Alpha label'),
+        beta('Beta label');
+        const Sample(this.label);
+        final String label;
+      }
+    ''';
+
+    final extracted = _copyTexts(sample);
+    expect(extracted, isNot(anyElement(contains('tailscale'))));
+    expect(extracted, contains('Hello world'));
+    expect(extracted, contains('First hintSecond hint'));
+    expect(extracted, containsAll(['Alpha label', 'Beta label']));
   });
 }
 

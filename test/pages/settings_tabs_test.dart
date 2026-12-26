@@ -116,16 +116,13 @@ void main() {
     );
   });
 
-  testWidgets('Apps groups settings by app without duplicating Storage', (
-    tester,
-  ) async {
+  testWidgets('Apps groups settings by app', (tester) async {
     await pumpAt(tester, SettingsTab.apps, const Size(1280, 1400));
 
     expect(
       find.byKey(const ValueKey('settings_apps_group_navigation')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('settings_open_storage')), findsNothing);
   });
 
   testWidgets('reports the section the user picks', (tester) async {

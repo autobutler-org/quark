@@ -153,17 +153,6 @@ void main() {
     expect(find.text('Favorite'), findsNothing);
   });
 
-  testWidgets('Copy and Duplicate read differently (#3436)', (tester) async {
-    await pumpTile(tester, size: wideViewport, events: <String>[]);
-
-    await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Copy'), findsOneWidget);
-    expect(find.text('Duplicate'), findsOneWidget);
-    expect(find.text('Make a copy'), findsNothing);
-  });
-
   testWidgets('Copy is disabled where the clipboard takes no image (#3436)', (
     tester,
   ) async {

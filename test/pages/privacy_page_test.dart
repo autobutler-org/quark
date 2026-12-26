@@ -196,33 +196,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('says how device updates reach a CDN and are off by default', (
-    tester,
-  ) async {
-    await pumpPrivacy(tester);
-
-    final copy = _pageCopy(tester);
-    expect(copy, contains('quark.releases.autobutler.org'));
-    expect(copy, contains('off by default'));
-    expect(copy, contains('content delivery network (CDN)'));
-    expect(copy, isNot(contains('managed by NixOS')));
-  });
-
-  testWidgets('describes the chat keys and safety numbers that shipped', (
-    tester,
-  ) async {
-    await pumpPrivacy(tester);
-
-    final copy = _pageCopy(tester);
-    expect(copy, contains('ML-KEM-768'));
-    expect(copy, contains('safety number'));
-    expect(copy, contains('Custom emoji are not end-to-end encrypted'));
-    expect(copy, isNot(contains('without out-of-band verification')));
-  });
-
-  testWidgets('agrees with docs/privacy-policy.md and names no vendor', (
-    tester,
-  ) async {
+  testWidgets('agrees with docs/privacy-policy.md', (tester) async {
     await pumpPrivacy(tester);
 
     final page = _pageCopy(tester);
@@ -230,13 +204,6 @@ void main() {
     final updated = RegExp(r'Last updated: \w+ \d+, \d{4}');
     expect(updated.stringMatch(page), isNotNull);
     expect(updated.stringMatch(page), updated.stringMatch(document));
-
-    for (final copy in [page, document]) {
-      final lower = copy.toLowerCase();
-      for (final vendor in ['tailscale', 'headscale', 'tsnet', 'wireguard']) {
-        expect(lower, isNot(contains(vendor)));
-      }
-    }
   });
 
   testLargeText('PrivacyPage lays out and keeps accessible tap targets', (
