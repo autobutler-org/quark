@@ -154,6 +154,8 @@ type PurgeExpiredMessagesParams struct {
 type PurgeExpiredMessagesResult struct {
 	// Deleted is how many messages became tombstones.
 	Deleted int
+	// DeletedNotices is how many expired local system notices were pruned.
+	DeletedNotices int
 	// DeletedEvents is how many channel events older than
 	// ChannelEventRetentionDays were trimmed (#5552).
 	DeletedEvents int
@@ -199,7 +201,23 @@ func PurgeExpiredMessages(params PurgeExpiredMessagesParams) (PurgeExpiredMessag
 		if err != nil {
 			result.FailedChannels++
 			log.Printf("[chat] auto-delete in channel %d stopped after %d message(s): %v", channel.ID, deleted, err)
+			continue
 		}
+		prunedNotices, err := params.Database.Queries.DeleteChannelSystemNoticesOlderThan(params.Ctx, db.DeleteChannelSystemNoticesOlderThanParams{
+			ChannelID: channel.ID,
+			Cutoff:    cutoff,
+		})
+		result.DeletedNotices += int(prunedNotices)
+		if err != nil {
+			result.FailedChannels++
+			log.Printf("[chat] auto-delete system notices in channel %d failed: %v", channel.ID, err)
+		}
+	}
+	noticeCutoff := now().Add(-time.Duration(DefaultSystemNoticeRetentionDays) * 24 * time.Hour)
+	prunedGlobal, err := params.Database.Queries.DeleteChatSystemNoticesOlderThan(params.Ctx, noticeCutoff)
+	result.DeletedNotices += int(prunedGlobal)
+	if err != nil {
+		log.Printf("[chat] global system notice retention sweep failed: %v", err)
 	}
 	if err := params.Ctx.Err(); err != nil {
 		return result, err

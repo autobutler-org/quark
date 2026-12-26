@@ -696,9 +696,9 @@ type FilterEventResult struct {
 // It reads only the snapshots it is given, never the database.
 //
 //   - chat_message_created, chat_message_deleted, chat_reaction_changed,
-//     chat_branch_changed, chat_pins_changed, chat_resources_changed and
-//     chat_poll_closed pass only to their audience, the channel's readers:
-//     holders of read_messages, never a delegated manager.
+//     chat_branch_changed, chat_pins_changed, chat_resources_changed,
+//     chat_system_notice and chat_poll_closed pass only to their audience, the
+//     channel's readers: holders of read_messages, never a delegated manager.
 //     chat_poll_answer_changed and chat_poll_answers_changed pass only to the
 //     readers who may see that answer under the poll's settings. Admins get
 //     no pass: a message is for the people in the conversation.
@@ -775,6 +775,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	}
 	if evt.Kind == eventbus.EventChatResourcesChanged {
 		changed, ok := evt.Data.(eventbus.ChatResourcesChanged)
+		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
+	}
+	if evt.Kind == eventbus.EventChatSystemNotice {
+		changed, ok := evt.Data.(eventbus.ChatSystemNoticeChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
 	}
 	if evt.Kind == eventbus.EventChatPollAnswerChanged {

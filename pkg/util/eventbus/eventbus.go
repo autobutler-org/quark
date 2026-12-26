@@ -193,6 +193,11 @@ const (
 	// EventChatResourcesChanged fires when a standing resource is attached to
 	// or removed from a channel (#5537). Data is a ChatResourcesChanged.
 	EventChatResourcesChanged EventKind = "chat_resources_changed"
+	// EventChatSystemNotice fires when the Quark posts a local system notice to
+	// a channel (#3566, #5550). Data is a ChatSystemNoticeChanged. Like a
+	// message or resource event it reaches only the channel's readers, admins
+	// included.
+	EventChatSystemNotice EventKind = "chat_system_notice"
 	// EventChatEmojiChanged fires when a household emoji is added or removed
 	// (#5366). Path and Data are empty: it never says which, only "fetch GET
 	// /chat/emoji again".
@@ -443,6 +448,20 @@ type ChatResourcesChanged struct {
 	ChannelID  int64 `json:"channelId"`
 	ResourceID int64 `json:"resourceId,omitempty"`
 	Added      bool  `json:"added"`
+	// Audience is the channel's readers, the accounts holding read_messages.
+	// It is never sent.
+	Audience []int64 `json:"-"`
+}
+
+// ChatSystemNoticeChanged is the data of a chat_system_notice event (#3566, #5550).
+// Like a message or resource event it reaches only the channel's readers,
+// admins included.
+type ChatSystemNoticeChanged struct {
+	ChannelID int64 `json:"channelId"`
+	NoticeID  int64 `json:"noticeId"`
+	// Notice is the stored row, a chat.SystemNotice, which carries
+	// encrypted: false.
+	Notice any `json:"notice,omitempty"`
 	// Audience is the channel's readers, the accounts holding read_messages.
 	// It is never sent.
 	Audience []int64 `json:"-"`

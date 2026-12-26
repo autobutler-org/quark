@@ -129,6 +129,8 @@ func attachPrivateFields(env *RelayEnvelope, data any) {
 		env.Audience = d.Audience
 	case ChatResourcesChanged:
 		env.Audience = d.Audience
+	case ChatSystemNoticeChanged:
+		env.Audience = d.Audience
 	case ChatPollAnswerChanged:
 		env.Audience = d.Audience
 	case ChatPollAnswersChanged:
@@ -196,6 +198,12 @@ type wireChatBranchChanged struct {
 	MessageID   int64      `json:"messageId"`
 	ReplyCount  int64      `json:"replyCount"`
 	LastReplyAt *time.Time `json:"lastReplyAt,omitempty"`
+}
+
+type wireChatSystemNoticeChanged struct {
+	ChannelID int64           `json:"channelId"`
+	NoticeID  int64           `json:"noticeId"`
+	Notice    json.RawMessage `json:"notice,omitempty"`
 }
 
 func decodeEventData(env RelayEnvelope) (any, error) {
@@ -365,6 +373,20 @@ func decodeEventData(env RelayEnvelope) (any, error) {
 			return nil, err
 		}
 		d.Audience = env.Audience
+		return d, nil
+	case EventChatSystemNotice:
+		var raw wireChatSystemNoticeChanged
+		if err := json.Unmarshal(env.Data, &raw); err != nil {
+			return nil, err
+		}
+		d := ChatSystemNoticeChanged{
+			ChannelID: raw.ChannelID,
+			NoticeID:  raw.NoticeID,
+			Audience:  env.Audience,
+		}
+		if len(raw.Notice) > 0 && string(raw.Notice) != "null" {
+			d.Notice = raw.Notice
+		}
 		return d, nil
 	case EventChatEmojiChanged, EventChatNicknamesChanged, EventChatAreasChanged:
 		return nil, nil

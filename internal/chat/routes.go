@@ -689,6 +689,35 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{401, 403, 404, 429, 500},
 	},
+	"GET /chat/notices/settings": {
+		Summary:     "Get household chat system notice settings",
+		Description: "Returns whether local Quark system notices in chat (#3566, #5550) are enabled (false by default), the configured target channelId and channelName (defaulting to general; channelName is blank for a non-admin outside a private target channel), the per-category toggles (backup, updates, sharing, calendar), and canManage (true for admins).",
+		Tags:        []string{"chat"},
+		Response:    SystemNoticeSettings{},
+		Errors:      []int{401, 403, 500},
+	},
+	"PUT /chat/notices/settings": {
+		Summary:         "Update household chat system notice settings",
+		Description:     "Updates whether local Quark system notices in chat (#3566, #5550) are enabled, which named non-anonymous channel receives them, and which categories (backup, updates, sharing, calendar) post notices. Admin only (403 for non-admins). Direct messages, anonymous channels, and nonexistent channel ids are refused with 400.",
+		Tags:            []string{"chat"},
+		Request:         updateNoticeSettingsBody{},
+		RequestRequired: true,
+		RequestDesc:     "Household system notice settings",
+		Response:        SystemNoticeSettings{},
+		Errors:          []int{400, 401, 403, 429, 500},
+	},
+	"GET /chat/channels/{id}/notices": {
+		Summary:     "List a chat channel's local system notices",
+		Description: "Pages local system notices (#3566, #5550) posted by the Quark itself to the channel, newest first (50 by default, capped at 100). System notices live outside chat_messages, never use a channel key, have no external or webhook ingress, and are always returned with encrypted: false so clients label them distinctly from end-to-end encrypted member messages. Needs read_messages on the channel (404 otherwise, non-member admins and delegated managers included; 400 on direct messages).",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "before", In: "query", Type: "integer", Description: "Page from notices older than this notice id"},
+			{Name: "limit", In: "query", Type: "integer", Description: "At most this many, 50 by default, capped at 100"},
+		},
+		Response: ListSystemNoticesResult{},
+		Errors:   []int{400, 401, 403, 404, 500},
+	},
 	"PUT /chat/messages/{id}/saved": {
 		Summary:     "Save a chat message to the caller's private list",
 		Description: "Adds the message to the caller's saved list (#3562), a list only the caller's own requests read: no route reads another account's, admins included. The Quark stores which message, not its text: the list serves the ciphertext as the channel holds it, for the caller's device to open. Saving one already saved changes nothing. Needs read_messages on the message's channel, and the message must be live and within the history the caller is served there; anything else gets 404, delegated managers and admins included. A change publishes chat_saved_changed with {messageId, channelId, saved} to the caller's own sessions alone.",
@@ -849,6 +878,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/chat/channels/:id/resources", r.listResources),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/resources", r.addResource),
 		serverutil.ApiRoute("DELETE", "/chat/channels/:id/resources/:resourceId", r.removeResource),
+		serverutil.ApiRoute("GET", "/chat/notices/settings", r.getNoticeSettings),
+		serverutil.ApiRoute("PUT", "/chat/notices/settings", r.putNoticeSettings),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/notices", r.listNotices),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/label", r.setLabel),
@@ -1038,6 +1070,13 @@ type addResourceBody struct {
 	Nonce         []byte `json:"nonce"`
 	Signature     []byte `json:"signature,omitempty"`
 	SigningPubKey []byte `json:"signingPubKey,omitempty"`
+}
+
+// updateNoticeSettingsBody configures local Quark system notices in chat (#5550).
+type updateNoticeSettingsBody struct {
+	Enabled    bool                    `json:"enabled"`
+	ChannelID  int64                   `json:"channelId"`
+	Categories *SystemNoticeCategories `json:"categories,omitempty"`
 }
 
 // pollAnswerBody is a poll answer the caller's client padded to 4 KiB and
