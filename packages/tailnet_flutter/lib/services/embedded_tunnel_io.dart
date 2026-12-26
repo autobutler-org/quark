@@ -10,9 +10,10 @@
 ///
 /// iOS, Android, and Linux desktop call into the bridge (#1881, #4097).
 /// macOS, Windows, and web builds report the tunnel unavailable and never
-/// look the symbols up (#2877). The node runs in the foreground only. Coming
-/// back from the background keeps a node that still works and restarts one
-/// that does not (#3882). There is no background mode.
+/// look the symbols up (#2877). The app's node belongs to the foreground.
+/// Coming back from the background keeps a node that still works and restarts
+/// one that does not (#3882). A background run starts a node of its own for as
+/// long as it lasts (#5566).
 library;
 
 import 'dart:async';
@@ -52,6 +53,26 @@ external int _start(
   Pointer<Utf8> upstream,
 );
 
+@Native<
+  Int32 Function(
+    Pointer<Utf8>,
+    Pointer<Utf8>,
+    Pointer<Utf8>,
+    Pointer<Utf8>,
+    Pointer<Utf8>,
+  )
+>(
+  symbol: 'tailnet_start_background',
+  assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
+)
+external int _startBackground(
+  Pointer<Utf8> stateDir,
+  Pointer<Utf8> controlUrl,
+  Pointer<Utf8> authKey,
+  Pointer<Utf8> hostname,
+  Pointer<Utf8> upstream,
+);
+
 @Native<Pointer<Utf8> Function()>(
   symbol: 'tailnet_token',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
@@ -63,6 +84,12 @@ external Pointer<Utf8> _token();
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external void _stop();
+
+@Native<Void Function()>(
+  symbol: 'tailnet_stop_background',
+  assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
+)
+external void _stopBackground();
 
 @Native<Pointer<Utf8> Function()>(
   symbol: 'tailnet_status',
@@ -94,6 +121,7 @@ final _session = TunnelSessionManager(
   rootDir: _rootDir,
   startNative: _startNative,
   stopNative: _stopNative,
+  stopBackgroundNative: _stopBackgroundNative,
   statusNative: _statusNative,
   healthProbe: () => tunnelHealthProbe,
   onStarted: (port, token, _) {
@@ -234,6 +262,21 @@ Future<String?> tunnelProxyUrl(String upstream, {String host = ''}) {
   return _session.proxyUrl(upstream, host: host);
 }
 
+Future<String?> tunnelBackgroundProxyUrl(String upstream, {String host = ''}) {
+  if (!_supported || _inFlutterTest) return Future<String?>.value();
+  return _session.proxyUrl(upstream, host: host, background: true);
+}
+
+Future<void> tunnelStopBackground() {
+  if (!_supported || _inFlutterTest) return Future<void>.value();
+  return _session.stopBackground();
+}
+
+Future<void> tunnelReconnect() {
+  if (!_supported || _inFlutterTest) return Future<void>.value();
+  return _session.resume();
+}
+
 Future<void> tunnelWarm(String upstream, {String host = ''}) {
   if (!_supported || _inFlutterTest) return Future<void>.value();
   return _session.warm(upstream, host: host);
@@ -274,6 +317,7 @@ Future<(int, String, String)> _startNative({
   required String hostname,
   required String upstream,
   required bool allowAlreadyRunning,
+  required bool background,
 }) => Isolate.run(
   () => _startBlocking(
     stateDir: stateDir,
@@ -282,10 +326,14 @@ Future<(int, String, String)> _startNative({
     hostname: hostname,
     upstream: upstream,
     allowAlreadyRunning: allowAlreadyRunning,
+    background: background,
   ),
 );
 
 Future<void> _stopNative() => Isolate.run(_stopBlocking);
+
+/// Waits in the bridge until the background node is gone.
+Future<void> _stopBackgroundNative() => Isolate.run(_stopBackgroundBlocking);
 
 Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
 
@@ -298,10 +346,11 @@ Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
   required String hostname,
   required String upstream,
   required bool allowAlreadyRunning,
+  required bool background,
 }) {
   final port = using((arena) {
     Pointer<Utf8> native(String value) => value.toNativeUtf8(allocator: arena);
-    return _start(
+    return (background ? _startBackground : _start)(
       native(stateDir),
       native(controlUrl),
       native(authKey),
@@ -336,6 +385,8 @@ String _readToken() {
 }
 
 void _stopBlocking() => _stop();
+
+void _stopBackgroundBlocking() => _stopBackground();
 
 Map<String, dynamic> _statusBlocking() => _readStatus();
 

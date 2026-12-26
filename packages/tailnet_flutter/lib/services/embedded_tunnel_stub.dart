@@ -32,6 +32,18 @@ Future<Map<String, dynamic>> tunnelPingJson(int count) async => const {
 Future<String?> tunnelProxyUrl(String upstream, {String host = ''}) async =>
     null;
 
+/// No proxy on this platform.
+Future<String?> tunnelBackgroundProxyUrl(
+  String upstream, {
+  String host = '',
+}) async => null;
+
+/// Does nothing.
+Future<void> tunnelStopBackground() async {}
+
+/// Does nothing.
+Future<void> tunnelReconnect() async {}
+
 /// Does nothing.
 Future<void> tunnelWarm(String upstream, {String host = ''}) async {}
 

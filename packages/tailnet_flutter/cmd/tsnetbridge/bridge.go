@@ -9,8 +9,14 @@
 // Listen, so nothing on the tailnet can reach into the device, and it does not
 // use Server.Loopback, which speaks SOCKS5 only.
 //
-// There is one node per process. The Dart side calls start, stop, and status
-// one at a time; the mutex here still makes a second start fail cleanly.
+// There is one node per process, whichever Flutter engine started it. Each
+// Dart side calls start, stop, and status one at a time; the mutex here still
+// makes a second start fail cleanly.
+//
+// A background run (#5566) starts its node with Config.Background and ends it
+// with StopBackground, which leaves alone a node anybody else started. A start
+// from the app takes over from a background one: it shuts that node first and
+// waits until it is gone, so two never run from the same state directory.
 package main
 
 import (
@@ -47,6 +53,8 @@ type Config struct {
 	Hostname   string
 	Upstream   string
 	Dial       DialFunc
+	// Background marks a node a background run starts for itself.
+	Background bool
 }
 
 // NodeStatus is the JSON tailnet_status returns.
@@ -77,29 +85,57 @@ var (
 	proxyDial DialFunc
 	// epoch bumps on Stop so a start that loses the race closes what it opened.
 	epoch uint64
+	// startEpoch is the epoch of the start going on, or of the last one.
+	startEpoch uint64
+	// cancelStart ends the start going on, nil when there is none.
+	cancelStart context.CancelFunc
+	// background says the node, or the start going on, is a background run's.
+	background bool
+	// closing counts the nodes being shut down with mu released.
+	closing int
+	// changed wakes a start or stop waiting for a node to go.
+	changed = sync.NewCond(&mu)
+	// joinTailnet is upNode; tests replace it so they never join a tailnet.
+	joinTailnet = upNode
 )
 
 // Start joins the tailnet, unless Config.Dial is set, and serves the proxy.
 // It returns the proxy port and the token every request must carry in
-// TokenHeader. A second start without a stop fails.
+// TokenHeader. A second start without a stop fails, except that a start that is
+// not in the background replaces a background node or start.
 func Start(cfg Config) (int, string, error) {
 	mu.Lock()
+	for {
+		if background && !cfg.Background {
+			stopLocked()
+			continue
+		}
+		if closing == 0 && !startStopped() {
+			break
+		}
+		changed.Wait()
+	}
 	if node != nil || proxy != nil || starting {
 		mu.Unlock()
 		return 0, "", errors.New("tsnet bridge is already running; stop it first")
 	}
 	starting = true
+	background = cfg.Background
 	lastErr = ""
 	resetDiag()
 	epoch++
 	myEpoch := epoch
+	startEpoch = myEpoch
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelStart = cancel
 	mu.Unlock()
 
 	dial := cfg.Dial
 	var n *tsnet.Server
 	var err error
 	if dial == nil {
-		n, dial, err = upNode(cfg)
+		n, dial, err = joinTailnet(ctx, cfg)
 	}
 	var srv *http.Server
 	var p int
@@ -110,14 +146,16 @@ func Start(cfg Config) (int, string, error) {
 
 	mu.Lock()
 	defer mu.Unlock()
+	defer changed.Broadcast()
+	starting = false
+	cancelStart = nil
 	if epoch != myEpoch {
 		closePair(n, srv)
-		starting = false
 		return 0, "", errors.New("tsnet bridge stopped before it finished starting")
 	}
-	starting = false
 	if err != nil {
 		closePair(n, srv)
+		background = false
 		lastErr = err.Error()
 		return 0, "", err
 	}
@@ -138,16 +176,49 @@ func Token() string {
 	return token
 }
 
-// Stop shuts the proxy and the node down. Stopping a stopped bridge is a no-op.
+// Stop shuts the proxy and the node down, and ends a start that is going on.
+// Stopping a stopped bridge is a no-op.
 func Stop() error {
 	mu.Lock()
+	defer mu.Unlock()
+	stopLocked()
+	return nil
+}
+
+// StopBackground shuts down the node a background run started, or ends its
+// start, and returns once it is gone. It does nothing to a node the app
+// started, including one that took over from the background.
+func StopBackground() {
+	mu.Lock()
+	defer mu.Unlock()
+	if background {
+		stopLocked()
+	}
+	for startStopped() {
+		changed.Wait()
+	}
+}
+
+// startStopped says a start is still winding down after a stop. mu is held.
+func startStopped() bool { return starting && startEpoch != epoch }
+
+// stopLocked is Stop with mu held. It releases mu while the node closes, which
+// can take a moment, and holds it again on return.
+func stopLocked() {
 	n, srv := node, proxy
 	node, proxy, port, token = nil, nil, 0, ""
 	upstream, proxyDial = "", nil
+	background = false
 	epoch++
+	if cancelStart != nil {
+		cancelStart()
+	}
+	closing++
 	mu.Unlock()
 	closePair(n, srv)
-	return nil
+	mu.Lock()
+	closing--
+	changed.Broadcast()
 }
 
 // Status reports the node and the proxy port.
@@ -196,7 +267,7 @@ func statusJSON() string {
 	return string(b)
 }
 
-func upNode(cfg Config) (*tsnet.Server, DialFunc, error) {
+func upNode(parent context.Context, cfg Config) (*tsnet.Server, DialFunc, error) {
 	// The library uploads diagnostic logs and client metrics to its vendor
 	// from the moment a node starts until the coordination server's first
 	// map response, and for the life of the process if that response never
@@ -219,7 +290,7 @@ func upNode(cfg Config) (*tsnet.Server, DialFunc, error) {
 		Logf:       silent,
 		UserLogf:   silent,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), upTimeout)
+	ctx, cancel := context.WithTimeout(parent, upTimeout)
 	defer cancel()
 	if _, err := srv.Up(ctx); err != nil {
 		_ = srv.Close()

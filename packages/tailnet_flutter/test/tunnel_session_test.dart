@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,7 @@ typedef _StartCall = ({
   String hostname,
   String upstream,
   bool allowAlreadyRunning,
+  bool background,
 });
 
 void main() {
@@ -31,6 +33,9 @@ void main() {
   late (int, String, String) Function(_StartCall call)? onStart;
   late bool probeHealthy;
   late int hostSequence;
+  late int backgroundStops;
+  late void Function()? onBackgroundStop;
+  late Completer<void>? startGate;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('tunnel_session_test_');
@@ -44,6 +49,9 @@ void main() {
     onStart = null;
     probeHealthy = true;
     hostSequence = 0;
+    backgroundStops = 0;
+    onBackgroundStop = null;
+    startGate = null;
   });
 
   TunnelSessionManager buildManager({
@@ -70,6 +78,7 @@ void main() {
             required String hostname,
             required String upstream,
             required bool allowAlreadyRunning,
+            required bool background,
           }) async {
             final call = (
               stateDir: stateDir,
@@ -78,8 +87,10 @@ void main() {
               hostname: hostname,
               upstream: upstream,
               allowAlreadyRunning: allowAlreadyRunning,
+              background: background,
             );
             starts.add(call);
+            if (startGate case final gate?) await gate.future;
             final override = onStart?.call(call);
             if (override != null) {
               if (override.$1 > 0) {
@@ -97,6 +108,10 @@ void main() {
       stopNative: () async {
         stops++;
         nativeRunning = false;
+      },
+      stopBackgroundNative: () async {
+        backgroundStops++;
+        onBackgroundStop?.call();
       },
     );
   }
@@ -405,4 +420,114 @@ void main() {
       expect(fileMode, 0x180, reason: '${configFile.path} should be 0600');
     },
   );
+
+  group('a background run (#5566)', () {
+    /// Leaves a node's state on disk for [hostA], as an earlier run of the app
+    /// that paired would have, and none running.
+    Future<void> paired() async {
+      final app = buildManager();
+      await app.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      await app.warm('');
+      starts.clear();
+      stops = 0;
+    }
+
+    test('starts its own node and stops only that', () async {
+      await paired();
+      final manager = buildManager();
+
+      final url = await manager.proxyUrl(
+        upstreamA,
+        host: hostA,
+        background: true,
+      );
+      expect(url, 'http://127.0.0.1:${manager.port}');
+      expect(starts.single.background, isTrue);
+
+      await manager.stopBackground();
+      expect(manager.running, isFalse);
+      expect(backgroundStops, greaterThan(0));
+      expect(stops, 0, reason: 'the plain stop would end the app\'s node too');
+    });
+
+    test('is never started for a phone that has not paired', () async {
+      final manager = buildManager();
+      expect(
+        await manager.proxyUrl(upstreamA, host: hostA, background: true),
+        isNull,
+      );
+      expect(starts, isEmpty);
+    });
+
+    test('leaves this manager\'s own foreground node running', () async {
+      await paired();
+      final manager = buildManager();
+      final own = await manager.proxyUrl(upstreamA, host: hostA);
+
+      expect(
+        await manager.proxyUrl(upstreamA, host: hostA, background: true),
+        own,
+      );
+      await manager.stopBackground();
+
+      expect(starts, hasLength(1));
+      expect(manager.running, isTrue);
+    });
+
+    test('the app starts its own node over a background one', () async {
+      await paired();
+      final manager = buildManager();
+      await manager.proxyUrl(upstreamA, host: hostA, background: true);
+
+      await manager.proxyUrl(upstreamA, host: hostA);
+
+      expect(starts.map((s) => s.background), [true, false]);
+    });
+
+    test('a stop reaches a start that is still connecting', () async {
+      await paired();
+      final gate = startGate = Completer<void>();
+      onStart = (_) => (-1, 'stopped', '');
+      onBackgroundStop = () {
+        if (starts.isNotEmpty && !gate.isCompleted) gate.complete();
+      };
+      final manager = buildManager();
+      final url = manager.proxyUrl(upstreamA, host: hostA, background: true);
+      while (starts.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+
+      await manager.stopBackground();
+
+      expect(await url, isNull);
+      expect(manager.running, isFalse);
+    });
+
+    test('a stop keeps a queued start from beginning', () async {
+      await paired();
+      final manager = buildManager();
+      final url = manager.proxyUrl(upstreamA, host: hostA, background: true);
+      await manager.stopBackground();
+      expect(await url, isNull);
+      expect(starts, isEmpty);
+    });
+
+    test('is stopped before the saved state is deleted', () async {
+      await paired();
+      final manager = buildManager();
+      final dir = TunnelSessionManager.hostDir(root, hostA);
+      var existed = false;
+      onBackgroundStop = () => existed = dir.existsSync();
+
+      await manager.forget(host: hostA);
+
+      expect(existed, isTrue);
+      expect(dir.existsSync(), isFalse);
+    });
+  });
 }
