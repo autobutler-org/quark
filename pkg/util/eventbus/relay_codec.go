@@ -357,6 +357,8 @@ func decodeEventData(env RelayEnvelope) (any, error) {
 		}
 		d.Audience = env.Audience
 		return d, nil
+	case EventChatEmojiChanged, EventChatNicknamesChanged, EventChatAreasChanged:
+		return nil, nil
 	case EventChatTyping:
 		var d ChatTyping
 		if err := json.Unmarshal(env.Data, &d); err != nil {

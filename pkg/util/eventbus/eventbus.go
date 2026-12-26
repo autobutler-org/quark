@@ -198,6 +198,11 @@ const (
 	// cleared (#5386). Path and Data are empty: it goes to everyone and never
 	// says whose, only "fetch GET /chat/nicknames again".
 	EventChatNicknamesChanged EventKind = "chat_nicknames_changed"
+	// EventChatAreasChanged fires when household chat channel areas are
+	// created, renamed, reordered or deleted, or when a channel moves between
+	// areas (#3560, #5535). Path and Data are empty: it carries no area names
+	// or ids, only "fetch GET /chat/areas again".
+	EventChatAreasChanged EventKind = "chat_areas_changed"
 	// EventChatTyping fires when a member says they are typing in a channel
 	// (#2426). Data is a ChatTyping. Nothing about it is stored or logged.
 	EventChatTyping EventKind = "chat_typing"

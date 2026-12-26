@@ -1,6 +1,8 @@
 package chat
 
 import (
+	"bytes"
+	"encoding/json"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -21,13 +23,15 @@ func (r *router) createChannel(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(ErrInvalidName)
 	}
 	result, err := CreateChannel(CreateChannelParams{
-		Ctx:       c.Request.Context(),
-		Database:  r.deps.Database,
-		EventBus:  r.deps.EventBus,
-		Principal: principal,
-		Name:      body.Name,
-		Topic:     body.Topic,
-		Anonymous: body.Anonymous,
+		Ctx:          c.Request.Context(),
+		Database:     r.deps.Database,
+		EventBus:     r.deps.EventBus,
+		Principal:    principal,
+		Name:         body.Name,
+		Topic:        body.Topic,
+		Anonymous:    body.Anonymous,
+		AreaID:       body.AreaID,
+		AreaPosition: body.AreaPosition,
 	})
 	if err != nil {
 		return chatError(err)
@@ -83,9 +87,20 @@ func (r *router) updateChannel(c *gin.Context) *serverutil.Response {
 	if failed != nil {
 		return failed
 	}
-	var body updateChannelBody
-	if err := c.ShouldBindJSON(&body); err != nil {
+	rawBody, err := c.GetRawData()
+	if err != nil {
 		return serverutil.BadRequest(ErrInvalidName)
+	}
+	var body updateChannelBody
+	if err := json.Unmarshal(rawBody, &body); err != nil {
+		return serverutil.BadRequest(ErrInvalidName)
+	}
+	clearArea := body.ClearArea
+	var rawFields map[string]json.RawMessage
+	if json.Unmarshal(rawBody, &rawFields) == nil {
+		if rawArea, present := rawFields["areaId"]; present && bytes.Equal(bytes.TrimSpace(rawArea), []byte("null")) {
+			clearArea = true
+		}
 	}
 	result, err := UpdateChannel(UpdateChannelParams{
 		Ctx:             c.Request.Context(),
@@ -97,6 +112,9 @@ func (r *router) updateChannel(c *gin.Context) *serverutil.Response {
 		Topic:           body.Topic,
 		SlowModeSeconds: body.SlowModeSeconds,
 		HideHistory:     body.HideHistory,
+		AreaID:          body.AreaID,
+		ClearArea:       clearArea,
+		AreaPosition:    body.AreaPosition,
 	})
 	if err != nil {
 		return chatError(err)

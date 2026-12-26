@@ -243,6 +243,8 @@ type Querier interface {
 	// CreateChatChannel adds a channel to the Quark's one server. anonymous is 1
 	// for an anonymous channel (#2949), and never changes afterward.
 	CreateChatChannel(ctx context.Context, arg CreateChatChannelParams) (ChatChannel, error)
+	// CreateChatChannelArea appends a new area at the next position on server_id.
+	CreateChatChannelArea(ctx context.Context, arg CreateChatChannelAreaParams) (ChatChannelArea, error)
 	CreateChatChannelEvent(ctx context.Context, arg CreateChatChannelEventParams) (ChatChannelEvent, error)
 	CreateChatChannelKey(ctx context.Context, arg CreateChatChannelKeyParams) (ChatChannelKey, error)
 	// CreateChatChannelPseudonym gives an account its pseudonym in a channel
@@ -378,6 +380,7 @@ type Querier interface {
 	// DeleteChatChannel drops a channel and, by ON DELETE CASCADE, its members.
 	// The default channel is never deleted.
 	DeleteChatChannel(ctx context.Context, id int64) (int64, error)
+	DeleteChatChannelArea(ctx context.Context, id int64) (int64, error)
 	DeleteChatChannelGroupMember(ctx context.Context, arg DeleteChatChannelGroupMemberParams) (int64, error)
 	// DeleteChatChannelJoin drops the join point of an account no longer in a
 	// channel, so coming back starts from a new one.
@@ -720,6 +723,7 @@ type Querier interface {
 	GetChatAttachment(ctx context.Context, id string) (ChatAttachment, error)
 	GetChatBranchReadMarker(ctx context.Context, arg GetChatBranchReadMarkerParams) (int64, error)
 	GetChatChannel(ctx context.Context, id int64) (ChatChannel, error)
+	GetChatChannelArea(ctx context.Context, id int64) (ChatChannelArea, error)
 	GetChatChannelEvent(ctx context.Context, arg GetChatChannelEventParams) (ChatChannelEvent, error)
 	// GetChatChannelJoinVersion is one account's first key version on a channel
 	// that hides its history.
@@ -740,6 +744,8 @@ type Querier interface {
 	GetChatPoll(ctx context.Context, messageID int64) (ChatPoll, error)
 	GetChatReaction(ctx context.Context, id int64) (ChatReaction, error)
 	GetChatReadMarker(ctx context.Context, arg GetChatReadMarkerParams) (int64, error)
+	// GetChatServerID returns the Quark's single chat server id.
+	GetChatServerID(ctx context.Context) (int64, error)
 	GetConnectedDevice(ctx context.Context, id int64) (ConnectedDevice, error)
 	GetDefaultCalendar(ctx context.Context) (Calendar, error)
 	GetDeviceName(ctx context.Context, deviceSerial string) (string, error)
@@ -1104,6 +1110,8 @@ type Querier interface {
 	// where the next begins. ponytail: it groups every reply in the channel to
 	// page them; a (channel_id, root_id) index if a channel's replies grow large.
 	ListChatBranchesBefore(ctx context.Context, arg ListChatBranchesBeforeParams) ([]ListChatBranchesBeforeRow, error)
+	// ListChatChannelAreas lists every area on a chat server in display order.
+	ListChatChannelAreas(ctx context.Context, serverID int64) ([]ChatChannelArea, error)
 	// ListChatChannelEvents pages a channel's events oldest first, after an id.
 	ListChatChannelEvents(ctx context.Context, arg ListChatChannelEventsParams) ([]ChatChannelEvent, error)
 	// ListChatChannelGroupUsers expands each group row on a channel into the
@@ -1538,6 +1546,9 @@ type Querier interface {
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	// ListVaultItems returns every item of an account, oldest first.
 	ListVaultItems(ctx context.Context, userID int64) ([]VaultItem, error)
+	// ListVisibleChatChannelAreasForUser lists only areas on a chat server that
+	// hold at least one named channel visible to user_id (#3560, #5535).
+	ListVisibleChatChannelAreasForUser(ctx context.Context, arg ListVisibleChatChannelAreasForUserParams) ([]ChatChannelArea, error)
 	// LockActiveAdmins changes nothing: it is a no-op UPDATE run for the row locks
 	// it takes, as the first statement of a transaction that may take away an
 	// active admin (#3171). PostgreSQL makes a second such transaction wait here
@@ -1582,6 +1593,9 @@ type Querier interface {
 	// in different tables, so no constraint can. It is the last lock a
 	// transaction takes.
 	LockChatNames(ctx context.Context) error
+	// LockChatServerForAreas locks the Quark's chat server row so concurrent area
+	// creates and reorders assign contiguous, deterministic positions (#5535).
+	LockChatServerForAreas(ctx context.Context) (int64, error)
 	// LockFeedPublish serializes publishing url until the transaction ends, so
 	// two admins publishing one address at once cannot both pass
 	// PublishedFeedHasURL. Every publish runs it first.
@@ -1859,6 +1873,7 @@ type Querier interface {
 	RemovePhotoTagItem(ctx context.Context, arg RemovePhotoTagItemParams) error
 	RenameAlbum(ctx context.Context, arg RenameAlbumParams) (PhotoAlbum, error)
 	RenameBookCollection(ctx context.Context, arg RenameBookCollectionParams) (BookCollection, error)
+	RenameChatChannelArea(ctx context.Context, arg RenameChatChannelAreaParams) (ChatChannelArea, error)
 	RenameGroup(ctx context.Context, arg RenameGroupParams) (Group, error)
 	RenameIndexedEntry(ctx context.Context, arg RenameIndexedEntryParams) (int64, error)
 	RenamePhotoTag(ctx context.Context, arg RenamePhotoTagParams) (PhotoTag, error)
@@ -1873,6 +1888,9 @@ type Querier interface {
 	// per-link photo count and total byte caps. Returns zero rows when refused so
 	// concurrent uploads cannot race past either limit.
 	ReserveGuestUploadQuota(ctx context.Context, arg ReserveGuestUploadQuotaParams) (int64, error)
+	// ResetChatChannelsAreaPosition resets area_position on channels in an area
+	// before the area is deleted so ungrouped channels revert cleanly to 0.
+	ResetChatChannelsAreaPosition(ctx context.Context, areaID sql.NullInt64) error
 	// The accounts a calendar event may name (#4833), found by username. A
 	// pending account is not one yet.
 	ResolveCalendarPeople(ctx context.Context, usernames string) ([]ResolveCalendarPeopleRow, error)
@@ -1952,6 +1970,7 @@ type Querier interface {
 	// (#4349), named by its root, forward, never backward, as SetChatReadMarker
 	// does for a channel.
 	SetChatBranchReadMarker(ctx context.Context, arg SetChatBranchReadMarkerParams) (int64, error)
+	SetChatChannelAreaPosition(ctx context.Context, arg SetChatChannelAreaPositionParams) error
 	// SetChatChannelGroupMember gives a group a set on a channel, replacing the
 	// set any earlier row for it carried.
 	SetChatChannelGroupMember(ctx context.Context, arg SetChatChannelGroupMemberParams) error
@@ -2105,8 +2124,7 @@ type Querier interface {
 	// carries, and names the event by its id (#4878). The reminder and color are
 	// Quark's own and stay as they were.
 	UpdateCalendarEventFromICal(ctx context.Context, arg UpdateCalendarEventFromICalParams) error
-	// UpdateChatChannel sets a channel's name, topic and slow mode, which is the
-	// seconds each member waits between two posts, 0 for off (#4434).
+	// UpdateChatChannel sets a channel's name, topic, slow mode and area (#4434, #5535).
 	UpdateChatChannel(ctx context.Context, arg UpdateChatChannelParams) (ChatChannel, error)
 	// UpdateFeed renames a feed the account sees, moves it to another folder, or
 	// updates its notification mode. A feed the account does not see updates
@@ -2232,6 +2250,10 @@ type Querier interface {
 	// UpsertVaultItem inserts or replaces one item inside an atomic manifest
 	// commit transaction (#3617, #3703).
 	UpsertVaultItem(ctx context.Context, arg UpsertVaultItemParams) (VaultItem, error)
+	// UserHasChatChannelPermission reports whether an account holds every bit of
+	// perm_mask on at least one named channel on the server, directly, through a
+	// group, or through everyone (#3560, #5535).
+	UserHasChatChannelPermission(ctx context.Context, arg UserHasChatChannelPermissionParams) (bool, error)
 }
 
 var _ Querier = (*Queries)(nil)
