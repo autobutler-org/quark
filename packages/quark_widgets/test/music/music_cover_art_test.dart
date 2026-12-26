@@ -47,28 +47,4 @@ void main() {
     expect(find.byIcon(QuarkIcons.disc_full), findsNothing);
     expect(find.bySemanticsLabel('Cover for Kind of Blue'), findsOneWidget);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: placeholder colors come from tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const Center(
-          child: SizedBox.square(dimension: 120, child: MusicCoverArt()),
-        ),
-        brightness: brightness,
-      );
-
-      final box = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('music_cover_surface')),
-      );
-      expect((box.decoration as BoxDecoration).color, tokens.sidebar);
-      expect(
-        tester.widget<Icon>(find.byIcon(QuarkIcons.disc_full)).color,
-        tokens.mutedForeground,
-      );
-    });
-  }
 }

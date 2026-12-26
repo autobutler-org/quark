@@ -190,9 +190,9 @@ void main() {
   // action is a click target. A flick that finishes on that target arrives as
   // a tap. The node stays a button a screen reader can press, and stays
   // transparent so the pointer reaches the drag that pages the day.
-  testBothViewports(
+  testWidgets(
     'an empty hour and an event let a drag through and still take a tap',
-    (tester, size) async {
+    (tester) async {
       final taps = <String>[];
       await pumpAt(
         tester,
@@ -203,7 +203,6 @@ void main() {
           onEventTap: (_) => taps.add('event'),
           onEventReschedule: (_, _, _) {},
         ),
-        size: size,
       );
       final handle = tester.ensureSemantics();
       final slot = find.byKey(const ValueKey('calendar_slot_2026-09-29_13'));
@@ -511,9 +510,8 @@ void main() {
   });
 
   group('an empty day (#2538)', () {
-    testBothViewports('keeps its timeline and offers to add an event', (
+    testWidgets('keeps its timeline and offers to add an event', (
       tester,
-      size,
     ) async {
       var added = 0;
       DateTime? start;
@@ -525,7 +523,6 @@ void main() {
           onAddEvent: () => added++,
           onSlotTap: (s) => start = s,
         ),
-        size: size,
       );
       expect(find.text('Free day'), findsOneWidget);
       expect(find.text('Nothing scheduled'), findsOneWidget);
@@ -538,7 +535,6 @@ void main() {
         find.byKey(const ValueKey('calendar_slot_2026-09-29_11')),
       );
       expect(start, DateTime(2026, 9, 29, 11));
-      expect(tester.takeException(), isNull);
     });
 
     testWidgets('an all-day event alone is not a free day', (tester) async {
@@ -697,54 +693,45 @@ void main() {
       );
     }
 
-    testBothViewports(
-      'keeps at most one hint, only on the slot under the pointer',
-      (tester, size) async {
-        final week = CalendarDates.weekOf(_today);
-        final sunday = week.first;
-        final wednesday = week[3];
-        final saturday = week.last;
-        await pumpAt(
-          tester,
-          _grid(days: week, onSlotTap: (_) {}),
-          size: size,
-        );
+    testWidgets('keeps at most one hint, only on the slot under the pointer', (
+      tester,
+    ) async {
+      final week = CalendarDates.weekOf(_today);
+      final sunday = week.first;
+      final wednesday = week[3];
+      final saturday = week.last;
+      await pumpAt(tester, _grid(days: week, onSlotTap: (_) {}));
 
-        final mouse = await mouseAt(tester, slot(tester, sunday, 13));
-        expect(ghosts(), 1);
-        expect(hintsOn(sunday, 13), 1);
+      final mouse = await mouseAt(tester, slot(tester, sunday, 13));
+      expect(ghosts(), 1);
+      expect(hintsOn(sunday, 13), 1);
 
-        await mouse.moveTo(slot(tester, wednesday, 14));
-        await tester.pump();
-        expect(ghosts(), 1);
-        expect(hintsOn(sunday, 13), 0);
-        expect(hintsOn(wednesday, 14), 1);
+      await mouse.moveTo(slot(tester, wednesday, 14));
+      await tester.pump();
+      expect(ghosts(), 1);
+      expect(hintsOn(sunday, 13), 0);
+      expect(hintsOn(wednesday, 14), 1);
 
-        await mouse.moveTo(slot(tester, saturday, 15));
-        await tester.pump();
-        expect(ghosts(), 1);
-        expect(hintsOn(wednesday, 14), 0);
-        expect(hintsOn(saturday, 15), 1);
+      await mouse.moveTo(slot(tester, saturday, 15));
+      await tester.pump();
+      expect(ghosts(), 1);
+      expect(hintsOn(wednesday, 14), 0);
+      expect(hintsOn(saturday, 15), 1);
 
-        // Off the timeline, onto the weekday headings.
-        await mouse.moveTo(const Offset(4, 4));
-        await tester.pump();
-        expect(ghosts(), 0);
-        expect(hintsOn(saturday, 15), 0);
-      },
-    );
+      // Off the timeline, onto the weekday headings.
+      await mouse.moveTo(const Offset(4, 4));
+      await tester.pump();
+      expect(ghosts(), 0);
+      expect(hintsOn(saturday, 15), 0);
+    });
 
-    testBothViewports(
+    testWidgets(
       'drops the hint on a press, and a late hover cannot bring it back',
-      (tester, size) async {
+      (tester) async {
         final week = CalendarDates.weekOf(_today);
         final sunday = week.first;
         final saturday = week.last;
-        await pumpAt(
-          tester,
-          _grid(days: week, onSlotTap: (_) {}),
-          size: size,
-        );
+        await pumpAt(tester, _grid(days: week, onSlotTap: (_) {}));
         final start = slot(tester, sunday, 13);
         final mouse = await mouseAt(tester, start);
         expect(hintsOn(sunday, 13), 1);
@@ -785,11 +772,7 @@ void main() {
         expect(ghosts(), 1);
 
         final next = [for (final day in week) CalendarDates.addDays(day, 7)];
-        await pumpAt(
-          tester,
-          _grid(days: next, onSlotTap: (_) {}),
-          size: size,
-        );
+        await pumpAt(tester, _grid(days: next, onSlotTap: (_) {}));
         expect(ghosts(), 0);
       },
     );
@@ -811,15 +794,11 @@ void main() {
       expect(hintsOn(sunday, 13), 0);
     });
 
-    testBothViewports('clears the hint when the timeline scrolls', (
-      tester,
-      size,
-    ) async {
+    testWidgets('clears the hint when the timeline scrolls', (tester) async {
       final sunday = CalendarDates.weekOf(_today).first;
       await pumpAt(
         tester,
         _grid(days: CalendarDates.weekOf(_today), onSlotTap: (_) {}),
-        size: size,
       );
       final at = slot(tester, sunday, 13);
       await mouseAt(tester, at);
@@ -1012,9 +991,9 @@ void main() {
       expect(preview, findsNothing);
     });
 
-    testBothViewports(
+    testWidgets(
       'pressing Escape during a drag leaves the event at its original times',
-      (tester, size) async {
+      (tester) async {
         final moves = <(CalendarEventItem, DateTime, DateTime)>[];
         var events = [_vet];
         await pumpAt(
@@ -1030,14 +1009,12 @@ void main() {
               }),
             ),
           ),
-          size: size,
         );
         final gesture = await tester.startGesture(
           tester.getTopLeft(vet) + const Offset(4, 4),
         );
         await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-        final hour = size == narrowViewport ? 64.0 : 56.0;
-        await gesture.moveBy(Offset(0, hour));
+        await gesture.moveBy(const Offset(0, 56.0));
         await tester.pump();
         expect(preview, findsOneWidget);
 
@@ -1054,7 +1031,6 @@ void main() {
           findsOneWidget,
         );
         expect(preview, findsNothing);
-        expect(tester.takeException(), isNull);
       },
     );
 

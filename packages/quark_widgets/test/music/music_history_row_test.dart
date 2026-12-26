@@ -114,31 +114,4 @@ void main() {
     );
     expect(tapped, [_feelingGood]);
   });
-
-  for (final brightness in [Brightness.dark, Brightness.light]) {
-    testWidgets('$brightness: text and border follow active QuarkTokens', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        MusicHistoryRow(
-          title: 'Recently played',
-          icon: QuarkIcons.history,
-          keyPrefix: 'music_recent',
-          items: const [_soWhat],
-          onTap: (_) {},
-        ),
-        brightness: brightness,
-      );
-      final tokens = brightness == Brightness.dark
-          ? QuarkTokens.dark
-          : QuarkTokens.light;
-
-      expect(
-        tester.widget<Text>(find.text('Recently played')).style?.color,
-        tokens.mutedForeground,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  }
 }

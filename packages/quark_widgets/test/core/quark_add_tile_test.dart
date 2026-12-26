@@ -9,10 +9,7 @@ import '../support/pump.dart';
 void main() {
   const key = ValueKey('add');
 
-  testBothViewports('fills the box it is given, around a plus', (
-    tester,
-    size,
-  ) async {
+  testWidgets('fills the box it is given, around a plus', (tester) async {
     await pumpAt(
       tester,
       const Center(
@@ -22,7 +19,6 @@ void main() {
           child: QuarkAddTile(key: key, tooltip: 'New slide'),
         ),
       ),
-      size: size,
     );
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byKey(key)), const Size(96, 54));

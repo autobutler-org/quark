@@ -50,25 +50,4 @@ void main() {
 
     expect(find.byKey(const ValueKey('music_scan')), findsNothing);
   });
-
-  for (final (brightness, tokens) in [
-    (Brightness.dark, QuarkTokens.dark),
-    (Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$brightness: scanning copy uses tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const MusicLibraryEmptyState(isScanning: true),
-        brightness: brightness,
-      );
-
-      expect(
-        tester
-            .widget<Text>(find.text('Looking for audio files on your devices.'))
-            .style
-            ?.color,
-        tokens.mutedForeground,
-      );
-    });
-  }
 }

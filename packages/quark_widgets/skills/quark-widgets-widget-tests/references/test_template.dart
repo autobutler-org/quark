@@ -126,38 +126,15 @@ void main() {
     }
   });
 
-  // 5. Both token sets render, and the colors come from the tokens.
+  // 5. Token compliance is enforced globally by `test/gallery_tokens_test.dart`
+  //    for every widget registered in `gallery/registry.dart`. Add a local
+  //    dark/light token check only for gallery-exempt widgets or non-default
+  //    states absent from the registry.
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const ThingList(items: threeThings),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final box = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('thing_row_a')),
-      );
-      expect((box.decoration as BoxDecoration).color, tokens.card);
-    });
-  }
-
-  // 6. Icon-only buttons name themselves.
-
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, const ThingList(items: threeThings));
-
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull, reason: 'an icon alone says nothing');
-    }
-  });
+  // 6. Icon-only button tooltips are enforced globally by
+  //    `test/gallery_a11y_test.dart` (`labeledTapTargetGuideline`). Add a local
+  //    tooltip check only for gallery-exempt widgets or states absent from the
+  //    registry.
 
   // 7. Long text and many items do not overflow.
 

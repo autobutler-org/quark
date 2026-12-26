@@ -156,15 +156,6 @@ void main() {
     });
   }
 
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, viewer(), size: narrowViewport);
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
-  });
-
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(tester, viewer(), size: size);
     await expectTapTargetGuidelines(tester);

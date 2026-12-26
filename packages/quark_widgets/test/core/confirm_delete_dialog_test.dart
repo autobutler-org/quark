@@ -104,26 +104,6 @@ void main() {
     expect(events, ['confirm']);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the confirm button wears the error color', (
-      tester,
-    ) async {
-      await pumpAt(tester, dialog([]), brightness: brightness);
-
-      expect(tester.takeException(), isNull);
-      final button = tester.widget<FilledButton>(
-        find.byKey(const ValueKey('delete_user_confirm')),
-      );
-      expect(
-        button.style?.backgroundColor?.resolve(const <WidgetState>{}),
-        tokens.error,
-      );
-    });
-  }
-
   testBothViewports('shows caller content in place of a sentence', (
     tester,
     size,

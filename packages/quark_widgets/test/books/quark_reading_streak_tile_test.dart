@@ -57,23 +57,4 @@ void main() {
     expect(find.text('365 days'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: card reads colors from QuarkTokens', (tester) async {
-      await pumpAt(
-        tester,
-        const QuarkReadingStreakTile(currentDays: 2, longestDays: 7),
-        brightness: brightness,
-      );
-
-      final card = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('reading_streak_tile')),
-      );
-      expect((card.decoration as BoxDecoration).color, tokens.card);
-      expect(tester.takeException(), isNull);
-    });
-  }
 }

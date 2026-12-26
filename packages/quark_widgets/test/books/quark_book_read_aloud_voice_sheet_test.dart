@@ -109,19 +109,6 @@ void main() {
     );
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from tokens', (tester) async {
-      await pumpAt(tester, sheet(onPlaySample: (_) {}), brightness: brightness);
-      final material = tester.widget<Material>(
-        find.byKey(const ValueKey('book_read_aloud_voice_sheet')),
-      );
-      expect(material.color, tokens.card);
-    });
-  }
-
   testBothViewports('meets tap target guidelines', (tester, size) async {
     await pumpAt(
       tester,

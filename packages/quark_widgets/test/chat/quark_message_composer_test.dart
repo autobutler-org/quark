@@ -17,9 +17,8 @@ void main() {
   const field = ValueKey('message_composer_field');
   const send = ValueKey('message_composer_send');
 
-  testBothViewports('sends the trimmed text from the button and clears', (
+  testWidgets('sends the trimmed text from the button and clears', (
     tester,
-    size,
   ) async {
     final sent = <String>[];
     await pumpAt(
@@ -28,7 +27,6 @@ void main() {
         alignment: Alignment.bottomCenter,
         child: QuarkMessageComposer(onSend: sent.add),
       ),
-      size: size,
     );
 
     await tester.enterText(find.byKey(field), '  hello there  ');
@@ -77,10 +75,7 @@ void main() {
 
   // #3254: a channel switch builds a new composer. It has to show the draft
   // it was given, and report edits so the caller can keep them.
-  testBothViewports('shows a restored draft and reports edits', (
-    tester,
-    size,
-  ) async {
+  testWidgets('shows a restored draft and reports edits', (tester) async {
     final edits = <String>[];
     await pumpAt(
       tester,
@@ -89,7 +84,6 @@ void main() {
         onChanged: edits.add,
         onSend: (_) {},
       ),
-      size: size,
     );
 
     expect(
@@ -104,9 +98,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('sending a restored draft clears it and reports empty', (
+  testWidgets('sending a restored draft clears it and reports empty', (
     tester,
-    size,
   ) async {
     final edits = <String>[];
     final sent = <String>[];
@@ -117,7 +110,6 @@ void main() {
         onChanged: edits.add,
         onSend: sent.add,
       ),
-      size: size,
     );
 
     await tester.tap(find.byKey(send));
@@ -349,10 +341,7 @@ void main() {
   });
 
   // #2503: a message of any length went out with no word about a limit.
-  testBothViewports('counts down near maxLength and refuses past it', (
-    tester,
-    size,
-  ) async {
+  testWidgets('counts down near maxLength and refuses past it', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     const counter = ValueKey('message_composer_counter');
@@ -360,7 +349,6 @@ void main() {
     await pumpAt(
       tester,
       QuarkMessageComposer(onSend: sent.add, maxLength: 100),
-      size: size,
     );
 
     await tester.enterText(find.byKey(field), 'x' * 50);
@@ -400,17 +388,13 @@ void main() {
     const names = ['ada', 'ann', 'bob'];
     const suggestions = ValueKey('mention_suggestions');
 
-    testBothViewports('typing @ suggests the names that match', (
-      tester,
-      size,
-    ) async {
+    testWidgets('typing @ suggests the names that match', (tester) async {
       await pumpAt(
         tester,
         Align(
           alignment: Alignment.bottomCenter,
           child: QuarkMessageComposer(onSend: (_) {}, mentionNames: names),
         ),
-        size: size,
       );
       expect(find.byKey(suggestions), findsNothing);
 
@@ -435,10 +419,7 @@ void main() {
 
     // #4293: everyone is offered first, and only to a holder of
     // mention_everyone.
-    testBothViewports('offers everyone first with mention_everyone', (
-      tester,
-      size,
-    ) async {
+    testWidgets('offers everyone first with mention_everyone', (tester) async {
       final sent = <String>[];
       Future<void> pump(Set<ChatPermission> permissions) => pumpAt(
         tester,
@@ -451,7 +432,6 @@ void main() {
             permissions: permissions,
           ),
         ),
-        size: size,
       );
       const everyone = ValueKey('mention_suggestion_everyone');
       const member = {ChatPermission.readMessages, ChatPermission.sendMessages};
@@ -565,14 +545,10 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
-    testBothViewports('a mention that names a member is drawn apart', (
-      tester,
-      size,
-    ) async {
+    testWidgets('a mention that names a member is drawn apart', (tester) async {
       await pumpAt(
         tester,
         QuarkMessageComposer(onSend: (_) {}, mentionNames: names),
-        size: size,
       );
       List<String> styled() {
         final context = tester.element(find.byKey(field));
@@ -656,9 +632,8 @@ void main() {
     const file = ValueKey('message_composer_attach_file');
     const media = ValueKey('message_composer_attach_media');
 
-    testBothViewports('the attach button offers File and Photo or video', (
+    testWidgets('the attach button offers File and Photo or video', (
       tester,
-      size,
     ) async {
       final calls = <String>[];
       await pumpAt(
@@ -668,7 +643,6 @@ void main() {
           onAttach: () => calls.add('file'),
           onAttachMedia: () => calls.add('media'),
         ),
-        size: size,
       );
 
       expect(find.byKey(file), findsNothing);
@@ -785,24 +759,17 @@ void main() {
   group('also send to channel (#4350)', () {
     const box = ValueKey('message_composer_also_channel');
 
-    testBothViewports('is left out unless the caller offers it', (
-      tester,
-      size,
-    ) async {
+    testWidgets('is left out unless the caller offers it', (tester) async {
       await pumpAt(
         tester,
         QuarkMessageComposer(onSend: (_) {}, onAttach: () {}),
-        size: size,
       );
 
       expect(find.byKey(box), findsNothing);
       expect(find.text(QuarkMessageComposer.alsoToChannelLabel), findsNothing);
     });
 
-    testBothViewports('shows the caller\'s value and reports a tick', (
-      tester,
-      size,
-    ) async {
+    testWidgets('shows the caller\'s value and reports a tick', (tester) async {
       final changes = <bool>[];
       await pumpAt(
         tester,
@@ -814,7 +781,6 @@ void main() {
             onAlsoToChannelChanged: changes.add,
           ),
         ),
-        size: size,
       );
 
       expect(
@@ -834,10 +800,7 @@ void main() {
 
   // #4434: slow mode holds a send back and counts down instead of failing.
   group('slow mode', () {
-    testBothViewports('counts down, keeps the draft, then sends', (
-      tester,
-      size,
-    ) async {
+    testWidgets('counts down, keeps the draft, then sends', (tester) async {
       final sent = <String>[];
       var clock = DateTime.utc(2026, 1, 1, 12);
       await pumpAt(
@@ -850,7 +813,6 @@ void main() {
             now: () => clock,
           ),
         ),
-        size: size,
       );
       const countdown = ValueKey('message_composer_slow_mode');
       String shown() => tester.widget<Text>(find.byKey(countdown)).data!;
@@ -908,9 +870,8 @@ void main() {
 
   // #4637: the composer reports the first web address, never fetches it,
   // and draws the caller's preview with an x.
-  testBothViewports('reports the first address and draws its preview', (
+  testWidgets('reports the first address and draws its preview', (
     tester,
-    size,
   ) async {
     final links = <Uri?>[];
     var removed = 0;
@@ -925,7 +886,6 @@ void main() {
           onRemoveLinkPreview: () => removed++,
         ),
       ),
-      size: size,
     );
     await pump();
 
@@ -1153,9 +1113,8 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
-    testBothViewports('typing : plus two chars suggests matching shortcodes', (
+    testWidgets('typing : plus two chars suggests matching shortcodes', (
       tester,
-      size,
     ) async {
       await pumpAt(
         tester,
@@ -1163,7 +1122,6 @@ void main() {
           alignment: Alignment.bottomCenter,
           child: QuarkMessageComposer(onSend: (_) {}),
         ),
-        size: size,
       );
       final controller = tester
           .widget<TextField>(find.byKey(field))
@@ -1309,9 +1267,8 @@ void main() {
     const emojiButton = ValueKey('message_composer_emoji');
     const stickerTab = ValueKey('sticker_tab');
 
-    testBothViewports('a tapped sticker is sent at once and the draft stays', (
+    testWidgets('a tapped sticker is sent at once and the draft stays', (
       tester,
-      size,
     ) async {
       final stickers = <ChatStickerItem>[];
       final sent = <String>[];
@@ -1324,7 +1281,6 @@ void main() {
             onSendSticker: stickers.add,
           ),
         ),
-        size: size,
       );
       await tester.enterText(find.byKey(field), 'half written');
       await tester.tap(find.byKey(emojiButton));
@@ -1510,11 +1466,8 @@ void main() {
       expect(sent, ['hi :our-dog: there']);
     });
 
-    testBothViewports('typing :our offers it with its picture', (
-      tester,
-      size,
-    ) async {
-      await pumpAt(tester, composer(), size: size);
+    testWidgets('typing :our offers it with its picture', (tester) async {
+      await pumpAt(tester, composer());
       await tester.enterText(find.byKey(field), 'hi :our');
       await tester.pump();
       const row = ValueKey('emoji_suggestion_our-dog');

@@ -313,22 +313,6 @@ void main() {
     expect(tab(40).hitTestable(), findsOneWidget);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the selected tab text uses the tokens', (
-      tester,
-    ) async {
-      await pumpAt(tester, strip(three), brightness: brightness);
-
-      final selected = tester.widget<Text>(find.text('Sheet 1'));
-      final other = tester.widget<Text>(find.text('Budget'));
-      expect(selected.style?.color, tokens.foreground);
-      expect(other.style?.color, tokens.mutedForeground);
-    });
-  }
-
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(
       tester,

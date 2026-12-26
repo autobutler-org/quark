@@ -177,32 +177,6 @@ void main() {
     expect(find.byType(QuarkLoader), findsOneWidget);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: row surface and border come from QuarkTokens', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        CalendarDeletedEventsList(
-          events: sampleEvents,
-          now: now,
-          onRestore: (_) {},
-        ),
-        brightness: brightness,
-      );
-      expect(tester.takeException(), isNull);
-      final box = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('calendar_deleted_row_10')),
-      );
-      final decoration = box.decoration as BoxDecoration;
-      expect(decoration.color, tokens.card);
-      expect(decoration.border, Border.all(color: tokens.border));
-    });
-  }
-
   testBothViewports('lays out populated list cleanly', (tester, size) async {
     await pumpAt(
       tester,

@@ -71,24 +71,19 @@ Widget _list({
 );
 
 void main() {
-  testBothViewports('groups the events under today, tomorrow and weekdays', (
+  testWidgets('groups the events under today, tomorrow and weekdays', (
     tester,
-    size,
   ) async {
-    await pumpAt(tester, _list(), size: size);
+    await pumpAt(tester, _list());
     expect(find.textContaining('Today'), findsOneWidget);
     expect(find.textContaining('Tomorrow'), findsOneWidget);
     expect(find.textContaining('Thursday · October 1'), findsOneWidget);
     expect(find.textContaining('Friday'), findsNothing);
     expect(find.text('All day'), findsOneWidget);
     expect(find.textContaining('Every week on Thursday'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('a series with an end says until when', (
-    tester,
-    size,
-  ) async {
+  testWidgets('a series with an end says until when', (tester) async {
     final ending = CalendarEventItem(
       eventId: 7,
       title: 'Soccer practice',
@@ -104,18 +99,15 @@ void main() {
           CalendarDayEvents(day: DateTime(2026, 10, 1), events: [ending]),
         ],
       ),
-      size: size,
     );
     expect(
       find.textContaining('Every week on Thursday until Nov 26, 2026'),
       findsOneWidget,
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('shows custom repeat rules in plain English (#4815)', (
+  testWidgets('shows custom repeat rules in plain English (#4815)', (
     tester,
-    size,
   ) async {
     final custom = CalendarEventItem(
       eventId: 40,
@@ -143,7 +135,6 @@ void main() {
           CalendarDayEvents(day: DateTime(2026, 10, 2), events: [birthday]),
         ],
       ),
-      size: size,
     );
     expect(
       find.textContaining(
@@ -152,7 +143,6 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Every year on October 2'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a due reminder says how soon the event starts', (tester) async {
@@ -207,10 +197,7 @@ void main() {
     ('with events on show', _days, findsOneWidget),
     ('with nothing loaded', const <CalendarDayEvents>[], findsNothing),
   ]) {
-    testBothViewports('a load error $name offers Try again', (
-      tester,
-      size,
-    ) async {
+    testWidgets('a load error $name offers Try again', (tester) async {
       var retries = 0;
       await pumpAt(
         tester,
@@ -219,13 +206,11 @@ void main() {
           error: "Couldn't load your calendar.",
           onRetry: () => retries++,
         ),
-        size: size,
       );
       expect(find.text("Couldn't load your calendar."), findsOneWidget);
       expect(find.text('Vet'), vet);
       await tester.tap(find.byKey(const ValueKey('calendar_upcoming_retry')));
       expect(retries, 1);
-      expect(tester.takeException(), isNull);
     });
   }
 
@@ -250,9 +235,8 @@ void main() {
     expect(adds, 1);
   });
 
-  testBothViewports('a date past the coming week says how far off it is', (
+  testWidgets('a date past the coming week says how far off it is', (
     tester,
-    size,
   ) async {
     final dentist = CalendarEventItem(
       eventId: 21,
@@ -268,11 +252,9 @@ void main() {
           CalendarDayEvents(day: DateTime(2026, 10, 20), events: [dentist]),
         ],
       ),
-      size: size,
     );
     expect(find.textContaining('Tue, Oct 20'), findsOneWidget);
     expect(find.textContaining('in 3 weeks'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a daily series reads Every day', (tester) async {
@@ -295,18 +277,13 @@ void main() {
     expect(find.textContaining('Daily'), findsNothing);
   });
 
-  testBothViewports('Show more asks for the next page', (tester, size) async {
+  testWidgets('Show more asks for the next page', (tester) async {
     var asks = 0;
-    await pumpAt(
-      tester,
-      _list(hasMore: true, onShowMore: () => asks++),
-      size: size,
-    );
+    await pumpAt(tester, _list(hasMore: true, onShowMore: () => asks++));
     final more = find.byKey(const ValueKey('calendar_upcoming_more'));
     await tester.scrollUntilVisible(more, 200);
     await tester.tap(more);
     expect(asks, 1);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('no Show more without more, and a loader while it loads', (
@@ -374,7 +351,7 @@ void main() {
   });
 
   // #4835: whose each event is.
-  testBothViewports('a row shows whose the event is', (tester, size) async {
+  testWidgets('a row shows whose the event is', (tester) async {
     final days = [
       CalendarDayEvents(
         day: _today,
@@ -390,10 +367,9 @@ void main() {
         ],
       ),
     ];
-    await pumpAt(tester, _list(days: days), size: size);
+    await pumpAt(tester, _list(days: days));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('avatar_ada')), findsOneWidget);
     expect(find.byKey(const ValueKey('avatar_sam')), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 }

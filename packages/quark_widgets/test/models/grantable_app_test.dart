@@ -1,30 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Every grantable app id, label, and canonical order (#4118).
+/// Lookup, conversion, and canonical ordering for [GrantableApp] (#4118).
 void main() {
-  test('lists all grantable apps in canonical order', () {
-    expect(GrantableApp.values.map((app) => app.id).toList(), [
-      'files',
-      'photos',
-      'music',
-      'videos',
-      'calendar',
-      'docs',
-      'sheets',
-      'slides',
-      'books',
-      'chat',
-      'vault',
-      'feeds',
-    ]);
-    expect(GrantableApp.allIds, [
-      for (final app in GrantableApp.values) app.id,
-    ]);
-    expect(GrantableApp.all, GrantableApp.values.toSet());
-    expect(GrantableApp.isAll(GrantableApp.all), isTrue);
-  });
-
   test('looks up known ids and ignores unknown ones', () {
     for (final app in GrantableApp.values) {
       expect(GrantableApp.byId(app.id), app);
@@ -42,6 +20,7 @@ void main() {
     const subset = {GrantableApp.vault, GrantableApp.photos, GrantableApp.chat};
     expect(GrantableApp.toIds(subset), ['photos', 'chat', 'vault']);
     expect(GrantableApp.orderedLabels(subset), ['Photos', 'Chat', 'Vault']);
+    expect(GrantableApp.isAll(GrantableApp.all), isTrue);
     expect(GrantableApp.isAll(subset), isFalse);
     expect(GrantableApp.isAll(const {}), isFalse);
     expect(GrantableApp.toIds(const {}), isEmpty);

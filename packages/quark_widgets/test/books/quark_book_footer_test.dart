@@ -155,35 +155,6 @@ void main() {
     expect(find.text('21:05'), findsOneWidget);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: uses background and mutedForeground tokens', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        footerFor(BookProgressDisplay.page, onTap: () {}),
-        brightness: brightness,
-      );
-      expect(tester.takeException(), isNull);
-      final material = tester.widget<Material>(
-        find
-            .ancestor(
-              of: find.byKey(const ValueKey('book_footer')),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(material.color, tokens.background);
-      final text = tester.widget<Text>(
-        find.byKey(const ValueKey('book_footer_text')),
-      );
-      expect(text.style?.color, tokens.mutedForeground);
-    });
-  }
-
   testBothViewports('meets tap target guidelines when interactive', (
     tester,
     size,

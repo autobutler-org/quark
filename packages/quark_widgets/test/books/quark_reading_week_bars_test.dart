@@ -81,37 +81,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: bar fills and card read from QuarkTokens', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        const QuarkReadingWeekBars(days: _weekDays, totalLabel: '2h 45m'),
-        brightness: brightness,
-      );
-
-      final card = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('reading_week_bars')),
-      );
-      expect((card.decoration as BoxDecoration).color, tokens.card);
-
-      final activeBar = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('reading_week_bar_fill_2026-12-13')),
-      );
-      expect((activeBar.decoration as BoxDecoration).color, tokens.primary);
-
-      final zeroBar = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('reading_week_bar_fill_2026-12-12')),
-      );
-      expect((zeroBar.decoration as BoxDecoration).color, tokens.border);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
   testWidgets('handles all-zero days without error', (tester) async {
     await pumpAt(
       tester,

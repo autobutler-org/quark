@@ -336,57 +336,6 @@ void main() {
     expect(events, ['prev', 'next', 'reopen', 'dismiss']);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the theme tokens', (tester) async {
-      await pumpAt(
-        tester,
-        panel(
-          isOpen: false,
-          activeIndex: 0,
-          onPrevious: () {},
-          onNext: () {},
-          onReopen: () {},
-          onDismissSearch: () {},
-        ),
-        brightness: brightness,
-      );
-      expect(tester.takeException(), isNull);
-      final material = tester.widget<Material>(
-        find.byKey(const ValueKey('book_search_stepper')),
-      );
-      expect(material.color, tokens.card);
-    });
-  }
-
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, panel());
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
-
-    await pumpAt(
-      tester,
-      panel(
-        isOpen: false,
-        activeIndex: 0,
-        onPrevious: () {},
-        onNext: () {},
-        onReopen: () {},
-        onDismissSearch: () {},
-      ),
-    );
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
-  });
-
   testBothViewports(
     'survives long chapter titles and snippets without overflow',
     (tester, size) async {
