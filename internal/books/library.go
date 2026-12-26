@@ -58,13 +58,20 @@ var (
 
 // IsBookPath reports whether the library indexes the file at p: a PDF, an
 // EPUB, or a single-file audiobook (.m4b or an audio file placed directly in
-// an Audiobooks or Books root) outside the trash and backup folders.
+// an Audiobooks or Books root) outside the trash and backup folders, a
+// computer's backup in someone's home included.
 func IsBookPath(p string) bool {
 	p = accessutil.Canonical(p)
-	if p == "" || storageutil.IsTrashPath(p) || storageutil.IsBackupPath(p) {
+	if p == "" || outsideLibrary(p) {
 		return false
 	}
 	return isBook(path.Base(p)) || audiobookutil.IsSingleFileAudiobook(p)
+}
+
+// IsChapterPath reports whether the audio file at p could be a chapter of an
+// audiobook the library lists as one folder.
+func IsChapterPath(p string) bool {
+	return audiobookutil.IsAudioFile(p) && audiobookutil.IsIndexablePath(p) && !outsideLibrary(p)
 }
 
 // IndexPath indexes a single book file or re-evaluates the parent folder when
@@ -75,7 +82,7 @@ func IndexPath(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath
 	if IsBookPath(relPath) {
 		return IndexBook(ctx, sqlDB, fsys, serial, relPath)
 	}
-	if !audiobookutil.IsAudioFile(relPath) || !audiobookutil.IsIndexablePath(relPath) {
+	if !IsChapterPath(relPath) {
 		return false, nil
 	}
 	folder := audiobookutil.FolderOf(relPath)
@@ -90,7 +97,7 @@ func IndexPath(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath
 // total size, newest mtime, and ScannerVersion) are not re-read.
 func IndexAudiobookFolder(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, dir string) (changed bool, err error) {
 	dir = accessutil.Canonical(dir)
-	if dir == "" {
+	if dir == "" || outsideLibrary(dir) {
 		return false, nil
 	}
 	folder, err := audiobookutil.ClassifyFolder(ctx, fsys, dir, func(c context.Context, fi vfs.FileInfo) string {
@@ -339,7 +346,7 @@ func (s *DeviceScan) Visit(ctx context.Context, fi vfs.FileInfo) error {
 	if IsBookPath(relPath) {
 		return s.enqueue(ctx, relPath, fi)
 	}
-	if audiobookutil.IsAudioFile(relPath) && audiobookutil.IsIndexablePath(relPath) {
+	if IsChapterPath(relPath) {
 		if folder := audiobookutil.FolderOf(relPath); folder != "" {
 			s.audioDirs[folder] = struct{}{}
 		}
@@ -465,7 +472,7 @@ func MovePath(ctx context.Context, sqlDB *sql.DB, serial, oldPath, newPath strin
 	if oldPath == "" || oldPath == newPath {
 		return 0, nil
 	}
-	if newPath == "" || storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) ||
+	if newPath == "" || outsideLibrary(newPath) ||
 		(IsBookPath(oldPath) && !IsBookPath(newPath)) {
 		_, err := DeletePath(ctx, sqlDB, serial, oldPath)
 		return 0, err

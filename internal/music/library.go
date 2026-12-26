@@ -561,10 +561,10 @@ func isAudioPath(p string) bool {
 }
 
 // indexable reports whether a path is a music-library audio file outside the
-// trash, backup runs, the version stores, in-flight writes, and single-file
+// trash, backup runs, a home's computer backup, the version stores, in-flight writes, and single-file
 // audiobooks (.m4b or files placed directly in an Audiobooks/Books root).
 func indexable(relPath string) bool {
-	if !isAudioPath(relPath) || !audiobookutil.IsIndexablePath(relPath) {
+	if !isAudioPath(relPath) || !audiobookutil.IsIndexablePath(relPath) || storageutil.IsComputerBackupPath(relPath) {
 		return false
 	}
 	if audiobookutil.IsSingleFileAudiobook(relPath) {
@@ -784,7 +784,7 @@ func indexTrack(params IndexTrackParams) (IndexTrackResult, error) {
 	}
 	if !indexable(relPath) {
 		// Drop any stale music row if this path is now a single-file audiobook
-		// or sits inside an Audiobooks/Books folder.
+		// or sits inside an Audiobooks/Books folder or a computer's backup.
 		if err := deleteStaleTrack(params.Ctx, params.DB, params.Serial, relPath); err != nil {
 			return IndexTrackResult{}, err
 		}
@@ -1075,6 +1075,7 @@ func movePath(params MovePathParams) (MovePathResult, error) {
 		return MovePathResult{}, nil
 	}
 	if storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) ||
+		storageutil.IsComputerBackupPath(newPath) ||
 		audiobookutil.IsSingleFileAudiobook(newPath) ||
 		audiobookutil.InAudiobookLibraryDir(newPath) ||
 		audiobookutil.InAudiobookLibraryDir(folderOf(newPath)) {

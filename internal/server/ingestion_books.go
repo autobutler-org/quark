@@ -34,7 +34,7 @@ func newBookExtractor(bus *eventbus.Bus, sqlDB *sql.DB, registry vfs.Registry) *
 func (*bookExtractor) Name() string { return "books" }
 
 func (*bookExtractor) Matches(relPath string) bool {
-	return books.IsBookPath(relPath) || (audiobookutil.IsAudioFile(relPath) && audiobookutil.IsIndexablePath(relPath))
+	return books.IsBookPath(relPath) || books.IsChapterPath(relPath)
 }
 
 // logErr logs a failure unless the server is shutting down.
@@ -95,6 +95,7 @@ func (e *bookExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPat
 		if moved == 0 && e.Matches(newPath) {
 			e.OnFile(ctx, indexutil.ScannedFile{Serial: serial, RelPath: newPath, FS: fsys})
 		}
+		indexLeftBackup(ctx, e, fsys, serial, oldPath, newPath)
 		if audiobookutil.IsAudioFile(oldPath) {
 			if oldDir := audiobookutil.FolderOf(oldPath); oldDir != "" {
 				fileCtx, cancel := context.WithTimeout(ctx, books.FileTimeout)

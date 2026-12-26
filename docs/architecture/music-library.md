@@ -21,7 +21,8 @@ The constraints come from the issue and the epic:
 - **Per-user access rules hold.** A listing, a search hit, a cover or an event about a file the caller cannot
   read never reaches them. The vault holds secrets in the database, not files, so the files tree has nothing
   end-to-end encrypted to exclude today. The scan still skips the trash, the version stores and in-flight
-  writes (`storageutil.IsInternalName`, `IsTrashPath`), as the content index does.
+  writes (`storageutil.IsInternalName`, `IsTrashPath`), as the content index does. It also skips what a computer
+  backed up to a home (`IsComputerBackupPath`, #5586), which the content index keeps.
 - **Streaming and memory rules** from `AGENTS.md`. A 500 MB FLAC costs the scan a few kilobytes of reads, not
   500 MB of heap.
 

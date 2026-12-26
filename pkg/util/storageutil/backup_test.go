@@ -21,3 +21,18 @@ func TestIsBackupPath(t *testing.T) {
 	assert.False(t, storageutil.IsBackupPath("photos/backups/a.jpg"))
 	assert.False(t, storageutil.IsBackupPath("../backups/a.jpg"))
 }
+
+func TestIsComputerBackupPath(t *testing.T) {
+	assert.True(t, storageutil.IsComputerBackupPath("users/bob/Computer backup"))
+	assert.True(t, storageutil.IsComputerBackupPath("/users/bob/Computer backup/"))
+	assert.True(t, storageutil.IsComputerBackupPath("users/bob/Computer backup/laptop/Documents/invoice.pdf"))
+	assert.True(t, storageutil.IsComputerBackupPath("./users/bob/Books/../Computer backup/laptop/a.mp3"))
+
+	assert.False(t, storageutil.IsComputerBackupPath(""))
+	assert.False(t, storageutil.IsComputerBackupPath("users/bob"))
+	assert.False(t, storageutil.IsComputerBackupPath("Computer backup/a.pdf"))
+	assert.False(t, storageutil.IsComputerBackupPath("users/Computer backup/a.pdf"))
+	assert.False(t, storageutil.IsComputerBackupPath("groups/family/Computer backup/a.pdf"))
+	assert.False(t, storageutil.IsComputerBackupPath("users/bob/Documents/Computer backup/a.pdf"))
+	assert.False(t, storageutil.IsComputerBackupPath("users/bob/Computer backup 2/a.pdf"))
+}

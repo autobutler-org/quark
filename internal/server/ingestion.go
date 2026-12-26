@@ -258,7 +258,8 @@ func newMusicExtractor(deps *Deps, sqlDB *sql.DB) *musicExtractor {
 func (*musicExtractor) Name() string { return "music" }
 
 func (*musicExtractor) Matches(relPath string) bool {
-	return (music.IsAudioPath(relPath) || music.IsPlaylistPath(relPath)) && !storageutil.IsBackupPath(relPath)
+	return (music.IsAudioPath(relPath) || music.IsPlaylistPath(relPath)) &&
+		!storageutil.IsBackupPath(relPath) && !storageutil.IsComputerBackupPath(relPath)
 }
 
 func (e *musicExtractor) stop() {
@@ -362,6 +363,10 @@ func (e *musicExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPa
 		if ctx.Err() == nil {
 			log.Printf("[music-indexer] move %s to %s: %v", oldPath, newPath, err)
 		}
+	case storageutil.IsComputerBackupPath(newPath):
+		// MovePath dropped the rows; the file still plays, so playlists below
+		// follow it there.
+		e.changes.changed(serial)
 	case res.Moved == 0:
 		if fsys != nil && music.IsAudioPath(newPath) {
 			e.OnFile(ctx, indexutil.ScannedFile{Serial: serial, RelPath: newPath, FS: fsys})
@@ -371,6 +376,7 @@ func (e *musicExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPa
 	default:
 		e.changes.changed(serial)
 	}
+	indexLeftBackup(ctx, e, fsys, serial, oldPath, newPath)
 	if serial == "" && (music.IsPlaylistPath(oldPath) || music.IsPlaylistPath(newPath)) {
 		e.changes.changed("")
 	}
@@ -390,6 +396,24 @@ func (e *musicExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPa
 		} else if rewritten > 0 {
 			e.changes.changed("")
 		}
+	}
+}
+
+// indexLeftBackup indexes the files of a folder that was moved out of a
+// computer's backup. They had no rows in ext's library for the move to
+// rewrite, and the move names only the folder (#5586).
+func indexLeftBackup(ctx context.Context, ext indexutil.Extractor, fsys vfs.VFS, serial, oldPath, newPath string) {
+	if newPath == "" || storageutil.IsTrashPath(newPath) || storageutil.IsComputerBackupPath(newPath) ||
+		!storageutil.IsComputerBackupPath(oldPath) || !isMovedDir(ctx, fsys, newPath) {
+		return
+	}
+	if err := vfs.Walk(ctx, fsys, newPath, func(fi vfs.FileInfo) error {
+		if !fi.IsDir && ext.Matches(fi.Path) {
+			ext.OnFile(ctx, indexutil.ScannedFile{Serial: serial, RelPath: fi.Path, FS: fsys, Info: fi})
+		}
+		return nil
+	}); err != nil && ctx.Err() == nil {
+		log.Printf("[ingestion] index %s after its move for %s: %v", newPath, ext.Name(), err)
 	}
 }
 
