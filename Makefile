@@ -1604,10 +1604,23 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 # minutes under -race on an 8-core laptop and more on a runner (#4652). Thirty
 # keeps the alarm a hang guard for the largest package rather than a budget it
 # runs into.
+#
+# TOTAL_SHARDS=<n> SHARD_INDEX=<i> runs one slice, which is how CI splits it (#5547):
+# whole packages, and internal/photos by test. Shard 0 also runs the tailnet module.
 .PHONY: test/unit/backend/race
-test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-samples ## Run backend unit tests with the race detector
-	CGO_ENABLED=1 $(GO) test -race -timeout 30m $(BACKEND_UNIT_PACKAGES)
-	CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...
+test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-samples ## Run backend unit tests with the race detector (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i>)
+	packages="$(BACKEND_UNIT_PACKAGES)"
+	$(if $(TOTAL_SHARDS),packages="$$(printf '%s\n' $$packages | ./scripts/backend-race-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
+	$(if $(TOTAL_SHARDS),export TOTAL_SHARDS="$(TOTAL_SHARDS)" SHARD_INDEX="$(SHARD_INDEX)")
+	CGO_ENABLED=1 $(GO) test -race -timeout 30m \
+		$(if $(TOTAL_SHARDS),-exec "$(CURDIR)/scripts/backend-race-shard.bash exec") \
+		$$packages
+	$(if $(filter-out 0,$(SHARD_INDEX)),,CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...)
+
+.PHONY: check/backend/race-shards
+check/backend/race-shards: ## Check every backend package is in a race shard (TOTAL_SHARDS=<n>, default 5)
+	./scripts/backend-race-shard-test.bash
+	printf '%s\n' $(BACKEND_UNIT_PACKAGES) | ./scripts/backend-race-shard.bash check "$(or $(TOTAL_SHARDS),5)"
 
 # Test tuning. Each suite is a `flutter test` run, and each run spawns several
 # flutter_tester processes, so memory use is roughly FRONTEND_SUITE_JOBS x
@@ -1958,7 +1971,7 @@ test/check/fast: node_modules ## Prove check/fast reads the index and names the 
 	./scripts/check-fast-test.bash
 
 .PHONY: check/backend
-check/backend: generate/backend check/format/go check/lint/go check/lint/sqlc check/migrations test/chaos/powercut/base ## Check backend code
+check/backend: generate/backend check/format/go check/lint/go check/lint/sqlc check/migrations check/backend/race-shards test/chaos/powercut/base ## Check backend code
 
 .PHONY: check/frontend
 check/frontend: check/format/flutter check/lint/flutter check/frontend/test-shards check/frontend/android/foss ## Check frontend code

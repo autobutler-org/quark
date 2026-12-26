@@ -1,0 +1,52 @@
+# Median seconds each package took under -race over six test-backend-race runs on main,
+# 2026-12-26, four packages at a time on a GitHub-hosted runner. scripts/backend-race-shard.bash
+# balances the race shards with it. A package under 10 seconds, or missing here, counts as 5.
+# internal/photos is absent because its tests are split across every shard.
+266 internal/chat
+236 pkg/util/authutil
+222 internal/files
+222 pkg/backup
+169 internal/calendar
+131 pkg/util/fb2util
+128 internal/auth
+115 internal/db
+111 internal/albums
+111 internal/books
+103 internal/storage
+101 internal/thumbnails
+93 internal/server
+78 internal/videos
+74 internal/music
+68 internal/admin
+68 internal/settings
+59 pkg/util/accessutil
+54 internal/system
+48 internal/feeds
+48 internal/notifications
+47 internal/playback
+42 pkg/util/indexutil
+39 internal/reading
+39 pkg/util/jobutil
+32 internal/server/middleware
+31 pkg/util/docreadutil
+28 pkg/util/usersettingsutil
+26 pkg/util/searchutil
+25 internal/trash
+24 internal/camera
+23 internal/takeout
+22 internal/sharedlibrary
+22 pkg/util/settingsutil
+21 internal/webdav
+21 pkg/util/pptxutil
+20 internal/vault
+19 pkg/util/deviceutil
+17 internal/opensubsonic
+17 pkg/util/epubutil
+14 internal/favorites
+14 internal/opds
+14 internal/versions
+13 internal/shares
+13 pkg/util/txtbookutil
+12 internal/audit
+11 internal/server/frame
+11 internal/sites

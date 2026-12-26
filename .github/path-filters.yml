@@ -25,6 +25,7 @@ backend: &backend
   # External lensfun XML lens database read beside the binary (#4510).
   - data/lensfun/**
   - scripts/apply-coverage-ignore.bash
+  - scripts/backend-race-*
   - scripts/fetch-raw-samples.bash
   - scripts/coverage-excluded-packages.txt
   # test/chaos/powercut builds its image from these.
