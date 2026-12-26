@@ -139,7 +139,7 @@ void main() {
       // Files and /view show a photo's preview first (#4220). It is read off
       // the same disk, so a failing photo fails as a preview too, and the
       // viewer falls back to the original.
-      if (url.pathSegments.take(3).join('/') == 'api/v0/thumbnails' &&
+      if (url.path.startsWith('$apiBasePath/thumbnails/') &&
           url.queryParameters['size'] == 'preview') {
         try {
           final path = url.pathSegments.skip(3).join('/');
