@@ -13,7 +13,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The URL one picture inside an office package is fetched from,
 /// `GET /api/v0/previews/part`.
 ///
-/// [part] is the zip entry (`word/media/image1.png`, `ppt/media/image3.png`).
+/// [part] is the zip entry (`word/media/image1.png`, `ppt/media/image3.png`,
+/// `Pictures/image1.png`).
 /// [filePath] is the package on the device [serial] (null for the Quark's own
 /// storage); [version], a version id from its history, reads the picture out
 /// of that version instead of the file as it is now. The bearer token is
@@ -92,10 +93,10 @@ class PreviewsService {
     (await _read('/api/v0/previews/document', path, serial, version)).bytes,
   );
 
-  /// Reads the PowerPoint file at [path] as the presentation the slide
-  /// viewer draws, along with the warning count from
-  /// `X-Quark-Import-Warnings` (#3268). With a [version] id it reads that
-  /// version from the file's history (#4738).
+  /// Reads the `.pptx`, `.pptm`, `.ppsx` or `.odp` presentation at [path] as
+  /// the presentation the slide viewer draws, along with the warning count from
+  /// `X-Quark-Import-Warnings` (#3268, #3274). With a [version] id it reads
+  /// that version from the file's history (#4738).
   ///
   /// Read and refused as [document] is.
   ///
@@ -117,10 +118,11 @@ class PreviewsService {
     return (presentation: presentation, warningCount: parsed < 0 ? 0 : parsed);
   }
 
-  /// Reads the PowerPoint file at [path] as the presentation the slide
-  /// viewer draws: what "Open as Quark slides" would write, stored nowhere.
-  /// A picture is named `part:<entry>`, fetched with [previewPartUrl]. With a
-  /// [version] id it reads that version from the file's history (#4738).
+  /// Reads the `.pptx`, `.pptm`, `.ppsx` or `.odp` presentation at [path] as
+  /// the presentation the slide viewer draws: what "Open as Quark slides" would
+  /// write, stored nowhere. A picture is named `part:<entry>`, fetched with
+  /// [previewPartUrl]. With a [version] id it reads that version from the
+  /// file's history (#4738).
   ///
   /// Read and refused as [document] is.
   ///

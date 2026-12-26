@@ -37,6 +37,19 @@ class WebdavDriveAddress {
   final String serial;
 }
 
+/// One server the guide can show addresses for in [WebdavMountGuideCard],
+/// such as the Quark on home Wi-Fi or through remote access.
+class WebdavServerAddress {
+  /// Creates a server entry with a plain-words [label] and its [origin].
+  const WebdavServerAddress({required this.label, required this.origin});
+
+  /// Name of the network, such as "Home Wi-Fi" or "Remote access".
+  final String label;
+
+  /// The `https://` server address with no path.
+  final String origin;
+}
+
 /// Plain-words guide for mounting Quark as a network drive from Mac, Android,
 /// Linux, and Windows (`docs/design/webdav.md`, #3700).
 ///
@@ -48,11 +61,13 @@ class WebdavDriveAddress {
 /// `webdav_copy_all_files`, `webdav_address_home`, `webdav_copy_home`,
 /// `webdav_address_drive_<serial>`, `webdav_copy_drive_<serial>`,
 /// `webdav_username`, `webdav_copy_username`, `webdav_platform_<name>`,
-/// and `webdav_steps_list`.
+/// `webdav_steps_list`, and `webdav_server_<index>` on each choice of
+/// [addresses].
 class WebdavMountGuideCard extends StatefulWidget {
   /// Creates the mount guide card.
   const WebdavMountGuideCard({
     required this.serverOrigin,
+    this.addresses = const [],
     this.username = '',
     this.drives = const [],
     this.windowsCertificateSupported = false,
@@ -62,8 +77,14 @@ class WebdavMountGuideCard extends StatefulWidget {
     super.key,
   });
 
-  /// Quark's HTTPS origin, such as `https://quark.local`.
+  /// Quark's HTTPS origin, such as `https://quark.local`. With two or more
+  /// [addresses] it is the one shown until the user picks another.
   final String serverOrigin;
+
+  /// Every server the Quark is reached at (home Wi-Fi, an IP address at
+  /// home, remote access). Two or more show a choice above the addresses,
+  /// and every address and step follows the one picked (#5442).
+  final List<WebdavServerAddress> addresses;
 
   /// The signed-in user's Quark username, used for the personal folder shortcut
   /// and displayed as the sign-in name.
@@ -124,6 +145,16 @@ class WebdavMountGuideCard extends StatefulWidget {
 
 class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
   late WebdavMountPlatform _platform = widget.initialPlatform;
+  String? _pickedOrigin;
+
+  /// The picked server while [WebdavMountGuideCard.addresses] still lists
+  /// it, else the card's own.
+  String get _origin {
+    final picked = _pickedOrigin;
+    return picked != null && widget.addresses.any((a) => a.origin == picked)
+        ? picked
+        : widget.serverOrigin;
+  }
 
   Future<void> _copy(String text) {
     final handler = widget.onCopy;
@@ -167,7 +198,7 @@ class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
               'Quark files.',
         ];
       case WebdavMountPlatform.linux:
-        final davsAddr = WebdavMountGuideCard.linuxAddress(widget.serverOrigin);
+        final davsAddr = WebdavMountGuideCard.linuxAddress(_origin);
         return [
           'Open Files (GNOME) and click Other Locations, or click the '
               'location bar in Dolphin (KDE).',
@@ -203,7 +234,8 @@ class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
       color: tokens.secondaryForeground,
       fontSize: 13,
     );
-    final allFiles = WebdavMountGuideCard.allFilesAddress(widget.serverOrigin);
+    final origin = _origin;
+    final allFiles = WebdavMountGuideCard.allFilesAddress(origin);
     final username = widget.username.trim();
     final steps = _stepsFor(_platform);
 
@@ -233,6 +265,21 @@ class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
                 ),
               ],
             ),
+            if (widget.addresses.length > 1)
+              Wrap(
+                spacing: tokens.spacingXs,
+                runSpacing: tokens.spacingXs,
+                children: [
+                  for (final (index, address) in widget.addresses.indexed)
+                    ChoiceChip(
+                      key: ValueKey('webdav_server_$index'),
+                      label: Text(address.label),
+                      selected: address.origin == origin,
+                      onSelected: (_) =>
+                          setState(() => _pickedOrigin = address.origin),
+                    ),
+                ],
+              ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: tokens.spacingSm,
@@ -249,10 +296,7 @@ class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
                   _WebdavDetailRow(
                     key: const ValueKey('webdav_address_home'),
                     label: 'Personal folder only',
-                    value: WebdavMountGuideCard.homeAddress(
-                      widget.serverOrigin,
-                      username,
-                    ),
+                    value: WebdavMountGuideCard.homeAddress(origin, username),
                     copyKey: const ValueKey('webdav_copy_home'),
                     onCopy: _copy,
                     copyUnavailableReason: _copyUnavailableReason,
@@ -271,7 +315,7 @@ class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
                     key: ValueKey('webdav_address_drive_${drive.serial}'),
                     label: '${drive.name} (USB drive)',
                     value: WebdavMountGuideCard.driveAddress(
-                      widget.serverOrigin,
+                      origin,
                       drive.serial,
                     ),
                     copyKey: ValueKey('webdav_copy_drive_${drive.serial}'),

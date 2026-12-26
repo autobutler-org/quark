@@ -1814,38 +1814,53 @@ void main() {
       );
     });
 
-    test('a /view link to a PowerPoint opens the presentation viewer', () {
-      for (final name in ['deck.pptx', 'deck.PPTM', 'show.ppsx']) {
+    test(
+      'a /view link to a PowerPoint or ODP opens the presentation viewer',
+      () {
+        for (final name in [
+          'deck.pptx',
+          'deck.PPTM',
+          'show.ppsx',
+          'deck.odp',
+          'DECK.ODP',
+        ]) {
+          expect(
+            viewFileRedirect('talks/$name', null),
+            '/presentation/talks/$name',
+            reason: name,
+          );
+        }
         expect(
-          viewFileRedirect('talks/$name', null),
-          '/presentation/talks/$name',
-          reason: name,
+          viewFileRedirect('my talks/deck.pptx', 's1'),
+          '/presentation/my%20talks/deck.pptx?serial=s1',
         );
-      }
-      expect(
-        viewFileRedirect('my talks/deck.pptx', 's1'),
-        '/presentation/my%20talks/deck.pptx?serial=s1',
-      );
-      // Legacy binary .ppt has no reader, and .odp stays on the generic viewer
-      // with document properties until backend ODP slide preview (#3274) lands.
-      expect(viewFileRedirect('talks/legacy.ppt', null), isNull);
-      expect(viewFileRedirect('talks/deck.odp', null), isNull);
-      expect(
-        AppRoutes.presentationViewerPath(
-          'talks/deck.pptx',
-          serial: 's1',
-          slide: 3,
-        ),
-        '/presentation/talks/deck.pptx?serial=s1&slide=3',
-      );
-      expect(requiredAppsForRoute('/presentation/talks/deck.pptx'), {
-        AppId.files,
-      });
-      expect(requiredAppsForRoute('/slides/talks/deck.pptx/present'), {
-        AppId.files,
-        AppId.slides,
-      });
-    });
+        expect(
+          viewFileRedirect('my talks/deck.odp', 's1'),
+          '/presentation/my%20talks/deck.odp?serial=s1',
+        );
+        // Legacy binary .ppt has no reader and stays on the generic viewer.
+        expect(viewFileRedirect('talks/legacy.ppt', null), isNull);
+        expect(
+          AppRoutes.presentationViewerPath(
+            'talks/deck.pptx',
+            serial: 's1',
+            slide: 3,
+          ),
+          '/presentation/talks/deck.pptx?serial=s1&slide=3',
+        );
+        expect(requiredAppsForRoute('/presentation/talks/deck.pptx'), {
+          AppId.files,
+        });
+        expect(requiredAppsForRoute('/slides/talks/deck.pptx/present'), {
+          AppId.files,
+          AppId.slides,
+        });
+        expect(requiredAppsForRoute('/slides/talks/deck.odp/present'), {
+          AppId.files,
+          AppId.slides,
+        });
+      },
+    );
 
     test('a /view link to an Excel workbook opens the workbook viewer', () {
       for (final name in ['budget.xlsx', 'BUDGET.XLSM']) {

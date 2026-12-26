@@ -8,6 +8,7 @@ import (
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/odputil"
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/xlsxutil"
@@ -549,42 +550,169 @@ func ImportPptxToQslide(params ImportPptxParams) (ImportPptxResult, error) {
 			Err: fmt.Errorf("not a PowerPoint file Quark can import: %s", filepath.Base(params.FilePath)),
 		}
 	}
-	if climbsOut(params.RootDir) {
-		return ImportPptxResult{}, invalidPath(params.RootDir)
+	staged, produced, err := importSlidesToQslide(slideImportStage{
+		ctx: params.Ctx, registry: params.Registry, bus: params.EventBus,
+		filePath: params.FilePath, rootDir: params.RootDir, serial: params.Serial,
+	}, func(source io.ReaderAt, size int64, out io.Writer, title string, storeMedia pptxutil.StoreMediaFunc) (pptxutil.ImportPptxResult, error) {
+		return pptxutil.ImportPptx(pptxutil.ImportPptxParams{
+			Source:     source,
+			Size:       size,
+			Out:        out,
+			StoreMedia: storeMedia,
+			// Fonts land beside the pictures, so the folder that already
+			// belongs to the presentation carries them.
+			StoreFont: storeMedia,
+			Title:     title,
+		})
+	})
+	if err != nil {
+		return ImportPptxResult{}, err
 	}
-	rootDir := cleanRelPath(params.RootDir)
+	return ImportPptxResult{
+		Path:            staged.path,
+		MediaDir:        staged.mediaDir,
+		MediaDirCreated: staged.mediaDirCreated,
+		Media:           staged.media,
+		Slides:          produced.Slides,
+		Pictures:        produced.Pictures,
+		Fonts:           produced.Fonts,
+		Warnings:        produced.Warnings,
+	}, nil
+}
+
+// ImportOdpParams imports one OpenDocument presentation (.odp) as a .qslide
+// the Slides editor opens (#3274).
+type ImportOdpParams struct {
+	// Ctx bounds the read and the writes.
+	Ctx context.Context
+	// Registry holds the namespace of the device Serial names.
+	Registry vfs.Registry
+	// EventBus is told about the files that appeared.
+	EventBus *eventbus.Bus
+	// FilePath is the files-relative path of the .odp.
+	FilePath string
+	// RootDir is the folder the .qslide is written into, files-relative; ""
+	// is the files root.
+	RootDir string
+	// Serial identifies the device, empty for the internal one. The .odp is
+	// read from it and the presentation written to it.
+	Serial string
+}
+
+// ImportOdpResult reports the .qslide that was written from an .odp.
+type ImportOdpResult struct {
+	// Path is where the presentation landed, files-relative. A name already
+	// taken is kept, and the import lands beside it as Talk_(1).qslide.
+	Path string
+	// MediaDir is the folder its pictures were stored in, "" when it has
+	// none.
+	MediaDir string
+	// MediaDirCreated is true when the import created MediaDir.
+	MediaDirCreated bool
+	// Media lists the pictures stored, files-relative.
+	Media []string
+	// Slides and Pictures are what the presentation came to.
+	Slides   int
+	Pictures int
+	// Warnings lists what was left out or approximated, slide by slide.
+	Warnings []odputil.ImportWarning
+}
+
+// ImportOdpToQslide reads the OpenDocument presentation at params.FilePath and
+// writes it as a .qslide in params.RootDir, named after it (#3274). Its
+// pictures are copied into a <name>_media folder beside the presentation,
+// leaving the .odp untouched, numbering taken names, cleaning up on failure,
+// and publishing upload events as [ImportPptxToQslide] does.
+func ImportOdpToQslide(params ImportOdpParams) (ImportOdpResult, error) {
+	if !IsOdpPath(params.FilePath) {
+		return ImportOdpResult{}, &UnsupportedError{
+			Err: fmt.Errorf("not an OpenDocument presentation Quark can import: %s", filepath.Base(params.FilePath)),
+		}
+	}
+	staged, produced, err := importSlidesToQslide(slideImportStage{
+		ctx: params.Ctx, registry: params.Registry, bus: params.EventBus,
+		filePath: params.FilePath, rootDir: params.RootDir, serial: params.Serial,
+	}, func(source io.ReaderAt, size int64, out io.Writer, title string, storeMedia pptxutil.StoreMediaFunc) (odputil.ImportOdpResult, error) {
+		return odputil.ImportOdp(odputil.ImportOdpParams{
+			Ctx:        params.Ctx,
+			Source:     source,
+			Size:       size,
+			Out:        out,
+			StoreMedia: odputil.StoreMediaFunc(storeMedia),
+			Title:      title,
+		})
+	})
+	if err != nil {
+		return ImportOdpResult{}, err
+	}
+	return ImportOdpResult{
+		Path:            staged.path,
+		MediaDir:        staged.mediaDir,
+		MediaDirCreated: staged.mediaDirCreated,
+		Media:           staged.media,
+		Slides:          produced.Slides,
+		Pictures:        produced.Pictures,
+		Warnings:        produced.Warnings,
+	}, nil
+}
+
+type slideImportStage struct {
+	ctx      context.Context
+	registry vfs.Registry
+	bus      *eventbus.Bus
+	filePath string
+	rootDir  string
+	serial   string
+}
+
+type stagedSlides struct {
+	path            string
+	mediaDir        string
+	mediaDirCreated bool
+	media           []string
+}
+
+func importSlidesToQslide[T any](
+	s slideImportStage,
+	produce func(source io.ReaderAt, size int64, out io.Writer, title string, storeMedia pptxutil.StoreMediaFunc) (T, error),
+) (stagedSlides, T, error) {
+	var zero T
+	if climbsOut(s.rootDir) {
+		return stagedSlides{}, zero, invalidPath(s.rootDir)
+	}
+	rootDir := cleanRelPath(s.rootDir)
 	if rootDir == "." {
 		rootDir = ""
 	}
-	base := path.Base(cleanRelPath(params.FilePath))
+	base := path.Base(cleanRelPath(s.filePath))
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	mediaDir := pptxutil.MediaDir(rootDir, stem)
-	fsys, err := FilesVFS(params.Registry, params.Serial)
+	fsys, err := FilesVFS(s.registry, s.serial)
 	if err != nil {
-		return ImportPptxResult{}, err
+		return stagedSlides{}, zero, err
 	}
-	mediaDirExisted, err := exists(params.Ctx, fsys, mediaDir)
+	mediaDirExisted, err := exists(s.ctx, fsys, mediaDir)
 	if err != nil {
-		return ImportPptxResult{}, err
+		return stagedSlides{}, zero, err
 	}
 
-	source, size, closer, err := openZip(params.Ctx, fsys, params.FilePath)
+	source, size, closer, err := openZip(s.ctx, fsys, s.filePath)
 	if err != nil {
-		return ImportPptxResult{}, err
+		return stagedSlides{}, zero, err
 	}
 	defer closer.Close()
 
 	// Each file announces itself once the import has finished, so a client
 	// never opens a presentation whose pictures are still arriving.
-	dest := Destination{Registry: params.Registry}
+	dest := Destination{Registry: s.registry}
 	var media []string
 	storeMedia := func(_, name string, r io.Reader) (string, error) {
 		written, err := dest.WriteFile(WriteFileParams{
-			Ctx:      params.Ctx,
+			Ctx:      s.ctx,
 			Reader:   r,
 			RootDir:  mediaDir,
 			FileName: name,
-			Serial:   params.Serial,
+			Serial:   s.serial,
 			KeepBoth: true,
 		})
 		if err != nil {
@@ -594,19 +722,14 @@ func ImportPptxToQslide(params ImportPptxParams) (ImportPptxResult, error) {
 		return written.Path, nil
 	}
 
+	type importOutcome struct {
+		result T
+		err    error
+	}
 	pr, pw := io.Pipe()
 	imported := make(chan importOutcome, 1)
 	go func() {
-		result, err := pptxutil.ImportPptx(pptxutil.ImportPptxParams{
-			Source:     source,
-			Size:       size,
-			Out:        pw,
-			StoreMedia: storeMedia,
-			// Fonts land beside the pictures, so the folder that already
-			// belongs to the presentation carries them.
-			StoreFont: storeMedia,
-			Title:     stem,
-		})
+		result, err := produce(source, size, pw, stem, storeMedia)
 		// Closing with the error is what stops the destination from storing a
 		// truncated presentation as if it were whole.
 		pw.CloseWithError(err)
@@ -614,11 +737,11 @@ func ImportPptxToQslide(params ImportPptxParams) (ImportPptxResult, error) {
 	}()
 
 	written, writeErr := dest.WriteFile(WriteFileParams{
-		Ctx:      params.Ctx,
+		Ctx:      s.ctx,
 		Reader:   pr,
 		RootDir:  rootDir,
 		FileName: stem + ".qslide",
-		Serial:   params.Serial,
+		Serial:   s.serial,
 		KeepBoth: true,
 	})
 	// Unblocks the import if the destination gave up first.
@@ -626,45 +749,41 @@ func ImportPptxToQslide(params ImportPptxParams) (ImportPptxResult, error) {
 	outcome := <-imported
 
 	if outcome.err != nil || writeErr != nil {
-		discardImport(params, fsys, media, mediaDir, mediaDirExisted)
+		discardSlideImport(s.ctx, s.filePath, fsys, media, mediaDir, mediaDirExisted)
 		if outcome.err != nil {
-			return ImportPptxResult{}, importError(outcome.err)
+			return stagedSlides{}, zero, importError(outcome.err)
 		}
-		return ImportPptxResult{}, writeErr
+		return stagedSlides{}, zero, writeErr
 	}
 	if len(media) > 0 {
-		if err := photos.MarkDocumentMedia(params.Ctx, fsys, mediaDir); err != nil {
-			discardTemp(params.Ctx, fsys, written.Path)
-			discardImport(params, fsys, media, mediaDir, mediaDirExisted)
-			return ImportPptxResult{}, err
+		if err := photos.MarkDocumentMedia(s.ctx, fsys, mediaDir); err != nil {
+			discardTemp(s.ctx, fsys, written.Path)
+			discardSlideImport(s.ctx, s.filePath, fsys, media, mediaDir, mediaDirExisted)
+			return stagedSlides{}, zero, err
 		}
 	}
 
 	publish := func(dir string) {
-		if params.EventBus != nil {
-			params.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: dir, DeviceSerial: params.Serial})
+		if s.bus != nil {
+			s.bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: dir, DeviceSerial: s.serial})
 		}
 	}
 	publish(rootDir)
-	result := ImportPptxResult{
-		Path:     written.Path,
-		Media:    media,
-		Slides:   outcome.result.Slides,
-		Pictures: outcome.result.Pictures,
-		Fonts:    outcome.result.Fonts,
-		Warnings: outcome.result.Warnings,
+	staged := stagedSlides{
+		path:  written.Path,
+		media: media,
 	}
 	if len(media) > 0 {
-		result.MediaDir = mediaDir
-		result.MediaDirCreated = !mediaDirExisted
+		staged.mediaDir = mediaDir
+		staged.mediaDirCreated = !mediaDirExisted
 		publish(mediaDir)
 	}
-	return result, nil
+	return staged, outcome.result, nil
 }
 
-// IsPptxPath reports whether a path names a presentation this can import:
-// a .pptx, or the macro-enabled .pptm and slide-show .ppsx that share its
-// format. The legacy binary .ppt does not.
+// IsPptxPath reports whether a path names a PowerPoint presentation this can
+// import: a .pptx, or the macro-enabled .pptm and slide-show .ppsx that share
+// its format. The legacy binary .ppt does not.
 func IsPptxPath(filePath string) bool {
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".pptx", ".pptm", ".ppsx":
@@ -673,35 +792,35 @@ func IsPptxPath(filePath string) bool {
 	return false
 }
 
-// importOutcome carries what the import goroutine produced back to the
-// caller, so an import failure is reported as itself rather than as the
-// broken-pipe write error it causes.
-type importOutcome struct {
-	result pptxutil.ImportPptxResult
-	err    error
+// IsOdpPath reports whether a path names an OpenDocument presentation (.odp)
+// this can preview and import (#3274).
+func IsOdpPath(filePath string) bool {
+	return strings.EqualFold(filepath.Ext(filePath), ".odp")
 }
 
-// importError makes a package that is malformed or past the import limits
-// the caller's file, not a server fault.
+// importError makes a package that is malformed, password-protected or past
+// the import limits the caller's file, not a server fault.
 func importError(err error) error {
-	if errors.Is(err, pptxutil.ErrNotPptx) || errors.Is(err, pptxutil.ErrTooLarge) {
+	if errors.Is(err, pptxutil.ErrNotPptx) || errors.Is(err, pptxutil.ErrTooLarge) ||
+		errors.Is(err, odputil.ErrMalformed) || errors.Is(err, odputil.ErrTooLarge) ||
+		errors.Is(err, odputil.ErrEncrypted) {
 		return &UnsupportedError{Err: err}
 	}
 	return err
 }
 
-// discardImport removes the pictures an import that failed had stored, and
-// their folder when the import created it. The .qslide itself is written
+// discardSlideImport removes the pictures an import that failed had stored,
+// and their folder when the import created it. The .qslide itself is written
 // atomically, so a failed one never lands. It is best effort: the error that
 // got us here is the one worth reporting.
-func discardImport(params ImportPptxParams, fsys vfs.VFS, media []string, mediaDir string, mediaDirExisted bool) {
+func discardSlideImport(ctx context.Context, filePath string, fsys vfs.VFS, media []string, mediaDir string, mediaDirExisted bool) {
 	for _, p := range media {
-		discardTemp(params.Ctx, fsys, p)
+		discardTemp(ctx, fsys, p)
 	}
 	if len(media) > 0 && !mediaDirExisted {
-		discardTemp(params.Ctx, fsys, mediaDir)
+		discardTemp(ctx, fsys, mediaDir)
 	}
 	if len(media) > 0 {
-		slog.Info("pptx: removed the pictures of a failed import", "path", params.FilePath, "count", len(media))
+		slog.Info("slides: removed the pictures of a failed import", "path", filePath, "count", len(media))
 	}
 }

@@ -141,15 +141,30 @@ SELECT
 FROM
     audit_events
 WHERE
-    CAST($1 AS BIGINT) = 0
-    OR id < CAST($1 AS BIGINT)
+    (
+        CAST($1 AS BIGINT) = 0
+        OR id < CAST($1 AS BIGINT)
+    )
+    AND (
+        CAST($2 AS TEXT) = ''
+        OR actor_username = CAST($2 AS TEXT)
+        OR target_username = CAST($2 AS TEXT)
+    )
+    AND (
+        jsonb_array_length(CAST(CAST($3 AS TEXT) AS JSONB)) = 0
+        OR action IN (
+            SELECT jsonb_array_elements_text(CAST(CAST($3 AS TEXT) AS JSONB))
+        )
+    )
 ORDER BY
     id DESC
-LIMIT CAST($2 AS BIGINT)
+LIMIT CAST($4 AS BIGINT)
 `
 
 type ListAuditEventsParams struct {
 	BeforeID int64
+	Account  string
+	Actions  string
 	Limit    int64
 }
 
@@ -167,9 +182,16 @@ type ListAuditEventsRow struct {
 }
 
 // ListAuditEvents pages every event, newest first. A before_id of zero starts
-// at the newest.
+// at the newest. A non-empty account keeps the events that account did or
+// that were done to it, by the username recorded at the time. actions is a
+// JSON list of actions to keep; an empty list keeps them all.
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAuditEvents, arg.BeforeID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listAuditEvents,
+		arg.BeforeID,
+		arg.Account,
+		arg.Actions,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -280,6 +302,177 @@ func (q *Queries) ListAuditEventsForTarget(ctx context.Context, arg ListAuditEve
 		return nil, err
 	}
 	return items, nil
+}
+
+const markAccountActivitySeen = `-- name: MarkAccountActivitySeen :exec
+INSERT INTO audit_event_reads (user_id, account_seen_id)
+VALUES (
+    $1,
+    LEAST(
+        CAST($2 AS BIGINT),
+        (SELECT COALESCE(MAX(newest.id), 0) FROM audit_events AS newest)
+    )
+)
+ON CONFLICT (user_id) DO UPDATE
+SET
+    account_seen_id = GREATEST(audit_event_reads.account_seen_id, excluded.account_seen_id)
+`
+
+type MarkAccountActivitySeenParams struct {
+	UserID  int64
+	EventID int64
+}
+
+// MarkAccountActivitySeen records the newest event an account has looked at
+// in its Account activity. It never moves back, and never past the newest
+// event there is.
+func (q *Queries) MarkAccountActivitySeen(ctx context.Context, arg MarkAccountActivitySeenParams) error {
+	_, err := q.db.ExecContext(ctx, markAccountActivitySeen, arg.UserID, arg.EventID)
+	return err
+}
+
+const markHouseholdActivitySeen = `-- name: MarkHouseholdActivitySeen :exec
+INSERT INTO audit_event_reads (user_id, household_seen_id)
+VALUES (
+    $1,
+    LEAST(
+        CAST($2 AS BIGINT),
+        (SELECT COALESCE(MAX(newest.id), 0) FROM audit_events AS newest)
+    )
+)
+ON CONFLICT (user_id) DO UPDATE
+SET
+    household_seen_id = GREATEST(audit_event_reads.household_seen_id, excluded.household_seen_id)
+`
+
+type MarkHouseholdActivitySeenParams struct {
+	UserID  int64
+	EventID int64
+}
+
+// MarkHouseholdActivitySeen records the newest event an admin has looked at
+// in the Activity log. It never moves back, and never past the newest event
+// there is.
+func (q *Queries) MarkHouseholdActivitySeen(ctx context.Context, arg MarkHouseholdActivitySeenParams) error {
+	_, err := q.db.ExecContext(ctx, markHouseholdActivitySeen, arg.UserID, arg.EventID)
+	return err
+}
+
+const newestUnseenAccountActivity = `-- name: NewestUnseenAccountActivity :one
+SELECT
+    e.action,
+    e.actor_username,
+    COUNT(*) OVER () AS unseen
+FROM
+    audit_events AS e
+WHERE
+    e.target_user_id = CAST($1 AS BIGINT)
+    AND e.id > COALESCE(
+        (
+            SELECT r.account_seen_id
+            FROM audit_event_reads AS r
+            WHERE r.user_id = CAST($1 AS BIGINT)
+        ),
+        0
+    )
+    AND e.occurred_at >= $2
+    AND e.action IN (
+        SELECT jsonb_array_elements_text(CAST(CAST($3 AS TEXT) AS JSONB))
+    )
+    AND (
+        e.actor_user_id IS DISTINCT FROM CAST($1 AS BIGINT)
+        OR e.action IN (
+            SELECT jsonb_array_elements_text(CAST(CAST($4 AS TEXT) AS JSONB))
+        )
+    )
+ORDER BY
+    e.id DESC
+LIMIT 1
+`
+
+type NewestUnseenAccountActivityParams struct {
+	UserID     int64
+	Since      time.Time
+	Actions    string
+	OwnActions string
+}
+
+type NewestUnseenAccountActivityRow struct {
+	Action        string
+	ActorUsername string
+	Unseen        int64
+}
+
+// NewestUnseenAccountActivity is the newest event done to an account since
+// it last looked at its Account activity, with how many there are. Only the
+// listed actions count (a JSON list), no older than since. One the account
+// did itself counts only when its action is in own_actions (a JSON list).
+func (q *Queries) NewestUnseenAccountActivity(ctx context.Context, arg NewestUnseenAccountActivityParams) (NewestUnseenAccountActivityRow, error) {
+	row := q.db.QueryRowContext(ctx, newestUnseenAccountActivity,
+		arg.UserID,
+		arg.Since,
+		arg.Actions,
+		arg.OwnActions,
+	)
+	var i NewestUnseenAccountActivityRow
+	err := row.Scan(&i.Action, &i.ActorUsername, &i.Unseen)
+	return i, err
+}
+
+const newestUnseenHouseholdActivity = `-- name: NewestUnseenHouseholdActivity :one
+SELECT
+    e.action,
+    e.actor_username,
+    e.target_username,
+    COUNT(*) OVER () AS unseen
+FROM
+    audit_events AS e
+WHERE
+    e.id > COALESCE(
+        (
+            SELECT r.household_seen_id
+            FROM audit_event_reads AS r
+            WHERE r.user_id = CAST($1 AS BIGINT)
+        ),
+        0
+    )
+    AND e.occurred_at >= $2
+    AND e.action IN (
+        SELECT jsonb_array_elements_text(CAST(CAST($3 AS TEXT) AS JSONB))
+    )
+    AND e.actor_user_id IS DISTINCT FROM CAST($1 AS BIGINT)
+    AND e.target_user_id IS DISTINCT FROM CAST($1 AS BIGINT)
+ORDER BY
+    e.id DESC
+LIMIT 1
+`
+
+type NewestUnseenHouseholdActivityParams struct {
+	UserID  int64
+	Since   time.Time
+	Actions string
+}
+
+type NewestUnseenHouseholdActivityRow struct {
+	Action         string
+	ActorUsername  string
+	TargetUsername string
+	Unseen         int64
+}
+
+// NewestUnseenHouseholdActivity is the newest event between other accounts
+// since an admin last looked at the Activity log, with how many there are.
+// Only the listed actions count (a JSON list), no older than since.
+func (q *Queries) NewestUnseenHouseholdActivity(ctx context.Context, arg NewestUnseenHouseholdActivityParams) (NewestUnseenHouseholdActivityRow, error) {
+	row := q.db.QueryRowContext(ctx, newestUnseenHouseholdActivity, arg.UserID, arg.Since, arg.Actions)
+	var i NewestUnseenHouseholdActivityRow
+	err := row.Scan(
+		&i.Action,
+		&i.ActorUsername,
+		&i.TargetUsername,
+		&i.Unseen,
+	)
+	return i, err
 }
 
 const trimAuditEvents = `-- name: TrimAuditEvents :execrows

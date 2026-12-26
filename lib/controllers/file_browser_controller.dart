@@ -161,7 +161,7 @@ class FileBrowserController {
     this.createFolderAt = createFolderAtCurrentPath,
     this.listTranscodeFormats = FilesService.listTranscodeFormats,
     this.transcodeVideo = FilesService.transcodeVideo,
-    this.importPowerPoint = SlidesService.importPowerPoint,
+    this.importPowerPoint = SlidesService.importPresentation,
     this.startTakeoutImport = TakeoutImportService.start,
     this.downloadFileBytes = FilesService.downloadFileBytes,
     this.importCalendarFile = CalendarService.importICal,

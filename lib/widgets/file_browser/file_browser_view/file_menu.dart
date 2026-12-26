@@ -3,11 +3,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark/services/slides_service.dart';
 import 'package:quark/services/takeout_import_service.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/phone_backup_config.dart';
+import 'package:quark/utils/presentation_viewer_files.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_node_display.dart';
 
@@ -176,7 +176,7 @@ class FileMenu {
           !inArchive &&
           !item.isDir &&
           AppSettings.instance.hasApp(AppId.slides) &&
-          SlidesService.isPowerPoint(item.name))
+          opensInPresentationViewer(item.name))
         entry(FileMenuAction.openAsPresentation, 'Open as presentation'),
       if (menuActions.contains(FileMenuAction.readAsBook) &&
           !inArchive &&

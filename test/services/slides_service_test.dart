@@ -260,13 +260,69 @@ void main() {
   });
 
   group('importing PowerPoint (#1171)', () {
-    test('knows the PowerPoint files the Quark imports', () {
+    test('knows the PowerPoint and ODP files the Quark imports', () {
       expect(SlidesService.isPowerPoint('Talk.pptx'), isTrue);
       expect(SlidesService.isPowerPoint('Talk.PPTM'), isTrue);
       expect(SlidesService.isPowerPoint('Show.ppsx'), isTrue);
       expect(SlidesService.isPowerPoint('Old.ppt'), isFalse);
+      expect(SlidesService.isPowerPoint('Talk.odp'), isFalse);
       expect(SlidesService.isPowerPoint('Talk.qslide'), isFalse);
+      expect(SlidesService.isOdp('Talk.odp'), isTrue);
+      expect(SlidesService.isOdp('Talk.ODP'), isTrue);
+      expect(SlidesService.isOdp('Talk.pptx'), isFalse);
     });
+
+    test(
+      'importOdp posts to /api/v0/files/import/odp and reads warnings',
+      () async {
+        download = jsonEncode({
+          'path': 'talks/Roadmap.qslide',
+          'mediaDir': 'talks/Roadmap_media',
+          'slides': 3,
+          'pictures': 1,
+          'warnings': [
+            {'slide': 1, 'message': 'Embedded objects were left out.'},
+          ],
+        });
+        final result = await SlidesService.importOdp(
+          'talks/Roadmap.odp',
+          serial: 'usb1',
+        );
+
+        final request = requests.single;
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v0/files/import/odp');
+        expect(request.url.queryParameters['filePath'], 'talks/Roadmap.odp');
+        expect(request.url.queryParameters['serial'], 'usb1');
+        expect(result.path, 'talks/Roadmap.qslide');
+        expect(result.slides, 3);
+        expect(result.warnings, [
+          (slide: 1, message: 'Embedded objects were left out.'),
+        ]);
+      },
+    );
+
+    test(
+      'importPresentation dispatches by extension between odp and pptx',
+      () async {
+        download = jsonEncode({
+          'path': 'talks/Deck.qslide',
+          'slides': 2,
+          'warnings': [],
+        });
+
+        await SlidesService.importPresentation('talks/Deck.ODP', serial: 's1');
+        await SlidesService.importPresentation('talks/Deck.pptx', serial: 's2');
+
+        expect(requests, hasLength(2));
+        expect(requests[0].url.path, '/api/v0/files/import/odp');
+        expect(requests[0].url.queryParameters['filePath'], 'talks/Deck.ODP');
+        expect(requests[0].url.queryParameters['serial'], 's1');
+        expect(requests[1].url.path, '/api/v0/files/import/pptx');
+        expect(requests[1].url.queryParameters['filePath'], 'talks/Deck.pptx');
+        expect(requests[1].url.queryParameters['serial'], 's2');
+      },
+    );
 
     test('imports beside the file and reads the warnings', () async {
       download = jsonEncode({

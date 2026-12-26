@@ -1,5 +1,6 @@
 // cspell:ignore opds OPDS KOReader Kobo PocketBook Symfonium Amperfy DSub
 import 'package:quark/models/opds_setup_models.dart';
+import 'package:quark/services/network_drive_service.dart';
 import 'package:quark/services/opds_setup_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -9,7 +10,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// confirmations, and what to show before the setup info has loaded.
 ///
 /// [readingApps] is the OPDS book catalog (#4921); [musicApps] is the
-/// OpenSubsonic music library (#5424).
+/// OpenSubsonic music library (#5424); [networkDrive] is the files opened as a
+/// network drive (#5442), the one kind with a choice of what a password may
+/// do ([accessChoices]).
 class DeviceAppSetupConfig {
   /// Creates the configuration for one kind of connected app.
   const DeviceAppSetupConfig({
@@ -25,6 +28,7 @@ class DeviceAppSetupConfig {
     required this.fallbackAddressPath,
     required this.fallbackGuides,
     required this.fallbackTlsNote,
+    this.accessChoices = const [],
   });
 
   /// Reading apps and e-readers that browse the OPDS book catalog.
@@ -117,8 +121,48 @@ class DeviceAppSetupConfig {
         'certificate).',
   );
 
-  /// Device password scope, such as `books:opds` or `music:subsonic`.
+  /// Computers and phones that open the account's files as a network drive.
+  /// Its steps are on the mount guide beside the card, so it has no guides of
+  /// its own and the card offers no Setup instructions.
+  static const DeviceAppSetupConfig networkDrive = DeviceAppSetupConfig(
+    scope: NetworkDriveService.readWriteScope,
+    accessChoices: [
+      DeviceAccessOption(
+        id: NetworkDriveService.readWriteScope,
+        label: 'Can view and change files',
+      ),
+      DeviceAccessOption(id: NetworkDriveService.readScope, label: 'View only'),
+    ],
+    getInfo: NetworkDriveService.getSetupInfo,
+    copy: DeviceAppCopy.networkDrive,
+    loadAction: 'load your device passwords',
+    createAction: 'create a device password',
+    removeAction: 'remove that device password',
+    removeBody:
+        "That device won't be able to open your files as a network drive "
+        'until you add it again.',
+    addressCopiedMessage: 'Server address copied',
+    passwordCopiedMessage: 'Device password copied',
+    fallbackAddressPath: '/dav/files/',
+    fallbackGuides: [],
+    fallbackTlsNote:
+        'The steps for your computer or phone are under Connect a computer '
+        'or phone, below your device passwords.',
+  );
+
+  /// Device password scope, such as `books:opds` or `music:subsonic`. With
+  /// [accessChoices] it is the one chosen until the user picks another.
   final String scope;
+
+  /// The scopes a new password may have, each with its plain-words name,
+  /// when this kind of app has more than one. The card then lists the
+  /// passwords of every one. Empty means [scope] alone.
+  final List<DeviceAccessOption> accessChoices;
+
+  /// Every scope this kind of app's passwords may carry.
+  List<String> get scopes => accessChoices.isEmpty
+      ? [scope]
+      : [for (final choice in accessChoices) choice.id];
 
   /// Fetches the addresses, username, setup guides, and TLS note.
   final Future<OpdsSetupInfo> Function() getInfo;
@@ -148,7 +192,8 @@ class DeviceAppSetupConfig {
   /// load, such as `/opds`.
   final String fallbackAddressPath;
 
-  /// Setup guides shown when the setup info did not load.
+  /// Setup guides shown when the setup info did not load. Empty, with no
+  /// guides from the setup info either, hides the card's Setup instructions.
   final List<OpdsGuideItem> fallbackGuides;
 
   /// TLS compatibility note shown when the setup info did not load.

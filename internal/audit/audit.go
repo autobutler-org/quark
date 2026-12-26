@@ -205,6 +205,13 @@ type ListParams struct {
 	// Limit is how many events to return, at most MaxPageSize. Zero or less
 	// means MaxPageSize.
 	Limit int64
+	// Account keeps the events this username did or that were done to it,
+	// by the name recorded at the time. Empty keeps every account's. Only
+	// List reads it.
+	Account string
+	// Actions keeps the events with one of these actions. Empty keeps them
+	// all. Only List reads it.
+	Actions []string
 }
 
 // ListForAccount returns the events done to one account, newest first and
@@ -230,6 +237,8 @@ func ListForAccount(ctx context.Context, queries db.Querier, userID int64, param
 func List(ctx context.Context, queries db.Querier, params ListParams) ([]Event, error) {
 	rows, err := queries.ListAuditEvents(ctx, db.ListAuditEventsParams{
 		BeforeID: params.BeforeID,
+		Account:  params.Account,
+		Actions:  db.MarshalStringList(params.Actions),
 		Limit:    pageSize(params.Limit),
 	})
 	if err != nil {

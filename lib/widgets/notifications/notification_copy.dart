@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/app_notification.dart';
 import 'package:quark/models/offsite_backup.dart';
+import 'package:quark/utils/activity_text.dart';
 import 'package:quark/utils/offsite_backup_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -22,6 +23,8 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.offsiteBackupStale =>
       'The copy away from home is out of date',
     NotificationType.photoComments => 'New comments on photos',
+    NotificationType.accountActivity => 'A change to your account',
+    NotificationType.householdActivity => 'A change to who uses this Quark',
   };
 
   /// The name of the type's switch in Settings.
@@ -36,6 +39,8 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.offsiteBackupFailed => 'Copy away from home stopped',
     NotificationType.offsiteBackupStale => 'Copy away from home out of date',
     NotificationType.photoComments => 'Comments on shared albums',
+    NotificationType.accountActivity => 'Changes to my account',
+    NotificationType.householdActivity => 'Changes to other accounts',
   };
 
   /// What the type's switch in Settings turns on.
@@ -55,6 +60,12 @@ extension NotificationTypeCopy on NotificationType {
       'When offsite backup is out of date.',
     NotificationType.photoComments =>
       'When someone comments on a shared album.',
+    NotificationType.accountActivity =>
+      'When an admin changes your account or sharing, or your password or '
+          'recovery phrase changes.',
+    NotificationType.householdActivity =>
+      'When another admin makes someone an admin, or turns off or deletes '
+          'an account.',
   };
 }
 
@@ -76,7 +87,10 @@ extension AppNotificationCopy on AppNotification {
 
   /// The sentence under the headline, with dates as [localizations] writes
   /// them.
-  String body(MaterialLocalizations localizations) {
+  ///
+  /// [self] is the signed-in username, so an activity notice says "you"
+  /// where the event names this account.
+  String body(MaterialLocalizations localizations, {String? self}) {
     final lastBackupAt = this.lastBackupAt;
     final checkedAt = this.checkedAt;
     final startsAt = this.startsAt;
@@ -121,6 +135,18 @@ extension AppNotificationCopy on AppNotification {
         commentCount: commentCount,
         albumName: albumName,
       ),
+      NotificationType.accountActivity when activityCount > 1 =>
+        '$activityCount changes were made to your account. Open Settings '
+            'to see them.',
+      NotificationType.accountActivity =>
+        '${ActivityText.sentence(action: activityAction, actor: activityActor, target: self ?? '', self: self, own: true)} '
+            'Open Settings to see it.',
+      NotificationType.householdActivity when activityCount > 1 =>
+        '$activityCount changes were made to other accounts. Open People '
+            'to see them.',
+      NotificationType.householdActivity =>
+        '${ActivityText.sentence(action: activityAction, actor: activityActor, target: activityTarget, self: self)} '
+            'Open People to see it.',
     };
   }
 }

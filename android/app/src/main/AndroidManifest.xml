@@ -14,6 +14,9 @@
          show only once the user allows notifications. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Opt-in instant chat alerts without Google/FCM (#5525): keeps the
+         /api/v0/events socket open behind a quiet status notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <!-- Music keeps playing with the app in the background (#4802): a
          mediaPlayback foreground service behind the media notification, and
          the CPU kept awake while it plays. -->
@@ -120,6 +123,17 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- Opt-in zero-Google instant chat alerts service (#5525). -->
+        <service
+            android:name=".ChatAlertsForegroundService"
+            android:foregroundServiceType="remoteMessaging"
+            android:exported="false" />
+        <receiver android:name=".ChatAlertsBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- Password autofill service (#3600): enabled on API 26+ only via
              @bool/quark_autofill_enabled so API 24 and 25 install and run
              without the service. Only the system can bind it. -->

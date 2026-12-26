@@ -134,8 +134,17 @@ void main() {
       expect(find.text('In-app notifications'), findsOneWidget);
       expect(find.text('Admin alerts'), findsOneWidget);
       expect(find.byType(Card), findsNothing);
-      // 3 personal + Quiet hours + 3 admin (Backup alerts, Camera card, Only one admin) = 7
-      expect(find.byType(SwitchListTile), findsNWidgets(7));
+      // 4 personal (with Changes to my account, #5448) + Quiet hours + 4 admin
+      // (Backup alerts, Camera card, Only one admin, Changes to other accounts).
+      expect(find.byType(SwitchListTile), findsNWidgets(9));
+      expect(
+        find.byKey(const ValueKey('notification_toggle_account_activity')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('notification_toggle_household_activity')),
+        findsOneWidget,
+      );
       expect(isOn(tester, backupsToggle), isTrue);
       expect(isOn(tester, cameraToggle), isTrue);
       expect(isOn(tester, oneAdminToggle), isTrue);

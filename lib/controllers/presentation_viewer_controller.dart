@@ -11,19 +11,20 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_slides/quark_slides.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Reads a PowerPoint presentation as the viewer's decoded deck and warning
-/// count; [PreviewsService.slidesPreview] by default.
+/// Reads a presentation (`.pptx`, `.pptm`, `.ppsx`, or `.odp`) as the viewer's
+/// decoded deck and warning count; [PreviewsService.slidesPreview] by default.
 typedef LoadPresentationPreviewFn =
     Future<SlidesPreview> Function(String path, {String? serial});
 
 /// State behind the read-only presentation viewer for the file at [path]
-/// (#3268): the converted [presentation], the active slide [index], speaker
-/// notes visibility, the dismissible import warning notice, and whether
+/// (#3268, #3274): the converted [presentation], the active slide [index],
+/// speaker notes visibility, the dismissible import warning notice, and whether
 /// "Open as Quark slides" is running.
 ///
 /// The Quark does the conversion: [load] asks `GET /api/v0/previews/slides`
 /// and holds the decoded deck and warning count, and [importAsSlides] asks
-/// `POST /api/v0/files/import/pptx`. Both calls and the URL builders are
+/// `POST /api/v0/files/import/pptx` or `POST /api/v0/files/import/odp`
+/// according to [path]'s extension. Both calls and the URL builders are
 /// parameters, so tests pass fakes.
 class PresentationViewerController extends ChangeNotifier
     with SafeNotifier, DocumentPropertiesMixin {
@@ -34,7 +35,7 @@ class PresentationViewerController extends ChangeNotifier
     this.serial,
     this.startIndex = 0,
     this.loadSlides = PreviewsService.slidesPreview,
-    this.importPowerPoint = SlidesService.importPowerPoint,
+    this.importPowerPoint = SlidesService.importPresentation,
     this.partUrl = previewPartUrl,
     this.mediaUrl = FilesService.constructMediaUrl,
     this.readProperties = PreviewsService.properties,
@@ -54,7 +55,7 @@ class PresentationViewerController extends ChangeNotifier
   /// Fetches the read-only preview deck and its warning count.
   final LoadPresentationPreviewFn loadSlides;
 
-  /// Imports the PowerPoint file into a sibling `.qslide`.
+  /// Imports the presentation into a sibling `.qslide`.
   final ImportPowerPointFn importPowerPoint;
 
   /// Builds the URL a picture inside [path] is fetched from.
@@ -193,8 +194,8 @@ class PresentationViewerController extends ChangeNotifier
     notifyListeners();
   }
 
-  /// Imports the PowerPoint file as a `.qslide` beside the original and
-  /// returns where it landed along with any warnings.
+  /// Imports the presentation as a `.qslide` beside the original and returns
+  /// where it landed along with any warnings.
   Future<PowerPointImport> importAsSlides() async {
     _isImporting = true;
     notifyListeners();

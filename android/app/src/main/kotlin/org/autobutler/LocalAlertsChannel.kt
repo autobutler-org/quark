@@ -42,6 +42,7 @@ object LocalAlertsChannel {
     private const val PREFS = "org.autobutler.quark.local_alerts"
     private const val NOTIFICATION_CHANNEL = "calendar"
     private const val CHAT_NOTIFICATION_CHANNEL = "chat"
+    private const val BELL_NOTIFICATION_CHANNEL = "notifications"
     private const val PERMISSION_REQUEST = 4852
     private const val STALE_MS = 12 * 60 * 60 * 1000L
     internal const val EXTRA_ID = "id"
@@ -51,36 +52,70 @@ object LocalAlertsChannel {
     fun register(messenger: BinaryMessenger, activity: Activity) {
         val context = activity.applicationContext
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "areAllowed" -> result.success(areAllowed(context))
-                "requestPermission" -> requestPermission(activity, result)
-                "showChat" -> {
-                    post(
-                        context,
-                        call.argument<Number>("id")!!.toInt(),
-                        alertOf(call),
-                        CHAT_NOTIFICATION_CHANNEL,
-                        "Chat",
-                        NotificationCompat.CATEGORY_MESSAGE,
-                    )
-                    result.success(null)
+            handleCall(call, result, context, activity)
+        }
+    }
+
+    /** Registers the channel on a headless background Flutter engine (#5524). */
+    fun registerHeadless(messenger: BinaryMessenger, context: Context) {
+        val appContext = context.applicationContext
+        MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
+            handleCall(call, result, appContext, activity = null)
+        }
+    }
+
+    private fun handleCall(
+        call: MethodCall,
+        result: MethodChannel.Result,
+        context: Context,
+        activity: Activity?,
+    ) {
+        when (call.method) {
+            "areAllowed" -> result.success(areAllowed(context))
+            "requestPermission" -> {
+                if (activity != null) {
+                    requestPermission(activity, result)
+                } else {
+                    result.success(areAllowed(context))
                 }
-                "schedule" -> {
-                    val id = call.argument<Number>("id")!!.toInt()
-                    val at = call.argument<Number>("at")!!.toLong()
-                    val alert = alertOf(call).put("at", at)
-                    prefs(context).edit().putString(id.toString(), alert.toString()).apply()
-                    arm(context, id, at)
-                    result.success(null)
-                }
-                "cancel" -> {
-                    val id = call.argument<Number>("id")!!.toInt()
-                    prefs(context).edit().remove(id.toString()).apply()
-                    alarms(context).cancel(alarmIntent(context, id))
-                    result.success(null)
-                }
-                else -> result.notImplemented()
             }
+            "showChat" -> {
+                post(
+                    context,
+                    call.argument<Number>("id")!!.toInt(),
+                    alertOf(call),
+                    CHAT_NOTIFICATION_CHANNEL,
+                    "Chat",
+                    NotificationCompat.CATEGORY_MESSAGE,
+                )
+                result.success(null)
+            }
+            "showNotification" -> {
+                post(
+                    context,
+                    call.argument<Number>("id")!!.toInt(),
+                    alertOf(call),
+                    BELL_NOTIFICATION_CHANNEL,
+                    "Notifications",
+                    NotificationCompat.CATEGORY_STATUS,
+                )
+                result.success(null)
+            }
+            "schedule" -> {
+                val id = call.argument<Number>("id")!!.toInt()
+                val at = call.argument<Number>("at")!!.toLong()
+                val alert = alertOf(call).put("at", at)
+                prefs(context).edit().putString(id.toString(), alert.toString()).apply()
+                arm(context, id, at)
+                result.success(null)
+            }
+            "cancel" -> {
+                val id = call.argument<Number>("id")!!.toInt()
+                prefs(context).edit().remove(id.toString()).apply()
+                alarms(context).cancel(alarmIntent(context, id))
+                result.success(null)
+            }
+            else -> result.notImplemented()
         }
     }
 

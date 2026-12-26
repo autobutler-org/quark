@@ -199,4 +199,42 @@ void main() {
     );
     expect(find.textContaining('No music apps connected yet'), findsOneWidget);
   });
+
+  testBothViewports(
+    'OpdsSetupSectionCard starts a network drive row with what it may do',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: OpdsSetupSectionCard(
+            copy: DeviceAppCopy.networkDrive,
+            devices: const [
+              OpdsDeviceItem(
+                id: '1',
+                label: 'Work laptop',
+                prefix: 'R3WT',
+                createdLabel: '1 week ago',
+                lastUsedLabel: 'Never used',
+                accessLabel: 'View only',
+              ),
+            ],
+            onAddDevice: () {},
+            onRemoveDevice: (_) {},
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(const ValueKey('network_drive_card')), findsOneWidget);
+      expect(
+        find.text('View only · R3WT•••• · Added 1 week ago · Never used'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('network_drive_show_guides')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

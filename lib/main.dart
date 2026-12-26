@@ -10,8 +10,10 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/background_notifications_controller.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
+import 'package:quark/controllers/instant_chat_service_controller.dart';
 import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
@@ -31,6 +33,7 @@ import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/push_notifications_controller.dart';
 import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
@@ -41,6 +44,8 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/download_notices.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/services/instant_chat_service_channel.dart';
 import 'package:quark/services/local_trust_overrides_stub.dart'
     if (dart.library.io) 'package:quark/services/local_trust_overrides_io.dart';
 import 'package:quark/services/video_playback_backend.dart';
@@ -76,6 +81,38 @@ void phoneBackupBackgroundMain() => AppLog.instance.guard(() async {
   await AppSettings.instance.load();
   installLocalTrustHttpOverrides();
   PhoneBackupController.instance.listenForWakes();
+});
+
+/// Headless entrypoint started by `NotificationSyncBackground.kt` on Android
+/// and `NotificationSyncBackground` in `AppDelegate.swift` on iOS when the OS
+/// runs a periodic background notification refresh while Quark is closed
+/// (#5524).
+@pragma('vm:entry-point')
+void notificationSyncBackgroundMain() => AppLog.instance.guard(() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  AppLog.instance.info('Started in the background for notification sync');
+  await AppSettings.instance.load();
+  installLocalTrustHttpOverrides();
+  BackgroundNotificationsController.instance.listenForWakes();
+});
+
+/// Headless Android entrypoint started by `ChatAlertsForegroundService.kt`
+/// when the user opts into zero-Google instant chat alerts while Quark is
+/// closed (#5525). Keeps `/api/v0/events` and `ChatAlertsController` running
+/// until the main UI takes over or the user turns the service off.
+@pragma('vm:entry-point')
+void chatAlertsForegroundMain() => AppLog.instance.guard(() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  AppLog.instance.info('Started in the background for instant chat alerts');
+  await AppSettings.instance.load();
+  installLocalTrustHttpOverrides();
+  ConnectionController.instance.start();
+  await ChatAlertsController.instance.start();
+  const InstantChatServiceChannel().listenStop(() {
+    EventsService.instance.stop();
+  });
 });
 
 /// Headless Android entrypoint started by `VaultAutofillSaveBridge.kt` when
@@ -176,6 +213,14 @@ Future<void> _startServices() async {
   // Account-wide chat alert preferences on every platform, plus phone alerts
   // while the app is open on iOS and Android (#2427, #5469).
   unawaited(ChatAlertsController.instance.start());
+  // Periodic background sync for bell alerts, calendar resyncs, and fallback
+  // chat alerts on Android (WorkManager) and iOS (BGAppRefreshTask) (#5524).
+  unawaited(BackgroundNotificationsController.instance.start());
+  // Opt-in zero-Google Android foreground service for instant chat alerts
+  // (#5525). Does nothing off Android.
+  unawaited(InstantChatServiceController.instance.start());
+  // Zero-knowledge iOS APNs wake registration (#5526). Does nothing off iOS.
+  unawaited(PushNotificationsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
   // Opens the chat messages saved for search once chat unlocks (#2429). Before

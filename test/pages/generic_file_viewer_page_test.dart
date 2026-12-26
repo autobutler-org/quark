@@ -11,8 +11,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
 /// The generic file viewer page's embedded document properties details rows
-/// for supported office files (including `.odp`) and zero-call guard for
-/// non-office files (#3275).
+/// for supported office nodes handed to it and zero-call guard for non-office
+/// files (#3275).
 void main() {
   FileNode makeNode(String path, {String serial = '', int size = 4096}) {
     final name = path.split('/').last;
