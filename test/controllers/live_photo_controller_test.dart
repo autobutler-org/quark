@@ -11,11 +11,11 @@ import '../support/fake_video_player_platform.dart';
 void main() {
   final url = Uri.parse('https://quark.test/media/IMG_0001.MOV');
 
-  _GatedSeekPlatform install({
+  FakeVideoPlayerPlatform install({
     bool failInit = false,
     Size size = const Size(1440, 1080),
   }) {
-    final platform = _GatedSeekPlatform(
+    final platform = FakeVideoPlayerPlatform(
       failInit: failInit,
       size: size,
       duration: const Duration(seconds: 3),
@@ -307,17 +307,4 @@ void main() {
     expect(live.playing, isFalse);
     expect(live.player, isNull);
   });
-}
-
-class _GatedSeekPlatform extends FakeVideoPlayerPlatform {
-  _GatedSeekPlatform({super.failInit, super.size, super.duration});
-
-  Completer<void>? seekGate;
-
-  @override
-  Future<void> seekTo(int playerId, Duration position) async {
-    await super.seekTo(playerId, position);
-    final gate = seekGate;
-    if (gate != null) await gate.future;
-  }
 }

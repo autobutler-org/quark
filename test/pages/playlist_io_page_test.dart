@@ -15,7 +15,8 @@ import 'package:quark/pages/music_page.dart';
 import 'package:quark/pages/music_playlist_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
-import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/pump.dart';
 
 void main() {
   late StreamController<FileEvent> events;
@@ -31,10 +32,6 @@ void main() {
   testWidgets('MusicPage imports playlist and shows plain result dialog', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
     final playlists = <MusicPlaylistSummary>[
       const MusicPlaylistSummary(name: 'Existing Mix', trackCount: 4),
     ];
@@ -92,7 +89,10 @@ void main() {
     );
     addTearDown(controller.dispose);
 
-    final router = GoRouter(
+    await pumpRouted(
+      tester,
+      size: wideViewport,
+      brightness: Brightness.light,
       initialLocation: AppRoutes.musicTab(MusicTab.playlists),
       routes: [
         GoRoute(
@@ -113,15 +113,6 @@ void main() {
         ),
       ],
     );
-    addTearDown(router.dispose);
-
-    await tester.pumpWidget(
-      MaterialApp.router(
-        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-        routerConfig: router,
-      ),
-    );
-    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('music_import_playlist')));
     await tester.pumpAndSettle();
@@ -153,10 +144,6 @@ void main() {
   testWidgets('MusicPlaylistPage exports chosen format via dialog', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
     final queue = PlayQueueController(owner: () => 'test-user', persist: false);
     addTearDown(queue.dispose);
 
@@ -185,22 +172,22 @@ void main() {
     );
     addTearDown(controller.dispose);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-        home: MusicPlaylistPage(
-          name: 'Road Trip',
-          controller: controller,
-          queue: queue,
-          onSaveBytesToFile: (bytes, fileName) async {
-            savedBytes = bytes;
-            savedFileName = fileName;
-            return '/tmp/$fileName';
-          },
-        ),
+    await pumpApp(
+      tester,
+      MusicPlaylistPage(
+        name: 'Road Trip',
+        controller: controller,
+        queue: queue,
+        onSaveBytesToFile: (bytes, fileName) async {
+          savedBytes = bytes;
+          savedFileName = fileName;
+          return '/tmp/$fileName';
+        },
       ),
+      size: wideViewport,
+      brightness: Brightness.light,
+      settle: true,
     );
-    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('music_playlist_export')));
     await tester.pumpAndSettle();

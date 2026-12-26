@@ -273,3 +273,49 @@ class FakeVault {
     autoLockAfter: autoLockAfter,
   );
 }
+
+/// In-memory [VaultAutofillCacheStore] recording writes, clears, and deletions.
+class MemoryVaultAutofillCacheStore implements VaultAutofillCacheStore {
+  /// Stored encrypted cache payloads keyed by account key.
+  final Map<String, String> files = {};
+
+  /// Number of calls to [write].
+  int writes = 0;
+
+  /// Number of calls to [clear].
+  int clears = 0;
+
+  /// Account keys passed to [delete], in order.
+  final List<String> deletedKeys = [];
+
+  @override
+  Future<void> write(String accountKey, String contents) async {
+    writes++;
+    files
+      ..clear()
+      ..[accountKey] = contents;
+  }
+
+  @override
+  Future<String?> read(String accountKey) async => files[accountKey];
+
+  @override
+  Future<void> delete(String accountKey) async {
+    deletedKeys.add(accountKey);
+    files.remove(accountKey);
+  }
+
+  @override
+  Future<void> clear() async {
+    clears++;
+    files.clear();
+  }
+
+  /// Decodes the sole stored cache file as JSON.
+  Map<String, dynamic> onlyJson() {
+    if (files.length != 1) {
+      throw StateError('expected 1 cached file, found ${files.length}');
+    }
+    return jsonDecode(files.values.single) as Map<String, dynamic>;
+  }
+}

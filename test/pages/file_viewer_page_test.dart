@@ -7,7 +7,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/models/file_node.dart';
@@ -21,7 +20,6 @@ import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/files_service.dart';
-import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/image_viewer/current_photo.dart';
 import 'package:quark/widgets/image_viewer/metadata_sidebar.dart';
@@ -29,7 +27,9 @@ import 'package:quark/widgets/layout/file_viewer_unavailable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../support/fake_quark_http.dart';
 import '../support/fake_video_player_platform.dart';
+import '../support/test_images.dart';
 
 const _svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">'
@@ -384,32 +384,17 @@ void main() {
   // #3378, #3379: a photo opened from Files had nowhere to step, and then
   // waited on the folder's listing before it would show.
   group('a photo steps through its folder', () {
-    // 64x64 solid PNG — the viewer needs bytes it can actually decode.
-    final png = Uint8List.fromList(
-      base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3P'
-        'QQkAAAgEsIttCIMZywi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'
-        'BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgvWNcGlSbHPawAAAABJRU5ErkJg'
-        'gg==',
-      ),
-    );
+    final png = testPng64;
+
+    useFakeQuark();
 
     setUp(() {
       SharedPreferences.setMockInitialValues({});
       PhotoBytesCache.instance.clear();
-      resetSharedHttpClient();
       // The viewer's own download of the opened photo, and its metadata.
-      sharedHttpClientFactory = () => MockClient((request) async {
-        if (request.url.path == '$apiBasePath/photos/metadata') {
-          return http.Response('{}', 404);
-        }
-        return http.Response.bytes(png, 200);
-      });
-    });
-
-    tearDown(() {
-      resetSharedHttpClient();
-      sharedHttpClientFactory = buildLocalTrustHttpClient;
+      answerRoutes({
+        '$apiBasePath/photos/metadata': (_) => http.Response('{}', 404),
+      }, fallback: (_) => http.Response.bytes(png, 200));
     });
 
     FileNode node(String name, {bool isDir = false, String serial = ''}) =>

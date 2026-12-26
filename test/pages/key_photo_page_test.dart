@@ -11,6 +11,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../support/fake_video_player_platform.dart';
+import '../support/pump.dart';
 
 /// A 1 × 1 PNG standing in for the photo and its frames.
 final _png = base64Decode(
@@ -62,9 +63,7 @@ void main() {
     PhotoKeyFrame? current,
     Size size = const Size(1280, 800),
   }) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    setViewport(tester, size);
     final popped = <KeyPhotoOutcome?>[];
     await tester.pumpWidget(
       MaterialApp(

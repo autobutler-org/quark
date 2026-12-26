@@ -12,6 +12,8 @@ import 'package:quark/pages/comic_reader_page.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/pump.dart';
+
 // Valid 1x1 transparent PNG bytes so Image.memory decodes cleanly in tests.
 final Uint8List _oneByOnePng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -31,36 +33,21 @@ ComicManifest _manifest({bool rtl = false}) => ComicManifest(
   ],
 );
 
-Future<void> _pumpPage(
-  WidgetTester tester,
-  ComicReaderController controller,
-) async {
-  tester.view.physicalSize = const Size(1280, 800);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
-
-  final router = GoRouter(
-    initialLocation: '/read/comics/galactic.cbz',
-    routes: [
-      GoRoute(
-        path: '/read/:path(.*)',
-        builder: (_, state) => ComicReaderPage(
-          filePath: state.pathParameters['path'] ?? '',
-          controller: controller,
+Future<void> _pumpPage(WidgetTester tester, ComicReaderController controller) =>
+    pumpRouted(
+      tester,
+      size: wideViewport,
+      initialLocation: '/read/comics/galactic.cbz',
+      routes: [
+        GoRoute(
+          path: '/read/:path(.*)',
+          builder: (_, state) => ComicReaderPage(
+            filePath: state.pathParameters['path'] ?? '',
+            controller: controller,
+          ),
         ),
-      ),
-    ],
-  );
-  addTearDown(router.dispose);
-
-  await tester.pumpWidget(
-    MaterialApp.router(
-      theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
-      routerConfig: router,
-    ),
-  );
-  await tester.pumpAndSettle();
-}
+      ],
+    );
 
 void main() {
   testWidgets(

@@ -13,9 +13,9 @@ import 'package:quark/models/file_list_column.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/file_browser/file_tree/file_tree_panel.dart';
-import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../support/pump.dart';
 import '../../../support/secure_storage.dart';
 
 FileNode _node(
@@ -39,37 +39,30 @@ Future<void> _mount(
   FileTreeController controller, {
   List<String> deviceSerials = const [''],
   ValueChanged<FileNode>? onSelectFile,
-}) async {
-  tester.view.physicalSize = const Size(1280, 800);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-      home: Scaffold(
-        body: SizedBox(
-          width: 320,
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => FileTreePanel(
-              controller: controller,
-              rootLabel: 'Files',
-              isInitialLoad: false,
-              isAdmin: true,
-              extractingPaths: const {},
-              deviceSerials: deviceSerials,
-              onToggleFolder: controller.toggleFolder,
-              onSelectFile: onSelectFile ?? controller.selectFile,
-              onDispatchMenuAction: (_, _, _) {},
-              onRetryRoot: () {},
-            ),
-          ),
-        ),
+}) => pumpApp(
+  tester,
+  SizedBox(
+    width: 320,
+    child: ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => FileTreePanel(
+        controller: controller,
+        rootLabel: 'Files',
+        isInitialLoad: false,
+        isAdmin: true,
+        extractingPaths: const {},
+        deviceSerials: deviceSerials,
+        onToggleFolder: controller.toggleFolder,
+        onSelectFile: onSelectFile ?? controller.selectFile,
+        onDispatchMenuAction: (_, _, _) {},
+        onRetryRoot: () {},
       ),
     ),
-  );
-  await tester.pump();
-}
+  ),
+  size: wideViewport,
+  brightness: Brightness.light,
+  scaffold: true,
+);
 
 Finder _row(String id) => find.byKey(ValueKey('file_tree_row_$id'));
 

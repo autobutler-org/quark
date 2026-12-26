@@ -10,6 +10,7 @@ import 'package:quark/widgets/settings/settings_apps_tab.dart';
 import 'package:quark/widgets/settings/vault_autofill_quicktype_setting.dart';
 
 import '../../support/fake_vault.dart';
+import '../../support/pump.dart';
 
 const _password = 'correct horse battery staple';
 const _accountKey =
@@ -117,15 +118,9 @@ void main() {
     expect(find.text('Password autofill'), findsNothing);
   });
 
-  for (final size in const [Size(360, 640), Size(1280, 800)]) {
-    testWidgets('renders off by default with plain wording at '
-        '${size.width.toInt()}x${size.height.toInt()} and toggles on/off', (
-      tester,
-    ) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
+  testBothViewports(
+    'renders off by default with plain wording and toggles on/off',
+    (tester, size) async {
       final h = await buildHarness();
 
       await tester.pumpWidget(
@@ -167,8 +162,8 @@ void main() {
         isFalse,
       );
       expect(h.stored, isEmpty);
-    });
-  }
+    },
+  );
 
   testWidgets('guides user to iPhone Settings when provider is disabled and '
       'syncs on app resume', (tester) async {

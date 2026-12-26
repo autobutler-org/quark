@@ -24,6 +24,7 @@ import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_music_engine.dart';
+import '../support/pump.dart';
 
 /// #2002, audio side: opened straight from its URL on web, the page called
 /// play() with no user gesture behind it. The browser rejected it, the
@@ -343,9 +344,7 @@ void main() {
       queue.playFrom([one, two], one);
 
       // Narrow phone viewport: full-height lyrics sheet + compact bar.
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      setViewport(tester, narrowViewport);
 
       await pumpPage(tester, player());
       await tester.tap(find.byKey(const ValueKey('audio_player_lyrics')));
@@ -362,7 +361,7 @@ void main() {
       expect(find.text('Lyrics of Music/one.mp3'), findsOneWidget);
 
       // Wide desktop viewport: side-by-side split with full controls.
-      tester.view.physicalSize = const Size(1280, 800);
+      setViewport(tester, wideViewport);
       await pumpPage(tester, player());
 
       expect(

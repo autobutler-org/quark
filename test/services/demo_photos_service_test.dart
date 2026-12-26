@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/photo_album.dart';
@@ -7,6 +6,8 @@ import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/demo_photos_service.dart';
 import 'package:quark/utils/error_text.dart';
+
+import '../support/platform_channels.dart';
 
 /// #1746: the sample library is hand-listed Dart pointing at bundled files, so
 /// the two can drift apart silently — a renamed asset would only show up as a
@@ -20,20 +21,7 @@ void main() {
   // The test platform is Android, so the controller also asks photo_manager
   // for the device library. With no plugin behind the channel that call never
   // answers; failing it leaves the device list empty.
-  const photoManager = MethodChannel('com.fluttercandies/photo_manager');
-
-  setUpAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          photoManager,
-          (_) async => throw MissingPluginException(),
-        );
-  });
-
-  tearDownAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(photoManager, null);
-  });
+  setUpAll(mockPhotoManager);
 
   tearDown(() => AppSettings.instance.setDemoMode(false));
 

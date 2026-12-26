@@ -1,8 +1,6 @@
-import 'package:data_table/src/data_sheet/control_bar.dart';
 import 'package:data_table/src/data_sheet/data_sheet.dart';
 import 'package:data_table/src/data_sheet/data_sheet_controller.dart';
 import 'package:data_table/src/models/data_cell.dart';
-import 'package:data_table/src/models/data_table.dart';
 import 'package:flutter/gestures.dart';
 // Material ships its own DataTable/DataRow/DataCell — this package's models
 // win here.
@@ -17,26 +15,12 @@ Future<DataSheetController> _pumpSheet(
   int rows = 40,
   int cols = 20,
   bool controlBar = false,
-}) async {
-  setSheetSize(tester, size);
-  final controller = DataSheetController.fromTable(gridTable(rows, cols));
-  addTearDown(controller.dispose);
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: Column(
-          children: [
-            if (controlBar) DataSheetControlBar(controller: controller),
-            Expanded(
-              child: DataSheet(controller: controller, table: DataTable([])),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-  return controller;
-}
+}) => pumpSheet(
+  tester,
+  table: gridTable(rows, cols),
+  size: size,
+  controlBar: controlBar,
+);
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 

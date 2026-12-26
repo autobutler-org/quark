@@ -13,8 +13,8 @@ import '../support/fake_video_player_platform.dart';
 void main() {
   final url = Uri.parse('https://quark.test/media/IMG_0001.MOV');
 
-  _GatedSeekPlatform install({bool failInit = false}) {
-    final platform = _GatedSeekPlatform(
+  FakeVideoPlayerPlatform install({bool failInit = false}) {
+    final platform = FakeVideoPlayerPlatform(
       failInit: failInit,
       duration: const Duration(seconds: 3),
     );
@@ -242,17 +242,4 @@ class _FakeFrames implements VideoFrames {
 
   @override
   Future<void> close() async => closed = true;
-}
-
-class _GatedSeekPlatform extends FakeVideoPlayerPlatform {
-  _GatedSeekPlatform({super.failInit, super.duration});
-
-  Completer<void>? seekGate;
-
-  @override
-  Future<void> seekTo(int playerId, Duration position) async {
-    await super.seekTo(playerId, position);
-    final gate = seekGate;
-    if (gate != null) await gate.future;
-  }
 }

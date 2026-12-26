@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -13,19 +10,12 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/test_images.dart';
 
 /// #3728: Download in the photo viewer says it downloaded, as the PDF and
 /// generic viewers do (#3160).
 void main() {
-  // 64x64 solid PNG: the viewer needs real bytes to decode.
-  final bytes = Uint8List.fromList(
-    base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3P'
-      'QQkAAAgEsIttCIMZywi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'
-      'BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgvWNcGlSbHPawAAAABJRU5ErkJg'
-      'gg==',
-    ),
-  );
+  final bytes = testPng64;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
