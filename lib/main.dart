@@ -34,6 +34,7 @@ import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/phone_backup_offer_controller.dart';
 import 'package:quark/controllers/push_notifications_controller.dart';
 import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/controllers/vault_autofill_controller.dart';
@@ -200,6 +201,9 @@ Future<void> _startServices() async {
   PhoneBackupController.instance.start(
     afterWake: BackupReminderController.instance.sync,
   );
+  // Offers phone backup after a sign-in, and in Photos while it is off
+  // (#5571). Does nothing off iOS and Android.
+  PhoneBackupOfferController.instance.start();
   // Tracks OS notification permission once for every phone alert controller
   // (#5469). Does nothing off iOS and Android.
   unawaited(LocalAlertsPermissionController.instance.start());

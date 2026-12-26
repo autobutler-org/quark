@@ -12470,6 +12470,15 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'InvitationBackupStep',
+    group: 'Users',
+    build: (context, log) => InvitationBackupStep(
+      onEnableBackup: () => log('InvitationBackupStep.onEnableBackup'),
+      onSkip: () => log('InvitationBackupStep.onSkip'),
+      onOpenPhotos: () => log('InvitationBackupStep.onOpenPhotos'),
+    ),
+  ),
+  GalleryEntry(
     name: 'ActivityList',
     group: 'Users',
     build: (context, log) => ActivityList(
