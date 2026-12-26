@@ -76,7 +76,7 @@ typedef PhoneBackupMobileDataAsker = Future<bool?> Function();
 /// (#5564). On iOS the phone also wakes the app for it while it is closed
 /// (#4164): [wake] answers those with the same run, and a large file goes to
 /// the phone's background uploader. A long wake reaches a Quark away from home
-/// over a remote connection that ends with it (#5566). Every platform and
+/// over a remote connection that ends with it (#5566, #5567). Every platform and
 /// service call is a constructor parameter, so a test passes fakes.
 ///
 /// Originals that are only in iCloud come last (#5570). Unless it is a short
@@ -322,6 +322,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Completes when the phone takes back the time of the wakes going on.
   Completer<void> _wakeStopped = Completer<void>();
+
+  /// The end of the wakes' connection. It starts as soon as the phone takes the
+  /// time back, so an iPhone, which ends an app that answers late, waits at
+  /// most [PhoneBackupConfig.disconnectTimeout] in all.
+  Future<void>? _disconnecting;
 
   /// The search for the Quark going on, which wakes share.
   Future<void>? _connectingForWake;
@@ -754,7 +759,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
 
-    if (_wakes++ == 0) _wakeStopped = Completer<void>();
+    if (_wakes++ == 0) {
+      _wakeStopped = Completer<void>();
+      _disconnecting = null;
+    }
     final stopped = _wakeStopped;
     addListener(report);
     try {
@@ -782,18 +790,18 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       }
     } finally {
       removeListener(report);
-      if (--_wakes == 0) await _disconnect();
+      if (--_wakes == 0) await (_disconnecting ??= _disconnect());
     }
     final finished = !_stopRequested && !stopped.isCompleted;
     await _afterWake?.call();
     return finished;
   }
 
-  /// Whether [wake] has the time to connect over remote access. Android only
-  /// for now.
+  /// Whether [wake] has the time to connect over remote access. An iPhone's
+  /// [PhoneBackupWake.refresh] lasts about 30 seconds, which connecting alone
+  /// could use up (#5567).
   static bool _connectsFor(PhoneBackupWake wake) =>
-      wake == PhoneBackupWake.processing &&
-      defaultTargetPlatform == TargetPlatform.android;
+      wake == PhoneBackupWake.processing;
 
   /// Looks for the Quark before a wake's run, until [stopped]. A phone off
   /// Wi-Fi with Wi-Fi only on does not look: its run ends before the first
@@ -838,7 +846,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (_current != null) _stopRequested = true;
     if (_wakes == 0 || _wakeStopped.isCompleted) return;
     _wakeStopped.complete();
-    unawaited(_disconnect());
+    _disconnecting = _disconnect();
   }
 
   /// Asks the phone for the next background wakes as [settings] set them,

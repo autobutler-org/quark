@@ -1,13 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/shared_library.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/device_pairing_store.dart';
 import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/services/resumable_upload_service.dart';
@@ -1442,6 +1446,163 @@ void main() {
 
         expect(events.take(3), ['connect', 'disconnect', 'stopped']);
         expect(quark.landed.length, lessThan(3));
+      });
+
+      test(
+        'in an iPhone\'s long run and not in its short one (#5567)',
+        () async {
+          debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          phone.add('a');
+          connecting();
+
+          await background.wake(PhoneBackupWake.refresh);
+          expect(events, isNot(contains('connect')));
+
+          events.clear();
+          phone.add('b');
+          await background.wake(PhoneBackupWake.processing);
+          expect(events, ['connect', 'landed', 'disconnect']);
+        },
+      );
+
+      test('an iPhone taking the time back while it connects is answered '
+          'at once (#5567)', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        phone.add('a');
+        connecting(connect: () => Completer<void>().future);
+
+        final wake = background.wake(PhoneBackupWake.processing);
+        await pumpEventQueue();
+        background.stop();
+        await pumpEventQueue();
+
+        expect(await wake.timeout(Duration.zero), isFalse);
+        expect(events, ['connect', 'disconnect']);
+        expect(quark.landed, isEmpty);
+      });
+
+      test('a connection slow to close holds up a stop only so long', () async {
+        phone.add('a');
+        var closes = 0;
+        build(
+          background: background,
+          connectForWake: () => Completer<void>().future,
+          disconnectAfterWake: () {
+            closes++;
+            return Completer<void>().future;
+          },
+        ).listenForWakes();
+
+        final wake = background.wake(PhoneBackupWake.processing);
+        await pumpEventQueue();
+        background.stop();
+
+        expect(
+          await wake.timeout(
+            PhoneBackupConfig.disconnectTimeout + const Duration(seconds: 2),
+          ),
+          isFalse,
+        );
+        expect(closes, 1);
+      });
+
+      group('through the real connection (#5567)', () {
+        const home = 'https://quark.local';
+        const remote = 'http://127.0.0.1:41000';
+        late Set<String> answering;
+        late StoredPause? pause;
+        late int closed;
+        Completer<String?>? proxy;
+
+        setUp(() {
+          debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          answering = {};
+          pause = null;
+          closed = 0;
+          proxy = null;
+          phone.add('a');
+        });
+
+        /// The address a long run used, or null for the home address.
+        Future<({bool finished, String? url, bool landed})> longRun({
+          Future<void> Function()? during,
+        }) async {
+          final connection = ConnectionController(
+            probe: (address) async => answering.contains(address),
+            activeHost: () => HostEntry(
+              name: 'Home',
+              hostAddress: home,
+              remoteAddress: 'http://100.64.0.7:80',
+            ),
+            activeHostChanges: ChangeNotifier(),
+            requirePause: (_) async => pause,
+            backgroundProxy: (_, {String host = ''}) =>
+                proxy?.future ?? Future.value(remote),
+            stopBackgroundTunnel: () async => closed++,
+          );
+          addTearDown(connection.dispose);
+          String? url;
+          build(
+            background: background,
+            connectForWake: connection.connectForRun,
+            disconnectAfterWake: connection.endRun,
+            listAssets: () {
+              url = connection.baseUrl;
+              return phone.list();
+            },
+          ).listenForWakes();
+          final wake = background.wake(PhoneBackupWake.processing);
+          await during?.call();
+          final finished = await wake;
+          return (
+            finished: finished,
+            url: url,
+            landed: quark.landed.isNotEmpty,
+          );
+        }
+
+        test('home', () async {
+          answering = {home, remote};
+          expect(await longRun(), (finished: true, url: null, landed: true));
+          expect(closed, 0);
+        });
+
+        test('remote', () async {
+          answering = {remote};
+          expect(await longRun(), (finished: true, url: remote, landed: true));
+          expect(closed, 1);
+        });
+
+        test('paused', () async {
+          answering = {remote};
+          pause = const StoredPause(choice: DevicePauseChoice.untilManual);
+          expect((await longRun()).url, isNull);
+          expect(closed, 0);
+        });
+
+        test('out of reach', () async {
+          expect((await longRun()).url, isNull);
+          expect(closed, 1);
+        });
+
+        test('a stop while connecting', () async {
+          answering = {remote};
+          final connecting = proxy = Completer<String?>();
+          final result = await longRun(
+            during: () async {
+              await pumpEventQueue();
+              background.stop();
+            },
+          );
+          connecting.complete(remote);
+          await pumpEventQueue();
+
+          expect(result, (finished: false, url: null, landed: false));
+          expect(closed, 1);
+        });
       });
 
       test('a request that hangs does not hold up a stop', () async {
