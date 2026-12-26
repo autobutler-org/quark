@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/phone_backup_controller.dart';
@@ -49,8 +49,13 @@ void main() {
     Future<bool> Function()? isOnWifi,
     Duration chunkRetryBackoff = Duration.zero,
     bool isAdmin = true,
+    _Connection? connection,
+    bool autoDispose = true,
   }) {
     final controller = PhoneBackupController(
+      connectionChanges: connection,
+      connectionMode: connection == null ? null : () => connection.mode,
+      connectionSettled: connection == null ? null : () => connection.settled,
       isCharging: () async => phone.charging,
       // Tests run as Android, where the real channel would now answer.
       background:
@@ -90,7 +95,7 @@ void main() {
       chunkRetryBackoff: chunkRetryBackoff,
       handOffMinBytes: _bigFile,
     );
-    addTearDown(controller.dispose);
+    if (autoDispose) addTearDown(controller.dispose);
     return controller;
   }
 
@@ -2606,6 +2611,215 @@ void main() {
       expect(PhoneBackupLedgerEntry.fromJson(builtIn.toJson())!.serial, '');
     });
   });
+
+  group('the connection (#5564)', () {
+    late _Connection connection;
+
+    setUp(() => connection = _Connection());
+
+    Future<PhoneBackupController> open(
+      WidgetTester tester, {
+      PhoneBackupAccount? Function()? account,
+    }) async {
+      final controller = build(
+        connection: connection,
+        account: account,
+        autoDispose: false,
+      )..start();
+      await _settle(tester);
+      return controller;
+    }
+
+    for (final mode in [ConnectionMode.local, ConnectionMode.remote]) {
+      testWidgets('a run that ended unreachable starts again on $mode', (
+        tester,
+      ) async {
+        phone.add('a');
+        connection.mode = ConnectionMode.offline;
+        quark.knownHashesError = http.ClientException('no route');
+        final controller = await open(tester);
+        expect(controller.status.phase, PhoneBackupPhase.interrupted);
+
+        quark.knownHashesError = null;
+        connection.move(mode);
+        await _settle(tester);
+
+        expect(quark.landed.values, ['sha-a']);
+        expect(controller.status.phase, PhoneBackupPhase.finished);
+        controller.dispose();
+      });
+    }
+
+    testWidgets('a run waits for the connection to settle', (tester) async {
+      phone.add('a');
+      connection.unsettle();
+      final modes = <ConnectionMode?>[];
+      quark.beforeCreateSession = () => modes.add(connection.mode);
+      final controller = await open(tester);
+      expect(phone.listed, 0);
+      expect(controller.isRunning, isTrue);
+
+      connection.move(ConnectionMode.remote);
+      connection.settle();
+      await _settle(tester);
+
+      expect(modes, [ConnectionMode.remote]);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      controller.dispose();
+    });
+
+    testWidgets('an account that changes during the wait gets the run', (
+      tester,
+    ) async {
+      phone.add('a');
+      connection.unsettle();
+      var account = (key: 'quark-ada', home: '/users/ada');
+      final controller = await open(tester, account: () => account);
+
+      account = (key: 'quark-bob', home: '/users/bob');
+      await controller.load();
+      connection.settle();
+      await _settle(tester);
+
+      expect(quark.landed.keys.single, startsWith('users/bob/'));
+      controller.dispose();
+    });
+
+    testWidgets('switching back and forth does not repeat a finished run', (
+      tester,
+    ) async {
+      phone.add('a');
+      connection.mode = ConnectionMode.local;
+      final controller = await open(tester);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      final listings = phone.listed;
+
+      for (final mode in [
+        ConnectionMode.offline,
+        ConnectionMode.remote,
+        ConnectionMode.offline,
+        ConnectionMode.local,
+      ]) {
+        connection.move(mode);
+        await _settle(tester);
+      }
+
+      expect(phone.listed, listings);
+      controller.dispose();
+    });
+
+    testWidgets('switching during a run never overlaps it', (tester) async {
+      phone.add('a');
+      connection.mode = ConnectionMode.local;
+      var switched = false;
+      quark.beforeChunk = (start) {
+        if (switched) return;
+        switched = true;
+        connection
+          ..move(ConnectionMode.offline)
+          ..move(ConnectionMode.remote)
+          ..move(ConnectionMode.offline)
+          ..move(ConnectionMode.local);
+      };
+      final controller = await open(tester);
+
+      expect(switched, isTrue);
+      expect(phone.listed, 1);
+      expect(quark.created, hasLength(1));
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      controller.dispose();
+    });
+
+    testWidgets('a run failing while the Quark moves starts once more', (
+      tester,
+    ) async {
+      phone.add('a');
+      connection.mode = ConnectionMode.local;
+      quark.dropChunksFrom = 4;
+      quark.beforeChunk = (start) {
+        if (start == 4) connection.move(ConnectionMode.remote);
+      };
+      final controller = await open(tester);
+
+      expect(phone.listed, 2);
+      expect(controller.status.phase, PhoneBackupPhase.interrupted);
+      controller.dispose();
+    });
+
+    testWidgets('a run that stopped for Wi-Fi starts when it returns', (
+      tester,
+    ) async {
+      phone.add('a');
+      phone.onWifi = false;
+      connection.mode = ConnectionMode.remote;
+      final controller = await open(tester);
+      await tester.pump(PhoneBackupConfig.wifiRecheckInterval);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+
+      phone.onWifi = true;
+      await tester.pump(PhoneBackupConfig.wifiRecheckInterval);
+      await _settle(tester);
+
+      expect(quark.landed.values, ['sha-a']);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      controller.dispose();
+    });
+
+    testWidgets('nothing starts while the app is off screen', (tester) async {
+      phone.add('a');
+      connection.mode = ConnectionMode.offline;
+      quark.knownHashesError = http.ClientException('no route');
+      final controller = await open(tester);
+      final listings = phone.listed;
+      quark.knownHashesError = null;
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+
+      connection.move(ConnectionMode.remote);
+      await _settle(tester);
+      expect(phone.listed, listings);
+
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await _settle(tester);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      controller.dispose();
+    });
+  });
+}
+
+/// Lets a run's own short waits pass.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 20; i++) {
+    await tester.pump(const Duration(milliseconds: 10));
+  }
+}
+
+/// How the app reaches the Quark, moved by a test.
+class _Connection extends ChangeNotifier {
+  ConnectionMode? mode;
+  Completer<void>? _unsettled;
+
+  Future<void> get settled => _unsettled?.future ?? Future<void>.value();
+
+  void unsettle() => _unsettled = Completer<void>();
+
+  void settle() => _unsettled?.complete();
+
+  void move(ConnectionMode to) {
+    mode = to;
+    notifyListeners();
+  }
 }
 
 const _target = UploadTarget(

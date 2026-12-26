@@ -40,8 +40,9 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// stored, so the proxy is up before the device leaves home (#2876). Coming
 /// back from the background keeps a node that still answers through its
 /// proxy, restarts one that does not, and then checks again (#3882).
-/// [whenResumed] lets a page hold its refresh until that check settles. An
-/// overlay or system prompt is not a return.
+/// [whenResumed] lets a page hold its refresh until that check settles, and
+/// [whenSettled] also covers the first check of a launch or a newly chosen
+/// Quark. An overlay or system prompt is not a return.
 ///
 /// Setting up heals itself (#3776). A stored pairing whose node does not run,
 /// or whose key the Quark no longer accepts, is dropped on the next check at
@@ -227,6 +228,10 @@ class ConnectionController extends ChangeNotifier {
   /// Null while no return is being checked.
   Completer<void>? _resuming;
 
+  /// Completes once the first check of the active Quark has settled [mode].
+  /// Null before [start] and once it has.
+  Completer<void>? _firstCheck;
+
   /// Set once the node is back after a return; the next [_set] completes it.
   Completer<void>? _resumeCheck;
 
@@ -342,6 +347,7 @@ class ConnectionController extends ChangeNotifier {
   void start() {
     if (kIsWeb || _started) return;
     _started = true;
+    _firstCheck = Completer<void>();
     _watchEmbeddedTunnel(_onResume);
     onTunnelUnavailable = reportRemoteAccessUnavailable;
     tunnelHealthProbe = _probe;
@@ -386,7 +392,21 @@ class ConnectionController extends ChangeNotifier {
     );
   }
 
+  /// Completes once [mode] stands for the active Quark as it is reached now:
+  /// after the first check since [start] or a change of Quark, and after the
+  /// one [whenResumed] waits for. At once when neither is running, and in any
+  /// case within [ConnectionConfig.resumeSettleTimeout] (#5564).
+  Future<void> whenSettled() => Future.wait([
+    whenResumed(),
+    if (_firstCheck case final first?)
+      first.future.timeout(
+        ConnectionConfig.resumeSettleTimeout,
+        onTimeout: () {},
+      ),
+  ]);
+
   void _onHostChanged() {
+    _firstCheck ??= Completer<void>();
     _timer?.cancel();
     final generation = ++_generation;
     _backoff = ConnectionConfig.offlineBackoffInitial;
@@ -953,6 +973,8 @@ class ConnectionController extends ChangeNotifier {
     final resumed = _resumeCheck;
     _resumeCheck = null;
     if (resumed != null && !resumed.isCompleted) resumed.complete();
+    _firstCheck?.complete();
+    _firstCheck = null;
     assert(() {
       developer.log(
         'check settled: ${mode?.name ?? 'none'}',
@@ -980,6 +1002,8 @@ class ConnectionController extends ChangeNotifier {
     }
     if (tunnelHealthProbe == _probe) tunnelHealthProbe = null;
     _resumeCheck = null;
+    _firstCheck?.complete();
+    _firstCheck = null;
     final resuming = _resuming;
     if (resuming != null && !resuming.isCompleted) resuming.complete();
     super.dispose();

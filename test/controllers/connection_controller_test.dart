@@ -665,6 +665,61 @@ void main() {
     });
   });
 
+  group('whenSettled (#5564)', () {
+    testWidgets('waits for the first check, and for a new Quark\'s', (
+      tester,
+    ) async {
+      var gate = Completer<bool>();
+      final hosts = ChangeNotifier();
+      final c = build(
+        autoDispose: false,
+        hostChanges: hosts,
+        probe: (_) => gate.future,
+      );
+      var settled = 0;
+      void wait() => unawaited(c.whenSettled().then((_) => settled++));
+
+      wait();
+      await tester.pump();
+      expect(settled, 1, reason: 'not started, so nothing to wait for');
+
+      c.start();
+      wait();
+      await tester.pump();
+      expect(settled, 1);
+      gate.complete(true);
+      await tester.pump();
+      expect(settled, 2);
+      expect(c.mode, ConnectionMode.local);
+
+      gate = Completer<bool>();
+      hosts.notifyListeners();
+      wait();
+      await tester.pump();
+      expect(settled, 2, reason: 'the mode is still the last Quark\'s');
+      gate.complete(true);
+      await tester.pump();
+      expect(settled, 3);
+      c.dispose();
+    });
+
+    testWidgets('gives up after the timeout', (tester) async {
+      final c = build(
+        autoDispose: false,
+        embeddedProxy: (_, {String host = ''}) => Completer<String?>().future,
+      )..start();
+      var settled = false;
+      unawaited(c.whenSettled().then((_) => settled = true));
+      await tester.pump(
+        ConnectionConfig.resumeSettleTimeout - const Duration(seconds: 1),
+      );
+      expect(settled, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(settled, isTrue);
+      c.dispose();
+    });
+  });
+
   group('automatic pairing', () {
     test('pairs a signed-in phone at home when nothing is stored', () async {
       connectedAtHome();

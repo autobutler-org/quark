@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/shared_library.dart';
@@ -68,7 +69,10 @@ typedef PhoneBackupMobileDataAsker = Future<bool?> Function();
 /// the phone is PhoneFreeUpController's (#4168).
 ///
 /// [start] runs it when the app opens and each time it returns to the
-/// foreground. On iOS the phone also wakes the app for it while it is closed
+/// foreground. A run waits until the app knows which address reaches the
+/// Quark, and one that ended because the Quark was out of reach, or for want
+/// of Wi-Fi, starts again once that is back while the app is on screen
+/// (#5564). On iOS the phone also wakes the app for it while it is closed
 /// (#4164): [wake] answers those with the same run, and a large file goes to
 /// the phone's background uploader. Every platform and service call is a constructor parameter,
 /// so a test passes fakes.
@@ -138,6 +142,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         SharedLibraryService.get,
     PhoneBackupAccount? Function() account = signedInAccount,
     bool Function()? isAdmin,
+    Listenable? connectionChanges,
+    ConnectionMode? Function()? connectionMode,
+    Future<void> Function()? connectionSettled,
     bool Function() isSupported = runsOnPhone,
     DateTime Function() now = DateTime.now,
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
@@ -169,6 +176,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _getSharedLibrary = getSharedLibrary,
        _account = account,
        _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
+       _connectionChanges = connectionChanges ?? ConnectionController.instance,
+       _connectionMode =
+           connectionMode ?? (() => ConnectionController.instance.mode),
+       _connectionSettled =
+           connectionSettled ?? ConnectionController.instance.whenSettled,
        _isSupported = isSupported,
        _now = now,
        _chunkSizeBytes = chunkSizeBytes,
@@ -238,6 +250,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether the signed-in account is an admin, which decides which storage
   /// devices a backup may go to (#5140).
   final bool Function() _isAdmin;
+
+  /// Fires when [_connectionMode] may have changed.
+  final Listenable _connectionChanges;
+  final ConnectionMode? Function() _connectionMode;
+
+  /// Completes once [_connectionMode] can be relied on, within a bound.
+  final Future<void> Function() _connectionSettled;
   final bool Function() _isSupported;
   final DateTime Function() _now;
   final int _chunkSizeBytes;
@@ -261,6 +280,16 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// The run going now, which a second caller waits on rather than starting
   /// another.
   Future<void>? _current;
+
+  /// The connection as [_onConnectionChanged] last saw it.
+  ConnectionMode? _lastMode;
+
+  /// Whether the Quark came in reach at another address during the run going
+  /// now, which may be failing against the old one.
+  bool _reachedDuringRun = false;
+
+  /// Looks for Wi-Fi while the last run stopped for it.
+  Timer? _wifiTimer;
 
   /// The mobile data question on screen now, which a second tap on the
   /// switch waits on rather than asking again (#5565).
@@ -552,8 +581,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       retry([for (final failure in failures) failure.assetId]);
 
   /// Runs a backup now, and again each time the app returns to the
-  /// foreground or the signed-in account changes. Does nothing off iOS and
-  /// Android.
+  /// foreground or the signed-in account changes. A run the connection
+  /// stopped starts again when it is back. Does nothing off iOS and Android.
   void start() {
     if (_started || !_isSupported()) return;
     _started = true;
@@ -563,7 +592,59 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     // either can put another account's backup in front of this controller.
     AppSettings.instance.activeHostNotifier.addListener(_onAccountChanged);
     AppSettings.instance.sessionTokenNotifier.addListener(_onAccountChanged);
+    _lastMode = _connectionMode();
+    _connectionChanges.addListener(_onConnectionChanged);
     _onAccountChanged();
+  }
+
+  void _onConnectionChanged() {
+    final mode = _connectionMode();
+    if (mode == _lastMode) return;
+    _lastMode = mode;
+    if (mode == null || mode == ConnectionMode.offline) return;
+    if (_current != null) {
+      _reachedDuringRun = true;
+    } else {
+      unawaited(_continueStopped());
+    }
+  }
+
+  /// Runs again if the last run stopped for want of the Quark or of Wi-Fi and
+  /// that is back. Only while the app is on screen: a return to it runs
+  /// anyway, and the phone's own wakes keep to Only while charging.
+  Future<void> _continueStopped() async {
+    bool stoppedFor(PhoneBackupPhase phase) =>
+        !_disposed &&
+        _current == null &&
+        _settings.enabled &&
+        _status.phase == phase;
+    final onScreen = switch (WidgetsBinding.instance.lifecycleState) {
+      null || AppLifecycleState.resumed => true,
+      _ => false,
+    };
+    if (!onScreen || _connectionMode() == ConnectionMode.offline) return;
+    if (stoppedFor(PhoneBackupPhase.interrupted) ||
+        (stoppedFor(PhoneBackupPhase.waitingForWifi) &&
+            await _isOnWifi() &&
+            stoppedFor(PhoneBackupPhase.waitingForWifi))) {
+      await run();
+    }
+  }
+
+  void _onRunEnded() {
+    _current = null;
+    _wifiTimer?.cancel();
+    if (!_started || _disposed) return;
+    if (_status.phase == PhoneBackupPhase.waitingForWifi) {
+      _wifiTimer = Timer.periodic(
+        PhoneBackupConfig.wifiRecheckInterval,
+        (_) => unawaited(_continueStopped()),
+      );
+    }
+    if (_reachedDuringRun) {
+      _reachedDuringRun = false;
+      unawaited(_continueStopped());
+    }
   }
 
   void _onAccountChanged() => unawaited(load().then((_) => run()));
@@ -655,7 +736,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _wifiTimer?.cancel();
     if (_started) {
+      _connectionChanges.removeListener(_onConnectionChanged);
       WidgetsBinding.instance.removeObserver(this);
       AppSettings.instance.activeHostNotifier.removeListener(_onAccountChanged);
       AppSettings.instance.sessionTokenNotifier.removeListener(
@@ -930,7 +1013,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Backs up whatever the Quark does not hold yet. Does nothing off iOS
   /// and Android, signed out, or with backup off. While a run is going,
-  /// answers that run rather than starting a second.
+  /// answers that run rather than starting a second. The run first waits, for
+  /// a bounded time, until the app has settled how it reaches the Quark.
   ///
   /// [maxFiles] backs up only that many of the newest photos and videos the
   /// Quark does not hold, and [only] only those of the assets it names
@@ -947,7 +1031,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     maxFiles,
     only,
     fromWake: fromWake,
-  ).whenComplete(() => _current = null);
+  ).whenComplete(_onRunEnded);
 
   Future<void> _runOnce(
     int? maxFiles,
@@ -955,16 +1039,25 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     bool fromWake = false,
   }) async {
     if (!_isSupported()) return;
-    final account = _account();
-    if (account == null) return;
+    final signedIn = _account();
+    if (signedIn == null) return;
+    var account = signedIn;
     _running = true;
     _runningAccountKey = account.key;
     _stopRequested = false;
     var attemptedList = false;
     _notify();
     try {
+      await _connectionSettled();
+      _reachedDuringRun = false;
+      // Whoever is signed in once the wait is over: a change of account
+      // during it asked for a run too, and got this one.
+      final settled = _account();
+      if (settled == null) return;
+      account = settled;
+      _runningAccountKey = settled.key;
       await _run(
-        account,
+        settled,
         maxFiles: maxFiles,
         only: only,
         onListing: () => attemptedList = true,
