@@ -249,10 +249,8 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 	// Every format the read-only document viewer opens (#3265).
 	case ".docx", ".docm", ".odt", ".rtf":
 		return FileTypeDocx
-	// .xlsm is the same OOXML package as .xlsx with macros attached, so it
-	// reads identically. .xls is deliberately absent: the legacy binary
-	// format is not OOXML and needs a different parser entirely (#1741).
-	case ".xlsx", ".xlsm":
+	// Every workbook the read-only viewer opens (#3271).
+	case ".xlsx", ".xlsm", ".ods", ".xls":
 		return FileTypeXlsx
 	case ".zip", ".rar", ".tar", ".gz", ".tgz", ".7z",
 		".bz2", ".tbz2", ".tbz", ".xz", ".txz", ".zst", ".tzst",

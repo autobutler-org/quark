@@ -15,6 +15,8 @@ void main() {
       'papers/letter.rtf': '/document/papers/letter.rtf',
       'finances/budget.xlsx': '/workbook/finances/budget.xlsx',
       'finances/macros.xlsm': '/workbook/finances/macros.xlsm',
+      'finances/calc.ods': '/workbook/finances/calc.ods',
+      'finances/legacy.xls': '/workbook/finances/legacy.xls',
       'talks/deck.pptx': '/presentation/talks/deck.pptx',
       'talks/macros.pptm': '/presentation/talks/macros.pptm',
       'talks/show.ppsx': '/presentation/talks/show.ppsx',

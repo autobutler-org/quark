@@ -199,10 +199,10 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /files/convert/xlsx": {
 		Summary:     "Convert a spreadsheet to a Quark spreadsheet",
-		Description: "Reads an .xlsx or .xlsm workbook and writes it back as a sibling .qsheet, the format the Sheets editor opens. The workbook itself is left untouched. Answers 409 when a .qsheet of that name already exists and overwrite was not asked for; with overwrite on the internal device, the replaced sheet is first snapshotted into its version history. Needs read access on the workbook and write access on its directory; the caller owns a newly created .qsheet.",
+		Description: "Reads an .xlsx, .xlsm, .ods or .xls workbook and writes it back as a sibling .qsheet, the format the Sheets editor opens. The workbook itself is left untouched. A file that is not what its name says, or an encrypted workbook, is a 400. Answers 409 when a .qsheet of that name already exists and overwrite was not asked for; with overwrite on the internal device, the replaced sheet is first snapshotted into its version history. Needs read access on the workbook and write access on its directory; the caller owns a newly created .qsheet.",
 		Tags:        []string{"files"},
 		Params: []serverutil.ParamSpec{
-			{Name: "filePath", In: "query", Required: true, Description: "Path to the .xlsx or .xlsm file to convert"},
+			{Name: "filePath", In: "query", Required: true, Description: "Path to the .xlsx, .xlsm, .ods or .xls file to convert"},
 			{Name: "serial", In: "query", Description: "Device serial number"},
 			{Name: "overwrite", In: "query", Type: "boolean", Description: "Replace an existing .qsheet of the same name"},
 		},

@@ -691,8 +691,8 @@ class FilesService with AuthenticatedService {
     }
   }
 
-  /// Converts the .xlsx or .xlsm workbook at [filePath] into a sibling
-  /// `.qsheet` and returns the new file's path. The workbook is left in place.
+  /// Converts the workbook (`.xlsx`, `.xlsm`, `.ods` or `.xls`) at [filePath]
+  /// into a sibling `.qsheet` and returns the new file's path. The workbook is left in place.
   ///
   /// Throws an [ApiException] with status 409 when a `.qsheet` of that name
   /// already exists and [overwrite] was not set, so the caller can offer to

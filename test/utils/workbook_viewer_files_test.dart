@@ -3,12 +3,14 @@ import 'package:quark/utils/workbook_viewer_files.dart';
 
 void main() {
   group('opensInWorkbookViewer', () {
-    test('accepts Excel workbook extensions case-insensitively', () {
+    test('accepts workbook extensions case-insensitively', () {
       for (final name in [
         'budget.xlsx',
         'BUDGET.XLSX',
         'finances/macros.xlsm',
         'Finances/Macros.XlSm',
+        'calc.ods',
+        'finances/LEGACY.XLS',
       ]) {
         expect(opensInWorkbookViewer(name), isTrue, reason: name);
       }
@@ -18,8 +20,7 @@ void main() {
       for (final name in [
         'budget.qsheet',
         'table.csv',
-        'legacy.xls',
-        'calc.ods',
+        'template.ots',
         'report.docx',
         'notes.txt',
         'README',
@@ -37,6 +38,8 @@ void main() {
         'finances/2026/budget.qsheet',
       );
       expect(siblingQsheetPath('v1.2/my.budget.xlsx'), 'v1.2/my.budget.qsheet');
+      expect(siblingQsheetPath('finances/calc.ods'), 'finances/calc.qsheet');
+      expect(siblingQsheetPath('legacy.xls'), 'legacy.qsheet');
     });
 
     test('appends .qsheet when there is no file extension', () {

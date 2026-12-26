@@ -432,9 +432,8 @@ func TestDetermineFileTypeFromPath(t *testing.T) {
 		{"budget.xlsx", FileTypeXlsx},
 		{"macros.xlsm", FileTypeXlsx},
 		{"BUDGET.XLSX", FileTypeXlsx}, // Test case insensitivity
-		// The legacy binary format is not OOXML, so it stays unclassified
-		// rather than promising a conversion that cannot run (#1741).
-		{"legacy.xls", FileTypeGeneric},
+		{"calc.ods", FileTypeXlsx},
+		{"legacy.xls", FileTypeXlsx},
 		{"archive.zip", FileTypeArchive},
 		{"backup.tar.zst", FileTypeArchive},
 		{"logs.txz", FileTypeArchive},

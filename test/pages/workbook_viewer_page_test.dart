@@ -183,6 +183,19 @@ void main() {
     });
   }
 
+  testWidgets('offers Properties only for a format that has them', (
+    tester,
+  ) async {
+    const properties = ValueKey('workbook_viewer_properties');
+    await pumpViewer(tester, filePath: 'finances/calc.ods');
+    expect(find.byKey(properties), findsOneWidget);
+
+    // The Quark reads no metadata from the legacy binary format.
+    await pumpViewer(tester, filePath: 'finances/legacy.xls');
+    expect(find.text('legacy.xls'), findsOneWidget);
+    expect(find.byKey(properties), findsNothing);
+  });
+
   testWidgets('hides Open as Quark sheet without the Sheets grant', (
     tester,
   ) async {

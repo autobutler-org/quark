@@ -106,7 +106,7 @@ void main() {
     var attempts = 0;
     await pumpGeneric(
       tester,
-      node: makeNode('sheets/ledger.ods'),
+      node: makeNode('sheets/ledger.ots'),
       loadProperties: (path, {serial}) {
         attempts++;
         if (attempts == 1) return pending.future;
@@ -169,7 +169,6 @@ void main() {
       'data/blob.bin',
       'photos/shot.png',
       'legacy/old.ppt',
-      'legacy/old.xls',
     ]) {
       var calls = 0;
       await pumpGeneric(

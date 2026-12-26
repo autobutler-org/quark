@@ -211,9 +211,7 @@ func TestConvertXlsxToQsheetOverwritesWhenAsked(t *testing.T) {
 }
 
 func TestConvertXlsxToQsheetRejectsOtherExtensions(t *testing.T) {
-	// .xls is the legacy binary format, not the OOXML package: it is refused
-	// rather than attempted, so the client can keep offering the download.
-	for _, name := range []string{"legacy.xls", "notes.txt", "sheet.csv"} {
+	for _, name := range []string{"template.ots", "notes.txt", "sheet.csv"} {
 		t.Run(name, func(t *testing.T) {
 			f := newXlsxFixture(t, "budget.xlsx")
 			f.params.FilePath = name
@@ -343,20 +341,22 @@ func TestConvertXlsxToQsheetSurvivesANonAtomicNamespace(t *testing.T) {
 	}
 }
 
-func TestIsXlsxPath(t *testing.T) {
+func TestIsWorkbookPath(t *testing.T) {
 	tests := map[string]bool{
 		"budget.xlsx":       true,
 		"macros.xlsm":       true,
 		"BUDGET.XLSX":       true,
 		"a/b/c/budget.xlsx": true,
-		"legacy.xls":        false,
+		"legacy.xls":        true,
+		"Calc.ODS":          true,
+		"template.ots":      false,
 		"notes.txt":         false,
 		"budget":            false,
 		"":                  false,
 	}
 	for path, want := range tests {
-		if got := files.IsXlsxPath(path); got != want {
-			t.Errorf("IsXlsxPath(%q) = %v, want %v", path, got, want)
+		if got := files.IsWorkbookPath(path); got != want {
+			t.Errorf("IsWorkbookPath(%q) = %v, want %v", path, got, want)
 		}
 	}
 }
