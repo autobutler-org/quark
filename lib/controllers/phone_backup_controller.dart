@@ -75,8 +75,9 @@ typedef PhoneBackupMobileDataAsker = Future<bool?> Function();
 /// of Wi-Fi, starts again once that is back while the app is on screen
 /// (#5564). On iOS the phone also wakes the app for it while it is closed
 /// (#4164): [wake] answers those with the same run, and a large file goes to
-/// the phone's background uploader. Every platform and service call is a constructor parameter,
-/// so a test passes fakes.
+/// the phone's background uploader. A long wake reaches a Quark away from home
+/// over a remote connection that ends with it (#5566). Every platform and
+/// service call is a constructor parameter, so a test passes fakes.
 ///
 /// Originals that are only in iCloud come last (#5570). Unless it is a short
 /// background wake, a run downloads them a few at a time once everything
@@ -158,6 +159,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Listenable? connectionChanges,
     ConnectionMode? Function()? connectionMode,
     Future<void> Function()? connectionSettled,
+    Future<void> Function()? connectForWake,
+    Future<void> Function()? disconnectAfterWake,
     bool Function() isSupported = runsOnPhone,
     DateTime Function() now = DateTime.now,
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
@@ -199,6 +202,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
            connectionMode ?? (() => ConnectionController.instance.mode),
        _connectionSettled =
            connectionSettled ?? ConnectionController.instance.whenSettled,
+       _connectForWake =
+           connectForWake ?? ConnectionController.instance.connectForRun,
+       _disconnectAfterWake =
+           disconnectAfterWake ?? ConnectionController.instance.endRun,
        _isSupported = isSupported,
        _now = now,
        _chunkSizeBytes = chunkSizeBytes,
@@ -282,6 +289,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Completes once [_connectionMode] can be relied on, within a bound.
   final Future<void> Function() _connectionSettled;
+
+  /// Finds the Quark for a background wake, at home or over remote access.
+  final Future<void> Function() _connectForWake;
+
+  /// Ends what [_connectForWake] started, also while it still connects.
+  final Future<void> Function() _disconnectAfterWake;
   final bool Function() _isSupported;
   final DateTime Function() _now;
   final int _chunkSizeBytes;
@@ -303,6 +316,15 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   bool _started = false;
   bool _listening = false;
   Future<void> Function()? _afterWake;
+
+  /// The wakes going on. The last one to end disconnects.
+  int _wakes = 0;
+
+  /// Completes when the phone takes back the time of the wakes going on.
+  Completer<void> _wakeStopped = Completer<void>();
+
+  /// The search for the Quark going on, which wakes share.
+  Future<void>? _connectingForWake;
 
   /// The run going now, which a second caller waits on rather than starting
   /// another.
@@ -701,6 +723,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// backs up only the newest few photos. While the run goes, its progress is
   /// reported for Android's notification (#4165).
   ///
+  /// The run first looks for the Quark at home and then over remote access
+  /// (#5566), and the connection it made ends with it: when the run is done,
+  /// when it fails, and when the phone takes the time back. A
+  /// [PhoneBackupWake.refresh] is too short to connect and stays at home.
+  ///
   /// Does nothing with backup off, or with Only while charging on and the
   /// phone on battery. Completes with false when the phone took the time
   /// back before the run was done.
@@ -727,20 +754,72 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
 
+    if (_wakes++ == 0) _wakeStopped = Completer<void>();
+    final stopped = _wakeStopped;
     addListener(report);
     try {
-      await _runInternal(
-        maxFiles: wake == PhoneBackupWake.refresh
-            ? PhoneBackupConfig.refreshWakeMaxFiles
-            : null,
-        fromWake: true,
-      );
+      if (_current == null && _connectsFor(wake)) {
+        await _findQuark(settings, stopped.future);
+      }
+      if (!stopped.isCompleted) {
+        final run = _runInternal(
+          maxFiles: wake == PhoneBackupWake.refresh
+              ? PhoneBackupConfig.refreshWakeMaxFiles
+              : null,
+          fromWake: true,
+        );
+        // A request going when the phone took the time back can take longer
+        // to give up than the phone waits.
+        await Future.any([
+          run,
+          stopped.future.then(
+            (_) => run.timeout(
+              PhoneBackupConfig.stoppedRunGrace,
+              onTimeout: () {},
+            ),
+          ),
+        ]);
+      }
     } finally {
       removeListener(report);
+      if (--_wakes == 0) await _disconnect();
     }
-    final finished = !_stopRequested;
+    final finished = !_stopRequested && !stopped.isCompleted;
     await _afterWake?.call();
     return finished;
+  }
+
+  /// Whether [wake] has the time to connect over remote access. Android only
+  /// for now.
+  static bool _connectsFor(PhoneBackupWake wake) =>
+      wake == PhoneBackupWake.processing &&
+      defaultTargetPlatform == TargetPlatform.android;
+
+  /// Looks for the Quark before a wake's run, until [stopped]. A phone off
+  /// Wi-Fi with Wi-Fi only on does not look: its run ends before the first
+  /// request anyway. Whatever goes wrong here, the run still tries the home
+  /// address.
+  Future<void> _findQuark(
+    PhoneBackupSettings settings,
+    Future<void> stopped,
+  ) async {
+    if (settings.wifiOnly && !await _isOnWifi()) return;
+    final connecting = _connectingForWake ??= _connectForWake()
+        .catchError((Object e) {
+          debugPrint('[phone_backup_controller.dart] Cannot connect: $e');
+        })
+        .whenComplete(() => _connectingForWake = null);
+    await Future.any([connecting, stopped]);
+  }
+
+  /// Ends a wake's connection, without letting a slow end hold up the answer
+  /// the phone is waiting for.
+  Future<void> _disconnect() async {
+    try {
+      await _disconnectAfterWake().timeout(PhoneBackupConfig.disconnectTimeout);
+    } catch (e) {
+      debugPrint('[phone_backup_controller.dart] Cannot disconnect: $e');
+    }
   }
 
   /// Whether a run at [status] still has more than
@@ -752,9 +831,14 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       PhoneBackupConfig.foregroundServiceThreshold;
 
   /// Asks the run going now to stop before its next file or chunk: the
-  /// phone is taking back the time it gave a background wake.
+  /// phone is taking back the time it gave a background wake. The wake's own
+  /// remote connection ends at once, which also ends a request going over it
+  /// and a connection still being made.
   void stopWake() {
     if (_current != null) _stopRequested = true;
+    if (_wakes == 0 || _wakeStopped.isCompleted) return;
+    _wakeStopped.complete();
+    unawaited(_disconnect());
   }
 
   /// Asks the phone for the next background wakes as [settings] set them,

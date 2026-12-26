@@ -14,6 +14,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 const _lan = 'https://quark.local';
 const _remote = 'http://100.64.0.7:80';
+const _runProxy = 'http://127.0.0.1:41000';
 
 /// The address switching behind #1880, with every probe injected: which
 /// address wins, when the app moves back home, the offline backoff, and how
@@ -37,6 +38,8 @@ void main() {
   late int forgotten;
   late Object? enrollFailure;
   late DateTime Function() clock;
+  late List<String> backgroundStarts;
+  late int backgroundStops;
 
   const paired = PairedDevice(
     authKey: 'key',
@@ -64,6 +67,9 @@ void main() {
     Future<PairedDevice> Function()? pairDevice,
     void Function(void Function(Future<void> reconnected) onResume)?
     watchEmbeddedTunnel,
+    Future<String?> Function(String upstream, {String host})? backgroundProxy,
+    Future<StoredPause?> Function(String host)? requirePause,
+    Future<void> Function()? reconnect,
   }) {
     final c = ConnectionController(
       activeHostChanges: hostChanges ?? ChangeNotifier(),
@@ -113,6 +119,14 @@ void main() {
       forgetEmbeddedTunnel:
           forgetEmbeddedTunnel ?? ({String host = ''}) async => forgotten++,
       watchEmbeddedTunnel: watchEmbeddedTunnel ?? (_) {},
+      backgroundProxy: (upstream, {String host = ''}) {
+        backgroundStarts.add(upstream);
+        return backgroundProxy?.call(upstream, host: host) ??
+            Future.value(_runProxy);
+      },
+      stopBackgroundTunnel: () async => backgroundStops++,
+      reconnectEmbeddedTunnel: reconnect ?? () async {},
+      requirePause: requirePause ?? (h) async => pauses[h],
       pairDevice:
           pairDevice ??
           () async {
@@ -172,6 +186,8 @@ void main() {
     forgotten = 0;
     enrollFailure = null;
     clock = DateTime.now;
+    backgroundStarts = [];
+    backgroundStops = 0;
   });
 
   void connectedAtHome() {
@@ -1499,6 +1515,171 @@ void main() {
       await failedStart.check();
       expect(failedStart.pairingError, contains('this computer'));
       expect(failedStart.pairingError, isNot(contains('this phone')));
+    });
+  });
+
+  group('for a background run (#5566)', () {
+    test('at home it stays on the home address', () async {
+      answering = {_lan, _runProxy};
+      final c = build();
+
+      await c.connectForRun();
+
+      expect(c.mode, ConnectionMode.local);
+      expect(c.baseUrl, isNull);
+      expect(backgroundStarts, isEmpty);
+      await c.endRun();
+      expect(backgroundStops, 0);
+    });
+
+    test('away it connects over remote access and ends with the run', () async {
+      answering = {_runProxy};
+      final c = build();
+
+      await c.connectForRun();
+
+      expect(probed, [_lan, _runProxy]);
+      expect(backgroundStarts, [_remote]);
+      expect(c.baseUrl, _runProxy);
+      expect(backgroundStops, 0);
+
+      await Future.wait([c.endRun(), c.endRun()]);
+      expect(backgroundStops, 1);
+      // A request still going must not start over at the home address.
+      expect(c.baseUrl, _runProxy);
+      expect(pairCalls, 0);
+      expect(warmed, isEmpty);
+    });
+
+    test('a slow first answer is asked for again', () async {
+      var asked = 0;
+      final c = build(
+        probe: (address) async => address == _runProxy && ++asked == 3,
+      );
+
+      await c.connectForRun();
+
+      expect(c.mode, ConnectionMode.remote);
+      expect(asked, 3);
+    });
+
+    test('out of reach either way it stops at once', () async {
+      final c = build();
+
+      await c.connectForRun();
+
+      expect(c.mode, ConnectionMode.offline);
+      expect(
+        probed.where((address) => address == _runProxy),
+        hasLength(ConnectionConfig.runRemoteProbeAttempts),
+      );
+      expect(backgroundStops, 1);
+    });
+
+    test('a phone that never paired has no remote connection', () async {
+      final c = build(backgroundProxy: (_, {String host = ''}) async => null);
+
+      await c.connectForRun();
+
+      expect(c.mode, ConnectionMode.offline);
+      expect(probed, [_lan]);
+    });
+
+    test('a connection that fails to start leaves the run at home', () async {
+      final c = build(
+        backgroundProxy: (_, {String host = ''}) async => throw StateError('x'),
+      );
+
+      await c.connectForRun();
+
+      expect(c.mode, ConnectionMode.offline);
+      expect(backgroundStops, 1);
+    });
+
+    for (final (name, pause) in [
+      ('until turned on', StoredPause(choice: DevicePauseChoice.untilManual)),
+      ('until home', StoredPause(choice: DevicePauseChoice.untilHome)),
+      (
+        'for an hour',
+        StoredPause(
+          choice: DevicePauseChoice.hour,
+          until: DateTime.now().add(const Duration(minutes: 30)),
+        ),
+      ),
+    ]) {
+      test('paused $name it does not connect', () async {
+        answering = {_runProxy};
+        pauses[_lan] = pause;
+        final c = build();
+
+        await c.connectForRun();
+
+        expect(c.mode, ConnectionMode.offline);
+        expect(backgroundStarts, isEmpty);
+        expect(pauses[_lan], pause);
+      });
+    }
+
+    test('a pause that ran out does not hold it back', () async {
+      answering = {_runProxy};
+      pauses[_lan] = StoredPause(
+        choice: DevicePauseChoice.hour,
+        until: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+      final c = build();
+
+      await c.connectForRun();
+
+      expect(c.mode, ConnectionMode.remote);
+    });
+
+    test('a pause the phone will not let it read counts as one', () async {
+      answering = {_runProxy};
+      final c = build(requirePause: (_) async => throw StateError('locked'));
+
+      await c.connectForRun();
+
+      expect(backgroundStarts, isEmpty);
+      expect(c.mode, ConnectionMode.offline);
+    });
+
+    test('ending it while it connects stops the connection', () async {
+      answering = {_runProxy};
+      final proxy = Completer<String?>();
+      final c = build(backgroundProxy: (_, {String host = ''}) => proxy.future);
+
+      final connecting = c.connectForRun();
+      await pumpEventQueue();
+      expect(backgroundStarts, [_remote]);
+      await c.endRun();
+      expect(backgroundStops, 1);
+      proxy.complete(_runProxy);
+      await connecting;
+
+      expect(c.mode, ConnectionMode.offline);
+      expect(probed, isNot(contains(_runProxy)));
+    });
+
+    test('with the app in memory it uses the app\'s own connection', () async {
+      answering = {_lan};
+      var reconnects = 0;
+      final c = build(
+        embeddedProxy: (_, {String host = ''}) async => _remote,
+        reconnect: () async => reconnects++,
+      )..start();
+      await c.whenSettled();
+      expect(c.mode, ConnectionMode.local);
+
+      answering = {_remote};
+      await c.connectForRun();
+      expect(c.mode, ConnectionMode.remote);
+      expect(c.baseUrl, _remote);
+      expect(reconnects, 1);
+
+      await c.endRun();
+      expect(backgroundStarts, isEmpty);
+      expect(backgroundStops, 0);
+      expect(c.mode, ConnectionMode.remote);
     });
   });
 }

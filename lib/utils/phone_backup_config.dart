@@ -98,6 +98,15 @@ abstract final class PhoneBackupConfig {
   /// service, as long work there must (#4165). A handful is done before it
   /// matters.
   static const int foregroundServiceThreshold = 10;
+
+  /// How long a background run gets to wrap up once the phone has taken its
+  /// time back. iOS ends an app that takes much longer than this to answer,
+  /// and the next run carries on from what the Quark holds.
+  static const Duration stoppedRunGrace = Duration(seconds: 3);
+
+  /// How long a background wake waits for its remote connection to close
+  /// before it tells the phone it is done.
+  static const Duration disconnectTimeout = Duration(seconds: 5);
 }
 
 /// Every sentence phone backup shows that is not an error (#4162). Error

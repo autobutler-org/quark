@@ -388,7 +388,7 @@ func TestProxy_RejectsMissingTokenWrongTokenAndForeignHost(t *testing.T) {
 // so the node is never built and the switch must already be set.
 func TestUpNode_DisablesLogUploadBeforeNode(t *testing.T) {
 	envknob.SetenvForTest(t, "TS_NO_LOGS_NO_SUPPORT", "")
-	if _, _, err := upNode(Config{}); err == nil {
+	if _, _, err := upNode(context.Background(), Config{}); err == nil {
 		t.Fatal("upNode(Config{}) = nil error; want the missing-field error")
 	}
 	if !envknob.NoLogsNoSupport() {

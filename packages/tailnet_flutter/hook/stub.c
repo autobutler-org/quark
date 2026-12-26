@@ -19,7 +19,15 @@ int tailnet_start(const char *state_dir, const char *control_url,
   return -1;
 }
 
+int tailnet_start_background(const char *state_dir, const char *control_url,
+                             const char *auth_key, const char *hostname,
+                             const char *upstream) {
+  return tailnet_start(state_dir, control_url, auth_key, hostname, upstream);
+}
+
 void tailnet_stop(void) {}
+
+void tailnet_stop_background(void) {}
 
 char *tailnet_status(void) {
   const char *s =

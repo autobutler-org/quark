@@ -14,12 +14,26 @@ func goString(p *C.char) string {
 
 //export tailnet_start
 func tailnet_start(stateDir, controlURL, authKey, hostname, upstream *C.char) C.int {
+	return start(false, stateDir, controlURL, authKey, hostname, upstream)
+}
+
+// tailnet_start_background is tailnet_start for a background run (#5566). The
+// app's own tailnet_start takes over from the node it starts, and
+// tailnet_stop_background ends it.
+//
+//export tailnet_start_background
+func tailnet_start_background(stateDir, controlURL, authKey, hostname, upstream *C.char) C.int {
+	return start(true, stateDir, controlURL, authKey, hostname, upstream)
+}
+
+func start(background bool, stateDir, controlURL, authKey, hostname, upstream *C.char) C.int {
 	port, _, err := Start(Config{
 		StateDir:   goString(stateDir),
 		ControlURL: goString(controlURL),
 		AuthKey:    goString(authKey),
 		Hostname:   goString(hostname),
 		Upstream:   goString(upstream),
+		Background: background,
 	})
 	if err != nil {
 		return -1
@@ -39,6 +53,14 @@ func tailnet_token() *C.char {
 //export tailnet_stop
 func tailnet_stop() {
 	_ = Stop()
+}
+
+// tailnet_stop_background stops the node, or the start going on, only when a
+// background run began it. It returns once that node is gone.
+//
+//export tailnet_stop_background
+func tailnet_stop_background() {
+	StopBackground()
 }
 
 //export tailnet_status

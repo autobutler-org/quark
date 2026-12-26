@@ -59,6 +59,11 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// Signing out calls [forgetDevice], which stops the node and drops this
 /// phone's pairing, so the next account to sign in pairs afresh (#3785).
 ///
+/// A phone backup run woken in the background asks for a connection of its own
+/// with [connectForRun] and gives it back with [endRun] (#5566). Nothing has
+/// called [start] there, so there are no timers, no pairing and no checks
+/// after the first.
+///
 /// Service calls arrive as function parameters defaulting to the real ones,
 /// so a test passes fakes and never touches the network.
 class ConnectionController extends ChangeNotifier {
@@ -81,6 +86,11 @@ class ConnectionController extends ChangeNotifier {
         EmbeddedTunnel.warm,
     Future<void> Function({String host}) forgetEmbeddedTunnel =
         EmbeddedTunnel.forget,
+    Future<String?> Function(String upstream, {String host}) backgroundProxy =
+        EmbeddedTunnel.backgroundProxyUrl,
+    Future<void> Function() stopBackgroundTunnel =
+        EmbeddedTunnel.stopBackground,
+    Future<void> Function() reconnectEmbeddedTunnel = EmbeddedTunnel.reconnect,
     void Function(void Function(Future<void> reconnected) onResume)
         watchEmbeddedTunnel =
         EmbeddedTunnel.watchLifecycle,
@@ -93,6 +103,8 @@ class ConnectionController extends ChangeNotifier {
         DevicePairingStore.clearPairing,
     Future<StoredPause?> Function(String host) readPause =
         DevicePairingStore.readPause,
+    Future<StoredPause?> Function(String host) requirePause =
+        DevicePairingStore.requirePause,
     Future<void> Function(String host, StoredPause pause) savePause =
         DevicePairingStore.savePause,
     Future<void> Function(String host) clearPause =
@@ -116,12 +128,16 @@ class ConnectionController extends ChangeNotifier {
        _hasOnDeviceNode = hasOnDeviceNode ?? EmbeddedTunnel.isSupported,
        _warmEmbeddedTunnel = warmEmbeddedTunnel,
        _forgetEmbeddedTunnel = forgetEmbeddedTunnel,
+       _backgroundProxy = backgroundProxy,
+       _stopBackgroundTunnel = stopBackgroundTunnel,
+       _reconnectEmbeddedTunnel = reconnectEmbeddedTunnel,
        _watchEmbeddedTunnel = watchEmbeddedTunnel,
        _pairDevice = pairDevice,
        _readPairing = readPairing,
        _savePairing = savePairing,
        _clearPairing = clearPairing,
        _readPause = readPause,
+       _requirePause = requirePause,
        _savePause = savePause,
        _clearPause = clearPause,
        _enroll = enroll,
@@ -163,6 +179,16 @@ class ConnectionController extends ChangeNotifier {
   /// Stops the on-device node and deletes its state.
   final Future<void> Function({String host}) _forgetEmbeddedTunnel;
 
+  /// [_embeddedProxy] on a node that lasts only as long as a background run.
+  final Future<String?> Function(String upstream, {String host})
+  _backgroundProxy;
+
+  /// Ends the node [_backgroundProxy] started, and no other.
+  final Future<void> Function() _stopBackgroundTunnel;
+
+  /// Restarts the app's own node if it no longer works.
+  final Future<void> Function() _reconnectEmbeddedTunnel;
+
   /// Registers the check on a return to the foreground. Called once from
   /// [start].
   final void Function(void Function(Future<void> reconnected) onResume)
@@ -173,6 +199,9 @@ class ConnectionController extends ChangeNotifier {
   final Future<void> Function(String host, StoredPairing pairing) _savePairing;
   final Future<void> Function(String host) _clearPairing;
   final Future<StoredPause?> Function(String host) _readPause;
+
+  /// [_readPause], throwing when the phone does not let it be read.
+  final Future<StoredPause?> Function(String host) _requirePause;
   final Future<void> Function(String host, StoredPause pause) _savePause;
   final Future<void> Function(String host) _clearPause;
   final Future<void> Function({
@@ -223,6 +252,13 @@ class ConnectionController extends ChangeNotifier {
   DateTime? _nodeFailedAt;
   bool _testing = false;
   PhoneConnectionTest? _lastTest;
+
+  /// Whether [connectForRun] has asked for a background node that [endRun]
+  /// still has to stop.
+  bool _hasRunNode = false;
+
+  /// The end of the last background node, going on or done.
+  Future<void>? _endingRun;
 
   /// Completes once the check after a return to the app has settled [mode].
   /// Null while no return is being checked.
@@ -404,6 +440,93 @@ class ConnectionController extends ChangeNotifier {
         onTimeout: () {},
       ),
   ]);
+
+  /// Finds a way to the active Quark for a run the phone woke in the
+  /// background (#5566): its home address first, then remote access. [mode]
+  /// and [baseUrl] say how it went. The caller calls [endRun] once the run is
+  /// over, however it ends.
+  ///
+  /// With no app on screen the remote connection is the run's own. It is not
+  /// tried while remote access is paused on this phone, when the phone does
+  /// not say whether it is, or before this phone has paired. When the app is
+  /// still in memory, its connection is checked and used instead.
+  Future<void> connectForRun() async {
+    if (kIsWeb) return;
+    if (_started) return _checkForRun();
+    final generation = ++_generation;
+    bool isCurrent() => generation == _generation;
+    final host = _activeHost();
+    if (host == null) return;
+    if (await _reaches(host.hostAddress, ConnectionConfig.lanProbeTimeout)) {
+      if (isCurrent()) _set(ConnectionMode.local);
+      return;
+    }
+    if (!isCurrent()) return;
+    _set(ConnectionMode.offline);
+    final remote = host.remoteAddress;
+    if (remote == null || remote.isEmpty) return;
+    if (await _isPausedForRun(host.hostAddress) || !isCurrent()) return;
+    _hasRunNode = true;
+    String? proxy;
+    try {
+      proxy = await _backgroundProxy(remote, host: host.hostAddress);
+    } catch (error) {
+      _log('remote access did not start for a background run: $error');
+    }
+    for (
+      var attempt = 0;
+      proxy != null &&
+          isCurrent() &&
+          attempt < ConnectionConfig.runRemoteProbeAttempts;
+      attempt++
+    ) {
+      if (!await _reaches(proxy, ConnectionConfig.remoteProbeTimeout)) continue;
+      if (!isCurrent()) return;
+      _set(ConnectionMode.remote, host: host.hostAddress, url: proxy);
+      return;
+    }
+    // Nothing answered, so there is nothing to keep it running for.
+    if (isCurrent()) await endRun();
+  }
+
+  /// Ends the connection [connectForRun] made for a run, also while it is
+  /// still connecting, and completes once it is gone. The app's own
+  /// connection is never touched.
+  ///
+  /// [mode] stays as it is: a request still going fails at once on the closed
+  /// connection rather than starting over at an address that cannot answer.
+  Future<void> endRun() async {
+    if (_started) return;
+    _generation++;
+    if (_hasRunNode) {
+      _hasRunNode = false;
+      _endingRun = _stopBackgroundTunnel();
+    }
+    // A second caller waits for the same end.
+    await _endingRun;
+  }
+
+  /// [connectForRun] with the app in memory: the check a return to the app
+  /// makes, since its node may not have outlived the time it was suspended.
+  Future<void> _checkForRun() {
+    _onResume(_reconnectEmbeddedTunnel());
+    return whenSettled();
+  }
+
+  /// Whether remote access is paused for a background run. A pause that
+  /// cannot be read counts as one, and nothing here changes what is stored.
+  Future<bool> _isPausedForRun(String host) async {
+    try {
+      final pause = await _requirePause(host);
+      if (pause == null) return false;
+      final until = pause.until;
+      return pause.choice != DevicePauseChoice.hour ||
+          (until != null && until.isAfter(_now()));
+    } catch (error) {
+      _log('could not read whether remote access is paused: $error');
+      return true;
+    }
+  }
 
   void _onHostChanged() {
     _firstCheck ??= Completer<void>();

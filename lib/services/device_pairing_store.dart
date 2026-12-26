@@ -101,8 +101,16 @@ abstract final class DevicePairingStore {
       impl.deleteValue(_pairingKey(host));
 
   /// The pause saved for [host], or null when remote access is not paused.
-  static Future<StoredPause?> readPause(String host) async {
-    final raw = await impl.readValue(_pauseKey(host));
+  static Future<StoredPause?> readPause(String host) async =>
+      _parsePause(await impl.readValue(_pauseKey(host)));
+
+  /// [readPause], but throws when the phone does not let the store be read,
+  /// as an iPhone may not while it is locked. A background run reads it this
+  /// way, so it never takes a pause it could not read for none (#5566).
+  static Future<StoredPause?> requirePause(String host) async =>
+      _parsePause(await impl.requireValue(_pauseKey(host)));
+
+  static StoredPause? _parsePause(String? raw) {
     if (raw == null || raw.isEmpty) return null;
     try {
       final json = jsonDecode(raw);

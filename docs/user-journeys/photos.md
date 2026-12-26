@@ -1585,6 +1585,9 @@ on.
 3. Open Quark and navigate to `/photos`.
 4. With Quark closed again, add a few hundred photos to the phone, for example by copying them from a computer.
 5. In Settings > Phone backup, turn on **Only while charging**, unplug the phone, and repeat step 2.
+6. With **Only while charging** off again and remote access set up on this phone (JN-ST-011), take a photo away from
+   home on somebody else's Wi-Fi, with Quark closed.
+7. Pause remote access on this phone and repeat step 6.
 
 **Expected result:**
 
@@ -1598,6 +1601,9 @@ on.
   away.
 - **Wi-Fi only** holds in the background too: Android waits for an unmetered network, and on mobile data nothing is
   sent.
+- Step 6: the photo is on the Quark without Quark being opened. The run looks for the Quark at home first, then
+  connects over remote access, and disconnects when it ends.
+- Step 7: nothing is sent until the phone is home again or remote access is turned back on.
 
 **Notes:**
 
@@ -1605,7 +1611,9 @@ on.
   up by the next one.
 - A wake while Quark is open but in the background runs in the app itself. Opening Quark during a background run
   ends the background one before its next file.
-- A background run reaches the Quark only at its saved home address. Away from home it waits for the next run.
+- Opening Quark while a background run is connected over remote access closes the run's connection and starts the
+  app's own. The phone never holds two at once.
+- A phone that cannot reach its Quark at home or over remote access waits for the next run.
 - Turning backup off, or signing out, cancels the background runs.
 
 ### JN-PH-045: Look around in a panorama or a 360 photo
