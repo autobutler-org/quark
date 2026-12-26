@@ -65,36 +65,12 @@ class _FakeSaveBridge implements VaultAutofillSaveBridge {
   }
 }
 
-class _MemoryCacheStore implements VaultAutofillCacheStore {
-  final Map<String, String> files = {};
-  final List<String> deleted = [];
-
-  @override
-  Future<void> write(String accountKey, String contents) async {
-    files
-      ..clear()
-      ..[accountKey] = contents;
-  }
-
-  @override
-  Future<String?> read(String accountKey) async => files[accountKey];
-
-  @override
-  Future<void> delete(String accountKey) async {
-    deleted.add(accountKey);
-    files.remove(accountKey);
-  }
-
-  @override
-  Future<void> clear() async => files.clear();
-}
-
 void main() {
   late AccountCrypto crypto;
   late FakeVault server;
   late FakeVaultBiometricKeystore keystore;
   late _FakeSaveBridge bridge;
-  late _MemoryCacheStore cacheStore;
+  late MemoryVaultAutofillCacheStore cacheStore;
   late StreamController<FileEvent> events;
   late ValueNotifier<String?> session;
   late VaultAutofillAccount? account;
@@ -107,7 +83,7 @@ void main() {
       ..loginAuthKey = fakeLoginAuthKey(crypto, _accountPassword);
     keystore = FakeVaultBiometricKeystore(available: true);
     bridge = _FakeSaveBridge();
-    cacheStore = _MemoryCacheStore();
+    cacheStore = MemoryVaultAutofillCacheStore();
     events = StreamController<FileEvent>.broadcast();
     session = ValueNotifier('session-token');
     account = (host: 'https://quark.local', username: 'grace');
@@ -329,7 +305,7 @@ void main() {
         expect(failure.message, Errors.vaultBiometricStale);
         expect(server.items, hasLength(itemCountBefore));
         expect(bridge.deletedKeys, contains(acctKey));
-        expect(cacheStore.deleted, contains(acctKey));
+        expect(cacheStore.deletedKeys, contains(acctKey));
       },
     );
 

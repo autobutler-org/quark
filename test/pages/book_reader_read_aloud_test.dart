@@ -12,74 +12,12 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/router.dart';
-import 'package:quark/services/read_aloud_audio_session.dart';
 import 'package:quark/services/read_aloud_engine.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
-
-class _FakeEngine implements ReadAloudEngine {
-  _FakeEngine({this.supported = true, this.voices = const []});
-
-  final bool supported;
-  final List<ReadAloudVoice> voices;
-  final List<String> spoken = [];
-  int stopCount = 0;
-
-  final _words = StreamController<ReadAloudWordBoundary>.broadcast();
-  final _completions = StreamController<void>.broadcast();
-  final _errors = StreamController<Object>.broadcast();
-
-  @override
-  bool get isSupported => supported;
-
-  @override
-  Future<List<ReadAloudVoice>> getLocalVoices() async => voices;
-
-  @override
-  Future<void> speak(
-    String text, {
-    required double speed,
-    ReadAloudVoice? voice,
-  }) async => spoken.add(text);
-
-  @override
-  Future<void> stop() async => stopCount++;
-
-  @override
-  Stream<ReadAloudWordBoundary> get wordBoundaries => _words.stream;
-
-  @override
-  Stream<void> get completions => _completions.stream;
-
-  @override
-  Stream<Object> get errors => _errors.stream;
-
-  @override
-  void dispose() {
-    unawaited(_words.close());
-    unawaited(_completions.close());
-    unawaited(_errors.close());
-  }
-}
-
-class _FakeSession implements ReadAloudAudioSession {
-  @override
-  Future<void> configureForSpeech() async {}
-
-  @override
-  Future<void> setActive(bool active) async {}
-
-  @override
-  Stream<void> get becomingNoisy => const Stream.empty();
-
-  @override
-  Stream<void> get interruptionBegan => const Stream.empty();
-
-  @override
-  void dispose() {}
-}
+import '../support/fake_read_aloud.dart';
+import '../support/pump.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -111,7 +49,7 @@ void main() {
       GoRouter router,
       BookReaderController reader,
       ReadAloudController readAloud,
-      _FakeEngine engine,
+      FakeReadAloudEngine engine,
     })
   >
   pumpReader(
@@ -119,11 +57,10 @@ void main() {
     required bool supported,
     List<ReadAloudVoice> voices = const [voice],
   }) async {
-    setViewport(tester, const Size(1280, 800));
     const path = 'books/moby-dick.epub';
     final reachable = StreamController<void>.broadcast();
     addTearDown(reachable.close);
-    final engine = _FakeEngine(supported: supported, voices: voices);
+    final engine = FakeReadAloudEngine(supported: supported, voices: voices);
 
     final reader = BookReaderController(
       path: path,
@@ -191,7 +128,7 @@ void main() {
       onStopAutoAdvance: reader.stopAutoAdvance,
       onWakelockChanged: reader.setReadAloudAwake,
       createEngine: () => engine,
-      createAudioSession: _FakeSession.new,
+      createAudioSession: FakeReadAloudAudioSession.new,
       pauseMusic: () {},
       musicPlaybackListenable: ValueNotifier<bool>(false),
       isMusicPlaying: () => false,
@@ -205,7 +142,11 @@ void main() {
     );
     addTearDown(readAloud.dispose);
 
-    final router = GoRouter(
+    final router = await pumpRouted(
+      tester,
+      size: wideViewport,
+      brightness: Brightness.light,
+      darkTheme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
       initialLocation: AppRoutes.bookReaderPath(path, from: AppRoutes.books),
       routes: [
         GoRoute(
@@ -223,16 +164,6 @@ void main() {
         ),
       ],
     );
-    addTearDown(router.dispose);
-
-    await tester.pumpWidget(
-      MaterialApp.router(
-        theme: QuarkTheme.from(QuarkTokens.light, Brightness.light),
-        darkTheme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
-        routerConfig: router,
-      ),
-    );
-    await tester.pumpAndSettle();
     return (
       router: router,
       reader: reader,

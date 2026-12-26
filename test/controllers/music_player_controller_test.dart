@@ -9,7 +9,6 @@ import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
-import 'package:quark/models/media_session_item.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
@@ -17,12 +16,12 @@ import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/kiosk_speaker.dart';
-import 'package:quark/services/media_session.dart';
 import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import '../support/fake_media_session.dart';
 import '../support/fake_music_engine.dart';
 
 /// #4764: the app's one player outlives the page that started it, and
@@ -1275,42 +1274,6 @@ class FakeKioskSpeaker implements KioskSpeaker {
 
   @override
   Future<void> chime() async => chimes++;
-}
-
-/// Records what the player tells the system's now-playing session.
-class FakeMediaSession implements MediaSession {
-  MediaSessionActions? actions;
-  MediaSessionItem? item;
-  bool playing = false;
-  bool cleared = false;
-  bool skips = false;
-  double speed = 1;
-
-  @override
-  void bind(MediaSessionActions actions) => this.actions = actions;
-
-  @override
-  void update({
-    required MediaSessionItem item,
-    required bool playing,
-    required Duration position,
-    required Duration duration,
-    double speed = 1,
-    bool skips = false,
-  }) {
-    this.item = item;
-    this.speed = speed;
-    this.skips = skips;
-    this.playing = playing;
-    cleared = false;
-  }
-
-  @override
-  void clear() {
-    item = null;
-    playing = false;
-    cleared = true;
-  }
 }
 
 /// An engine whose every load the Quark refused with [message].

@@ -7,7 +7,6 @@ import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/models/vault_item.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/events_service.dart';
-import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/utils/error_text.dart';
@@ -18,30 +17,6 @@ import '../support/fake_vault_biometric_keystore.dart';
 import '../support/fake_vault_integrity_pin_store.dart';
 
 const _password = 'correct horse battery staple';
-
-class _InMemoryAutofillCacheStore implements VaultAutofillCacheStore {
-  final Map<String, String> files = {};
-
-  @override
-  Future<void> write(String accountKey, String contents) async {
-    files
-      ..clear()
-      ..[accountKey] = contents;
-  }
-
-  @override
-  Future<String?> read(String accountKey) async => files[accountKey];
-
-  @override
-  Future<void> delete(String accountKey) async {
-    files.remove(accountKey);
-  }
-
-  @override
-  Future<void> clear() async {
-    files.clear();
-  }
-}
 
 void main() {
   late AccountCrypto crypto;
@@ -322,7 +297,7 @@ void main() {
     'detects swapped and dropped items, flags affected rows, and pauses autofill cache',
     () async {
       final bioStore = FakeVaultBiometricKeystore(available: true);
-      final cacheStore = _InMemoryAutofillCacheStore();
+      final cacheStore = MemoryVaultAutofillCacheStore();
       final c = server.controller(
         crypto,
         events: events.stream,

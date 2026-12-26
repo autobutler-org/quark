@@ -1,9 +1,6 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:quark/models/document_draft.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -11,10 +8,10 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/document_draft_store_memory.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/app_settings.dart';
 import '../support/auth_salt.dart';
-import '../support/secure_storage.dart';
+import '../support/fake_quark_http.dart';
 
 const _one = 'http://one.local';
 const _two = 'http://two.local';
@@ -25,11 +22,11 @@ const _pin = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final settings = AppSettings.instance;
+  useFakeQuark();
+
+  late AppSettings settings;
   final stored = <String, String>{};
   final original = documentDraftStore;
-
-  setUpAll(() => mockSecureStorage(stored));
 
   Future<bool> write(String host, String account) => documentDraftStore.write(
     host,
@@ -47,16 +44,16 @@ void main() {
   setUp(() async {
     stored.clear();
     documentDraftStore = MemoryDocumentDraftStore();
-    SharedPreferences.setMockInitialValues({
-      'hosts': jsonEncode([
-        {'name': 'One', 'hostAddress': _one},
-        {'name': 'Two', 'hostAddress': _two},
-      ]),
-      'activeHostIndex': 0,
-    });
-    await settings.load();
-    await settings.setSessionToken('one-token');
-    await settings.setUsername('ada');
+    authHttpClientFactory = () => AuthSaltClient(sharedHttpClient);
+    settings = await useTestAppSettings(
+      hosts: [
+        HostEntry(name: 'One', hostAddress: _one),
+        HostEntry(name: 'Two', hostAddress: _two),
+      ],
+      sessionToken: 'one-token',
+      username: 'ada',
+      secureStorage: stored,
+    );
     await write(_one, 'ada');
     await write(_two, 'ada');
   });
@@ -64,19 +61,10 @@ void main() {
   tearDown(() {
     documentDraftStore = original;
     authHttpClientFactory = () => sharedHttpClient;
-    resetSharedHttpClient();
-    sharedHttpClientFactory = buildLocalTrustHttpClient;
   });
 
-  void answer(int status, [String body = '{}']) {
-    final client = MockClient((_) async => http.Response(body, status));
-    authHttpClientFactory = () => AuthSaltClient(client);
-    resetSharedHttpClient();
-    sharedHttpClientFactory = () => client;
-  }
-
   Future<void> expire() async {
-    answer(401);
+    answer(401, const {});
     await expectLater(
       FilesService.createFolder('', 'New'),
       throwsA(isA<UnauthorizedException>()),
@@ -85,7 +73,7 @@ void main() {
   }
 
   test('signing out erases the account\'s drafts on that Quark', () async {
-    answer(200);
+    answer(200, const {});
     await AuthService.logout();
 
     expect(await has(_one, 'ada'), isFalse);
@@ -94,7 +82,7 @@ void main() {
   });
 
   test('signing back in after a sign-out keeps drafts again', () async {
-    answer(200);
+    answer(200, const {});
     await AuthService.logout();
     await AuthService.acceptSession(
       const LoginResult(sessionToken: 'next', username: 'ada'),
@@ -103,7 +91,7 @@ void main() {
   });
 
   test('deleting the account erases its drafts', () async {
-    answer(200);
+    answer(200, const {});
     await AuthService.deleteAccount(password: 'pw');
     expect(await has(_one, 'ada'), isFalse);
     expect(await has(_two, 'ada'), isTrue);
@@ -133,7 +121,7 @@ void main() {
 
   test('an expiry met while deleting the account keeps them until another '
       'account signs in', () async {
-    answer(401);
+    answer(401, const {});
     await expectLater(
       AuthService.deleteAccount(password: 'pw'),
       throwsA(isA<UnauthorizedException>()),

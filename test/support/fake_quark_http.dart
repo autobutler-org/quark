@@ -32,6 +32,35 @@ void answerWith(
   });
 }
 
-/// Answers every request with [status] and [body] as JSON, recording it.
-void answer(int status, Object? body) =>
-    answerWith((_) => http.Response(jsonEncode(body), status));
+/// Answers every request with [status] and [body] as JSON (or an empty body
+/// when [body] is null), recording it.
+void answer(int status, [Object? body]) => answerWith(
+  (_) => http.Response(body == null ? '' : jsonEncode(body), status),
+);
+
+/// Answers every request with [status] and raw text [body], recording it.
+void answerRaw(
+  int status, [
+  String body = '',
+  Map<String, String> headers = const {},
+]) => answerWith((_) => http.Response(body, status, headers: headers));
+
+/// Answers every request with [status] and raw [body] bytes, recording it.
+void answerBytes(
+  int status,
+  List<int> body, {
+  Map<String, String> headers = const {},
+}) => answerWith((_) => http.Response.bytes(body, status, headers: headers));
+
+/// Answers each request by looking up `'METHOD /path'` and then `'/path'` in
+/// [routes], falling back to [fallback] or an empty 404.
+void answerRoutes(
+  Map<String, FutureOr<http.Response> Function(http.Request request)> routes, {
+  FutureOr<http.Response> Function(http.Request request)? fallback,
+}) => answerWith((request) {
+  final handler =
+      routes['${request.method} ${request.url.path}'] ??
+      routes[request.url.path];
+  if (handler != null) return handler(request);
+  return fallback?.call(request) ?? http.Response('', 404);
+});

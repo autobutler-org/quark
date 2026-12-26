@@ -8,7 +8,8 @@ import 'package:quark/controllers/collage_editor_controller.dart';
 import 'package:quark/models/montage_photo.dart';
 import 'package:quark/pages/animation_editor_page.dart';
 import 'package:quark/pages/collage_editor_page.dart';
-import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/pump.dart';
 
 /// A 1 × 1 PNG standing in for a photo preview.
 final _png = base64Decode(
@@ -24,21 +25,8 @@ Future<MontagePreview> _loadPreview(MontagePhoto photo) async =>
     MontagePreview(bytes: Uint8List.fromList(_png), aspect: 4 / 3);
 
 void main() {
-  Future<void> pumpPage(WidgetTester tester, Widget page, Size size) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.from(
-          QuarkThemeColor.classic.tokensFor(Brightness.dark),
-          Brightness.dark,
-        ),
-        home: page,
-      ),
-    );
-    await tester.pump();
-  }
+  Future<void> pumpPage(WidgetTester tester, Widget page, Size size) =>
+      pumpApp(tester, page, size: size);
 
   for (final size in const [Size(640, 360), Size(360, 640), Size(1280, 800)]) {
     final label = '${size.width.toInt()}x${size.height.toInt()}';

@@ -13,10 +13,18 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   FakeVideoPlayerPlatform({
     this.rejectPlay = false,
+    this.playError,
     this.failInit = false,
     this.duration = const Duration(seconds: 10),
     this.size = const Size(640, 360),
   });
+
+  /// Error emitted on the player's event stream when play() runs, overriding
+  /// [rejectPlay] when set.
+  final PlatformException? playError;
+
+  /// When set, [seekTo] waits for this completer after recording the seek.
+  Completer<void>? seekGate;
 
   /// The length every player reports once it initializes.
   final Duration duration;
@@ -101,7 +109,9 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<void> play(int playerId) async {
     playCalls++;
-    if (rejectPlay) {
+    if (playError != null) {
+      _events[playerId]!.addError(playError!);
+    } else if (rejectPlay) {
       _events[playerId]!.addError(
         PlatformException(
           code: 'NotAllowedError',
@@ -130,6 +140,8 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   Future<void> seekTo(int playerId, Duration position) async {
     seeks.add(position);
     this.position = position;
+    final gate = seekGate;
+    if (gate != null) await gate.future;
   }
 
   @override

@@ -4,7 +4,8 @@ import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
-import 'package:quark_widgets/quark_widgets.dart';
+
+import '../../support/pump.dart';
 
 /// #4764: the mini player bar sits under every page while something is
 /// queued, out of the full player's way, and the pages keep their state as
@@ -24,58 +25,52 @@ void main() {
 
   tearDown(() => player.dispose());
 
-  Future<void> pumpApp(
-    WidgetTester tester, {
-    Size size = const Size(360, 640),
-  }) {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    return tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+  Future<void> pumpHost(WidgetTester tester, {Size size = narrowViewport}) =>
+      pumpApp(
+        tester,
+        const _Counter(),
+        size: size,
+        brightness: Brightness.light,
+        scaffold: true,
         builder: (context, child) => MusicPlayerBarHost(
           player: player,
           onOpen: opened.add,
           child: child!,
         ),
-        home: const Scaffold(body: _Counter()),
-      ),
-    );
-  }
+      );
 
   final bar = find.byKey(const ValueKey('music_player_bar'));
 
   testWidgets('shows nothing until something is queued', (tester) async {
-    await pumpApp(tester);
+    await pumpHost(tester);
 
     expect(bar, findsNothing);
   });
 
-  for (final size in const [Size(360, 640), Size(1280, 800)]) {
-    testWidgets('shows the track, and opens the full player on it '
-        '(${size.width.toInt()} wide)', (tester) async {
-      queue.playFrom([one, two], one);
-      await pumpApp(tester, size: size);
+  testBothViewports('shows the track, and opens the full player on it', (
+    tester,
+    size,
+  ) async {
+    queue.playFrom([one, two], one);
+    await pumpHost(tester, size: size);
 
-      expect(bar, findsOneWidget);
-      expect(find.text('One'), findsOneWidget);
-      expect(find.text('Ann'), findsOneWidget);
-      final next = tester.widget<IconButton>(
-        find.byKey(const ValueKey('music_mini_player_next')),
-      );
-      expect(next.onPressed, isNotNull);
+    expect(bar, findsOneWidget);
+    expect(find.text('One'), findsOneWidget);
+    expect(find.text('Ann'), findsOneWidget);
+    final next = tester.widget<IconButton>(
+      find.byKey(const ValueKey('music_mini_player_next')),
+    );
+    expect(next.onPressed, isNotNull);
 
-      await tester.tap(find.byKey(const ValueKey('music_mini_player')));
-      expect(opened, [one]);
-      expect(tester.takeException(), isNull);
-    });
-  }
+    await tester.tap(find.byKey(const ValueKey('music_mini_player')));
+    expect(opened, [one]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('the page keeps its state as the bar comes and goes', (
     tester,
   ) async {
-    await pumpApp(tester);
+    await pumpHost(tester);
     await tester.tap(find.text('0'));
     await tester.pump();
     expect(find.text('1'), findsOneWidget);
@@ -93,7 +88,7 @@ void main() {
 
   testWidgets('stays out of the full player\'s way', (tester) async {
     queue.playFrom([one], one);
-    await pumpApp(tester);
+    await pumpHost(tester);
 
     player.openView();
     await tester.pump();
@@ -108,7 +103,7 @@ void main() {
     queue.playFrom([one], one);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     addTearDown(tester.view.resetViewInsets);
-    await pumpApp(tester);
+    await pumpHost(tester);
 
     expect(bar, findsNothing);
   });
