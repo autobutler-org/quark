@@ -432,6 +432,7 @@ type Querier interface {
 	// DeleteChatSystemNoticesOlderThan deletes system notices older than cutoff
 	// across every channel.
 	DeleteChatSystemNoticesOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
+	DeleteComputerBackup(ctx context.Context, arg DeleteComputerBackupParams) (int64, error)
 	// Transfers ownership of a device's APNs token if another account or device ID
 	// previously registered it, so signing out of Alice and into Bob never wakes Alice.
 	DeleteConflictingPushToken(ctx context.Context, arg DeleteConflictingPushTokenParams) error
@@ -1272,6 +1273,7 @@ type Querier interface {
 	// before, newest first.
 	ListChatSystemNoticesBefore(ctx context.Context, arg ListChatSystemNoticesBeforeParams) ([]ChatSystemNotice, error)
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
+	ListComputerBackups(ctx context.Context, userID int64) ([]ComputerBackup, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	// ListContentHashedPhotoPaths returns every indexed photo or video path that
 	// carries a content hash, for per-library backup status counts (#3701).
@@ -1963,6 +1965,11 @@ type Querier interface {
 	// Slides a session's expiry forward on use (#1647). The new expiry is computed
 	// in Go so the cap against created_at stays testable; this only writes it.
 	RenewSession(ctx context.Context, arg RenewSessionParams) error
+	// ReportComputerBackup stores what a computer says about its folder backup,
+	// replacing its last report (#5579). created_at keeps the first report's time.
+	// No row is written, and the count is 0, for a new computer when the account
+	// already has max_computers others.
+	ReportComputerBackup(ctx context.Context, arg ReportComputerBackupParams) (int64, error)
 	// Every other running job whose owner stopped beating goes back in the queue
 	// for any instance to run.
 	RequeueStaleJobs(ctx context.Context, leaseSeconds int64) ([]Job, error)

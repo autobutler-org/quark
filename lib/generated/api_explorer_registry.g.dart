@@ -10781,6 +10781,128 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v1/computer-backups',
+    inSwagger: true,
+    tags: ['computer-backups'],
+    summary: 'List the account\'s computers and their folder backups',
+    description: 'Each computer the signed-in account backs up folders from, as it last reported, the first to report first. state is the first of these that applies: off (turned off, or no folder added), driveOffline (its storage device is not attached), folderMissing (a folder was missing or unreadable, so it was not checked), failed, stalled (no finished run for 7 days), offline (no report for 24 hours), filesLeft (files still to send, or no run finished yet), upToDate. Files skipped or deleted on the Quark do not change the state and are counted beside it. Only the account\'s own computers are listed, for an admin too.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/computers_ListResponse.json"],"format":"uri","readOnly":true,"type":"string"},"computers":{"items":{"additionalProperties":false,"properties":{"backupEnabled":{"type":"boolean"},"filesBackedUp":{"format":"int64","type":"integer"},"filesDeletedOnQuark":{"format":"int64","type":"integer"},"filesFailed":{"format":"int64","type":"integer"},"filesLeft":{"format":"int64","type":"integer"},"filesTotal":{"format":"int64","type":"integer"},"folders":{"format":"int64","type":"integer"},"foldersMissing":{"format":"int64","type":"integer"},"foldersUnreadable":{"format":"int64","type":"integer"},"id":{"type":"string"},"lastFinishedAt":{"format":"date-time","type":"string"},"name":{"type":"string"},"reportedAt":{"format":"date-time","type":"string"},"skipped":{"additionalProperties":{"format":"int64","type":"integer"},"type":"object"},"state":{"type":"string"},"targetDriveOnline":{"type":"boolean"},"targetSerial":{"type":"string"}},"required":["id","name","state","backupEnabled","targetSerial","targetDriveOnline","filesTotal","filesBackedUp","filesLeft","filesFailed","filesDeletedOnQuark","skipped","folders","foldersMissing","foldersUnreadable","reportedAt"],"type":"object"},"type":["array","null"]}},"required":["computers"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ComputerBackupService.list'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v1/computer-backups/{id}',
+    inSwagger: true,
+    tags: ['computer-backups'],
+    summary: 'Report how a computer\'s folder backup is doing',
+    description: 'Replaces what the computer said before; the first report adds it to the account\'s list. The id is one the app makes up and keeps on the computer: 8 to 64 letters, digits, hyphens or underscores. Send counts only, never the name of a file or folder. filesBackedUp, filesLeft, filesFailed and filesDeletedOnQuark do not overlap and leave out skipped files. skipped counts by reason, at most 32 reasons of 1 to 40 letters: toolFolders, links, emptyFiles, tooLarge, unreadable, cloudOnly, changesTooOften, overLimit, or one a newer app adds. A lastFinishedAt later than the Quark\'s clock is stored as now. An account may have 50 computers; another answers 409. The body is at most 16 KiB.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The computer\'s own id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The computer\'s name, settings and counts',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/computers_ReportRequest.json"],"format":"uri","readOnly":true,"type":"string"},"backupEnabled":{"type":["boolean","null"]},"filesBackedUp":{"format":"int64","type":["integer","null"]},"filesDeletedOnQuark":{"format":"int64","type":["integer","null"]},"filesFailed":{"format":"int64","type":["integer","null"]},"filesLeft":{"format":"int64","type":["integer","null"]},"folders":{"format":"int64","type":["integer","null"]},"foldersMissing":{"format":"int64","type":["integer","null"]},"foldersUnreadable":{"format":"int64","type":["integer","null"]},"lastFinishedAt":{"format":"date-time","type":"string"},"name":{"type":"string"},"skipped":{"additionalProperties":{"format":"int64","type":"integer"},"type":"object"},"targetSerial":{"type":"string"}},"required":["name","backupEnabled","targetSerial","filesBackedUp","filesLeft","filesFailed","filesDeletedOnQuark","folders","foldersMissing","foldersUnreadable"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ComputerBackupService.report'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v1/computer-backups/{id}',
+    inSwagger: true,
+    tags: ['computer-backups'],
+    summary: 'Remove a computer from the account\'s list',
+    description: 'Drops one of the signed-in account\'s computers and its status. The files it backed up stay on the Quark. A computer that reports again is listed again.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The computer\'s own id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ComputerBackupService.remove'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v1/devices',
     inSwagger: true,
     tags: ['devices'],

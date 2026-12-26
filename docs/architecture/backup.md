@@ -400,9 +400,9 @@ and phrase back as sign-in credentials.
 
 ### Restoring albums and favorites
 
-`ImportLibrary` restores the thirteen library tables (`libraryTables`: `photo_albums`, `photo_album_items`,
+`ImportLibrary` restores the library tables (`libraryTables`: `photo_albums`, `photo_album_items`,
 `photo_album_exclusions`, `photo_favorites`, `photo_visibility`, `photo_tags`, `photo_tag_items`, `photo_captions`,
-`photo_key_frames`, `user_settings`, `photo_backup_devices`, `photo_backup_uploads`, `photo_imports`) from the dump
+`photo_key_frames`, `user_settings`, `photo_backup_devices`, `photo_backup_uploads`, `photo_imports`, `computer_backups`) from the dump
 through the same staged restore as the chat (`restorePostgresTables`), onto the same accounts: a mismatched or pending account,
 as for the chat, refuses the restore with `ErrBackupAccountMismatch`, a 409, and a deleted account's albums, favorites, marks, tags,
 key photos, settings and photo backup devices are left out and its username reported in `UnmatchedUsers`.
@@ -421,7 +421,8 @@ key photos, settings and photo backup devices are left out and its username repo
 - **A phone backup device here wins.** A `photo_backup_devices` row an account has both here and in the backup (same
   client id) keeps the live row and its `photo_backup_uploads`, and the backup's row and uploads are dropped
   (`keepKeys`). The uploads are what the phone has already sent; the live ones are newer than the backup, and
-  replacing them would lose what the phone recorded since and make it send those photos again.
+  replacing them would lose what the phone recorded since and make it send those photos again. A `computer_backups`
+  row (#5579) keeps the live one the same way, since it is the newer report.
 
 ### Which tables a snapshot carries
 
