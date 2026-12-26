@@ -377,6 +377,14 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		})
 	})
 
+	// Post local Quark system notices into the configured household chat
+	// channel when enabled (#3566, #5550).
+	rt.goLoop(func() {
+		chat.WatchSystemNotices(chat.WatchSystemNoticesParams{
+			Ctx: ctx, Database: deps.Database, EventBus: deps.EventBus,
+		})
+	})
+
 	// Deliver zero-knowledge iOS APNs wake pings on new chat messages (#5523).
 	// Sends zero outbound traffic when no iOS device has registered a token.
 	if pushDispatcher := push.NewDispatcher(push.DispatcherConfig{

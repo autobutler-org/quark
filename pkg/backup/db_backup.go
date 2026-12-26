@@ -82,6 +82,7 @@ var (
 		"chat_messages",
 		"chat_pinned_messages",
 		"chat_channel_resources",
+		"chat_system_notices",
 		"chat_reactions",
 		"chat_polls",
 		"chat_poll_answers",

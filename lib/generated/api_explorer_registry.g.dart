@@ -8820,6 +8820,67 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/chat/channels/{id}/notices',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List a chat channel\'s local system notices',
+    description: 'Pages local system notices (#3566, #5550) posted by the Quark itself to the channel, newest first (50 by default, capped at 100). System notices live outside chat_messages, never use a channel key, have no external or webhook ingress, and are always returned with encrypted: false so clients label them distinctly from end-to-end encrypted member messages. Needs read_messages on the channel (404 otherwise, non-member admins and delegated managers included; 400 on direct messages).',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'before',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Page from notices older than this notice id',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'At most this many, 50 by default, capped at 100',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListSystemNoticesResult.json"],"format":"uri","readOnly":true,"type":"string"},"encrypted":{"type":"boolean"},"nextBefore":{"format":"int64","type":"integer"},"notices":{"items":{"additionalProperties":false,"properties":{"category":{"enum":["backup","updates","sharing","calendar"],"type":"string"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"encrypted":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"summary":{"type":"string"}},"required":["id","channelId","category","summary","encrypted","createdAt"],"type":"object"},"type":["array","null"]}},"required":["notices","encrypted"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/chat/channels/{id}/pins',
     inSwagger: true,
     tags: ['chat'],
@@ -10330,6 +10391,86 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['ChatNamesService.clearNickname'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/notices/settings',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Get household chat system notice settings',
+    description: 'Returns whether local Quark system notices in chat (#3566, #5550) are enabled (false by default), the configured target channelId and channelName (defaulting to general; channelName is blank for a non-admin outside a private target channel), the per-category toggles (backup, updates, sharing, calendar), and canManage (true for admins).',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SystemNoticeSettings.json"],"format":"uri","readOnly":true,"type":"string"},"canManage":{"type":"boolean"},"categories":{"additionalProperties":false,"properties":{"backup":{"type":"boolean"},"calendar":{"type":"boolean"},"sharing":{"type":"boolean"},"updates":{"type":"boolean"}},"required":["backup","updates","sharing","calendar"],"type":"object"},"channelId":{"format":"int64","type":"integer"},"channelName":{"type":"string"},"enabled":{"type":"boolean"}},"required":["enabled","channelId","channelName","categories","canManage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/chat/notices/settings',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Update household chat system notice settings',
+    description: 'Updates whether local Quark system notices in chat (#3566, #5550) are enabled, which named non-anonymous channel receives them, and which categories (backup, updates, sharing, calendar) post notices. Admin only (403 for non-admins). Direct messages, anonymous channels, and nonexistent channel ids are refused with 400.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Household system notice settings',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_UpdateNoticeSettingsBody.json"],"format":"uri","readOnly":true,"type":"string"},"categories":{"additionalProperties":false,"properties":{"backup":{"type":"boolean"},"calendar":{"type":"boolean"},"sharing":{"type":"boolean"},"updates":{"type":"boolean"}},"required":["backup","updates","sharing","calendar"],"type":"object"},"channelId":{"format":"int64","type":"integer"},"enabled":{"type":"boolean"}},"required":["enabled","channelId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SystemNoticeSettings.json"],"format":"uri","readOnly":true,"type":"string"},"canManage":{"type":"boolean"},"categories":{"additionalProperties":false,"properties":{"backup":{"type":"boolean"},"calendar":{"type":"boolean"},"sharing":{"type":"boolean"},"updates":{"type":"boolean"}},"required":["backup","updates","sharing","calendar"],"type":"object"},"channelId":{"format":"int64","type":"integer"},"channelName":{"type":"string"},"enabled":{"type":"boolean"}},"required":["enabled","channelId","channelName","categories","canManage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',

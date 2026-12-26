@@ -374,6 +374,15 @@ type ChatServer struct {
 	CreatedAt time.Time
 }
 
+type ChatSystemNotice struct {
+	ID        int64
+	ChannelID int64
+	Category  string
+	DedupeKey string
+	Summary   string
+	CreatedAt time.Time
+}
+
 type ConnectedDevice struct {
 	ID           int64
 	IpAddress    string

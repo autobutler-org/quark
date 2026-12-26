@@ -226,6 +226,9 @@ type Querier interface {
 	// which is capped.
 	CountPlaybackBookmarks(ctx context.Context, arg CountPlaybackBookmarksParams) (int64, error)
 	CountPushTokensForUser(ctx context.Context, userID int64) (int64, error)
+	// CountRecentChatSystemNotices counts notices posted to a channel at or after
+	// since, for hourly flood protection.
+	CountRecentChatSystemNotices(ctx context.Context, arg CountRecentChatSystemNoticesParams) (int64, error)
 	// CountUnreadByFeedForUser returns the unread entry count of each feed an
 	// account sees and has not hidden (feed_viewers).
 	CountUnreadByFeedForUser(ctx context.Context, userID int64) ([]CountUnreadByFeedForUserRow, error)
@@ -285,6 +288,8 @@ type Querier interface {
 	// CreateChatReaction stores a reaction on a message that isn't deleted, and
 	// returns no row when it is, so a reaction can't slip in after the tombstone.
 	CreateChatReaction(ctx context.Context, arg CreateChatReactionParams) (ChatReaction, error)
+	// CreateChatSystemNotice inserts one local system notice into a channel.
+	CreateChatSystemNotice(ctx context.Context, arg CreateChatSystemNoticeParams) (ChatSystemNotice, error)
 	// CreateCollection makes a rule-based collection (#3570): an album whose
 	// photos its rules choose. smart_type names the preset it started from
 	// ('screenshots', 'documents'), NULL for one the account wrote itself; the
@@ -381,6 +386,10 @@ type Querier interface {
 	// cancellations). User deletes go through SoftDeleteCalendarEvent (#4828).
 	DeleteCalendarEvent(ctx context.Context, arg DeleteCalendarEventParams) (int64, error)
 	DeleteCalendarLinkKey(ctx context.Context, userID int64) error
+	// DeleteChannelSystemNoticesOlderThan deletes system notices in one channel
+	// older than cutoff, honoring per-channel auto-delete periods shorter than
+	// the global notice retention window.
+	DeleteChannelSystemNoticesOlderThan(ctx context.Context, arg DeleteChannelSystemNoticesOlderThanParams) (int64, error)
 	DeleteChatAttachment(ctx context.Context, id string) error
 	// DeleteChatAttachmentsByMessage drops the rows a deleted message bound.
 	// ON DELETE CASCADE does not run on that update, so the rows have to go here.
@@ -417,6 +426,9 @@ type Querier interface {
 	// DeleteChatSavedMessagesInChannel drops a channel's messages from one
 	// account's list, when the account leaves the channel.
 	DeleteChatSavedMessagesInChannel(ctx context.Context, arg DeleteChatSavedMessagesInChannelParams) error
+	// DeleteChatSystemNoticesOlderThan deletes system notices older than cutoff
+	// across every channel.
+	DeleteChatSystemNoticesOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
 	// Transfers ownership of a device's APNs token if another account or device ID
 	// previously registered it, so signing out of Alice and into Bob never wakes Alice.
 	DeleteConflictingPushToken(ctx context.Context, arg DeleteConflictingPushTokenParams) error
@@ -617,6 +629,9 @@ type Querier interface {
 	// EvictLoginGuardRecords drops the oldest idle records first, then the lockouts
 	// closest to expiring, keeping the failure table bounded under spray attacks.
 	EvictLoginGuardRecords(ctx context.Context, arg EvictLoginGuardRecordsParams) error
+	// ExistsRecentChatSystemNotice checks whether a notice with the same category
+	// and non-empty dedupe_key was posted to the channel at or after since.
+	ExistsRecentChatSystemNotice(ctx context.Context, arg ExistsRecentChatSystemNoticeParams) (bool, error)
 	// ExpireUploadSessions marks every active session past its deadline expired
 	// and returns the staged filenames to delete from disk.
 	ExpireUploadSessions(ctx context.Context, now time.Time) ([]ExpireUploadSessionsRow, error)
@@ -762,6 +777,11 @@ type Querier interface {
 	GetChatServerID(ctx context.Context) (int64, error)
 	GetConnectedDevice(ctx context.Context, id int64) (ConnectedDevice, error)
 	GetDefaultCalendar(ctx context.Context) (Calendar, error)
+	// Local system notices in chat (#3566, #5550): server-originated household
+	// status records stored outside chat_messages and explicitly served as
+	// unencrypted system notices to channel readers.
+	// GetDefaultChatChannel returns the household's default general channel.
+	GetDefaultChatChannel(ctx context.Context) (ChatChannel, error)
 	GetDeviceName(ctx context.Context, deviceSerial string) (string, error)
 	GetDeviceRole(ctx context.Context, deviceSerial string) (string, error)
 	// GetDownloadTokenForUpdate locks a download token row for validation and
@@ -1222,6 +1242,9 @@ type Querier interface {
 	// recently saved first, from the save before the given id. chatutil drops
 	// the ones the account no longer reads.
 	ListChatSavedMessagesBefore(ctx context.Context, arg ListChatSavedMessagesBeforeParams) ([]ListChatSavedMessagesBeforeRow, error)
+	// ListChatSystemNoticesBefore pages a channel's system notices backward from
+	// before, newest first.
+	ListChatSystemNoticesBefore(ctx context.Context, arg ListChatSystemNoticesBeforeParams) ([]ChatSystemNotice, error)
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	// ListContentHashedPhotoPaths returns every indexed photo or video path that

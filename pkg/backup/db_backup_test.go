@@ -67,6 +67,11 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 		WHERE c.name = 'design' AND u.username = 'alice'`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := live.Db.Exec(`INSERT INTO chat_system_notices (channel_id, category, dedupe_key, summary)
+		SELECT c.id, 'backup', 'backup_completed', 'Snapshot backup completed.' FROM chat_channels AS c
+		WHERE c.name = 'design'`); err != nil {
+		t.Fatal(err)
+	}
 
 	// Seed a label in it, and carol's nickname, which a chat restore leaves be.
 	if _, err := live.Db.Exec(`INSERT INTO chat_channel_labels (channel_id, user_id, label)
@@ -127,10 +132,11 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 	if areas, grouped := countTableRows(t, live.Db, "chat_channel_areas WHERE name = 'Projects'"), countTableRows(t, live.Db, "chat_channels WHERE name = 'design' AND area_id IS NOT NULL"); areas != 1 || grouped != 1 {
 		t.Errorf("after ImportChat there are %d areas and %d grouped channels, want 1 of each", areas, grouped)
 	}
-	if labels, nicknames, resources := countTableRows(t, live.Db, "chat_channel_labels WHERE label = 'Treasurer'"),
+	if labels, nicknames, resources, notices := countTableRows(t, live.Db, "chat_channel_labels WHERE label = 'Treasurer'"),
 		countTableRows(t, live.Db, "chat_nicknames"),
-		countTableRows(t, live.Db, "chat_channel_resources"); labels != 1 || nicknames != 1 || resources != 1 {
-		t.Errorf("after ImportChat there are %d labels, %d nicknames, and %d resources; want 1 of each", labels, nicknames, resources)
+		countTableRows(t, live.Db, "chat_channel_resources"),
+		countTableRows(t, live.Db, "chat_system_notices"); labels != 1 || nicknames != 1 || resources != 1 || notices != 1 {
+		t.Errorf("after ImportChat there are %d labels, %d nicknames, %d resources, and %d notices; want 1 of each", labels, nicknames, resources, notices)
 	}
 	if _, err := ImportChat(ctx, live.Db, dumpDir); !errors.Is(err, ErrChatNotEmpty) {
 		t.Errorf("second ImportChat = %v, want ErrChatNotEmpty", err)

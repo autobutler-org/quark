@@ -828,6 +828,32 @@ of the channel without pasting file paths into chat.
 - **What the Quark learns:** how many standing resources a channel holds (up to 25), who attached each one and
   when, its `keyVersion`, and its ciphertext length. Never which file, folder, or album it points to.
 
+### Local system notices (#3566, #5550)
+
+An admin can turn on local system notices so the Quark posts short household status lines — backup completions
+or failures, staged or failed system updates, public share link updates, and shared calendar updates — to one
+named, non-anonymous channel (`general` by default).
+
+- **Stored outside `chat_messages`, never end-to-end encrypted.** System notices originate on the Quark itself,
+  which holds no channel key, so they live in their own table (`chat_system_notices`) rather than
+  `chat_messages`, carry no `keyVersion` or `ciphertext`, and are always served with `"encrypted": false` so the
+  client renders them distinctly as **System notice · Not end-to-end encrypted**. Member messages remain strictly
+  end-to-end encrypted, and the Quark never holds or receives a channel key.
+- **Local-only origin (no external ingress).** No HTTP endpoint, webhook, or unauthenticated route accepts an
+  inbound system notice. Notices are posted only in-process from local Quark events when household notices and
+  the matching category (`backup`, `updates`, `sharing`, `calendar`) are turned on in `settings`
+  (`chat_system_notices`, disabled by default).
+- **Rate limits and retention.** Notices enforce a 15-minute cooldown per `(channelId, category, dedupeKey)` when
+  `dedupeKey` is non-empty and a 20-notices-per-hour cap per channel so a flapping background job cannot flood
+  chat. Notices never carry private file paths, share tokens, passwords, or private calendar titles. The hourly
+  retention sweep deletes notices older than 90 days, and sooner in any channel whose `retentionDays` is shorter.
+- **Who reads and who configures.** `GET /api/v0/chat/channels/:id/notices` and `chat_system_notice` events
+  reach only accounts holding `read_messages` on the channel (`404` otherwise, delegated managers and non-member
+  admins included; `400` on direct messages). `GET /api/v0/chat/notices/settings` returns the household notice
+  settings to any signed-in Chat user (omitting `channelName` if a non-admin is not in a private target channel),
+  and `PUT /api/v0/chat/notices/settings` is admin-only (`403` otherwise) and refuses direct messages and
+  anonymous channels (`400`).
+
 ### Routes
 
 All need `read_messages`: anyone else gets 404, delegated managers and admins included.
@@ -855,6 +881,10 @@ All need `read_messages`: anyone else gets 404, delegated managers and admins in
   resources), and `DELETE /api/v0/chat/channels/:id/resources/:resourceId` removes the link from the channel
   without touching the underlying file or album; both writes need `manage_channel` alongside `read_messages`
   (or an admin reading a non-DM channel; `403` for readers without `manage_channel`).
+- `GET /api/v0/chat/channels/:id/notices?before=<id>&limit=50` lists the channel's local system notices, newest
+  first, capped at 100, each explicitly marked `encrypted: false`. Needs `read_messages` (`404` otherwise,
+  non-member admins included; `400` on a direct message). `GET /api/v0/chat/notices/settings` reads household
+  system notice settings, and `PUT /api/v0/chat/notices/settings` updates them (admins only, `403` otherwise).
 
 ## Attachments
 
