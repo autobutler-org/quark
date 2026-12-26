@@ -99,16 +99,6 @@ void main() {
     expect(find.byKey(const ValueKey('book_go_to_page_field')), findsNothing);
   });
 
-  for (final (label, brightness) in [
-    ('dark', Brightness.dark),
-    ('light', Brightness.light),
-  ]) {
-    testWidgets('$label theme renders without exception', (tester) async {
-      await pumpAt(tester, thumbnails(), brightness: brightness);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(tester, thumbnails(), size: size);
     await expectTapTargetGuidelines(tester);

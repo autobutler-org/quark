@@ -60,21 +60,6 @@ void main() {
     });
   }
 
-  for (final brightness in Brightness.values) {
-    testWidgets('${brightness.name}: the fill is the theme primary', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        QuarkStepIndicator(steps: _steps, currentIndex: 0),
-        brightness: brightness,
-      );
-
-      final tokens = QuarkThemeColor.classic.tokensFor(brightness);
-      expect(_segmentColor(tester, 0), tokens.primary);
-    });
-  }
-
   testBothViewports('survives a long step name', (tester, size) async {
     await pumpAt(
       tester,

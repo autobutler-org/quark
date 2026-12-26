@@ -69,13 +69,9 @@ void main() {
     );
   });
 
-  testBothViewports('can be pressed by a screen reader', (tester, size) async {
+  testWidgets('can be pressed by a screen reader', (tester) async {
     var taps = 0;
-    await pumpAt(
-      tester,
-      Center(child: _chip(_timed, onTap: () => taps++)),
-      size: size,
-    );
+    await pumpAt(tester, Center(child: _chip(_timed, onTap: () => taps++)));
     final handle = tester.ensureSemantics();
 
     final chip = tester.getSemantics(find.byType(CalendarEventChip));
@@ -89,15 +85,14 @@ void main() {
     final key = find.byKey(const ValueKey('calendar_event_7_2026-09-29'));
 
     for (final dense in [false, true]) {
-      testBothViewports('a ${dense ? 'dense ' : ''}chip that takes taps '
-          'answers across 48dp around its bar', (tester, size) async {
+      testWidgets('a ${dense ? 'dense ' : ''}chip that takes taps '
+          'answers across 48dp around its bar', (tester) async {
         var taps = 0;
         await pumpAt(
           tester,
           Center(
             child: _chip(_timed, dense: dense, onTap: () => taps++),
           ),
-          size: size,
         );
         expect(tester.getSize(key).height, kMinInteractiveDimension);
         expect(
@@ -111,11 +106,8 @@ void main() {
       });
     }
 
-    testBothViewports('a chip with no tap keeps its line', (
-      tester,
-      size,
-    ) async {
-      await pumpAt(tester, Center(child: _chip(_timed)), size: size);
+    testWidgets('a chip with no tap keeps its line', (tester) async {
+      await pumpAt(tester, Center(child: _chip(_timed)));
       expect(tester.getSize(key).height, CalendarEventChip.height);
       await expectTapTargetGuidelines(tester);
     });

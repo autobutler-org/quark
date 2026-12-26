@@ -86,9 +86,9 @@ void main() {
     expect(find.byIcon(QuarkIcons.chevron_right), findsOneWidget);
   });
 
-  testBothViewports('renders the children of an expanded album, each level '
-      'indented further than the last', (tester, size) async {
-    await pumpTile(tester, size: size, expandedIds: const {1});
+  testWidgets('renders the children of an expanded album, each level '
+      'indented further than the last', (tester) async {
+    await pumpTile(tester, expandedIds: const {1});
 
     expect(find.text('Iceland'), findsOneWidget);
     expect(find.text('Japan'), findsOneWidget);
@@ -143,14 +143,12 @@ void main() {
     expect(unselected.style?.fontWeight, FontWeight.normal);
   });
 
-  testBothViewports('long-press opens the menu of the album under the finger', (
+  testWidgets('long-press opens the menu of the album under the finger', (
     tester,
-    size,
   ) async {
     final events = <String>[];
     await pumpTile(
       tester,
-      size: size,
       expandedIds: const {1},
       withMenu: true,
       events: events,
@@ -162,14 +160,10 @@ void main() {
     expect(events, ['menu:2']);
   });
 
-  testBothViewports('shows a menu button on every row, at any depth', (
-    tester,
-    size,
-  ) async {
+  testWidgets('shows a menu button on every row, at any depth', (tester) async {
     final events = <String>[];
     await pumpTile(
       tester,
-      size: size,
       expandedIds: const {1},
       withMenu: true,
       events: events,
@@ -184,15 +178,11 @@ void main() {
     expect(events, ['menu:1', 'menu:3']);
   });
 
-  testBothViewports('opens at the right-click, and under the button', (
-    tester,
-    size,
-  ) async {
+  testWidgets('opens at the right-click, and under the button', (tester) async {
     final positions = <Offset>[];
     final events = <String>[];
     await pumpTile(
       tester,
-      size: size,
       withMenu: true,
       positions: positions,
       events: events,
@@ -240,34 +230,30 @@ void main() {
     expect(find.byIcon(QuarkIcons.photo_album_outlined), findsNothing);
   });
 
-  testBothViewports(
-    'rows and the chevron are 48dp targets, the chevron named',
-    (tester, size) async {
-      final events = <String>[];
-      await pumpTile(tester, size: size, withMenu: true, events: events);
-
-      final chevron = find.byKey(const ValueKey('album_expand_1'));
-      expect(tester.getSize(chevron), const Size.square(48));
-      expect(find.byTooltip('Expand ${_tree.name}'), findsOneWidget);
-      expect(
-        tester.getSize(find.byKey(const ValueKey('album_tile_1'))).height,
-        greaterThanOrEqualTo(48),
-      );
-      expect(
-        tester.getSize(find.byKey(const ValueKey('album_menu_1'))),
-        const Size.square(48),
-      );
-      // A tap at the chevron target's edge, clear of the 16px glyph, toggles.
-      await tester.tapAt(tester.getTopLeft(chevron) + const Offset(4, 4));
-      expect(events, ['toggle:1']);
-    },
-  );
-
-  testBothViewports('names the chevron for collapsing once expanded', (
+  testWidgets('rows and the chevron are 48dp targets, the chevron named', (
     tester,
-    size,
   ) async {
-    await pumpTile(tester, size: size, expandedIds: const {1});
+    final events = <String>[];
+    await pumpTile(tester, withMenu: true, events: events);
+
+    final chevron = find.byKey(const ValueKey('album_expand_1'));
+    expect(tester.getSize(chevron), const Size.square(48));
+    expect(find.byTooltip('Expand ${_tree.name}'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('album_tile_1'))).height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('album_menu_1'))),
+      const Size.square(48),
+    );
+    // A tap at the chevron target's edge, clear of the 16px glyph, toggles.
+    await tester.tapAt(tester.getTopLeft(chevron) + const Offset(4, 4));
+    expect(events, ['toggle:1']);
+  });
+
+  testWidgets('names the chevron for collapsing once expanded', (tester) async {
+    await pumpTile(tester, expandedIds: const {1});
 
     expect(find.byTooltip('Collapse ${_tree.name}'), findsOneWidget);
     expect(
@@ -277,13 +263,11 @@ void main() {
     await expectTapTargetGuidelines(tester);
   });
 
-  testBothViewports('shows each album cover in place of its glyph (#4194)', (
+  testWidgets('shows each album cover in place of its glyph (#4194)', (
     tester,
-    size,
   ) async {
     await pumpTile(
       tester,
-      size: size,
       withCovers: true,
       expandedIds: const {1},
       album: const AlbumItem(

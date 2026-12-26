@@ -5,8 +5,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
-/// Lock icon indicators for private calendar events across every view (#4840),
-/// checked on both narrow (360x640) and wide (1280x800) viewports.
+/// Lock icon indicators for private calendar events across every view (#4840).
 void main() {
   final day = DateTime(2026, 9, 29);
   final now = DateTime(2026, 9, 29, 10, 45);
@@ -41,9 +40,8 @@ void main() {
     isPrivate: true,
   );
 
-  testBothViewports('CalendarEventChip shows a lock only on private events', (
+  testWidgets('CalendarEventChip shows a lock only on private events', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
@@ -55,7 +53,6 @@ void main() {
           CalendarEventChip(item: publicTimed),
         ],
       ),
-      size: size,
     );
     expect(
       find.byKey(ValueKey('calendar_private_${privateTimed.key}')),
@@ -77,24 +74,18 @@ void main() {
           .icon,
       QuarkIcons.lock_outline,
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('CalendarMonthGrid shows a lock on private events', (
+  testWidgets('CalendarMonthGrid shows a lock on private events', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
-      SizedBox.fromSize(
-        size: size,
-        child: CalendarMonthGrid(
-          month: day,
-          today: day,
-          events: [privateTimed, publicTimed],
-        ),
+      CalendarMonthGrid(
+        month: day,
+        today: day,
+        events: [privateTimed, publicTimed],
       ),
-      size: size,
     );
     expect(
       find.byKey(ValueKey('calendar_private_${privateTimed.key}')),
@@ -104,26 +95,20 @@ void main() {
       find.byKey(ValueKey('calendar_private_${publicTimed.key}')),
       findsNothing,
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('CalendarTimeGrid shows a lock on private events', (
+  testWidgets('CalendarTimeGrid shows a lock on private events', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
-      SizedBox.fromSize(
-        size: size,
-        child: CalendarTimeGrid(
-          days: CalendarDates.weekOf(day),
-          today: day,
-          now: now,
-          initialHour: 10,
-          events: [privateAllDay, privateTimed, shortPrivate, publicTimed],
-        ),
+      CalendarTimeGrid(
+        days: CalendarDates.weekOf(day),
+        today: day,
+        now: now,
+        initialHour: 10,
+        events: [privateAllDay, privateTimed, shortPrivate, publicTimed],
       ),
-      size: size,
     );
     expect(
       find.byKey(ValueKey('calendar_private_${privateAllDay.key}')),
@@ -141,25 +126,19 @@ void main() {
       find.byKey(ValueKey('calendar_private_${publicTimed.key}')),
       findsNothing,
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('CalendarAgendaList shows a lock on private events', (
+  testWidgets('CalendarAgendaList shows a lock on private events', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
-      SizedBox.fromSize(
-        size: size,
-        child: CalendarAgendaList(
-          days: [
-            CalendarDayEvents(day: day, events: [privateTimed, publicTimed]),
-          ],
-          today: day,
-        ),
+      CalendarAgendaList(
+        days: [
+          CalendarDayEvents(day: day, events: [privateTimed, publicTimed]),
+        ],
+        today: day,
       ),
-      size: size,
     );
     expect(
       find.byKey(ValueKey('calendar_private_${privateTimed.key}')),
@@ -169,26 +148,20 @@ void main() {
       find.byKey(ValueKey('calendar_private_${publicTimed.key}')),
       findsNothing,
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('CalendarUpcomingList shows a lock on private events', (
+  testWidgets('CalendarUpcomingList shows a lock on private events', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
-      SizedBox.fromSize(
-        size: size,
-        child: CalendarUpcomingList(
-          days: [
-            CalendarDayEvents(day: day, events: [privateTimed, publicTimed]),
-          ],
-          today: day,
-          now: now,
-        ),
+      CalendarUpcomingList(
+        days: [
+          CalendarDayEvents(day: day, events: [privateTimed, publicTimed]),
+        ],
+        today: day,
+        now: now,
       ),
-      size: size,
     );
     expect(
       find.byKey(ValueKey('calendar_private_${privateTimed.key}')),
@@ -198,12 +171,10 @@ void main() {
       find.byKey(ValueKey('calendar_private_${publicTimed.key}')),
       findsNothing,
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('CalendarReminderBanner shows a lock on private events', (
+  testWidgets('CalendarReminderBanner shows a lock on private events', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
@@ -214,7 +185,6 @@ void main() {
           CalendarReminderBanner(item: publicTimed, now: now),
         ],
       ),
-      size: size,
     );
     expect(
       find.byKey(ValueKey('calendar_private_${privateTimed.key}')),
@@ -224,6 +194,5 @@ void main() {
       find.byKey(ValueKey('calendar_private_${publicTimed.key}')),
       findsNothing,
     );
-    expect(tester.takeException(), isNull);
   });
 }

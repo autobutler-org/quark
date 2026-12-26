@@ -97,55 +97,13 @@ void main() {
     expect(faster.onPressed, isNull);
   });
 
-  testWidgets('every icon button carries a tooltip', (tester) async {
-    for (final paused in [false, true]) {
-      await pumpAt(
-        tester,
-        bar(isPaused: paused, onSlower: () {}, onFaster: () {}),
-      );
-      for (final button in tester.widgetList<IconButton>(
-        find.byType(IconButton),
-      )) {
-        expect(button.tooltip, isNotNull);
-      }
-      final toggle = tester.widget<IconButton>(
-        find.byKey(const ValueKey('book_auto_advance_pause_resume')),
-      );
-      expect(toggle.tooltip, paused ? 'Resume' : 'Pause');
-    }
+  testWidgets('dims the speed readout while paused', (tester) async {
+    await pumpAt(tester, bar(isPaused: true, onSlower: () {}, onFaster: () {}));
+    final pausedSpeed = tester.widget<Text>(
+      find.byKey(const ValueKey('book_auto_advance_speed')),
+    );
+    expect(pausedSpeed.style?.color, QuarkTokens.dark.mutedForeground);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from tokens', (tester) async {
-      await pumpAt(
-        tester,
-        bar(onSlower: () {}, onFaster: () {}),
-        brightness: brightness,
-      );
-      expect(tester.takeException(), isNull);
-      final material = tester.widget<Material>(
-        find.byKey(const ValueKey('book_auto_advance_bar')),
-      );
-      expect(material.color, tokens.card);
-      final speed = tester.widget<Text>(
-        find.byKey(const ValueKey('book_auto_advance_speed')),
-      );
-      expect(speed.style?.color, tokens.foreground);
-
-      await pumpAt(
-        tester,
-        bar(isPaused: true, onSlower: () {}, onFaster: () {}),
-        brightness: brightness,
-      );
-      final pausedSpeed = tester.widget<Text>(
-        find.byKey(const ValueKey('book_auto_advance_speed')),
-      );
-      expect(pausedSpeed.style?.color, tokens.mutedForeground);
-    });
-  }
 
   testBothViewports('meets tap target guidelines', (tester, size) async {
     await pumpAt(

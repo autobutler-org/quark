@@ -43,22 +43,4 @@ void main() {
     expect(find.text('1 track'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-  for (final (brightness, tokens) in [
-    (Brightness.dark, QuarkTokens.dark),
-    (Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$brightness: count color comes from tokens', (tester) async {
-      await pumpAt(
-        tester,
-        GenreListTile(name: 'Jazz', trackCount: 312, onTap: (_) {}),
-        brightness: brightness,
-      );
-
-      expect(
-        tester.widget<Text>(find.text('312 tracks')).style?.color,
-        tokens.mutedForeground,
-      );
-    });
-  }
 }

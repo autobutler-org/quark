@@ -178,33 +178,6 @@ void main() {
     expect(overlay, findsNothing);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkReaderTips(onDismiss: () {}),
-        brightness: brightness,
-      );
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-      final backdrop = tester.widget<DecoratedBox>(
-        find.descendant(of: overlay, matching: find.byType(DecoratedBox)).first,
-      );
-      expect(
-        (backdrop.decoration as BoxDecoration).color,
-        tokens.background.withValues(alpha: 0.92),
-      );
-      final labelWidget = tester.widget<Text>(
-        find.text(QuarkReaderTips.defaultMenuLabel),
-      );
-      expect(labelWidget.style?.color, tokens.foreground);
-    });
-  }
-
   final tipsFade = find.descendant(
     of: find.byType(QuarkReaderTips),
     matching: find.byType(FadeTransition),

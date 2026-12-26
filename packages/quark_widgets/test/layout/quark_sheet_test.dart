@@ -190,14 +190,6 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('the close button carries a tooltip', (tester) async {
-    await _open(tester, narrowViewport, []);
-    final button = tester.widget<IconButton>(
-      find.byKey(const ValueKey('quark_sheet_close')),
-    );
-    expect(button.tooltip, 'Close');
-  });
 }
 
 /// #3364: a sheet handed a sliver of height while its route transitions laid

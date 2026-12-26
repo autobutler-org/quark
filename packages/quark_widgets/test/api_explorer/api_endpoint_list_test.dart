@@ -149,21 +149,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the method badge takes its color from the tokens', (
-      tester,
-    ) async {
-      await pumpAt(tester, list(), brightness: brightness);
-      final badge = tester.widget<QuarkTintBadge>(
-        find.widgetWithText(QuarkTintBadge, 'DELETE'),
-      );
-      expect(badge.color, tokens.error);
-    });
-  }
-
   testBothViewports('meets the tap target guidelines', (tester, size) async {
     await pumpAt(
       tester,

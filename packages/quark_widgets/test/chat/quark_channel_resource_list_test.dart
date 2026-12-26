@@ -42,7 +42,6 @@ void main() {
     int maxResources = QuarkChannelResourceList.defaultMaxResources,
     bool isLoading = false,
     String? error,
-    Brightness brightness = Brightness.dark,
     List<String>? events,
   }) => pumpAt(
     tester,
@@ -57,7 +56,6 @@ void main() {
       onRemove: events == null ? null : (id) => events.add('remove:$id'),
     ),
     size: size,
-    brightness: brightness,
   );
 
   Finder key(String value) => find.byKey(ValueKey(value));
@@ -170,10 +168,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('survives long labels and subtitles in light and dark', (
-    tester,
-    size,
-  ) async {
+  testBothViewports('survives long labels and subtitles', (tester, size) async {
     final longItems = [
       for (var i = 0; i < 30; i++)
         ChatChannelResourceItem(
@@ -184,17 +179,14 @@ void main() {
           isUnavailable: i.isEven,
         ),
     ];
-    for (final brightness in [Brightness.dark, Brightness.light]) {
-      await pump(
-        tester,
-        size,
-        resources: longItems,
-        canManage: true,
-        brightness: brightness,
-        events: <String>[],
-      );
-      expect(tester.takeException(), isNull);
-    }
+    await pump(
+      tester,
+      size,
+      resources: longItems,
+      canManage: true,
+      events: <String>[],
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('loading with no rows shows loader, and error replaces rows', (

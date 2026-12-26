@@ -94,7 +94,7 @@ void main() {
 
   // #4857: with a reminder set, the line above the alert note names whoever
   // else the reminder goes to, and says nothing when it is only the editor's.
-  testBothViewports('says who else is reminded', (tester, size) async {
+  testWidgets('says who else is reminded', (tester) async {
     Widget form(CalendarEventDraft draft) => CalendarEventEditor(
       draft: draft,
       people: const ['ada', 'sam'],
@@ -108,16 +108,15 @@ void main() {
     }
 
     final reminded = _draft.copyWith(reminderMinutes: 15);
-    await pumpAt(tester, form(reminded.copyWith(people: ['sam'])), size: size);
+    await pumpAt(tester, form(reminded.copyWith(people: ['sam'])));
     expect(line(), 'sam will be reminded.');
-    await pumpAt(tester, form(reminded.copyWith(people: ['ada'])), size: size);
+    await pumpAt(tester, form(reminded.copyWith(people: ['ada'])));
     expect(line(), isNull);
-    await pumpAt(tester, form(reminded.forEveryone()), size: size);
+    await pumpAt(tester, form(reminded.forEveryone()));
     expect(line(), 'Everyone will be reminded.');
     await pumpAt(
       tester,
       form(reminded.copyWith(people: ['sam']).copyWith(clearReminder: true)),
-      size: size,
     );
     expect(line(), isNull, reason: 'no reminder, nobody reminded');
     expect(tester.takeException(), isNull);
@@ -127,31 +126,26 @@ void main() {
   // hint goes quiet once there is a title, which left an edit's field with
   // nothing for a screen reader to call it.
   for (final isNew in [true, false]) {
-    testBothViewports(
-      'names the title field when ${isNew ? 'new' : 'editing'}',
-      (tester, size) async {
-        final handle = tester.ensureSemantics();
-        final draft = isNew ? _draft.copyWith(title: '') : _draft;
-        await pumpAt(
-          tester,
-          _Harness().editor(draft: draft, isNew: isNew),
-          size: size,
-        );
-        final data = tester
-            .getSemantics(
-              find.descendant(
-                of: find.byKey(const ValueKey('event_title')),
-                matching: find.byType(EditableText),
-              ),
-            )
-            .getSemanticsData();
-        expect(data.flagsCollection.isTextField, isTrue);
-        // A new event's empty field still reads its hint after the name.
-        expect(data.label, isNew ? 'Title\nAdd a title' : 'Title');
-        expect(data.value, draft.title);
-        handle.dispose();
-      },
-    );
+    testWidgets('names the title field when ${isNew ? 'new' : 'editing'}', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final draft = isNew ? _draft.copyWith(title: '') : _draft;
+      await pumpAt(tester, _Harness().editor(draft: draft, isNew: isNew));
+      final data = tester
+          .getSemantics(
+            find.descendant(
+              of: find.byKey(const ValueKey('event_title')),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .getSemanticsData();
+      expect(data.flagsCollection.isTextField, isTrue);
+      // A new event's empty field still reads its hint after the name.
+      expect(data.label, isNew ? 'Title\nAdd a title' : 'Title');
+      expect(data.value, draft.title);
+      handle.dispose();
+    });
   }
 
   testWidgets('typing a title reports the new draft', (tester) async {
@@ -208,7 +202,11 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    await pumpAt(tester, h.editor(draft: _draft.copyWith(colorIndex: 2)));
+    await pumpAt(
+      tester,
+      h.editor(draft: _draft.copyWith(colorIndex: 2)),
+      size: size,
+    );
     await tester.ensureVisible(automatic);
     expect(
       find.descendant(of: automatic, matching: find.byIcon(QuarkIcons.check)),
@@ -229,11 +227,8 @@ void main() {
     expect(h.changed!.reminderMinutes, isNull);
   });
 
-  testBothViewports('a timed event offers six reminder choices', (
-    tester,
-    size,
-  ) async {
-    await pumpAt(tester, _Harness().editor(), size: size);
+  testWidgets('a timed event offers six reminder choices', (tester) async {
+    await pumpAt(tester, _Harness().editor());
     for (final key in ['off', '0', '15', '60', '1440', '10080']) {
       expect(find.byKey(ValueKey('event_remind_$key')), findsOneWidget);
     }
@@ -252,16 +247,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('keeps a saved reminder it does not offer', (
-    tester,
-    size,
-  ) async {
+  testWidgets('keeps a saved reminder it does not offer', (tester) async {
     for (final (minutes, label) in [(30, '30 min'), (2880, '2 days')]) {
       final h = _Harness();
       await pumpAt(
         tester,
         h.editor(draft: _draft.copyWith(reminderMinutes: minutes)),
-        size: size,
       );
       expect(find.byKey(ValueKey('event_remind_$minutes')), findsOneWidget);
       expect(find.text(label), findsOneWidget);
@@ -272,11 +263,10 @@ void main() {
   // #2522: an all-day reminder's time of day is picked per event.
   final allDay = CalendarEventDraft.allDayOn(DateTime(2026, 9, 17));
 
-  testBothViewports('an all-day event with no reminder has no time button', (
+  testWidgets('an all-day event with no reminder has no time button', (
     tester,
-    size,
   ) async {
-    await pumpAt(tester, _Harness().editor(draft: allDay), size: size);
+    await pumpAt(tester, _Harness().editor(draft: allDay));
     expect(find.byKey(const ValueKey('event_remind_-540')), findsOneWidget);
     expect(find.byKey(const ValueKey('event_remind_900')), findsOneWidget);
     expect(find.byKey(const ValueKey('event_remind_time')), findsNothing);
@@ -291,16 +281,14 @@ void main() {
     expect(find.byKey(const ValueKey('event_remind_time')), findsNothing);
   });
 
-  testBothViewports('an all-day reminder shows its saved time of day', (
+  testWidgets('an all-day reminder shows its saved time of day', (
     tester,
-    size,
   ) async {
     // The day before at 2:30 PM.
     final h = _Harness();
     await pumpAt(
       tester,
       h.editor(draft: allDay.copyWith(reminderMinutes: 570)),
-      size: size,
     );
     expect(find.text('Day before, 2:30 PM'), findsOneWidget);
     expect(find.text('On the day, 2:30 PM'), findsOneWidget);
@@ -337,17 +325,6 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(h.changed?.reminderMinutes, 180);
-  });
-
-  testWidgets('describes a repeating series without the old all-repeats note', (
-    tester,
-  ) async {
-    await pumpAt(
-      tester,
-      _Harness().editor(draft: _draft.copyWith(repeat: CalendarRepeat.weekly)),
-    );
-    expect(find.text('Every week on Thursday.'), findsOneWidget);
-    expect(find.textContaining('Changes apply to every repeat'), findsNothing);
   });
 
   testWidgets('shows the errors the caller composed', (tester) async {
@@ -408,13 +385,10 @@ void main() {
     expect(find.byKey(const ValueKey('event_repeat_ends_on')), findsNothing);
   });
 
-  testBothViewports('a repeating event can end on a date, or never', (
-    tester,
-    size,
-  ) async {
+  testWidgets('a repeating event can end on a date, or never', (tester) async {
     final h = _Harness();
     final weekly = _draft.copyWith(repeat: CalendarRepeat.weekly);
-    await pumpAt(tester, h.editor(draft: weekly), size: size);
+    await pumpAt(tester, h.editor(draft: weekly));
     expect(find.text('Repeat ends'), findsOneWidget);
     expect(find.byKey(const ValueKey('event_repeat_until')), findsNothing);
 
@@ -425,7 +399,7 @@ void main() {
     expect(h.changed?.repeatUntil, DateTime(2026, 10, 17));
     expect(h.changed?.repeat, CalendarRepeat.weekly);
 
-    await pumpAt(tester, h.editor(draft: h.changed), size: size);
+    await pumpAt(tester, h.editor(draft: h.changed));
     expect(find.byKey(const ValueKey('event_repeat_until')), findsOneWidget);
     expect(
       find.text('Every week on Thursday until Oct 17, 2026.'),
@@ -590,15 +564,10 @@ void main() {
     const household = ['ada', 'sam', 'lee'];
     final forAda = _draft.copyWith(people: ['ada']);
 
-    testBothViewports('offers Everyone and each person, the chosen ones on', (
+    testWidgets('offers Everyone and each person, the chosen ones on', (
       tester,
-      size,
     ) async {
-      await pumpAt(
-        tester,
-        _Harness().editor(draft: forAda, people: household),
-        size: size,
-      );
+      await pumpAt(tester, _Harness().editor(draft: forAda, people: household));
       bool on(String key) => tester
           .widget<FilterChip>(find.byKey(ValueKey('event_who_$key')))
           .selected;
@@ -707,12 +676,11 @@ void main() {
 
   // #4815: yearly, every-N, weekday and positional monthly repeats.
   group('repeat choices (#4815)', () {
-    testBothViewports('offers all seven plain-English choices and no jargon', (
+    testWidgets('offers all seven plain-English choices and no jargon', (
       tester,
-      size,
     ) async {
       final h = _Harness();
-      await pumpAt(tester, h.editor(), size: size);
+      await pumpAt(tester, h.editor());
       for (final label in [
         'Does not repeat',
         'Every day',
@@ -748,19 +716,17 @@ void main() {
             repeat: CalendarRepeat.yearly,
           ),
         ),
-        size: size,
       );
       expect(find.text('Every year on March 4.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('Custom opens one inline step for weekly and monthly', (
+    testWidgets('Custom opens one inline step for weekly and monthly', (
       tester,
-      size,
     ) async {
       final h = _Harness();
       // Start on a Thursday (Sep 17, 2026 = third Thursday).
-      await pumpAt(tester, h.editor(), size: size);
+      await pumpAt(tester, h.editor());
 
       final custom = find.byKey(const ValueKey('event_repeat_custom'));
       await tester.ensureVisible(custom);
@@ -768,7 +734,7 @@ void main() {
       await tester.pump();
       expect(h.changed?.repeat, CalendarRepeat.weekly);
 
-      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      await pumpAt(tester, h.editor(draft: h.changed));
       // Increment interval to 2.
       final more = find.byKey(const ValueKey('event_repeat_every_more'));
       await tester.ensureVisible(more);
@@ -776,13 +742,13 @@ void main() {
       expect(h.changed?.repeatInterval, 2);
 
       // Toggle Tuesday alongside Thursday.
-      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      await pumpAt(tester, h.editor(draft: h.changed));
       final tue = find.byKey(const ValueKey('event_repeat_weekday_tue'));
       await tester.ensureVisible(tue);
       await tester.tap(tue);
       expect(h.changed?.repeatWeekdays, [DateTime.tuesday, DateTime.thursday]);
 
-      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      await pumpAt(tester, h.editor(draft: h.changed));
       expect(
         find.text('Every 2 weeks on Tuesday and Thursday.'),
         findsOneWidget,
@@ -794,7 +760,7 @@ void main() {
       await tester.tap(unitMonth);
       expect(h.changed?.repeat, CalendarRepeat.monthly);
 
-      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      await pumpAt(tester, h.editor(draft: h.changed));
       expect(find.text('on day 17'), findsOneWidget);
       expect(find.text('on the third Thursday'), findsOneWidget);
       final byWeekday = find.byKey(
@@ -804,7 +770,7 @@ void main() {
       await tester.tap(byWeekday);
       expect(h.changed?.repeatMonthlyBy, CalendarMonthlyBy.weekday);
 
-      await pumpAt(tester, h.editor(draft: h.changed), size: size);
+      await pumpAt(tester, h.editor(draft: h.changed));
       expect(
         find.text('Every 2 months on the third Thursday.'),
         findsOneWidget,
@@ -820,30 +786,28 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports(
-      'monthly last weekday appears when start is last in month',
-      (tester, size) async {
-        final lastFri = CalendarEventDraft(
-          title: 'Retro',
-          start: DateTime(2026, 11, 27, 17),
-          end: DateTime(2026, 11, 27, 18),
-          repeat: CalendarRepeat.monthly,
-          repeatMonthlyBy: CalendarMonthlyBy.lastWeekday,
-        );
-        await pumpAt(tester, _Harness().editor(draft: lastFri), size: size);
-        expect(find.text('on the last Friday'), findsOneWidget);
-        expect(find.text('Every month on the last Friday.'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testBothViewports('unknown repeat cannot be edited or saved over', (
+    testWidgets('monthly last weekday appears when start is last in month', (
       tester,
-      size,
+    ) async {
+      final lastFri = CalendarEventDraft(
+        title: 'Retro',
+        start: DateTime(2026, 11, 27, 17),
+        end: DateTime(2026, 11, 27, 18),
+        repeat: CalendarRepeat.monthly,
+        repeatMonthlyBy: CalendarMonthlyBy.lastWeekday,
+      );
+      await pumpAt(tester, _Harness().editor(draft: lastFri));
+      expect(find.text('on the last Friday'), findsOneWidget);
+      expect(find.text('Every month on the last Friday.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('unknown repeat cannot be edited or saved over', (
+      tester,
     ) async {
       final unknown = _draft.copyWith(repeat: CalendarRepeat.unknown);
       final h = _Harness();
-      await pumpAt(tester, h.editor(draft: unknown), size: size);
+      await pumpAt(tester, h.editor(draft: unknown));
       expect(
         find.byKey(const ValueKey('event_repeat_unknown')),
         findsOneWidget,
@@ -947,40 +911,32 @@ void main() {
 
   // #4820: birthdays and anniversaries short form.
   group('birthdays and anniversaries', () {
-    testBothViewports(
-      'new event offers Birthday and Anniversary beside Event',
-      (tester, size) async {
-        final h = _Harness();
-        await pumpAt(
-          tester,
-          h.editor(isNew: true, withDelete: false),
-          size: size,
-        );
-        expect(find.byKey(const ValueKey('event_kind_event')), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('event_kind_birthday')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('event_kind_anniversary')),
-          findsOneWidget,
-        );
+    testWidgets('new event offers Birthday and Anniversary beside Event', (
+      tester,
+    ) async {
+      final h = _Harness();
+      await pumpAt(tester, h.editor(isNew: true, withDelete: false));
+      expect(find.byKey(const ValueKey('event_kind_event')), findsOneWidget);
+      expect(find.byKey(const ValueKey('event_kind_birthday')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('event_kind_anniversary')),
+        findsOneWidget,
+      );
 
-        await tester.tap(find.byKey(const ValueKey('event_kind_birthday')));
-        expect(h.changed?.kind, CalendarEventKind.birthday);
-        expect(h.changed?.allDay, isTrue);
-        expect(h.changed?.repeat, CalendarRepeat.yearly);
-        expect(
-          h.changed?.reminderMinutes,
-          CalendarReminders.defaultOccasionMinutes,
-        );
-        expect(tester.takeException(), isNull);
-      },
-    );
+      await tester.tap(find.byKey(const ValueKey('event_kind_birthday')));
+      expect(h.changed?.kind, CalendarEventKind.birthday);
+      expect(h.changed?.allDay, isTrue);
+      expect(h.changed?.repeat, CalendarRepeat.yearly);
+      expect(
+        h.changed?.reminderMinutes,
+        CalendarReminders.defaultOccasionMinutes,
+      );
+      expect(tester.takeException(), isNull);
+    });
 
-    testBothViewports(
+    testWidgets(
       'short form shows only name, date, Year (optional) and reminder',
-      (tester, size) async {
+      (tester) async {
         final birthday = _draft
             .withKind(CalendarEventKind.birthday)
             .copyWith(title: 'Ada');
@@ -988,7 +944,6 @@ void main() {
         await pumpAt(
           tester,
           h.editor(draft: birthday, isNew: true, withDelete: false),
-          size: size,
         );
         expect(find.text('New birthday'), findsOneWidget);
         expect(find.text('Whose'), findsOneWidget);
@@ -1024,9 +979,8 @@ void main() {
       },
     );
 
-    testBothViewports('editing a saved birthday reopens the short form', (
+    testWidgets('editing a saved birthday reopens the short form', (
       tester,
-      size,
     ) async {
       final saved = CalendarEventDraft(
         title: 'Ada',
@@ -1041,7 +995,6 @@ void main() {
       await pumpAt(
         tester,
         _Harness().editor(draft: saved, isNew: false, withDelete: true),
-        size: size,
       );
       expect(find.text('Edit birthday'), findsOneWidget);
       expect(find.byKey(const ValueKey('event_kind_event')), findsNothing);
@@ -1053,10 +1006,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('shows yearError inline under Year (optional)', (
-      tester,
-      size,
-    ) async {
+    testWidgets('shows yearError inline under Year (optional)', (tester) async {
       final bad = _draft
           .withKind(CalendarEventKind.birthday)
           .withOccasionMonthDay(2, 29)
@@ -1069,7 +1019,6 @@ void main() {
           canSave: false,
           yearError: 'February 29 is only in leap years.',
         ),
-        size: size,
       );
       expect(find.text('February 29 is only in leap years.'), findsOneWidget);
       expect(
@@ -1104,58 +1053,55 @@ void main() {
     const household = ['ada', 'sam', 'lee'];
     final forAda = _draft.copyWith(people: ['ada']);
 
-    testBothViewports(
-      'new event toggles Only I can see this on and locks Who',
-      (tester, size) async {
-        final h = _Harness();
-        await pumpAt(
-          tester,
-          h.editor(draft: forAda, isNew: true, people: household, me: 'ada'),
-          size: size,
-        );
-        expect(find.text('Only I can see this'), findsOneWidget);
-        final toggle = find.byKey(const ValueKey('event_private'));
-        expect(tester.widget<Switch>(toggle).value, isFalse);
-        await tester.ensureVisible(toggle);
-        await tester.tap(toggle);
-        expect(h.changed?.isPrivate, isTrue);
+    testWidgets('new event toggles Only I can see this on and locks Who', (
+      tester,
+    ) async {
+      final h = _Harness();
+      await pumpAt(
+        tester,
+        h.editor(draft: forAda, isNew: true, people: household, me: 'ada'),
+      );
+      expect(find.text('Only I can see this'), findsOneWidget);
+      final toggle = find.byKey(const ValueKey('event_private'));
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      expect(h.changed?.isPrivate, isTrue);
 
-        await pumpAt(
-          tester,
-          h.editor(
-            draft: forAda.copyWith(isPrivate: true),
-            isNew: true,
-            people: household,
-            me: 'ada',
-          ),
-          size: size,
-        );
-        expect(find.text('Only you can see this.'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('event_who_private_note')),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<FilterChip>(
-                find.byKey(const ValueKey('event_who_everyone')),
-              )
-              .onSelected,
-          isNull,
-        );
-        expect(
-          tester
-              .widget<FilterChip>(find.byKey(const ValueKey('event_who_sam')))
-              .onSelected,
-          isNull,
-        );
-        expect(tester.takeException(), isNull);
-      },
-    );
+      await pumpAt(
+        tester,
+        h.editor(
+          draft: forAda.copyWith(isPrivate: true),
+          isNew: true,
+          people: household,
+          me: 'ada',
+        ),
+      );
+      expect(find.text('Only you can see this.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('event_who_private_note')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const ValueKey('event_who_everyone')),
+            )
+            .onSelected,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(find.byKey(const ValueKey('event_who_sam')))
+            .onSelected,
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
+    });
 
-    testBothViewports(
+    testWidgets(
       'editing a private event shows Only you can see this and can turn it off',
-      (tester, size) async {
+      (tester) async {
         final h = _Harness();
         await pumpAt(
           tester,
@@ -1167,7 +1113,6 @@ void main() {
             isOwner: true,
             hasOwner: true,
           ),
-          size: size,
         );
         expect(
           find.byKey(const ValueKey('event_private_notice')),

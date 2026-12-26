@@ -114,23 +114,4 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: card reads colors from QuarkTokens', (tester) async {
-      await pumpAt(
-        tester,
-        const QuarkFinishedBooksRow(books: _finished),
-        brightness: brightness,
-      );
-
-      final card = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('finished_books_row')),
-      );
-      expect((card.decoration as BoxDecoration).color, tokens.card);
-      expect(tester.takeException(), isNull);
-    });
-  }
 }

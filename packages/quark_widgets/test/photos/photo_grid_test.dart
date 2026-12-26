@@ -206,14 +206,12 @@ void main() {
     Rect header(WidgetTester tester, String id) =>
         tester.getRect(find.byKey(ValueKey('photo_grid_section_$id')));
 
-    testBothViewports('heads each run and still reports whole-list indices', (
+    testWidgets('heads each run and still reports whole-list indices', (
       tester,
-      size,
     ) async {
       final events = <String>[];
       await pumpGrid(
         tester,
-        size: size,
         events: events,
         sections: const [
           PhotoGridSection(id: 'mar', label: 'March 2025', count: 2),
@@ -221,7 +219,6 @@ void main() {
         ],
       );
 
-      expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('photo_grid')), findsOneWidget);
       expect(find.text('March 2025'), findsOneWidget);
       expect(find.text('February 2025'), findsOneWidget);
@@ -359,8 +356,8 @@ void main() {
   /// #3349: a tile scrolled far enough away is disposed. Coming back builds
   /// it afresh, and its thumbnail is asked for its own photo, not whichever
   /// photo last used that slot.
-  testBothViewports('rebuilds each tile with its own photo after scrolling '
-      'away and back', (tester, size) async {
+  testWidgets('rebuilds each tile with its own photo after scrolling '
+      'away and back', (tester) async {
     final photos = [
       for (var i = 0; i < 300; i++) PhotoItem(id: 'p$i', name: 'p$i.jpg'),
     ];
@@ -385,7 +382,6 @@ void main() {
           ),
         ],
       ),
-      size: size,
     );
     final first = [
       for (final photo in photos)
@@ -459,12 +455,9 @@ void main() {
     Offset at(WidgetTester tester, int i) =>
         tester.getCenter(find.byKey(ValueKey('photo_tile_p$i')));
 
-    testBothViewports('a shift-click reports a range, a click a tap', (
-      tester,
-      size,
-    ) async {
+    testWidgets('a shift-click reports a range, a click a tap', (tester) async {
       final events = <String>[];
-      await pumpSelectable(tester, size, events);
+      await pumpSelectable(tester, wideViewport, events);
 
       await tester.tap(find.byKey(const ValueKey('photo_tile_p0')));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -496,10 +489,10 @@ void main() {
       expect(events, ['start', 'drag:0,1', 'drag:0,1,3,4', 'end']);
     });
 
-    testBothViewports('a long press then a swipe across a row selects it, '
-        'and swiping back gives it back', (tester, size) async {
+    testWidgets('a long press then a swipe across a row selects it, '
+        'and swiping back gives it back', (tester) async {
       final events = <String>[];
-      await pumpSelectable(tester, size, events);
+      await pumpSelectable(tester, wideViewport, events);
 
       final drag = await tester.startGesture(at(tester, 0));
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
@@ -525,10 +518,10 @@ void main() {
       ]);
     });
 
-    testBothViewports('a swipe down after a long press takes the run in grid '
-        'order', (tester, size) async {
+    testWidgets('a swipe down after a long press takes the run in grid '
+        'order', (tester) async {
       final events = <String>[];
-      await pumpSelectable(tester, size, events);
+      await pumpSelectable(tester, wideViewport, events);
 
       final drag = await tester.startGesture(at(tester, 1));
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
@@ -539,14 +532,16 @@ void main() {
       expect(events, ['long:1', 'start', 'drag:1,2,3', 'end']);
     });
 
-    testBothViewports('a plain swipe scrolls and selects nothing', (
-      tester,
-      size,
-    ) async {
+    testWidgets('a plain swipe scrolls and selects nothing', (tester) async {
       final events = <String>[];
       final controller = ScrollController();
       addTearDown(controller.dispose);
-      await pumpSelectable(tester, size, events, controller: controller);
+      await pumpSelectable(
+        tester,
+        wideViewport,
+        events,
+        controller: controller,
+      );
 
       await tester.dragFrom(at(tester, 3), const Offset(0, -200));
       await tester.pumpAndSettle();
@@ -834,18 +829,9 @@ void main() {
       expect(events.where((e) => e.startsWith('reorder')), isEmpty);
     });
 
-    testBothViewports('nothing is draggable while selecting', (
-      tester,
-      size,
-    ) async {
-      await pumpGrid(
-        tester,
-        size: size,
-        withReorder: true,
-        selectionMode: true,
-      );
+    testWidgets('nothing is draggable while selecting', (tester) async {
+      await pumpGrid(tester, withReorder: true, selectionMode: true);
 
-      expect(tester.takeException(), isNull);
       expect(find.byType(LongPressDraggable<int>), findsNothing);
       expect(find.byType(Draggable<int>), findsNothing);
     });

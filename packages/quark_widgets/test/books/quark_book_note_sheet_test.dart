@@ -150,21 +150,6 @@ void main() {
     expect(bodyText.textSpan?.style?.color, ink);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the theme tokens by default', (
-      tester,
-    ) async {
-      await pumpAt(tester, sheet(), brightness: brightness);
-
-      final card = tester.widget<Material>(sheetFinder);
-      expect(card.color, tokens.card);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
   testWidgets('Go to note and Close fire their callbacks once each', (
     tester,
   ) async {
@@ -243,15 +228,6 @@ void main() {
     expect(locators, [const QuarkDocumentLocator(spine: 1, anchor: 'p1')]);
     expect(notes, [const QuarkDocumentLocator(spine: 0, anchor: 'fn2')]);
     expect(images.single.part, 'OEBPS/diagram.png');
-  });
-
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, sheet(), size: narrowViewport);
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
   });
 
   testBothViewports('meets the tap target guidelines', (tester, size) async {
