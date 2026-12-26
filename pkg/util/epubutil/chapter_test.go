@@ -60,6 +60,7 @@ func writeChapter(t testing.TB, data []byte, book *epubutil.Book, spine int) ([]
 }
 
 func TestMobyDickStreamsEveryChapter(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../../datalinks/example/data/files/books/moby-dick.epub")
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +96,7 @@ func TestMobyDickStreamsEveryChapter(t *testing.T) {
 }
 
 func TestWriteChapterResolvesAcrossDirectories(t *testing.T) {
+	t.Parallel()
 	chapter := `<html><head><link rel="stylesheet" href="../styles/a.css"/></head><body>` +
 		`<p class="em">Go to <a href="ch%202.xhtml#s2">two</a>.</p><img src="../images/cover%20art.jpg"/></body></html>`
 	data := epub3(t, "OEBPS/styles/a.css", ".em { font-style: italic }")
@@ -111,6 +113,7 @@ func TestWriteChapterResolvesAcrossDirectories(t *testing.T) {
 }
 
 func TestWriteChapterRefuses(t *testing.T) {
+	t.Parallel()
 	data := epub3(t)
 	book := mustOpen(t, data)
 	protected := *book
@@ -139,6 +142,7 @@ func TestWriteChapterRefuses(t *testing.T) {
 }
 
 func TestChapterPastTheCapIsRefused(t *testing.T) {
+	t.Parallel()
 	data := storedChapterEPUB(t, epubutil.MaxChapterBytes+1)
 	book := mustOpen(t, data)
 	var out bytes.Buffer

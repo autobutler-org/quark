@@ -90,6 +90,7 @@ func decodeElements(t *testing.T, raws []json.RawMessage) []outElement {
 // fixture's, so a .qslide an import writes is what QslideCodec.encode wrote at
 // importSchemaVersion, and what the editor migrates on open.
 func TestImportTypesMirrorTheCodec(t *testing.T) {
+	t.Parallel()
 	golden, err := os.ReadFile("../../../packages/quark_slides/test/fixtures/v1_sample.qslide")
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +128,7 @@ func TestImportTypesMirrorTheCodec(t *testing.T) {
 }
 
 func TestImportStreamsAnEmptyDeckAsTheCodecWould(t *testing.T) {
+	t.Parallel()
 	var streamed bytes.Buffer
 	w := &qslideWriter{w: &streamed}
 	if err := w.header("", outSize{Width: 1920, Height: 1080}, nil); err != nil {
@@ -173,6 +175,7 @@ func TestImportChargesEveryPartAgainstOneBudget(t *testing.T) {
 // field SlideTheme writes is one the export reads, but for the two it has no
 // use for, and the theme it resolves to is the fixture's.
 func TestThemeTypesMirrorTheCodec(t *testing.T) {
+	t.Parallel()
 	golden, err := os.ReadFile("../../../packages/quark_slides/test/fixtures/sample.qslide")
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +238,7 @@ func TestThemeTypesMirrorTheCodec(t *testing.T) {
 // be the fixture's, so a table an import writes is what QslideCodec.encode
 // writes.
 func TestImportTableMirrorsTheCodec(t *testing.T) {
+	t.Parallel()
 	golden, err := os.ReadFile("../../../packages/quark_slides/test/fixtures/table_sample.qslide")
 	if err != nil {
 		t.Fatal(err)

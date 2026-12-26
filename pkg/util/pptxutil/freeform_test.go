@@ -85,6 +85,7 @@ func near(a, b any) bool {
 
 // The five-point outline from #3631, as a real deck stored it.
 func TestImportDrawsAFreeformAsItsOutline(t *testing.T) {
+	t.Parallel()
 	el, warnings := importFreeform(t, "", `<a:path extrusionOk="0" h="48898" w="84254">`+
 		`<a:moveTo><a:pt x="0" y="0"/></a:moveTo>`+
 		`<a:lnTo><a:pt x="50319" y="0"/></a:lnTo>`+
@@ -108,6 +109,7 @@ func TestImportDrawsAFreeformAsItsOutline(t *testing.T) {
 }
 
 func TestImportReadsFreeformCurvesArcsAndFlags(t *testing.T) {
+	t.Parallel()
 	// A 200 by 150 frame over a 100 by 100 path: x scales by 2, y by 1.5.
 	el, warnings := importFreeform(t, "", `<a:path w="100" h="100" fill="none">`+
 		`<a:moveTo><a:pt x="0" y="50"/></a:moveTo>`+
@@ -141,6 +143,7 @@ func TestImportReadsFreeformCurvesArcsAndFlags(t *testing.T) {
 }
 
 func TestImportMirrorsAFlippedFreeform(t *testing.T) {
+	t.Parallel()
 	el, _ := importFreeform(t, ` flipH="1"`, `<a:path w="100" h="100">`+
 		`<a:moveTo><a:pt x="0" y="0"/></a:moveTo>`+
 		`<a:lnTo><a:pt x="100" y="0"/></a:lnTo>`+
@@ -161,6 +164,7 @@ func TestImportMirrorsAFlippedFreeform(t *testing.T) {
 }
 
 func TestImportScalesAFreeformWithoutAPathSizeToTheShape(t *testing.T) {
+	t.Parallel()
 	el, _ := importFreeform(t, "", `<a:path>`+
 		`<a:moveTo><a:pt x="0" y="0"/></a:moveTo>`+
 		`<a:lnTo><a:pt x="1270000" y="1905000"/></a:lnTo></a:path>`)
@@ -170,6 +174,7 @@ func TestImportScalesAFreeformWithoutAPathSizeToTheShape(t *testing.T) {
 }
 
 func TestImportResolvesLiteralFreeformGuides(t *testing.T) {
+	t.Parallel()
 	doc, result := importPptx(t, deck(strings.Replace(freeform("", `<a:path w="100" h="100">`+
 		`<a:moveTo><a:pt x="0" y="0"/></a:moveTo>`+
 		`<a:lnTo><a:pt x="half" y="100"/></a:lnTo></a:path>`),
@@ -183,6 +188,7 @@ func TestImportResolvesLiteralFreeformGuides(t *testing.T) {
 }
 
 func TestImportDrawsAnUnreadableFreeformAsARectangle(t *testing.T) {
+	t.Parallel()
 	for name, paths := range map[string]string{
 		"no paths": ``,
 		"a formula guide": `<a:path w="100" h="100"><a:moveTo><a:pt x="0" y="0"/></a:moveTo>` +
@@ -203,6 +209,7 @@ func TestImportDrawsAnUnreadableFreeformAsARectangle(t *testing.T) {
 // A contour-only path shape exports as custGeom in the shape's own EMU and
 // imports back as the same contours.
 func TestFreeformRoundTrips(t *testing.T) {
+	t.Parallel()
 	const contours = `[
 		{"commands": [
 			{"op": "move", "x": 0, "y": 0.5},

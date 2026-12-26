@@ -15,6 +15,7 @@ import (
 // Delete honors Recursive in every implementation. StorageServiceVFS used to
 // drop DeleteOptions and RemoveAll whatever it was given (#2640).
 func TestVFSConformance_DeleteNonEmptyDirNeedsRecursive(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -39,6 +40,7 @@ func TestVFSConformance_DeleteNonEmptyDirNeedsRecursive(t *testing.T) {
 }
 
 func TestVFSConformance_DeleteEmptyDirAndFile(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -61,6 +63,7 @@ func TestVFSConformance_DeleteEmptyDirAndFile(t *testing.T) {
 }
 
 func TestVFSConformance_DeleteMissingAndRoot(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -80,6 +83,7 @@ func TestVFSConformance_DeleteMissingAndRoot(t *testing.T) {
 }
 
 func TestVFSConformance_MissingIsNotFoundAndDirIsNotAFile(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -103,6 +107,7 @@ func TestVFSConformance_MissingIsNotFoundAndDirIsNotAFile(t *testing.T) {
 // mapped every Stat and Open failure to ErrNotFound (#2640). Only the
 // host-backed namespaces have permissions to deny.
 func TestVFSConformance_PermissionErrorIsNotNotFound(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root reads through any permission")
 	}
@@ -135,6 +140,7 @@ func TestVFSConformance_PermissionErrorIsNotNotFound(t *testing.T) {
 // Of many writers racing for one name with IfNoneMatch "*", exactly one wins.
 // A stat before the rename let several through (#2640).
 func TestVFSConformance_WriteIfNoneMatchOneRacerWins(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -173,6 +179,7 @@ func TestVFSConformance_WriteIfNoneMatchOneRacerWins(t *testing.T) {
 // A taken name is refused before the reader is touched, so an upload that
 // keeps both can retry the next free name with the same stream.
 func TestVFSConformance_WriteIfNoneMatchRefusesBeforeReading(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			r := strings.NewReader("never read")

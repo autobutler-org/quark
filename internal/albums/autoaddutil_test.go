@@ -9,9 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"image"
 	"image/color"
-	"image/jpeg"
 	"slices"
 	"strings"
 	"sync"
@@ -21,9 +19,9 @@ import (
 	"github.com/autobutler-org/quark/internal/albums"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -356,23 +354,20 @@ func TestWatch_Tags(t *testing.T) {
 	bus := eventbus.New()
 	fill := f.fill
 	fill.Ctx = ctx
+	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
-		albums.Watch(albums.WatchParams{Bus: bus, Fill: fill, Delay: 10 * time.Millisecond})
+		albums.Watch(albums.WatchParams{Bus: bus, Fill: fill, Delay: 10 * time.Millisecond, OnReady: func() { close(ready) }})
 		close(done)
 	}()
 	defer func() { cancel(); <-done }()
 
-	time.Sleep(50 * time.Millisecond)
+	<-ready
 	f.tag(t, f.owner, "Garden", "shared/a.jpg")
 	bus.Publish(eventbus.Event{Kind: eventbus.EventPhotoTagsChanged, Data: eventbus.PhotoTagsChanged{UserID: f.owner}})
-	deadline := time.Now().Add(5 * time.Second)
-	for !slices.Equal(f.items(t), []string{"shared/a.jpg (auto)"}) {
-		if time.Now().After(deadline) {
-			t.Fatalf("items = %v after tagging, want shared/a.jpg", f.items(t))
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		return slices.Equal(f.items(t), []string{"shared/a.jpg (auto)"})
+	})
 }
 
 // TestWatch fills an album after an upload.
@@ -383,35 +378,27 @@ func TestWatch(t *testing.T) {
 	bus := eventbus.New()
 	fill := f.fill
 	fill.Ctx = ctx
+	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
-		albums.Watch(albums.WatchParams{Bus: bus, Fill: fill, Delay: 10 * time.Millisecond})
+		albums.Watch(albums.WatchParams{Bus: bus, Fill: fill, Delay: 10 * time.Millisecond, OnReady: func() { close(ready) }})
 		close(done)
 	}()
 	defer func() { cancel(); <-done }()
 
-	time.Sleep(50 * time.Millisecond)
+	<-ready
 	f.write(t, "shared/a.jpg")
 	bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: "shared"})
-	deadline := time.Now().Add(5 * time.Second)
-	for !slices.Equal(f.items(t), []string{"shared/a.jpg (auto)"}) {
-		if time.Now().After(deadline) {
-			t.Fatalf("items = %v after an upload, want shared/a.jpg", f.items(t))
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		return slices.Equal(f.items(t), []string{"shared/a.jpg (auto)"})
+	})
 }
 
 // exifJPEG returns a small JPEG carrying an EXIF DateTimeOriginal written as
 // "2006:01:02 15:04:05".
 func exifJPEG(t *testing.T, taken string) []byte {
 	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
-	img.Set(0, 0, color.RGBA{R: 120, G: 80, B: 40, A: 255})
-	var plain bytes.Buffer
-	if err := jpeg.Encode(&plain, img, nil); err != nil {
-		t.Fatal(err)
-	}
+	raw := testkit.SolidJPEG(t, 2, 2, color.RGBA{R: 120, G: 80, B: 40, A: 255})
 	const ifd0, exifIFD, dateOffset = 8, 8 + 18, 8 + 18 + 18
 	value := append([]byte(taken), 0)
 	tiff := new(bytes.Buffer)
@@ -427,7 +414,6 @@ func exifJPEG(t *testing.T, taken string) []byte {
 	segment := []byte{0xFF, 0xE1, 0, 0}
 	binary.BigEndian.PutUint16(segment[2:], uint16(len(payload)+2))
 	segment = append(segment, payload...)
-	raw := plain.Bytes()
 	return append(append(append([]byte{}, raw[:2]...), segment...), raw[2:]...)
 }
 
@@ -551,26 +537,18 @@ func TestWatch_OnDevicesChanged(t *testing.T) {
 	defer func() { cancel(); <-done }()
 
 	// Wait for the startup fill.
-	deadline := time.Now().Add(5 * time.Second)
-	for !slices.Equal(f.items(t), []string{"shared/initial.jpg (auto)"}) {
-		if time.Now().After(deadline) {
-			t.Fatalf("startup items = %v, want shared/initial.jpg (auto)", f.items(t))
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		return slices.Equal(f.items(t), []string{"shared/initial.jpg (auto)"})
+	})
 
 	// Write a photo without publishing on the event bus, then signal a device change.
 	f.write(t, "shared/from-drive.jpg")
 	f.fill.Storage.InvalidateDeviceCache()
 
 	want := []string{"shared/from-drive.jpg (auto)", "shared/initial.jpg (auto)"}
-	deadline = time.Now().Add(5 * time.Second)
-	for !slices.Equal(f.items(t), want) {
-		if time.Now().After(deadline) {
-			t.Fatalf("items after OnDevicesChanged = %v, want %v", f.items(t), want)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		return slices.Equal(f.items(t), want)
+	})
 }
 
 // TestWatch_DebouncesPendingEvent checks that an event arriving while a timer
@@ -578,44 +556,64 @@ func TestWatch_OnDevicesChanged(t *testing.T) {
 // late upload whose file index update lags slightly is still picked up.
 func TestWatch_DebouncesPendingEvent(t *testing.T) {
 	f := newAutoAddFixture(t, "shared/seed.jpg")
+	fillAt := make(chan time.Time, 8)
+	hook := &hookVFS{
+		VFS:    f.mem,
+		onList: func() { fillAt <- time.Now() },
+	}
+	reg := vfs.NewRegistry()
+	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, hook); err != nil {
+		t.Fatal(err)
+	}
+	f.fill.Registry = reg
 	f.set(t, &albums.Rule{Folders: []photos.FolderRule{{Path: "shared"}}}, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	bus := eventbus.New()
 	fill := f.fill
 	fill.Ctx = ctx
+	const delay = 120 * time.Millisecond
 	done := make(chan struct{})
 	go func() {
-		albums.Watch(albums.WatchParams{Bus: bus, Fill: fill, Delay: 80 * time.Millisecond})
+		albums.Watch(albums.WatchParams{Bus: bus, Fill: fill, Delay: delay})
 		close(done)
 	}()
 	defer func() { cancel(); <-done }()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !slices.Equal(f.items(t), []string{"shared/seed.jpg (auto)"}) {
-		if time.Now().After(deadline) {
-			t.Fatalf("startup items = %v, want shared/seed.jpg (auto)", f.items(t))
-		}
-		time.Sleep(10 * time.Millisecond)
+	// Wait for the startup fill.
+	select {
+	case <-fillAt:
+	case <-time.After(5 * time.Second):
+		t.Fatal("startup fill did not run")
 	}
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		return slices.Equal(f.items(t), []string{"shared/seed.jpg (auto)"})
+	})
 
-	// Trigger the first window, then send a second event halfway through.
+	// Trigger the first window, wait less than half the delay to verify it has
+	// not fired yet, then send a second event and write late.jpg immediately.
 	bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: "shared"})
-	time.Sleep(40 * time.Millisecond)
+	select {
+	case at := <-fillAt:
+		t.Fatalf("fill ran early before debounce delay elapsed: %v", at)
+	case <-time.After(50 * time.Millisecond):
+	}
+	t2 := time.Now()
 	bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: "shared"})
-
-	// The file becomes visible past the original 80ms deadline (at ~95ms) but
-	// before the debounced deadline (~120ms).
-	time.Sleep(55 * time.Millisecond)
 	f.write(t, "shared/late.jpg")
 
-	want := []string{"shared/late.jpg (auto)", "shared/seed.jpg (auto)"}
-	deadline = time.Now().Add(2 * time.Second)
-	for !slices.Equal(f.items(t), want) {
-		if time.Now().After(deadline) {
-			t.Fatalf("items after late-window event = %v, want %v", f.items(t), want)
-		}
-		time.Sleep(10 * time.Millisecond)
+	var ranAt time.Time
+	select {
+	case ranAt = <-fillAt:
+	case <-time.After(2 * time.Second):
+		t.Fatal("debounced fill did not run")
 	}
+	if waited := ranAt.Sub(t2); waited < 100*time.Millisecond {
+		t.Errorf("second event did not reset debounce window: fill ran %v after second event, want >= 100ms", waited)
+	}
+	want := []string{"shared/late.jpg (auto)", "shared/seed.jpg (auto)"}
+	testkit.Eventually(t, 2*time.Second, func() bool {
+		return slices.Equal(f.items(t), want)
+	})
 }
 
 type hookVFS struct {
@@ -624,10 +622,14 @@ type hookVFS struct {
 	pauseNext bool
 	entered   chan struct{}
 	release   chan struct{}
+	onList    func()
 }
 
 func (h *hookVFS) List(ctx context.Context, path string, filter *vfs.ListFilter) ([]vfs.FileInfo, error) {
 	infos, err := h.VFS.List(ctx, path, filter)
+	if h.onList != nil {
+		h.onList()
+	}
 	h.mu.Lock()
 	pause := h.pauseNext
 	if pause {
@@ -668,13 +670,9 @@ func TestWatch_EventDuringFill(t *testing.T) {
 	}()
 	defer func() { cancel(); <-done }()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !slices.Equal(f.items(t), []string{"shared/seed.jpg (auto)"}) {
-		if time.Now().After(deadline) {
-			t.Fatalf("startup items = %v", f.items(t))
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		return slices.Equal(f.items(t), []string{"shared/seed.jpg (auto)"})
+	})
 
 	// Arm the hook so the next Fill pauses right after reading the old listing.
 	hook.mu.Lock()
@@ -690,11 +688,7 @@ func TestWatch_EventDuringFill(t *testing.T) {
 	close(hook.release)
 
 	want := []string{"shared/during.jpg (auto)", "shared/seed.jpg (auto)"}
-	deadline = time.Now().Add(5 * time.Second)
-	for !slices.Equal(f.items(t), want) {
-		if time.Now().After(deadline) {
-			t.Fatalf("items after event during fill = %v, want %v", f.items(t), want)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		return slices.Equal(f.items(t), want)
+	})
 }

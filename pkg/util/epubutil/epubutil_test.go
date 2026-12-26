@@ -160,6 +160,7 @@ func mustOpen(t testing.TB, data []byte) *epubutil.Book {
 }
 
 func TestOpenEPUB3(t *testing.T) {
+	t.Parallel()
 	b := mustOpen(t, epub3(t))
 	want := epubutil.Metadata{
 		Title: "The Fellowship of the Ring", TitleSort: "Fellowship of the Ring, The",
@@ -199,6 +200,7 @@ func TestOpenEPUB3(t *testing.T) {
 }
 
 func TestOpenEPUB2(t *testing.T) {
+	t.Parallel()
 	b := mustOpen(t, epub2(t))
 	if b.Metadata.Title != "Moby Dick" || b.Metadata.Series != "Sea Stories" || b.Metadata.SeriesIndex != 2.5 ||
 		!reflect.DeepEqual(b.Metadata.Authors, []epubutil.Author{{Name: "Herman Melville", FileAs: "Melville, Herman"}}) ||
@@ -226,6 +228,7 @@ func guideOPF(href string) string {
 }
 
 func TestCoverFromTheGuide(t *testing.T) {
+	t.Parallel()
 	page := `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:xlink="http://www.w3.org/1999/xlink"><body>
 <svg><image xlink:href="img/c.jpg"/></svg></body></html>`
 	for name, data := range map[string][]byte{
@@ -254,6 +257,7 @@ func TestCoverFromTheGuide(t *testing.T) {
 }
 
 func TestMobyDick(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../../datalinks/example/data/files/books/moby-dick.epub")
 	if err != nil {
 		t.Fatal(err)
@@ -291,6 +295,7 @@ func TestMobyDick(t *testing.T) {
 }
 
 func TestProtected(t *testing.T) {
+	t.Parallel()
 	encryption := func(algorithms ...string) string {
 		var sb strings.Builder
 		sb.WriteString(`<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">`)
@@ -328,6 +333,7 @@ func TestProtected(t *testing.T) {
 }
 
 func TestOpenRefusesWhatIsNotAnEPUB(t *testing.T) {
+	t.Parallel()
 	for name, data := range map[string][]byte{
 		"empty":                {},
 		"not a zip":            []byte("%PDF-1.7 not a zip"),
@@ -345,6 +351,7 @@ func TestOpenRefusesWhatIsNotAnEPUB(t *testing.T) {
 }
 
 func TestReadOPF(t *testing.T) {
+	t.Parallel()
 	m, err := epubutil.ReadOPF(strings.NewReader(epub2OPF))
 	if err != nil || m.Title != "Moby Dick" || m.Series != "Sea Stories" {
 		t.Fatalf("ReadOPF = %+v, %v", m, err)
@@ -356,6 +363,7 @@ func TestReadOPF(t *testing.T) {
 }
 
 func TestClip(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"  a\n\tb  ":  "a b",
 		"x\x00y\x1bz": "xyz",

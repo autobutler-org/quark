@@ -52,40 +52,36 @@ func boundedWeeklySeries(t *testing.T, q db.Querier, owner int64, people *calend
 	return created.Event
 }
 
-func TestDeleteEventOccurrenceOneFirstMiddleLast(t *testing.T) {
-	tests := []struct {
+func TestDeleteEventOccurrence(t *testing.T) {
+	database := dbtest.NewDB(t)
+	owner := makeUser(t, database.Queries)
+
+	for _, tt := range []struct {
 		name       string
 		occurrence string
 		wantStarts []string
 	}{
 		{
-			name:       "first occurrence",
+			name:       "one/first occurrence",
 			occurrence: "2026-09-01T15:00:00Z",
 			wantStarts: []string{"2026-09-08T15:00:00Z", "2026-09-15T15:00:00Z", "2026-09-22T15:00:00Z"},
 		},
 		{
-			name:       "middle occurrence",
+			name:       "one/middle occurrence",
 			occurrence: "2026-09-08T15:00:00Z",
 			wantStarts: []string{"2026-09-01T15:00:00Z", "2026-09-15T15:00:00Z", "2026-09-22T15:00:00Z"},
 		},
 		{
-			name:       "last occurrence",
+			name:       "one/last occurrence",
 			occurrence: "2026-09-22T15:00:00Z",
 			wantStarts: []string{"2026-09-01T15:00:00Z", "2026-09-08T15:00:00Z", "2026-09-15T15:00:00Z"},
 		},
-	}
-
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			database := dbtest.NewDB(t)
-			owner := makeUser(t, database.Queries)
+			resetCalendar(t, database)
 			series := boundedWeeklySeries(t, database.Queries, owner, nil)
-
 			res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-				Database:        database,
-				ID:              series.ID,
-				Scope:           calendar.ScopeOne,
-				OccurrenceStart: at(tt.occurrence),
+				Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at(tt.occurrence),
 			})
 			if err != nil {
 				t.Fatalf("DeleteEventOccurrence: %v", err)
@@ -100,19 +96,12 @@ func TestDeleteEventOccurrenceOneFirstMiddleLast(t *testing.T) {
 			equal(t, "remaining occurrences", starts, tt.wantStarts)
 		})
 	}
-}
 
-func TestDeleteEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
-	t.Run("first deletes the whole series", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		owner := makeUser(t, database.Queries)
+	t.Run("following/first deletes the whole series", func(t *testing.T) {
+		resetCalendar(t, database)
 		series := boundedWeeklySeries(t, database.Queries, owner, nil)
-
 		res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-09-01T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-09-01T15:00:00Z"),
 		})
 		if err != nil {
 			t.Fatalf("DeleteEventOccurrence: %v", err)
@@ -125,16 +114,11 @@ func TestDeleteEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 		}
 	})
 
-	t.Run("middle truncates and trims later exclusions", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		owner := makeUser(t, database.Queries)
+	t.Run("following/middle truncates and trims later exclusions", func(t *testing.T) {
+		resetCalendar(t, database)
 		series := weeklySeries(t, database.Queries, owner)
-
 		res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-10-13T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-10-13T15:00:00Z"),
 		})
 		if err != nil {
 			t.Fatalf("DeleteEventOccurrence: %v", err)
@@ -150,16 +134,11 @@ func TestDeleteEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 		}
 	})
 
-	t.Run("last ends the day before", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		owner := makeUser(t, database.Queries)
+	t.Run("following/last ends the day before", func(t *testing.T) {
+		resetCalendar(t, database)
 		series := boundedWeeklySeries(t, database.Queries, owner, nil)
-
 		res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-09-22T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-09-22T15:00:00Z"),
 		})
 		if err != nil {
 			t.Fatalf("DeleteEventOccurrence: %v", err)
@@ -175,19 +154,13 @@ func TestDeleteEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 			"2026-09-01T15:00:00Z", "2026-09-08T15:00:00Z", "2026-09-15T15:00:00Z",
 		})
 	})
-}
 
-func TestDeleteEventOccurrenceAllAndOmitted(t *testing.T) {
 	for _, scope := range []string{calendar.ScopeAll, ""} {
-		t.Run("scope="+scope, func(t *testing.T) {
-			database := dbtest.NewDB(t)
-			owner := makeUser(t, database.Queries)
+		t.Run("all/scope="+scope, func(t *testing.T) {
+			resetCalendar(t, database)
 			series := boundedWeeklySeries(t, database.Queries, owner, nil)
-
 			res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-				Database: database,
-				ID:       series.ID,
-				Scope:    scope,
+				Database: database, ID: series.ID, Scope: scope,
 			})
 			if err != nil {
 				t.Fatalf("DeleteEventOccurrence: %v", err)
@@ -202,8 +175,12 @@ func TestDeleteEventOccurrenceAllAndOmitted(t *testing.T) {
 	}
 }
 
-func TestUpdateEventOccurrenceOneFirstMiddleLast(t *testing.T) {
-	tests := []struct {
+func TestUpdateEventOccurrence(t *testing.T) {
+	database := dbtest.NewDB(t)
+	owner := makeNamedUser(t, database.Queries, "maya")
+	_ = makeNamedUser(t, database.Queries, "sam")
+
+	for _, tt := range []struct {
 		name       string
 		occurrence string
 		newStart   string
@@ -211,53 +188,39 @@ func TestUpdateEventOccurrenceOneFirstMiddleLast(t *testing.T) {
 		wantStarts []string
 	}{
 		{
-			name:       "first occurrence",
+			name:       "one/first occurrence",
 			occurrence: "2026-09-01T15:00:00Z",
 			newStart:   "2026-09-01T17:00:00Z",
 			newEnd:     "2026-09-01T18:00:00Z",
 			wantStarts: []string{"2026-09-08T15:00:00Z", "2026-09-15T15:00:00Z", "2026-09-22T15:00:00Z"},
 		},
 		{
-			name:       "middle occurrence",
+			name:       "one/middle occurrence",
 			occurrence: "2026-09-08T15:00:00Z",
 			newStart:   "2026-09-09T18:00:00Z",
 			newEnd:     "2026-09-09T19:30:00Z",
 			wantStarts: []string{"2026-09-01T15:00:00Z", "2026-09-15T15:00:00Z", "2026-09-22T15:00:00Z"},
 		},
 		{
-			name:       "last occurrence moved past original repeatUntil",
+			name:       "one/last occurrence moved past original repeatUntil",
 			occurrence: "2026-09-22T15:00:00Z",
 			newStart:   "2026-09-25T15:00:00Z",
 			newEnd:     "2026-09-25T16:30:00Z",
 			wantStarts: []string{"2026-09-01T15:00:00Z", "2026-09-08T15:00:00Z", "2026-09-15T15:00:00Z"},
 		},
-	}
-
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			database := dbtest.NewDB(t)
-			owner := makeNamedUser(t, database.Queries, "maya")
-			_ = makeNamedUser(t, database.Queries, "sam")
+			resetCalendar(t, database)
 			series := boundedWeeklySeries(t, database.Queries, owner, &calendar.People{Usernames: []string{"sam"}})
 			until := at("2026-09-22T00:00:00Z")
 
 			res, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-				Database:        database,
-				ID:              series.ID,
-				Scope:           calendar.ScopeOne,
-				OccurrenceStart: at(tt.occurrence),
+				Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at(tt.occurrence),
 				Input: calendar.EventInput{
-					Title:           "Special Practice",
-					Notes:           "Bring cleats.",
-					Location:        "Gym",
-					Start:           at(tt.newStart),
-					End:             at(tt.newEnd),
-					TimeZone:        "UTC",
-					Repeat:          calendar.RepeatWeekly, // ignored for one-off
-					RepeatUntil:     &until,                // ignored for one-off even if newStart > until
-					ReminderMinutes: minutes(30),
-					ColorIndex:      color(1),
-					// People omitted: must inherit series' people.
+					Title: "Special Practice", Notes: "Bring cleats.", Location: "Gym",
+					Start: at(tt.newStart), End: at(tt.newEnd), TimeZone: "UTC",
+					Repeat: calendar.RepeatWeekly, RepeatUntil: &until,
+					ReminderMinutes: minutes(30), ColorIndex: color(1),
 				},
 			})
 			if err != nil {
@@ -290,29 +253,17 @@ func TestUpdateEventOccurrenceOneFirstMiddleLast(t *testing.T) {
 			}
 		})
 	}
-}
 
-func TestUpdateEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
-	t.Run("first updates the series in place", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		owner := makeNamedUser(t, database.Queries, "maya")
-		_ = makeNamedUser(t, database.Queries, "sam")
+	t.Run("following/first updates the series in place", func(t *testing.T) {
+		resetCalendar(t, database)
 		series := boundedWeeklySeries(t, database.Queries, owner, &calendar.People{Household: true})
 		until := at("2026-10-15T00:00:00Z")
-
 		res, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-09-01T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-09-01T15:00:00Z"),
 			Input: calendar.EventInput{
-				Title:       "Renamed Practice",
-				Location:    "Main Field",
-				Start:       at("2026-09-01T16:00:00Z"),
-				End:         at("2026-09-01T17:00:00Z"),
-				TimeZone:    "UTC",
-				Repeat:      calendar.RepeatWeekly,
-				RepeatUntil: &until,
+				Title: "Renamed Practice", Location: "Main Field",
+				Start: at("2026-09-01T16:00:00Z"), End: at("2026-09-01T17:00:00Z"),
+				TimeZone: "UTC", Repeat: calendar.RepeatWeekly, RepeatUntil: &until,
 			},
 		})
 		if err != nil {
@@ -327,26 +278,16 @@ func TestUpdateEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 		}
 	})
 
-	t.Run("middle splits series and shifts later exclusions", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		owner := makeNamedUser(t, database.Queries, "maya")
+	t.Run("following/middle splits series and shifts later exclusions", func(t *testing.T) {
+		resetCalendar(t, database)
 		series := weeklySeries(t, database.Queries, owner)
 		until := at("2026-10-31T00:00:00Z")
-
 		res, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-10-13T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-10-13T15:00:00Z"),
 			Input: calendar.EventInput{
-				Title:       "Evening Practice",
-				Location:    "Indoor",
-				Start:       at("2026-10-14T16:00:00Z"),
-				End:         at("2026-10-14T17:30:00Z"),
-				TimeZone:    "UTC",
-				Repeat:      calendar.RepeatWeekly,
-				RepeatUntil: &until,
-				ColorIndex:  color(5),
+				Title: "Evening Practice", Location: "Indoor",
+				Start: at("2026-10-14T16:00:00Z"), End: at("2026-10-14T17:30:00Z"),
+				TimeZone: "UTC", Repeat: calendar.RepeatWeekly, RepeatUntil: &until, ColorIndex: color(5),
 			},
 		})
 		if err != nil {
@@ -361,7 +302,6 @@ func TestUpdateEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 		if !sameTimes(res.Series.ExcludedStarts, []string{"2026-09-15T15:00:00Z"}) {
 			t.Errorf("original exclusions = %v, want only Sep 15", res.Series.ExcludedStarts)
 		}
-
 		next := res.Created
 		if next.ID == series.ID || next.OwnerID != owner || next.Title != "Evening Practice" || next.Location != "Indoor" {
 			t.Errorf("created = %+v, want new series owned by maya", next)
@@ -371,22 +311,14 @@ func TestUpdateEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 		}
 	})
 
-	t.Run("middle changing repeat to none creates one-off without exclusions", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		owner := makeUser(t, database.Queries)
+	t.Run("following/middle changing repeat to none creates one-off without exclusions", func(t *testing.T) {
+		resetCalendar(t, database)
 		series := weeklySeries(t, database.Queries, owner)
-
 		res, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-10-13T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-10-13T15:00:00Z"),
 			Input: calendar.EventInput{
-				Title:    "Final Session",
-				Start:    at("2026-10-13T15:00:00Z"),
-				End:      at("2026-10-13T16:00:00Z"),
-				TimeZone: "UTC",
-				Repeat:   calendar.RepeatNone,
+				Title: "Final Session", Start: at("2026-10-13T15:00:00Z"), End: at("2026-10-13T16:00:00Z"),
+				TimeZone: "UTC", Repeat: calendar.RepeatNone,
 			},
 		})
 		if err != nil {
@@ -403,24 +335,15 @@ func TestUpdateEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 		}
 	})
 
-	t.Run("last occurrence splits cleanly", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		owner := makeUser(t, database.Queries)
+	t.Run("following/last occurrence splits cleanly", func(t *testing.T) {
+		resetCalendar(t, database)
 		series := boundedWeeklySeries(t, database.Queries, owner, nil)
 		until := at("2026-10-13T00:00:00Z")
-
 		res, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-09-22T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-09-22T15:00:00Z"),
 			Input: calendar.EventInput{
-				Title:       "Extended Practice",
-				Start:       at("2026-09-22T15:00:00Z"),
-				End:         at("2026-09-22T16:30:00Z"),
-				TimeZone:    "UTC",
-				Repeat:      calendar.RepeatWeekly,
-				RepeatUntil: &until,
+				Title: "Extended Practice", Start: at("2026-09-22T15:00:00Z"), End: at("2026-09-22T16:30:00Z"),
+				TimeZone: "UTC", Repeat: calendar.RepeatWeekly, RepeatUntil: &until,
 			},
 		})
 		if err != nil {
@@ -436,25 +359,15 @@ func TestUpdateEventOccurrenceFollowingFirstMiddleLast(t *testing.T) {
 			t.Errorf("created = %+v, want extended weekly series", res.Created)
 		}
 	})
-}
 
-func TestUpdateEventOccurrenceAllAndOmitted(t *testing.T) {
 	for _, scope := range []string{calendar.ScopeAll, ""} {
-		t.Run("scope="+scope, func(t *testing.T) {
-			database := dbtest.NewDB(t)
-			owner := makeUser(t, database.Queries)
+		t.Run("all/scope="+scope, func(t *testing.T) {
+			resetCalendar(t, database)
 			series := boundedWeeklySeries(t, database.Queries, owner, nil)
-
 			res, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-				Database: database,
-				ID:       series.ID,
-				Scope:    scope,
+				Database: database, ID: series.ID, Scope: scope,
 				Input: calendar.EventInput{
-					Title:    "Whole Series Renamed",
-					Start:    series.Start,
-					End:      series.End,
-					TimeZone: "UTC",
-					Repeat:   calendar.RepeatWeekly,
+					Title: "Whole Series Renamed", Start: series.Start, End: series.End, TimeZone: "UTC", Repeat: calendar.RepeatWeekly,
 				},
 			})
 			if err != nil {
@@ -470,17 +383,17 @@ func TestUpdateEventOccurrenceAllAndOmitted(t *testing.T) {
 	}
 }
 
-func TestScopedOperationsOneOffIgnoresScope(t *testing.T) {
-	for _, scope := range []string{calendar.ScopeOne, calendar.ScopeFollowing, calendar.ScopeAll, ""} {
-		t.Run("update/"+scope, func(t *testing.T) {
-			database := dbtest.NewDB(t)
-			oneOff := create(t, database.Queries, timed("Dentist", "2026-10-02T15:00:00Z", "2026-10-02T16:00:00Z"))
+func TestScopedOperations(t *testing.T) {
+	database := dbtest.NewDB(t)
+	owner := makeUser(t, database.Queries)
 
+	for _, scope := range []string{calendar.ScopeOne, calendar.ScopeFollowing, calendar.ScopeAll, ""} {
+		t.Run("one-off/update/"+scope, func(t *testing.T) {
+			resetCalendar(t, database)
+			oneOff := create(t, database.Queries, timed("Dentist", "2026-10-02T15:00:00Z", "2026-10-02T16:00:00Z"))
 			res, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-				Database: database,
-				ID:       oneOff.ID,
-				Scope:    scope,
-				Input:    timed("Dentist Cleaning", "2026-10-02T15:30:00Z", "2026-10-02T16:30:00Z"),
+				Database: database, ID: oneOff.ID, Scope: scope,
+				Input: timed("Dentist Cleaning", "2026-10-02T15:30:00Z", "2026-10-02T16:30:00Z"),
 			})
 			if err != nil {
 				t.Fatalf("UpdateEventOccurrence(one-off, %q): %v", scope, err)
@@ -490,14 +403,11 @@ func TestScopedOperationsOneOffIgnoresScope(t *testing.T) {
 			}
 		})
 
-		t.Run("delete/"+scope, func(t *testing.T) {
-			database := dbtest.NewDB(t)
+		t.Run("one-off/delete/"+scope, func(t *testing.T) {
+			resetCalendar(t, database)
 			oneOff := create(t, database.Queries, timed("Dentist", "2026-10-02T15:00:00Z", "2026-10-02T16:00:00Z"))
-
 			res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-				Database: database,
-				ID:       oneOff.ID,
-				Scope:    scope,
+				Database: database, ID: oneOff.ID, Scope: scope,
 			})
 			if err != nil {
 				t.Fatalf("DeleteEventOccurrence(one-off, %q): %v", scope, err)
@@ -510,37 +420,20 @@ func TestScopedOperationsOneOffIgnoresScope(t *testing.T) {
 			}
 		})
 	}
-}
 
-func TestScopedOperationsAllDayAndTimeZones(t *testing.T) {
 	t.Run("all-day in non-UTC zone splits on UTC date", func(t *testing.T) {
-		database := dbtest.NewDB(t)
+		resetCalendar(t, database)
 		series := create(t, database.Queries, calendar.EventInput{
-			Title:    "Trash Day",
-			Start:    at("2026-09-01T00:00:00Z"),
-			End:      at("2026-09-02T00:00:00Z"),
-			AllDay:   true,
-			TimeZone: "America/Los_Angeles",
-			Repeat:   calendar.RepeatWeekly,
+			Title: "Trash Day", Start: at("2026-09-01T00:00:00Z"), End: at("2026-09-02T00:00:00Z"),
+			AllDay: true, TimeZone: "America/Los_Angeles", Repeat: calendar.RepeatWeekly,
 		})
-
-		// Non-midnight occurrenceStart is rejected.
-		_, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeOne,
-			OccurrenceStart: at("2026-09-08T07:00:00Z"),
-		})
-		if !errors.Is(err, calendar.ErrInvalidEvent) {
+		if _, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
+			Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at("2026-09-08T07:00:00Z"),
+		}); !errors.Is(err, calendar.ErrInvalidEvent) {
 			t.Fatalf("non-midnight all-day delete = %v, want ErrInvalidEvent", err)
 		}
-
-		// Valid midnight UTC occurrence splits on Sep 7 (day before Sep 8), not Sep 6.
 		res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-09-08T00:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-09-08T00:00:00Z"),
 		})
 		if err != nil {
 			t.Fatalf("DeleteEventOccurrence: %v", err)
@@ -551,33 +444,18 @@ func TestScopedOperationsAllDayAndTimeZones(t *testing.T) {
 	})
 
 	t.Run("timed series in America/Los_Angeles crossing UTC midnight and DST", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		// Daily 9 AM in America/Los_Angeles across spring-forward (2026-03-08).
+		resetCalendar(t, database)
 		series := create(t, database.Queries, calendar.EventInput{
-			Title:    "Standup",
-			Start:    at("2026-03-07T17:00:00Z"), // 09:00 PST
-			End:      at("2026-03-07T17:30:00Z"),
-			TimeZone: "America/Los_Angeles",
-			Repeat:   calendar.RepeatDaily,
+			Title: "Standup", Start: at("2026-03-07T17:00:00Z"), End: at("2026-03-07T17:30:00Z"),
+			TimeZone: "America/Los_Angeles", Repeat: calendar.RepeatDaily,
 		})
-
-		// 17:00Z on Mar 8 is 10:00 PDT, NOT 09:00 PDT -> 400.
-		_, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeOne,
-			OccurrenceStart: at("2026-03-08T17:00:00Z"),
-		})
-		if !errors.Is(err, calendar.ErrInvalidEvent) {
+		if _, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
+			Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at("2026-03-08T17:00:00Z"),
+		}); !errors.Is(err, calendar.ErrInvalidEvent) {
 			t.Fatalf("wrong DST hour = %v, want ErrInvalidEvent", err)
 		}
-
-		// 16:00Z on Mar 8 is 09:00 PDT -> valid!
 		res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeOne,
-			OccurrenceStart: at("2026-03-08T16:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at("2026-03-08T16:00:00Z"),
 		})
 		if err != nil {
 			t.Fatalf("valid DST occurrence = %v", err)
@@ -586,19 +464,12 @@ func TestScopedOperationsAllDayAndTimeZones(t *testing.T) {
 			t.Errorf("ExcludedStarts = %v", res.Series.ExcludedStarts)
 		}
 
-		// Late evening Tue 6 PM PDT (= Wed 01:00Z): following on Tue Sep 15 ends on Mon Sep 14.
 		evening := create(t, database.Queries, calendar.EventInput{
-			Title:    "Practice",
-			Start:    at("2026-09-02T01:00:00Z"),
-			End:      at("2026-09-02T02:00:00Z"),
-			TimeZone: "America/Los_Angeles",
-			Repeat:   calendar.RepeatWeekly,
+			Title: "Practice", Start: at("2026-09-02T01:00:00Z"), End: at("2026-09-02T02:00:00Z"),
+			TimeZone: "America/Los_Angeles", Repeat: calendar.RepeatWeekly,
 		})
 		split, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              evening.ID,
-			Scope:           calendar.ScopeFollowing,
-			OccurrenceStart: at("2026-09-16T01:00:00Z"),
+			Database: database, ID: evening.ID, Scope: calendar.ScopeFollowing, OccurrenceStart: at("2026-09-16T01:00:00Z"),
 		})
 		if err != nil {
 			t.Fatalf("evening DeleteEventOccurrence: %v", err)
@@ -609,32 +480,20 @@ func TestScopedOperationsAllDayAndTimeZones(t *testing.T) {
 	})
 
 	t.Run("monthly on the 31st skips short months", func(t *testing.T) {
-		database := dbtest.NewDB(t)
+		resetCalendar(t, database)
 		series := create(t, database.Queries, calendar.EventInput{
-			Title:    "Month end",
-			Start:    at("2026-01-31T15:00:00Z"),
-			End:      at("2026-01-31T16:00:00Z"),
-			TimeZone: "UTC",
-			Repeat:   calendar.RepeatMonthly,
+			Title: "Month end", Start: at("2026-01-31T15:00:00Z"), End: at("2026-01-31T16:00:00Z"),
+			TimeZone: "UTC", Repeat: calendar.RepeatMonthly,
 		})
-
 		for _, bad := range []string{"2026-02-28T15:00:00Z", "2026-03-03T15:00:00Z", "2026-04-30T15:00:00Z"} {
-			_, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-				Database:        database,
-				ID:              series.ID,
-				Scope:           calendar.ScopeOne,
-				OccurrenceStart: at(bad),
-			})
-			if !errors.Is(err, calendar.ErrInvalidEvent) {
+			if _, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
+				Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at(bad),
+			}); !errors.Is(err, calendar.ErrInvalidEvent) {
 				t.Errorf("monthly %s = %v, want ErrInvalidEvent", bad, err)
 			}
 		}
-
 		res, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeOne,
-			OccurrenceStart: at("2026-03-31T15:00:00Z"),
+			Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at("2026-03-31T15:00:00Z"),
 		})
 		if err != nil {
 			t.Fatalf("monthly Mar 31 = %v", err)
@@ -643,119 +502,101 @@ func TestScopedOperationsAllDayAndTimeZones(t *testing.T) {
 			t.Errorf("ExcludedStarts = %v", res.Series.ExcludedStarts)
 		}
 	})
-}
 
-func TestScopedOperationsValidationAndErrors(t *testing.T) {
-	database := dbtest.NewDB(t)
-	owner := makeUser(t, database.Queries)
-	series := boundedWeeklySeries(t, database.Queries, owner, nil, "2026-09-08T15:00:00Z")
-
-	badOccurrences := []struct {
-		name  string
-		scope string
-		at    time.Time
-	}{
-		{"invalid scope", "yearly", at("2026-09-15T15:00:00Z")},
-		{"missing occurrenceStart for one", calendar.ScopeOne, time.Time{}},
-		{"missing occurrenceStart for following", calendar.ScopeFollowing, time.Time{}},
-		{"wrong weekday", calendar.ScopeOne, at("2026-09-16T15:00:00Z")},
-		{"wrong time of day", calendar.ScopeOne, at("2026-09-15T16:00:00Z")},
-		{"before series start", calendar.ScopeOne, at("2026-08-25T15:00:00Z")},
-		{"after repeatUntil", calendar.ScopeOne, at("2026-09-29T15:00:00Z")},
-		{"already excluded", calendar.ScopeOne, at("2026-09-08T15:00:00Z")},
-		{"sub-second precision", calendar.ScopeOne, at("2026-09-15T15:00:00Z").Add(500 * time.Millisecond)},
-		{"non-occurrence with scope all", calendar.ScopeAll, at("2026-09-16T15:00:00Z")},
-	}
-
-	validUpdate := timed("Changed", "2026-09-15T15:00:00Z", "2026-09-15T16:00:00Z")
-	for _, tt := range badOccurrences {
-		t.Run("delete/"+tt.name, func(t *testing.T) {
-			_, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-				Database: database, ID: series.ID, Scope: tt.scope, OccurrenceStart: tt.at,
+	t.Run("validation and errors", func(t *testing.T) {
+		resetCalendar(t, database)
+		series := boundedWeeklySeries(t, database.Queries, owner, nil, "2026-09-08T15:00:00Z")
+		badOccurrences := []struct {
+			name  string
+			scope string
+			at    time.Time
+		}{
+			{"invalid scope", "yearly", at("2026-09-15T15:00:00Z")},
+			{"missing occurrenceStart for one", calendar.ScopeOne, time.Time{}},
+			{"missing occurrenceStart for following", calendar.ScopeFollowing, time.Time{}},
+			{"wrong weekday", calendar.ScopeOne, at("2026-09-16T15:00:00Z")},
+			{"wrong time of day", calendar.ScopeOne, at("2026-09-15T16:00:00Z")},
+			{"before series start", calendar.ScopeOne, at("2026-08-25T15:00:00Z")},
+			{"after repeatUntil", calendar.ScopeOne, at("2026-09-29T15:00:00Z")},
+			{"already excluded", calendar.ScopeOne, at("2026-09-08T15:00:00Z")},
+			{"sub-second precision", calendar.ScopeOne, at("2026-09-15T15:00:00Z").Add(500 * time.Millisecond)},
+			{"non-occurrence with scope all", calendar.ScopeAll, at("2026-09-16T15:00:00Z")},
+		}
+		validUpdate := timed("Changed", "2026-09-15T15:00:00Z", "2026-09-15T16:00:00Z")
+		for _, tt := range badOccurrences {
+			t.Run("delete/"+tt.name, func(t *testing.T) {
+				_, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
+					Database: database, ID: series.ID, Scope: tt.scope, OccurrenceStart: tt.at,
+				})
+				if !errors.Is(err, calendar.ErrInvalidEvent) {
+					t.Errorf("DeleteEventOccurrence = %v, want ErrInvalidEvent", err)
+				}
 			})
-			if !errors.Is(err, calendar.ErrInvalidEvent) {
-				t.Errorf("DeleteEventOccurrence = %v, want ErrInvalidEvent", err)
+			t.Run("update/"+tt.name, func(t *testing.T) {
+				_, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
+					Database: database, ID: series.ID, Scope: tt.scope, OccurrenceStart: tt.at, Input: validUpdate,
+				})
+				if !errors.Is(err, calendar.ErrInvalidEvent) {
+					t.Errorf("UpdateEventOccurrence = %v, want ErrInvalidEvent", err)
+				}
+			})
+		}
+
+		t.Run("missing event returns sql.ErrNoRows", func(t *testing.T) {
+			if _, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
+				Database: database, ID: 999999, Scope: calendar.ScopeAll,
+			}); !errors.Is(err, sql.ErrNoRows) {
+				t.Errorf("delete missing = %v, want sql.ErrNoRows", err)
+			}
+			if _, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
+				Database: database, ID: 999999, Scope: calendar.ScopeAll, Input: validUpdate,
+			}); !errors.Is(err, sql.ErrNoRows) {
+				t.Errorf("update missing = %v, want sql.ErrNoRows", err)
 			}
 		})
-		t.Run("update/"+tt.name, func(t *testing.T) {
+
+		t.Run("transaction rolls back when created event is invalid", func(t *testing.T) {
 			_, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-				Database: database, ID: series.ID, Scope: tt.scope, OccurrenceStart: tt.at, Input: validUpdate,
+				Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: at("2026-09-15T15:00:00Z"),
+				Input: timed("   ", "2026-09-15T15:00:00Z", "2026-09-15T16:00:00Z"),
 			})
 			if !errors.Is(err, calendar.ErrInvalidEvent) {
-				t.Errorf("UpdateEventOccurrence = %v, want ErrInvalidEvent", err)
+				t.Fatalf("update with blank title = %v, want ErrInvalidEvent", err)
+			}
+			after, err := calendar.GetEvent(context.Background(), calendar.GetEventParams{Queries: database.Queries, ID: series.ID})
+			if err != nil {
+				t.Fatalf("GetEvent: %v", err)
+			}
+			if !sameTimes(after.Event.ExcludedStarts, []string{"2026-09-08T15:00:00Z"}) {
+				t.Errorf("series was modified despite rollback: excluded = %v", after.Event.ExcludedStarts)
 			}
 		})
-	}
-
-	t.Run("missing event returns sql.ErrNoRows", func(t *testing.T) {
-		if _, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-			Database: database, ID: 999999, Scope: calendar.ScopeAll,
-		}); !errors.Is(err, sql.ErrNoRows) {
-			t.Errorf("delete missing = %v, want sql.ErrNoRows", err)
-		}
-		if _, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-			Database: database, ID: 999999, Scope: calendar.ScopeAll, Input: validUpdate,
-		}); !errors.Is(err, sql.ErrNoRows) {
-			t.Errorf("update missing = %v, want sql.ErrNoRows", err)
-		}
 	})
 
-	t.Run("transaction rolls back when created event is invalid", func(t *testing.T) {
-		_, err := calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-			Database:        database,
-			ID:              series.ID,
-			Scope:           calendar.ScopeOne,
-			OccurrenceStart: at("2026-09-15T15:00:00Z"),
-			Input:           timed("   ", "2026-09-15T15:00:00Z", "2026-09-15T16:00:00Z"),
+	t.Run("max excluded starts", func(t *testing.T) {
+		resetCalendar(t, database)
+		start := at("2026-01-01T10:00:00Z")
+		excluded := make([]time.Time, calendar.MaxExcludedStarts)
+		for i := range excluded {
+			excluded[i] = start.AddDate(0, 0, i+1)
+		}
+		series := create(t, database.Queries, calendar.EventInput{
+			Title: "Daily", Start: start, End: start.Add(time.Hour),
+			TimeZone: "UTC", Repeat: calendar.RepeatDaily, ExcludedStarts: excluded,
 		})
-		if !errors.Is(err, calendar.ErrInvalidEvent) {
-			t.Fatalf("update with blank title = %v, want ErrInvalidEvent", err)
+		nextOccurrence := start.AddDate(0, 0, calendar.MaxExcludedStarts+1)
+		_, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
+			Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: nextOccurrence,
+		})
+		if !errors.Is(err, calendar.ErrInvalidEvent) || !strings.Contains(err.Error(), "100") {
+			t.Errorf("delete past MaxExcludedStarts = %v, want ErrInvalidEvent naming 100", err)
 		}
-		after, err := calendar.GetEvent(context.Background(), calendar.GetEventParams{Queries: database.Queries, ID: series.ID})
-		if err != nil {
-			t.Fatalf("GetEvent: %v", err)
+		_, err = calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
+			Database: database, ID: series.ID, Scope: calendar.ScopeOne, OccurrenceStart: nextOccurrence,
+			Input: timed("Changed", nextOccurrence.Format(time.RFC3339), nextOccurrence.Add(time.Hour).Format(time.RFC3339)),
+		})
+		if !errors.Is(err, calendar.ErrInvalidEvent) || !strings.Contains(err.Error(), "100") {
+			t.Errorf("update past MaxExcludedStarts = %v, want ErrInvalidEvent naming 100", err)
 		}
-		if !sameTimes(after.Event.ExcludedStarts, []string{"2026-09-08T15:00:00Z"}) {
-			t.Errorf("series was modified despite rollback: excluded = %v", after.Event.ExcludedStarts)
-		}
 	})
-}
-
-func TestScopedOperationsMaxExcludedStarts(t *testing.T) {
-	database := dbtest.NewDB(t)
-	start := at("2026-01-01T10:00:00Z")
-	excluded := make([]time.Time, calendar.MaxExcludedStarts)
-	for i := range excluded {
-		excluded[i] = start.AddDate(0, 0, i+1)
-	}
-	series := create(t, database.Queries, calendar.EventInput{
-		Title:          "Daily",
-		Start:          start,
-		End:            start.Add(time.Hour),
-		TimeZone:       "UTC",
-		Repeat:         calendar.RepeatDaily,
-		ExcludedStarts: excluded,
-	})
-	nextOccurrence := start.AddDate(0, 0, calendar.MaxExcludedStarts+1)
-
-	_, err := calendar.DeleteEventOccurrence(context.Background(), calendar.DeleteEventOccurrenceParams{
-		Database:        database,
-		ID:              series.ID,
-		Scope:           calendar.ScopeOne,
-		OccurrenceStart: nextOccurrence,
-	})
-	if !errors.Is(err, calendar.ErrInvalidEvent) || !strings.Contains(err.Error(), "100") {
-		t.Errorf("delete past MaxExcludedStarts = %v, want ErrInvalidEvent naming 100", err)
-	}
-
-	_, err = calendar.UpdateEventOccurrence(context.Background(), calendar.UpdateEventOccurrenceParams{
-		Database:        database,
-		ID:              series.ID,
-		Scope:           calendar.ScopeOne,
-		OccurrenceStart: nextOccurrence,
-		Input:           timed("Changed", nextOccurrence.Format(time.RFC3339), nextOccurrence.Add(time.Hour).Format(time.RFC3339)),
-	})
-	if !errors.Is(err, calendar.ErrInvalidEvent) || !strings.Contains(err.Error(), "100") {
-		t.Errorf("update past MaxExcludedStarts = %v, want ErrInvalidEvent naming 100", err)
-	}
 }

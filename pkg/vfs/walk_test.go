@@ -35,6 +35,7 @@ func walkPaths(t *testing.T, target conformanceTarget, skip string) []string {
 // TestWalk holds every namespace to one walk: each entry once, a directory
 // before what it holds, names in order within a directory.
 func TestWalk(t *testing.T) {
+	t.Parallel()
 	want := []string{"sub", "sub/deep.txt", "sub/nested", "sub/nested/deeper.txt", "top.png", "top.txt"}
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
@@ -47,6 +48,7 @@ func TestWalk(t *testing.T) {
 
 // TestWalkSkipDir checks fs.SkipDir leaves a directory's contents out and the walk goes on.
 func TestWalkSkipDir(t *testing.T) {
+	t.Parallel()
 	want := []string{"sub", "sub/deep.txt", "sub/nested", "top.png", "top.txt"}
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
@@ -59,6 +61,7 @@ func TestWalkSkipDir(t *testing.T) {
 
 // TestWalkSkipAll checks fs.SkipAll ends the walk as a success.
 func TestWalkSkipAll(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			visits := 0
@@ -75,6 +78,7 @@ func TestWalkSkipAll(t *testing.T) {
 
 // TestWalkMissingAndTrash checks a missing path is ErrNotFound and the trash is never walked.
 func TestWalkMissingAndTrash(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			noop := func(vfs.FileInfo) error { return nil }
@@ -91,6 +95,7 @@ func TestWalkMissingAndTrash(t *testing.T) {
 // TestWalkSkipsInternalNames checks the versions folder and an old in-tree
 // trash never surface, and an unreadable folder is skipped, not fatal.
 func TestWalkSkipsInternalNames(t *testing.T) {
+	t.Parallel()
 	internal := newDeviceMount(t)
 	writeOnDisk(t, internal.filesDir, "keep.txt", "k")
 	writeOnDisk(t, internal.filesDir, ".trash/old.txt", "t")
@@ -119,6 +124,7 @@ func TestWalkSkipsInternalNames(t *testing.T) {
 // TestFilesNamespaces checks it returns every device's files namespace by
 // serial, and nothing else the registry holds.
 func TestFilesNamespaces(t *testing.T) {
+	t.Parallel()
 	registry := vfs.NewRegistry()
 	for _, id := range []string{vfs.FilesNamespace(""), vfs.FilesNamespace("A"), "photos"} {
 		if err := registry.Register(vfs.Namespace{ID: id}, vfstest.NewMemVFS(id)); err != nil {

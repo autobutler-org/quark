@@ -59,6 +59,7 @@ func relPaths(files []walkedFile) []string {
 // The core of #1605: nested files must be reachable. hostListDir, which this
 // replaces at every recursive call site, only ever saw the top level.
 func TestHostWalkDir_ReachesNestedFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "top.txt", "sub/deep.qdoc", "sub/nested/deeper.txt", "empty/")
 
@@ -70,6 +71,7 @@ func TestHostWalkDir_ReachesNestedFiles(t *testing.T) {
 }
 
 func TestHostWalkDir_RelPathIsSlashSeparatedAndRootRelative(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "a/b/c.txt")
 
@@ -87,6 +89,7 @@ func TestHostWalkDir_RelPathIsSlashSeparatedAndRootRelative(t *testing.T) {
 }
 
 func TestHostWalkDir_DoesNotVisitTheRoot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "only.txt")
 
@@ -98,6 +101,7 @@ func TestHostWalkDir_DoesNotVisitTheRoot(t *testing.T) {
 }
 
 func TestHostWalkDir_CarriesDeviceMetadata(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "sub/deep.txt")
 
@@ -111,6 +115,7 @@ func TestHostWalkDir_CarriesDeviceMetadata(t *testing.T) {
 // fs.SkipAll is how a bounded caller stops a walk over a large library instead
 // of materializing every file first.
 func TestHostWalkDir_SkipAllStopsTheWalk(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "a.txt", "b.txt", "c.txt", "sub/d.txt")
 
@@ -133,6 +138,7 @@ func TestHostWalkDir_SkipAllStopsTheWalk(t *testing.T) {
 }
 
 func TestHostWalkDir_SkipDirSkipsSubtree(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "keep.txt", "pruned/hidden.txt", "pruned/deeper/also.txt")
 
@@ -156,6 +162,7 @@ func TestHostWalkDir_SkipDirSkipsSubtree(t *testing.T) {
 }
 
 func TestHostWalkDir_VisitErrorStopsAndPropagates(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "a.txt", "b.txt")
 
@@ -169,6 +176,7 @@ func TestHostWalkDir_VisitErrorStopsAndPropagates(t *testing.T) {
 }
 
 func TestHostWalkDir_MissingDirReportsPathNotFound(t *testing.T) {
+	t.Parallel()
 	err := hostWalkDir(
 		context.Background(), filepath.Join(t.TempDir(), "nope"), "dev", "", "",
 		func(walkedFile) error { return nil },
@@ -180,6 +188,7 @@ func TestHostWalkDir_MissingDirReportsPathNotFound(t *testing.T) {
 
 // A recursive walk over a large library has to be cancellable.
 func TestHostWalkDir_HonorsContextCancellation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "a.txt", "b.txt", "c.txt")
 
@@ -200,6 +209,7 @@ func TestHostWalkDir_HonorsContextCancellation(t *testing.T) {
 // Symlinks are reported but never followed, so the walk cannot escape the root
 // or loop — the same containment the single-level listing has.
 func TestHostWalkDir_DoesNotFollowSymlinks(t *testing.T) {
+	t.Parallel()
 	outside := t.TempDir()
 	seedTree(t, outside, "secret.txt")
 
@@ -218,6 +228,7 @@ func TestHostWalkDir_DoesNotFollowSymlinks(t *testing.T) {
 
 // A self-referential symlink must not hang the walk.
 func TestHostWalkDir_SurvivesSymlinkLoop(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "sub/file.txt")
 	if err := os.Symlink(root, filepath.Join(root, "sub", "loop")); err != nil {
@@ -233,6 +244,7 @@ func TestHostWalkDir_SurvivesSymlinkLoop(t *testing.T) {
 // #1828: an upload's temp file and the trash must not surface in either
 // listing, while a user's own dotfile still does.
 func TestListingsSkipInternalEntriesButNotDotfiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, ".vfs-write-123", ".trash/gone.txt", ".env", "docs/.vfs-write-9", "docs/a.txt")
 
@@ -256,6 +268,7 @@ func TestListingsSkipInternalEntriesButNotDotfiles(t *testing.T) {
 // A single-level listing puts folders before files, and sizes a folder by
 // everything under it unless told to skip that walk (#2759).
 func TestHostListDir_FoldersFirst(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedTree(t, root, "file1.txt", "file2.txt", "subdir/a.txt", "subdir/deep/b.txt")
 
@@ -287,6 +300,7 @@ func TestHostListDir_FoldersFirst(t *testing.T) {
 // both skip it, while the file it versions stays visible. The file-name
 // index skips it too (indexutil.TestBuildPopulatesIndex).
 func TestVersionStoreIsHidden(t *testing.T) {
+	t.Parallel()
 	if !storageutil.IsInternalName(storageutil.VersionsDirName) {
 		t.Fatalf("IsInternalName(%q) = false, want true", storageutil.VersionsDirName)
 	}
@@ -320,6 +334,7 @@ func TestVersionStoreIsHidden(t *testing.T) {
 // symlinked root, so every backfill saw an empty library while List, which
 // follows it, did not. Paths stay under the link, not its target.
 func TestHostWalkDir_FollowsASymlinkedRoot(t *testing.T) {
+	t.Parallel()
 	target := t.TempDir()
 	seedTree(t, target, "sub/song.mp3")
 	root := filepath.Join(t.TempDir(), "files")

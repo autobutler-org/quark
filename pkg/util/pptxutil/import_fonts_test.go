@@ -97,6 +97,7 @@ func withFonts(b pptxBuilder, fonts ...[2]string) {
 }
 
 func TestImportStoresAnEmbeddedFontItsLicenseAllows(t *testing.T) {
+	t.Parallel()
 	font := sfntFont(0x0008) // editable
 	b := deck(``)
 	withFonts(b, [2]string{"Lato", string(font)})
@@ -118,6 +119,7 @@ func TestImportStoresAnEmbeddedFontItsLicenseAllows(t *testing.T) {
 }
 
 func TestImportLeavesOutARestrictedEmbeddedFont(t *testing.T) {
+	t.Parallel()
 	b := deck(``)
 	withFonts(b, [2]string{"Montserrat", string(sfntFont(0x0002))})
 	store := &mediaStore{}
@@ -133,6 +135,7 @@ func TestImportLeavesOutARestrictedEmbeddedFont(t *testing.T) {
 }
 
 func TestImportReadsEmbeddingPermissions(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		fsType uint16
@@ -165,6 +168,7 @@ func TestImportReadsEmbeddingPermissions(t *testing.T) {
 }
 
 func TestImportUnwrapsAnEmbeddedOpenTypeFont(t *testing.T) {
+	t.Parallel()
 	font := sfntFont(0)
 	for _, tc := range []struct {
 		name  string
@@ -199,6 +203,7 @@ func compressedFontPart(t *testing.T) []byte {
 }
 
 func TestImportDecompressesAnEmbeddedFont(t *testing.T) {
+	t.Parallel()
 	part := compressedFontPart(t)
 	header := binary.LittleEndian.Uint32(part[0:4]) - binary.LittleEndian.Uint32(part[4:8])
 	want, err := mtxutil.Decode(part[header:], pptxutil.MaxFontBytes)
@@ -233,6 +238,7 @@ func TestImportDecompressesAnEmbeddedFont(t *testing.T) {
 // A compressed font still answers to its license, and one that does not
 // decompress is named like any other font that could not be read.
 func TestImportLeavesOutACompressedFontItCannotUse(t *testing.T) {
+	t.Parallel()
 	part := compressedFontPart(t)
 	restricted := bytes.Clone(part)
 	binary.LittleEndian.PutUint16(restricted[32:], 0x0002)
@@ -263,6 +269,7 @@ func TestImportLeavesOutACompressedFontItCannotUse(t *testing.T) {
 }
 
 func TestImportStoresEachStyleOfAnEmbeddedFont(t *testing.T) {
+	t.Parallel()
 	b := deck(``)
 	embedFonts(b, "Lato")
 	rels := ""
@@ -304,6 +311,7 @@ func withLatoStyles(b pptxBuilder, regular, bold, italic, boldItalic []byte) {
 // A typeface that came across in part is named with the styles that did not,
 // one warning per reason, in everyday words.
 func TestImportNamesTheStyleOfAFontThatPartlyCameAcross(t *testing.T) {
+	t.Parallel()
 	b := deck(``)
 	withLatoStyles(b, sfntFont(0), sfntFont(0x0002), []byte("not a font at all"), sfntFont(0x0004))
 	doc, result := importPptx(t, b.zip(t), &mediaStore{})
@@ -333,6 +341,7 @@ func TestImportNamesTheStyleOfAFontThatPartlyCameAcross(t *testing.T) {
 // Nothing of the typeface came across: for one reason it is named alone, for
 // several each style is named under its own reason.
 func TestImportNamesAWholeFontOnlyWhenEveryStyleFailedTheSameWay(t *testing.T) {
+	t.Parallel()
 	restricted := sfntFont(0x0002)
 	b := deck(``)
 	withLatoStyles(b, restricted, restricted, restricted, restricted)

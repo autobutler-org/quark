@@ -45,6 +45,7 @@ func chartDeck(manyCategories int) string {
 }
 
 func TestExportWritesAChartAsASummaryAndATable(t *testing.T) {
+	t.Parallel()
 	p, result := export(t, chartDeck(600), nil)
 	slide := p.part(t, "ppt/slides/slide1.xml")
 	wellFormed(t, "slide1", slide)
@@ -73,6 +74,7 @@ func TestExportWritesAChartAsASummaryAndATable(t *testing.T) {
 }
 
 func TestImportReadsBackAChartTheExportWroteAsText(t *testing.T) {
+	t.Parallel()
 	p, _ := export(t, chartDeck(3), nil)
 	doc, result := importPptx(t, pptxBuilder(p).zip(t), nil)
 	group := elements(slides(doc)[0])[0]
@@ -118,6 +120,7 @@ const chartPart = `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/draw
 	`</c:barChart><c:catAx/><c:valAx/></c:plotArea></c:chart></c:chartSpace>`
 
 func TestImportReadsAPowerPointChartAsASummaryAndATable(t *testing.T) {
+	t.Parallel()
 	b := deck(chartFrame)
 	b["ppt/slides/_rels/slide1.xml.rels"] = rels(
 		[3]string{"rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"},
@@ -148,6 +151,7 @@ func TestImportReadsAPowerPointChartAsASummaryAndATable(t *testing.T) {
 }
 
 func TestImportSkipsAChartWhosePartIsMissing(t *testing.T) {
+	t.Parallel()
 	b := deck(chartFrame)
 	doc, result := importPptx(t, b.zip(t), nil)
 	for _, el := range elements(slides(doc)[0]) {

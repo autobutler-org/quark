@@ -9,6 +9,7 @@ import (
 )
 
 func TestPlainDescription(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, in, want string
 	}{
@@ -29,6 +30,7 @@ func TestPlainDescription(t *testing.T) {
 }
 
 func TestPlainDescriptionCapsOnARune(t *testing.T) {
+	t.Parallel()
 	got := PlainDescription(strings.Repeat("é", 10), 7)
 	if len(got) > 7 || !utf8.ValidString(got) {
 		t.Errorf("got %q (%d bytes), want valid UTF-8 of at most 7", got, len(got))
@@ -36,6 +38,7 @@ func TestPlainDescriptionCapsOnARune(t *testing.T) {
 }
 
 func TestReadOPFStripsDescriptionMarkup(t *testing.T) {
+	t.Parallel()
 	meta, err := ReadOPF(strings.NewReader(`<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>` +
 		`<dc:title>T</dc:title><dc:description>&lt;p&gt;First.&lt;/p&gt;&lt;p&gt;Second.&lt;/p&gt;</dc:description>` +
 		`</metadata></package>`))

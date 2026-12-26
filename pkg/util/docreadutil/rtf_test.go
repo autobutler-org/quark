@@ -51,6 +51,7 @@ func readTestdata(t *testing.T, name string) string {
 }
 
 func TestRTFLibreOfficeReport(t *testing.T) {
+	t.Parallel()
 	s, result := readRTFStream(t, readTestdata(t, "libreoffice-report.rtf"), Limits{})
 	if s.meta.Title != "Quarterly report" || s.meta.Format != FormatRTF {
 		t.Errorf("meta = %+v", s.meta)
@@ -114,6 +115,7 @@ func TestRTFLibreOfficeReport(t *testing.T) {
 }
 
 func TestRTFLibreOfficeNotes(t *testing.T) {
+	t.Parallel()
 	s, result := readRTFStream(t, readTestdata(t, "libreoffice-notes.rtf"), Limits{})
 	want := []string{"Body text with a note1 and more.", "omitted:image", " after image", "pageBreak:", "Second page", "Notes", "1The note text."}
 	if got := texts(s.blocks); !reflect.DeepEqual(got, want) {
@@ -125,6 +127,7 @@ func TestRTFLibreOfficeNotes(t *testing.T) {
 }
 
 func TestRTFWordStyle(t *testing.T) {
+	t.Parallel()
 	s, result := readRTFStream(t, readTestdata(t, "word-style.rtf"), Limits{})
 	want := []string{
 		"Word Heading", "Second level",
@@ -163,6 +166,7 @@ func TestRTFWordStyle(t *testing.T) {
 }
 
 func TestRTFUnicode(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		`\u8364?`:                     "€",
 		`\uc2 \u26085\'93\'fa!`:       "日!",
@@ -202,6 +206,7 @@ func TestRTFUnicode(t *testing.T) {
 }
 
 func TestRTFCodePages(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, src, want string }{
 		{"Windows-1252", `{\rtf1\ansi \'80\'93\'e9\'81}`, "€“é"},
 		{"the document's code page", `{\rtf1\ansi\ansicpg1251 \'cf\'f0\'e8}`, "При"},
@@ -231,6 +236,7 @@ func TestRTFCodePages(t *testing.T) {
 }
 
 func TestRTFRunFormatting(t *testing.T) {
+	t.Parallel()
 	s, _ := readRTFStream(t, rtfDoc(`n {\b b}{\b0 n}{\i i}{\ul u\ulnone n}{\uldb u}{\strike s}{\striked1 s}{\striked0 n}`+
 		`{\super p}{\sub d}{\super\nosupersub n}{\up6 p}{\dn4 d}{\up0 n}{\b\i\plain n}{\f2 c}{\v h}{\deleted x}{\b {\i bi}}\par`), Limits{})
 	want := []Run{
@@ -245,6 +251,7 @@ func TestRTFRunFormatting(t *testing.T) {
 }
 
 func TestRTFHeadings(t *testing.T) {
+	t.Parallel()
 	sheet := `{\stylesheet{\s0 Normal;}{\s1\outlinelevel0 Custom;}{\s2 heading 2;}{\s3 Heading 3,H3;}{\s4 Title;}{\cs5 heading 1;}{\*\cs6 heading 1;}{\s7\outlinelevel9 heading 1;}}`
 	s, _ := readRTFStream(t, rtfDoc(sheet+`\pard\s1 a\par\pard\s2 b\par\pard\s3 c\par\pard\s4 d\par\pard\s5 e\par\pard\s6 f\par\pard\s7 g\par`+
 		`\pard\outlinelevel2 h\par\pard\outlinelevel8 i\par\pard\s2\outlinelevel9 j\par\pard\s9 k\par`), Limits{})
@@ -260,6 +267,7 @@ func TestRTFHeadings(t *testing.T) {
 }
 
 func TestRTFLists(t *testing.T) {
+	t.Parallel()
 	s, _ := readRTFStream(t, rtfDoc(
 		`{\listtext\pard\plain\f1 \'b7\tab}\pard\ls1\ilvl0 a\par`+
 			`{\listtext\pard\plain 1.\tab}\pard\ls2 b\par`+
@@ -291,6 +299,7 @@ func TestRTFLists(t *testing.T) {
 }
 
 func TestRTFTables(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, body, want string }{
 		{"a plain table", `\trowd\cellx100\cellx200\pard\intbl a\cell b\cell\row\trowd\cellx100\cellx200\pard\intbl c\cell d\cell\row\pard after\par`,
 			`[[a(1,1) b(1,1)] [c(1,1) d(1,1)]] after`},
@@ -358,6 +367,7 @@ func tableShape(blocks []Block) string {
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func TestRTFNestedTablesFlattenPastTheDepthLimit(t *testing.T) {
+	t.Parallel()
 	body := `\trowd\cellx500\pard\intbl\itap2 deep\nestcell{\*\nesttableprops\trowd\cellx100\nestrow}\pard\intbl\cell\row`
 	s, _ := readRTFStream(t, rtfDoc(body), Limits{MaxTableDepth: 1})
 	if got := tableShape(s.blocks); got != `[[deep(1,1)]]` {
@@ -366,6 +376,7 @@ func TestRTFNestedTablesFlattenPastTheDepthLimit(t *testing.T) {
 }
 
 func TestRTFSkippedDestinations(t *testing.T) {
+	t.Parallel()
 	body := `{\*\unknown text {nested {deeper}} more}{\colortbl;\red1;}{\info{\author Someone}{\title  Two   words }}` +
 		`{\*\bkmkstart b}{\xe index entry}{\tc toc entry}{\*\datastore 0102}{\*\themedata 0304}` +
 		`{\*\shppict{\pict\pngblip 89504e47}}{\nonshppict{\pict\wmetafile8 0100}}` +
@@ -389,6 +400,7 @@ func TestRTFSkippedDestinations(t *testing.T) {
 }
 
 func TestRTFFields(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, field, link string }{
 		{"a web link", `HYPERLINK "https://example.com/x y"`, "https://example.com/x y"},
 		{"an unquoted link", `HYPERLINK http://example.com`, "http://example.com"},
@@ -415,6 +427,7 @@ func TestRTFFields(t *testing.T) {
 }
 
 func TestRTFNotes(t *testing.T) {
+	t.Parallel()
 	body := `One{\super\chftn}{\footnote\pard\plain{\super\chftn} First note.\par Second paragraph.}` +
 		` two{\super\chftn}{\footnote{\super\chftn} Second note{\footnote nested}.}\par` +
 		` custom{\footnote * Custom mark.}\par`
@@ -442,6 +455,7 @@ func TestRTFNotes(t *testing.T) {
 // footnote group becomes a level-1 Notes heading after the body, and a file
 // without one has no such heading.
 func TestRTFFootnoteLandsUnderNotesHeading(t *testing.T) {
+	t.Parallel()
 	s, _ := readRTFStream(t, rtfDoc(`Claim{\footnote\pard\plain Cited here.}\par After.\par`), Limits{})
 	want := []string{"Claim", "After.", "Notes", "Cited here."}
 	if got := texts(s.blocks); !reflect.DeepEqual(got, want) {
@@ -466,6 +480,7 @@ func TestRTFFootnoteLandsUnderNotesHeading(t *testing.T) {
 // TestRTFCommentLeftOutOfDocument pins that an annotation group, starred or
 // not, contributes none of its text to the blocks and only a warning.
 func TestRTFCommentLeftOutOfDocument(t *testing.T) {
+	t.Parallel()
 	for _, ann := range []string{`{\*\annotation Secret remark.}`, `{\annotation Secret remark.}`} {
 		s, result := readRTFStream(t, rtfDoc(`Before `+ann+`after.\par`), Limits{})
 		for _, b := range s.blocks {
@@ -483,6 +498,7 @@ func TestRTFCommentLeftOutOfDocument(t *testing.T) {
 }
 
 func TestRTFPageBreaks(t *testing.T) {
+	t.Parallel()
 	s, _ := readRTFStream(t, rtfDoc(`a\page b\par\pard\pagebb c\par\pard\pagebb\page d\par\pard{\footnote n\page m}\sect e\sect\sect`), Limits{})
 	want := []string{"a", "pageBreak:", "b", "pageBreak:", "c", "pageBreak:", "d", "e", "Notes", "nm"}
 	if got := texts(s.blocks); !reflect.DeepEqual(got, want) {
@@ -491,6 +507,7 @@ func TestRTFPageBreaks(t *testing.T) {
 }
 
 func TestRTFEmptyParagraphsAndCounts(t *testing.T) {
+	t.Parallel()
 	s, result := readRTFStream(t, rtfDoc(`\par one two\par\par three\line four\par`), Limits{})
 	if got := texts(s.blocks); !reflect.DeepEqual(got, []string{"", "one two", "", "three\nfour"}) {
 		t.Fatalf("blocks = %q", got)
@@ -501,6 +518,7 @@ func TestRTFEmptyParagraphsAndCounts(t *testing.T) {
 }
 
 func TestRTFReadsWhatAnUnfinishedFileHas(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]string{
 		`{\rtf1 a\par b`:                    {"a", "b"},
 		`{\rtf1 a{\b b`:                     {"ab"},
@@ -537,6 +555,7 @@ func TestRTFReadsWhatAnUnfinishedFileHas(t *testing.T) {
 }
 
 func TestRTFMalformed(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"", "plain text", `{\rtfx}`, `{\foo1 x}`, `\rtf1 x`, `{{\rtf1}}`, "<html>{\\rtf1}</html>", strings.Repeat(" ", 20) + `{\rtf1}`} {
 		out, _, err := convertRTF(t, src, OutputNDJSON, Limits{})
 		if !errors.Is(err, ErrMalformed) {
@@ -594,6 +613,7 @@ func TestRTFSkippedDataIsNeverHeld(t *testing.T) {
 }
 
 func TestRTFLimitsTruncate(t *testing.T) {
+	t.Parallel()
 	s, result := readRTFStream(t, rtfDoc(strings.Repeat(`word\par `, 100)), Limits{MaxBlocks: 10})
 	if len(s.blocks) != 10 || !s.end.Truncated || !result.Truncated || result.Blocks != 10 {
 		t.Errorf("block limit: %d blocks, end %+v", len(s.blocks), s.end)
@@ -665,6 +685,7 @@ func TestRTFTablesAndStylesAreBounded(t *testing.T) {
 }
 
 func TestRTFContextEndsTheConversion(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for _, src := range []string{rtfDoc(`x\par`), rtfDoc(`{\pict ` + strings.Repeat("00", 1<<16) + `}`)} {
@@ -676,6 +697,7 @@ func TestRTFContextEndsTheConversion(t *testing.T) {
 }
 
 func TestRTFWriteErrorsAreReturnedAsTheyAre(t *testing.T) {
+	t.Parallel()
 	src := rtfDoc(`x\par`)
 	for _, output := range []Output{OutputNDJSON, OutputDelta} {
 		e := newEmitter(ConvertParams{Format: FormatRTF, Output: output, Out: failingWriter{}})
@@ -686,6 +708,7 @@ func TestRTFWriteErrorsAreReturnedAsTheyAre(t *testing.T) {
 }
 
 func TestRTFDelta(t *testing.T) {
+	t.Parallel()
 	out, result, err := convertRTF(t, readTestdata(t, "word-style.rtf"), OutputDelta, Limits{})
 	if err != nil {
 		t.Fatal(err)

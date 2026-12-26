@@ -58,7 +58,12 @@ func TestNewUsernameIsNoNickname(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = tx.Rollback() }()
 	if err := db.New(tx).LockChatNames(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var blockerPID int
+	if err := tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&blockerPID); err != nil {
 		t.Fatal(err)
 	}
 	waiting := map[string]chan error{}
@@ -67,7 +72,25 @@ func TestNewUsernameIsNoNickname(t *testing.T) {
 		waiting[name] = answered
 		go func() { answered <- makeOne("bobby") }()
 	}
-	time.Sleep(300 * time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		// Clear tx's stats snapshot so pg_stat_activity stays fresh while
+		// tx plus the three blocked calls fill testMaxOpenConns.
+		if _, err := tx.ExecContext(ctx, `SELECT pg_stat_clear_snapshot()`); err != nil {
+			t.Fatal(err)
+		}
+		var blocked int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, blockerPID).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked == len(makeAccount) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of %d account creations blocked on chat name lock within 5s", blocked, len(makeAccount))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	for name, answered := range waiting {
 		if len(answered) != 0 {
 			t.Errorf("%s didn't wait for the lock", name)
