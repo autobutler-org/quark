@@ -87,11 +87,12 @@ background `URLSession` as one `PUT` of every byte the Quark lacks, so it keeps 
 app. The session accepts a self-signed certificate only when it matches the Quark's pin. Its answer waits on disk,
 and the next run writes the file to the ledger only when that answer carries the hash the phone read.
 
-A long background run on Android first calls `ConnectionController.connectForRun` (#5566): the home address, then
-remote access over a tailnet node of its own, unless remote access is paused on the phone. `endRun` stops that node
-on every way out, including Android taking the time back while it still connects. There is one node per process:
-`tsnetbridge` marks a run's node as a background one, so the app's own start closes it first and waits until it is
-gone, and ending the run never touches the app's node.
+A long background run, Android's or an iPhone's `BGProcessingTask` but not its short refresh, first calls
+`ConnectionController.connectForRun` (#5566, #5567): the home address, then remote access over a tailnet node of its
+own, unless remote access is paused on the phone. `endRun` stops that node on every way out, including the phone
+taking the time back while it still connects. There is one node per process: `tsnetbridge` marks a run's node as a
+background one, so the app's own start closes it first and waits until it is gone, and ending the run never touches
+the app's node.
 
 An original that is only in iCloud is left until everything on the phone is sent (#5570). Then, except in a refresh
 wake, the run has `PhoneICloudDownloads.swift` stream two at a time into temporary files over the
