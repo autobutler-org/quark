@@ -28,6 +28,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [isMuted] (#2427): whether this account's phones alert for the channel.
 ///
 /// With [onSearch] set, a search button sits before the settings (#2429),
+/// with [onNotices] a button (badged with [noticeCount] when > 0, and folded
+/// into the settings menu below 360dp so narrow screens never overflow) opens
+/// the channel's local system notices (#5551),
 /// with [onResources] a button (badged with [resourceCount] when > 0) opens
 /// the channel's standing resources (#5538), with [onPins] a button (badged
 /// with [pinCount] when > 0) opens the channel's pinned messages (#5498), and
@@ -38,7 +41,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `chat_channel_branches` on the side conversations button;
 /// `chat_channel_pins` and `chat_channel_pins_badge` on the pinned messages
 /// button; `chat_channel_resources` and `chat_channel_resources_badge` on the
-/// channel resources button; `chat_channel_search` on the search button;
+/// channel resources button; `chat_channel_notices` and
+/// `chat_channel_notices_badge` on the system notices button or menu item;
+/// `chat_channel_search` on the search button;
 /// `chat_channel_settings` on the settings button; `chat_channel_private` on
 /// the lock; `chat_channel_anonymous` on the anonymous mark;
 /// `chat_channel_retention_notice` on the auto-delete line;
@@ -59,6 +64,8 @@ class ChatChannelHeader extends StatelessWidget {
     this.onPins,
     this.resourceCount = 0,
     this.onResources,
+    this.noticeCount = 0,
+    this.onNotices,
     this.onBranches,
     this.onSearch,
     this.onEdit,
@@ -119,6 +126,13 @@ class ChatChannelHeader extends StatelessWidget {
   /// Opens the channel's standing resources sheet; null leaves the button out.
   final VoidCallback? onResources;
 
+  /// How many local system notices the channel holds; > 0 badges the notices
+  /// button (#5551).
+  final int noticeCount;
+
+  /// Opens the channel's local system notices sheet; null leaves the action out.
+  final VoidCallback? onNotices;
+
   /// Lists the channel's side conversations; null leaves the button out.
   final VoidCallback? onBranches;
 
@@ -157,12 +171,21 @@ class ChatChannelHeader extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 320;
-        return _buildRow(context, compact: compact);
+        final showNoticesInBar = constraints.maxWidth >= 360;
+        return _buildRow(
+          context,
+          compact: compact,
+          showNoticesInBar: showNoticesInBar,
+        );
       },
     );
   }
 
-  Widget _buildRow(BuildContext context, {required bool compact}) {
+  Widget _buildRow(
+    BuildContext context, {
+    required bool compact,
+    required bool showNoticesInBar,
+  }) {
     final tokens = QuarkTokens.of(context);
     final count = memberCount ?? 0;
     final subtitle = TextStyle(color: tokens.mutedForeground, fontSize: 12);
@@ -178,6 +201,20 @@ class ChatChannelHeader extends StatelessWidget {
                 resourceCount > 0
                     ? 'Channel resources ($resourceCount)'
                     : 'Channel resources',
+              ),
+            ),
+          ),
+      if (!showNoticesInBar)
+        if (onNotices case final onNotices?)
+          MenuItemButton(
+            key: const ValueKey('chat_channel_notices'),
+            onPressed: onNotices,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.notifications_outlined),
+              label: Text(
+                noticeCount > 0
+                    ? 'System notices ($noticeCount)'
+                    : 'System notices',
               ),
             ),
           ),
@@ -399,6 +436,31 @@ class ChatChannelHeader extends StatelessWidget {
                       key: const ValueKey('chat_channel_resources_badge'),
                       label: Text(
                         '$resourceCount',
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      backgroundColor: tokens.primary,
+                      textColor: tokens.primaryForeground,
+                    )
+                  : null,
+            ),
+        if (showNoticesInBar)
+          if (onNotices case final onNotices?)
+            QuarkBarIconButton(
+              key: const ValueKey('chat_channel_notices'),
+              icon: QuarkIcons.notifications_outlined,
+              tooltip: noticeCount > 0
+                  ? (noticeCount == 1
+                        ? 'System notices (1)'
+                        : 'System notices ($noticeCount)')
+                  : 'System notices',
+              onPressed: onNotices,
+              badge: noticeCount > 0
+                  ? Badge(
+                      key: const ValueKey('chat_channel_notices_badge'),
+                      label: Text(
+                        '$noticeCount',
                         style: const TextStyle(
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),

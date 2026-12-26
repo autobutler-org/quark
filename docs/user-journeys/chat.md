@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), asking to be brought back to a message with a private on-device reminder (#5500), and organizing channels into collapsible household areas (#3560).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), asking to be brought back to a message with a private on-device reminder (#5500), organizing channels into collapsible household areas (#3560), and receiving labeled local system notices in chat from the Quark itself (#3566).
 
 ---
 
@@ -2211,3 +2211,29 @@ messages from `bob`. She has never opened `garden` on this device.
 
 - Each channel holds up to 25 standing resources (`409` when full). The Quark stores zero plaintext paths, album ids, or titles in `chat_channel_resources`, and attaching an item never grants Files or Photos permissions ([`docs/chat-security.md`](../chat-security.md)).
 - Keys: `chat_channel_resources`, `chat_channel_resources_badge`, `channel_resources_attach`, `channel_resources_empty`, `channel_resources_count`, `channel_resources_capacity_notice`, `channel_resources_footer_hint`, `channel_resource_row_<id>`, `channel_resource_remove_<id>`, `channel_resource_unavailable_<id>`, `attach_resource_tab_files`, `attach_resource_tab_albums`.
+
+---
+
+### JN-CHAT-073: Receive labeled local system notices from the Quark and configure notice categories
+
+**Preconditions:** `ada` is a household admin, `carol` is a non-admin **Member** of `general` and not a member of a private channel `#ops`, and both have Chat open (JN-CHAT-001).
+
+**Steps:**
+
+1. As `ada`, open `general`, tap **System notices** in the channel header (or under **Channel settings** on a narrow screen), and tap **Notice settings**.
+2. Turn on **Post local Quark notices in chat**, leave **Target channel** on `# general (default)`, turn off **Sharing**, leaving **Backups**, **Updates**, and **Calendar** on, and tap **Save**.
+3. Run a snapshot backup to completion on the Quark, and update a public share link in Files.
+4. Watch `general` on `carol`'s open app, tap the latest-notice banner above the messages, and inspect the notice list.
+5. As `ada`, open **Notice settings** again, switch **Target channel** to private `#ops`, save, and trigger a staged system update check.
+
+**Expected result:**
+
+- In steps 1–2 `ada` sees **Notice settings** while `carol` does not. Direct messages and anonymous channels never appear as target channel options and never offer system notices.
+- In step 3 the completed snapshot backup posts one local system notice to `general` and announces `chat_system_notice` to `general`'s readers; the public share link change posts nothing because **Sharing** is turned off. Repeated identical events within 15 minutes are deduplicated, and a channel never receives more than 20 system notices in an hour.
+- In step 4 `carol` sees a subtle latest-notice banner above the timeline reading `Snapshot backup completed…` with `System notice · Not end-to-end encrypted`. Tapping the banner opens **System notices**, where each notice card shows its category icon (`Backups`, `Updates`, `Sharing`, or `Calendar`), summary, timestamp, and `System notice · Not end-to-end encrypted`, visually distinct from member chat bubbles.
+- In step 5 the staged update notice lands only in `#ops` and reaches only accounts holding `read_messages` on `#ops`; `carol` hears nothing and does not learn `#ops`'s name.
+
+**Notes:**
+
+- Local system notices live in `chat_system_notices` outside `chat_messages`, have no inbound webhook or external HTTP POST route, never carry private file paths, share tokens, passwords, or private calendar titles, and are swept after 90 days (or sooner when the channel's `retentionDays` is shorter) ([`docs/chat-security.md`](../chat-security.md)).
+- Keys: `chat_channel_notices`, `chat_channel_notices_badge`, `chat_system_notice_banner`, `chat_system_notice_banner_badge`, `chat_system_notice_banner_dismiss`, `chat_system_notices_settings`, `chat_system_notices_info`, `chat_system_notices_empty`, `chat_system_notices_load_older`, `system_notice_row_<id>`, `system_notice_badge_<id>`, `chat_notice_settings_enabled`, `chat_notice_settings_channel`, `chat_notice_settings_category_backup`, `chat_notice_settings_category_updates`, `chat_notice_settings_category_sharing`, `chat_notice_settings_category_calendar`, `chat_notice_settings_save`, `chat_notice_settings_cancel`.

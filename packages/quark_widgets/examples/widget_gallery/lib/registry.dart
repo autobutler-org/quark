@@ -8946,6 +8946,91 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkChatSystemNoticeList',
+    group: 'Chat',
+    build: (context, log) {
+      const notices = [
+        ChatSystemNoticeItem(
+          id: 'n1',
+          category: ChatSystemNoticeCategory.backup,
+          summary: 'Snapshot backup completed (412 files copied).',
+          formattedTime: 'Today · 09:15',
+        ),
+        ChatSystemNoticeItem(
+          id: 'n2',
+          category: ChatSystemNoticeCategory.updates,
+          summary: 'System update v0.9.4 is staged and ready to apply.',
+          formattedTime: 'Yesterday · 03:02',
+        ),
+        ChatSystemNoticeItem(
+          id: 'n3',
+          category: ChatSystemNoticeCategory.sharing,
+          summary: 'A public share link was updated.',
+          formattedTime: 'Dec 24 · 17:40',
+        ),
+        ChatSystemNoticeItem(
+          id: 'n4',
+          category: ChatSystemNoticeCategory.calendar,
+          summary: 'The household calendar was updated.',
+          formattedTime: 'Dec 23 · 11:05',
+        ),
+      ];
+      return Wrap(
+        spacing: 24,
+        runSpacing: 24,
+        children: [
+          SizedBox(
+            width: 360,
+            height: 480,
+            child: QuarkChatSystemNoticeList(
+              notices: notices,
+              canManage: true,
+              hasMore: true,
+              onOpenSettings: () =>
+                  log('QuarkChatSystemNoticeList.onOpenSettings()'),
+              onLoadOlder: () => log('QuarkChatSystemNoticeList.onLoadOlder()'),
+            ),
+          ),
+          const SizedBox(
+            width: 360,
+            height: 360,
+            child: QuarkChatSystemNoticeList(notices: []),
+          ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkChatNoticeSettingsForm',
+    group: 'Chat',
+    build: (context, log) {
+      const channels = [
+        ChatNoticeChannelOption(id: '1', name: 'general', isDefault: true),
+        ChatNoticeChannelOption(id: '2', name: 'household-ops'),
+      ];
+      return SizedBox(
+        width: 400,
+        child: QuarkChatNoticeSettingsForm(
+          enabled: true,
+          selectedChannelId: '1',
+          channels: channels,
+          categories: const ChatNoticeCategoriesData(sharing: false),
+          onEnabledChanged: (v) =>
+              log('QuarkChatNoticeSettingsForm.onEnabledChanged($v)'),
+          onChannelChanged: (id) =>
+              log('QuarkChatNoticeSettingsForm.onChannelChanged($id)'),
+          onCategoriesChanged: (c) => log(
+            'QuarkChatNoticeSettingsForm.onCategoriesChanged('
+            'backup=${c.backup}, updates=${c.updates}, '
+            'sharing=${c.sharing}, calendar=${c.calendar})',
+          ),
+          onCancel: () => log('QuarkChatNoticeSettingsForm.onCancel()'),
+          onSave: () => log('QuarkChatNoticeSettingsForm.onSave()'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBranchPanel',
     group: 'Chat',
     build: (context, log) {

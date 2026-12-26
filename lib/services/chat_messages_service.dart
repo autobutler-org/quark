@@ -7,9 +7,11 @@ import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
+import 'package:quark/models/chat_system_notice.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart' show ChatNoticeCategoriesData;
 
 /// The chat message routes (#2418): paging a channel's messages, posting
 /// one, editing one (#2426), and deleting one; reacting to one and taking a reaction back
@@ -640,6 +642,70 @@ class ChatMessagesService with AuthenticatedService {
     );
     throwUnlessOk(response, 'close poll $messageId');
     return ChatPoll.fromJson(_json(response));
+  }
+
+  /// Pages channel [channelId]'s local system notices (#3566, #5551), newest
+  /// first, up to 100 per page. Each notice is explicitly unencrypted.
+  ///
+  /// api: GET /api/v0/chat/channels/{id}/notices
+  static Future<
+    ({List<ChatSystemNotice> notices, int? nextBefore, bool encrypted})
+  >
+  listChannelNotices(int channelId, {int? before, int? limit}) async {
+    final query = <String, String>{
+      if (before != null && before > 0) 'before': '$before',
+      if (limit != null && limit > 0) 'limit': '$limit',
+    };
+    final response = await instance.authenticatedGet(
+      _channelUri(channelId, query.isEmpty ? null : query, 'notices'),
+    );
+    throwUnlessOk(response, 'list system notices of channel $channelId');
+    final body = _json(response);
+    return (
+      notices: [
+        for (final n in body['notices'] as List? ?? const [])
+          ChatSystemNotice.fromJson(n as Map<String, dynamic>),
+      ],
+      nextBefore: (body['nextBefore'] as num?)?.toInt(),
+      encrypted: body['encrypted'] as bool? ?? false,
+    );
+  }
+
+  /// Reads household local system notice settings (#3566, #5551).
+  ///
+  /// api: GET /api/v0/chat/notices/settings
+  static Future<ChatSystemNoticeSettings> fetchNoticeSettings() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/chat/notices/settings'),
+    );
+    throwUnlessOk(response, 'fetch chat system notice settings');
+    return ChatSystemNoticeSettings.fromJson(_json(response));
+  }
+
+  /// Updates household local system notice settings (#3566, #5551). Admin only.
+  ///
+  /// api: PUT /api/v0/chat/notices/settings
+  static Future<ChatSystemNoticeSettings> updateNoticeSettings({
+    required bool enabled,
+    required int channelId,
+    required ChatNoticeCategoriesData categories,
+  }) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('/api/v0/chat/notices/settings'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'enabled': enabled,
+        'channelId': channelId,
+        'categories': {
+          'backup': categories.backup,
+          'updates': categories.updates,
+          'sharing': categories.sharing,
+          'calendar': categories.calendar,
+        },
+      }),
+    );
+    throwUnlessOk(response, 'update chat system notice settings');
+    return ChatSystemNoticeSettings.fromJson(_json(response));
   }
 
   /// api: none
