@@ -1233,6 +1233,8 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
 2. Plug the phone in on Wi-Fi overnight with Quark closed.
 3. In Settings > Phone backup, turn on **Only while charging**, unplug the phone, and wait with Quark closed.
 4. Take a long video, open Quark until the Photos line shows the run has started, then leave it.
+5. With remote access set up on this phone (JN-ST-011), repeat step 2 away from home, on somebody else's Wi-Fi.
+6. Pause remote access on this phone and repeat step 5.
 
 **Expected result:**
 
@@ -1246,11 +1248,16 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
 - **Wi-Fi only** holds in the background too: on mobile data nothing is sent.
 - Step 4: a large video keeps uploading after Quark leaves the screen. The next run records it as backed up once
   the Quark has confirmed its checksum, and does not send it again.
+- Step 5: the longer run looks for the Quark at home first, then connects over remote access, backs up, and
+  disconnects when it ends or iPhone takes the time back. The short wakes of step 1 only look at home.
+- Step 6: nothing is sent until the phone is home again or remote access is turned back on.
 
 **Notes:**
 
 - A run never starts while another is going. Opening Quark during a background run ends the background one before
   its next file.
+- Opening Quark while a background run is connected over remote access closes the run's connection and starts the
+  app's own. The phone never holds two at once.
 - A large video goes on uploading only over the Quark's home address. Over remote access it waits for Quark to be
   open.
 
