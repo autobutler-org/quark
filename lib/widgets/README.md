@@ -183,6 +183,11 @@ lib/widgets/
     chat_pinned_list_sheet.dart the open channel's pinned messages (#5498) as
                                 a QuarkPinnedMessageList fed from
                                 ChatPinsController; reads Errors
+    chat_manage_areas_sheet.dart
+                                hosts QuarkManageAreasList around
+                                ChatController to create, rename, reorder and
+                                confirm deleting household areas (#5536); reads
+                                Errors
     chat_saved_list_sheet.dart  this account's saved messages (#3562) as a
                                 QuarkSavedMessageList fed from
                                 ChatSavedController; reads Errors

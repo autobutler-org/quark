@@ -574,4 +574,122 @@ void main() {
       'Dec 20, 2025',
     );
   });
+
+  testBothViewports(
+    'groups channels into collapsible areas with ungrouped first and badges when collapsed',
+    (tester, size) async {
+      final toggled = <String>[];
+      var managedTapped = 0;
+      await pumpAt(
+        tester,
+        QuarkChannelList(
+          serverName: 'Home',
+          canManageAreas: true,
+          onManageAreas: () => managedTapped++,
+          onToggleAreaCollapsed: toggled.add,
+          areas: const [
+            ChatChannelAreaItem(id: 'home', name: 'Household'),
+            ChatChannelAreaItem(id: 'kids', name: 'Kids', isCollapsed: true),
+            ChatChannelAreaItem(id: 'empty', name: 'Projects'),
+          ],
+          channels: const [
+            ChatChannelItem(id: 'general', name: 'general'),
+            ChatChannelItem(id: 'bills', name: 'bills', areaId: 'home'),
+            ChatChannelItem(
+              id: 'school',
+              name: 'school',
+              areaId: 'kids',
+              unreadCount: 4,
+              mentionCount: 1,
+            ),
+            ChatChannelItem(id: 'random', name: 'random'),
+          ],
+        ),
+        size: size,
+      );
+
+      // Ungrouped channels render above every area header.
+      final generalY = tester
+          .getTopLeft(find.byKey(const ValueKey('channel_tile_general')))
+          .dy;
+      final randomY = tester
+          .getTopLeft(find.byKey(const ValueKey('channel_tile_random')))
+          .dy;
+      final homeHeaderY = tester
+          .getTopLeft(find.byKey(const ValueKey('chat_area_header_home')))
+          .dy;
+      final billsY = tester
+          .getTopLeft(find.byKey(const ValueKey('channel_tile_bills')))
+          .dy;
+      final kidsHeaderY = tester
+          .getTopLeft(find.byKey(const ValueKey('chat_area_header_kids')))
+          .dy;
+      expect(generalY, lessThan(randomY));
+      expect(randomY, lessThan(homeHeaderY));
+      expect(homeHeaderY, lessThan(billsY));
+      expect(billsY, lessThan(kidsHeaderY));
+
+      // Collapsed area hides its channel tile and shows mention + unread badges.
+      expect(find.byKey(const ValueKey('channel_tile_school')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat_area_mention_kids')),
+          matching: find.text('@1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat_area_unread_kids')),
+          matching: find.text('4'),
+        ),
+        findsOneWidget,
+      );
+
+      // Manager sees empty area header and Manage areas button.
+      expect(
+        find.byKey(const ValueKey('chat_area_header_empty')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('chat_manage_areas')));
+      await tester.tap(find.byKey(const ValueKey('chat_area_header_kids')));
+      expect(managedTapped, 1);
+      expect(toggled, ['kids']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testBothViewports(
+    'hides empty areas and management controls for ordinary readers',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        const QuarkChannelList(
+          serverName: 'Home',
+          canManageAreas: false,
+          areas: [
+            ChatChannelAreaItem(id: 'empty', name: 'Empty Area'),
+            ChatChannelAreaItem(id: 'kids', name: 'Kids'),
+          ],
+          channels: [
+            ChatChannelItem(id: 'general', name: 'general'),
+            ChatChannelItem(id: 'school', name: 'school', areaId: 'kids'),
+          ],
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(const ValueKey('chat_manage_areas')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('chat_area_header_empty')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('chat_area_header_kids')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('channel_tile_school')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

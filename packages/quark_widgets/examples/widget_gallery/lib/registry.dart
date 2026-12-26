@@ -8949,7 +8949,28 @@ final List<GalleryEntry> registry = [
           height: 320,
           child: QuarkChannelList(
             serverName: 'As an admin',
-            channels: galleryChatChannels,
+            channels: [
+              ...galleryChatChannels,
+              const ChatChannelItem(
+                id: 'school',
+                name: 'school',
+                areaId: 'kids',
+                unreadCount: 2,
+              ),
+            ],
+            areas: const [
+              ChatChannelAreaItem(id: 'kids', name: 'Kids'),
+              ChatChannelAreaItem(
+                id: 'projects',
+                name: 'Projects',
+                isCollapsed: true,
+                unreadCount: 1,
+              ),
+            ],
+            canManageAreas: true,
+            onToggleAreaCollapsed: (id) =>
+                log('QuarkChannelList.onToggleAreaCollapsed($id)'),
+            onManageAreas: () => log('QuarkChannelList.onManageAreas()'),
             otherChannels: const [
               ChatChannelItem(id: 'payroll', name: 'payroll', isPrivate: true),
             ],
@@ -9007,12 +9028,38 @@ final List<GalleryEntry> registry = [
       initialTopic: 'Mockups and reviews',
       nameMaxLength: 64,
       topicMaxLength: 512,
+      areas: const [
+        ChatChannelAreaItem(id: '1', name: 'Home'),
+        ChatChannelAreaItem(id: '2', name: 'Projects'),
+      ],
+      selectedAreaId: '2',
+      onAreaChanged: (areaId) =>
+          log('QuarkChannelDialog.onAreaChanged($areaId)'),
       showHistory: false,
       onShowHistoryChanged: (show) =>
           log('QuarkChannelDialog.onShowHistoryChanged($show)'),
       onSubmit: (name, topic) =>
           log('QuarkChannelDialog.onSubmit($name, $topic)'),
       onCancel: () => log('QuarkChannelDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkManageAreasList',
+    group: 'Chat',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: QuarkManageAreasList(
+        areas: const [
+          ChatChannelAreaItem(id: '1', name: 'Home'),
+          ChatChannelAreaItem(id: '2', name: 'Kids'),
+          ChatChannelAreaItem(id: '3', name: 'Projects'),
+        ],
+        onCreate: () => log('QuarkManageAreasList.onCreate()'),
+        onRename: (a) => log('QuarkManageAreasList.onRename(${a.id})'),
+        onMoveUp: (id) => log('QuarkManageAreasList.onMoveUp($id)'),
+        onMoveDown: (id) => log('QuarkManageAreasList.onMoveDown($id)'),
+        onDelete: (a) => log('QuarkManageAreasList.onDelete(${a.id})'),
+      ),
     ),
   ),
   GalleryEntry(

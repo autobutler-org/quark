@@ -2270,6 +2270,17 @@ abstract final class Errors {
       ? chatChannelNameTaken
       : message(error, action);
 
+  /// A household chat area name another area already has, ignoring case (#3560).
+  static const String chatAreaNameTaken =
+      'An area with that name already exists. Pick another name.';
+
+  /// A failed household chat area create or rename. A 409 gets
+  /// [chatAreaNameTaken]; anything else is as [message] words it for [action].
+  static String chatArea(Object? error, String action) =>
+      error is ApiException && error.statusCode == 409
+      ? chatAreaNameTaken
+      : message(error, action);
+
   /// An alias someone else in the anonymous channel already goes by (#2949).
   static const String chatAliasTaken =
       'Someone in this channel already goes by that name. Pick another one.';

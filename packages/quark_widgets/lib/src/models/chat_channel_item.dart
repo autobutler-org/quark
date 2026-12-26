@@ -22,6 +22,7 @@ class ChatChannelItem {
     this.isOnline = false,
     this.preview,
     this.lastActivity,
+    this.areaId,
   });
 
   /// The channel's id on the Quark, and what callbacks carry.
@@ -64,6 +65,10 @@ class ChatChannelItem {
   /// (#4675). Null draws nothing.
   final DateTime? lastActivity;
 
+  /// The id of the household area this channel sits in (#3560), or null when
+  /// ungrouped.
+  final String? areaId;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -77,6 +82,7 @@ class ChatChannelItem {
           other.isOnline == isOnline &&
           other.preview == preview &&
           other.lastActivity == lastActivity &&
+          other.areaId == areaId &&
           setEquals(other.permissions, permissions);
 
   @override
@@ -90,6 +96,7 @@ class ChatChannelItem {
     isOnline,
     preview,
     lastActivity,
+    areaId,
     Object.hashAllUnordered(permissions ?? const <ChatPermission>{}),
   );
 }

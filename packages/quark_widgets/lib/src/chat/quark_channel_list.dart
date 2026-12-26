@@ -3,38 +3,50 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/empty_state_widget.dart';
 import '../core/quark_loader.dart';
+import '../models/chat_channel_area_item.dart';
 import '../models/chat_channel_item.dart';
 import '../theme/quark_tokens.dart';
+import 'quark_channel_list/chat_channel_area_header.dart';
 import 'quark_channel_list/chat_channel_list_heading.dart';
 import 'quark_channel_list/chat_channel_tile.dart';
 
-/// A chat server's channels under the server's name, the open one
-/// highlighted, the private ones marked with a lock, and each one with a
-/// [ChatChannelItem.unreadCount] above zero in bold with the count in a pill
-/// at its end (`99+` above 99), after an `@` pill counting the ones that
-/// mention the signed-in account when [ChatChannelItem.mentionCount] is above
-/// zero. [directMessages], the conversations named for their people (#2423),
-/// follow under "Direct messages", one with someone online in it
-/// ([ChatChannelItem.isOnline], #4636) marked with a dot and the label
-/// "Online", and [otherChannels], the ones an admin
-/// manages without being in them, under their own heading.
+/// A chat server's channels under the server's name, grouped into optional
+/// collapsible household [areas] (#3560) with ungrouped channels (`general`
+/// first) always at the top, the open one highlighted, the private ones marked
+/// with a lock, and each one with a [ChatChannelItem.unreadCount] above zero
+/// in bold with the count in a pill at its end (`99+` above 99), after an `@`
+/// pill counting the ones that mention the signed-in account when
+/// [ChatChannelItem.mentionCount] is above zero. [directMessages], the
+/// conversations named for their people (#2423), follow under "Direct
+/// messages", one with someone online in it ([ChatChannelItem.isOnline],
+/// #4636) marked with a dot and the label "Online", and [otherChannels], the
+/// ones an admin manages without being in them, under their own heading.
 ///
 /// Which channel is open is the caller's: [selectedChannelId] in, [onSelect]
-/// out. Loading, the error and the empty list are the caller's to decide too,
-/// and each renders on its own under the server name. The list fills its
-/// parent and scrolls on its own, so it sits in a pane or a drawer.
+/// out. Collapsing an area is per-reader via [onToggleAreaCollapsed]; non-managers
+/// ([canManageAreas] false) never see an empty area header, while managers see
+/// empty areas and an unobtrusive "Manage areas" action ([onManageAreas]).
+/// Loading, the error and the empty list are the caller's to decide too, and
+/// each renders on its own under the server name. The list fills its parent
+/// and scrolls on its own, so it sits in a pane or a drawer.
 ///
-/// Key prefixes: `channel_list_header` on the server name,
-/// `channel_list_dm_header` on the direct messages' heading,
-/// `channel_list_other_header` on the other channels' heading,
-/// `channel_tile_<id>` on each channel, `channel_unread_<id>` on a
-/// channel's unread count, `channel_mention_<id>` on its unread
-/// mentions, and `channel_online_<id>` on a direct message's online badge.
+/// Key prefixes: `channel_list_header` on the server name, `chat_manage_areas`
+/// on the area management action, `chat_area_header_<id>` on each area's
+/// collapsible header, `chat_area_unread_<id>` and `chat_area_mention_<id>` on
+/// a collapsed area's badges, `channel_list_dm_header` on the direct messages'
+/// heading, `channel_list_other_header` on the other channels' heading,
+/// `channel_tile_<id>` on each channel, `channel_unread_<id>` on a channel's
+/// unread count, `channel_mention_<id>` on its unread mentions, and
+/// `channel_online_<id>` on a direct message's online badge.
 ///
 /// ```dart
 /// QuarkChannelList(
 ///   serverName: controller.serverName,
 ///   channels: controller.channels,
+///   areas: controller.areas,
+///   canManageAreas: controller.canManageAreas,
+///   onToggleAreaCollapsed: controller.toggleAreaCollapsed,
+///   onManageAreas: openManageAreas,
 ///   directMessages: controller.directMessages,
 ///   selectedChannelId: controller.channelId,
 ///   isLoading: controller.isLoadingChannels,
@@ -47,6 +59,10 @@ class QuarkChannelList extends StatelessWidget {
   const QuarkChannelList({
     required this.serverName,
     required this.channels,
+    this.areas = const [],
+    this.canManageAreas = false,
+    this.onToggleAreaCollapsed,
+    this.onManageAreas,
     this.directMessages = const [],
     this.otherChannels = const [],
     this.selectedChannelId,
@@ -62,6 +78,21 @@ class QuarkChannelList extends StatelessWidget {
 
   /// The channels, in the order they are shown.
   final List<ChatChannelItem> channels;
+
+  /// Named household areas in display order (#3560). Ungrouped channels render
+  /// above every area.
+  final List<ChatChannelAreaItem> areas;
+
+  /// Whether the signed-in account can create, rename, reorder and delete
+  /// household areas (#3560). When false, areas with zero channels in
+  /// [channels] are hidden.
+  final bool canManageAreas;
+
+  /// Called with an area's id when its collapsible header is tapped.
+  final ValueChanged<String>? onToggleAreaCollapsed;
+
+  /// Opens area management when [canManageAreas] is true.
+  final VoidCallback? onManageAreas;
 
   /// Direct messages, listed apart under "Direct messages", each drawn with a
   /// person and named for the people in it. Empty shows no heading.
@@ -93,29 +124,58 @@ class QuarkChannelList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    final theme = Theme.of(context);
     final error = this.error;
     final onSelect = this.onSelect;
-    final sections = [
-      (null, '', channels),
+    final onManageAreas = this.onManageAreas;
+    final knownAreaIds = {for (final a in areas) a.id};
+    final ungrouped = [
+      for (final c in channels)
+        if (c.areaId == null || !knownAreaIds.contains(c.areaId)) c,
+    ];
+    final trailingSections = [
       ('channel_list_dm_header', 'Direct messages', directMessages),
       ('channel_list_other_header', 'Other channels', otherChannels),
     ];
+    final hasVisibleManagedAreas = canManageAreas && areas.isNotEmpty;
 
     return ListView(
       padding: EdgeInsets.all(tokens.spacingSm),
       children: [
         Padding(
           key: const ValueKey('channel_list_header'),
-          padding: EdgeInsets.all(tokens.spacingSm),
-          child: Text(
-            serverName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: tokens.foreground,
-              fontWeight: FontWeight.w600,
-            ),
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spacingSm,
+            vertical: tokens.spacingXs,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: tokens.spacingXs),
+                  child: Text(
+                    serverName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tokens.foreground,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              if (canManageAreas && onManageAreas != null)
+                IconButton(
+                  key: const ValueKey('chat_manage_areas'),
+                  tooltip: 'Manage areas',
+                  icon: Icon(
+                    QuarkIcons.arrange,
+                    size: 18,
+                    color: tokens.secondaryForeground,
+                  ),
+                  onPressed: onManageAreas,
+                ),
+            ],
           ),
         ),
         if (isLoading)
@@ -128,19 +188,25 @@ class QuarkChannelList extends StatelessWidget {
             padding: EdgeInsets.all(tokens.spacingMd),
             child: Text(error, style: TextStyle(color: tokens.error)),
           )
-        else if (channels.isEmpty && directMessages.isEmpty)
+        else if (channels.isEmpty &&
+            directMessages.isEmpty &&
+            !hasVisibleManagedAreas)
           const EmptyStateWidget(
             icon: QuarkIcons.forum_outlined,
             headline: 'No channels yet',
           )
-        else
-          for (final (headingKey, heading, items) in sections)
+        else ...[
+          for (final channel in ungrouped)
+            ChatChannelTile(
+              channel: channel,
+              isSelected: channel.id == selectedChannelId,
+              onSelect: onSelect,
+              householdEmoji: householdEmoji,
+            ),
+          for (final area in areas) ..._buildAreaSection(area),
+          for (final (headingKey, heading, items) in trailingSections)
             if (items.isNotEmpty) ...[
-              if (headingKey != null)
-                ChatChannelListHeading(
-                  key: ValueKey(headingKey),
-                  label: heading,
-                ),
+              ChatChannelListHeading(key: ValueKey(headingKey), label: heading),
               for (final channel in items)
                 ChatChannelTile(
                   channel: channel,
@@ -149,7 +215,40 @@ class QuarkChannelList extends StatelessWidget {
                   householdEmoji: householdEmoji,
                 ),
             ],
+        ],
       ],
     );
+  }
+
+  List<Widget> _buildAreaSection(ChatChannelAreaItem area) {
+    final areaChannels = [
+      for (final c in channels)
+        if (c.areaId == area.id) c,
+    ];
+    if (!canManageAreas && areaChannels.isEmpty) {
+      return const [];
+    }
+    final unread =
+        area.unreadCount ??
+        areaChannels.fold<int>(0, (sum, c) => sum + c.unreadCount);
+    final mentions =
+        area.mentionCount ??
+        areaChannels.fold<int>(0, (sum, c) => sum + c.mentionCount);
+    return [
+      ChatChannelAreaHeader(
+        area: area,
+        unreadCount: unread,
+        mentionCount: mentions,
+        onToggle: onToggleAreaCollapsed,
+      ),
+      if (!area.isCollapsed)
+        for (final channel in areaChannels)
+          ChatChannelTile(
+            channel: channel,
+            isSelected: channel.id == selectedChannelId,
+            onSelect: onSelect,
+            householdEmoji: householdEmoji,
+          ),
+    ];
   }
 }
