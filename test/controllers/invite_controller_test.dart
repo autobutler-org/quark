@@ -25,6 +25,8 @@ void main() {
     String? notice,
   ) async => initial;
 
+  Future<bool?> unusedAsker() async => false;
+
   group('InviteController', () {
     test(
       'walks end-to-end from invitation link to signed-in phone with photo backup on and lands in Photos',
@@ -83,7 +85,7 @@ void main() {
             connectionNotifier.notifyListeners();
           },
           supportsPhoneBackup: () => true,
-          enablePhoneBackup: ({required pick}) async {
+          enablePhoneBackup: ({required pick, required askMobileData}) async {
             backupEnabled = true;
             backupRunning = true;
             backupStatusText = 'Backing up 12 of 480';
@@ -128,7 +130,10 @@ void main() {
         expect(controller.finished, isFalse);
 
         // Step 3: one-tap photo backup -> enabled with plain progress message.
-        await controller.enablePhotoBackup(pick: unusedPicker);
+        await controller.enablePhotoBackup(
+          pick: unusedPicker,
+          askMobileData: unusedAsker,
+        );
         expect(controller.backupEnabled, isTrue);
         expect(controller.isBackupRunning, isTrue);
         expect(controller.backupStatusText, 'Backing up 12 of 480');
@@ -311,7 +316,7 @@ void main() {
           acceptSession: (_) async {},
           triggerRemoteAccess: () async {},
           supportsPhoneBackup: () => true,
-          enablePhoneBackup: ({required pick}) async {},
+          enablePhoneBackup: ({required pick, required askMobileData}) async {},
           phoneBackupListenable: ChangeNotifier(),
           connectionListenable: ChangeNotifier(),
           readBackupEnabled: () => false,
@@ -326,7 +331,10 @@ void main() {
         await controller.submitPassword('sunny morning 2026');
         controller.setPhraseAcknowledged(true);
         await controller.continueFromPhrase();
-        await controller.enablePhotoBackup(pick: unusedPicker);
+        await controller.enablePhotoBackup(
+          pick: unusedPicker,
+          askMobileData: unusedAsker,
+        );
 
         expect(controller.backupEnabled, isFalse);
         expect(

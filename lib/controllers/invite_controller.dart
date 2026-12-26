@@ -24,7 +24,10 @@ typedef AcceptInvitationFn =
     });
 typedef AcceptSessionFn = Future<void> Function(LoginResult result);
 typedef EnablePhoneBackupFn =
-    Future<void> Function({required PhoneBackupDevicePicker pick});
+    Future<void> Function({
+      required PhoneBackupDevicePicker pick,
+      required PhoneBackupMobileDataAsker askMobileData,
+    });
 
 /// State behind the invited family member's first-minute onboarding flow
 /// (#4450):
@@ -72,8 +75,9 @@ class InviteController extends ChangeNotifier with SafeNotifier {
        _supportsPhoneBackup = supportsPhoneBackup,
        _enablePhoneBackup =
            enablePhoneBackup ??
-           (({required pick}) =>
-               PhoneBackupController.instance.setEnabled(true, pick: pick)),
+           (({required pick, required askMobileData}) => PhoneBackupController
+               .instance
+               .setEnabled(true, pick: pick, askMobileData: askMobileData)),
        _phoneBackupListenable =
            phoneBackupListenable ?? PhoneBackupController.instance,
        _readBackupEnabled =
@@ -373,16 +377,18 @@ class InviteController extends ChangeNotifier with SafeNotifier {
 
   /// Turns on phone photo backup with a single tap (#4162, #4450) and keeps
   /// this step open to show the plain progress message until the user taps
-  /// **Go to Photos**.
+  /// **Go to Photos**. [askMobileData] asks once whether backup may use
+  /// mobile data (#5565).
   Future<void> enablePhotoBackup({
     required PhoneBackupDevicePicker pick,
+    required PhoneBackupMobileDataAsker askMobileData,
   }) async {
     if (_isSubmitting) return;
     _isSubmitting = true;
     _backupError = null;
     notifyListeners();
     try {
-      await _enablePhoneBackup(pick: pick);
+      await _enablePhoneBackup(pick: pick, askMobileData: askMobileData);
       if (isDisposed) return;
       if (_readBackupAccessDenied()) {
         _backupError = const MessageException(PhoneBackupText.noAccess);

@@ -895,7 +895,8 @@ systemd, as on the NixOS appliance, or in a container with a restart policy and 
 **Steps:**
 
 1. Navigate to `/settings/device` and find **Phone backup**.
-2. Turn on **Back up this phone** and answer the phone's question about photo access.
+2. Turn on **Back up this phone**, answer the phone's question about photo access, then answer **Also use mobile data
+   when you're away?**
 3. Read **Storage device** and tap it to choose another.
 4. Change **Phone name** and press done.
 5. Turn **Wi-Fi only** off, then on again.
@@ -907,6 +908,11 @@ systemd, as on the NixOS appliance, or in a container with a restart policy and 
 - Step 2 asks the phone for access to the whole photo library. Allowed, the switch turns on, the rows of steps 3
   to 5 appear, and a backup run starts (JN-PH-032). Refused, the switch stays off and the section says Quark isn't
   allowed to see the photos.
+- The first time backup is turned on for an account on this phone, step 2 asks **Also use mobile data when you're
+  away?** and says "Photos and videos can use a lot of data. You can change this later in Settings." Nothing is
+  uploaded until it is answered. **Use mobile data** turns **Wi-Fi only** off. **Wi-Fi only**, or closing the
+  question, keeps it on. It is not asked again after a restart or when backup is turned off and on, nor of an account
+  whose backup was already on when this was added (#5565).
 - With access to only some photos, the section says "Only the photos you allowed Quark to see will be backed up."
   and **Change which photos** opens the phone's own picker.
 - The storage device is chosen the way an upload's is (JN-PH-006): the only enabled device, else the default
@@ -919,7 +925,7 @@ systemd, as on the NixOS appliance, or in a container with a restart policy and 
   library** sits under **Phone name**, off by default (JN-PH-092).
 - **Phone name** starts as the phone's model and names the folder under `Phone backup`. A name loses `/` and `\`,
   and an empty one is put back as it was.
-- **Wi-Fi only** is on by default. Turning it off starts a run if one was waiting for Wi-Fi.
+- **Wi-Fi only** is on unless step 2 was answered with **Use mobile data**. Turning it off starts a run if one was waiting for Wi-Fi.
 - On an iPhone or an Android phone, **Only while charging** sits under **Wi-Fi only** and is off by default. Below
   it an iPhone says "iPhone decides when background backup runs, usually while charging on Wi-Fi. Opening Quark
   always backs up right away." and an Android phone says "With Quark closed, backup runs about every hour and soon

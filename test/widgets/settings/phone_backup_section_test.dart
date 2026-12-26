@@ -43,6 +43,27 @@ void main() {
     const ValueKey('settings_phone_backup_change_access'),
   );
 
+  final useMobileData = find.byKey(
+    const ValueKey('phone_backup_mobile_data_confirm'),
+  );
+  final keepWifiOnly = find.byKey(
+    const ValueKey('phone_backup_mobile_data_cancel'),
+  );
+
+  Future<void> tapEnabled(WidgetTester tester) async {
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> turnOn(WidgetTester tester) async {
+    await tapEnabled(tester);
+    if (keepWifiOnly.evaluate().isEmpty) return;
+    await tester.tap(keepWifiOnly);
+    await tester.pumpAndSettle();
+  }
+
   late PhoneBackupSettings settings;
   late PhoneBackupAccess access;
   late int pickerOpened;
@@ -169,13 +190,49 @@ void main() {
     },
   );
 
+  for (final (answer, wifiOnlyAfter, act) in [
+    (
+      'Use mobile data turns Wi-Fi only off',
+      false,
+      (WidgetTester tester) => tester.tap(useMobileData),
+    ),
+    (
+      'Wi-Fi only keeps it on',
+      true,
+      (WidgetTester tester) => tester.tap(keepWifiOnly),
+    ),
+    (
+      'closing the question keeps Wi-Fi only on',
+      true,
+      (WidgetTester tester) => tester.tapAt(const Offset(4, 4)),
+    ),
+  ]) {
+    testBothViewports('turning it on asks about mobile data once: $answer', (
+      tester,
+    ) async {
+      await tapEnabled(tester);
+      expect(find.text(PhoneBackupText.mobileDataTitle), findsOneWidget);
+      expect(find.text(PhoneBackupText.mobileDataDetail), findsOneWidget);
+      expect(settings.enabled, isFalse, reason: 'nothing runs before it');
+
+      await act(tester);
+      await tester.pumpAndSettle();
+      expect(settings.enabled, isTrue);
+      expect(isOn(tester, wifiOnly), wifiOnlyAfter);
+
+      await tapEnabled(tester);
+      expect(settings.enabled, isFalse);
+      await tapEnabled(tester);
+      expect(find.text(PhoneBackupText.mobileDataTitle), findsNothing);
+      expect(settings.enabled, isTrue);
+      expect(settings.wifiOnly, wifiOnlyAfter);
+    });
+  }
+
   testBothViewports('turning it on shows the device, the name and Wi-Fi only', (
     tester,
   ) async {
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     expect(settings.enabled, isTrue);
     expect(isOn(tester, enabled), isTrue);
@@ -198,10 +255,7 @@ void main() {
 
   testBothViewports('the free up space row opens its dialog', (tester) async {
     expect(freeUp, findsNothing, reason: 'hidden while backup is off');
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     await tester.ensureVisible(freeUp);
     await tester.tap(freeUp);
@@ -215,10 +269,7 @@ void main() {
     tester,
   ) async {
     access = PhoneBackupAccess.limited;
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     expect(find.text(PhoneBackupText.limitedAccess), findsOneWidget);
     await tester.ensureVisible(changeAccess);
@@ -231,10 +282,7 @@ void main() {
     tester,
   ) async {
     access = PhoneBackupAccess.denied;
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     expect(settings.enabled, isFalse);
     expect(find.text(PhoneBackupText.noAccess), findsOneWidget);
@@ -242,10 +290,7 @@ void main() {
   });
 
   testBothViewports('saves the name and the Wi-Fi switch', (tester) async {
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     await tester.enterText(name, "Ada's phone");
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -264,10 +309,7 @@ void main() {
     tester,
   ) async {
     devicesFail = true;
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     expect(settings.enabled, isFalse);
     expect(find.text("Couldn't load your storage devices."), findsOneWidget);
@@ -276,10 +318,7 @@ void main() {
   testBothViewports('offers Only while charging where backup runs closed', (
     tester,
   ) async {
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     // Tests run as Android.
     expect(find.text(PhoneBackupText.backgroundNoteAndroid), findsOneWidget);
@@ -295,10 +334,7 @@ void main() {
 
   testBothViewports('says iPhone decides when it runs on iOS', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    await tester.tap(
-      find.descendant(of: enabled, matching: find.byType(Switch)),
-    );
-    await tester.pumpAndSettle();
+    await turnOn(tester);
 
     final iosNote = find.text(PhoneBackupText.backgroundNote);
     final androidNote = find.text(PhoneBackupText.backgroundNoteAndroid);
@@ -311,10 +347,7 @@ void main() {
     'leaves out Only while charging where it never runs closed',
     (tester) async {
       background.isAvailable = false;
-      await tester.tap(
-        find.descendant(of: enabled, matching: find.byType(Switch)),
-      );
-      await tester.pumpAndSettle();
+      await turnOn(tester);
 
       expect(wifiOnly, findsOneWidget);
       expect(chargingOnly, findsNothing);

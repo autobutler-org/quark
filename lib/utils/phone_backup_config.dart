@@ -100,6 +100,18 @@ abstract final class PhoneBackupText {
   /// Under the Wi-Fi switch.
   static const String wifiOnlyDetail = 'Skip mobile data.';
 
+  /// The question asked once when backup is first turned on (#5565).
+  static const String mobileDataTitle =
+      "Also use mobile data when you're away?";
+
+  /// Under the [mobileDataTitle] question.
+  static const String mobileDataDetail =
+      'Photos and videos can use a lot of data. You can change this later in '
+      'Settings.';
+
+  /// The answer that turns [wifiOnly] off.
+  static const String mobileDataAllow = 'Use mobile data';
+
   /// The charging switch (#4164).
   static const String chargingOnly = 'Only while charging';
 

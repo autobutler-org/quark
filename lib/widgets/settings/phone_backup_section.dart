@@ -11,6 +11,7 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
+import 'package:quark/widgets/settings/ask_for_mobile_data_backup.dart';
 import 'package:quark/widgets/settings/phone_free_up_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -23,7 +24,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// (#4166), and the row that frees up space on the phone (#4168).
 ///
 /// App-coupled: it reads and drives [PhoneBackupController], opens the
-/// **Upload to device** sheet, and words a failure with [Errors]. Shown on
+/// **Upload to device** sheet, asks once about mobile data with
+/// [askForMobileDataBackup] (#5565), and words a failure with [Errors]. Shown on
 /// iOS and Android only; the rows under the switch appear once backup is on.
 ///
 /// Keys: `settings_phone_backup_enabled` on the switch,
@@ -160,8 +162,13 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                 key: const ValueKey('settings_phone_backup_enabled'),
                 title: const Text(PhoneBackupText.enable),
                 value: settings.enabled,
-                onChanged: (on) =>
-                    _change(() => _controller.setEnabled(on, pick: _pick)),
+                onChanged: (on) => _change(
+                  () => _controller.setEnabled(
+                    on,
+                    pick: _pick,
+                    askMobileData: () => askForMobileDataBackup(this.context),
+                  ),
+                ),
               ),
               if (access == PhoneBackupAccess.denied)
                 Text(
