@@ -2868,6 +2868,7 @@ class _Quark implements ResumableUploadClient {
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
+    String? baseSha256,
     String? group,
     List<String>? groupNames,
   }) async {

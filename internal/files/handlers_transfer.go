@@ -621,6 +621,7 @@ func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {
 		Overwrite:   request.Overwrite,
 		KeepBoth:    request.KeepBoth,
 		SHA256:      request.SHA256,
+		BaseSHA256:  request.BaseSHA256,
 		UserID:      access.Principal().UserID,
 		Group:       request.Group,
 		GroupNames:  request.GroupNames,
@@ -730,6 +731,7 @@ func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 		Body:        c.Request.Body,
 		// A save that arrives in chunks snapshots what it replaces too (#2992).
 		BeforeOverwrite: r.beforeSave(c, ""),
+		KeepReplaced:    r.keepReplaced(c),
 	})
 	// A failed commit may have ended the session, so a failure is news too;
 	// a session that is not found has nothing new to say.

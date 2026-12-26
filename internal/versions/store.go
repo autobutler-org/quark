@@ -79,6 +79,9 @@ var (
 	ErrNotAFile error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: not a file")
 	// ErrNotNamed reports a delete of an auto snapshot; retention owns those.
 	ErrNotNamed error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: only named versions can be deleted")
+	// ErrNotKept refuses to replace a file whose old content could not be
+	// kept first ([Store.KeepReplaced]).
+	ErrNotKept error = serverutil.NewHttpError(http.StatusInternalServerError, "the old copy could not be kept as a version, so the file was not replaced")
 	// ErrTooLarge reports a snapshot that cannot fit in the store: a file
 	// over MaxStoreBytes, or a named snapshot the named ones already fill.
 	ErrTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "fileversionutil: version history is full")
@@ -502,6 +505,62 @@ func (s *Store) BeforeSave(params BeforeSaveParams) func(p string) (release func
 		}
 		return unlock
 	}
+}
+
+// KeepReplacedParams names the copy a backup is about to replace.
+type KeepReplacedParams struct {
+	Ctx      context.Context
+	FS       vfs.VFS
+	Path     string
+	AuthorID int64
+	// SHA256 is the hash, in hex, of the copy the replacement expects.
+	SHA256 string
+}
+
+// KeepReplaced snapshots a file of any type before a backup replaces it
+// (#5576). Unlike the [Store.BeforeSave] hook it is not limited to one version
+// every AutoSnapshotInterval, and it fails when the content cannot be kept, so
+// the caller must not replace the file then: [ErrNotKept] when the snapshot
+// fails, or [vfs.ErrPreconditionFailed], with nothing snapshotted, when the
+// file is gone or no longer holds SHA256.
+//
+// On success it returns a release and holds the file's lock until the caller
+// runs it, once its write has landed or failed, as BeforeSave does.
+func (s *Store) KeepReplaced(params KeepReplacedParams) (release func(), err error) {
+	clean, err := cleanPath(params.Path)
+	if err != nil {
+		return nil, notKept(params.Path, err)
+	}
+	unlock := s.sidecar.Lock(clean)
+	defer func() {
+		if err != nil {
+			unlock()
+		}
+	}()
+	sum, err := hashFile(params.Ctx, params.FS, clean)
+	switch {
+	case errors.Is(err, ErrNotFound), err == nil && !strings.EqualFold(sum, params.SHA256):
+		return nil, vfs.ErrPreconditionFailed
+	case err != nil:
+		return nil, notKept(params.Path, err)
+	}
+	kept, err := s.snapshotLocked(snapshotRequest{
+		ctx: params.Ctx, fsys: params.FS, path: clean, kind: KindAuto, authorID: params.AuthorID, force: true,
+	})
+	if err != nil {
+		return nil, notKept(params.Path, err)
+	}
+	if !strings.EqualFold(kept.Version.SHA256, params.SHA256) {
+		// The file changed between the hash and the copy.
+		return nil, vfs.ErrPreconditionFailed
+	}
+	return unlock, nil
+}
+
+// notKept logs why a snapshot failed and answers [ErrNotKept].
+func notKept(p string, cause error) error {
+	slog.Warn("versions: could not keep the copy a backup replaces", "path", p, "err", cause)
+	return ErrNotKept
 }
 
 // WatchParams keeps stores beside their files.

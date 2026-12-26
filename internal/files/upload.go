@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -232,7 +233,20 @@ type WriteFileParams struct {
 	// BeforeOverwrite, when set, is called with the file's path just before
 	// the write replaces it, while the old content is still there to snapshot.
 	BeforeOverwrite BeforeOverwriteFunc
+	// BaseSHA256, when set with Overwrite, is the hash of the copy the file
+	// replaces (#5576). KeepReplaced runs in place of BeforeOverwrite, and a
+	// file that is gone or holds anything else is [vfs.ErrPreconditionFailed]
+	// and stays as it is.
+	BaseSHA256 string
+	// KeepReplaced keeps the replaced copy. With a BaseSHA256 and no
+	// KeepReplaced, nothing is replaced: [versions.ErrNotKept].
+	KeepReplaced KeepReplacedFunc
 }
+
+// KeepReplacedFunc keeps the content of the file at path, whose SHA-256 has to
+// be baseSHA256, before a backup replaces it. An error means it was not kept,
+// and the file must not be replaced. The release is as BeforeOverwriteFunc's.
+type KeepReplacedFunc func(path, baseSHA256 string) (release func(), err error)
 
 // BeforeOverwriteFunc is the hook a save runs before it replaces the file at
 // path, while the old content is still there to snapshot. It returns the
@@ -457,6 +471,14 @@ type CreateSessionParams struct {
 	// not that shape is ErrInvalidRequest. When set, the commit hashes the
 	// staged bytes first and refuses with ErrChecksumMismatch if they differ.
 	SHA256 string
+	// BaseSHA256, when set, is the hash of the copy the upload replaces, as 64
+	// hex characters, and needs Overwrite (#5576). A file that is gone or
+	// holds anything else is [vfs.ErrPreconditionFailed], at creation as well
+	// as at commit, and the commit keeps the replaced copy as a version or
+	// replaces nothing. Where that copy cannot be a version, on a drive named
+	// by Serial or over [versions.MaxStoreBytes], the session is KeepBoth
+	// instead, and nothing is compared.
+	BaseSHA256 string
 	// UserID is who opened the session. Every later call on it has to come
 	// from the same user; anyone else is told it does not exist (#1903).
 	UserID int64
@@ -497,6 +519,8 @@ type WriteChunkParams struct {
 	// content is still there to snapshot. A session for a device addressed by
 	// serial never calls it: version history lives on the internal device.
 	BeforeOverwrite BeforeOverwriteFunc
+	// KeepReplaced runs instead for a session opened with a BaseSHA256.
+	KeepReplaced KeepReplacedFunc
 }
 
 // WriteChunkResult is the committed offset after the chunk, and — once the last
@@ -790,12 +814,14 @@ func (d Destination) WriteFile(params WriteFileParams) (WriteFileResult, error) 
 // writeToVFS lands one file in fsys: moved in when it is already a host file
 // and the namespace can take it by rename (#1828), streamed otherwise.
 func writeToVFS(fsys vfs.VFS, params WriteFileParams, fileName string) (UploadedFile, error) {
-	if params.RootDir != "" {
+	// A missing directory cannot hold the copy BaseSHA256 names.
+	if params.RootDir != "" && params.BaseSHA256 == "" {
 		if err := fsys.MkdirAll(params.Ctx, params.RootDir); err != nil {
 			return UploadedFile{}, err
 		}
 	}
 	opts := writeOptions(params.Overwrite)
+	opts.IfMatch = params.BaseSHA256
 	var created bool
 	var identical func(vfs.FileInfo) (bool, error)
 	if params.SHA256 != nil {
@@ -816,9 +842,20 @@ func writeToVFS(fsys vfs.VFS, params WriteFileParams, fileName string) (Uploaded
 		Overwrite: params.Overwrite, KeepBoth: params.KeepBoth, MinNumber: params.MinNumber,
 		Identical: identical,
 		Place: func(p string) error {
-			created = !params.Overwrite || !vfsExists(params.Ctx, fsys, p)
-			if !created && params.BeforeOverwrite != nil {
-				defer params.BeforeOverwrite(p)()
+			if params.BaseSHA256 != "" {
+				if params.KeepReplaced == nil {
+					return versions.ErrNotKept
+				}
+				release, err := params.KeepReplaced(p, params.BaseSHA256)
+				if err != nil {
+					return err
+				}
+				defer release()
+			} else {
+				created = !params.Overwrite || !vfsExists(params.Ctx, fsys, p)
+				if !created && params.BeforeOverwrite != nil {
+					defer params.BeforeOverwrite(p)()
+				}
 			}
 			if mover, ok := fsys.(vfs.FileMover); ok && params.SourcePath != "" {
 				return mover.MoveFileIn(params.Ctx, params.SourcePath, p, opts)
@@ -1079,6 +1116,8 @@ type session struct {
 	minNumber int
 	// sha256 is the hash the finished file has to match, or empty.
 	sha256 string
+	// baseSHA256 is the hash of the copy the file replaces, or empty.
+	baseSHA256 string
 	// userID is who opened the session; nobody else can see or use it.
 	userID    int64
 	tempPath  string
@@ -1129,6 +1168,10 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 		return CreateSessionResult{}, fmt.Errorf(
 			"%w: sha256 must be 64 lowercase hex characters", ErrInvalidRequest)
 	}
+	params.BaseSHA256 = strings.ToLower(params.BaseSHA256)
+	if params.BaseSHA256 != "" && (!params.Overwrite || !isSHA256Hex(params.BaseSHA256)) {
+		return CreateSessionResult{}, fmt.Errorf("%w: %w", ErrInvalidRequest, errBadBaseSHA256)
+	}
 	if len(params.Group) > MaxGroupIDBytes || len(params.GroupNames) > MaxGroupNames {
 		return CreateSessionResult{}, fmt.Errorf(
 			"%w: a group is an id of at most %d bytes and at most %d names",
@@ -1140,6 +1183,12 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 	// A taken name is answered now, before the client sends a byte, rather
 	// than after it has sent gigabytes: the same bytes are already there, or
 	// the name is refused. The commit checks again.
+	if params.BaseSHA256 != "" {
+		existing, err := checkBase(orBackground(params.Ctx), &params, rootDir, storageutil.SafeFileName(fileName))
+		if err != nil || existing != "" {
+			return CreateSessionResult{Existing: existing != "", Path: existing}, err
+		}
+	}
 	named, err := s.nameSession(orBackground(params.Ctx), params, rootDir, storageutil.SafeFileName(fileName))
 	if err != nil || named.existing != "" {
 		return CreateSessionResult{Existing: named.existing != "", Path: named.existing}, err
@@ -1176,14 +1225,17 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 			StagedName:      stagedName,
 			TotalSize:       params.TotalSize,
 			CommittedOffset: createdOffset,
-			Overwrite:       params.Overwrite,
-			KeepBoth:        params.KeepBoth,
-			MinNumber:       int64(named.minNumber),
-			Sha256:          params.SHA256,
-			CreatedAt:       now,
-			UpdatedAt:       now,
-			ExpiresAt:       expiresAt,
-			LastProgressAt:  now,
+			// A release without base_sha256 has to refuse the taken name
+			// rather than replace the file and lose its old content.
+			Overwrite:      params.Overwrite && params.BaseSHA256 == "",
+			KeepBoth:       params.KeepBoth,
+			MinNumber:      int64(named.minNumber),
+			Sha256:         params.SHA256,
+			BaseSha256:     params.BaseSHA256,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+			ExpiresAt:      expiresAt,
+			LastProgressAt: now,
 		}); err != nil {
 			_ = os.Remove(tempPath)
 			return CreateSessionResult{}, err
@@ -1196,21 +1248,22 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 	}
 
 	sess := &session{
-		id:        id,
-		rootDir:   rootDir,
-		fileName:  fileName,
-		totalSize: params.TotalSize,
-		serial:    params.Serial,
-		overwrite: params.Overwrite,
-		keepBoth:  params.KeepBoth,
-		minNumber: named.minNumber,
-		sha256:    params.SHA256,
-		userID:    params.UserID,
-		tempPath:  file.Name(),
-		createdAt: now,
-		expiresAt: expiresAt,
-		file:      file,
-		offset:    createdOffset,
+		id:         id,
+		rootDir:    rootDir,
+		fileName:   fileName,
+		totalSize:  params.TotalSize,
+		serial:     params.Serial,
+		overwrite:  params.Overwrite,
+		keepBoth:   params.KeepBoth,
+		minNumber:  named.minNumber,
+		sha256:     params.SHA256,
+		baseSHA256: params.BaseSHA256,
+		userID:     params.UserID,
+		tempPath:   file.Name(),
+		createdAt:  now,
+		expiresAt:  expiresAt,
+		file:       file,
+		offset:     createdOffset,
 		// The first progress hint comes ProgressInterval after the start,
 		// not on the first chunk: creating the session is its own news.
 		lastProgress: now,
@@ -1720,6 +1773,8 @@ func (s *SessionStore) commit(sess *session, params WriteChunkParams) (WriteChun
 			return sum, nil
 		},
 		BeforeOverwrite: beforeOverwrite,
+		BaseSHA256:      sess.baseSHA256,
+		KeepReplaced:    params.KeepReplaced,
 	})
 	if err != nil {
 		// A transient failure (I/O, a full disk, a dropped request) keeps the
@@ -1836,6 +1891,37 @@ func (s *SessionStore) nameSession(ctx context.Context, params CreateSessionPara
 	return sessionName{minNumber: s.reserve(ctx, params.UserID, params.Serial, rootDir, params.Group, key, dir, group, taken, -1)}, nil
 }
 
+// checkBase looks at the file a session with a BaseSHA256 asks to replace,
+// before a byte is sent. It answers the file's path when it already holds the
+// upload's own bytes, a replacement whose answer was lost, and turns the
+// session into a KeepBoth one when the file cannot be kept as a version.
+func checkBase(ctx context.Context, params *CreateSessionParams, rootDir, fileName string) (existing string, err error) {
+	fsys, err := vfs.FilesFS(params.Destination.Registry, params.Serial)
+	if err != nil {
+		return "", ErrNoDestination
+	}
+	if params.Serial == "" {
+		current, ok := takenNames(ctx, fsys, rootDir)[storageutil.FoldName(fileName)]
+		if !ok || current.IsDir {
+			return "", vfs.ErrPreconditionFailed
+		}
+		if current.Size <= versions.MaxStoreBytes {
+			sum, err := vfsSHA256(ctx, fsys, current.Path)
+			switch {
+			case err != nil:
+				return "", err
+			case sum == params.SHA256:
+				return current.Path, nil
+			case sum != params.BaseSHA256:
+				return "", vfs.ErrPreconditionFailed
+			}
+			return "", nil
+		}
+	}
+	params.Overwrite, params.KeepBoth, params.BaseSHA256 = false, true, ""
+	return "", nil
+}
+
 // reservedNumber is the number the group under key holds, or -1.
 func (s *SessionStore) reservedNumber(ctx context.Context, userID int64, serial, rootDir, groupID, key string) int {
 	if s.db != nil {
@@ -1915,10 +2001,12 @@ func (s *SessionStore) endLocked(sess *session, state SessionState, errText stri
 
 // commitCannotSucceed reports a commit failure that resending the last chunk
 // would only repeat: the name is taken and overwrite was not asked for, the
+// file is no longer the copy the session named as its base, the
 // destination escapes its root, or the namespace can never hold the file.
 // Everything else is treated as transient.
 func commitCannotSucceed(err error) bool {
 	return errors.Is(err, vfs.ErrConflict) ||
+		errors.Is(err, vfs.ErrPreconditionFailed) ||
 		errors.Is(err, vfs.ErrPermissionDenied) ||
 		errors.Is(err, vfs.ErrTooLarge)
 }
@@ -2415,7 +2503,7 @@ func (s *SessionStore) commitDB(ctx context.Context, row db.GetActiveUploadSessi
 		RootDir:    row.RootDir,
 		FileName:   row.FileName,
 		Serial:     row.Serial,
-		Overwrite:  row.Overwrite,
+		Overwrite:  row.Overwrite || row.BaseSha256 != "",
 		KeepBoth:   row.KeepBoth,
 		MinNumber:  int(row.MinNumber),
 		Size:       row.TotalSize,
@@ -2437,6 +2525,8 @@ func (s *SessionStore) commitDB(ctx context.Context, row db.GetActiveUploadSessi
 			return sum, nil
 		},
 		BeforeOverwrite: beforeOverwrite,
+		BaseSHA256:      row.BaseSha256,
+		KeepReplaced:    params.KeepReplaced,
 	})
 	if err != nil {
 		if commitCannotSucceed(err) {

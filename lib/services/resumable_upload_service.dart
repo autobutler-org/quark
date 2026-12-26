@@ -37,6 +37,14 @@ abstract interface class ResumableUploadClient {
   /// refused with a 422 otherwise. A name already holding those bytes
   /// answers [UploadSession.existing] instead of a session (#4212).
   ///
+  /// [baseSha256] is the SHA-256 of the copy on the Quark this upload replaces,
+  /// for a backup sending a changed file (#5576). It needs [conflict] to be
+  /// [UploadConflictChoice.replace]. The old copy is kept as a version, or, on
+  /// a USB drive or over 256 MiB, both copies stay and the last chunk's path is
+  /// a numbered name. Throws an [ApiException] with status 412 when the
+  /// Quark's copy is no longer that one, and the last chunk is rejected with a
+  /// 412 when it changed since.
+  ///
   /// [group] is an id shared by files that belong together, a Live Photo's
   /// still and video, and [groupNames] every file name in it. With
   /// [UploadConflictChoice.keepBoth] they land under one number.
@@ -47,6 +55,7 @@ abstract interface class ResumableUploadClient {
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
+    String? baseSha256,
     String? group,
     List<String>? groupNames,
   });
@@ -101,6 +110,7 @@ class ResumableUploadService
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
+    String? baseSha256,
     String? group,
     List<String>? groupNames,
   }) async {
@@ -115,6 +125,7 @@ class ResumableUploadService
         'overwrite': conflict == UploadConflictChoice.replace,
         'keepBoth': conflict == UploadConflictChoice.keepBoth,
         'sha256': ?sha256,
+        'baseSha256': ?baseSha256,
         'group': ?group,
         'groupNames': ?groupNames,
       }),
