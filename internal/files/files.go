@@ -241,6 +241,16 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 	}); err != nil {
 		return err
 	}
+	// The hashes of every other file follow the same way (#5577).
+	if err := q.DeleteFileHashesUnder(ctx, db.DeleteFileHashesUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
+		return err
+	}
+	if err := q.MoveFileHashes(ctx, db.MoveFileHashesParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
 	_, err := q.BumpPhotoHashEpoch(ctx)
 	return err
 }

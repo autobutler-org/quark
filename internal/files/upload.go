@@ -192,8 +192,8 @@ type UploadedFile struct {
 	// SourceName is the file name the client sent, before any rename. A
 	// sidecar part names its file by it.
 	SourceName string
-	// SHA256 is the lowercase hex SHA-256 of the uploaded bytes for photo and
-	// video files, computed as they streamed in.
+	// SHA256 is the lowercase hex SHA-256 of the uploaded bytes, computed as
+	// they streamed in.
 	SHA256 string
 }
 
@@ -772,17 +772,9 @@ func writeMultipartPart(params WriteMultipartParams, part io.Reader, name string
 			log.Printf("[upload] failed to remove duplicate %s of %s: %v", placed.Path, other.Path, err)
 			break
 		}
-		var mediaSHA256 string
-		if isMediaPath(other.Path) {
-			mediaSHA256 = sum
-		}
-		return UploadedFile{Path: other.Path, Existing: true, SHA256: mediaSHA256}, nil
+		return UploadedFile{Path: other.Path, Existing: true, SHA256: sum}, nil
 	}
-	var mediaSHA256 string
-	if isMediaPath(placed.Path) {
-		mediaSHA256 = sum
-	}
-	return UploadedFile{Path: placed.Path, Created: created, SHA256: mediaSHA256}, nil
+	return UploadedFile{Path: placed.Path, Created: created, SHA256: sum}, nil
 }
 
 // WriteFile streams one file into the destination and publishes the upload

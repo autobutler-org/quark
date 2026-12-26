@@ -559,7 +559,7 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	// clients have to hear about them however the request ended.
 	r.grantOwners(c, access, serial, written.Written)
 	for _, u := range written.Written {
-		r.recordUploadedMediaHash(c.Request.Context(), serial, u.Path, u.SHA256, !u.Created && !u.Existing)
+		r.recordUploadedHash(c.Request.Context(), serial, u.Path, u.SHA256, !u.Created && !u.Existing)
 	}
 	r.publishUpload(serial, rootDir, written.Written)
 	if err == nil {
@@ -630,7 +630,7 @@ func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {
 		return uploadSessionError(c, err)
 	}
 	if result.Existing {
-		r.recordUploadedMediaHash(c.Request.Context(), request.Serial, result.Path, request.SHA256, false)
+		r.recordUploadedHash(c.Request.Context(), request.Serial, result.Path, request.SHA256, false)
 		return serverutil.Ok().WithData(createUploadSessionResponse{Existing: true, Path: result.Path})
 	}
 	r.publishUploadSessionChanged(access.Principal().UserID, result.SessionID)
@@ -752,7 +752,7 @@ func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 		}
 	}
 	if result.Complete {
-		r.recordUploadedMediaHash(c.Request.Context(), result.Serial, result.Path, result.ContentSHA256, !result.Created && !result.Existing)
+		r.recordUploadedHash(c.Request.Context(), result.Serial, result.Path, result.ContentSHA256, !result.Created && !result.Existing)
 	}
 	return serverutil.Ok().WithData(uploadChunkResponse{
 		SessionID: result.SessionID,
@@ -764,7 +764,7 @@ func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 	})
 }
 
-func (r *router) recordUploadedMediaHash(ctx context.Context, serial, relPath, sha256Hex string, replaced bool) {
+func (r *router) recordUploadedHash(ctx context.Context, serial, relPath, sha256Hex string, replaced bool) {
 	if r.deps.Database == nil || sha256Hex == "" {
 		return
 	}
@@ -780,6 +780,50 @@ func (r *router) recordUploadedMediaHash(ctx context.Context, serial, relPath, s
 	}); err != nil {
 		slog.Warn("upload: failed to store content hash", "path", relPath, "serial", serial, "err", err)
 	}
+}
+
+// knownFiles answers POST /files/known-hashes (#5577).
+func (r *router) knownFiles(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides); resp != nil {
+		return resp
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	var req knownFilesRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxKnownFilesBodyBytes)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(err)
+		}
+		return serverutil.BadRequest(err)
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	username, _ := ctxutil.Get[string](c, "username")
+	inHome, err := accessutil.HomeCheck(r.deps.Storage, username)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	known, err := FindKnownFiles(FindKnownFilesParams{
+		Ctx:      c.Request.Context(),
+		Queries:  r.deps.Database.Queries,
+		Registry: r.deps.VFSRegistry,
+		Hashes:   req.Hashes,
+		Access:   access,
+		InHome:   inHome,
+	})
+	var invalid *InvalidRequestError
+	if errors.As(err, &invalid) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(knownFilesResponse{Known: known})
 }
 
 func (r *router) deleteUploadSession(c *gin.Context) *serverutil.Response {

@@ -49,5 +49,5 @@ lying around cannot reveal one.
   (`accessutil.MoveRows`, `accessutil.DeleteRows`), so a private photo stays private in the trash and after a
   restore.
 - **Backups.** `library_backup.db` carries `photo_visibility`, so a restore brings the marks back.
-- **Not filtered:** `POST /photos/known-hashes`, so phone backup does not upload a hidden photo again, and the
-  `/events` stream, which carries paths and no content.
+- **Not filtered:** `POST /photos/known-hashes` and `POST /files/known-hashes`, so a backup does not upload a hidden
+  photo again, and the `/events` stream, which carries paths and no content.

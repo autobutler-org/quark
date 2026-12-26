@@ -104,6 +104,30 @@ func IsHomeRoot(serial, p string) bool {
 	return dir == authutil.UsersDirName+"/" && name != ""
 }
 
+// HomeCheck returns a test of whether a file is inside the home of the account
+// named username on the internal drive, both as its path spells it and once
+// its symlinks are followed: a link to a shared folder is not in the home it
+// was made in. With no username nothing is.
+func HomeCheck(storage *storageutil.StorageService, username string) (func(serial, p string) bool, error) {
+	if username == "" || storage == nil {
+		return func(string, string) bool { return false }, nil
+	}
+	devices, err := storage.GetManagedRoots()
+	if err != nil {
+		return nil, err
+	}
+	filesDir, attached := filesDirsBySerial(devices)[""]
+	home := authutil.HomeRelPath(username)
+	return func(serial, p string) bool {
+		rel := Canonical(p)
+		if serial != "" || !attached || !isBeneath(home, rel) {
+			return false
+		}
+		resolved, ok := resolveRel(filesDir, rel)
+		return ok && isBeneath(home, resolved)
+	}, nil
+}
+
 // IsGroupRoot reports whether a path is a group's folder itself,
 // groups/<name> on the internal device, rather than something inside it. The
 // folder carries the group's grant, so a member moving or trashing it would

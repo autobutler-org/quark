@@ -12749,6 +12749,52 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['SlidesService.importPowerPoint'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v1/files/known-hashes',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Report which file content hashes the account can already read, and where',
+    description: 'Takes up to 1000 SHA-256 content hashes (each 64 lowercase hex characters, request body bounded to 128 KiB) of files of any type. Returns known, one entry per hash found, in the order asked: the hash, the serial and path of one file that holds those bytes now, and inHome, whether that file is in the account\'s own home rather than a folder someone else owns. A file in the account\'s home is named ahead of any other. Files in Trash or the backups folder, on an unplugged drive, changed since they were hashed, or not readable by the account never count, and the answer does not say so: a hash left out only means it is not known, and files are hashed in the background some time after they arrive. Empty files are never known.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The hashes to ask about',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_KnownFilesRequest.json"],"format":"uri","readOnly":true,"type":"string"},"hashes":{"items":{"type":"string"},"type":["array","null"]}},"required":["hashes"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_KnownFilesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"known":{"items":{"additionalProperties":false,"properties":{"hash":{"type":"string"},"inHome":{"type":"boolean"},"path":{"type":"string"},"serial":{"type":"string"}},"required":["hash","serial","path","inHome"],"type":"object"},"type":["array","null"]}},"required":["known"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['KnownFilesService.knownFiles'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v1/files/list-archive',
     inSwagger: true,

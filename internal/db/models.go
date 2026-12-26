@@ -522,6 +522,14 @@ type FileContent struct {
 	SearchVector any
 }
 
+type FileHash struct {
+	DeviceSerial string
+	RelPath      string
+	ContentHash  string
+	FileSize     int64
+	ModTime      int64
+}
+
 type FileIndex struct {
 	ID         int64
 	Serial     string
