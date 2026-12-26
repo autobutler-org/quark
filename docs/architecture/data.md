@@ -106,6 +106,7 @@ erDiagram
     file_hashes { string device_serial  string rel_path  string content_hash  int file_size  int mod_time }
     photo_backup_devices { int id  int user_id  string client_id  string platform  datetime last_upload_at }
     photo_backup_uploads { int backup_device_id  string device_serial  string rel_path }
+    computer_backups { int id  int user_id  string client_id  string name  int files_left  datetime reported_at }
     photo_imports { int user_id  string device_serial  string rel_path  datetime imported_at }
     file_content { string serial  string rel_path  string extracted }
     music_tracks { string serial  string rel_path  string title  string album_key }
@@ -172,6 +173,7 @@ group's current name. `internal/sharedlibrary` sets it and moves photos in and o
 | `125_audit_events`     | `audit_events`: the append-only audit log of administrative and cross-account actions (#5416) |
 | `129_audit_event_reads` | `audit_event_reads`: the newest audit event each account has looked at, so its bell notice clears (#5448) |
 | `134_file_hashes`      | `file_hashes`: the SHA-256 of files that are not library photos or videos (#5577) |
+| `135_computer_backups` | `computer_backups`: what each of an account's computers last said about its folder backup (#5579) |
 
 `published_folders` (#1754) holds one row per folder `internal/sites` serves without a sign-in. The rows follow a moved
 folder and go with a deleted one in the same transaction as `path_access` (`accessutil.MoveRows` and `DeleteRows`).
@@ -360,6 +362,11 @@ library holds. `photo_backup_uploads` has one row per photo a device copied, key
 delete drops the row and a move carries it, as for a favorite, so counting the rows counts photos on the Quark and
 not uploads once made. The newest capture date comes from joining them to `photo_hashes.taken_at`. Neither table
 is a cache: nothing on disk says which device a photo came from.
+
+`computer_backups` (#5579) is the same kind of record for folder backup: one row per computer an account backs up
+folders from, holding only its last report. It has counts and dates, never the name of a file or folder, which stay on
+the computer. `internal/computers` works out the state it answers with (`upToDate`, `stalled` and so on) from the
+row, the Quark's clock and whether the storage device is attached. A row goes with its account.
 
 `photo_imports` (#978) is one row per photo that reached an account on its own, by a phone copying it for the first
 time or by a Google Photos import storing it, with when it arrived. A delete drops it and a move carries it, as

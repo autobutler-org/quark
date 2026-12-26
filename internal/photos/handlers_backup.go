@@ -2,8 +2,6 @@ package photos
 
 import (
 	"errors"
-	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
@@ -11,23 +9,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func bindBoundedJSON(c *gin.Context, maxBytes int64, dst any) *serverutil.Response {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
-	if err := c.ShouldBindJSON(dst); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return serverutil.NewResponse().
-				WithStatusCode(http.StatusRequestEntityTooLarge).
-				WithError(errBodyTooLarge)
-		}
-		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
-	}
-	return nil
-}
-
 func (r *router) knownHashes(c *gin.Context) *serverutil.Response {
 	var req knownHashesRequest
-	if resp := bindBoundedJSON(c, MaxKnownHashesBodyBytes, &req); resp != nil {
+	if resp := apiutil.BindBoundedJSON(c, MaxKnownHashesBodyBytes, &req); resp != nil {
 		return resp
 	}
 
@@ -143,7 +127,7 @@ func (r *router) forgetBackupDevice(c *gin.Context) *serverutil.Response {
 
 func (r *router) recordBackupUploads(c *gin.Context) *serverutil.Response {
 	var req recordBackupUploadsRequest
-	if resp := bindBoundedJSON(c, MaxBackupUploadsBodyBytes, &req); resp != nil {
+	if resp := apiutil.BindBoundedJSON(c, MaxBackupUploadsBodyBytes, &req); resp != nil {
 		return resp
 	}
 
@@ -176,7 +160,7 @@ func (r *router) recordBackupUploads(c *gin.Context) *serverutil.Response {
 
 func (r *router) reportBackupLibrary(c *gin.Context) *serverutil.Response {
 	var req reportBackupLibraryRequest
-	if resp := bindBoundedJSON(c, MaxBackupDeviceBodyBytes, &req); resp != nil {
+	if resp := apiutil.BindBoundedJSON(c, MaxBackupDeviceBodyBytes, &req); resp != nil {
 		return resp
 	}
 

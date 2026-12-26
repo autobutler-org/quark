@@ -383,6 +383,26 @@ type ChatSystemNotice struct {
 	CreatedAt time.Time
 }
 
+type ComputerBackup struct {
+	ID                  int64
+	UserID              int64
+	ClientID            string
+	Name                string
+	BackupEnabled       bool
+	TargetSerial        string
+	FilesBackedUp       int64
+	FilesLeft           int64
+	FilesFailed         int64
+	FilesDeletedOnQuark int64
+	Skipped             string
+	Folders             int64
+	FoldersMissing      int64
+	FoldersUnreadable   int64
+	LastFinishedAt      sql.NullTime
+	ReportedAt          time.Time
+	CreatedAt           time.Time
+}
+
 type ConnectedDevice struct {
 	ID           int64
 	IpAddress    string
