@@ -616,7 +616,8 @@ and has no account session yet.
 - After step 5 and 6, phone photo backup is on (#4162), shows a plain progress message, and tapping **Go to Photos**
   lands in **Photos** (`/photos`), not Settings.
 - The mobile data question in step 6 comes before anything is uploaded, and works as in Settings (JN-ST-040).
-- Tapping **Not now** on step 5 skips photo backup for now and still lands in **Photos**.
+- Tapping **Not now** on step 5 skips photo backup for now and still lands in **Photos**, where a card offers it again
+  (JN-PH-101). The page after an ordinary sign-in does not open as well.
 - Opening an invitation that is older than 7 days, was canceled by an admin, or has already been used shows
   "This invitation has expired or has already been used. Ask the person who invited you to send a new invitation." with
   a **Sign in** button.

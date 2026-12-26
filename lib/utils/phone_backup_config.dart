@@ -113,6 +113,17 @@ abstract final class PhoneBackupText {
   /// The switch.
   static const String enable = 'Back up this phone';
 
+  /// The card in Photos while backup is off (#5571).
+  static const String offerTitle = "Back up this phone's photos?";
+
+  /// Under [offerTitle].
+  static const String offerDetail =
+      'Quark can copy them to your Quark at home. Nothing is deleted from '
+      'this phone.';
+
+  /// The button that turns backup on from the card.
+  static const String offerTurnOn = 'Turn on photo backup';
+
   /// The Wi-Fi switch and what it means.
   static const String wifiOnly = 'Wi-Fi only';
 

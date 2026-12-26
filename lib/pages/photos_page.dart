@@ -72,6 +72,7 @@ import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/widgets/photos/delete_album_dialog.dart';
 import 'package:quark/widgets/photos/keep_album_dialog.dart';
+import 'package:quark/widgets/photos/phone_backup_offer_card.dart';
 import 'package:quark/widgets/photos/phone_backup_pending_line.dart';
 import 'package:quark/widgets/photos/phone_backup_status_line.dart';
 import 'package:quark/widgets/photos/photo_comments_sheet_host.dart';
@@ -2403,6 +2404,8 @@ class PhotosPageState extends State<PhotosPage>
                         ),
                       ),
                     ),
+                  if (!_demo && !c.selectionMode && !_searchOpen)
+                    const PhoneBackupOfferCard(),
                   if (!_demo) const PhoneBackupStatusLine(),
                   if (!_demo) const PhoneBackupPendingLine(),
                   if (c.isFolderFiltered)

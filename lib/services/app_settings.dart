@@ -708,6 +708,11 @@ class AppSettings {
   /// Memory only: a reload or a launch on a stored session greets nobody.
   String? _signInGreetingHost;
 
+  /// Counts the sign-ins since the app opened, an owner finishing setup
+  /// included. A launch on a stored session does not count. It moves once the
+  /// session and username are both stored (#5571).
+  final ValueNotifier<int> signIns = ValueNotifier(0);
+
   /// Notifies listeners whenever [activeHost] changes — a host added, edited,
   /// removed, or selected.
   ///
@@ -2797,6 +2802,7 @@ class AppSettings {
     if (host == null) return;
     _ownerWelcomeHosts.add(_hostKey(host));
     _publishActiveHost();
+    signIns.value++;
     await _persistOwnerWelcomeHosts();
   }
 
@@ -2807,6 +2813,7 @@ class AppSettings {
     if (host == null) return;
     _signInGreetingHost = _hostKey(host);
     _publishActiveHost();
+    signIns.value++;
   }
 
   /// Dismisses whatever [filesWelcome] shows for the current [activeHost].

@@ -5,6 +5,10 @@ import 'package:quark/utils/upload_config.dart';
 import 'package:quark/utils/upload_session_record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Whether an account was offered phone backup on this phone, and whether it
+/// dismissed the card in Photos for good (#5571).
+typedef PhoneBackupOfferRecord = ({bool offered, bool dismissed});
+
 /// Where phone backup keeps its settings on the phone (#4162), one slot per
 /// Quark and account, named by an account key.
 abstract final class PhoneBackupPrefs {
@@ -37,6 +41,33 @@ abstract final class PhoneBackupPrefs {
       _settingsKey(accountKey),
       jsonEncode(settings.toJson()),
     );
+  }
+
+  static String _offeredKey(String accountKey) =>
+      'phoneBackup.offered.$accountKey';
+
+  static String _dismissedKey(String accountKey) =>
+      'phoneBackup.cardDismissed.$accountKey';
+
+  /// How [accountKey] answered the offer to turn backup on (#5571).
+  static Future<PhoneBackupOfferRecord> loadOffer(String accountKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    return (
+      offered: prefs.getBool(_offeredKey(accountKey)) ?? false,
+      dismissed: prefs.getBool(_dismissedKey(accountKey)) ?? false,
+    );
+  }
+
+  /// Remembers for good that [accountKey] was [offered] backup, or that it
+  /// [dismissed] the card. What is false is left as it was.
+  static Future<void> saveOffer(
+    String accountKey, {
+    bool offered = false,
+    bool dismissed = false,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (offered) await prefs.setBool(_offeredKey(accountKey), true);
+    if (dismissed) await prefs.setBool(_dismissedKey(accountKey), true);
   }
 
   /// The store of upload sessions a run of [accountKey]'s backup left open,

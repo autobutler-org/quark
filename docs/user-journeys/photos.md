@@ -3695,3 +3695,40 @@ own it, or it is shared with you as **Can view** or **Can add photos**.
   them. Allowing them later schedules the reminder.
 - The phone shows the reminder itself. No push service is involved.
 - On Android it has its own **Phone backup reminders** entry in the phone's notification settings for Quark.
+
+---
+
+### JN-PH-101: Be offered phone backup after signing in
+
+**Preconditions:** The app runs on an iPhone, iPad or Android phone. The account holds the Photos app, and phone backup
+has never been on for it on this phone.
+
+**Steps:**
+
+1. Sign in with a username and password, connect with a QR code, or finish setting up a new Quark as its owner.
+2. On **Back up your phone's photos?**, tap **Not now**.
+3. Sign out and sign in again as the same account.
+4. Navigate to `/photos` and look at the card at the top.
+5. Tap **Turn on photo backup** on the card and answer the questions.
+6. Turn backup off in Settings, go back to `/photos`, and tap the card's dismiss button. Close and open the app.
+
+**Expected result:**
+
+- Step 1 opens the offer once the Quark has said which apps the account holds. It is the step an invitation shows
+  (JN-USR-026), with **Turn on photo backup** and **Not now**. Turning it on asks what Settings asks (JN-ST-040), shows
+  how the backup is going, and **Go to Photos** opens Photos.
+- Step 2 goes on to where signing in was headed. Backup stays off.
+- Step 3 does not offer it again: the offer is made once for each account on each phone, however it was answered.
+- Step 4 shows a card, "Back up this phone's photos?", while backup is off.
+- Step 5 turns backup on and the card goes away. When the phone does not allow Quark to see its photos, backup stays off
+  and the card says so.
+- Step 6 brings the card back while backup is off, and dismissing it puts it away for good for this account on this
+  phone.
+
+**Notes:**
+
+- Backup is never turned on without a tap on **Turn on photo backup**.
+- Nothing is offered in a browser or on a computer, in Demo mode, or to an account without the Photos app. Opening Quark
+  while already signed in shows only the card, never the page.
+- The card is hidden while photos are selected or the search bar is open.
+

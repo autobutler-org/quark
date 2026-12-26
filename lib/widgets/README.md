@@ -532,6 +532,11 @@ lib/widgets/
                                 PhotoCommentsController for one photo of a
                                 shared album, confirming a delete and
                                 writing errors with Errors.message (#4182)
+    phone_backup_offer_card.dart
+                                the WelcomeCard over the Photos grid that
+                                turns phone backup on or is dismissed for
+                                good (#5571); reads
+                                PhoneBackupOfferController
     phone_backup_pending_line.dart
                                 the banner over the Photos grid counting
                                 the phone's photos not on the Quark yet
