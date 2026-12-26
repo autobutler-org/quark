@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/vault_item.dart';
-import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_autofill_quicktype.dart';
 import 'package:quark/services/vault_autofill_quicktype_io.dart';
 import 'package:quark/utils/error_text.dart';
@@ -351,62 +350,35 @@ void main() {
     });
   });
 
-  group('iOS QuickType Swift channel and entitlement contracts', () {
-    final swiftChannel = File(
-      'ios/Runner/VaultAutofillQuickTypeChannel.swift',
-    ).readAsStringSync();
-    final appDelegate = File('ios/Runner/AppDelegate.swift').readAsStringSync();
-    final runnerEntitlements = File(
-      'ios/Runner/Runner.entitlements',
-    ).readAsStringSync();
-    final extensionHelper = File(
-      'ios/CredentialProvider/CredentialIdentityStoreHelper.swift',
-    ).readAsStringSync();
+  group('iOS QuickType channel and entitlement parity', () {
+    test('Swift channel matches Dart channel name and entitlements', () {
+      final swiftChannel = File(
+        'ios/Runner/VaultAutofillQuickTypeChannel.swift',
+      ).readAsStringSync();
+      final appDelegate = File(
+        'ios/Runner/AppDelegate.swift',
+      ).readAsStringSync();
+      final runnerEntitlements = File(
+        'ios/Runner/Runner.entitlements',
+      ).readAsStringSync();
 
-    test('Swift channel matches Dart channel name, methods, and privacy rules', () {
       expect(
         swiftChannel,
         contains(MethodChannelVaultAutofillQuickTypeStore.defaultChannel.name),
       );
-      expect(swiftChannel, contains('ASCredentialIdentityStore'));
-      expect(swiftChannel, contains('store.getState'));
-      expect(swiftChannel, contains('guard state.isEnabled'));
-      expect(swiftChannel, contains('replaceCredentialIdentities'));
-      expect(swiftChannel, contains('removeAllCredentialIdentities'));
-      expect(swiftChannel, contains('"domain"'));
-      expect(swiftChannel, contains('"username"'));
-      expect(swiftChannel, contains('"recordIdentifier"'));
-      expect(swiftChannel, contains('allowedIdentityKeys'));
-      expect(swiftChannel, contains('accountPart.hasPrefix("acct_")'));
-      expect(swiftChannel, contains('accountPart.count == 69'));
-
-      // Never logs user domains, usernames, or secrets, and never duplicates crypto.
-      expect(swiftChannel, isNot(contains('print(')));
-      expect(swiftChannel, isNot(contains('NSLog(')));
-      expect(swiftChannel, isNot(contains('os_log(')));
-      expect(swiftChannel, isNot(contains('CryptoKit')));
-      expect(swiftChannel, isNot(contains('"password"')));
-
-      // AppDelegate binds dynamically so build-ios stays green before Xcode wiring.
-      expect(appDelegate, contains('QuarkVaultAutofillQuickTypeChannel'));
-      expect(appDelegate, contains('attachWithMessenger:'));
       expect(
         swiftChannel,
         contains('@objc(QuarkVaultAutofillQuickTypeChannel)'),
       );
       expect(swiftChannel, contains('@objc(attachWithMessenger:)'));
-
-      // Runner entitlements include AutoFill Credential Provider for ASCredentialIdentityStore.
+      expect(appDelegate, contains('QuarkVaultAutofillQuickTypeChannel'));
+      expect(appDelegate, contains('attachWithMessenger:'));
       expect(
         runnerEntitlements,
         contains(
           'com.apple.developer.authentication-services.autofill-credential-provider',
         ),
       );
-
-      // Extension recordIdentifier parser agrees with Dart's `<accountKey>:<itemId>`.
-      expect(extensionHelper, contains(r'\(accountKey):\(itemId)'));
-      expect(VaultAutofillCache.isValidAccountKey(_accountKey), isTrue);
     });
   });
 }

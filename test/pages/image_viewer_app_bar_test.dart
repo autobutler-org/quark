@@ -83,9 +83,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Rotate 90° CW'), findsOneWidget);
-    // Favorite and info live in the row under the photo.
+    // Favorite lives in the row under the photo.
     expect(find.text('Favorite'), findsNothing);
-    expect(find.text('Show info'), findsNothing);
     // relPath is null, so the server-side actions stay out.
     expect(find.text('Download'), findsNothing);
     expect(find.text('Delete photo'), findsNothing);

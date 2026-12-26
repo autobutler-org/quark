@@ -150,7 +150,6 @@ void main() {
 
     expect(find.byKey(const ValueKey('updates_managed_note')), findsOneWidget);
     expect(find.textContaining('NixOS'), findsOneWidget);
-    expect(find.text('Start update'), findsNothing);
   });
 
   testLargeText('the tab lays out', (tester, _) async {

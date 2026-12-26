@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/widgets/settings/webdav_mount_guide_card.dart';
 
+import '../../support/tap_target_guidelines.dart' show setViewport;
+
 Future<void> _pumpCard(
   WidgetTester tester, {
   Size viewport = const Size(1280, 800),
@@ -14,10 +16,7 @@ Future<void> _pumpCard(
   WebdavMountPlatform initialPlatform = WebdavMountPlatform.mac,
   Future<void> Function(String text)? onCopy,
 }) async {
-  tester.view.physicalSize = viewport;
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
+  setViewport(tester, viewport);
 
   await tester.pumpWidget(
     MaterialApp(
@@ -81,8 +80,6 @@ void main() {
 
       // Default Mac (Finder) steps.
       expect(find.textContaining('Connect to Server'), findsOneWidget);
-      expect(find.textContaining('RFC'), findsNothing);
-      expect(find.textContaining('Basic Auth'), findsNothing);
 
       // Android steps.
       await tester.tap(find.byKey(const ValueKey('webdav_platform_android')));

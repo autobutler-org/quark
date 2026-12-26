@@ -20,10 +20,8 @@ void main() {
 
   /// The most faded foregrounds each file may hold, and why none is text.
   const allowed = {
-    // Decorative empty-state illustrations above a readable message.
-    'lib/widgets/doc_sheet_body.dart': 1,
+    // Decorative empty-state illustration above a readable message.
     'packages/quark_widgets/lib/src/core/empty_state_widget.dart': 1,
-    'packages/quark_widgets/lib/src/core/quark_disconnected_state.dart': 1,
     // The home crumb is disabled at the top folder.
     'packages/quark_widgets/lib/src/file_browser/file_breadcrumb_bar.dart': 1,
     // Fills, hover and press overlays, and borders.
