@@ -21,6 +21,24 @@
         "linux/appimage-builder-requirements.txt"
       ],
       "enabled": false
+    },
+    {
+      "description": "The CI images stay on Ubuntu 22.04 (jammy) because linux/AppImageBuilder.yml bundles Ubuntu 22.04 libraries and the Linux bundle links against the build host's glibc and GTK (#5549).",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ubuntu"
+      ],
+      "matchFileNames": [
+        "ci/backend.Dockerfile",
+        "ci/frontend.Dockerfile",
+        "ci/full.Dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ],
   "customManagers": [

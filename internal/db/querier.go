@@ -398,6 +398,9 @@ type Querier interface {
 	// The default channel is never deleted.
 	DeleteChatChannel(ctx context.Context, id int64) (int64, error)
 	DeleteChatChannelArea(ctx context.Context, id int64) (int64, error)
+	// DeleteChatChannelEventsOlderThan trims system events older than cutoff so
+	// household activity metadata retention stays bounded (#5552).
+	DeleteChatChannelEventsOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
 	DeleteChatChannelGroupMember(ctx context.Context, arg DeleteChatChannelGroupMemberParams) (int64, error)
 	// DeleteChatChannelJoin drops the join point of an account no longer in a
 	// channel, so coming back starts from a new one.
@@ -590,6 +593,9 @@ type Querier interface {
 	// DeleteUserChatKeyGrants drops every grant sealed to an account, for when its
 	// X-Wing key changes and they can no longer be opened.
 	DeleteUserChatKeyGrants(ctx context.Context, userID sql.NullInt64) error
+	// DeleteUserChatKeyGrantsInChannel drops every key grant sealed to an account
+	// on one channel (#5552).
+	DeleteUserChatKeyGrantsInChannel(ctx context.Context, arg DeleteUserChatKeyGrantsInChannelParams) error
 	// DeleteUserChatKeys removes an account's chat identity. The foreign key
 	// cascades too, but deletion says so rather than relying on it.
 	DeleteUserChatKeys(ctx context.Context, userID int64) error
@@ -1122,6 +1128,20 @@ type Querier interface {
 	ListCalendarPersonColors(ctx context.Context) ([]ListCalendarPersonColorsRow, error)
 	// Sync tombstones visible to viewer_id after since_version (#4890).
 	ListCalendarSyncTombstonesSince(ctx context.Context, arg ListCalendarSyncTombstonesSinceParams) ([]ListCalendarSyncTombstonesSinceRow, error)
+	// ListChatAdminActiveMembers lists every active account on the Quark with how
+	// many non-default named channels it holds a direct membership row on (#5552).
+	// Direct messages are excluded.
+	ListChatAdminActiveMembers(ctx context.Context) ([]ListChatAdminActiveMembersRow, error)
+	// Household chat admin queries (#3555, #5552).
+	// Privacy guardrails: direct messages (kind = 'dm'), message ciphertexts, and
+	// private read markers are never queried or exposed here.
+	// ListChatAdminChannelStorage lists every named channel on the Quark with its
+	// live message count, message ciphertext bytes, and attachment bytes (#5552).
+	// Direct messages are excluded.
+	ListChatAdminChannelStorage(ctx context.Context) ([]ListChatAdminChannelStorageRow, error)
+	// ListChatAdminEventsBefore pages system events across named channels, newest
+	// first, before event id before (#5552). Direct messages are excluded.
+	ListChatAdminEventsBefore(ctx context.Context, arg ListChatAdminEventsBeforeParams) ([]ListChatAdminEventsBeforeRow, error)
 	// ListChatAttachmentIDsByChannel is every attachment in one channel, so
 	// deleting the channel can remove the files after the rows are gone.
 	ListChatAttachmentIDsByChannel(ctx context.Context, channelID int64) ([]string, error)
@@ -1575,6 +1595,10 @@ type Querier interface {
 	// at start (#3942).
 	ListUntaggedAnonymousChatPollAnswers(ctx context.Context) ([]ListUntaggedAnonymousChatPollAnswersRow, error)
 	ListUserAppGrants(ctx context.Context, userID int64) ([]string, error)
+	// ListUserDirectNonDefaultChatChannels lists every non-default named channel
+	// where user_id holds a direct membership row (#5552), ordered by channel id
+	// for deterministic lock ordering.
+	ListUserDirectNonDefaultChatChannels(ctx context.Context, userID sql.NullInt64) ([]ListUserDirectNonDefaultChatChannelsRow, error)
 	// ListUserJobs lists one account's jobs of the given kinds, newest first, so a
 	// non-admin's listing never loads another account's jobs (#2756).
 	ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error)

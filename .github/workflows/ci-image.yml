@@ -73,12 +73,8 @@ jobs:
   build:
     name: build ${{ matrix.name }} ${{ matrix.arch }}
     needs: changes
-    # The merge queue does not build: the pull request already did. A fork pull
-    # request would build its Dockerfile on the privileged runners.
-    if: >-
-      github.event_name != 'merge_group' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      needs.changes.outputs.ci_image != 'false'
+    # Manual only until jobs move back onto Errand (AGENTS.md, CI images; #5549).
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.label }}
     permissions:
       contents: read
@@ -265,7 +261,8 @@ jobs:
   publish:
     name: publish latest
     needs: build
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    # Manual only, matching build above (#5549).
+    if: github.event_name == 'workflow_dispatch' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       packages: write

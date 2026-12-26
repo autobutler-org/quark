@@ -61,7 +61,7 @@ commands. `make help` lists everything; these are the ones that matter day to da
 | Target                          | What it does                                                                |
 | ------------------------------- | --------------------------------------------------------------------------- |
 | `make setup`                    | gotools, golangci-lint, probe, air, sqlc, swag, flutter, skills, git hooks   |
-| `make check`                    | the whole gate: `check/backend`, `check/frontend`, `check/spelling`          |
+| `make check`                    | the whole gate: `check/backend`, `check/frontend`, `check/ci-image`, `check/spelling` |
 | `make check/fast`               | staged files only: gofmt, dart format, cspell; what the pre-commit hook runs |
 | `make fix`                      | `dart format`, `go mod tidy`, `gofmt -s -w`                                  |
 | `make generate`                 | sqlc and swagger, plus frontend icons, SBOM, and widget docs                 |
@@ -273,13 +273,15 @@ Android, whose SDK the image carries only for amd64; the performance suites, who
 comparable on one architecture; and the releases. The Linux build and the image builds run once per
 architecture.
 
-`.github/workflows/ci-image.yml` builds all three for amd64 (`x64`) and arm64 (`arm`). The
-workflow starts on every pull request and in the merge queue. The six build jobs skip themselves with `if:`
-in the merge queue, on a fork pull request, and when `ci_image` in `.github/path-filters.yml` did not match. The
-required check is the `ci-image` job, which passes when every build succeeded or was skipped. A workflow-level
-`paths` filter would leave it pending and block the merge. A failed build does not merge. Pushes run
-from `main` and go to `ghcr.io/autobutler-org/quark`. The cluster that ran the labels above was on Azure and is
-being removed (autobutler-org/iac#165), so jobs stay on GitHub-hosted runners until Errand has a new home.
+`.github/workflows/ci-image.yml` builds all three for amd64 (`x64`) and arm64 (`arm`) and publishes them to
+`ghcr.io/autobutler-org/quark`. While jobs run on GitHub-hosted runners, the six `ci-*` build jobs and their
+`publish` job run only on manual `workflow_dispatch` triggers (#5549); `make check/ci-image` checks on every PR
+that their `FROM ubuntu:` base still matches the release in `linux/AppImageBuilder.yml`. The workflow itself still
+starts on every pull request, in the merge queue, and on pushes to `main` so `factory-worker` builds when its
+inputs change and the required `ci-image` check always reports (passing when every build succeeded or was skipped;
+a workflow-level `paths` filter would leave it pending and block the merge). The cluster that ran the labels above
+was on Azure and is being removed (autobutler-org/iac#165), so jobs stay on GitHub-hosted runners until Errand has
+a new home.
 
 The release builds the web app on `ci-frontend` and uploads `internal/server/public`. The backend job
 downloads that directory and then runs GoReleaser. `//go:embed public` in `internal/server/routes.go` reads
