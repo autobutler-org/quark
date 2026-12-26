@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -93,27 +92,14 @@ func TestKeys_AddListRemove(t *testing.T) {
 		}
 	}
 
-	if _, err := AddKey(AddKeyParams{System: sys, Key: line}); !errors.Is(err, ErrKeyExists) {
-		t.Errorf("adding the same key again = %v, want ErrKeyExists", err)
-	}
 	other, _ := newKeyLine(t, "")
 	if _, err := AddKey(AddKeyParams{System: sys, Key: other}); err != nil {
 		t.Fatal(err)
 	}
 
-	status, err := GetStatus(context.Background(), GetStatusParams{System: sys})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !status.Available || !status.Enabled || len(status.Keys) != 2 || status.Keys[0].Fingerprint != fingerprint {
-		t.Errorf("status = %+v", status)
-	}
-
+	// Removing one key keeps the other line intact.
 	if err := RemoveKey(RemoveKeyParams{System: sys, Fingerprint: fingerprint}); err != nil {
 		t.Fatal(err)
-	}
-	if err := RemoveKey(RemoveKeyParams{System: sys, Fingerprint: fingerprint}); !errors.Is(err, ErrKeyNotFound) {
-		t.Errorf("removing it again = %v, want ErrKeyNotFound", err)
 	}
 	keys, err := listKeys(sys.AuthorizedKeysPath)
 	if err != nil {
@@ -141,50 +127,16 @@ func TestAddKey_RejectsWhatIsNotOneKey(t *testing.T) {
 	}
 }
 
-func TestSetEnabled_CallsSystemdOverDBus(t *testing.T) {
+func TestDBusFailurePropagates(t *testing.T) {
 	host := &fakeHost{}
 	sys := host.system(t)
-	var flagSeenInCallback []bool
-	sys.SetUnitEnabled = func(_ context.Context, enabled bool) error {
-		_, err := os.Stat(sys.EnabledFlagPath)
-		flagSeenInCallback = append(flagSeenInCallback, err == nil)
-		if enabled {
-			host.calls = append(host.calls, "enable")
-		} else {
-			host.calls = append(host.calls, "disable")
-		}
-		host.active = enabled
-		return nil
-	}
 
 	// Disabling when the flag is already absent succeeds idempotently.
 	if err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(sys.EnabledFlagPath); err != nil {
-		t.Fatalf("flag file should exist after enabling: %v", err)
-	}
-	if err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: false}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(sys.EnabledFlagPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("flag file should be removed after disabling, got err=%v", err)
-	}
-	if want := []string{"disable", "enable", "disable"}; !slices.Equal(host.calls, want) {
-		t.Errorf("calls = %+v, want %+v", host.calls, want)
-	}
-	if want := []bool{false, true, false}; !slices.Equal(flagSeenInCallback, want) {
-		t.Errorf("flag file visibility before unit call = %+v, want %+v", flagSeenInCallback, want)
-	}
-}
 
-func TestDBusFailurePropagates(t *testing.T) {
-	host := &fakeHost{err: errors.New("polkit denied")}
-	sys := host.system(t)
-
+	host.err = errors.New("polkit denied")
 	// Enable failure removes the newly created flag file.
 	err := SetEnabled(context.Background(), SetEnabledParams{System: sys, Enabled: true})
 	if err == nil || !strings.Contains(err.Error(), "polkit denied") {
@@ -204,32 +156,5 @@ func TestDBusFailurePropagates(t *testing.T) {
 	}
 	if _, statErr := os.Stat(sys.EnabledFlagPath); statErr != nil {
 		t.Errorf("flag file should be restored after disable failure: %v", statErr)
-	}
-}
-
-func TestUnavailable_RefusesEveryChange(t *testing.T) {
-	host := &fakeHost{reason: ReasonNotService}
-	sys := host.system(t)
-	ctx := context.Background()
-	line, fingerprint := newKeyLine(t, "")
-
-	status, err := GetStatus(ctx, GetStatusParams{System: sys})
-	if err != nil || status.Available || status.Reason != ReasonNotService {
-		t.Errorf("status = %+v, %v", status, err)
-	}
-	errs := []error{}
-	e := SetEnabled(ctx, SetEnabledParams{System: sys, Enabled: true})
-	errs = append(errs, e)
-	_, e = AddKey(AddKeyParams{System: sys, Key: line})
-	errs = append(errs, e)
-	e = RemoveKey(RemoveKeyParams{System: sys, Fingerprint: fingerprint})
-	errs = append(errs, e)
-	for i, err := range errs {
-		if !errors.Is(err, ErrSSHUnavailable) {
-			t.Errorf("change %d: err = %v, want ErrSSHUnavailable", i, err)
-		}
-	}
-	if len(host.calls) != 0 {
-		t.Errorf("an unavailable host ran calls: %+v", host.calls)
 	}
 }

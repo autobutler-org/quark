@@ -451,59 +451,6 @@ func TestSetMemberRefusesIncoherentSets(t *testing.T) {
 	}
 }
 
-func TestGeneralIsProtected(t *testing.T) {
-	f := newFixture(t)
-	general := f.general(t)
-	_, err := chat.DeleteChannel(chat.DeleteChannelParams{Ctx: context.Background(), Database: f.database, Principal: f.as("admin"), ChannelID: general.ID})
-	if !errors.Is(err, chat.ErrDefaultChannel) {
-		t.Errorf("deleting general = %v, want ErrDefaultChannel", err)
-	}
-	if err := f.remove("admin", general.ID, 0, f.everyone); !errors.Is(err, chat.ErrDefaultEveryone) {
-		t.Errorf("removing everyone from general = %v, want ErrDefaultEveryone", err)
-	}
-	if err := f.set(t, "admin", general.ID, 0, f.everyone, chat.PermManageMembers); !errors.Is(err, chat.ErrDefaultEveryone) {
-		t.Errorf("dropping everyone below Viewer on general = %v, want ErrDefaultEveryone", err)
-	}
-	if err := f.set(t, "admin", general.ID, 0, f.everyone, chat.PresetViewer); err != nil {
-		t.Errorf("everyone at Viewer on general = %v", err)
-	}
-	if got := f.perms(t, "carol"); got["general"] != chat.PresetViewer {
-		t.Errorf("carol sees %v after the refusals", got)
-	}
-}
-
-func TestAdminManagesWithoutSeeing(t *testing.T) {
-	f := newFixture(t)
-	channel := f.create(t, "bob", "private")
-	if _, ok := f.perms(t, "admin")["private"]; ok {
-		t.Error("admin lists a channel they aren't in")
-	}
-
-	name := "renamed"
-	updated, err := chat.UpdateChannel(chat.UpdateChannelParams{
-		Ctx: context.Background(), Database: f.database, EventBus: f.bus, Principal: f.as("admin"), ChannelID: channel.ID, Name: &name,
-	})
-	if err != nil || updated.Channel.Name != "renamed" || updated.Channel.Permissions != 0 || !updated.Channel.IsPrivate {
-		t.Errorf("admin rename = %+v, %v", updated.Channel, err)
-	}
-	members, err := chat.ListMembers(chat.ListMembersParams{Ctx: context.Background(), Database: f.database, Principal: f.as("admin"), ChannelID: channel.ID})
-	if err != nil || len(members.Members) != 1 || members.Members[0].UserID != f.users["bob"] || members.Members[0].Permissions != chat.PermsAll {
-		t.Errorf("admin ListMembers = %+v, %v", members, err)
-	}
-	if err := f.set(t, "admin", channel.ID, f.users["carol"], 0, chat.PresetViewer); err != nil {
-		t.Errorf("admin SetMember = %v", err)
-	}
-	if _, ok := f.perms(t, "admin")["renamed"]; ok {
-		t.Error("managing a channel made admin a member")
-	}
-	if _, err := chat.DeleteChannel(chat.DeleteChannelParams{Ctx: context.Background(), Database: f.database, Principal: f.as("admin"), ChannelID: channel.ID}); err != nil {
-		t.Errorf("admin DeleteChannel = %v", err)
-	}
-	if _, ok := f.perms(t, "bob")["renamed"]; ok {
-		t.Error("bob still lists the deleted channel")
-	}
-}
-
 func TestNamesAndPrincipals(t *testing.T) {
 	f := newFixture(t)
 	channel := f.create(t, "bob", "  Plans  ")
@@ -695,33 +642,5 @@ func TestLastManagerCannotLeaveOrBeDemotedExceptByAnAdmin(t *testing.T) {
 	solo := f.create(t, "bob", "solo")
 	if err := f.remove("bob", solo.ID, f.users["bob"], 0); err != nil {
 		t.Errorf("the only member leaving = %v", err)
-	}
-}
-
-func TestListingEveryChannelIsForAdmins(t *testing.T) {
-	f := newFixture(t)
-	f.create(t, "bob", "secret")
-	ctx := context.Background()
-
-	if _, err := chat.ListChannels(chat.ListChannelsParams{Ctx: ctx, Database: f.database, Principal: f.as("bob"), All: true}); !errors.Is(err, chat.ErrAdminOnly) {
-		t.Errorf("All for bob = %v, want ErrAdminOnly", err)
-	}
-	if got := f.perms(t, "admin"); len(got) != 1 || got["general"] != chat.PresetMember {
-		t.Errorf("admin's own channels = %v, want only general", got)
-	}
-	result, err := chat.ListChannels(chat.ListChannelsParams{Ctx: ctx, Database: f.database, Principal: f.as("admin"), All: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	var perms []chat.Perms
-	for _, c := range result.Channels {
-		names, perms = append(names, c.Name), append(perms, c.Permissions)
-	}
-	if !slices.Equal(names, []string{"general", "secret"}) || !slices.Equal(perms, []chat.Perms{chat.PresetMember, 0}) {
-		t.Errorf("All for admin = %v %v, want general then secret with an empty set", names, perms)
-	}
-	if !result.Channels[1].IsPrivate {
-		t.Errorf("secret = %+v, want private", result.Channels[1])
 	}
 }

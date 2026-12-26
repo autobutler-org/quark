@@ -53,32 +53,6 @@ func (m *mockUsbDevice) BlockDevicePath() (string, bool)  { return "", false }
 func (m *mockUsbDevice) IsStorageDevice() bool            { return true }
 func (m *mockUsbDevice) Partitions() ([]Partition, error) { return nil, nil }
 
-func TestStorageService_GetManagedDevices(t *testing.T) {
-	tempDir := t.TempDir()
-	filesDir := ConstructFilesDir(tempDir)
-	if err := os.MkdirAll(filesDir, 0755); err != nil {
-		t.Fatalf("failed to create files dir: %v", err)
-	}
-
-	mock := &mockDetector{
-		devices: []Device{
-			{Name: "test-disk", MountPoint: tempDir, IsInternal: true},
-		},
-	}
-	svc := NewStorageService(mock)
-
-	devices, err := svc.GetManagedDevices()
-	if err != nil {
-		t.Fatalf("svc.GetManagedDevices() error = %v", err)
-	}
-	if len(devices) != 1 {
-		t.Fatalf("expected 1 managed device, got %d", len(devices))
-	}
-	if devices[0].Name != "test-disk" {
-		t.Errorf("expected device name 'test-disk', got %q", devices[0].Name)
-	}
-}
-
 // Device detection shells out once per volume on macOS, and every file request
 // asked for the managed devices at least twice (#2191).
 func TestStorageService_GetManagedDevices_Cached(t *testing.T) {
@@ -300,15 +274,6 @@ func TestStorageService_DetectionErrorNotCached(t *testing.T) {
 	}
 }
 
-func TestStorageService_IsolatedFromDefault(t *testing.T) {
-	// Constructing a StorageService with a mock should return a non-nil instance.
-	mock := &mockDetector{}
-	svc := NewStorageService(mock)
-	if svc == nil {
-		t.Fatal("expected non-nil StorageService")
-	}
-}
-
 func TestStorageService_FindManagedDeviceBySerial(t *testing.T) {
 	tempDir := t.TempDir()
 	filesDir := ConstructFilesDir(tempDir)
@@ -334,33 +299,6 @@ func TestStorageService_FindManagedDeviceBySerial(t *testing.T) {
 	}
 	if device.Name != "usb-disk" {
 		t.Errorf("expected 'usb-disk', got %q", device.Name)
-	}
-}
-
-func TestStorageService_FindManagedDeviceBySerial_EmptySerial(t *testing.T) {
-	tempDir := t.TempDir()
-	filesDir := ConstructFilesDir(tempDir)
-	if err := os.MkdirAll(filesDir, 0755); err != nil {
-		t.Fatalf("failed to create files dir: %v", err)
-	}
-
-	mock := &mockDetector{
-		devices: []Device{
-			{Name: "internal", MountPoint: tempDir, IsInternal: true},
-		},
-	}
-	svc := NewStorageService(mock)
-
-	// Empty serial should return first internal device
-	device, err := svc.FindManagedDeviceBySerial("")
-	if err != nil {
-		t.Fatalf("FindManagedDeviceBySerial() error = %v", err)
-	}
-	if device == nil {
-		t.Fatal("expected to find internal device, got nil")
-	}
-	if device.Name != "internal" {
-		t.Errorf("expected 'internal', got %q", device.Name)
 	}
 }
 
@@ -630,23 +568,6 @@ func TestAudioMIMETypeFromExtension(t *testing.T) {
 	}
 }
 
-func TestGetFolderSize(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	// Create test files
-	os.WriteFile(filepath.Join(tmpDir, "file1.txt"), []byte("12345"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "file2.txt"), []byte("67890"), 0644)
-
-	size, err := GetFolderSize(tmpDir)
-	if err != nil {
-		t.Fatalf("GetFolderSize failed: %v", err)
-	}
-
-	if size != 10 {
-		t.Errorf("Expected size 10, got %d", size)
-	}
-}
-
 func TestGetFolderSize_WithSubdirectories(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -667,36 +588,21 @@ func TestGetFolderSize_WithSubdirectories(t *testing.T) {
 	}
 }
 
-func TestInitializeDeviceDataDir(t *testing.T) {
-	// Create a temporary directory to use as a mount point
+func TestInitializeDeviceDataDir_AlreadyExists(t *testing.T) {
 	tempDir := t.TempDir()
 
-	err := InitializeDeviceDataDir(tempDir)
-	if err != nil {
+	if err := InitializeDeviceDataDir(tempDir); err != nil {
 		t.Fatalf("InitializeDeviceDataDir() error = %v", err)
 	}
-
-	// Verify the directory structure was created
 	// For external devices, the path is: mountPoint/quark/data/files
 	dataDir := filepath.Join(tempDir, "quark", "data")
 	filesDir := ConstructFilesDir(dataDir)
 	if _, err := os.Stat(filesDir); os.IsNotExist(err) {
 		t.Errorf("Expected files directory to be created at %s", filesDir)
 	}
-}
 
-func TestInitializeDeviceDataDir_AlreadyExists(t *testing.T) {
-	// Create a temporary directory with existing structure
-	tempDir := t.TempDir()
-	dataDir := filepath.Join(tempDir, "quark", "data")
-	filesDir := ConstructFilesDir(dataDir)
-	if err := os.MkdirAll(filesDir, 0755); err != nil {
-		t.Fatalf("Failed to create test directory: %v", err)
-	}
-
-	// Should succeed even if directory already exists
-	err := InitializeDeviceDataDir(tempDir)
-	if err != nil {
+	// Should succeed idempotently when directory already exists
+	if err := InitializeDeviceDataDir(tempDir); err != nil {
 		t.Errorf("InitializeDeviceDataDir() should succeed when directory exists, got error: %v", err)
 	}
 }

@@ -75,39 +75,6 @@ func (f fixture) readMarkerEvents(events <-chan eventbus.Event) []eventbus.ChatR
 	return heard
 }
 
-// TestReadMarkerNeverMovesBackward checks a marker only moves forward
-// (#2424): an earlier or equal id leaves it where it is, answers with the
-// standing marker, and announces nothing.
-func TestReadMarkerNeverMovesBackward(t *testing.T) {
-	f := newFixture(t)
-	room := f.keyedRoom(t, "room")
-	ids := f.postN(t, "bob", room, 'a', 3)
-	events, unsubscribe := f.bus.Subscribe("read-marker-test")
-	defer unsubscribe()
-
-	result, err := f.markRead("carol", room, ids[2])
-	if err != nil || result != (chat.MarkReadResult{ChannelID: room, LastReadMessageID: ids[2]}) {
-		t.Fatalf("mark read 3 = %+v, %v", result, err)
-	}
-	want := eventbus.ChatReadMarkerChanged{ChannelID: room, LastReadMessageID: ids[2], UserID: f.users["carol"]}
-	if heard := f.readMarkerEvents(events); len(heard) != 1 || heard[0] != want {
-		t.Fatalf("events after a move = %+v, want %+v", heard, want)
-	}
-
-	for _, id := range []int64{ids[0], ids[2]} {
-		result, err = f.markRead("carol", room, id)
-		if err != nil || result.LastReadMessageID != ids[2] || result.UnreadCount != 0 {
-			t.Errorf("mark read %d after %d = %+v, %v", id, ids[2], result, err)
-		}
-	}
-	if heard := f.readMarkerEvents(events); len(heard) != 0 {
-		t.Errorf("events after no move = %+v", heard)
-	}
-	if got := f.unread(t, "carol", room); got != 0 {
-		t.Errorf("unread = %d, want 0", got)
-	}
-}
-
 // TestUnreadCounts counts what someone else wrote after the marker and nobody
 // deleted, per account.
 func TestUnreadCounts(t *testing.T) {

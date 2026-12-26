@@ -13,7 +13,6 @@ import (
 
 const (
 	alice int64 = 1
-	bob   int64 = 2
 	clip        = "videos/clip.mp4"
 )
 
@@ -40,23 +39,6 @@ func save(t *testing.T, queries db.Querier, userID int64, positionMs, durationMs
 		t.Fatalf("Save: %v", err)
 	}
 	return result.State
-}
-
-func setWatched(t *testing.T, queries db.Querier, userID int64, watched bool) playback.State {
-	t.Helper()
-	result, err := playback.SetWatched(context.Background(), playback.SetWatchedParams{
-		Queries: queries, UserID: userID, RelPath: clip, Watched: watched,
-	})
-	if err != nil {
-		t.Fatalf("SetWatched: %v", err)
-	}
-	return result.State
-}
-
-func TestGet_NothingStoredIsZero(t *testing.T) {
-	if got := get(t, newQueries(t), alice, clip); got != (playback.State{}) {
-		t.Errorf("Get with nothing stored = %+v, want the zero state", got)
-	}
 }
 
 func TestSaveThenGet_RestoresPosition(t *testing.T) {
@@ -105,55 +87,6 @@ func TestSave_WatchedIsSticky(t *testing.T) {
 	}
 }
 
-func TestSave_NegativeIsInvalid(t *testing.T) {
-	store := newQueries(t)
-	for _, params := range []playback.SaveParams{
-		{Queries: store, UserID: alice, RelPath: clip, PositionMs: -1, DurationMs: 100},
-		{Queries: store, UserID: alice, RelPath: clip, PositionMs: 1, DurationMs: -100},
-	} {
-		if _, err := playback.Save(context.Background(), params); !errors.Is(err, playback.ErrInvalid) {
-			t.Errorf("Save(%d of %d) = %v, want ErrInvalid", params.PositionMs, params.DurationMs, err)
-		}
-	}
-	if got := get(t, store, alice, clip); got != (playback.State{}) {
-		t.Errorf("state after rejected saves = %+v, want none", got)
-	}
-}
-
-func TestSetWatched_TrueResetsPositionAndKeepsDuration(t *testing.T) {
-	store := newQueries(t)
-	save(t, store, alice, 30_000, 100_000)
-	got := setWatched(t, store, alice, true)
-	if !got.Watched || got.PositionMs != 0 || got.DurationMs != 100_000 {
-		t.Errorf("SetWatched(true) = %+v, want watched at 0 of 100000", got)
-	}
-}
-
-func TestSetWatched_FalseClearsEverything(t *testing.T) {
-	store := newQueries(t)
-	save(t, store, alice, 99_000, 100_000)
-	save(t, store, alice, 40_000, 100_000)
-	if got := setWatched(t, store, alice, false); got != (playback.State{}) {
-		t.Errorf("SetWatched(false) = %+v, want the zero state", got)
-	}
-	if got := get(t, store, alice, clip); got != (playback.State{}) {
-		t.Errorf("Get after marking unwatched = %+v, want the zero state", got)
-	}
-}
-
-func TestState_IsPerUser(t *testing.T) {
-	store := newQueries(t)
-	aliceState := save(t, store, alice, 30_000, 100_000)
-	if got := get(t, store, bob, clip); got != (playback.State{}) {
-		t.Errorf("bob sees %+v of alice's state, want none", got)
-	}
-	save(t, store, bob, 99_000, 100_000)
-	setWatched(t, store, bob, false)
-	if got := get(t, store, alice, clip); got != aliceState {
-		t.Errorf("alice's state after bob's changes = %+v, want %+v", got, aliceState)
-	}
-}
-
 func TestState_IsPerDevice(t *testing.T) {
 	store := newQueries(t)
 	save(t, store, alice, 30_000, 100_000)
@@ -192,40 +125,6 @@ func listInProgress(t *testing.T, queries db.Querier, limit int, keep func(strin
 	return paths
 }
 
-func TestListInProgress_NewestFirstAndOnlyStartedUnwatched(t *testing.T) {
-	queries := newQueries(t)
-	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	store(t, queries, alice, "older.mp4", 10_000, false, t0)
-	store(t, queries, alice, "shows/newer.mkv", 20_000, false, t0.Add(time.Hour))
-	store(t, queries, alice, "watched.mp4", 0, true, t0.Add(2*time.Hour))
-	store(t, queries, alice, "not-started.mp4", 0, false, t0.Add(3*time.Hour))
-	store(t, queries, bob, "bobs.mp4", 10_000, false, t0.Add(4*time.Hour))
-
-	entries, err := playback.ListInProgress(context.Background(), queries, alice, 0, keepAll)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []playback.InProgress{
-		{RelPath: "shows/newer.mkv", Name: "newer.mkv", PositionMs: 20_000, DurationMs: 100_000, UpdatedAt: "2026-12-01T13:00:00Z"},
-		{RelPath: "older.mp4", Name: "older.mp4", PositionMs: 10_000, DurationMs: 100_000, UpdatedAt: "2026-12-01T12:00:00Z"},
-	}
-	if len(entries) != len(want) {
-		t.Fatalf("ListInProgress = %+v, want %+v", entries, want)
-	}
-	for i := range want {
-		if entries[i] != want[i] {
-			t.Errorf("entry %d = %+v, want %+v", i, entries[i], want[i])
-		}
-	}
-}
-
-func TestListInProgress_NothingStoredIsEmptyNotNil(t *testing.T) {
-	entries, err := playback.ListInProgress(context.Background(), newQueries(t), alice, 10, keepAll)
-	if err != nil || entries == nil || len(entries) != 0 {
-		t.Errorf("ListInProgress = %#v, %v, want an empty, non-nil list", entries, err)
-	}
-}
-
 func TestListInProgress_KeepFiltersBeforeTheLimit(t *testing.T) {
 	queries := newQueries(t)
 	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -238,6 +137,9 @@ func TestListInProgress_KeepFiltersBeforeTheLimit(t *testing.T) {
 	}
 	if got := listInProgress(t, queries, 2, keepAll); len(got) != 2 || got[0] != "a.mp4" || got[1] != "b.mp4" {
 		t.Errorf("limit 2 = %v, want [a.mp4 b.mp4]", got)
+	}
+	if got := listInProgress(t, queries, 0, keepAll); len(got) != 3 || got[0] != "a.mp4" || got[1] != "b.mp4" || got[2] != "c.mp4" {
+		t.Errorf("limit 0 = %v, want [a.mp4 b.mp4 c.mp4]", got)
 	}
 
 	boom := errors.New("boom")

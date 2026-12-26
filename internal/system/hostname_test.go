@@ -19,8 +19,9 @@ import (
 type hostnameHarness struct {
 	engine *gin.Engine
 	// calls records every D-Bus operation the handlers ran.
-	calls  *[]string
-	events <-chan eventbus.Event
+	calls         *[]string
+	certRefreshes *int
+	events        <-chan eventbus.Event
 }
 
 // newHostnameHarness mounts the routes over a fake host called quark, which
@@ -28,6 +29,7 @@ type hostnameHarness struct {
 func newHostnameHarness(t *testing.T, reason syspkg.Reason, advertised string) hostnameHarness {
 	t.Helper()
 	calls := &[]string{}
+	certRefreshes := new(int)
 	hostname := "quark"
 	system := syspkg.HostnameSystem{
 		Unavailable: func() syspkg.Reason { return reason },
@@ -41,7 +43,10 @@ func newHostnameHarness(t *testing.T, reason syspkg.Reason, advertised string) h
 			*calls = append(*calls, "GetHostName")
 			return advertised, nil
 		},
-		RefreshCertificate: func() error { return nil },
+		RefreshCertificate: func() error {
+			*certRefreshes++
+			return nil
+		},
 	}
 	bus, events := testkit.NewEventBus(t)
 	engine := testkit.NewTestEngine(
@@ -50,7 +55,7 @@ func newHostnameHarness(t *testing.T, reason syspkg.Reason, advertised string) h
 			HostnameSystem: system,
 		})),
 	)
-	return hostnameHarness{engine: engine, calls: calls, events: events}
+	return hostnameHarness{engine: engine, calls: calls, certRefreshes: certRefreshes, events: events}
 }
 
 func (h hostnameHarness) do(method, body string) *httptest.ResponseRecorder {
@@ -120,8 +125,8 @@ func TestGetHostname_Unavailable(t *testing.T) {
 	if w.Code != http.StatusConflict {
 		t.Errorf("PUT on a Quark that can't be renamed = %d, want 409: %s", w.Code, w.Body.String())
 	}
-	if len(*h.calls) != 0 || len(h.published()) != 0 {
-		t.Errorf("a refused rename ran %v and published events", *h.calls)
+	if len(*h.calls) != 0 || *h.certRefreshes != 0 || len(h.published()) != 0 {
+		t.Errorf("a refused rename ran %v (cert refreshes %d) and published events", *h.calls, *h.certRefreshes)
 	}
 }
 
@@ -140,6 +145,9 @@ func TestSetHostname(t *testing.T) {
 	}
 	if want := []string{"SetStaticHostname:kitchen", "GetHostName"}; !slices.Equal(*h.calls, want) {
 		t.Errorf("PUT ran %v, want %v", *h.calls, want)
+	}
+	if *h.certRefreshes != 1 {
+		t.Errorf("certificate refreshed %d times, want 1", *h.certRefreshes)
 	}
 	want := []eventbus.HostnameChanged{{Hostname: "kitchen", AdvertisedHostname: "kitchen-2"}}
 	if events := h.published(); !slices.Equal(events, want) {
@@ -174,8 +182,8 @@ func TestSetHostname_RejectsInvalidNames(t *testing.T) {
 			t.Errorf("PUT %.60s = %s, want a message saying why", body, w.Body.String())
 		}
 	}
-	if len(*h.calls) != 0 || len(h.published()) != 0 {
-		t.Errorf("rejected names ran %v and published events", *h.calls)
+	if len(*h.calls) != 0 || *h.certRefreshes != 0 || len(h.published()) != 0 {
+		t.Errorf("rejected names ran %v (cert refreshes %d) and published events", *h.calls, *h.certRefreshes)
 	}
 }
 

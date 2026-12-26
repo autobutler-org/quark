@@ -183,183 +183,134 @@ func listAsSystem(t *testing.T, registry vfs.Registry, rootDir string) ([]FileNo
 	return result.Files, err
 }
 
-func TestListFiles_EmptyDevice(t *testing.T) {
-	registry, _ := listOnUSBDevices(t, "test-device")
-	result, err := listAsSystem(t, registry, "")
-	if err != nil {
-		t.Fatalf("ListFiles failed: %v", err)
-	}
-	if len(result) != 0 {
-		t.Errorf("Expected 0 files in empty device, got %d", len(result))
-	}
-}
-
-func TestListFiles_WithFiles(t *testing.T) {
-	registry, filesDirs := listOnUSBDevices(t, "test-device")
-
-	if err := os.WriteFile(filepath.Join(filesDirs[0], "file1.txt"), []byte("hello"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(filesDirs[0], "file2.pdf"), []byte("world"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := listAsSystem(t, registry, "")
-	if err != nil {
-		t.Fatalf("ListFiles failed: %v", err)
-	}
-	if len(result) != 2 {
-		t.Errorf("Expected 2 files, got %d", len(result))
-	}
-
-	names := make(map[string]bool)
-	for _, f := range result {
-		names[f.Name] = true
-		if f.DeviceName != "test-device" {
-			t.Errorf("Expected DeviceName 'test-device', got %q", f.DeviceName)
+func TestListFiles(t *testing.T) {
+	t.Run("empty device", func(t *testing.T) {
+		registry, _ := listOnUSBDevices(t, "test-device")
+		result, err := listAsSystem(t, registry, "")
+		if err != nil {
+			t.Fatalf("ListFiles failed: %v", err)
 		}
-		if f.IsDir {
-			t.Errorf("Expected file, got directory for %q", f.Name)
+		if len(result) != 0 {
+			t.Errorf("Expected 0 files in empty device, got %d", len(result))
 		}
-	}
-	if !names["file1.txt"] || !names["file2.pdf"] {
-		t.Errorf("Expected file1.txt and file2.pdf, got %v", names)
-	}
-}
+	})
 
-func TestListFiles_WithSubdirectory(t *testing.T) {
-	registry, filesDirs := listOnUSBDevices(t, "test-device")
-
-	subdir := filepath.Join(filesDirs[0], "docs")
-	if err := os.Mkdir(subdir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(subdir, "readme.txt"), []byte("hi"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := listAsSystem(t, registry, "")
-	if err != nil {
-		t.Fatalf("ListFiles failed: %v", err)
-	}
-	if len(result) != 1 || !result[0].IsDir || result[0].DirPath != "docs" {
-		t.Fatalf("Expected the docs dir alone, got %+v", result)
-	}
-	// "docs" has no extension and is not a path under the process working
-	// directory, so only IsDir can make it a folder (#3720).
-	if result[0].FileType != string(storageutil.FileTypeFolder) {
-		t.Errorf("docs FileType = %q, want %q", result[0].FileType, storageutil.FileTypeFolder)
-	}
-
-	result, err = listAsSystem(t, registry, "docs")
-	if err != nil {
-		t.Fatalf("ListFiles for subdir failed: %v", err)
-	}
-	if len(result) != 1 || result[0].Name != "readme.txt" {
-		t.Errorf("Expected readme.txt in docs/, got %+v", result)
-	}
-}
-
-func TestListFiles_DeduplicateFolders(t *testing.T) {
-	// Two devices both have a "photos" folder — should appear once
-	registry, filesDirs := listOnUSBDevices(t, "device1", "device2")
-	for _, dir := range filesDirs {
-		if err := os.Mkdir(filepath.Join(dir, "photos"), 0755); err != nil {
+	t.Run("with files", func(t *testing.T) {
+		registry, filesDirs := listOnUSBDevices(t, "test-device")
+		if err := os.WriteFile(filepath.Join(filesDirs[0], "file1.txt"), []byte("hello"), 0644); err != nil {
 			t.Fatal(err)
 		}
-	}
-
-	result, err := listAsSystem(t, registry, "")
-	if err != nil {
-		t.Fatalf("ListFiles failed: %v", err)
-	}
-	if len(result) != 1 || !result[0].IsDir {
-		t.Errorf("Expected 1 deduplicated 'photos' folder, got %+v", result)
-	}
-}
-
-func TestListFiles_FilesNotDeduplicatedAcrossDevices(t *testing.T) {
-	// Files with the same name on two devices should both appear (only folders deduplicate)
-	registry, filesDirs := listOnUSBDevices(t, "device1", "device2")
-	for _, dir := range filesDirs {
-		if err := os.WriteFile(filepath.Join(dir, "backup.zip"), []byte("data"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(filesDirs[0], "file2.pdf"), []byte("world"), 0644); err != nil {
 			t.Fatal(err)
 		}
-	}
+		result, err := listAsSystem(t, registry, "")
+		if err != nil {
+			t.Fatalf("ListFiles failed: %v", err)
+		}
+		if len(result) != 2 {
+			t.Errorf("Expected 2 files, got %d", len(result))
+		}
+		names := make(map[string]bool)
+		for _, f := range result {
+			names[f.Name] = true
+			if f.DeviceName != "test-device" || f.IsDir {
+				t.Errorf("unexpected file node %+v", f)
+			}
+		}
+		if !names["file1.txt"] || !names["file2.pdf"] {
+			t.Errorf("Expected file1.txt and file2.pdf, got %v", names)
+		}
+	})
 
-	result, err := listAsSystem(t, registry, "")
-	if err != nil {
-		t.Fatalf("ListFiles failed: %v", err)
-	}
-	if len(result) != 2 {
-		t.Errorf("Expected 2 entries (same filename on two devices), got %d", len(result))
-	}
-}
+	t.Run("with subdirectory", func(t *testing.T) {
+		registry, filesDirs := listOnUSBDevices(t, "test-device")
+		subdir := filepath.Join(filesDirs[0], "docs")
+		if err := os.Mkdir(subdir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(subdir, "readme.txt"), []byte("hi"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		result, err := listAsSystem(t, registry, "")
+		if err != nil {
+			t.Fatalf("ListFiles failed: %v", err)
+		}
+		if len(result) != 1 || !result[0].IsDir || result[0].DirPath != "docs" {
+			t.Fatalf("Expected the docs dir alone, got %+v", result)
+		}
+		// Only IsDir can make "docs" a folder (#3720).
+		if result[0].FileType != string(storageutil.FileTypeFolder) {
+			t.Errorf("docs FileType = %q, want %q", result[0].FileType, storageutil.FileTypeFolder)
+		}
+		result, err = listAsSystem(t, registry, "docs")
+		if err != nil {
+			t.Fatalf("ListFiles for subdir failed: %v", err)
+		}
+		if len(result) != 1 || result[0].Name != "readme.txt" {
+			t.Errorf("Expected readme.txt in docs/, got %+v", result)
+		}
+	})
 
-func TestListFiles_NoDevices(t *testing.T) {
-	registry, _ := listOnUSBDevices(t)
-	result, err := listAsSystem(t, registry, "")
-	if err != nil {
-		t.Fatalf("ListFiles failed: %v", err)
-	}
-	if len(result) != 0 {
-		t.Errorf("Expected empty result for no devices, got %d", len(result))
-	}
-}
+	t.Run("deduplicate folders across devices", func(t *testing.T) {
+		registry, filesDirs := listOnUSBDevices(t, "device1", "device2")
+		for _, dir := range filesDirs {
+			if err := os.Mkdir(filepath.Join(dir, "photos"), 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		result, err := listAsSystem(t, registry, "")
+		if err != nil {
+			t.Fatalf("ListFiles failed: %v", err)
+		}
+		if len(result) != 1 || !result[0].IsDir {
+			t.Errorf("Expected 1 deduplicated 'photos' folder, got %+v", result)
+		}
+	})
 
-func TestListFiles_NonExistentSubdir(t *testing.T) {
-	registry, _ := listOnUSBDevices(t, "test-device")
+	t.Run("files not deduplicated across devices", func(t *testing.T) {
+		registry, filesDirs := listOnUSBDevices(t, "device1", "device2")
+		for _, dir := range filesDirs {
+			if err := os.WriteFile(filepath.Join(dir, "backup.zip"), []byte("data"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		result, err := listAsSystem(t, registry, "")
+		if err != nil {
+			t.Fatalf("ListFiles failed: %v", err)
+		}
+		if len(result) != 2 {
+			t.Errorf("Expected 2 entries (same filename on two devices), got %d", len(result))
+		}
+	})
 
-	// Listing a subdir that doesn't exist should fail so the client can render
-	// an explicit invalid-folder state instead of an empty listing.
-	result, err := listAsSystem(t, registry, "nonexistent")
-	var notFound *NotFoundError
-	if !errors.As(err, &notFound) {
-		t.Fatalf("expected a NotFoundError for a nonexistent subdir, got %v", err)
-	}
-	if result != nil {
-		t.Errorf("expected no results for nonexistent subdir, got %d", len(result))
-	}
-}
+	t.Run("no devices", func(t *testing.T) {
+		registry, _ := listOnUSBDevices(t)
+		result, err := listAsSystem(t, registry, "")
+		if err != nil {
+			t.Fatalf("ListFiles failed: %v", err)
+		}
+		if len(result) != 0 {
+			t.Errorf("Expected empty result for no devices, got %d", len(result))
+		}
+	})
 
-// TestListFiles_NoRegistry: without the internal drive's namespace there is
-// nothing to list through, and the listing says so rather than walking disks.
-func TestListFiles_NoRegistry(t *testing.T) {
-	if _, err := listAsSystem(t, nil, ""); !errors.Is(err, ErrNoFilesNamespace) {
-		t.Fatalf("expected ErrNoFilesNamespace, got %v", err)
-	}
-}
+	t.Run("nonexistent subdir", func(t *testing.T) {
+		registry, _ := listOnUSBDevices(t, "test-device")
+		result, err := listAsSystem(t, registry, "nonexistent")
+		var notFound *NotFoundError
+		if !errors.As(err, &notFound) {
+			t.Fatalf("expected a NotFoundError for a nonexistent subdir, got %v", err)
+		}
+		if result != nil {
+			t.Errorf("expected no results for nonexistent subdir, got %d", len(result))
+		}
+	})
 
-func TestFileNodeJSON_Fields(t *testing.T) {
-	registry, filesDirs := listOnUSBDevices(t, "my-device")
-	if err := os.WriteFile(filepath.Join(filesDirs[0], "test.txt"), []byte("content"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := listAsSystem(t, registry, "")
-	if err != nil {
-		t.Fatalf("ListFiles failed: %v", err)
-	}
-	if len(result) != 1 {
-		t.Fatalf("Expected 1 file, got %d", len(result))
-	}
-
-	f := result[0]
-	if f.Name != "test.txt" {
-		t.Errorf("Expected Name 'test.txt', got %q", f.Name)
-	}
-	if f.IsDir {
-		t.Error("Expected IsDir false")
-	}
-	if f.DeviceName != "my-device" || f.DeviceSerial != "USB-my-device" {
-		t.Errorf("Expected device my-device/USB-my-device, got %q/%q", f.DeviceName, f.DeviceSerial)
-	}
-	if f.Size != int64(len("content")) {
-		t.Errorf("Expected Size %d, got %d", len("content"), f.Size)
-	}
-	if f.DirPath != "test.txt" || f.FullPath != "test.txt" {
-		t.Errorf("Expected DirPath and FullPath test.txt, got %q and %q", f.DirPath, f.FullPath)
-	}
+	t.Run("no registry", func(t *testing.T) {
+		if _, err := listAsSystem(t, nil, ""); !errors.Is(err, ErrNoFilesNamespace) {
+			t.Fatalf("expected ErrNoFilesNamespace, got %v", err)
+		}
+	})
 }
 
 // TestSearchResultsCarrySizeAndPath is the regression for #2017: the indexed

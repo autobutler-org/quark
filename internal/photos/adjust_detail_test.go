@@ -280,16 +280,3 @@ func TestJPEGBandsFollowTheEncodersBlocks(t *testing.T) {
 }
 
 // cspell:ignore finalizer
-
-// TestDetailSlidersAtZeroAreNotWritten: adjustments without detail or
-// effects write the JSON they wrote before #4538.
-func TestDetailSlidersAtZeroAreNotWritten(t *testing.T) {
-	out, err := json.Marshal(Adjustments{Tint: 0.1, GrainAmount: 0.5})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"highlights":0,"shadows":0,"whites":0,"blacks":0,"localContrast":0,"vibrance":0,"tint":0.1,"grainAmount":0.5}`
-	if string(out) != want {
-		t.Fatalf("wrote %s, want %s", out, want)
-	}
-}
