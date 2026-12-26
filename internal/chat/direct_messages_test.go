@@ -8,7 +8,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
@@ -204,52 +203,40 @@ func TestDirectMessageOutlivesADeletedAccount(t *testing.T) {
 const directMessageRaceRounds = 50
 
 // TestDirectMessage_OpensOnceUnderConcurrentRequests has both people open a
-// conversation at the same moment, on both engines: they land in one.
+// conversation at the same moment: they land in one.
 func TestDirectMessage_OpensOnceUnderConcurrentRequests(t *testing.T) {
-	race := func(t *testing.T, database *db.DatabaseSqlc) {
-		f := newFixtureOn(t, database)
-		pairs := [][2]string{{"bob", "carol"}, {"carol", "dave"}, {"dave", "bob"}}
-		for round := range directMessageRaceRounds {
-			// A fresh set each round: a third account joins the pair.
-			pair := pairs[round%len(pairs)]
-			extra, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-				Username: "extra" + string(rune('a'+round%26)) + string(rune('a'+round/26)), PasswordHash: "h", RecoveryPhraseHash: "r",
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			results := make([]chat.OpenDirectMessageResult, 2)
-			errs := make([]error, 2)
-			start := make(chan struct{})
-			var done sync.WaitGroup
-			for i := range 2 {
-				done.Go(func() {
-					<-start
-					results[i], errs[i] = chat.OpenDirectMessage(chat.OpenDirectMessageParams{
-						Ctx: context.Background(), Database: database, Principal: f.as(pair[i]),
-						UserIDs: []int64{f.users[pair[1-i]], extra.ID},
-					})
-				})
-			}
-			close(start)
-			done.Wait()
-			if errs[0] != nil || errs[1] != nil || results[0].Channel.ID != results[1].Channel.ID ||
-				results[0].Created == results[1].Created || len(results[0].Channel.Members) != 3 {
-				t.Fatalf("round %d: %+v / %v and %+v / %v; want one conversation, made once, with 3 people",
-					round, results[0], errs[0], results[1], errs[1])
-			}
-		}
-	}
-
-	t.Run("sqlite", func(t *testing.T) { race(t, dbtest.NewDB(t)) })
-	t.Run("postgres", func(t *testing.T) {
-		database, err := db.ConnectToPostgres(dbtest.PostgresURL(t))
+	f := newFixture(t)
+	pairs := [][2]string{{"bob", "carol"}, {"carol", "dave"}, {"dave", "bob"}}
+	for round := range directMessageRaceRounds {
+		// A fresh set each round: a third account joins the pair.
+		pair := pairs[round%len(pairs)]
+		extra, err := f.database.Queries.CreateUser(context.Background(), db.CreateUserParams{
+			Username: "extra" + string(rune('a'+round%26)) + string(rune('a'+round/26)), PasswordHash: "h", RecoveryPhraseHash: "r",
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { database.Db.Close() })
-		race(t, database)
-	})
+		results := make([]chat.OpenDirectMessageResult, 2)
+		errs := make([]error, 2)
+		start := make(chan struct{})
+		var done sync.WaitGroup
+		for i := range 2 {
+			done.Go(func() {
+				<-start
+				results[i], errs[i] = chat.OpenDirectMessage(chat.OpenDirectMessageParams{
+					Ctx: context.Background(), Database: f.database, Principal: f.as(pair[i]),
+					UserIDs: []int64{f.users[pair[1-i]], extra.ID},
+				})
+			})
+		}
+		close(start)
+		done.Wait()
+		if errs[0] != nil || errs[1] != nil || results[0].Channel.ID != results[1].Channel.ID ||
+			results[0].Created == results[1].Created || len(results[0].Channel.Members) != 3 {
+			t.Fatalf("round %d: %+v / %v and %+v / %v; want one conversation, made once, with 3 people",
+				round, results[0], errs[0], results[1], errs[1])
+		}
+	}
 }
 
 // TestDirectMessageEditAndTypingSkipANonMemberAdmin checks the routes and

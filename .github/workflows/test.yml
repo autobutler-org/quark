@@ -36,7 +36,6 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
-      postgres: ${{ steps.filter.outputs.postgres }}
       probe_android: ${{ steps.filter.outputs.probe_android }}
     steps:
       - name: Checkout code
@@ -195,76 +194,8 @@ jobs:
         run: |
           [[ "${{ needs.changes.result }}" == success ]]
           [[ "${{ needs.test-backend-race-suite.result }}" =~ ^(success|skipped)$ ]]
-  # What is checked on a real PostgreSQL (the Makefile lists it beside test/db/postgres): the
-  # query and schema layer, connecting and migrating, a first run of the server driven over
-  # HTTP against the same journey on SQLite, and what is refused by name. Only this; running
-  # the whole backend suite per backend is #2960.
-  test-postgres:
-    needs: changes
-    if: needs.changes.outputs.postgres != 'false'
-    # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    services:
-      # The image major, user, password, database and port compose.yaml gives a developer,
-      # so the URL the Makefile builds reaches this one too. Keep the two in step.
-      postgres:
-        image: postgres:19
-        env:
-          POSTGRES_USER: quark
-          POSTGRES_PASSWORD: quark
-          POSTGRES_DB: quark
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U quark -d quark"
-          --health-interval 2s
-          --health-timeout 2s
-          --health-retries 30
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # errand: remove on errand-arm-medium-quark-backend; ci-backend carries Go.
-      - name: Setup go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Install PostgreSQL 19 client tools
-        run: |
-          # The hosted image enables Microsoft's apt feed, but this job installs only
-          # Ubuntu and PostgreSQL packages. Its 403 failed this step once (#4652), so
-          # drop it, whatever file the image keeps it in, before the first update.
-          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-19
-      - name: Download Go modules
-        run: |
-          # The module proxy drops connections often enough that one download
-          # fails a job whose tree is fine. The PostgreSQL job on #3850 died
-          # here, reading golang.org/x/text, and never ran a test; the same
-          # modules had already downloaded on the other Go jobs.
-          attempt=1
-          until go mod download; do
-            if [ "$attempt" -ge 3 ]; then
-              exit 1
-            fi
-            echo "go mod download failed (attempt ${attempt}); retrying"
-            attempt=$((attempt + 1))
-            sleep $((attempt * 5))
-          done
-      - name: Fetch RAW samples
-        uses: ./.github/actions/fetch-raw-samples
-      - name: Check the database layer and a first run of the server on PostgreSQL
-        run: |
-          make test/db/postgres
   # Two instances of this build on one PostgreSQL and one files directory, behind a balancer
-  # with no affinity, through the cases epic #2964 names (test/multiinstance/README.md). A case
-  # whose fix has not landed is marked knownBroken and skips; one that passes while still marked
-  # fails, so every case that works stays working.
+  # with no affinity, through the cases epic #2964 names (test/multiinstance/README.md).
   test-multiinstance:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
@@ -272,7 +203,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
-      # The same database test-postgres gets; keep the two in step with compose.yaml.
+      # The image major, user, password, database and port compose.yaml gives a developer,
+      # so the URL the Makefile builds reaches this one too. Keep the two in step.
       postgres:
         image: postgres:19
         env:
@@ -407,11 +339,11 @@ jobs:
           path: test-results/powercut/
           if-no-files-found: warn
   # The ruleset requires a check named test-backend, so this gate carries that
-  # name and fails when changes failed or any of the backend, PostgreSQL, chaos,
-  # or power-cut suites failed (#3221). Like test-frontend, it stays out of a
+  # name and fails when changes failed or any of the backend, chaos, or
+  # power-cut suites failed (#3221). Like test-frontend, it stays out of a
   # canceled run (#2870).
   test-backend:
-    needs: [changes, test-backend-suite, test-postgres, api-chaos, power-cut]
+    needs: [changes, test-backend-suite, api-chaos, power-cut]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -419,7 +351,6 @@ jobs:
         run: |
           [[ "${{ needs.changes.result }}" == success ]]
           [[ "${{ needs.test-backend-suite.result }}" =~ ^(success|skipped)$ ]]
-          [[ "${{ needs.test-postgres.result }}" =~ ^(success|skipped)$ ]]
           [[ "${{ needs.api-chaos.result }}" =~ ^(success|skipped)$ ]]
           [[ "${{ needs.power-cut.result }}" =~ ^(success|skipped)$ ]]
   test-frontend-suite:

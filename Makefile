@@ -1566,10 +1566,15 @@ test/multiinstance: build/backend ## Run instances sharing one PostgreSQL and on
 .PHONY: test/unit
 test/unit: test/unit/backend test/unit/frontend ## Run unit tests
 
-# The backend unit packages: everything except the chaos suites. Recursive, so
-# `go list` runs only for a target that reads it; pass BACKEND_UNIT_PACKAGES=<pkgs>
+# The backend unit packages: everything except the chaos suites and the server
+# integration packages (which test/integration/backend runs separately). Recursive,
+# so `go list` runs only for a target that reads it; pass BACKEND_UNIT_PACKAGES=<pkgs>
 # to run fewer.
-BACKEND_UNIT_PACKAGES = $(shell $(GO) list ./... | grep -v '/test/chaos')
+BACKEND_UNIT_PACKAGES = $(shell $(GO) list ./... | grep -v '/test/chaos' | grep -v '/internal/server')
+
+# The backend race packages: everything except the chaos suites, including
+# ./internal/server/... so test/unit/backend/race races the HTTP server too.
+BACKEND_RACE_PACKAGES = $(shell $(GO) list ./... | grep -v '/test/chaos')
 
 # The phone tailnet library is its own Go module (#3637). `go` at the repo
 # root does not enter a nested module, so the targets below name it.
@@ -1609,7 +1614,7 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 # whole packages, and internal/photos by test. Shard 0 also runs the tailnet module.
 .PHONY: test/unit/backend/race
 test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-samples ## Run backend unit tests with the race detector (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i>)
-	packages="$(BACKEND_UNIT_PACKAGES)"
+	packages="$(BACKEND_RACE_PACKAGES)"
 	$(if $(TOTAL_SHARDS),packages="$$(printf '%s\n' $$packages | ./scripts/backend-race-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
 	$(if $(TOTAL_SHARDS),export TOTAL_SHARDS="$(TOTAL_SHARDS)" SHARD_INDEX="$(SHARD_INDEX)")
 	CGO_ENABLED=1 $(GO) test -race -timeout 30m \
@@ -1620,7 +1625,7 @@ test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-sampl
 .PHONY: check/backend/race-shards
 check/backend/race-shards: ## Check every backend package is in a race shard (TOTAL_SHARDS=<n>, default 5)
 	./scripts/backend-race-shard-test.bash
-	printf '%s\n' $(BACKEND_UNIT_PACKAGES) | ./scripts/backend-race-shard.bash check "$(or $(TOTAL_SHARDS),5)"
+	printf '%s\n' $(BACKEND_RACE_PACKAGES) | ./scripts/backend-race-shard.bash check "$(or $(TOTAL_SHARDS),5)"
 
 # Test tuning. Each suite is a `flutter test` run, and each run spawns several
 # flutter_tester processes, so memory use is roughly FRONTEND_SUITE_JOBS x
@@ -2035,7 +2040,7 @@ check/lint/go: internal/server/public/stub.txt ## Check Go code
 	golangci-lint run $$(go list -f '{{.Dir}}' ./... | grep -v '^$(CURDIR)/build/')
 	( cd $(TAILNET_FLUTTER_MOD) && golangci-lint run $$(go list -f '{{.Dir}}' ./...) )
 
-# Targeted PostgreSQL database/server test subset (used by test-postgres CI and quick local runs).
+# Targeted PostgreSQL database/server test subset for quick local runs.
 # -count=1 because the database is not an input go's test cache can see.
 POSTGRES_TEST_PACKAGES := ./internal/db/... ./internal/server ./pkg/util/sqlutil ./pkg/util/searchutil ./pkg/backup \
 	./pkg/util/authutil ./internal/chat ./internal/music ./internal/photos ./internal/vault
