@@ -56,7 +56,7 @@ class ChatChannelAreaHeader extends StatelessWidget {
           onTap: onToggle == null ? null : () => onToggle(area.id),
           borderRadius: BorderRadius.circular(tokens.radiusSm),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 36),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: tokens.spacingSm,

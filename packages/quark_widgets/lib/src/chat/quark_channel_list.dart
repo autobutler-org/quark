@@ -168,7 +168,6 @@ class QuarkChannelList extends StatelessWidget {
                 IconButton(
                   key: const ValueKey('chat_manage_areas'),
                   tooltip: 'Manage areas',
-                  visualDensity: VisualDensity.compact,
                   icon: Icon(
                     QuarkIcons.arrange,
                     size: 18,
