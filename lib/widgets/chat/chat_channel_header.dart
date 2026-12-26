@@ -154,10 +154,33 @@ class ChatChannelHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 320;
+        return _buildRow(context, compact: compact);
+      },
+    );
+  }
+
+  Widget _buildRow(BuildContext context, {required bool compact}) {
     final tokens = QuarkTokens.of(context);
     final count = memberCount ?? 0;
     final subtitle = TextStyle(color: tokens.mutedForeground, fontSize: 12);
     final routine = [
+      if (compact)
+        if (onResources case final onResources?)
+          MenuItemButton(
+            key: const ValueKey('chat_channel_resources'),
+            onPressed: onResources,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.link),
+              label: Text(
+                resourceCount > 0
+                    ? 'Channel resources ($resourceCount)'
+                    : 'Channel resources',
+              ),
+            ),
+          ),
       if (onEdit case final onEdit?)
         MenuItemButton(
           key: const ValueKey('chat_channel_edit'),
@@ -360,30 +383,31 @@ class ChatChannelHeader extends StatelessWidget {
                   )
                 : null,
           ),
-        if (onResources case final onResources?)
-          QuarkBarIconButton(
-            key: const ValueKey('chat_channel_resources'),
-            icon: QuarkIcons.link,
-            tooltip: resourceCount > 0
-                ? (resourceCount == 1
-                      ? 'Channel resources (1)'
-                      : 'Channel resources ($resourceCount)')
-                : 'Channel resources',
-            onPressed: onResources,
-            badge: resourceCount > 0
-                ? Badge(
-                    key: const ValueKey('chat_channel_resources_badge'),
-                    label: Text(
-                      '$resourceCount',
-                      style: const TextStyle(
-                        fontFeatures: [FontFeature.tabularFigures()],
+        if (!compact)
+          if (onResources case final onResources?)
+            QuarkBarIconButton(
+              key: const ValueKey('chat_channel_resources'),
+              icon: QuarkIcons.link,
+              tooltip: resourceCount > 0
+                  ? (resourceCount == 1
+                        ? 'Channel resources (1)'
+                        : 'Channel resources ($resourceCount)')
+                  : 'Channel resources',
+              onPressed: onResources,
+              badge: resourceCount > 0
+                  ? Badge(
+                      key: const ValueKey('chat_channel_resources_badge'),
+                      label: Text(
+                        '$resourceCount',
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
-                    ),
-                    backgroundColor: tokens.primary,
-                    textColor: tokens.primaryForeground,
-                  )
-                : null,
-          ),
+                      backgroundColor: tokens.primary,
+                      textColor: tokens.primaryForeground,
+                    )
+                  : null,
+            ),
         if (onSearch case final onSearch?)
           QuarkBarIconButton(
             key: const ValueKey('chat_channel_search'),

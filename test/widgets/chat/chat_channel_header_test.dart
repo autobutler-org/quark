@@ -434,4 +434,40 @@ void main() {
       await expectTapTargetGuidelines(tester);
     });
   }
+
+  testWidgets(
+    'folds channel resources into settings menu without overflow when squeezed below 320dp (#5538)',
+    (tester) async {
+      var opens = 0;
+      setViewport(tester, narrowViewport);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: Scaffold(
+            body: SizedBox(
+              width: 244,
+              child: ChatChannelHeader(
+                name: 'whispers',
+                isPrivate: true,
+                isAnonymous: true,
+                pinCount: 2,
+                onPins: () {},
+                resourceCount: 3,
+                onResources: () => opens++,
+                onBranches: () {},
+                onSearch: () {},
+                onLeave: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      await openMenu(tester);
+      expect(find.text('Channel resources (3)'), findsOneWidget);
+      await tester.tap(key('chat_channel_resources'));
+      await tester.pumpAndSettle();
+      expect(opens, 1);
+    },
+  );
 }
