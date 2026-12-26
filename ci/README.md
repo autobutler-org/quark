@@ -28,11 +28,13 @@ and the backend job downloads that directory before GoReleaser. `//go:embed publ
 reads it at compile time.
 
 `.github/workflows/ci-image.yml` reads versions from `go.mod`, `pubspec.yaml`,
-`.nvmrc`, and the Makefile. It builds all three images for amd64 and arm64.
-The workflow runs on every pull request. The builds skip when those files did
-not change, and the `ci-image` job is the required check, so a skip still
-passes and a failure does not merge. Pushes only run from `main`, and go to
-`ghcr.io/autobutler-org/quark`.
+`.nvmrc`, `android/app/build.gradle.kts`, and the Makefile. While jobs run on
+GitHub-hosted runners, `ci-backend`, `ci-frontend`, and `ci-full` build for
+amd64 and arm64 and publish to `ghcr.io/autobutler-org/quark` only on manual
+`workflow_dispatch` runs (#5549). The workflow still runs on every pull request
+and in the merge queue so the required `ci-image` check reports (and gates
+`factory-worker` changes), and `make check/ci-image` verifies each image's
+Dockerfile stays on the Ubuntu release `linux/AppImageBuilder.yml` bundles from.
 
 ## The factory worker
 
