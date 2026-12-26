@@ -442,6 +442,9 @@ a systemd service and the image ships an SSH server. SSH access starts off.
 - On a Quark that can't manage SSH, the section shows the reason instead of the controls: it isn't running Linux,
   Quark isn't running as a systemd service, the `quark` account has no login shell, or the server runs in
   multi-instance mode, where host access is managed by the infrastructure instead.
+- On a Quark that runs beside other services on a computer it does not manage (`QUARK_SHARED_HOST`, which the NixOS
+  `services.quark` module sets), there is no **SSH access** section and no device name field at all, and the Storage
+  tab says the Quark does not manage the computer's drives instead of offering to mount, eject or assign them.
 
 Access takes both admin actions: a key with the switch off lets no one in, and the switch with no key lets no one
 in. There is no password login on the appliance, at the console or over SSH: the image sets no password for `quark`

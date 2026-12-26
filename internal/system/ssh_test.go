@@ -181,7 +181,7 @@ func TestSSH_Unavailable(t *testing.T) {
 
 func TestSSH_MultiInstance(t *testing.T) {
 	engine := testkit.NewTestEngine(
-		testkit.WithRouter(syspkg.NewSSHRouter(syspkg.SSHDeps{SSHSystem: syspkg.MultiInstanceSSHSystem()})),
+		testkit.WithRouter(syspkg.NewSSHRouter(syspkg.SSHDeps{SSHSystem: syspkg.UnavailableSSHSystem(syspkg.ReasonMultiInstance)})),
 	)
 	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/ssh/status", "")
 	if w.Code != http.StatusOK {

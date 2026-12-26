@@ -23242,7 +23242,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List storage device statuses',
-    description: 'Returns statuses for all known storage devices, along with multiInstance (whether hardware drive management is disabled in multi-instance mode and only the shared files root is exposed). Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.',
+    description: 'Returns statuses for all known storage devices, along with hardware, whose available says whether this Quark manages drives (mounting, ejecting and giving them a role) and whose reason says why not: multi_instance, where only the shared files root is exposed, or shared_host, where the Quark is one service among others on a machine it does not manage. multiInstance repeats the first reason for older apps. Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.',
     responses: [
       ApiResponse(
         status: '200',
@@ -23263,7 +23263,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Enable (mount) a USB storage device',
-    description: 'Mounts a USB storage device identified by serial and returns mount info. Refused with 409 in multi-instance mode.',
+    description: 'Mounts a USB storage device identified by serial and returns mount info. Refused with 409 when GET /storage/devices/status reports hardware as unavailable.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -23308,7 +23308,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Disable (unmount) a USB storage device',
-    description: 'Unmounts a USB storage device identified by serial. Refused with 409 in multi-instance mode.',
+    description: 'Unmounts a USB storage device identified by serial. Refused with 409 when GET /storage/devices/status reports hardware as unavailable.',
     parameters: [
       ApiParameter(
         name: 'serial',
