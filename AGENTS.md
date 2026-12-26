@@ -214,8 +214,6 @@ An agent leans on GitHub Actions for the full gate rather than running it locall
 Every target stays available to humans, and the full `make check` or a single `make test/...` target is the
 right tool for reproducing a CI failure locally.
 
-<!-- cspell:words autobutlerci -->
-
 ### CI images
 
 A job picks its image through its runner label, in the `errand` runner group. Each `errand-*-quark-*` scale set
@@ -229,7 +227,7 @@ runs-on:
   labels: errand-x64-quark-backend
 ```
 
-Until the Azure vCPU quota is raised, every job runs on a GitHub-hosted runner instead, and this section
+Until Errand has a cluster off Azure, every job runs on a GitHub-hosted runner instead, and this section
 describes the setup the jobs return to. A `# errand:` comment above each `runs-on:`, or above a matrix entry's
 `label:`, records the group and label the job moves back to. One above each setup step names the label whose
 image makes the step unnecessary. To move back, set each marked `runs-on:` to the recorded group and label and
@@ -279,9 +277,9 @@ architecture.
 workflow starts on every pull request and in the merge queue. The six build jobs skip themselves with `if:`
 in the merge queue, on a fork pull request, and when `ci_image` in `.github/path-filters.yml` did not match. The
 required check is the `ci-image` job, which passes when every build succeeded or was skipped. A workflow-level
-`paths` filter would leave it pending and block the merge. A failed build does not merge. Push uses
-`CI_IMAGE_AZURE_CLIENT_ID` and runs from `main`. The scale sets and labels live in the iac repository
-(`gitops/autobutler/apps/errand/`); a new label is an iac change, not a change here.
+`paths` filter would leave it pending and block the merge. A failed build does not merge. Pushes run
+from `main` and go to `ghcr.io/autobutler-org/quark`. The cluster that ran the labels above was on Azure and is
+being removed (autobutler-org/iac#165), so jobs stay on GitHub-hosted runners until Errand has a new home.
 
 The release builds the web app on `ci-frontend` and uploads `internal/server/public`. The backend job
 downloads that directory and then runs GoReleaser. `//go:embed public` in `internal/server/routes.go` reads

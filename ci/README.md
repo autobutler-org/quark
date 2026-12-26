@@ -1,5 +1,3 @@
-<!-- cspell:words autobutlerci -->
-
 # CI images
 
 Three Ubuntu 22.04 images, the release the AppImage bundles from, each with the
@@ -14,7 +12,7 @@ runs-on:
 
 The tag is `latest`. Jobs do not pin a digest.
 
-Jobs run on GitHub-hosted runners until the Azure vCPU quota is raised. `AGENTS.md` says how to move them back.
+Jobs run on GitHub-hosted runners until Errand has a cluster off Azure. `AGENTS.md` says how to move them back.
 
 | Image | Labels | Use |
 | --- | --- | --- |
@@ -33,8 +31,8 @@ reads it at compile time.
 `.nvmrc`, and the Makefile. It builds all three images for amd64 and arm64.
 The workflow runs on every pull request. The builds skip when those files did
 not change, and the `ci-image` job is the required check, so a skip still
-passes and a failure does not merge. Push uses `CI_IMAGE_AZURE_CLIENT_ID` and only
-runs from `main`.
+passes and a failure does not merge. Pushes only run from `main`, and go to
+`ghcr.io/autobutler-org/quark`.
 
 ## The factory worker
 

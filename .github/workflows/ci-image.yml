@@ -1,9 +1,8 @@
-# cspell:words autobutlerci InstallAzureCLIDeb imagetools buildx passwordless
+# cspell:words imagetools buildx
 name: CI image
 
 permissions:
   contents: read
-  id-token: write
 
 on:
   workflow_dispatch:
@@ -28,10 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY: autobutlerci.azurecr.io/quark
-  REGISTRY_NAME: autobutlerci
-  AZURE_TENANT_ID: 76a63a4b-ede4-4cbd-bcda-285b1a0dc847
-  AZURE_SUBSCRIPTION_ID: 8add0a4f-6638-4cf3-95bd-cd46ab3ca970
+  REGISTRY: ghcr.io/autobutler-org/quark
 
 jobs:
   # Works out whether a change touches the images, from .github/path-filters.yml.
@@ -84,6 +80,9 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       needs.changes.outputs.ci_image != 'false'
     runs-on: ${{ matrix.label }}
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -169,46 +168,13 @@ jobs:
             --tag "${REGISTRY}/${{ matrix.name }}:${GITHUB_SHA}-${{ matrix.arch }}" \
             ci
 
-      - name: Require the image publisher client id
-        if: github.event_name != 'pull_request'
-        env:
-          CLIENT_ID: ${{ vars.CI_IMAGE_AZURE_CLIENT_ID }}
-        run: |
-          if [ -z "${CLIENT_ID}" ]; then
-            echo "CI_IMAGE_AZURE_CLIENT_ID is not set on autobutler-org/quark."
-            echo "Set it to output ci_image_identity_client_id:"
-            echo "  gh variable set CI_IMAGE_AZURE_CLIENT_ID --repo autobutler-org/quark --body <client-id>"
-            exit 1
-          fi
-
-      # The public Actions runner does not ship az. azure/login runs az, so
-      # install it here until the runner image has it.
-      - name: Install Azure CLI
-        if: github.event_name != 'pull_request'
-        run: |
-          set -euo pipefail
-          if command -v az >/dev/null 2>&1; then
-            exit 0
-          fi
-          if ! sudo -n true; then
-            echo "az is missing and passwordless sudo is not available."
-            echo "Install Azure CLI on the Errand runner image, then re-run this job."
-            exit 1
-          fi
-          curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash
-
-      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
-        if: github.event_name != 'pull_request'
-        with:
-          client-id: ${{ vars.CI_IMAGE_AZURE_CLIENT_ID }}
-          tenant-id: ${{ env.AZURE_TENANT_ID }}
-          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
-
       - name: Push
         if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          az acr login --name "${REGISTRY_NAME}"
+          echo "${GH_TOKEN}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
           docker push "${REGISTRY}/${{ matrix.name }}:${GITHUB_SHA}-${{ matrix.arch }}"
 
   # The ruleset requires a check named ci-image. A matrix leg skipped by `if:`
@@ -301,30 +267,13 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
+    permissions:
+      packages: write
     timeout-minutes: 20
     steps:
-      # The public Actions runner does not ship az. azure/login runs az, so
-      # install it here until the runner image has it.
-      - name: Install Azure CLI
-        run: |
-          set -euo pipefail
-          if command -v az >/dev/null 2>&1; then
-            exit 0
-          fi
-          if ! sudo -n true; then
-            echo "az is missing and passwordless sudo is not available."
-            echo "Install Azure CLI on the Errand runner image, then re-run this job."
-            exit 1
-          fi
-          curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash
-
-      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
-        with:
-          client-id: ${{ vars.CI_IMAGE_AZURE_CLIENT_ID }}
-          tenant-id: ${{ env.AZURE_TENANT_ID }}
-          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
-
       - name: Point latest at both architectures
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! docker buildx version >/dev/null 2>&1; then
@@ -332,7 +281,7 @@ jobs:
             echo "The Errand runner image should include the buildx CLI plugin."
             exit 1
           fi
-          az acr login --name "${REGISTRY_NAME}"
+          echo "${GH_TOKEN}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
           for name in ci-backend ci-frontend ci-full; do
             image="${REGISTRY}/${name}"
             # Each arch tag is a manifest list: the image plus a BuildKit
