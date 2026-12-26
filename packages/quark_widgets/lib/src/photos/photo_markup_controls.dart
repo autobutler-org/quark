@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
+import '../layout/quark_bar_icon_button.dart';
 import '../models/photo_markup.dart';
 import '../theme/quark_tokens.dart';
+import 'photo_edit_panel/photo_edit_panel_footer.dart';
+import 'photo_edit_panel/photo_edit_slider_row.dart';
+import 'photo_markup_controls/photo_markup_tool_row.dart';
 
 /// The controls of the markup editor (#4196): pen, highlighter, arrow,
 /// rectangle, ellipse, text (#4641), signature or eraser, the color and
@@ -16,6 +20,11 @@ import '../theme/quark_tokens.dart';
 /// eraser has none of them, and the signature only a color, its line
 /// growing with the size it is placed at. Every mark drawn and every mark
 /// erased is a step that [onUndo] and [onRedo] walk.
+///
+/// Each kind of control keeps to one line (#5492): the tools in a row that
+/// scrolls sideways, the colors in a row of equal shares, the slider beside
+/// its name, and a closing row with the hint on the left and Undo and Redo
+/// on the right, in the same corner whatever tool is picked.
 ///
 /// With the signature picked (#4642), a button calls [onDrawSignature] to
 /// open the pad: "Draw signature" while [hasSignature] is false, "Change
@@ -64,6 +73,9 @@ class PhotoMarkupControls extends StatelessWidget {
     super.key,
   });
 
+  /// The most width one color takes in the row of colors.
+  static const double swatchSlot = 56;
+
   /// What a drag on the photo does.
   final PhotoMarkupTool tool;
 
@@ -105,8 +117,6 @@ class PhotoMarkupControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    final body = Theme.of(context).textTheme.bodyMedium;
-    final gap = SizedBox(height: tokens.spacingMd);
     final isText = tool == PhotoMarkupTool.text;
     final (min, max) = isText
         ? (PhotoMarkupMark.minTextSize, PhotoMarkupMark.maxTextSize)
@@ -121,96 +131,82 @@ class PhotoMarkupControls extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: tokens.spacingSm,
-                runSpacing: tokens.spacingSm,
-                children: [
-                  for (final t in PhotoMarkupTool.values)
-                    ChoiceChip(
-                      key: ValueKey('photo_markup_tool_${t.name}'),
-                      label: Text(t.label),
-                      selected: t == tool,
-                      showCheckmark: false,
-                      onSelected: (_) => onToolChanged(t),
-                    ),
-                ],
-              ),
-              gap,
+              PhotoMarkupToolRow(tool: tool, onChanged: onToolChanged),
               if (tool.colors)
-                Wrap(
-                  spacing: tokens.spacingSm,
-                  runSpacing: tokens.spacingSm,
-                  children: [
-                    for (final (i, c) in PhotoMarkupMark.palette.indexed)
-                      Semantics(
-                        button: true,
-                        selected: c == color,
-                        label: 'Color ${i + 1}',
-                        child: InkResponse(
-                          key: ValueKey('photo_markup_color_$i'),
-                          onTap: () => onColorChanged(c),
-                          radius: 22,
-                          // A 48dp target around the 36dp swatch.
-                          child: SizedBox.square(
-                            dimension: 48,
-                            child: Center(
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: c,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: c == color
-                                        ? tokens.primary
-                                        : tokens.border,
-                                    width: c == color ? 3 : 1,
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: swatchSlot * PhotoMarkupMark.palette.length,
+                    ),
+                    child: Row(
+                      children: [
+                        for (final (i, c) in PhotoMarkupMark.palette.indexed)
+                          Expanded(
+                            child: Semantics(
+                              button: true,
+                              selected: c == color,
+                              label: 'Color ${i + 1}',
+                              child: InkResponse(
+                                key: ValueKey('photo_markup_color_$i'),
+                                onTap: () => onColorChanged(c),
+                                radius: 22,
+                                child: SizedBox(
+                                  height: 48,
+                                  child: Center(
+                                    child: Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        color: c,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: c == color
+                                              ? tokens.primary
+                                              : tokens.border,
+                                          width: c == color ? 3 : 1,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               if (tool.draws)
-                Row(
-                  children: [
-                    Text(isText ? 'Text size' : 'Width', style: body),
-                    Expanded(
-                      child: Slider(
-                        key: ValueKey(
-                          isText
-                              ? 'photo_markup_text_size'
-                              : 'photo_markup_width',
-                        ),
-                        value: (isText ? textSize : width).clamp(min, max),
-                        min: min,
-                        max: max,
-                        onChanged: isText ? onTextSizeChanged : onWidthChanged,
-                      ),
-                    ),
-                  ],
+                PhotoEditSliderRow(
+                  label: isText ? 'Text size' : 'Width',
+                  sliderKey: ValueKey(
+                    isText ? 'photo_markup_text_size' : 'photo_markup_width',
+                  ),
+                  value: isText ? textSize : width,
+                  min: min,
+                  max: max,
+                  onChanged: isText ? onTextSizeChanged : onWidthChanged,
                 ),
               if (tool == PhotoMarkupTool.signature && onDrawSignature != null)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
+                  child: OutlinedButton.icon(
                     key: const ValueKey('photo_markup_signature_draw'),
                     onPressed: onDrawSignature,
-                    icon: const Icon(QuarkIcons.edit_outlined),
+                    icon: const Icon(QuarkIcons.edit_outlined, size: 18),
                     label: Text(
                       hasSignature ? 'Change signature' : 'Draw signature',
                     ),
                   ),
                 ),
-              Text(
-                switch (tool) {
-                  PhotoMarkupTool.pen || PhotoMarkupTool.highlighter =>
-                    'Draw on the photo with your finger, a pen or the mouse.',
+              SizedBox(height: tokens.spacingXs),
+              PhotoEditPanelFooter(
+                message: switch (tool) {
+                  PhotoMarkupTool.pen ||
+                  PhotoMarkupTool.highlighter => 'Draw on the photo.',
                   PhotoMarkupTool.arrow =>
-                    'Drag from where the arrow starts to what it points at.',
+                    'Drag from the arrow\'s start to what it points at.',
                   PhotoMarkupTool.rectangle ||
                   PhotoMarkupTool.ellipse => 'Drag across what to outline.',
                   PhotoMarkupTool.text =>
@@ -225,23 +221,19 @@ class PhotoMarkupControls extends StatelessWidget {
                   PhotoMarkupTool.eraser =>
                     'Tap or drag over a mark to erase it.',
                 },
-                key: const ValueKey('photo_markup_hint'),
-                style: body?.copyWith(color: tokens.mutedForeground),
-              ),
-              Wrap(
-                spacing: tokens.spacingSm,
-                children: [
-                  TextButton.icon(
+                messageKey: const ValueKey('photo_markup_hint'),
+                actions: [
+                  QuarkBarIconButton(
                     key: const ValueKey('photo_markup_undo'),
+                    icon: QuarkIcons.undo,
+                    tooltip: 'Undo',
                     onPressed: onUndo,
-                    icon: const Icon(QuarkIcons.undo),
-                    label: const Text('Undo'),
                   ),
-                  TextButton.icon(
+                  QuarkBarIconButton(
                     key: const ValueKey('photo_markup_redo'),
+                    icon: QuarkIcons.redo,
+                    tooltip: 'Redo',
                     onPressed: onRedo,
-                    icon: const Icon(QuarkIcons.redo),
-                    label: const Text('Redo'),
                   ),
                 ],
               ),

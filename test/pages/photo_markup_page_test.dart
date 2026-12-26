@@ -238,6 +238,7 @@ void main() {
   ) async {
     signatureError = ApiException(500, 'test');
     await open(tester);
+    await tester.ensureVisible(find.byKey(signatureTool));
     await tester.tap(find.byKey(signatureTool));
     await tester.pumpAndSettle();
     await sign(tester);

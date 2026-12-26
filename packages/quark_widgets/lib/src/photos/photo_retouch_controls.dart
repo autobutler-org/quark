@@ -2,22 +2,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_segmented_choice.dart';
+import '../layout/quark_bar_icon_button.dart';
 import '../models/photo_retouch.dart';
 import '../theme/quark_tokens.dart';
+import 'photo_edit_panel/photo_edit_panel_footer.dart';
+import 'photo_edit_panel/photo_edit_slider_row.dart';
 
 /// The controls of the retouch editor (#4207): blur, pixelate, red eye,
 /// clone or heal, the shape a drag draws, how strong the next region is, the
 /// brush, undo, redo, removing the selected region, and the warning that
 /// goes with hiding something.
 ///
-/// An effect with a [PhotoRetouchEffect.lockedShape] (red eye draws an
-/// ellipse, #4512) shows that shape picked and the others disabled, and one
-/// without [PhotoRetouchEffect.hasStrength] hides the strength slider. Clone
-/// (#4513) paints a stroke instead of outlining an area, so it replaces the
-/// shapes and the strength with [onPickSource], which asks for a tap on the
-/// place to copy from, and the [brush]'s size, hardness and opacity. Heal
-/// (#4514) paints with the same brush but finds its own source, so it has no
-/// [onPickSource] button.
+/// The effects are the one row of tabs (#5492). Under it sits only what the
+/// picked effect can change, each setting on a line of its own with its
+/// name in front. Blur and pixelate have the shape a drag draws and a
+/// strength. An effect with a
+/// [PhotoRetouchEffect.lockedShape] has no shape to choose, so it shows no
+/// shapes: red eye always draws an ellipse (#4512) and has no strength
+/// either. Clone (#4513) paints a stroke instead of outlining an area, so it
+/// has [onPickSource], which asks for a tap on the place to copy from, and
+/// the [brush]'s size, hardness and opacity. Heal (#4514) paints with the
+/// same brush but finds its own source, so it has no [onPickSource] button.
+/// The closing row has the hint on the left and Undo, Redo and Remove on
+/// the right, in the same corner whatever effect is picked.
 ///
 /// The settings apply to the next region drawn. Every region is a step that
 /// [onUndo] and [onRedo] walk, and [onRemoveSelected] takes the selected one
@@ -117,9 +124,7 @@ class PhotoRetouchControls extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final muted = Theme.of(
       context,
-    ).textTheme.bodyMedium?.copyWith(color: tokens.mutedForeground);
-    final gap = SizedBox(height: tokens.spacingMd);
-    final locked = effect.lockedShape;
+    ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground);
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -146,18 +151,51 @@ class PhotoRetouchControls extends StatelessWidget {
                 selected: effect,
                 onChanged: onEffectChanged,
               ),
-              gap,
-              if (effect.hasBrush) ...[
-                if (effect.picksSource)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: OutlinedButton.icon(
-                      key: const ValueKey('photo_retouch_pick_source'),
-                      onPressed: onPickSource,
-                      icon: const Icon(QuarkIcons.location_on_outlined),
-                      label: const Text('Pick source'),
+              SizedBox(height: tokens.spacingXs),
+              if (effect.lockedShape == null)
+                Row(
+                  children: [
+                    SizedBox(
+                      width: PhotoEditSliderRow.labelWidth,
+                      child: Text(
+                        'Shape',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
                     ),
+                    Expanded(
+                      child: QuarkSegmentedChoice<PhotoRetouchShape>(
+                        segments: [
+                          for (final s in PhotoRetouchShape.values)
+                            if (s.isOutline)
+                              ButtonSegment(
+                                value: s,
+                                label: Text(
+                                  s.label,
+                                  key: ValueKey(
+                                    'photo_retouch_shape_${s.name}',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                        ],
+                        selected: shape,
+                        onChanged: onShapeChanged,
+                      ),
+                    ),
+                  ],
+                ),
+              if (effect.picksSource)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('photo_retouch_pick_source'),
+                    onPressed: onPickSource,
+                    icon: const Icon(QuarkIcons.location_on_outlined, size: 18),
+                    label: const Text('Pick source'),
                   ),
+                ),
+              if (effect.hasBrush)
                 for (final (key, label, value, min, max, changed) in [
                   (
                     'size',
@@ -184,118 +222,73 @@ class PhotoRetouchControls extends StatelessWidget {
                     (double v) => brush.copyWith(opacity: v),
                   ),
                 ])
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 80,
-                        child: Text(
-                          label,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          key: ValueKey('photo_retouch_brush_$key'),
-                          value: value.clamp(min, max),
-                          min: min,
-                          max: max,
-                          onChanged: onBrushChanged == null
-                              ? null
-                              : (v) => onBrushChanged!(changed(v)),
-                        ),
-                      ),
-                    ],
+                  PhotoEditSliderRow(
+                    label: label,
+                    sliderKey: ValueKey('photo_retouch_brush_$key'),
+                    value: value,
+                    min: min,
+                    max: max,
+                    onChanged: onBrushChanged == null
+                        ? null
+                        : (v) => onBrushChanged!(changed(v)),
                   ),
-              ] else ...[
-                QuarkSegmentedChoice<PhotoRetouchShape>(
-                  segments: [
-                    for (final s in PhotoRetouchShape.values)
-                      if (s.isOutline)
-                        ButtonSegment(
-                          value: s,
-                          enabled: locked == null || s == locked,
-                          label: Text(
-                            s.label,
-                            key: ValueKey('photo_retouch_shape_${s.name}'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                  ],
-                  selected: locked ?? shape,
-                  onChanged: onShapeChanged,
-                ),
-                gap,
-              ],
               if (effect.hasStrength)
-                Row(
-                  children: [
-                    Text(
-                      'Strength',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    Expanded(
-                      child: Slider(
-                        key: const ValueKey('photo_retouch_strength'),
-                        value: strength,
-                        onChanged: onStrengthChanged,
-                      ),
-                    ),
-                  ],
+                PhotoEditSliderRow(
+                  label: 'Strength',
+                  sliderKey: const ValueKey('photo_retouch_strength'),
+                  value: strength,
+                  onChanged: onStrengthChanged,
                 ),
-              Text(
-                switch (effect) {
+              SizedBox(height: tokens.spacingXs),
+              PhotoEditPanelFooter(
+                message: switch (effect) {
                   PhotoRetouchEffect.clone when pickingSource =>
                     'Tap the photo where to copy from.',
                   PhotoRetouchEffect.clone =>
-                    'Paint over what to cover. Each stroke copies from the '
-                        'source, shown by a ring. Tap a stroke to pick it, '
-                        'then drag its ring to copy from elsewhere.',
+                    'Paint over what to cover. Tap a stroke, then drag '
+                        'its ring to copy from elsewhere.',
                   PhotoRetouchEffect.heal =>
-                    'Brush over a spot to heal it from a nearby patch. Tap '
-                        'a heal to pick it, then drag its ring to take the '
-                        'patch from elsewhere.',
+                    'Brush over a spot to heal it. Tap a heal, then drag '
+                        'its ring to move the patch.',
                   PhotoRetouchEffect.redEye =>
                     'Drag a circle around each red eye. Tap a circle to '
                         'pick it.',
-                  _ =>
-                    'Drag on the photo to draw an area to hide. Tap an '
-                        'area to pick it.',
+                  PhotoRetouchEffect.blur || PhotoRetouchEffect.pixelate =>
+                    'Drag to draw an area to hide. Tap an area to pick it.',
                 },
-                key: const ValueKey('photo_retouch_hint'),
-                style: muted,
-              ),
-              Wrap(
-                spacing: tokens.spacingSm,
-                children: [
-                  TextButton.icon(
+                messageKey: const ValueKey('photo_retouch_hint'),
+                actions: [
+                  QuarkBarIconButton(
                     key: const ValueKey('photo_retouch_undo'),
+                    icon: QuarkIcons.undo,
+                    tooltip: 'Undo',
                     onPressed: onUndo,
-                    icon: const Icon(QuarkIcons.undo),
-                    label: const Text('Undo'),
                   ),
-                  TextButton.icon(
+                  QuarkBarIconButton(
                     key: const ValueKey('photo_retouch_redo'),
+                    icon: QuarkIcons.redo,
+                    tooltip: 'Redo',
                     onPressed: onRedo,
-                    icon: const Icon(QuarkIcons.redo),
-                    label: const Text('Redo'),
                   ),
-                  TextButton.icon(
+                  QuarkBarIconButton(
                     key: const ValueKey('photo_retouch_remove'),
+                    icon: QuarkIcons.delete_outline,
+                    tooltip: 'Remove',
                     onPressed: onRemoveSelected,
-                    icon: const Icon(QuarkIcons.delete_outline),
-                    label: const Text('Remove'),
                   ),
                 ],
               ),
-              gap,
-              Text(
-                'Save keeps the unedited photo so you can revert it later. '
-                'When you share this photo, share it as it looks here. Never '
-                'share it with "Download original", which gives back what '
-                'you hid.',
-                key: const ValueKey('photo_retouch_warning'),
-                style: muted,
+              Padding(
+                padding: EdgeInsets.only(
+                  top: tokens.spacingSm,
+                  bottom: tokens.spacingXs,
+                ),
+                child: Text(
+                  'Save keeps the original. To share, send the photo as it '
+                  'looks here: "Download original" gives back what you hid.',
+                  key: const ValueKey('photo_retouch_warning'),
+                  style: muted,
+                ),
               ),
             ],
           ),

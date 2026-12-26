@@ -6,7 +6,8 @@ import '../support/pump.dart';
 
 void main() {
   bool enabled(WidgetTester tester, String key) =>
-      tester.widget<ButtonStyleButton>(find.byKey(ValueKey(key))).enabled;
+      tester.widget<QuarkBarIconButton>(find.byKey(ValueKey(key))).onPressed !=
+      null;
 
   testWidgets('reports each choice, the strength and the history steps', (
     tester,
@@ -69,11 +70,10 @@ void main() {
     expect(enabled(tester, 'photo_retouch_remove'), isFalse);
   });
 
-  testBothViewports('red eye locks the shape to ellipse and hides strength', (
+  testBothViewports('red eye has no shape to choose and no strength', (
     tester,
     size,
   ) async {
-    final shapes = <PhotoRetouchShape>[];
     await pumpAt(
       tester,
       SingleChildScrollView(
@@ -82,30 +82,59 @@ void main() {
           shape: PhotoRetouchShape.freehand,
           strength: 0.5,
           onEffectChanged: (_) {},
-          onShapeChanged: shapes.add,
+          onShapeChanged: (_) {},
           onStrengthChanged: (_) {},
         ),
       ),
       size: size,
     );
-    final choice = tester.widget<SegmentedButton<PhotoRetouchShape>>(
-      find.byType(SegmentedButton<PhotoRetouchShape>),
-    );
-    expect(choice.selected, {PhotoRetouchShape.ellipse});
-    expect(
-      {
-        for (final s in choice.segments)
-          if (s.enabled) s.value,
-      },
-      {PhotoRetouchShape.ellipse},
-    );
-    await tester.tap(
-      find.byKey(const ValueKey('photo_retouch_shape_freehand')),
-    );
-    expect(shapes, isEmpty);
+    expect(find.byType(SegmentedButton<PhotoRetouchShape>), findsNothing);
     expect(find.byKey(const ValueKey('photo_retouch_strength')), findsNothing);
     expect(find.text('Red eye'), findsOneWidget);
     expect(find.textContaining('around each red eye'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('keeps the effects, the shapes and the footer to one line '
+      'each', (tester, size) async {
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoRetouchControls(
+          effect: PhotoRetouchEffect.blur,
+          shape: PhotoRetouchShape.rectangle,
+          strength: 0.5,
+          onEffectChanged: (_) {},
+          onShapeChanged: (_) {},
+          onStrengthChanged: (_) {},
+          onUndo: () {},
+        ),
+      ),
+      size: size,
+    );
+    double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    final effects = {
+      for (final e in PhotoRetouchEffect.values)
+        top('photo_retouch_effect_${e.name}'),
+    };
+    expect(effects, hasLength(1));
+    final shapes = {
+      for (final s in ['rectangle', 'ellipse', 'freehand'])
+        top('photo_retouch_shape_$s'),
+    };
+    expect(shapes, hasLength(1));
+    expect(
+      tester.getCenter(find.text('Shape')).dy,
+      closeTo(shapes.single + 8, 12),
+    );
+    expect(top('photo_retouch_undo'), top('photo_retouch_redo'));
+    expect(top('photo_retouch_redo'), top('photo_retouch_remove'));
+    expect(
+      tester
+          .getBottomRight(find.byKey(const ValueKey('photo_retouch_remove')))
+          .dx,
+      lessThanOrEqualTo(size.width),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -212,7 +241,7 @@ void main() {
     for (final key in ['size', 'hardness', 'opacity']) {
       expect(find.byKey(ValueKey('photo_retouch_brush_$key')), findsOneWidget);
     }
-    expect(find.textContaining('heal it from a nearby patch'), findsOneWidget);
+    expect(find.textContaining('Brush over a spot to heal it'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('photo_retouch_effect_clone')));
     expect(picked, [PhotoRetouchEffect.clone]);
     expect(tester.takeException(), isNull);

@@ -153,7 +153,7 @@ void main() {
       await tester.tapAt(center + const Offset(12, 8));
       await tester.pumpAndSettle();
       await tester.ensureVisible(remove);
-      expect(tester.widget<ButtonStyleButton>(remove).enabled, isTrue);
+      expect(tester.widget<QuarkBarIconButton>(remove).onPressed, isNotNull);
 
       await tester.tap(find.byKey(save));
       await tester.pumpAndSettle();
@@ -171,7 +171,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('photo_retouch_effect_heal')));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('heal it from a nearby patch'),
+        find.textContaining('Brush over a spot to heal it'),
         findsOneWidget,
       );
       expect(
@@ -193,7 +193,7 @@ void main() {
       await tester.tapAt(center + const Offset(12, 6));
       await tester.pumpAndSettle();
       final remove = find.byKey(const ValueKey('photo_retouch_remove'));
-      expect(tester.widget<ButtonStyleButton>(remove).enabled, isTrue);
+      expect(tester.widget<QuarkBarIconButton>(remove).onPressed, isNotNull);
       final photoWidth = (rect.width - 32) < (rect.height - 32) * 4 / 3
           ? rect.width - 32
           : (rect.height - 32) * 4 / 3;
@@ -247,7 +247,7 @@ void main() {
     await open(tester);
     await drawRegion(tester);
     final remove = find.byKey(const ValueKey('photo_retouch_remove'));
-    expect(tester.widget<ButtonStyleButton>(remove).enabled, isFalse);
+    expect(tester.widget<QuarkBarIconButton>(remove).onPressed, isNull);
     await tester.tapAt(tester.getCenter(find.byKey(canvas)));
     await tester.pumpAndSettle();
     await tester.ensureVisible(remove);

@@ -47,6 +47,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('keeps the tools, the colors and the footer to one line '
+      'each', (tester, size) async {
+    await pumpAt(tester, build(onUndo: () {}), size: size);
+    double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    final tools = {
+      for (final t in PhotoMarkupTool.values)
+        top('photo_markup_tool_${t.name}'),
+    };
+    final colors = {
+      for (var i = 0; i < PhotoMarkupMark.palette.length; i++)
+        top('photo_markup_color_$i'),
+    };
+    expect(tools, hasLength(1));
+    expect(colors, hasLength(1));
+    expect(top('photo_markup_undo'), top('photo_markup_redo'));
+    final last = find.byKey(
+      ValueKey('photo_markup_color_${PhotoMarkupMark.palette.length - 1}'),
+    );
+    expect(tester.getBottomRight(last).dx, lessThanOrEqualTo(size.width));
+    final slider = tester.getRect(
+      find.byKey(const ValueKey('photo_markup_width')),
+    );
+    final label = tester.getRect(find.text('Width'));
+    expect(label.center.dy, closeTo(slider.center.dy, 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the tools scroll sideways on a phone to reach the last one', (
+    tester,
+  ) async {
+    final tools = <PhotoMarkupTool>[];
+    await pumpAt(tester, build(onTool: tools.add), size: narrowViewport);
+    final eraser = find.byKey(const ValueKey('photo_markup_tool_eraser'));
+    expect(tester.getTopRight(eraser).dx, greaterThan(narrowViewport.width));
+    await tester.ensureVisible(eraser);
+    await tester.pumpAndSettle();
+    await tester.tap(eraser);
+    expect(tools, [PhotoMarkupTool.eraser]);
+  });
+
   testWidgets('picking a tool and a color calls back', (tester) async {
     final tools = <PhotoMarkupTool>[];
     final colors = <Color>[];
@@ -113,7 +153,7 @@ void main() {
     await pumpAt(tester, build(onUndo: () => undone++));
     await tester.tap(find.byKey(const ValueKey('photo_markup_undo')));
     expect(undone, 1);
-    final redo = tester.widget<ButtonStyleButton>(
+    final redo = tester.widget<QuarkBarIconButton>(
       find.byKey(const ValueKey('photo_markup_redo')),
     );
     expect(redo.onPressed, isNull);
