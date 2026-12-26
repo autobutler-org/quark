@@ -181,7 +181,8 @@ it a published page could read a signed-in visitor's session.
 rebuilds it. Its search index is the GIN `tsvector` of `066_music_search`; content search's is the
 `search_vector` column of `041_content_search`.
 
-`book_library` (#4884) is derived the same way: one row per PDF or EPUB, keyed by `(device_serial, rel_path)`,
+`book_library` (#4884) is derived the same way: one row per PDF or EPUB outside the trash and backup folders
+(`Computer backup` in a home included, #5586), keyed by `(device_serial, rel_path)`,
 holding what `internal/books` read from the book, its Calibre sidecar or its file name. Dropping it loses
 nothing; the ingestion pipeline's startup walk rebuilds it, skipping a book whose size, mtime and scanner
 version match its row, and file events keep it current. Finding a book by title, author or series is a `LIKE`,

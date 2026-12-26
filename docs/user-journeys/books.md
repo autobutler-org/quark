@@ -26,6 +26,8 @@ The page has six tabs with their own URLs: **Library** (`/books/library`), which
 
 - Every `.pdf`, `.epub` and audiobook (`.m4b` or audiobook folder) the user can read shows as a grid of covers,
   whatever folder it is in and whichever drive it is on, the internal drive and each attached drive.
+- Files a computer backed up, in **Computer backup** in someone's home on any drive, are left out. They still show in
+  Files and search. Moving a book out of that folder adds it to Books, and moving one in removes it.
 - Each cover has the book's title and its authors under it. A book with no title of its own is called by its file or
   folder name.
 - A book with no cover image shows a drawn cover instead: its title and author on a plain board, tinted by a color
@@ -41,6 +43,7 @@ The page has six tabs with their own URLs: **Library** (`/books/library`), which
   refresh button, pulls the grid down instead.
 
 **Notes:** The listing is `GET /api/v1/books?sort=<order>`. A file the user cannot read is left out, per drive.
+The backup folder is `users/<name>/Computer backup`; a folder of that name anywhere else is not left out (#5586).
 The cover image is the book's thumbnail (`GET /api/v1/thumbnails/<path>`, #4888), asked for only when the book
 index recorded a cover. Book tiles keep the keys the old rows had, in the grid and the list alike: a book on the
 internal drive is `book_tile_<path>`, and one on another drive `book_tile_<serial>_<path>`. On the cover,

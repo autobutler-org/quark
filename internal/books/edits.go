@@ -301,6 +301,9 @@ func writeEdit(
 // that is a folder, and what its row records about the file.
 func readBook(ctx context.Context, fsys vfs.VFS, relPath string) (vfs.FileInfo, Metadata, error) {
 	relPath = accessutil.Canonical(relPath)
+	if outsideLibrary(relPath) {
+		return vfs.FileInfo{}, Metadata{}, ErrNoBook
+	}
 	fi, err := fsys.Stat(ctx, relPath)
 	if errors.Is(err, vfs.ErrNotFound) {
 		return vfs.FileInfo{}, Metadata{}, ErrNoBook

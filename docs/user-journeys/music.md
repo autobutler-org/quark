@@ -20,6 +20,8 @@ of every drive; see [`docs/architecture/music-library.md`](../architecture/music
 
 - The app lands on `/music/songs`, the **Songs** tab, with **Albums**, **Artists** and **Genres** beside it.
 - Each song shows its cover (or a disc placeholder), its title, its artist and album, and its length.
+- Songs a computer backed up, in **Computer backup** in someone's home on any drive, are left out. They still show in
+  Files and search. Moving a song out of that folder adds it to Music, and moving one in removes it (#5586).
 - The app bar's refresh button, beside the brand button, fetches the library again. On a phone, where the bar has
   no refresh button, pulling the list down does.
 

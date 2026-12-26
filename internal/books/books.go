@@ -62,7 +62,7 @@ type FindBooksResult struct {
 
 // FindBooks walks the whole namespace through vfs.Walk and returns its PDF and
 // EPUB files. The walk streams and is best-effort: an unreadable folder is
-// skipped, and the trash and other internal names are never visited. A
+// skipped, and the trash, backups and other internal names are never visited. A
 // namespace whose root is missing is an error.
 func FindBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, error) {
 	return findBooks(ctx, params)
@@ -75,7 +75,7 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 			if ctx.Err() != nil {
 				return false
 			}
-			if isBook(f.Name) && !storageutil.IsBackupPath(f.RelPath) {
+			if isBook(f.Name) && !outsideLibrary(f.RelPath) {
 				result.Books = append(result.Books, vfs.FileInfo{
 					Name:         f.Name,
 					Path:         f.RelPath,
@@ -94,12 +94,12 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 	}
 	err := vfs.Walk(ctx, params.FS, "", func(fi vfs.FileInfo) error {
 		if fi.IsDir {
-			if storageutil.IsBackupPath(fi.Path) {
+			if outsideLibrary(fi.Path) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if !storageutil.IsBackupPath(fi.Path) && isBook(fi.Name) {
+		if !outsideLibrary(fi.Path) && isBook(fi.Name) {
 			result.Books = append(result.Books, fi)
 		}
 		return nil
@@ -108,6 +108,13 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 		return FindBooksResult{}, fmt.Errorf("finding books: %w", err)
 	}
 	return result, nil
+}
+
+// outsideLibrary reports whether p is, or is inside, a folder whose books the
+// library leaves out: the trash, a drive's backups, and the files a computer
+// backed up to a home (#5586).
+func outsideLibrary(p string) bool {
+	return storageutil.IsTrashPath(p) || storageutil.IsBackupPath(p) || storageutil.IsComputerBackupPath(p)
 }
 
 // isBook reports whether name is a PDF, an EPUB, an FB2 book, a Kindle book

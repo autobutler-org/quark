@@ -382,7 +382,7 @@ func readable(access accessutil.Access, serial, relPath string) bool {
 // readableBook reports whether a book file or folder audiobook the caller can
 // read is at ref.
 func readableBook(ctx context.Context, access accessutil.Access, registry vfs.Registry, ref BookRef) (bool, error) {
-	if !readable(access, ref.DeviceSerial, ref.RelPath) {
+	if outsideLibrary(ref.RelPath) || !readable(access, ref.DeviceSerial, ref.RelPath) {
 		return false, nil
 	}
 	fsys, err := vfs.FilesFS(registry, ref.DeviceSerial)

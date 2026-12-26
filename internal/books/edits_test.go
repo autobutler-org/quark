@@ -221,6 +221,8 @@ func TestBookEdits_Refusals(t *testing.T) {
 	h := newEditHarness(t)
 	h.write("", "shared/ring.epub", epub3(t))
 	h.write("", "notes.txt", []byte("not a book"))
+	backedUp := "users/bob/" + storageutil.ComputerBackupDir + "/laptop/ring.epub"
+	h.write("", backedUp, epub3(t))
 	h.rebuild()
 	put := func(rel string, d Details) bookEditRequest {
 		return bookEditRequest{BookRefJSON: BookRefJSON{RelPath: rel}, EditableDetailsJSON: detailsJSON(d)}
@@ -238,6 +240,8 @@ func TestBookEdits_Refusals(t *testing.T) {
 	h.do(http.MethodPut, "/edits", put("missing.epub", fellowship), http.StatusNotFound)
 	h.do(http.MethodPut, "/edits", put("notes.txt", fellowship), http.StatusNotFound)
 	h.do(http.MethodPut, "/edits", put("shared", fellowship), http.StatusNotFound)
+	// Saving a correction writes a library row, so a backed-up book takes none.
+	h.do(http.MethodPut, "/edits", put(backedUp, fellowship), http.StatusNotFound)
 	h.do(http.MethodGet, editQuery("GONE", "shared/ring.epub"), nil, http.StatusNotFound)
 
 	canEdit := func() bool {
