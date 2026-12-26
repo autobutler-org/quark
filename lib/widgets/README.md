@@ -217,6 +217,20 @@ lib/widgets/
                                 top-of-Chat banner when an on-device message
                                 reminder comes due, with Open message and
                                 Dismiss (#5500)
+    chat_system_notice_banner.dart
+                                subtle latest-notice banner above a channel's
+                                timeline labeled Not end-to-end encrypted,
+                                opening System notices on tap (#5551)
+    chat_system_notices_sheet.dart
+                                the open channel's local Quark system notices
+                                as a QuarkChatSystemNoticeList fed from
+                                ChatSystemNoticesController (#5551); reads
+                                Errors
+    chat_notice_settings_sheet.dart
+                                admin household system notice configuration
+                                sheet hosting QuarkChatNoticeSettingsForm over
+                                ChatSystemNoticesController (#5551); reads
+                                Errors
   code_viewer/
     code_viewer_body.dart       QuarkCodeViewer fed from a
                                 CodeViewerController; reads AppSettings for

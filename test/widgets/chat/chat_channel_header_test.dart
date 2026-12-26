@@ -470,4 +470,52 @@ void main() {
       expect(opens, 1);
     },
   );
+
+  testWidgets(
+    'shows system notices badge on wide viewports and folds into settings menu below 360dp without overflow (#5551)',
+    (tester) async {
+      var opens = 0;
+      await pumpHeader(
+        tester,
+        wideViewport,
+        ChatChannelHeader(
+          name: 'general',
+          noticeCount: 2,
+          onNotices: () => opens++,
+          onSearch: () {},
+        ),
+      );
+      expect(find.byTooltip('System notices (2)'), findsOneWidget);
+      expect(key('chat_channel_notices_badge'), findsOneWidget);
+      await expectTapTargetGuidelines(tester);
+      await tester.tap(key('chat_channel_notices'));
+      expect(opens, 1);
+
+      // At narrowViewport (360x640, header width 344 < 360), System notices
+      // folds into Channel settings without overflowing.
+      await pumpHeader(
+        tester,
+        narrowViewport,
+        ChatChannelHeader(
+          name: 'general',
+          pinCount: 1,
+          onPins: () {},
+          resourceCount: 2,
+          onResources: () {},
+          noticeCount: 2,
+          onNotices: () => opens++,
+          onBranches: () {},
+          onSearch: () {},
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+      await openMenu(tester);
+      expect(find.text('System notices (2)'), findsOneWidget);
+      await expectTapTargetGuidelines(tester);
+      await tester.tap(key('chat_channel_notices'));
+      await tester.pumpAndSettle();
+      expect(opens, 2);
+    },
+  );
 }
