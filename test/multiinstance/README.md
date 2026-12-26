@@ -27,17 +27,13 @@ build under test, and processes need no Docker.
 | `TestSessionsAreShared` | sessions (audit, "Confirmed safe") | passes |
 | `TestSharedFileWrites` | #2968: no lost writes, partial reads or staging files left | passes |
 | `TestJobOwnership` | #2966: a late instance leaves a running job alone; a killed owner's running job is finished by another | passes |
-| `TestEventsCrossInstances` | #2965: an upload is live on the other instance's socket; a share works on both | known broken |
-| `TestChunkedUploadSplitAcrossInstances` | #2967: a chunked upload spread over both | known broken |
-| `TestDownloadTokenAcrossInstances` | #2967: a download token issued by one, used on the other | known broken |
-| `TestLoginLockoutAcrossInstances` | #2967: lockout after as many failures as on one instance | known broken |
+| `TestEventsCrossInstances` | #2965: an upload is live on the other instance's socket; a share works on both | passes |
+| `TestChunkedUploadSplitAcrossInstances` | #2967: a chunked upload spread over both | passes |
+| `TestDownloadTokenAcrossInstances` | #2967: a download token issued by one, used on the other | passes |
+| `TestLoginLockoutAcrossInstances` | #2967: lockout after as many failures as on one instance | passes |
 | `TestRollingUpgrade` | #2970: previous release to this build, one instance at a time, under load | passes |
 | `TestRollingRestart` | #2970: rolling SIGTERM restart of two instances of this build under load | passes |
 | `TestBalancerSpreadsRequests` | the harness: the balancer reaches every instance | passes |
-
-A known-broken case calls `knownBroken(t, <issue>, err)`. While the case fails it skips, naming the issue;
-once it passes it fails and says to remove the marker. The pull request that fixes a case therefore removes its
-marker, and from then on the case guards the fix.
 
 `TestJobOwnership` holds a music rescan running with a named pipe in the library: the scan's open of it blocks
 until a writer opens it too. With one instance running the job, it starts a second and requires the job to stay

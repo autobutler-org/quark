@@ -325,11 +325,3 @@ func TestChatUnread_DeletedMention(t *testing.T) {
 		t.Errorf("deleting a read message left carol counting %d", got)
 	}
 }
-
-// TestChatUnread_EditedMention is scenario 5's edit half: bob edits the only
-// unread mention out of his message before carol opens the channel, and the
-// app's count has to drop while unreadCount stays 1. The API has no way to
-// edit a message yet (#2426), so there is nothing to pin.
-func TestChatUnread_EditedMention(t *testing.T) {
-	t.Skip("gap #3539: no endpoint edits a chat message (#2426), so an edit that removes a mention cannot be pinned")
-}

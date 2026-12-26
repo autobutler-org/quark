@@ -185,7 +185,7 @@ func TestReadMetadataEPUB2(t *testing.T) {
 func TestReadMetadataMobyDickFixture(t *testing.T) {
 	data, err := os.ReadFile("../../datalinks/example/data/files/books/moby-dick.epub")
 	if err != nil {
-		t.Skip("fixture missing:", err)
+		t.Fatal("fixture missing:", err)
 	}
 	got := read(t, put(t, map[string][]byte{"moby-dick.epub": data}), "moby-dick.epub")
 	if got.Title == "moby-dick" || len(got.Authors) == 0 || got.Authors[0].SortName != "Melville, Herman" {

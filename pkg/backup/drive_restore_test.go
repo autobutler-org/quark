@@ -17,6 +17,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -264,11 +265,14 @@ func TestDriveRestore_WrongKeyChangesNothing(t *testing.T) {
 
 	wrong := f.request()
 	words := strings.Fields(f.key)
-	words[0], words[1] = words[1], words[0]
-	if words[0] == words[1] {
-		t.Skip("the random key repeats its first word")
+	wrongWords := append([]string(nil), words...)
+	alt := authutil.WordsFromBytes([]byte{0, 1})
+	if wrongWords[0] == alt[0] {
+		wrongWords[0] = alt[1]
+	} else {
+		wrongWords[0] = alt[0]
 	}
-	wrong.BackupKey = strings.Join(words, " ")
+	wrong.BackupKey = strings.Join(wrongWords, " ")
 	_, err := StartDriveRestore(ctx, f.deps, wrong)
 	wantRefusal(t, err, RefusalWrongKey, http.StatusUnauthorized)
 

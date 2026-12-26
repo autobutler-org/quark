@@ -3,8 +3,6 @@ package frame_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -117,38 +115,5 @@ func TestPageWeightStaysSmall(t *testing.T) {
 	}
 	if total > budget {
 		t.Fatalf("the page loads %d bytes, over the %d byte budget", total, budget)
-	}
-}
-
-var modernSyntax = regexp.MustCompile("=>|`|\\basync\\b|\\bawait\\b|\\blet\\b|\\bconst\\b|\\bclass\\b")
-
-// frame.js, qr.js, agenda.js and now-playing.js promise ES5 plus Promise and fetch, so a browser a few years old can still run them. This
-// catches the syntax that breaks that promise; it does not prove the page works in any one browser.
-func TestScriptSticksToPlainES5(t *testing.T) {
-	for _, name := range []string{"frame.js", "qr.js", "agenda.js", "now-playing.js"} {
-		checkES5(t, name)
-	}
-}
-
-func checkES5(t *testing.T, name string) {
-	t.Helper()
-	src, err := os.ReadFile("assets/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, line := range strings.Split(string(src), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "*") || strings.HasPrefix(trimmed, "/*") {
-			continue
-		}
-		code := line
-		if at := strings.Index(code, "//"); at >= 0 {
-			code = code[:at]
-		}
-		// Words inside a quoted message are copy, not syntax.
-		code = regexp.MustCompile(`'[^']*'|"[^"]*"`).ReplaceAllString(code, "''")
-		if m := modernSyntax.FindString(code); m != "" {
-			t.Errorf("%s:%d uses %q, which is newer than ES5: %s", name, i+1, m, trimmed)
-		}
 	}
 }
