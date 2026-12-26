@@ -145,7 +145,7 @@ func TestConvertXlsx_AcceptsOdsAndXls(t *testing.T) {
 		"calc.ods":   {Path: "books/calc.qsheet", Tabs: 1, Rows: 2, Cells: 2},
 		"legacy.xls": {Path: "books/legacy.qsheet", Tabs: 3, Rows: 7, Cells: 9},
 	} {
-		w := h.post("/api/v0/files/convert/xlsx?filePath=books/" + name)
+		w := h.post("/api/v1/files/convert/xlsx?filePath=books/" + name)
 		var got files.ConvertXlsxJSON
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || got != want {
 			t.Errorf("%s: %d %s, want %+v", name, w.Code, w.Body.String(), want)
@@ -161,8 +161,8 @@ func TestConvertXlsx_AcceptsOdsAndXls(t *testing.T) {
 	}
 
 	expectCodes(t, http.StatusBadRequest, map[string]*httptest.ResponseRecorder{
-		"encrypted ods": h.post("/api/v0/files/convert/xlsx?filePath=books/locked_calc.ods"),
-		"encrypted xls": h.post("/api/v0/files/convert/xlsx?filePath=books/locked_legacy.xls"),
+		"encrypted ods": h.post("/api/v1/files/convert/xlsx?filePath=books/locked_calc.ods"),
+		"encrypted xls": h.post("/api/v1/files/convert/xlsx?filePath=books/locked_legacy.xls"),
 	})
 	want := []string{"calc.ods", "calc.qsheet", "legacy.qsheet", "legacy.xls", "locked_calc.ods", "locked_legacy.xls"}
 	if names := h.names(t, "books"); !slices.Equal(names, want) {
@@ -177,10 +177,10 @@ func TestConvertXlsx_OdsNeedsAccess(t *testing.T) {
 	h.grant(t, "shared", accessutil.Read)
 
 	expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
-		"read only": h.post("/api/v0/files/convert/xlsx?filePath=shared/calc.ods"),
+		"read only": h.post("/api/v1/files/convert/xlsx?filePath=shared/calc.ods"),
 	})
 	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"no share": h.post("/api/v0/files/convert/xlsx?filePath=other/legacy.xls"),
+		"no share": h.post("/api/v1/files/convert/xlsx?filePath=other/legacy.xls"),
 	})
 }
 
