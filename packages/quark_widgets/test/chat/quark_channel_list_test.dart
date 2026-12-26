@@ -689,6 +689,33 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('channel_tile_school')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_household_admin')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testBothViewports(
+    'shows Household chat admin button when onManageHouseholdChat is provided',
+    (tester, size) async {
+      var openedAdmin = 0;
+      await pumpAt(
+        tester,
+        QuarkChannelList(
+          serverName: 'Home',
+          channels: channels,
+          canManageAreas: true,
+          onManageAreas: () {},
+          onManageHouseholdChat: () => openedAdmin++,
+        ),
+        size: size,
+      );
+
+      final button = find.byKey(const ValueKey('chat_household_admin'));
+      expect(button, findsOneWidget);
+      expect(tester.getSize(button).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      await tester.tap(button);
+      expect(openedAdmin, 1);
       expect(tester.takeException(), isNull);
     },
   );

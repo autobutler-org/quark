@@ -9088,6 +9088,8 @@ final List<GalleryEntry> registry = [
             onToggleAreaCollapsed: (id) =>
                 log('QuarkChannelList.onToggleAreaCollapsed($id)'),
             onManageAreas: () => log('QuarkChannelList.onManageAreas()'),
+            onManageHouseholdChat: () =>
+                log('QuarkChannelList.onManageHouseholdChat()'),
             otherChannels: const [
               ChatChannelItem(id: 'payroll', name: 'payroll', isPrivate: true),
             ],
@@ -10220,6 +10222,108 @@ final List<GalleryEntry> registry = [
         ),
       ],
     ),
+  ),
+  GalleryEntry(
+    name: 'QuarkChatAdminPanel',
+    group: 'Chat',
+    build: (context, log) {
+      const summary = ChatAdminSummaryData(
+        channelCount: 3,
+        totalMessages: 142,
+        formattedStorage: '18.4 MB',
+        channelsNeedingAttention: 2,
+      );
+      const channels = [
+        ChatAdminChannelHealthItem(
+          id: '1',
+          name: 'general',
+          isDefault: true,
+          memberCount: 4,
+          messageCount: 96,
+          formattedStorage: '12.1 MB',
+          latestKeyVersion: 2,
+          membersWithLatestKey: 4,
+        ),
+        ChatAdminChannelHealthItem(
+          id: '2',
+          name: 'family-budget',
+          isPrivate: true,
+          memberCount: 3,
+          messageCount: 34,
+          formattedStorage: '5.8 MB',
+          latestKeyVersion: 1,
+          membersWithLatestKey: 2,
+          membersMissingLatestKey: 1,
+          waitingForKeyHolder: true,
+        ),
+        ChatAdminChannelHealthItem(
+          id: '3',
+          name: 'old-trip',
+          isPrivate: true,
+          memberCount: 2,
+          ownerCount: 0,
+          messageCount: 12,
+          formattedStorage: '512 KB',
+          latestKeyVersion: 1,
+          membersWithLatestKey: 2,
+          needsOwner: true,
+        ),
+      ];
+      const activity = [
+        ChatAdminActivityItem(
+          id: '101',
+          channelName: 'old-trip',
+          summary: 'Transferred ownership to carol',
+          timestampLabel: '10m ago',
+          verified: false,
+        ),
+        ChatAdminActivityItem(
+          id: '100',
+          channelName: 'family-budget',
+          summary: 'ada created key v1',
+          timestampLabel: 'Yesterday',
+        ),
+      ];
+      const members = [
+        ChatAdminMemberItem(
+          userId: '1',
+          username: 'ada',
+          directChannelCount: 2,
+        ),
+        ChatAdminMemberItem(
+          userId: '2',
+          username: 'carol',
+          directChannelCount: 1,
+        ),
+      ];
+      return Wrap(
+        spacing: 24,
+        runSpacing: 24,
+        children: [
+          for (final tab in ChatAdminTab.values)
+            SizedBox(
+              width: 380,
+              child: QuarkChatAdminPanel(
+                summary: summary,
+                channels: channels,
+                activity: activity,
+                members: members,
+                selectedTab: tab,
+                onSelectTab: (next) =>
+                    log('QuarkChatAdminPanel.onSelectTab(${next.name})'),
+                onTransferOwnership: (ch) =>
+                    log('QuarkChatAdminPanel.onTransferOwnership(${ch.id})'),
+                onRemoveMemberFromChannels: (m) => log(
+                  'QuarkChatAdminPanel.onRemoveMemberFromChannels(${m.userId})',
+                ),
+                hasMoreActivity: true,
+                onLoadMoreActivity: () =>
+                    log('QuarkChatAdminPanel.onLoadMoreActivity()'),
+              ),
+            ),
+        ],
+      );
+    },
   ),
 
   GalleryEntry(

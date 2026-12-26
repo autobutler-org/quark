@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/chat_admin_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_controller.dart';
@@ -43,6 +44,7 @@ import 'package:quark/widgets/chat/chat_channel_header.dart';
 import 'package:quark/widgets/chat/chat_channel_not_found.dart';
 import 'package:quark/widgets/chat/chat_create_sheet.dart';
 import 'package:quark/widgets/chat/chat_due_reminder_banner.dart';
+import 'package:quark/widgets/chat/chat_household_admin_sheet.dart';
 import 'package:quark/widgets/chat/chat_manage_areas_sheet.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
@@ -160,6 +162,7 @@ class ChatPage extends StatefulWidget {
     this.reminders,
     this.listFilesForResources,
     this.listAlbumsForResources,
+    this.createAdminController,
     super.key,
   });
 
@@ -203,6 +206,10 @@ class ChatPage extends StatefulWidget {
   /// tests.
   @visibleForTesting
   final Future<List<PhotoAlbum>> Function()? listAlbumsForResources;
+
+  /// Optional household chat admin controller factory for tests (#5553).
+  @visibleForTesting
+  final ChatAdminController Function()? createAdminController;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -1098,6 +1105,12 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _manageAreas() =>
       showChatManageAreasSheet(context, controller: _controller);
 
+  Future<void> _manageHouseholdChat() => showChatHouseholdAdminSheet(
+    context,
+    onChannelsChanged: () => unawaited(_controller.refresh()),
+    createController: widget.createAdminController,
+  );
+
   String? _saveError(String action) {
     final error = _controller.saveError;
     return error == null ? null : Errors.chatChannel(error, action);
@@ -1834,6 +1847,9 @@ class _ChatPageState extends State<ChatPage>
                           canManageAreas: c.canManageAreas,
                           onToggleAreaCollapsed: c.toggleAreaCollapsed,
                           onManageAreas: c.canManageAreas ? _manageAreas : null,
+                          onManageHouseholdChat: c.isAdmin
+                              ? _manageHouseholdChat
+                              : null,
                           directMessages: _channelsWithoutOwnBadge(
                             c.directMessageItems,
                             openId,

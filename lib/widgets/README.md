@@ -188,6 +188,19 @@ lib/widgets/
                                 ChatController to create, rename, reorder and
                                 confirm deleting household areas (#5536); reads
                                 Errors
+    chat_household_admin_sheet.dart
+                                hosts QuarkChatAdminPanel around
+                                ChatAdminController for channel health,
+                                90-day activity, and member remedies (#5553);
+                                reads Errors
+    chat_transfer_ownership_dialog.dart
+                                picks an active household account to receive
+                                full Owner permissions on a named channel
+                                (#5553); reads Errors
+    chat_remove_member_channels_dialog.dart
+                                confirms removing an account across non-default
+                                named channels with optional ownership handover
+                                (#5553); reads Errors
     chat_saved_list_sheet.dart  this account's saved messages (#3562) as a
                                 QuarkSavedMessageList fed from
                                 ChatSavedController; reads Errors
