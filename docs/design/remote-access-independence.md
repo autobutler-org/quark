@@ -629,6 +629,11 @@ for an admin to sign the Quark in at the `authUrl` that `GET /api/v1/settings/re
 - Surface a non-technical away-from-home banner if the control server has been unreachable across repeated checks,
   pointing to home-Wi-Fi recovery.
 
+**Built in #5660.** The QR code is a `quark://app/settings/network?connect=<address>` link that the phone's camera opens,
+so the app needs no scanner. Passthrough needs `https` and the certificate pinned at home, and never pins one on first
+use. **Update remote access now** works while the phone still reaches the Quark. `tailscaled` is on one tailnet at a time,
+so a phone that is away when the Quark logs out of the old service has to come home.
+
 #### 7. Direct WireGuard peer mode with CGNAT preflight and home-Wi-Fi QR key exchange
 **Difficulty: hard (NixOS firewall/WireGuard integration, UPnP/NAT-PMP/PCP port mapping, CGNAT detection, and peer key lifecycle).** Size: **L**.
 - Add a native WireGuard peer manager (`wg0`, UDP `51820`, open in `nix/modules/appliance.nix` only when enabled or

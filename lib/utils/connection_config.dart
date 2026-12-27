@@ -37,6 +37,11 @@ abstract final class ConnectionConfig {
   /// shows "Reconnecting…" if the Quark is not there yet.
   static const Duration resumeSettleTimeout = Duration(seconds: 15);
 
+  /// How many checks in a row the connection service has to stay silent
+  /// before the app says so (#5660). One silent check is a phone changing
+  /// networks more often than a service that is gone.
+  static const int serviceUnreachableChecks = 3;
+
   /// How many times a background run asks the Quark for an answer over a
   /// remote-access connection it has just started (#5566). The first request
   /// through a fresh one can time out while the two devices find each other,

@@ -19,6 +19,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/local_media_proxy_stub.dart'
     if (dart.library.io) 'package:quark/services/local_media_proxy_io.dart'
     as impl;
@@ -79,7 +80,8 @@ abstract class LocalMediaProxy {
 /// Whether media pointed at [url] needs to be routed through a loopback proxy.
 ///
 /// True for HTTPS URLs whose host is local per [isLocalTrustHost] (expected to
-/// present a self-signed certificate), and for HTTP URLs pointing at the
+/// present a self-signed certificate), for a Quark reached directly over the
+/// household's own network (#5660), and for HTTP URLs pointing at the
 /// embedded tailnet node's loopback proxy (where native players cannot attach
 /// the per-run proxy token). A directly reachable verifiable remote host
 /// streams without this proxy.
@@ -90,5 +92,6 @@ bool mediaNeedsLocalProxy(Uri url) {
   if (kIsWeb) return false;
   if (impl.isEmbeddedTunnelProxyUrl(url)) return true;
   if (url.scheme != 'https') return false;
-  return isLocalTrustHost(url.host);
+  return isLocalTrustHost(url.host) ||
+      AppSettings.instance.isOwnTailnetAddress('$url');
 }

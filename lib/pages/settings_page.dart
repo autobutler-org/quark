@@ -214,6 +214,7 @@ class SettingsPage extends StatefulWidget {
     this.tab = SettingsTab.device,
     this.onTabSelected,
     this.hubController,
+    this.connectionService,
     super.key,
   });
 
@@ -232,6 +233,10 @@ class SettingsPage extends StatefulWidget {
   /// Optional controller driving the hub's summary and search state. Null
   /// creates one owned by this page; tests may inject a fake.
   final SettingsHubController? hubController;
+
+  /// The connection service a scanned QR code named, for the Network section
+  /// (#5660).
+  final String? connectionService;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -567,6 +572,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             SettingsTab.network => NetworkTab(
               key: _quarkTabs[SettingsTab.network],
+              connectionService: widget.connectionService,
               onRefreshingChanged: (r) =>
                   _onRefreshingChanged(SettingsTab.network, r),
             ),

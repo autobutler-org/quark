@@ -681,7 +681,8 @@ The Quark has at least one feature still in beta.
 - The macOS and Windows desktop apps show the same connection indicator, with no switch for remote access on this
   computer and no pause banner. **This device** on Settings › This device says, once: remote access isn't available in
   the desktop app yet, and at home Quark works as usual (#3779). Away from home those builds do not try the Quark's
-  private remote address. macOS and Windows desktop nodes are tracked in #2877.
+  private remote address. macOS and Windows desktop nodes are tracked in #2877. The exception is a Quark on the
+  household's own network (JN-ST-058): the computer reaches it through that network, so the switch is there.
 
 ---
 
@@ -1513,3 +1514,38 @@ The id is the one phone backup uses for the install.
 **Notes:** Backed by `ComputerBackgroundController`, `ComputerBackground` and the Linux runner's `my_application.cc`
 (#5578). The start-at-login entry is `org.autobutler.quark.desktop` in `$XDG_CONFIG_HOME/autostart`, or
 `~/.config/autostart`.
+
+### JN-ST-058: Switch the connection service
+
+**Preconditions:** An admin is on the home Wi-Fi. For another service, they have its address or its QR code. For their own
+network, the phone is already signed in to it.
+
+**Steps:**
+
+1. Open Settings › Network and find **Connection service** under **Remote access**.
+2. Tap **Switch connection service** (`connection_service_switch`) and paste the address, with a key if the service gave
+   one. Or scan the service's QR code with the phone's camera, which opens the same dialog filled in.
+3. Confirm.
+4. Open Quark on another phone at home, then leave the house with it.
+5. Go back and tap **Use my own Tailscale network** (`connection_service_own_network`), and confirm.
+6. If **Sign in** (`connection_service_sign_in`) appears, tap it and sign the Quark in to the network.
+7. Tap **Use Autobutler's service** (`connection_service_standard`) and confirm.
+
+**Expected result:**
+
+- The section names the service in use. A member does not see it, and neither does an admin of a Quark too old to say.
+- Scanning a code changes nothing until the admin confirms. An address that isn't `https` can't be sent.
+- When the switch fails, the dialog stays open and says why, and the section shows where the Quark is now.
+- Another phone moves over by itself the next time it opens Quark at home. If it can't join, it keeps its old
+  connection.
+- On the household's own network the app connects straight to the Quark, on macOS and Windows too, and only if the Quark
+  shows the certificate this device saved at home. A device that never saved one does not connect that way.
+- Away from home, a phone that still reaches the Quark and learns of a new service shows **Update remote access now**
+  (`remote_access_update_now`). If the update fails the phone keeps the connection it has.
+- Away from home, after three checks in a row in which neither the Quark nor the service answered, a banner says to open
+  Quark on the home Wi-Fi to fix it.
+
+**Notes:** Backed by `ConnectionServiceCard`, `RemoteAccessController`, `ConnectionController` and
+`PUT /api/v1/settings/remote-access/config` (#5656, #5660). The Quark is on one service at a time, so a phone that is away
+when its Quark leaves the old service usually has to come home. The QR code holds
+`quark://app/settings/network?connect=<address>`.

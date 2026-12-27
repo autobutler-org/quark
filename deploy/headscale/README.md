@@ -90,24 +90,23 @@ A new household is limited to five requests an hour from one address, so do not 
 
 ## Connect a Quark
 
-Set both variables in the environment of `quark serve` and restart it, then turn on remote access in Settings:
+On the home Wi-Fi, an admin opens Settings › Network, taps **Switch connection service** and enters
+`https://connect.example.org`. Quark expects the provisioning service at `/provision` on the same address, which is where
+this recipe puts it. It works for a Quark that already uses another server, and phones move over the next time they open
+Quark at home.
+
+To let people scan a QR code with their phone's camera instead, make one that holds this link:
+
+```text
+quark://app/settings/network?connect=https://connect.example.org
+```
+
+You can also set both variables in the environment of `quark serve` and restart it. They win over Settings, which then
+can't change the server:
 
 ```text
 QUARK_HEADSCALE_URL=https://connect.example.org
 QUARK_PROVISIONING_URL=https://connect.example.org/provision
-```
-
-This works for a Quark that has never turned remote access on. One that is already enrolled holds a household token
-signed by its old server, and this server rejects it.
-
-The app cannot yet add a phone to a server other than Autobutler's
-([#5656](https://github.com/autobutler-org/quark/issues/5656),
-[#5660](https://github.com/autobutler-org/quark/issues/5660)). Until it can, add the phone with the official Tailscale
-app: choose a custom coordination server there, and use a key made for the Quark's household. `headscale nodes list`
-shows which household a Quark is in, and `headscale users list` shows that household's ID.
-
-```bash
-headscale preauthkeys create --user ID --expiration 1h
 ```
 
 `policy.hujson` lets a device reach its own household on ports 80 and 443 only. If your Quark listens on another port,

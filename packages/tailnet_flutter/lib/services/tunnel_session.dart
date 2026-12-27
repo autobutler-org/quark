@@ -298,6 +298,10 @@ class TunnelSessionManager {
   /// Any running node is stopped first. If starting still fails (including
   /// when the bridge reports a node is already running), this throws without
   /// overwriting an existing `tunnel.json` in [host]'s directory.
+  ///
+  /// Node state belongs to the control server that issued it, so a new
+  /// [controlUrl] starts from an empty state directory. The old one is put
+  /// back when starting fails: a phone away from home keeps the node it has.
   Future<void> enroll({
     required String controlUrl,
     required String authKey,
@@ -317,17 +321,35 @@ class TunnelSessionManager {
         certSha256: certSha256,
       );
       if (_running) await _stop();
-      final (port, error) = await _start(
-        host: host,
-        stateDir: statePath(dir),
-        config: next,
-        authKey: authKey,
-        allowAlreadyRunning: false,
-      );
-      if (port <= 0) {
-        throw StateError('embedded tunnel did not start: $error');
+      final state = Directory(statePath(dir));
+      final previous = Directory('${state.path}.previous');
+      final isMoving =
+          existing.controlUrl.isNotEmpty && existing.controlUrl != controlUrl;
+      if (isMoving) {
+        if (await previous.exists()) await previous.delete(recursive: true);
+        if (await state.exists()) await state.rename(previous.path);
+      }
+      var isStarted = false;
+      try {
+        final (port, error) = await _start(
+          host: host,
+          stateDir: state.path,
+          config: next,
+          authKey: authKey,
+          allowAlreadyRunning: false,
+        );
+        if (port <= 0) {
+          throw StateError('embedded tunnel did not start: $error');
+        }
+        isStarted = true;
+      } finally {
+        if (isMoving && !isStarted && await previous.exists()) {
+          if (await state.exists()) await state.delete(recursive: true);
+          await previous.rename(state.path);
+        }
       }
       await _save(dir, next);
+      if (await previous.exists()) await previous.delete(recursive: true);
       await _discardMatchingLegacy(root, upstream: upstream, host: host);
     });
   }

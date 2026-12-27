@@ -97,7 +97,7 @@ import 'package:quark/utils/presentation_viewer_files.dart';
 import 'package:quark/utils/workbook_viewer_files.dart';
 import 'package:quark_slides/quark_slides.dart' show Presentation;
 import 'package:quark_widgets/quark_widgets.dart'
-    show CalendarDates, QuarkAppBar, QuarkChatLayout;
+    show CalendarDates, ConnectionServiceAddress, QuarkAppBar, QuarkChatLayout;
 
 // Route paths — use these constants everywhere instead of string literals.
 class AppRoutes {
@@ -1141,6 +1141,8 @@ Page<void> _settingsPage(BuildContext context, GoRouterState state) {
       onTabSelected: (tab) => context.go(
         tab == null ? AppRoutes.settings : AppRoutes.settingsTab(tab),
       ),
+      connectionService:
+          state.uri.queryParameters[ConnectionServiceAddress.linkParam],
     ),
   );
 }

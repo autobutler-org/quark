@@ -407,6 +407,36 @@ abstract final class Errors {
       'Remote access is off on your Quark. An admin can turn it on in '
       'Settings.';
 
+  /// The Quark is on a network the household runs itself, and this device is
+  /// not on it right now (#5660).
+  static String ownNetworkNeeded([TargetPlatform? platform]) =>
+      'Your Quark is on your own private network. To reach it away from home, '
+      'connect ${thisDevice(platform)} to that network.';
+
+  /// The connection service has been silent over repeated checks away from
+  /// home (#5660). A phone with no internet looks the same, so it says when
+  /// the advice applies.
+  static const String connectionServiceUnreachable =
+      "Can't reach your Quark away from home. Your Quark is still safe on your "
+      'home Wi‑Fi. If your internet works and this keeps happening, an admin '
+      'can switch to another connection service in Settings > Network when '
+      "you're home.";
+
+  /// Why the Quark did not move to another connection service (#5660). The
+  /// Quark's own text is a diagnostic from the network layer.
+  static String connectionService(Object? error) => switch (error) {
+    ApiException(statusCode: 400) =>
+      "Your Quark can't use that connection service. Check the address. It "
+          'has to start with https:// and be reachable from the internet.',
+    ApiException(statusCode: 409) =>
+      "This Quark's connection service was set where Quark was installed, so "
+          "it can't be changed here.",
+    ApiException(statusCode: 500) =>
+      "Your Quark couldn't join that connection service. Check the address. If "
+          'whoever runs the service gave you a key, enter it too.',
+    _ => message(error, 'switch the connection service'),
+  };
+
   /// A custom domain rejected by the Quark (400, #1558).
   static const String customDomainInvalid =
       'Enter a valid subdomain such as home.mydomain.com.';

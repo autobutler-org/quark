@@ -53,6 +53,19 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// including the Quark's own refusals, and [setupLog] keeps each step for
 /// diagnostics.
 ///
+/// A Quark can move to another connection service (#5660). At home the stored
+/// pairing's control server gives that away, even when the Quark's address
+/// stays the same, and the phone pairs again there. Away from home, while the
+/// old connection still works, [remoteAccessUpdateReady] says so and
+/// [updateRemoteAccess] pairs over it, only when the user asks. When the
+/// connection service itself stops answering, [connectionServiceUnreachable]
+/// turns true after [ConnectionConfig.serviceUnreachableChecks] checks.
+///
+/// A Quark on the household's own network ([HostEntry.ownTailnet]) never adds
+/// this device: the device reaches the remote address over its own network
+/// connection, on every platform, and only over https with the certificate
+/// pinned at home.
+///
 /// Pausing remote access on this phone stops only this phone's node. It is
 /// remembered across a restart, and it never calls the Quark.
 ///
@@ -75,6 +88,10 @@ class ConnectionController extends ChangeNotifier {
     Future<void> Function(String hostAddress, String? remoteAddress)
         saveRemoteAddress =
         _appSaveRemoteAddress,
+    Future<void> Function(String hostAddress, bool ownTailnet) saveOwnTailnet =
+        _appSaveOwnTailnet,
+    Future<bool> Function(String controlUrl) isServiceReachable =
+        RemoteAccessService.isServiceReachable,
     Future<void> Function(String hostAddress, String household, String nodeName)
         saveSupportInfo =
         _appSaveSupportInfo,
@@ -123,6 +140,8 @@ class ConnectionController extends ChangeNotifier {
        _readRemoteAccess = readRemoteAccess,
        _activeHost = activeHost,
        _saveRemoteAddress = saveRemoteAddress,
+       _saveOwnTailnet = saveOwnTailnet,
+       _isServiceReachable = isServiceReachable,
        _saveSupportInfo = saveSupportInfo,
        _embeddedProxy = embeddedProxy,
        _hasOnDeviceNode = hasOnDeviceNode ?? EmbeddedTunnel.isSupported,
@@ -154,6 +173,14 @@ class ConnectionController extends ChangeNotifier {
   final HostEntry? Function() _activeHost;
   final Future<void> Function(String hostAddress, String? remoteAddress)
   _saveRemoteAddress;
+
+  /// Records on the saved entry whether the Quark is on the household's own
+  /// network (#5660).
+  final Future<void> Function(String hostAddress, bool ownTailnet)
+  _saveOwnTailnet;
+
+  /// Whether the connection service this phone paired through answers.
+  final Future<bool> Function(String controlUrl) _isServiceReachable;
 
   /// Caches the Quark's support ID on its saved entry (#4543). Empty means
   /// the Quark did not report that half, and the saved one is kept.
@@ -251,6 +278,9 @@ class ConnectionController extends ChangeNotifier {
   DateTime? _nodeConnectedAt;
   DateTime? _nodeFailedAt;
   bool _testing = false;
+  bool _updateReady = false;
+  bool _updating = false;
+  int _serviceMisses = 0;
   PhoneConnectionTest? _lastTest;
 
   /// Whether [connectForRun] has asked for a background node that [endRun]
@@ -316,8 +346,13 @@ class ConnectionController extends ChangeNotifier {
 
   /// What to tell a user the Quark is out of reach for when it is because
   /// this phone never paired, or null. Only set while offline.
-  String? get offlineReason =>
-      _mode == ConnectionMode.offline ? _finishAtHome : null;
+  ///
+  /// On the household's own network it says to turn that on here instead.
+  String? get offlineReason => _mode != ConnectionMode.offline
+      ? null
+      : ownTailnet && _pause == null
+      ? Errors.ownNetworkNeeded()
+      : _finishAtHome;
 
   /// The latest setup steps, oldest first, each stamped with its time. For
   /// the diagnostics a user can send (#3613); never shown as status.
@@ -351,6 +386,26 @@ class ConnectionController extends ChangeNotifier {
 
   /// When this phone's remote access last failed to start or was refused.
   DateTime? get nodeFailedAt => _nodeFailedAt;
+
+  /// Whether the Quark is on a network the household runs itself, so this
+  /// device reaches it over its own network connection (#5660).
+  bool get ownTailnet => _activeHost()?.ownTailnet ?? false;
+
+  /// Whether the Quark moved to another connection service while this phone
+  /// is away from home and still connected, so [updateRemoteAccess] can move
+  /// the phone too (#5660).
+  bool get remoteAccessUpdateReady =>
+      _updateReady && _mode == ConnectionMode.remote;
+
+  /// Whether [updateRemoteAccess] is running.
+  bool get isUpdatingRemoteAccess => _updating;
+
+  /// Whether the connection service has not answered this phone over
+  /// repeated checks away from home (#5660).
+  bool get connectionServiceUnreachable =>
+      _mode == ConnectionMode.offline &&
+      _pause == null &&
+      _serviceMisses >= ConnectionConfig.serviceUnreachableChecks;
 
   /// Whether [testConnection] is running.
   bool get isTesting => _testing;
@@ -466,12 +521,16 @@ class ConnectionController extends ChangeNotifier {
     final remote = host.remoteAddress;
     if (remote == null || remote.isEmpty) return;
     if (await _isPausedForRun(host.hostAddress) || !isCurrent()) return;
-    _hasRunNode = true;
     String? proxy;
-    try {
-      proxy = await _backgroundProxy(remote, host: host.hostAddress);
-    } catch (error) {
-      _log('remote access did not start for a background run: $error');
+    if (host.ownTailnet) {
+      proxy = await _remoteRoute(host);
+    } else {
+      _hasRunNode = true;
+      try {
+        proxy = await _backgroundProxy(remote, host: host.hostAddress);
+      } catch (error) {
+        _log('remote access did not start for a background run: $error');
+      }
     }
     for (
       var attempt = 0;
@@ -536,6 +595,8 @@ class ConnectionController extends ChangeNotifier {
     _pauseTimer?.cancel();
     _pause = null;
     _awaySincePause = false;
+    _updateReady = false;
+    _serviceMisses = 0;
     _forgetDiagnostics();
     unawaited(() async {
       // Stop any running node from the previous Quark before restoring or
@@ -556,15 +617,20 @@ class ConnectionController extends ChangeNotifier {
     final host = _activeHost()?.hostAddress;
     final stored = host == null ? null : await _readPairing(host);
     _setPhone(
-      stored == null ? PhoneRemoteAccess.notSetUp : PhoneRemoteAccess.ready,
+      stored == null && !ownTailnet
+          ? PhoneRemoteAccess.notSetUp
+          : PhoneRemoteAccess.ready,
     );
   }
 
   /// Probes the active Quark's addresses and settles [mode] and [baseUrl].
   ///
   /// A check started later wins: one still waiting on a probe when the host
-  /// changes or another check starts drops its answer.
+  /// changes or another check starts drops its answer. One asked for during
+  /// [updateRemoteAccess], which takes the connection down for a moment, is
+  /// left to the check that ends it.
   Future<void> check() async {
+    if (_updating) return;
     _timer?.cancel();
     final generation = ++_generation;
     bool isCurrent() => generation == _generation;
@@ -584,6 +650,7 @@ class ConnectionController extends ChangeNotifier {
 
     if (await _reaches(host.hostAddress, ConnectionConfig.lanProbeTimeout)) {
       if (!isCurrent()) return;
+      _serviceMisses = 0;
       _set(ConnectionMode.local);
       if (_pause?.choice == DevicePauseChoice.untilHome && _awaySincePause) {
         await _forgetPause(host.hostAddress);
@@ -604,35 +671,122 @@ class ConnectionController extends ChangeNotifier {
       return;
     }
 
-    final stored = host.remoteAddress;
-    if (stored != null) {
-      final proxy = await _embeddedProxy(stored, host: host.hostAddress);
+    final remote = await _remoteRoute(host);
+    if (!isCurrent()) return;
+    if (remote != null &&
+        await _reaches(remote, ConnectionConfig.remoteProbeTimeout)) {
       if (!isCurrent()) return;
-      // No on-device node means this device cannot reach the Quark's private
-      // tailnet address. Probe only a proxy the node hands back, which is
-      // how a future desktop node (#2877) says it can reach the Quark.
-      final remote = (proxy != null && proxy.isNotEmpty)
-          ? proxy
-          : _hasOnDeviceNode
-          ? stored
-          : null;
-      if (remote != null &&
-          await _reaches(remote, ConnectionConfig.remoteProbeTimeout)) {
-        if (!isCurrent()) return;
-        _nodeConnectedAt = _now();
-        _set(ConnectionMode.remote, host: host.hostAddress, url: remote);
-        _settled(generation);
-        return;
-      }
+      _nodeConnectedAt = _now();
+      _serviceMisses = 0;
+      _set(ConnectionMode.remote, host: host.hostAddress, url: remote);
+      _settled(generation);
+      await _lookForUpdate(host, isCurrent);
+      return;
     }
     if (!isCurrent()) return;
 
     _set(ConnectionMode.offline);
+    unawaited(_checkService(host, isCurrent));
     _schedule(generation, _backoff);
     final doubled = _backoff * 2;
     _backoff = doubled > ConnectionConfig.offlineBackoffMax
         ? ConnectionConfig.offlineBackoffMax
         : doubled;
+  }
+
+  /// Where requests to [host] go away from home, or null when this device has
+  /// no way there. May throw what the on-device node throws.
+  Future<String?> _remoteRoute(HostEntry host) async {
+    final remote = host.remoteAddress;
+    if (remote == null || remote.isEmpty) return null;
+    if (host.ownTailnet) {
+      // Any device on whatever network this one is on could answer at that
+      // address, so only a certificate check says it is the Quark (#5660).
+      return Uri.tryParse(remote)?.scheme == 'https' ? remote : null;
+    }
+    final proxy = await _embeddedProxy(remote, host: host.hostAddress);
+    if (proxy != null && proxy.isNotEmpty) return proxy;
+    // No on-device node means this device cannot reach the Quark's private
+    // tailnet address. Probe only a proxy the node hands back, which is
+    // how a future desktop node (#2877) says it can reach the Quark.
+    return _hasOnDeviceNode ? remote : null;
+  }
+
+  /// Away from home on a working connection, asks the Quark whether it has
+  /// moved to another connection service since this phone paired (#5660).
+  /// Only looks: the user decides when to call [updateRemoteAccess].
+  Future<void> _lookForUpdate(HostEntry host, bool Function() isCurrent) async {
+    if (!_hasOnDeviceNode) return;
+    final stored = await _readPairing(host.hostAddress);
+    if (!isCurrent() || (stored == null && !host.ownTailnet)) return;
+    final RemoteAccessStatus? status;
+    try {
+      status = await _readRemoteAccess();
+    } catch (_) {
+      return;
+    }
+    if (status == null || !isCurrent()) return;
+    final isReady =
+        status.connected &&
+        status.mode != RemoteAccessMode.customTailnet &&
+        _hasMoved(stored, status);
+    if (isReady == _updateReady) return;
+    _updateReady = isReady;
+    notifyListeners();
+  }
+
+  /// Whether [status] names another connection service than [stored] was made
+  /// on. A Quark too old to name one has not moved.
+  static bool _hasMoved(StoredPairing? stored, RemoteAccessStatus status) {
+    final controlUrl = status.controlUrl;
+    return controlUrl != null && stored?.controlUrl != controlUrl;
+  }
+
+  /// Counts the checks in a row in which the connection service this phone
+  /// paired through did not answer (#5660).
+  Future<void> _checkService(HostEntry host, bool Function() isCurrent) async {
+    if (host.ownTailnet || host.remoteAddress == null) return;
+    final stored = await _readPairing(host.hostAddress);
+    if (stored == null || !isCurrent()) return;
+    final answers = await _isServiceReachable(stored.controlUrl);
+    if (!isCurrent()) return;
+    final before = connectionServiceUnreachable;
+    _serviceMisses = answers ? 0 : _serviceMisses + 1;
+    if (before != connectionServiceUnreachable) notifyListeners();
+  }
+
+  /// Pairs this phone with the connection service the Quark moved to, over
+  /// the connection it still has (#5660). Null once it has, or when there is
+  /// nothing to do; otherwise what to tell the user, with the old connection
+  /// left as it was.
+  Future<String?> updateRemoteAccess() async {
+    final host = _activeHost();
+    if (host == null || _updating || !remoteAccessUpdateReady) return null;
+    _timer?.cancel();
+    final generation = ++_generation;
+    bool isCurrent() => generation == _generation;
+    _updating = true;
+    notifyListeners();
+    String? failure;
+    try {
+      if (await _pair(host.hostAddress, generation, isCurrent)) {
+        _updateReady = false;
+        final paired = await _readPairing(host.hostAddress);
+        await _saveOwnTailnet(host.hostAddress, false);
+        if (paired != null) {
+          await _saveRemoteAddress(host.hostAddress, paired.quarkAddress);
+        }
+      } else if (isCurrent()) {
+        failure = _phoneDetail ?? Errors.deviceRemoteAccessDidNotStart();
+        // What this phone had before still stands.
+        _setPhone(PhoneRemoteAccess.ready);
+      }
+    } finally {
+      _updating = false;
+      notifyListeners();
+      await check();
+    }
+    return failure;
   }
 
   /// A request through the remote-access proxy got no answer from the Quark:
@@ -709,11 +863,21 @@ class ConnectionController extends ChangeNotifier {
       if (!isCurrent()) return;
     }
     final url = status.remoteUrl;
+    // A Quark too old to say, or with remote access off, is on no such
+    // network.
+    final ownTailnet =
+        status.enabled && status.mode == RemoteAccessMode.customTailnet;
+    // An address from the other kind of network means nothing on this one.
     final remote = !status.enabled
         ? null
         : status.connected && url != null && url.isNotEmpty
         ? url
-        : host.remoteAddress;
+        : ownTailnet == host.ownTailnet
+        ? host.remoteAddress
+        : null;
+    if (ownTailnet != host.ownTailnet) {
+      await _saveOwnTailnet(host.hostAddress, ownTailnet);
+    }
     if (remote != host.remoteAddress) {
       await _saveRemoteAddress(host.hostAddress, remote);
     }
@@ -755,18 +919,44 @@ class ConnectionController extends ChangeNotifier {
     }
     var stored = await _readPairing(host.hostAddress);
     if (!isCurrent()) return;
+    if (status.mode == RemoteAccessMode.customTailnet) {
+      // The household adds devices to its own network itself, so a pairing
+      // left from another service leads nowhere (#5660).
+      if (stored != null) {
+        _log(
+          'the Quark is on the household\'s own network; dropping the '
+          'pairing',
+        );
+        await _clearPairing(host.hostAddress);
+        await _forgetEmbeddedTunnel(host: host.hostAddress);
+        if (!isCurrent()) return;
+      }
+      final isJoined =
+          Uri.tryParse(remote)?.scheme == 'https' &&
+          await _reaches(remote, ConnectionConfig.remoteProbeTimeout);
+      if (!isCurrent()) return;
+      if (isJoined) _nodeConnectedAt = _now();
+      _setPhone(
+        PhoneRemoteAccess.ready,
+        isJoined ? null : Errors.ownNetworkNeeded(),
+      );
+      return;
+    }
     // A Quark switched off and on enrolls afresh and comes back on a new
     // address, while this phone's node stays on the old one and still says
     // Running (#3612). The pairing is from before that, so pair again now.
+    // One that moved to another connection service can come back on the same
+    // address, so the service is compared as well (#5660).
     final quarkUrl = status.remoteUrl;
     if (stored != null &&
         status.connected &&
         quarkUrl != null &&
         quarkUrl.isNotEmpty &&
-        stored.quarkAddress != quarkUrl) {
+        (stored.quarkAddress != quarkUrl || _hasMoved(stored, status))) {
       _log(
-        'the Quark re-enrolled at $quarkUrl since this phone paired with '
-        '${stored.quarkAddress}; dropping the pairing',
+        'the Quark is at $quarkUrl on ${status.controlUrl} since this phone '
+        'paired with ${stored.quarkAddress} on ${stored.controlUrl}; dropping '
+        'the pairing',
       );
       await _clearPairing(host.hostAddress);
       _rePairOnHold = true;
@@ -907,6 +1097,7 @@ class ConnectionController extends ChangeNotifier {
     _timer?.cancel();
     _generation++;
     _rePairOnHold = false;
+    _updateReady = false;
     _setPhone(PhoneRemoteAccess.notSetUp);
     if (_mode == ConnectionMode.remote) _set(ConnectionMode.offline);
     final host = _activeHost()?.hostAddress;
@@ -936,7 +1127,7 @@ class ConnectionController extends ChangeNotifier {
     final host = _activeHost()?.hostAddress;
     await _forgetPause(host);
     final remote = _activeHost()?.remoteAddress;
-    if (remote != null && remote.isNotEmpty) {
+    if (remote != null && remote.isNotEmpty && !ownTailnet) {
       await _warmEmbeddedTunnel(remote, host: host ?? '');
     }
     await check();
@@ -1004,19 +1195,13 @@ class ConnectionController extends ChangeNotifier {
           host != null &&
           await _reaches(host.hostAddress, ConnectionConfig.lanProbeTimeout);
       bool? remote;
-      final stored = host?.remoteAddress;
-      if (host != null && _pause == null && stored != null) {
-        String? proxy;
+      if (host != null && _pause == null) {
+        String? address;
         try {
-          proxy = await _embeddedProxy(stored, host: host.hostAddress);
+          address = await _remoteRoute(host);
         } catch (_) {
-          proxy = null;
+          address = _hasOnDeviceNode ? host.remoteAddress : null;
         }
-        final address = (proxy != null && proxy.isNotEmpty)
-            ? proxy
-            : _hasOnDeviceNode
-            ? stored
-            : null;
         if (address != null) {
           remote = await _reaches(address, ConnectionConfig.remoteProbeTimeout);
           if (remote) _nodeConnectedAt = _now();
@@ -1179,6 +1364,9 @@ class ConnectionController extends ChangeNotifier {
     String hostAddress,
     String? remoteAddress,
   ) => AppSettings.instance.setRemoteAddress(hostAddress, remoteAddress);
+
+  static Future<void> _appSaveOwnTailnet(String hostAddress, bool ownTailnet) =>
+      AppSettings.instance.setOwnTailnet(hostAddress, ownTailnet);
 
   static Future<void> _appSaveSupportInfo(
     String hostAddress,

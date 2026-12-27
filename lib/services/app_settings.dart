@@ -192,6 +192,13 @@ class HostEntry {
   /// entries did before the field existed, and those load with it null.
   final String? remoteAddress;
 
+  /// Whether the Quark is on a network the household runs itself, learned
+  /// like [remoteAddress] (#5660). This device then reaches [remoteAddress]
+  /// over its own network connection, such as a VPN app the user already has,
+  /// and never through the node inside the app. Left out of [toJson] while
+  /// false.
+  final bool ownTailnet;
+
   /// The Headscale household the Quark enrolled into, learned like
   /// [remoteAddress] (#4543). Unlike it, it is kept when remote access is
   /// turned off or the Quark is unreachable, since that is when support needs
@@ -211,6 +218,7 @@ class HostEntry {
     required this.name,
     required this.hostAddress,
     this.remoteAddress,
+    this.ownTailnet = false,
     this.household,
     this.nodeName,
     this.identityPublicKey,
@@ -227,6 +235,7 @@ class HostEntry {
     'name': name,
     'hostAddress': hostAddress,
     'remoteAddress': ?remoteAddress,
+    if (ownTailnet) 'ownTailnet': 'true',
     'household': ?household,
     'nodeName': ?nodeName,
     'identityPublicKey': ?identityPublicKey,
@@ -238,6 +247,7 @@ class HostEntry {
       name: m['name'] ?? '',
       hostAddress: m['hostAddress'] ?? '',
       remoteAddress: _nonEmpty(m['remoteAddress']),
+      ownTailnet: m['ownTailnet'] == 'true',
       household: _nonEmpty(m['household']),
       nodeName: _nonEmpty(m['nodeName']),
       identityPublicKey: decodeIdentityPublicKey(rawKey) == null
@@ -1604,6 +1614,23 @@ class AppSettings {
           name: h.name,
           hostAddress: h.hostAddress,
           remoteAddress: remoteAddress,
+          ownTailnet: h.ownTailnet,
+          household: h.household,
+          nodeName: h.nodeName,
+          identityPublicKey: h.identityPublicKey,
+        ),
+      );
+
+  /// Records whether the Quark is on the household's own network
+  /// ([HostEntry.ownTailnet]) on every saved entry for [hostAddress].
+  Future<void> setOwnTailnet(String hostAddress, bool ownTailnet) =>
+      _updateHosts(
+        hostAddress,
+        (h) => HostEntry(
+          name: h.name,
+          hostAddress: h.hostAddress,
+          remoteAddress: h.remoteAddress,
+          ownTailnet: ownTailnet,
           household: h.household,
           nodeName: h.nodeName,
           identityPublicKey: h.identityPublicKey,
@@ -1623,6 +1650,7 @@ class AppSettings {
       name: h.name,
       hostAddress: h.hostAddress,
       remoteAddress: h.remoteAddress,
+      ownTailnet: h.ownTailnet,
       household: household == null || household.isEmpty
           ? h.household
           : household,
@@ -1737,10 +1765,15 @@ class AppSettings {
   /// an expired pinned certificate still matches; both are fine for the
   /// self-signed certificates a Quark serves.
   ///
+  /// An [isOwnTailnetAddress] is never pinned on first use: it is accepted
+  /// only with the certificate the Quark is pinned to at home (#5660).
+  ///
   /// Synchronous, because a `badCertificateCallback` is; the pin is written to
   /// storage in the background.
   bool trustCertificate(String address, String sha256) {
     final key = _certificateKeyOf(address);
+    final homePin = _ownTailnetPin(key);
+    if (homePin != null) return homePin == sha256;
     return key == null || _trustCertificateKey(key, sha256);
   }
 
@@ -1779,15 +1812,44 @@ class AppSettings {
   /// pinned it is refused.
   bool trustReportedCertificate(String host, int port, String sha256) {
     final key = _certificateKey(host, port);
+    final homePin = _ownTailnetPin(key);
+    if (homePin != null) return homePin == sha256;
     if (_isSavedCertificateKey(key)) return _trustCertificateKey(key, sha256);
     return _certificates.value.containsValue(sha256);
+  }
+
+  /// Whether [address] is where a saved Quark on the household's own network
+  /// answers this device directly ([HostEntry.ownTailnet], #5660). It is not
+  /// an address on the home network, yet the Quark still presents its
+  /// self-signed certificate there.
+  bool isOwnTailnetAddress(String? address) =>
+      _ownTailnetPin(_certificateKeyOf(address)) != null;
+
+  /// The certificate a Quark reached at [key] over the household's own
+  /// network must present: the one pinned at home, or empty, which no
+  /// certificate matches, when there is none. Null when [key] is no such
+  /// address.
+  String? _ownTailnetPin(String? key) {
+    if (key == null) return null;
+    for (final h in _hosts) {
+      if (!h.ownTailnet || _certificateKeyOf(h.remoteAddress) != key) continue;
+      final home = _certificateKeyOf(h.hostAddress);
+      return _certificates.value[home] ??
+          _forgottenCertificates.value[home] ??
+          '';
+    }
+    return null;
   }
 
   /// The SHA-256 of the certificate the Quark at [address] is pinned to,
   /// null when none is. For an uploader outside the app that checks the
   /// certificate itself (#4164).
-  String? pinnedCertificateFor(String? address) =>
-      _certificates.value[_certificateKeyOf(address)];
+  String? pinnedCertificateFor(String? address) {
+    final key = _certificateKeyOf(address);
+    final homePin = _ownTailnetPin(key);
+    if (homePin != null) return homePin.isEmpty ? null : homePin;
+    return _certificates.value[key];
+  }
 
   /// Whether a certificate is pinned for the Quark at [hostAddress].
   bool hasCertificateFor(String? hostAddress) =>
@@ -2072,6 +2134,7 @@ class AppSettings {
         name: h.name,
         hostAddress: h.hostAddress,
         remoteAddress: h.remoteAddress,
+        ownTailnet: h.ownTailnet,
         household: h.household,
         nodeName: h.nodeName,
         identityPublicKey: publicKeyBase64,
@@ -2243,6 +2306,7 @@ class AppSettings {
         name: _hosts[i].name,
         hostAddress: address,
         remoteAddress: _hosts[i].remoteAddress,
+        ownTailnet: _hosts[i].ownTailnet,
         household: _hosts[i].household,
         nodeName: _hosts[i].nodeName,
         identityPublicKey: _hosts[i].identityPublicKey,
@@ -2329,6 +2393,7 @@ class AppSettings {
       name: h.name,
       hostAddress: normalized,
       remoteAddress: h.remoteAddress,
+      ownTailnet: h.ownTailnet,
       household: h.household,
       nodeName: h.nodeName,
       identityPublicKey: h.identityPublicKey,

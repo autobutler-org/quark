@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/local_trust.dart';
@@ -107,10 +108,11 @@ class _LocalMediaProxyIo implements LocalMediaProxy {
   /// configured host, which is the same trap `connectLocalTrustWs` sidesteps.
   /// It may not be a public name, so a redirect from the Quark cannot carry
   /// the opt-out off the local network (#2154). A saved Quark must also
-  /// present the certificate it is pinned to (#2721).
+  /// present the certificate it is pinned to (#2721). A Quark on the
+  /// household's own network is held to its home pin instead (#5660).
   bool _shouldTrustCertificate(X509Certificate cert, String host, int port) {
-    return isLocalTrustHost(_upstream.host) &&
-        isLocalTrustHost(host) &&
+    return (AppSettings.instance.isOwnTailnetAddress('$_upstream') ||
+            (isLocalTrustHost(_upstream.host) && isLocalTrustHost(host))) &&
         acceptsPinnedCertificate(cert, '$_upstream');
   }
 

@@ -86,6 +86,10 @@ const Duration kConnectTimeout = Duration(seconds: 5);
 /// the one dialed. A saved Quark must also present the certificate it is pinned
 /// to (#2721, see [acceptsPinnedCertificate]).
 ///
+/// A Quark reached directly over the household's own network
+/// ([AppSettings.isOwnTailnetAddress]) is the one other address that may, and
+/// only with the certificate pinned at home (#5660).
+///
 /// [hostAddress] defaults to [activeBaseUrl]. A caller passes one only to
 /// reach a Quark that is not active yet — probing an address before it is
 /// saved (#2032) has to make the same trust decision the app would make once
@@ -106,9 +110,11 @@ http.Client buildLocalTrustHttpClient([String? hostAddress]) {
   final host = _extractHost(address);
 
   final inner = HttpClient()..connectionTimeout = kConnectTimeout;
-  if (address != null && isLocalTrustHost(host)) {
+  final ownTailnet = AppSettings.instance.isOwnTailnetAddress(address);
+  if (address != null && (ownTailnet || isLocalTrustHost(host))) {
     inner.badCertificateCallback = (cert, certHost, port) =>
-        isLocalTrustHost(certHost) && acceptsPinnedCertificate(cert, address);
+        (ownTailnet || isLocalTrustHost(certHost)) &&
+        acceptsPinnedCertificate(cert, address);
   }
   return IOClient(inner);
 }

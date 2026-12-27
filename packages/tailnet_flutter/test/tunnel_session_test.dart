@@ -610,4 +610,61 @@ void main() {
       expect(dir.existsSync(), isFalse);
     });
   });
+
+  group('enrolling on another control server (#5660)', () {
+    Future<(TunnelSessionManager, File)> enrolled() async {
+      final manager = buildManager();
+      await manager.enroll(
+        controlUrl: controlA,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      final state = Directory(
+        TunnelSessionManager.statePath(
+          TunnelSessionManager.hostDir(root, hostA),
+        ),
+      );
+      final node = File('${state.path}/node-a')..writeAsStringSync('a');
+      return (manager, node);
+    }
+
+    test('starts from an empty state directory', () async {
+      final (manager, node) = await enrolled();
+      bool? hadOldNode;
+      onStart = (_) {
+        hadOldNode = node.existsSync();
+        return (42000, '', 'token');
+      };
+      await manager.enroll(
+        controlUrl: controlB,
+        authKey: 'key-b',
+        upstream: upstreamA,
+        host: hostA,
+      );
+      expect(hadOldNode, isFalse);
+      expect(node.existsSync(), isFalse);
+      expect(Directory('${node.parent.path}.previous').existsSync(), isFalse);
+      expect(manager.config!.controlUrl, controlB);
+    });
+
+    test('puts the old node back when it does not start', () async {
+      final (manager, node) = await enrolled();
+      onStart = (_) => (0, 'refused', '');
+      await expectLater(
+        manager.enroll(
+          controlUrl: controlB,
+          authKey: 'key-b',
+          upstream: upstreamA,
+          host: hostA,
+        ),
+        throwsStateError,
+      );
+      expect(node.existsSync(), isTrue);
+
+      onStart = null;
+      await manager.proxyUrl(upstreamA, host: hostA);
+      expect(starts.last.controlUrl, controlA);
+    });
+  });
 }

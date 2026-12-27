@@ -13,6 +13,8 @@ import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/settings/connected_devices_card.dart';
+import 'package:quark/widgets/settings/connection_service_card.dart';
+import 'package:quark/widgets/settings/connection_service_switch_dialog.dart';
 import 'package:quark/widgets/settings/custom_domain_card.dart';
 import 'package:quark/widgets/settings/quark_remote_access_diagnostics_card.dart';
 import 'package:quark/widgets/settings/remote_access_card.dart';
@@ -30,7 +32,16 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// once, in a banner above the tab. The router only opens it for an admin.
 class NetworkTab extends StatefulWidget {
   /// Creates the tab.
-  const NetworkTab({this.onRefreshingChanged, super.key});
+  const NetworkTab({
+    this.onRefreshingChanged,
+    this.connectionService,
+    super.key,
+  });
+
+  /// The connection service a scanned QR code named (#5660). The tab opens
+  /// the dialog that switches to it, filled in, and changes nothing until an
+  /// admin confirms.
+  final String? connectionService;
 
   /// Called with whether a refresh is in flight whenever that changes, so
   /// the page's app bar can show it.
@@ -50,6 +61,9 @@ class _NetworkTabState extends State<NetworkTab>
   /// Whether this visit already offered setup for a stored flag that never
   /// enrolled. Once is enough: dismissing the sheet must not reopen it.
   bool _offeredRemoteAccessSetup = false;
+
+  /// The [NetworkTab.connectionService] already offered.
+  String? _offeredConnectionService;
 
   List<ConnectedDevice> _devices = [];
   String? _devicesError;
@@ -82,7 +96,38 @@ class _NetworkTabState extends State<NetworkTab>
     setState(
       () => _disconnected = failure != null && isQuarkUnreachableError(failure),
     );
-    _offerRemoteAccessSetup();
+    if (!_offerConnectionService()) _offerRemoteAccessSetup();
+  }
+
+  @override
+  void didUpdateWidget(NetworkTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.connectionService == widget.connectionService) return;
+    _offeredConnectionService = null;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _offerConnectionService(),
+    );
+  }
+
+  /// Opens the switch dialog for a scanned connection service, once, and says
+  /// whether it did.
+  bool _offerConnectionService() {
+    final address = widget.connectionService;
+    final status = _remoteAccess.status;
+    if (!mounted ||
+        address == null ||
+        address == _offeredConnectionService ||
+        status == null ||
+        !status.available ||
+        status.mode == null ||
+        !AppSettings.instance.isAdmin.value) {
+      return false;
+    }
+    _offeredConnectionService = address;
+    unawaited(
+      showConnectionServiceDialog(context, _remoteAccess, address: address),
+    );
+    return true;
   }
 
   Future<void> _loadDevices() async {
@@ -200,6 +245,7 @@ class _NetworkTabState extends State<NetworkTab>
                   onTurnOff: _turnOffRemoteAccess,
                   onTryAgain: _retryRemoteAccess,
                 ),
+                if (isAdmin) ConnectionServiceCard(controller: _remoteAccess),
                 // Admin-only on the Quark, like the endpoints behind them (#1558, #3613).
                 if (isAdmin)
                   CustomDomainCard(

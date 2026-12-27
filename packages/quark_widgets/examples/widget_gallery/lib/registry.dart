@@ -11545,6 +11545,50 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ConnectionServicePanel',
+    group: 'Settings',
+    build: (context, log) => Column(
+      spacing: 16,
+      children: [
+        ConnectionServicePanel(
+          kind: ConnectionServiceKind.standard,
+          onSwitch: () => log('ConnectionServicePanel.onSwitch'),
+          onUseOwnNetwork: () => log('ConnectionServicePanel.onUseOwnNetwork'),
+        ),
+        ConnectionServicePanel(
+          kind: ConnectionServiceKind.custom,
+          address: 'connect.example.org',
+          onSwitch: () => log('ConnectionServicePanel.onSwitch'),
+          onUseOwnNetwork: () => log('ConnectionServicePanel.onUseOwnNetwork'),
+          onUseStandard: () => log('ConnectionServicePanel.onUseStandard'),
+        ),
+        ConnectionServicePanel(
+          kind: ConnectionServiceKind.ownNetwork,
+          onSwitch: () => log('ConnectionServicePanel.onSwitch'),
+          onUseOwnNetwork: () => log('ConnectionServicePanel.onUseOwnNetwork'),
+          onUseStandard: () => log('ConnectionServicePanel.onUseStandard'),
+          onSignIn: () => log('ConnectionServicePanel.onSignIn'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'ConnectionServiceDialog',
+    group: 'Settings',
+    build: (context, log) => Column(
+      children: [
+        for (final isOwnNetwork in [false, true])
+          ConnectionServiceDialog(
+            isOwnNetwork: isOwnNetwork,
+            isAway: isOwnNetwork,
+            onSubmit: (address, key) =>
+                log('ConnectionServiceDialog.onSubmit($address)'),
+            onCancel: () => log('ConnectionServiceDialog.onCancel'),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'RemoteAccessPanel',
     group: 'Settings',
     build: (context, log) => Column(

@@ -85,6 +85,11 @@
                     android:scheme="quark"
                     android:host="app"
                     android:path="/invite" />
+                <!-- A connection service's own QR code (#5660). -->
+                <data
+                    android:scheme="quark"
+                    android:host="app"
+                    android:path="/settings/network" />
             </intent-filter>
         </activity>
         <!-- Shows a scheduled alert (#4852), and sets the alerts again after a

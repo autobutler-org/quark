@@ -43,7 +43,11 @@ class LocalTrustHttpOverrides extends HttpOverrides {
       super.createHttpClient(context)
         ..findProxy = _proxyFor
         ..badCertificateCallback = (cert, host, port) =>
-            trusts(host) && acceptsReportedPinnedCertificate(cert, host, port),
+            (trusts(host) ||
+                AppSettings.instance.isOwnTailnetAddress(
+                  '${Uri(scheme: 'https', host: host, port: port)}',
+                )) &&
+            acceptsReportedPinnedCertificate(cert, host, port),
     );
   }
 

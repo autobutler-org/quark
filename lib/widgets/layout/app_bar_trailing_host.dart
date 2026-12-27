@@ -11,7 +11,7 @@ import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/utils/connection_config.dart';
 import 'package:quark/widgets/layout/account_sheet/app_account_button.dart';
 import 'package:quark/widgets/layout/connection_sheet_button.dart';
-import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
+import 'package:quark/widgets/layout/remote_access_banner.dart';
 import 'package:quark/widgets/layout/theme_toggle_button.dart';
 import 'package:quark/widgets/notifications/notifications_bell.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -95,8 +95,11 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
   Duration _recheckDelay = AppBarTrailingHost.recheckWhileShown;
   ConnectionMode? _lastMode;
 
+  /// Whether this device has remote access of its own: a node in the app, or
+  /// the household's own network, which any device can be on (#5660).
   bool get _onDevice =>
-      widget._runsOnDeviceNode ?? EmbeddedTunnel.runsOnDeviceNode;
+      (widget._runsOnDeviceNode ?? EmbeddedTunnel.runsOnDeviceNode) ||
+      widget.connection.ownTailnet;
 
   static bool _reachable(ConnectionMode? mode) =>
       mode == ConnectionMode.local || mode == ConnectionMode.remote;
@@ -170,7 +173,9 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
         final onDevice = _onDevice;
         final paused = onDevice && connection.remoteAccessPaused;
         QuarkPageScaffold.pauseBanner = (context) =>
-            paused ? RemoteAccessPauseBanner(controller: connection) : null;
+            onDevice && RemoteAccessBanner.isNeeded(connection)
+            ? RemoteAccessBanner(controller: connection)
+            : null;
         QuarkDisconnectedView.turnOnRemoteAccess = paused
             ? () => unawaited(connection.resumeRemoteAccess())
             : null;

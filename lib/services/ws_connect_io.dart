@@ -1,6 +1,7 @@
 // IO implementation: trusts self-signed certs from local hosts.
 import 'dart:io';
 
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/local_trust_pin_io.dart';
 import 'package:web_socket_channel/io.dart';
@@ -20,7 +21,9 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 ///
 /// api: none
 WebSocketChannel connectLocalTrustWs(Uri uri, {Map<String, dynamic>? headers}) {
-  if (!isLocalTrustHost(uri.host)) {
+  // A Quark on the household's own network (#5660), held to its home pin.
+  final ownTailnet = AppSettings.instance.isOwnTailnetAddress('$uri');
+  if (!ownTailnet && !isLocalTrustHost(uri.host)) {
     // Non-local host: use standard TLS verification.
     return IOWebSocketChannel.connect(uri, headers: headers);
   }
@@ -31,7 +34,8 @@ WebSocketChannel connectLocalTrustWs(Uri uri, {Map<String, dynamic>? headers}) {
   // authenticated_service.dart.
   final httpClient = HttpClient()
     ..badCertificateCallback = (cert, host, port) =>
-        isLocalTrustHost(host) && acceptsPinnedCertificate(cert, '$uri');
+        (ownTailnet || isLocalTrustHost(host)) &&
+        acceptsPinnedCertificate(cert, '$uri');
   return IOWebSocketChannel.connect(
     uri,
     headers: headers,
