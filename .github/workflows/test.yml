@@ -516,7 +516,7 @@ jobs:
   # Runs in parallel with the unit suites so emulator boot time never slows them down.
   test-probe-android:
     needs: changes
-    if: needs.changes.outputs.probe_android != 'false'
+    if: false # no /dev/kvm on Errand, so the emulator never starts
     # Needs KVM (/dev/kvm) for the Android emulator, so this runs on GitHub-hosted ubuntu-latest.
     runs-on:
       group: errand
