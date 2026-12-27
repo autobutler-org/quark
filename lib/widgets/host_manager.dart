@@ -431,8 +431,13 @@ class _HostManagerState extends State<HostManager> {
                   quarkId != null ||
                   identityNotice != null ||
                   certNotice != null;
-              // A right-click on the row opens the same menu as its button
-              // (#2276).
+              void openMenu(Offset position) => showQuarkMenu(
+                context,
+                position: position,
+                entries: _hostMenu(idx),
+              );
+              // A right-click (#2276) or a long press (#5731) on the row opens
+              // the same menu as its button.
               return [
                 if (idx > 0) const Divider(height: 1),
                 GestureDetector(
@@ -440,11 +445,10 @@ class _HostManagerState extends State<HostManager> {
                   // A pointer shortcut for the menu button, which is what a
                   // screen reader gets; left in, it reads as an unnamed tap.
                   excludeFromSemantics: true,
-                  onSecondaryTapUp: (details) => showQuarkMenu(
-                    context,
-                    position: details.globalPosition,
-                    entries: _hostMenu(idx),
-                  ),
+                  onLongPressStart: (details) =>
+                      openMenu(details.globalPosition),
+                  onSecondaryTapUp: (details) =>
+                      openMenu(details.globalPosition),
                   // The row is the radio to a screen reader, named by the
                   // Quark it picks; the drawn radio would be a second,
                   // unnamed target for the same tap (#2603).

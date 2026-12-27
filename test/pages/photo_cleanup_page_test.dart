@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photo_cleanup_controller.dart';
 import 'package:quark/models/cleanup_queue.dart';
 import 'package:quark/pages/photo_cleanup_page.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -13,6 +14,7 @@ void main() {
   Future<List<String>> pumpPage(
     WidgetTester tester, {
     Size size = const Size(390, 844),
+    VoidCallback? onLoad,
   }) async {
     final deleted = <String>[];
     final json = {
@@ -47,6 +49,7 @@ void main() {
     };
     final controller = PhotoCleanupController(
       getQueue: () async {
+        onLoad?.call();
         final queue = CleanupQueue.fromJson(json);
         return CleanupQueue(
           bursts: [
@@ -134,5 +137,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('photo_cleanup_delete_cancel')));
     await tester.pumpAndSettle();
     expect(deleted, isEmpty);
+  });
+
+  // #5731: a phone's bar has no refresh button (#4150).
+  testWidgets('pulling down the review refreshes it', (tester) async {
+    var loads = 0;
+    await pumpPage(tester, onLoad: () => loads++);
+    expect(loads, 1);
+    // A refresh within a second of the last is put off, by the real clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 1)),
+    );
+
+    await tester.fling(
+      find.byType(CleanupReviewList),
+      const Offset(0, 400),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(loads, 2);
   });
 }

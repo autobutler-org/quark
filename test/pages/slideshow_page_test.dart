@@ -139,6 +139,10 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('slideshow_music')));
     await tester.pumpAndSettle();
+    expect(
+      tester.widget<BottomSheet>(find.byType(BottomSheet)).showDragHandle,
+      isTrue,
+    );
     await tester.tap(find.byKey(const ValueKey('slideshow_music_option_k1')));
     await tester.pumpAndSettle();
     expect(music.log, ['play']);

@@ -102,13 +102,15 @@ class QuarkMenuRow extends StatelessWidget {
       (null, null) => null,
     };
 
+    void openMenu(Offset position) =>
+        showQuarkMenu(context, position: position, entries: entries);
+
     return GestureDetector(
+      onLongPressStart: hasMenu
+          ? (details) => openMenu(details.globalPosition)
+          : null,
       onSecondaryTapUp: hasMenu
-          ? (details) => showQuarkMenu(
-              context,
-              position: details.globalPosition,
-              entries: entries,
-            )
+          ? (details) => openMenu(details.globalPosition)
           : null,
       child: ListTile(
         contentPadding: EdgeInsets.zero,

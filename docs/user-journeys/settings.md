@@ -1051,7 +1051,7 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v1/phot
 
 1. Navigate to `/settings/apps`, find **Pinned apps** under **Navigation**, and turn on a few switches.
 2. Open the navigation drawer, open the **More apps** row at the bottom of the Apps section, then restart the app on the same device.
-3. On a computer, right-click an app row in the drawer and choose **Put first in the menu** or **Remove from the top**.
+3. Right-click an app row in the drawer, or long-press one under **More apps**, and choose **Put first in the menu** or **Remove from the top**.
 4. Back in **Pinned apps**, turn switches on or off and reorder the pinned apps (by dragging or with the move up/down buttons).
 5. Sign out and sign back in on another device.
 6. Remove every pin by turning off every switch in **Pinned apps**.

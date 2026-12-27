@@ -112,6 +112,8 @@ class LargeMediaList extends StatelessWidget {
       children: [
         Expanded(
           child: ListView(
+            // Scrolls even when it fits, for a pull to refresh.
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.all(tokens.spacingMd),
             children: [
               ?header,

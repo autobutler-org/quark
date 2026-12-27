@@ -94,19 +94,29 @@ class DuplicateGroupList extends StatelessWidget {
     if (isLoading && groups.isEmpty) {
       return const Center(child: QuarkLoader());
     }
-    if (error != null) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.all(tokens.spacingLg),
-          child: Text(error, textAlign: TextAlign.center),
-        ),
-      );
-    }
-    if (groups.isEmpty) {
-      return const EmptyStateWidget(
-        icon: QuarkIcons.photo_library,
-        headline: 'No duplicates found',
-        subtext: 'Photos show up here once their thumbnails have loaded.',
+    if (error != null || groups.isEmpty) {
+      // Scrolls even when it fits, so a caller's pull to refresh works on it.
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: error != null
+                ? Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spacingLg),
+                      child: Text(error, textAlign: TextAlign.center),
+                    ),
+                  )
+                : const EmptyStateWidget(
+                    icon: QuarkIcons.photo_library,
+                    headline: 'No duplicates found',
+                    subtext:
+                        'Photos show up here once their thumbnails have '
+                        'loaded.',
+                  ),
+          ),
+        ],
       );
     }
 
@@ -116,6 +126,7 @@ class DuplicateGroupList extends StatelessWidget {
       children: [
         Expanded(
           child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.all(tokens.spacingMd),
             itemCount: groups.length + header,
             separatorBuilder: (_, _) => SizedBox(height: tokens.spacingMd),

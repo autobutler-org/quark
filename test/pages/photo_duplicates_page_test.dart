@@ -12,6 +12,7 @@ import 'package:quark/services/photo_index_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/thumbnail_cache_config.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_thumbnail_store.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
@@ -35,10 +36,12 @@ void main() {
     Size size = const Size(390, 844),
     double textScale = 1,
     PhotoIndexController? indexController,
+    VoidCallback? onLoad,
   }) async {
     final deleted = <String>[];
     final controller = DuplicatesController(
       getDuplicates: () async {
+        onLoad?.call();
         if (loadError != null) throw loadError;
         return deleted.isEmpty ? groups : const [];
       },
@@ -535,5 +538,66 @@ void main() {
     expect(fetched, isEmpty);
     expect(find.byKey(const ValueKey('photo_index_status')), findsNothing);
     expect(find.text('Identical copies · 2'), findsOneWidget);
+  });
+
+  // #5731: a phone's bar has no refresh button (#4150).
+  testWidgets('pulling down the groups refreshes it', (tester) async {
+    var loads = 0;
+    await pumpPage(tester, onLoad: () => loads++);
+    expect(loads, 1);
+    // A refresh within a second of the last is put off, by the real clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 1)),
+    );
+
+    await tester.fling(
+      find.byType(DuplicateGroupList),
+      const Offset(0, 400),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(loads, 2);
+  });
+
+  // #5731: a phone's bar has no refresh button (#4150).
+  testWidgets('pulling down an empty page refreshes it', (tester) async {
+    var loads = 0;
+    await pumpPage(tester, groups: const [], onLoad: () => loads++);
+    expect(loads, 1);
+    // A refresh within a second of the last is put off, by the real clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 1)),
+    );
+
+    await tester.fling(
+      find.byType(DuplicateGroupList),
+      const Offset(0, 400),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(loads, 2);
+  });
+
+  // #5731: a phone's bar has no refresh button (#4150).
+  testWidgets('pulling down a failed page refreshes it', (tester) async {
+    var loads = 0;
+    await pumpPage(
+      tester,
+      loadError: const ApiException(500),
+      onLoad: () => loads++,
+    );
+    expect(loads, 1);
+    // A refresh within a second of the last is put off, by the real clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 1)),
+    );
+
+    await tester.fling(
+      find.byType(DuplicateGroupList),
+      const Offset(0, 400),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(loads, 2);
   });
 }

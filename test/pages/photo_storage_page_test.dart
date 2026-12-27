@@ -6,6 +6,7 @@ import 'package:quark/models/photo_storage_usage.dart';
 import 'package:quark/pages/photo_storage_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -19,6 +20,7 @@ void main() {
     Size size = const Size(390, 844),
     bool deleteFails = false,
     Object? loadError,
+    VoidCallback? onLoad,
   }) async {
     final library = <api.PhotoItem>[
       const api.PhotoItem(
@@ -39,6 +41,7 @@ void main() {
     ];
     final controller = PhotoStorageController(
       getUsage: () async {
+        onLoad?.call();
         if (loadError != null) throw loadError;
         return const PhotoStorageUsage(
           drives: [
@@ -162,4 +165,19 @@ void main() {
       expect(find.byKey(const ValueKey('photo_storage_trash')), findsOneWidget);
     },
   );
+
+  // #5731: a phone's bar has no refresh button (#4150).
+  testWidgets('pulling down the list refreshes it', (tester) async {
+    var loads = 0;
+    await pumpPage(tester, onLoad: () => loads++);
+    expect(loads, 1);
+    // A refresh within a second of the last is put off, by the real clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 1)),
+    );
+
+    await tester.fling(find.byType(LargeMediaList), const Offset(0, 400), 1000);
+    await tester.pumpAndSettle();
+    expect(loads, 2);
+  });
 }

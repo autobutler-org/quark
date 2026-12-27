@@ -154,4 +154,12 @@ void main() {
       expect(find.text('Documents'), findsOneWidget);
     });
   });
+
+  // #5731: a phone has no right-click.
+  testWidgets('a long press opens the menu', (tester) async {
+    await pumpTile(tester, onRename: () {});
+    await tester.longPress(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(rename, findsOneWidget);
+  });
 }

@@ -318,41 +318,42 @@ class _BookReaderPageState extends State<BookReaderPage>
     showMessage(context, message);
   }
 
-  Future<void> _openReadAloudVoices(ThemeData readerTheme) async {
+  /// Opens the voice list over [context], whose theme, the reader's, colors
+  /// the sheet.
+  Future<void> _openReadAloudVoices(BuildContext context) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => Theme(
-        data: readerTheme,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
-          ),
-          child: ListenableBuilder(
-            listenable: _readAloud,
-            builder: (_, _) => QuarkBookReadAloudVoiceSheet(
-              voices: [
-                for (final voice in _readAloud.visibleVoices)
-                  ReadAloudVoiceItem(
-                    id: voice.id,
-                    name: voice.displayName,
-                    locale: voice.locale,
-                    detail: voice.isEnhanced ? 'Enhanced' : null,
-                  ),
-              ],
-              selectedVoiceId: _readAloud.selectedVoice?.id,
-              samplingVoiceId: _readAloud.samplingVoiceId,
-              showAllLanguages: _readAloud.showAllLanguages,
-              onSelectVoice: (id) {
-                unawaited(_readAloud.selectVoiceById(id));
-                Navigator.of(sheetContext).pop();
-              },
-              onPlaySample: (id) => unawaited(_readAloud.playSampleById(id)),
-              onShowAllLanguagesChanged: _readAloud.setShowAllLanguages,
-              onClose: () => Navigator.of(sheetContext).pop(),
-              emptyMessage: Errors.readAloudNoOfflineVoice(),
-              systemVoiceTip: Errors.readAloudVoiceTip(),
-            ),
+      showDragHandle: true,
+      backgroundColor: QuarkTokens.of(context).card,
+      builder: (sheetContext) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
+        ),
+        child: ListenableBuilder(
+          listenable: _readAloud,
+          builder: (_, _) => QuarkBookReadAloudVoiceSheet(
+            voices: [
+              for (final voice in _readAloud.visibleVoices)
+                ReadAloudVoiceItem(
+                  id: voice.id,
+                  name: voice.displayName,
+                  locale: voice.locale,
+                  detail: voice.isEnhanced ? 'Enhanced' : null,
+                ),
+            ],
+            selectedVoiceId: _readAloud.selectedVoice?.id,
+            samplingVoiceId: _readAloud.samplingVoiceId,
+            showAllLanguages: _readAloud.showAllLanguages,
+            onSelectVoice: (id) {
+              unawaited(_readAloud.selectVoiceById(id));
+              Navigator.of(sheetContext).pop();
+            },
+            onPlaySample: (id) => unawaited(_readAloud.playSampleById(id)),
+            onShowAllLanguagesChanged: _readAloud.setShowAllLanguages,
+            onClose: () => Navigator.of(sheetContext).pop(),
+            emptyMessage: Errors.readAloudNoOfflineVoice(),
+            systemVoiceTip: Errors.readAloudVoiceTip(),
           ),
         ),
       ),
@@ -1063,7 +1064,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                                     onLookupOpenSettings: _openLookupSettings,
                                     readAloud: _readAloud,
                                     onOpenReadAloudVoices: () => unawaited(
-                                      _openReadAloudVoices(readerTheme),
+                                      _openReadAloudVoices(themedContext),
                                     ),
                                   ),
                                 ),

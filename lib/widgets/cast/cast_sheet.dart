@@ -42,6 +42,7 @@ class CastSheet extends StatelessWidget {
     final controller = CastController.instance..clearStartError();
     final casting = await showModalBottomSheet<bool>(
       context: context,
+      showDragHandle: true,
       builder: (_) => CastSheet(
         controller: controller,
         photos: photos,
