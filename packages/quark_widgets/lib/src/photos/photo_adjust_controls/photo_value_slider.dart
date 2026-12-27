@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// One labeled slider row of [PhotoAdjustControls]: the label, a slider from
-/// [min] to [max] and the value as [valueText] shows it, on a single line
+/// [min] to [max] and the value as [formatValue] writes it, on a single line
 /// with fixed label and value widths so the sliders of every row start and
 /// end together (#5492). A label too long for its width wraps onto a second
 /// line beside the slider rather than pushing it down.
@@ -11,7 +11,7 @@ class PhotoValueSlider extends StatelessWidget {
   /// Creates the row at [value].
   const PhotoValueSlider({
     required this.label,
-    required this.valueText,
+    required this.formatValue,
     required this.value,
     required this.min,
     required this.max,
@@ -31,8 +31,9 @@ class PhotoValueSlider extends StatelessWidget {
   /// What the slider sets.
   final String label;
 
-  /// The value as it reads beside the label.
-  final String valueText;
+  /// Writes a slider position as it reads beside the label. A screen reader hears
+  /// it after [label], for the current position and one step either way.
+  final String Function(double value) formatValue;
 
   /// The slider's position, from [min] to [max].
   final double value;
@@ -71,6 +72,7 @@ class PhotoValueSlider extends StatelessWidget {
             divisions: divisions,
             value: value.clamp(min, max),
             label: label,
+            semanticFormatterCallback: (v) => '$label ${formatValue(v)}',
             onChanged: onChanged,
             onChangeEnd: onChangeEnd == null ? null : (_) => onChangeEnd!(),
           ),
@@ -78,7 +80,7 @@ class PhotoValueSlider extends StatelessWidget {
         SizedBox(
           width: valueWidth,
           child: Text(
-            valueText,
+            formatValue(value),
             textAlign: TextAlign.end,
             style: const TextStyle(
               fontFeatures: [FontFeature.tabularFigures()],

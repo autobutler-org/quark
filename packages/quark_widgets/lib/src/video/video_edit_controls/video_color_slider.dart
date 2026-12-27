@@ -48,6 +48,8 @@ class VideoColorSlider extends StatelessWidget {
             divisions: 200,
             value: value.clamp(-1.0, 1.0),
             label: label,
+            semanticFormatterCallback: (v) =>
+                '$label ${VideoColorValues.formatSlider(v)}',
             onChanged: onChanged,
           ),
         ),

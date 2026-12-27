@@ -99,7 +99,7 @@ class PhotoHslPanel extends StatelessWidget {
         ])
           PhotoValueSlider(
             label: label,
-            valueText: _signed(value),
+            formatValue: _signed,
             value: value,
             min: -1,
             max: 1,

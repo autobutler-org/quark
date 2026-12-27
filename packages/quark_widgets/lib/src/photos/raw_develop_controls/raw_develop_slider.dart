@@ -10,7 +10,7 @@ class RawDevelopSlider extends StatelessWidget {
   /// Creates a labeled RAW development slider at [value].
   const RawDevelopSlider({
     required this.label,
-    required this.valueText,
+    required this.formatValue,
     required this.value,
     required this.min,
     required this.max,
@@ -24,8 +24,9 @@ class RawDevelopSlider extends StatelessWidget {
   /// Plain-English name of what the slider controls.
   final String label;
 
-  /// Current formatted readout shown beside [label].
-  final String valueText;
+  /// Writes a slider position as it reads beside [label]. A screen reader hears
+  /// it after [label], for the current position and one step either way.
+  final String Function(double value) formatValue;
 
   /// Current slider position, between [min] and [max].
   final double value;
@@ -69,7 +70,7 @@ class RawDevelopSlider extends StatelessWidget {
               ),
               SizedBox(width: tokens.spacingSm),
               Text(
-                valueText,
+                formatValue(value),
                 style: textTheme.bodySmall?.copyWith(
                   color: tokens.secondaryForeground,
                 ),
@@ -82,7 +83,8 @@ class RawDevelopSlider extends StatelessWidget {
             max: max,
             divisions: divisions,
             value: value.clamp(min, max),
-            label: valueText,
+            label: formatValue(value),
+            semanticFormatterCallback: (v) => '$label ${formatValue(v)}',
             onChanged: onChanged,
             onChangeEnd: onChangeEnd == null ? null : (_) => onChangeEnd!(),
           ),

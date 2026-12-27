@@ -40,7 +40,7 @@ class PhotoLevelsPanel extends StatelessWidget {
       children: [
         PhotoValueSlider(
           label: 'Black point',
-          valueText: '${(level.black * 255).round()}',
+          formatValue: (v) => '${(v * 255).round()}',
           value: level.black,
           min: 0,
           max: 1,
@@ -55,7 +55,7 @@ class PhotoLevelsPanel extends StatelessWidget {
         ),
         PhotoValueSlider(
           label: 'White point',
-          valueText: '${(level.white * 255).round()}',
+          formatValue: (v) => '${(v * 255).round()}',
           value: level.white,
           min: 0,
           max: 1,
@@ -70,7 +70,7 @@ class PhotoLevelsPanel extends StatelessWidget {
         ),
         PhotoValueSlider(
           label: 'Gamma',
-          valueText: level.gamma.toStringAsFixed(2),
+          formatValue: (v) => math.pow(10, v).toStringAsFixed(2),
           value: gammaPosition,
           min: -1,
           max: 1,
