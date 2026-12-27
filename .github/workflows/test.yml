@@ -393,23 +393,15 @@ jobs:
       # errand: remove on errand-arm-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      # generate/frontend/api-explorer emits the runtime OpenAPI 3.1 spec via `go run ./cmd/quark openapi`.
-      - name: Setup go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # generate/frontend's quark-icons step runs `npx fantasticon`.
-      - name: Setup Node
-        uses: ./.github/actions/setup-node
-      - name: Tidy
+      # The only generated file the tests need that is not in git. The rest takes Go and
+      # Node, and check-frontend fails when a committed one is stale (#5756).
+      - name: Get packages and generate the SBOM
         run: |
-          make tidy/flutter
-      - name: Generate
-        run: |
-          make generate/frontend
+          make generate/frontend/sbom
       # A leg dropped from the matrix above would leave its slice of a suite, or a
-      # package, unrun with every other leg green (#3075).
+      # package, unrun with every other leg green (#3075). One leg answers for all.
       - name: Check the legs cover every suite
+        if: strategy.job-index == 0
         run: |
           make check/frontend/test-shards
       - name: Run unit tests
