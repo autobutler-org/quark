@@ -1,0 +1,48 @@
+# cspell:disable
+name: tmp-network-cost
+on:
+  pull_request:
+permissions: {}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-Service netprofm, NlaSvc | Format-Table Name, Status, StartType
+          $k = 'HKLM:\SOFTWARE\Classes\CLSID\{DCB00C01-570F-4A9B-8D69-199FDBA5723B}'
+          "registered: $(Test-Path $k)"
+          Get-ChildItem $k -Recurse -ErrorAction SilentlyContinue | Out-String
+          Get-Item $env:windir\System32\netprofm.dll, $env:windir\System32\npmproxy.dll | Format-Table Name, Length
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Probe {
+            [DllImport("ole32.dll")] static extern int CoCreateInstance(ref Guid c, IntPtr o, uint x, ref Guid i, out IntPtr p);
+            delegate int GetCost(IntPtr self, out uint cost, IntPtr dest);
+            public static string Run(string iid, uint context) {
+              var c = new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B");
+              var i = new Guid(iid);
+              IntPtr p;
+              int hr = CoCreateInstance(ref c, IntPtr.Zero, context, ref i, out p);
+              if (hr < 0) return "create 0x" + hr.ToString("x");
+              if (!iid.StartsWith("DCB00008")) return "created";
+              var f = (GetCost)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(p), 3 * IntPtr.Size), typeof(GetCost));
+              uint cost;
+              hr = f(p, out cost, IntPtr.Zero);
+              return "GetCost 0x" + hr.ToString("x") + " cost 0x" + cost.ToString("x");
+            }
+          }
+          '@
+          foreach ($x in 0x17, 1, 4) {
+            "context $x INetworkListManager: " + [Probe]::Run('DCB00000-570F-4A9B-8D69-199FDBA5723B', $x)
+            "context $x INetworkCostManager: " + [Probe]::Run('DCB00008-570F-4A9B-8D69-199FDBA5723B', $x)
+          }
+          exit 0
