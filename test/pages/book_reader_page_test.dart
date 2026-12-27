@@ -1309,6 +1309,18 @@ void main() {
       expect(tester.getTopLeft(find.text('Loomings')).dy, headingBefore);
       // Tapping the picture did not toggle the top bar away.
       expect(menu, findsOneWidget);
+
+      // #5730: a swipe down closes it too, as it does a photo.
+      await tester.tap(find.byKey(const ValueKey('book_block_0_2')));
+      await tester.pumpAndSettle();
+      await tester.timedDrag(
+        find.byKey(const ValueKey('book_picture_interactive')),
+        const Offset(0, 300),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book_picture_viewer')), findsNothing);
+      expect(tester.getTopLeft(find.text('Loomings')).dy, headingBefore);
     });
   });
 

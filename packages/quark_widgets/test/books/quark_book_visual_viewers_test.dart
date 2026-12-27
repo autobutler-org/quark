@@ -522,8 +522,12 @@ void main() {
         const ValueKey('book_picture_interactive'),
       );
       final center = tester.getCenter(interactive);
-      InteractiveViewer widget() =>
-          tester.widget<InteractiveViewer>(interactive);
+      InteractiveViewer widget() => tester.widget<InteractiveViewer>(
+        find.descendant(
+          of: interactive,
+          matching: find.byType(InteractiveViewer),
+        ),
+      );
 
       expect(widget().transformationController!.value.getMaxScaleOnAxis(), 1.0);
 

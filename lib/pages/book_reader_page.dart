@@ -30,6 +30,7 @@ import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
+import 'package:quark/widgets/book_reader/book_picture_page.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/reader_style_name_dialog.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
@@ -542,18 +543,15 @@ class _BookReaderPageState extends State<BookReaderPage>
       MaterialPageRoute<void>(
         builder: (routeContext) => Theme(
           data: readerTheme,
-          child: Scaffold(
-            body: QuarkBookPictureViewer(
-              caption: image.alt,
-              onClose: () => Navigator.of(routeContext).pop(),
-              child:
-                  widget.imageBuilder?.call(routeContext, image) ??
-                  BookReaderPicture(
-                    image: image,
-                    filePath: _controller.path,
-                    serial: _controller.serial,
-                  ),
-            ),
+          child: BookPicturePage(
+            caption: image.alt,
+            picture:
+                widget.imageBuilder?.call(routeContext, image) ??
+                BookReaderPicture(
+                  image: image,
+                  filePath: _controller.path,
+                  serial: _controller.serial,
+                ),
           ),
         ),
       ),
