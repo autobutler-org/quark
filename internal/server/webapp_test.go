@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 
 	"github.com/andybalholm/brotli"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,8 +22,7 @@ import (
 func TestServeWebApp(t *testing.T) {
 	mainJS := strings.Repeat("console.log('quark');\n", 1000)
 	index := "<!doctype html><title>Quark</title>"
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
+	engine := testkit.NewTestEngine()
 	engine.NoRoute(serveWebApp(fstest.MapFS{
 		"index.html":   {Data: []byte(index)},
 		"main.dart.js": {Data: []byte(mainJS)},
@@ -39,9 +39,7 @@ func TestServeWebApp(t *testing.T) {
 		for k, v := range header {
 			req.Header.Set(k, v)
 		}
-		rec := httptest.NewRecorder()
-		engine.ServeHTTP(rec, req)
-		return rec
+		return testkit.Serve(engine, req)
 	}
 	decode := map[string]func(io.Reader) (io.Reader, error){
 		"gzip": func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) },
@@ -125,9 +123,7 @@ func TestServeWebApp(t *testing.T) {
 	t.Run("unknown /api/ paths return JSON 404 instead of index.html", func(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 			for _, apiPath := range []string{"/api", "/api/", "/api/unknown", "/api/v1/nonexistent"} {
-				req := httptest.NewRequest(method, apiPath, nil)
-				rec := httptest.NewRecorder()
-				engine.ServeHTTP(rec, req)
+				rec := testkit.DoRequest(engine, method, apiPath, nil, "")
 				if rec.Code != http.StatusNotFound {
 					t.Errorf("%s %s: status %d, want 404", method, apiPath, rec.Code)
 				}
@@ -188,11 +184,9 @@ func TestServeWebApp(t *testing.T) {
 // TestServeWebAppWithoutBuild keeps a dev server with no built frontend
 // answering 404 rather than failing.
 func TestServeWebAppWithoutBuild(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
+	engine := testkit.NewTestEngine()
 	engine.NoRoute(serveWebApp(fstest.MapFS{"stub.txt": {}}))
-	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files", nil))
+	rec := testkit.DoGet(engine, "/files")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status %d, want 404", rec.Code)
 	}
@@ -248,8 +242,7 @@ func extractAssetBaseHash(t *testing.T, html string) string {
 // paths.
 func TestServeWebAppVersionedAssets(t *testing.T) {
 	mainJS := strings.Repeat("console.log('quark');\n", 100)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
+	engine := testkit.NewTestEngine()
 	engine.NoRoute(serveWebApp(makeVersionedWebFS(mainJS)))
 
 	doGet := func(reqPath string, headers map[string]string) *httptest.ResponseRecorder {
@@ -258,9 +251,7 @@ func TestServeWebAppVersionedAssets(t *testing.T) {
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
-		rec := httptest.NewRecorder()
-		engine.ServeHTTP(rec, req)
-		return rec
+		return testkit.Serve(engine, req)
 	}
 
 	var hash string
@@ -399,9 +390,8 @@ func TestServeWebAppVersionedAssets(t *testing.T) {
 // invalidates the index.html ETag, shifts the /_v/<hash>/ prefix, and rejects
 // stale hashes with 404.
 func TestServeWebAppUpgradeFetchesNewBuild(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	newEngine := func(mainJS string) *gin.Engine {
-		e := gin.New()
+		e := testkit.NewTestEngine()
 		e.NoRoute(serveWebApp(makeVersionedWebFS(mainJS)))
 		return e
 	}
@@ -410,9 +400,7 @@ func TestServeWebAppUpgradeFetchesNewBuild(t *testing.T) {
 	v2Body := strings.Repeat("console.log('v2');\n", 100)
 	v2 := newEngine(v2Body)
 
-	reqV1 := httptest.NewRequest(http.MethodGet, "/", nil)
-	recV1 := httptest.NewRecorder()
-	v1.ServeHTTP(recV1, reqV1)
+	recV1 := testkit.DoGet(v1, "/")
 	if recV1.Code != http.StatusOK {
 		t.Fatalf("v1 GET / = %d", recV1.Code)
 	}
@@ -421,8 +409,7 @@ func TestServeWebAppUpgradeFetchesNewBuild(t *testing.T) {
 
 	reqV2 := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqV2.Header.Set("If-None-Match", etag1)
-	recV2 := httptest.NewRecorder()
-	v2.ServeHTTP(recV2, reqV2)
+	recV2 := testkit.Serve(v2, reqV2)
 	if recV2.Code != http.StatusOK {
 		t.Fatalf("v2 GET / with v1 ETag = %d, want 200", recV2.Code)
 	}
@@ -435,9 +422,7 @@ func TestServeWebAppUpgradeFetchesNewBuild(t *testing.T) {
 		t.Fatalf("v2 hash %q == v1 hash %q", hash2, hash1)
 	}
 
-	newJSReq := httptest.NewRequest(http.MethodGet, "/_v/"+hash2+"/main.dart.js", nil)
-	newJSRec := httptest.NewRecorder()
-	v2.ServeHTTP(newJSRec, newJSReq)
+	newJSRec := testkit.DoGet(v2, "/_v/"+hash2+"/main.dart.js")
 	if newJSRec.Code != http.StatusOK || newJSRec.Body.String() != v2Body {
 		t.Fatalf("v2 new main.dart.js = %d, len=%d", newJSRec.Code, newJSRec.Body.Len())
 	}
@@ -445,9 +430,7 @@ func TestServeWebAppUpgradeFetchesNewBuild(t *testing.T) {
 		t.Errorf("v2 new main.dart.js Cache-Control = %q, want %q", got, immutableCacheControl)
 	}
 
-	staleReq := httptest.NewRequest(http.MethodGet, "/_v/"+hash1+"/main.dart.js", nil)
-	staleRec := httptest.NewRecorder()
-	v2.ServeHTTP(staleRec, staleReq)
+	staleRec := testkit.DoGet(v2, "/_v/"+hash1+"/main.dart.js")
 	if staleRec.Code != http.StatusNotFound {
 		t.Errorf("stale hash GET = %d, want 404", staleRec.Code)
 	}

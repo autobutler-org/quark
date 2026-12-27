@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/gin-gonic/gin"
@@ -407,9 +408,7 @@ func TestBookLookupPackSourceInstallLookupAndRemove(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	bus := eventbus.New()
-	sub, unsubscribe := bus.Subscribe("test")
-	defer unsubscribe()
+	bus, sub := testkit.NewEventBus(t)
 
 	dictsDir := filepath.Join(t.TempDir(), "dictionaries")
 	source := &BookLookupPackSource{
@@ -494,7 +493,6 @@ func TestBookLookupPackSourceInstallLookupAndRemove(t *testing.T) {
 }
 
 func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	dictsDir := filepath.Join(t.TempDir(), "dictionaries")
 	if err := os.MkdirAll(dictsDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -510,30 +508,17 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&slogBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(oldLogger) })
 
-	engine := gin.New()
-	engine.Use(gin.LoggerWithWriter(&accessLogBuf))
-	r := NewRouter(Deps{
-		Dictionaries:      source,
-		LookupRateLimiter: ratelimitutil.NewWithRate(100, 100),
-	})
-	group := engine.Group("/api/v1")
-	for _, route := range r.Routes() {
-		if route.Path != "/books/dictionary/lookup" && route.Path != "/books/dictionaries" {
-			continue
-		}
-		group.Handle(route.Method, route.Path, route.Handler)
-	}
+	engine := testkit.NewTestEngine(
+		testkit.WithMiddleware(gin.LoggerWithWriter(&accessLogBuf)),
+		testkit.WithRouter(NewRouter(Deps{
+			Dictionaries:      source,
+			LookupRateLimiter: ratelimitutil.NewWithRate(100, 100),
+		})),
+	)
 
 	// Look up a sensitive word and verify zero trace in access logs or slog.
 	const secretWord = "scrimshaw"
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/api/v1/books/dictionary/lookup",
-		strings.NewReader(`{"word":"`+secretWord+`","lang":"en"}`),
-	)
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, req)
+	rec := testkit.DoJSON(engine, http.MethodPost, "/api/v1/books/dictionary/lookup", `{"word":"`+secretWord+`","lang":"en"}`)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST lookup status = %d, body = %s", rec.Code, rec.Body.String())
@@ -541,10 +526,7 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
-	var out BookLookupResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	out := testkit.DecodeJSON[BookLookupResponse](t, rec)
 	if !out.Found || out.Word != secretWord {
 		t.Fatalf("unexpected lookup response: %+v", out)
 	}
@@ -556,49 +538,27 @@ func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
 	}
 
 	// Missing language returns 200 with PackMissing=true and installedLanguages=["en"].
-	missReq := httptest.NewRequest(
-		http.MethodPost,
-		"/api/v1/books/dictionary/lookup",
-		strings.NewReader(`{"word":"bonjour","lang":"fr"}`),
-	)
-	missReq.Header.Set("Content-Type", "application/json")
-	missRec := httptest.NewRecorder()
-	engine.ServeHTTP(missRec, missReq)
+	missRec := testkit.DoJSON(engine, http.MethodPost, "/api/v1/books/dictionary/lookup", `{"word":"bonjour","lang":"fr"}`)
 	if missRec.Code != http.StatusOK {
 		t.Fatalf("missing-pack lookup status = %d", missRec.Code)
 	}
-	var missOut BookLookupResponse
-	if err := json.Unmarshal(missRec.Body.Bytes(), &missOut); err != nil {
-		t.Fatalf("decode missing-pack response: %v", err)
-	}
+	missOut := testkit.DecodeJSON[BookLookupResponse](t, missRec)
 	if !missOut.PackMissing || missOut.Found || len(missOut.InstalledLanguages) != 1 || missOut.InstalledLanguages[0] != "en" {
 		t.Fatalf("unexpected missing-pack response: %+v", missOut)
 	}
 
 	// Invalid query returns 400.
-	badReq := httptest.NewRequest(
-		http.MethodPost,
-		"/api/v1/books/dictionary/lookup",
-		strings.NewReader(`{"word":"one two three four five"}`),
-	)
-	badReq.Header.Set("Content-Type", "application/json")
-	badRec := httptest.NewRecorder()
-	engine.ServeHTTP(badRec, badReq)
+	badRec := testkit.DoJSON(engine, http.MethodPost, "/api/v1/books/dictionary/lookup", `{"word":"one two three four five"}`)
 	if badRec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid query status = %d, want 400", badRec.Code)
 	}
 
 	// GET /books/dictionaries lists installed packs without network.
-	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/books/dictionaries", nil)
-	listRec := httptest.NewRecorder()
-	engine.ServeHTTP(listRec, listReq)
+	listRec := testkit.DoGet(engine, "/api/v1/books/dictionaries")
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("GET dictionaries status = %d, body = %s", listRec.Code, listRec.Body.String())
 	}
-	var listOut listBookDictionariesResponse
-	if err := json.Unmarshal(listRec.Body.Bytes(), &listOut); err != nil {
-		t.Fatalf("decode list response: %v", err)
-	}
+	listOut := testkit.DecodeJSON[listBookDictionariesResponse](t, listRec)
 	if len(listOut.Packs) != 1 || listOut.Packs[0].ID != "en" {
 		t.Fatalf("unexpected installed packs: %+v", listOut.Packs)
 	}

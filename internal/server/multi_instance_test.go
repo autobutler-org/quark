@@ -1,9 +1,6 @@
 package server
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,16 +10,13 @@ import (
 
 	"github.com/autobutler-org/quark/internal/admin"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/settings"
-	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
-	"github.com/gin-gonic/gin"
 )
 
 // TestMultiInstance_RoutesAndFilesystemIsolation verifies that a server wired
@@ -30,8 +24,6 @@ import (
 // multiInstance state on status/version endpoints, refuses mutations with 409,
 // and creates no <dataDir>/certs/, tsnet/, or mounts/ directories (#2969, #3086).
 func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	dataDir := storageutil.GetDataDir()
@@ -69,51 +61,23 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 		t.Fatalf("certificateGetter(MultiInstance) = (%v, %q, %v), want (nil, \"\", nil)", getCert != nil, certFile, err)
 	}
 
-	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
-	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	engine := testkit.NewAuthEngine(t, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
-	t.Cleanup(deps.Background.Wait)
 
 	// Create an admin account and session to exercise authenticated and
 	// admin-only routes.
-	setupRes, err := authutil.Setup(context.Background(), authutil.SetupParams{
-		Database:   database,
-		Files:      vfstest.NewMemVFS("files"),
-		Username:   "admin",
-		AuthKey:    dbtest.AuthKey("admin-password"),
-		SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
+	_, setupRes := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	token := setupRes.SessionToken
 
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		var reqBody *bytes.Buffer
-		if body != "" {
-			reqBody = bytes.NewBufferString(body)
-		} else {
-			reqBody = &bytes.Buffer{}
-		}
-		req := httptest.NewRequest(method, path, reqBody)
-		req.Header.Set("Authorization", "Bearer "+token)
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		return w
+		return testkit.DoBearer(engine, method, path, token, body)
 	}
 
 	decode := func(w *httptest.ResponseRecorder) map[string]any {
 		t.Helper()
-		var out map[string]any
-		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-			t.Fatalf("decode %q: %v", w.Body.String(), err)
-		}
-		return out
+		return testkit.DecodeJSON[map[string]any](t, w)
 	}
 
 	// 1. Version endpoint reports multiInstance and updatesDisabled.

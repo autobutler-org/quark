@@ -1,13 +1,11 @@
 package music_test
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
 
@@ -15,26 +13,17 @@ import (
 // status.
 func (h musicHarness) putNowPlaying(t *testing.T, body string) int {
 	t.Helper()
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/music/now-playing", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	h.engine.ServeHTTP(w, req)
-	return w.Code
+	return testkit.DoJSON(h.engine, http.MethodPut, "/api/v1/music/now-playing", body).Code
 }
 
 // nowPlaying is what the current caller is playing, nil when nothing.
 func (h musicHarness) nowPlaying(t *testing.T) *music.NowPlaying {
 	t.Helper()
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/music/now-playing", nil))
+	w := testkit.DoGet(h.engine, "/api/v1/music/now-playing")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET now-playing = %d: %s", w.Code, w.Body.String())
 	}
-	var got music.NowPlayingResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	return got.Playing
+	return testkit.DecodeJSON[music.NowPlayingResponse](t, w).Playing
 }
 
 // TestNowPlaying: a player's report is named from the library and seen by the
@@ -93,11 +82,7 @@ func TestNowPlaying(t *testing.T) {
 // status.
 func (h musicHarness) command(t *testing.T, body string) int {
 	t.Helper()
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/music/now-playing/command", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	h.engine.ServeHTTP(w, req)
-	return w.Code
+	return testkit.DoJSON(h.engine, http.MethodPost, "/api/v1/music/now-playing/command", body).Code
 }
 
 // TestNowPlayingCommand: a command for the track the caller is playing goes

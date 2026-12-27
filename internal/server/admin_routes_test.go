@@ -4,19 +4,16 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	settingspkg "github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/system"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-
-	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,22 +28,8 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	database := dbtest.NewDB(t)
 	settings := settingsutil.NewStore(database.Queries)
 	ctx := context.Background()
-	admin, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret})
-	if err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
-	hash, err := authutil.HashKey(dbtest.AuthKey("member-password"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "member", AuthKeyHash: hash}); err != nil {
-		t.Fatalf("create member: %v", err)
-	}
-	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
-		Database: database, Username: "member", Apps: authutil.AllApps(),
-	}); err != nil {
-		t.Fatalf("grant member apps: %v", err)
-	}
+	adminUser, admin := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
+	testkit.CreateUserWithAuthKey(t, database, "member", "member-password")
 	member, err := authutil.Login(ctx, database.Queries, authutil.LoginParams{Username: "member", AuthKey: dbtest.AuthKey("member-password")})
 	if err != nil {
 		t.Fatalf("login member: %v", err)
@@ -69,13 +52,13 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		Unavailable: func(context.Context) system.Reason { return system.ReasonNotService },
 	}
 	deps.BluetoothBus = system.UnavailableBluetoothBus(system.ReasonNoAdapter)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	// The graph carries only a database, so a handler the admin reaches may
 	// panic on a missing dependency. That still proves it got past the gate.
-	engine.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
-		c.AbortWithStatus(http.StatusInternalServerError)
-	}))
+	engine := testkit.NewTestEngine(testkit.WithMiddleware(
+		gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
+			c.AbortWithStatus(http.StatusInternalServerError)
+		}),
+	))
 	policies := serverutil.NewRoutePolicies()
 	middleware.Use(engine, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
@@ -84,11 +67,7 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	t.Cleanup(deps.Background.Wait)
 
 	do := func(method, path, token string) int {
-		req := httptest.NewRequest(method, path, nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		return w.Code
+		return testkit.DoBearer(engine, method, path, token, nil).Code
 	}
 
 	gated := []struct{ method, path string }{
@@ -176,10 +155,6 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 
 	// A display session belongs to the admin, yet never reaches the speaker
 	// controls: the kiosk screen is view-only (#5465).
-	adminUser, err := database.Queries.GetUserByUsername(ctx, "admin")
-	if err != nil {
-		t.Fatalf("GetUserByUsername admin: %v", err)
-	}
 	display, err := authutil.NewDisplaySession(ctx, database.Queries, adminUser.ID)
 	if err != nil {
 		t.Fatalf("NewDisplaySession: %v", err)
@@ -218,9 +193,7 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	// exemption is the one path: every other route under /settings, the
 	// account's own settings included, still wants one.
 	anonymous := func(method, path string) int {
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, httptest.NewRequest(method, path, nil))
-		return w.Code
+		return testkit.DoRequest(engine, method, path, nil, "").Code
 	}
 	if got := anonymous(http.MethodGet, "/api/v1/settings/public"); got != http.StatusOK {
 		t.Errorf("anonymous GET /api/v1/settings/public = %d, want 200", got)

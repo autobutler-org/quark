@@ -1,7 +1,6 @@
 package storage_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
 )
 
@@ -73,12 +73,7 @@ func dumpLibraryState(t *testing.T, database *db.DatabaseSqlc) []string {
 
 // restoreLibraryBody restores the library from the request body as the admin.
 func restoreLibraryBody(engine restoreEngine, body string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-library",
-		strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine.Engine, http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-library", body)
 }
 
 // restoreLibrary restores the library from serial's drive as the admin,
@@ -114,10 +109,7 @@ func TestRestoreSnapshotLibrary_RoundTrip(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore = %d %s, want 200", w.Code, w.Body.String())
 	}
-	var result backup.LibraryImportResult
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	result := testkit.DecodeJSON[backup.LibraryImportResult](t, w)
 	if result.Albums != 2 || result.AlbumItems != 3 || result.Favorites != 1 || result.Settings != 1 ||
 		len(result.UnmatchedUsers) != 0 || result.Run == "" {
 		t.Errorf("result = %+v, want 2 albums, 3 items, 1 favorite, 1 account's settings, nobody unmatched, and the run", result)

@@ -1,7 +1,6 @@
 package admin_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -10,17 +9,13 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
 
 func (h adminHarness) postJSON(path string, body any) *httptest.ResponseRecorder {
-	raw, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, http.MethodPost, path, body)
 }
 
 // TestCreateUser_Endpoint drives POST /admin/users: an account with a home at

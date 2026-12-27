@@ -1,20 +1,16 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
-	"github.com/gin-gonic/gin"
 )
 
 // TestReconfirm_RawPasswordIsUpdateTheApp sends the raw password, as an app
@@ -25,35 +21,19 @@ import (
 // where nothing else stands in the way.
 func TestReconfirm_RawPasswordIsUpdateTheApp(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	ctx := context.Background()
 
 	database := dbtest.NewDB(t)
-	setup, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret})
-	if err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
+	_, setup := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	deps := NewDeps()
 	deps.Database = database
 	deps.Settings = settingsutil.NewStore(database.Queries)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
-	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	engine := testkit.NewAuthEngine(t, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
-	t.Cleanup(deps.Background.Wait)
 
 	send := func(method, path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(method, path, bytes.NewReader(encoded))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+setup.SessionToken)
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		return w
+		return testkit.DoBearer(engine, method, path, setup.SessionToken, body)
 	}
 	const raw = "admin-password"
 	for _, tc := range []struct {
@@ -78,9 +58,7 @@ func TestReconfirm_RawPasswordIsUpdateTheApp(t *testing.T) {
 	basic := func(password string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/vault/items", nil)
 		req.SetBasicAuth("admin", password)
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		return w
+		return testkit.Serve(engine, req)
 	}
 	if w := basic(raw); w.Code != http.StatusUpgradeRequired || errorOf(t, w) != authutil.ErrAppTooOld.Error() {
 		t.Errorf("Basic with the raw password = %d %s, want 426 with the update-the-app copy", w.Code, w.Body)
@@ -98,32 +76,19 @@ func TestChangePassword_SharesSignInRateLimit(t *testing.T) {
 	ctx := context.Background()
 
 	database := dbtest.NewDB(t)
-	setup, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret})
-	if err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
+	_, setup := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	deps := NewDeps()
 	deps.Database = database
 	deps.Settings = settingsutil.NewStore(database.Queries)
 	policies := serverutil.NewRoutePolicies()
-	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	engine := testkit.NewAuthEngine(t, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
-	t.Cleanup(deps.Background.Wait)
 
-	body, err := json.Marshal(map[string]string{"password": dbtest.AuthKey("a-guess"), "newAuthKey": dbtest.AuthKey("new-password")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := map[string]string{"password": dbtest.AuthKey("a-guess"), "newAuthKey": dbtest.AuthKey("new-password")}
 	limited := false
 	// The auth limiter's burst is 10, so one address trips it well inside 50.
 	for range 50 {
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/auth/password", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+setup.SessionToken)
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
+		w := testkit.DoBearer(engine, http.MethodPut, "/api/v1/auth/password", setup.SessionToken, body)
 		if w.Code == http.StatusTooManyRequests {
 			limited = true
 			break
@@ -143,11 +108,7 @@ func TestChangePassword_SharesSignInRateLimit(t *testing.T) {
 // errorOf is the error field of w's JSON body.
 func errorOf(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
-	var body struct {
+	return testkit.DecodeJSON[struct {
 		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("body %q is not JSON: %v", w.Body, err)
-	}
-	return body.Error
+	}](t, w).Error
 }

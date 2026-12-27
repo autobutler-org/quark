@@ -3,7 +3,6 @@ package webdav_test
 // cspell:ignore webdavs Unspec
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -115,7 +114,6 @@ func (g *recordingAvahiGroup) Close() error {
 //     _webdavs._tcp automatically when TLS is active, and stays silent when TLS
 //     port is 0, in multi-instance mode, or when Avahi is unavailable.
 func TestNetworkDriveToggleAndStartup_DrivesAvahiAdvertiser(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
 
 	database := dbtest.NewDB(t)
@@ -150,9 +148,8 @@ func TestNetworkDriveToggleAndStartup_DrivesAvahiAdvertiser(t *testing.T) {
 	t.Cleanup(bg.Wait)
 
 	mountEngine := func(advertiser *system.WebDAVAdvertiser, multiInstance bool) *gin.Engine {
-		engine := gin.New()
 		policies := serverutil.NewRoutePolicies()
-		middleware.Use(engine, middleware.Config{
+		engine := testkit.NewAuthEngine(t, middleware.Config{
 			Database:   database,
 			Background: &bg,
 			Policies:   policies,
@@ -198,21 +195,14 @@ func TestNetworkDriveToggleAndStartup_DrivesAvahiAdvertiser(t *testing.T) {
 		req.RemoteAddr = "127.0.0.1:54321"
 		req.Header.Set("Depth", "0")
 		req.SetBasicAuth(admin.Username, issued.Password)
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		return w
+		return testkit.Serve(engine, req)
 	}
 	if w := propfind(); w.Code != http.StatusNotFound {
 		t.Fatalf("PROPFIND while disabled = %d, want 404", w.Code)
 	}
 
 	toggle := func(eng *gin.Engine, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/network-drive", bytes.NewBufferString(body))
-		req.Header.Set("Authorization", "Bearer "+adminSetup.SessionToken)
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		eng.ServeHTTP(w, req)
-		return w
+		return testkit.DoBearer(eng, http.MethodPut, "/api/v1/settings/network-drive", adminSetup.SessionToken, body)
 	}
 
 	// 2. Admin enables Network drive: publishes _webdavs._tcp and opens /dav/files/.

@@ -6,13 +6,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"image"
-	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -25,10 +22,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -57,16 +51,8 @@ type photoHarness struct {
 
 func newPhotoHarness(t *testing.T, opts ...func(*photos.Deps)) photoHarness {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	filesDir, err := storageutil.GetFilesDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := storageutil.NewStorageService(systemDevice{})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewStorageServiceVFS(svc, "files")); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
+	filesDir, svc, registry := store.FilesPath, store.Service, store.Registry
 	database := dbtest.NewDB(t)
 	user := testkit.CreateUser(t, database, "bob")
 	bus := eventbus.New()
@@ -90,30 +76,32 @@ func newPhotoHarness(t *testing.T, opts ...func(*photos.Deps)) photoHarness {
 	system := accessutil.System
 	principal := &system
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "principal", *principal)
-		if username != "" {
-			c = ctxutil.With(c, "username", username)
-		}
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), photos.NewRouter(deps))
-	// The files routes serve a kept original's download (#4163).
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), files.NewRouter(files.Deps{
-		Database:    database,
-		EventBus:    bus,
-		Storage:     svc,
-		VFSRegistry: registry,
-	}))
-	// The thumbnails routes serve what the grid and the viewer show of an
-	// edited photo (#4207).
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v1"), thumbnails.NewRouter(thumbnails.Deps{
-		Database:    database,
-		Storage:     svc,
-		VFSRegistry: registry,
-	}))
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			if username != "" {
+				c = ctxutil.With(c, "username", username)
+			}
+			c.Next()
+		}),
+		testkit.WithRouter(
+			photos.NewRouter(deps),
+			// The files routes serve a kept original's download (#4163).
+			files.NewRouter(files.Deps{
+				Database:    database,
+				EventBus:    bus,
+				Storage:     svc,
+				VFSRegistry: registry,
+			}),
+			// The thumbnails routes serve what the grid and the viewer show of an
+			// edited photo (#4207).
+			thumbnails.NewRouter(thumbnails.Deps{
+				Database:    database,
+				Storage:     svc,
+				VFSRegistry: registry,
+			}),
+		),
+	)
 
 	h := photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: user.ID, principal: principal,
 		username: &username}
@@ -125,37 +113,16 @@ func newPhotoHarness(t *testing.T, opts ...func(*photos.Deps)) photoHarness {
 
 func (h photoHarness) writeJPEG(t *testing.T, rel string) {
 	t.Helper()
-	full := filepath.Join(h.filesDir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Create(full)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := jpeg.Encode(f, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, h.filesDir, rel, testkit.SolidJPEG(t, 8, 8, nil))
 }
 
 func (h photoHarness) grant(t *testing.T, rel string, level accessutil.Level) {
 	t.Helper()
-	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: rel,
-		UserID:  sql.NullInt64{Int64: h.userID, Valid: true},
-		Level:   level.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.GrantPathAccess(t, h.database, h.userID, rel, level)
 }
 
 func (h photoHarness) do(method, path, body string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, method, path, body)
 }
 
 // total lists one photo and returns the page length and the total.

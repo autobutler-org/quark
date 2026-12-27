@@ -7,13 +7,12 @@ package music_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 func indexFLAC(ctx context.Context, t *testing.T, h musicHarness, relPath string, comments ...string) {
@@ -32,17 +31,13 @@ func indexFLAC(ctx context.Context, t *testing.T, h musicHarness, relPath string
 
 func doJSON[T any](t *testing.T, h musicHarness, path string, wantCode int) T {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	rec := httptest.NewRecorder()
-	h.engine.ServeHTTP(rec, req)
+	rec := testkit.DoGet(h.engine, path)
 	if rec.Code != wantCode {
 		t.Fatalf("GET %s = %d (%s), want %d", path, rec.Code, rec.Body.String(), wantCode)
 	}
 	var out T
 	if wantCode == http.StatusOK {
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			t.Fatalf("decode GET %s: %v\nbody=%s", path, err, rec.Body.String())
-		}
+		out = testkit.DecodeJSON[T](t, rec)
 	}
 	return out
 }

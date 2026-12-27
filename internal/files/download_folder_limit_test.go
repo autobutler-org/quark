@@ -6,12 +6,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/gin-gonic/gin"
 )
@@ -56,17 +55,11 @@ func newZipLimitEngine(t *testing.T, serial string) (*gin.Engine, *downloadutil.
 	slots := downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{Slots: 1, Wait: 50 * time.Millisecond})
 	deps.ZipSlots = slots
 
-	dir := filepath.Join(filesDir, "big")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	// Larger than the zip writer's buffer, so the archive reaches the client
 	// before it is finished.
 	content := make([]byte, 64<<10)
 	_, _ = rand.Read(content)
-	if err := os.WriteFile(filepath.Join(dir, "a.bin"), content, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, filesDir, "big/a.bin", content)
 
 	return newEngineForDeps(deps), slots
 }
@@ -102,8 +95,7 @@ func TestDownloadFolder_BusyZipSlotsAnswer503(t *testing.T) {
 			cancel, done := startStalledZip(t, engine, zipURL(serial))
 			defer func() { cancel(); <-done }()
 
-			w := httptest.NewRecorder()
-			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, zipURL(serial), nil))
+			w := testkit.DoGet(engine, zipURL(serial))
 			if w.Code != http.StatusServiceUnavailable {
 				t.Fatalf("status: got %d, want 503", w.Code)
 			}
@@ -133,8 +125,7 @@ func TestDownloadFolder_CanceledZipReleasesItsSlot(t *testing.T) {
 				t.Fatalf("Available() = %d after the client left, want 1", slots.Available())
 			}
 
-			w := httptest.NewRecorder()
-			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, zipURL(serial), nil))
+			w := testkit.DoGet(engine, zipURL(serial))
 			if w.Code != http.StatusOK {
 				t.Fatalf("status after release: got %d, want 200", w.Code)
 			}

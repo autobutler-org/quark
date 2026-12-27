@@ -1,7 +1,6 @@
 package admin_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -10,16 +9,12 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 )
 
 func (h adminHarness) putJSON(path string, body any) *httptest.ResponseRecorder {
-	raw, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, http.MethodPut, path, body)
 }
 
 func TestCreateUser_AppGrants(t *testing.T) {

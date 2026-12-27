@@ -29,10 +29,8 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/photos"
-	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/videos"
-	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
@@ -93,28 +91,17 @@ func newJourney(t *testing.T) *journey {
 	// Nothing on PATH: the device renders with what is compiled in or not
 	// at all.
 	t.Setenv("PATH", t.TempDir())
-	ctx := context.Background()
 	database := dbtest.NewDB(t)
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{
-		Database: database, Files: storage.Files, Username: "admin",
-		AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret,
-	}); err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
-	hash, err := authutil.HashKey(dbtest.AuthKey("member-password"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "member", AuthKeyHash: hash}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.CreateAdmin(t, database, "admin", "admin-password", storage.Files)
+	testkit.CreateUserWithAuthKey(t, database, "member", "member-password")
 
+	bus, events := testkit.NewEventBus(t)
 	deps := NewDeps()
 	deps.Database = database
 	deps.Settings = settingsutil.NewStore(database.Queries)
 	deps.StorageService = storage.Service
 	deps.VFSRegistry = storage.Registry
-	deps.EventBus = eventbus.New()
+	deps.EventBus = bus
 	deps.IOSemaphore = iosemutil.New()
 	deps.JobQueue = jobutil.NewQueue(jobutil.NewQueueParams{Database: database, EventBus: deps.EventBus})
 	deps.WithChatPresence(ChatPresenceGrace)
@@ -137,13 +124,9 @@ func newJourney(t *testing.T) *journey {
 			Storage: storage.Service, Registry: storage.Registry, Database: database, EventBus: deps.EventBus, Edits: deps.VideoEdits,
 		}),
 	})
-	events, unsubscribe := deps.EventBus.Subscribe("video-journey")
-	t.Cleanup(unsubscribe)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
-	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	engine := testkit.NewAuthEngine(t, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
 
 	runCtx, cancel := context.WithCancel(context.Background())
@@ -175,16 +158,15 @@ func newJourney(t *testing.T) *journey {
 
 func (j *journey) login(t *testing.T, username string) string {
 	t.Helper()
-	body, _ := json.Marshal(map[string]string{"username": username, "authKey": dbtest.AuthKey(username + "-password")})
-	w := j.do(http.MethodPost, "/api/v1/auth/login", "", bytes.NewReader(body), "application/json", nil)
+	w := testkit.DoJSON(j.engine, http.MethodPost, "/api/v1/auth/login", map[string]string{"username": username, "authKey": dbtest.AuthKey(username + "-password")})
 	if w.Code != http.StatusOK {
 		t.Fatalf("login %s = %d: %s", username, w.Code, w.Body.String())
 	}
-	var out struct {
+	out := testkit.DecodeJSON[struct {
 		Token string `json:"token"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Token == "" {
-		t.Fatalf("login %s answered %s: %v", username, w.Body.String(), err)
+	}](t, w)
+	if out.Token == "" {
+		t.Fatalf("login %s answered %s", username, w.Body.String())
 	}
 	return out.Token
 }
@@ -200,23 +182,16 @@ func (j *journey) do(method, target, token string, body io.Reader, contentType s
 	for k, v := range header {
 		req.Header[k] = v
 	}
-	w := httptest.NewRecorder()
-	j.engine.ServeHTTP(w, req)
-	return w
+	return testkit.Serve(j.engine, req)
 }
 
 // get is a GET as the admin.
 func (j *journey) get(target string) *httptest.ResponseRecorder {
-	return j.do(http.MethodGet, target, j.admin, nil, "", nil)
+	return testkit.DoBearer(j.engine, http.MethodGet, target, j.admin, nil)
 }
 
-func (j *journey) json(t *testing.T, method, target, token string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return j.do(method, target, token, bytes.NewReader(encoded), "application/json", nil)
+func (j *journey) json(_ *testing.T, method, target, token string, body any) *httptest.ResponseRecorder {
+	return testkit.DoBearer(j.engine, method, target, token, body)
 }
 
 func fixture(t *testing.T, name string) []byte {
@@ -380,23 +355,9 @@ func (j *journey) clientRenderReason(t *testing.T, rel string) string {
 	return body.Reason
 }
 
-// solidJPEG is a client-rendered thumbnail: one color, long edge 400.
-func solidJPEG(t *testing.T, c color.RGBA) []byte {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 400, 225))
-	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = c.R, c.G, c.B, 255
-	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, nil); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
 var (
-	red  = color.RGBA{R: 220, G: 20, B: 20}
-	blue = color.RGBA{R: 20, G: 20, B: 220}
+	red  = color.RGBA{R: 220, G: 20, B: 20, A: 255}
+	blue = color.RGBA{R: 20, G: 20, B: 220, A: 255}
 )
 
 // centerIs checks the middle pixel of a thumbnail is near c, so a served
@@ -418,19 +379,7 @@ func centerIs(t *testing.T, what string, th thumb, c color.RGBA) {
 // putThumbnail is the client's PUT of a thumbnail it rendered.
 func (j *journey) putThumbnail(t *testing.T, rel string, data []byte) {
 	t.Helper()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	w, err := mw.CreateFormFile("thumbnail", "thumbnail.jpg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write(data); err != nil {
-		t.Fatal(err)
-	}
-	if err := mw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if got := j.do(http.MethodPut, "/api/v1/thumbnails/"+rel, j.admin, &buf, mw.FormDataContentType(), nil); got.Code != http.StatusNoContent {
+	if got := testkit.DoBearerMultipart(t, j.engine, http.MethodPut, "/api/v1/thumbnails/"+rel, j.admin, "thumbnail", "thumbnail.jpg", data, nil); got.Code != http.StatusNoContent {
 		t.Fatalf("PUT thumbnail of %s = %d: %s", rel, got.Code, got.Body.String())
 	}
 }
@@ -595,7 +544,7 @@ func TestVideoJourney(t *testing.T) {
 		part{"files", "vp8-vorbis.webm", fixture(t, "vp8-vorbis.webm")},
 		part{"thumbnail", "vp8-vorbis.webm", []byte("not a jpeg")},
 		part{"files", "h264-gop12.mp4", fixture(t, "h264-gop12.mp4")},
-		part{"thumbnail", "h264-gop12.mp4", solidJPEG(t, red)},
+		part{"thumbnail", "h264-gop12.mp4", testkit.SolidJPEG(t, 400, 225, red)},
 		part{"files", "h264-aac.mkv", fixture(t, "h264-aac.mkv")},
 		part{"files", "h264-aac.ts", fixture(t, "h264-aac.ts")},
 	)
@@ -670,7 +619,7 @@ func TestVideoJourney(t *testing.T) {
 		if reason := j.clientRenderReason(t, rel); reason != "unsupported" {
 			t.Errorf("%s: reason = %q, want unsupported", rel, reason)
 		}
-		j.putThumbnail(t, rel, solidJPEG(t, blue))
+		j.putThumbnail(t, rel, testkit.SolidJPEG(t, 400, 225, blue))
 		centerIs(t, rel+" after its PUT", j.jpegThumb(t, rel, "md", 240), blue)
 	}
 
@@ -819,7 +768,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		if w.Code != http.StatusAccepted && w.Code != http.StatusOK {
 			t.Fatalf("move = %d: %s", w.Code, w.Body.String())
 		}
-		j.waitFor(t, "the move", func() bool { return j.onDisk(t, other) == "" })
+		testkit.Eventually(t, 10*time.Second, func() bool { return j.onDisk(t, other) == "" })
 		expect(t, "a move onto the path", rel, "vp8-vorbis.webm", vp8)
 	})
 
@@ -830,7 +779,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		if w.Code != http.StatusAccepted && w.Code != http.StatusOK {
 			t.Fatalf("rename = %d: %s", w.Code, w.Body.String())
 		}
-		j.waitFor(t, "the rename", func() bool { return j.onDisk(t, moved) != "" })
+		testkit.Eventually(t, 10*time.Second, func() bool { return j.onDisk(t, moved) != "" })
 		expect(t, "the renamed file", moved, "av1-opus.webm", av1)
 		j.upload(t, dir, "", part{"files", "renamed.webm", fixture(t, "vp8-vorbis.webm")})
 		expect(t, "a new file at the old name", rel, "vp8-vorbis.webm", vp8)
@@ -842,7 +791,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("delete = %d: %s", w.Code, w.Body.String())
 		}
-		j.waitFor(t, "the delete", func() bool { return j.onDisk(t, rel) == "" })
+		testkit.Eventually(t, 10*time.Second, func() bool { return j.onDisk(t, rel) == "" })
 		if got := j.thumbnail(t, rel, "lg"); got.code != http.StatusNotFound {
 			t.Errorf("a deleted file's thumbnail = %d, want 404", got.code)
 		}
@@ -857,7 +806,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		j.upload(t, dir, "", part{"files", "client.mp4", fixture(t, "h264-gop12.mp4")})
 		rel := dir + "/client.mp4"
 		j.clientRenderReason(t, rel)
-		j.putThumbnail(t, rel, solidJPEG(t, red))
+		j.putThumbnail(t, rel, testkit.SolidJPEG(t, 400, 225, red))
 		centerIs(t, "the client's thumbnail", j.jpegThumb(t, rel, "lg", 400), red)
 		other := dir + "/client-older.mp4"
 		j.upload(t, dir, "", part{"files", "client-older.mp4", fixture(t, "rotate-90.mp4")})
@@ -871,7 +820,7 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 		if w.Code != http.StatusAccepted && w.Code != http.StatusOK {
 			t.Fatalf("move = %d: %s", w.Code, w.Body.String())
 		}
-		j.waitFor(t, "the move", func() bool { return j.onDisk(t, other) == "" })
+		testkit.Eventually(t, 10*time.Second, func() bool { return j.onDisk(t, other) == "" })
 		j.metadata(t, rel, "rotate-90.mp4")
 		if reason := j.clientRenderReason(t, rel); reason != "unsupported" {
 			t.Errorf("reason = %q, want unsupported", reason)
@@ -899,16 +848,4 @@ func TestVideoJourneyNeverServesStaleThumbnails(t *testing.T) {
 			t.Error("replacing the source changed its clip's thumbnail")
 		}
 	})
-}
-
-// waitFor polls done until it holds, for a change a 202 left in flight.
-func (j *journey) waitFor(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !done() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s never finished", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }

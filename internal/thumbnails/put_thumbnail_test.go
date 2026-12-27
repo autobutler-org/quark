@@ -2,12 +2,8 @@ package thumbnails_test
 
 import (
 	"bytes"
-	"context"
-	"database/sql"
 	"encoding/json"
-	"image"
 	"image/jpeg"
-	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -16,18 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 func jpegOf(t *testing.T, w, h int) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h)), nil); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
+	return testkit.SolidJPEG(t, w, h, nil)
 }
 
 // put sends PUT /thumbnails with one part per entry of parts, named for it.
@@ -49,39 +41,23 @@ func (h thumbnailHarness) put(t *testing.T, path string, parts map[string][]byte
 	}
 	req := httptest.NewRequest(http.MethodPut, path, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.Serve(h.engine, req)
 }
 
 func (h thumbnailHarness) do(path string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	return w
+	return testkit.DoGet(h.engine, path)
 }
 
 func (h thumbnailHarness) grant(t *testing.T, rel string, level accessutil.Level) {
 	t.Helper()
-	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: rel,
-		UserID:  sql.NullInt64{Int64: h.userID, Valid: true},
-		Level:   level.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.GrantPathAccess(t, h.database, h.userID, rel, level)
 }
 
 // writeUndecodable writes a media file the device cannot render, so any
 // thumbnail served for it came from what the client uploaded.
 func writeUndecodable(t *testing.T, filesDir, rel string) {
 	t.Helper()
-	full := filepath.Join(filesDir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(full, []byte("not decodable here"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, filesDir, rel, []byte("not decodable here"))
 }
 
 func expectJPEG(t *testing.T, w *httptest.ResponseRecorder, width, height int) {
@@ -162,11 +138,8 @@ func TestThumbnail_ClientRenderMarkerThenPut(t *testing.T) {
 func TestThumbnail_ModelTakesPNG(t *testing.T) {
 	h := newThumbnailHarness(t)
 	writeUndecodable(t, h.filesDir, "models/part.ply")
-	var thumb bytes.Buffer
-	if err := png.Encode(&thumb, image.NewRGBA(image.Rect(0, 0, 400, 400))); err != nil {
-		t.Fatal(err)
-	}
-	w := h.put(t, "/api/v1/thumbnails/models/part.ply", map[string][]byte{"thumbnail": thumb.Bytes()})
+	thumb := testkit.SolidPNG(t, 400, 400, nil)
+	w := h.put(t, "/api/v1/thumbnails/models/part.ply", map[string][]byte{"thumbnail": thumb})
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
 	}
@@ -303,17 +276,14 @@ func TestPutThumbnail_PreviewRejections(t *testing.T) {
 	writeUndecodable(t, h.filesDir, "photo.heic")
 	writeUndecodable(t, h.filesDir, "photo.jpg")
 	writeUndecodable(t, h.filesDir, "models/part.stl")
-	var pngPreview bytes.Buffer
-	if err := png.Encode(&pngPreview, image.NewRGBA(image.Rect(0, 0, 800, 600))); err != nil {
-		t.Fatal(err)
-	}
+	pngPreview := testkit.SolidPNG(t, 800, 600, nil)
 
 	for name, tc := range map[string]struct {
 		path    string
 		preview []byte
 	}{
 		"not a jpeg":           {"/api/v1/thumbnails/photo.heic", []byte("nope")},
-		"a png":                {"/api/v1/thumbnails/photo.heic", pngPreview.Bytes()},
+		"a png":                {"/api/v1/thumbnails/photo.heic", pngPreview},
 		"over 2048":            {"/api/v1/thumbnails/photo.heic", jpegOf(t, 2049, 16)},
 		"a photo it decodes":   {"/api/v1/thumbnails/photo.jpg", jpegOf(t, 800, 600)},
 		"a model has no image": {"/api/v1/thumbnails/models/part.stl", jpegOf(t, 800, 600)},
@@ -439,9 +409,7 @@ func TestThumbnail_HEICFromTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"alone.heic", "sent.heic"} {
-		if err := os.WriteFile(filepath.Join(h.filesDir, rel), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testkit.WriteFile(t, h.filesDir, rel, data)
 	}
 	if w := h.put(t, "/api/v1/thumbnails/sent.heic", map[string][]byte{
 		"thumbnail": jpegOf(t, 400, 300), "preview": jpegOf(t, 800, 600),

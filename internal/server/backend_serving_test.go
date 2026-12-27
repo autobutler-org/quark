@@ -1,21 +1,18 @@
 package server
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/gin-gonic/gin"
 )
 
 var (
@@ -46,29 +43,15 @@ func TestPostgresServesFirstRun(t *testing.T) {
 		deps.Database.Db.Close()
 	})
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
-	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	engine := testkit.NewAuthEngine(t, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
 
 	transcript := map[string]string{}
 	token := ""
 	do := func(step, method, path string, body any) (int, map[string]any) {
 		t.Helper()
-		var encoded []byte
-		if body != nil {
-			if encoded, err = json.Marshal(body); err != nil {
-				t.Fatal(err)
-			}
-		}
-		req := httptest.NewRequest(method, path, bytes.NewReader(encoded))
-		req.Header.Set("Content-Type", "application/json")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
+		w := testkit.DoBearer(engine, method, path, token, body)
 
 		line := transcriptToken.ReplaceAllString(w.Body.String(), `"token":"<token>"`)
 		line = transcriptSession.ReplaceAllString(line, `"id":"<session>"`)

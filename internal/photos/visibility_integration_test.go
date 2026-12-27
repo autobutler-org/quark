@@ -4,9 +4,6 @@ package photos_test
 
 import (
 	"context"
-	"crypto/rand"
-	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,14 +16,11 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/thumbnails"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
@@ -51,43 +45,17 @@ type visibilityHarness struct {
 
 func newVisibilityHarness(t *testing.T) (*visibilityHarness, visibilityCaller, visibilityCaller) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	filesDir, err := storageutil.GetFilesDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := storageutil.NewStorageService(systemDevice{})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewStorageServiceVFS(svc, "files")); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
+	filesDir, svc, registry := store.FilesPath, store.Service, store.Registry
 	database := dbtest.NewDB(t)
 	newUser := func(name string, admin bool) visibilityCaller {
-		raw := make([]byte, 32)
-		if _, err := rand.Read(raw); err != nil {
-			t.Fatal(err)
-		}
-		key := base64.StdEncoding.EncodeToString(raw)
-		hash, err := authutil.HashKey(key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-			Username: name, PasswordHash: "h", RecoveryPhraseHash: "r", AuthKeyHash: hash,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := authutil.SetUserApps(context.Background(), authutil.SetUserAppsParams{
-			Database: database, Username: name, Apps: authutil.AllApps(),
-		}); err != nil {
-			t.Fatal(err)
-		}
+		password := name + "-password"
+		user := testkit.CreateUserWithAuthKey(t, database, name, password)
 		return visibilityCaller{
 			username:  name,
 			principal: accessutil.Principal{UserID: user.ID, IsAdmin: admin},
 			sessionID: name + "-session",
-			authKey:   key,
+			authKey:   dbtest.AuthKey(password),
 		}
 	}
 	admin := newUser("root", true)
@@ -106,35 +74,36 @@ func newVisibilityHarness(t *testing.T) (*visibilityHarness, visibilityCaller, v
 		VFSRegistry:  registry,
 	}
 	h := &visibilityHarness{current: &bob}
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "principal", h.current.principal)
-		c = ctxutil.With(c, "username", h.current.username)
-		c = ctxutil.With(c, "sessionID", h.current.sessionID)
-		c.Next()
-	})
-	group := engine.Group("/api/v1")
-	serverutil.RegisterRouterWithGroup(group, photos.NewRouter(deps))
-	serverutil.RegisterRouterWithGroup(group, files.NewRouter(files.Deps{
-		Database:     database,
-		PhotoUnlocks: photoUnlocks,
-		Storage:      svc,
-		VFSRegistry:  registry,
-	}))
-	serverutil.RegisterRouterWithGroup(group, albums.NewRouter(albums.Deps{
-		Database:     database,
-		JobQueue:     queue,
-		PhotoUnlocks: photoUnlocks,
-		Storage:      svc,
-		VFSRegistry:  registry,
-	}))
-	serverutil.RegisterRouterWithGroup(group, thumbnails.NewRouter(thumbnails.Deps{
-		Database:     database,
-		PhotoUnlocks: photoUnlocks,
-		Storage:      svc,
-		VFSRegistry:  registry,
-	}))
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return h.current.principal }),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "username", h.current.username)
+			c = ctxutil.With(c, "sessionID", h.current.sessionID)
+			c.Next()
+		}),
+		testkit.WithRouter(
+			photos.NewRouter(deps),
+			files.NewRouter(files.Deps{
+				Database:     database,
+				PhotoUnlocks: photoUnlocks,
+				Storage:      svc,
+				VFSRegistry:  registry,
+			}),
+			albums.NewRouter(albums.Deps{
+				Database:     database,
+				JobQueue:     queue,
+				PhotoUnlocks: photoUnlocks,
+				Storage:      svc,
+				VFSRegistry:  registry,
+			}),
+			thumbnails.NewRouter(thumbnails.Deps{
+				Database:     database,
+				PhotoUnlocks: photoUnlocks,
+				Storage:      svc,
+				VFSRegistry:  registry,
+			}),
+		),
+	)
 
 	h.photoHarness = photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: bob.principal.UserID}
 	for _, rel := range []string{"shared/a.jpg", "shared/b.jpg", "shared/c.jpg"} {
@@ -323,11 +292,7 @@ func TestVisibility_Albums(t *testing.T) {
 func TestVisibility_FollowsTheTrash(t *testing.T) {
 	h, _, bob := newVisibilityHarness(t)
 	// bob needs write to trash and restore.
-	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: "shared", UserID: sql.NullInt64{Int64: bob.principal.UserID, Valid: true}, Level: accessutil.Write.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	h.grant(t, "shared", accessutil.Write)
 	h.as(&bob)
 	h.mark(t, "private", true, "shared/b.jpg", http.StatusOK)
 	_, err := accessutil.MoveRows(accessutil.MoveRowsParams{
@@ -355,11 +320,7 @@ func TestVisibility_FollowsTheTrash(t *testing.T) {
 // lock; once unlocked, the exported clip is private too (#3499).
 func TestVisibility_ClipExport(t *testing.T) {
 	h, _, bob := newVisibilityHarness(t)
-	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: "shared", UserID: sql.NullInt64{Int64: bob.principal.UserID, Valid: true}, Level: accessutil.Write.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	h.grant(t, "shared", accessutil.Write)
 	h.writeJPEG(t, "shared/b.mov") // any bytes stand in for the clip
 	h.as(&bob)
 	h.mark(t, "private", true, "shared/b.jpg", http.StatusOK)
@@ -395,11 +356,7 @@ func TestVisibility_ClipExport(t *testing.T) {
 // and archived marks onto the exported file, including across drives.
 func TestVisibility_PhotoExport(t *testing.T) {
 	h, admin, bob := newVisibilityHarness(t)
-	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: "shared", UserID: sql.NullInt64{Int64: bob.principal.UserID, Valid: true}, Level: accessutil.Write.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	h.grant(t, "shared", accessutil.Write)
 	h.as(&bob)
 	h.mark(t, "archived", true, "shared/a.jpg", http.StatusOK)
 	h.mark(t, "private", true, "shared/b.jpg", http.StatusOK)

@@ -6,17 +6,16 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"golang.org/x/text/unicode/norm"
 )
@@ -445,18 +444,12 @@ func TestPlaylistIO_TrickyPathMatchingTable(t *testing.T) {
 				"name":   {playlistName},
 				"format": {tc.format},
 			}
-			w := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/music/playlists/import?"+q.Encode(), strings.NewReader(tc.body))
-			req.Header.Set("Content-Type", "text/plain")
-			h.engine.ServeHTTP(w, req)
+			w := testkit.DoRequest(h.engine, http.MethodPost, "/api/v1/music/playlists/import?"+q.Encode(), strings.NewReader(tc.body), "text/plain")
 			if w.Code != http.StatusCreated {
 				t.Fatalf("POST import = %d (%s), want 201", w.Code, w.Body.String())
 			}
 
-			var res music.ImportPlaylistResult
-			if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
-				t.Fatalf("decode response: %v", err)
-			}
+			res := testkit.DecodeJSON[music.ImportPlaylistResult](t, w)
 			if res.MatchedCount != tc.wantMatched || res.UnmatchedCount != tc.wantUnmatched {
 				t.Errorf("matched/unmatched = (%d, %d), want (%d, %d); unmatched=%+v",
 					res.MatchedCount, res.UnmatchedCount, tc.wantMatched, tc.wantUnmatched, res.Unmatched)
@@ -515,13 +508,7 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 		{"xspf", "application/xspf+xml", ".xspf", "../../../shared/Miles%20Davis/Kind%20of%20Blue/01%20So%20What.flac"},
 	} {
 		t.Run("export_"+tc.format, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			req := httptest.NewRequest(
-				http.MethodGet,
-				"/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format="+tc.format,
-				nil,
-			)
-			h.engine.ServeHTTP(w, req)
+			w := testkit.DoGet(h.engine, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format="+tc.format)
 			if w.Code != http.StatusOK {
 				t.Fatalf("GET export %s = %d (%s), want 200", tc.format, w.Code, w.Body.String())
 			}
@@ -538,20 +525,17 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 
 			// Re-import the exported file under a new name and verify 2 of 2 matched.
 			reimportName := "Reimported " + tc.format
-			iw := httptest.NewRecorder()
-			importReq := httptest.NewRequest(
+			iw := testkit.DoRequest(
+				h.engine,
 				http.MethodPost,
 				"/api/v1/music/playlists/import?name="+url.QueryEscape(reimportName)+"&filename="+url.QueryEscape("Road Trip"+tc.wantExt),
 				strings.NewReader(body),
+				"",
 			)
-			h.engine.ServeHTTP(iw, importReq)
 			if iw.Code != http.StatusCreated {
 				t.Fatalf("re-import %s = %d (%s), want 201", tc.format, iw.Code, iw.Body.String())
 			}
-			var res music.ImportPlaylistResult
-			if err := json.Unmarshal(iw.Body.Bytes(), &res); err != nil {
-				t.Fatalf("decode re-import: %v", err)
-			}
+			res := testkit.DecodeJSON[music.ImportPlaylistResult](t, iw)
 			if res.TotalCount != 2 || res.MatchedCount != 2 || res.UnmatchedCount != 0 {
 				t.Errorf("round-trip %s = (%d/%d matched, %d unmatched), want 2/2",
 					tc.format, res.MatchedCount, res.TotalCount, res.UnmatchedCount)
@@ -560,35 +544,33 @@ func TestPlaylistIO_ExportRoundTripAndIsolation(t *testing.T) {
 	}
 
 	// Unsupported format returns 400.
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=csv", nil))
+	w := testkit.DoGet(h.engine, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=csv")
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("unsupported export format = %d, want 400", w.Code)
 	}
 
 	// Duplicate playlist name on import returns 409.
-	dupW := httptest.NewRecorder()
-	h.engine.ServeHTTP(dupW, httptest.NewRequest(
+	dupW := testkit.DoRequest(
+		h.engine,
 		http.MethodPost,
 		"/api/v1/music/playlists/import?name="+url.QueryEscape("road trip")+"&format=m3u8",
 		strings.NewReader("#EXTM3U\n../../../shared/mixed/1.flac\n"),
-	))
+		"",
+	)
 	if dupW.Code != http.StatusConflict {
 		t.Errorf("duplicate import = %d, want 409", dupW.Code)
 	}
 
 	// Oversized upload returns 413 Request Entity Too Large.
-	bigW := httptest.NewRecorder()
 	bigBody := strings.Repeat("# padded comment line for size limit check\n", (music.MaxPlaylistBytes/43)+10)
-	h.engine.ServeHTTP(bigW, httptest.NewRequest(http.MethodPost, "/api/v1/music/playlists/import?name=TooBig&format=m3u8", strings.NewReader(bigBody)))
+	bigW := testkit.DoRequest(h.engine, http.MethodPost, "/api/v1/music/playlists/import?name=TooBig&format=m3u8", strings.NewReader(bigBody), "")
 	if bigW.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("oversized import = %d, want 413", bigW.Code)
 	}
 
 	// Admin cannot export member's playlist (strict per-user isolation).
 	h.as(h.admin)
-	isoW := httptest.NewRecorder()
-	h.engine.ServeHTTP(isoW, httptest.NewRequest(http.MethodGet, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=m3u8", nil))
+	isoW := testkit.DoGet(h.engine, "/api/v1/music/playlists/"+url.PathEscape("Road Trip")+"/export?format=m3u8")
 	if isoW.Code != http.StatusNotFound {
 		t.Errorf("admin export of member playlist = %d, want 404", isoW.Code)
 	}
