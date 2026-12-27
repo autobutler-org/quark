@@ -105,6 +105,9 @@ class MusicCompactPlaybackBar extends StatelessWidget {
                     child: Slider(
                       key: const ValueKey('music_compact_scrubber'),
                       value: progress,
+                      semanticFormatterCallback: (v) =>
+                          'Playback position '
+                          '${_formatCompactTime(duration * v)}',
                       onChanged: onSeek == null || durationMs <= 0
                           ? null
                           : (v) => onSeek(

@@ -71,4 +71,21 @@ void main() {
     expect(next, 1);
     expect(seeks, isNotEmpty);
   });
+
+  testWidgets('a screen reader hears the time played', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpAt(
+      tester,
+      MusicCompactPlaybackBar(
+        position: const Duration(minutes: 1),
+        duration: const Duration(minutes: 4),
+        isPlaying: true,
+        onTogglePlay: () {},
+        onSeek: (_) {},
+      ),
+    );
+
+    expect(find.semantics.byValue('Playback position 1:00'), findsOne);
+    semantics.dispose();
+  });
 }

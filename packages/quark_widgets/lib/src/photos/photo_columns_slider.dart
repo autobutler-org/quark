@@ -66,6 +66,8 @@ class PhotoColumnsSlider extends StatelessWidget {
             max: maxColumns.toDouble(),
             divisions: divisions > 0 ? divisions : null,
             value: selected.toDouble(),
+            semanticFormatterCallback: (value) =>
+                '${value.round()} photos across',
             onChanged: (value) =>
                 onColumnsChanged(value.round().clamp(minColumns, maxColumns)),
           ),

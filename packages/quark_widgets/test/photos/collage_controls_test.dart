@@ -47,4 +47,12 @@ void main() {
     expect(find.byTooltip('Black border'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a screen reader hears what the slider sets', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpAt(tester, controls([]));
+
+    expect(find.semantics.byValue('Border width 40%'), findsOne);
+    semantics.dispose();
+  });
 }

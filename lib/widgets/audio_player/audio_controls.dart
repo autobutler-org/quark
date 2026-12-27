@@ -140,6 +140,8 @@ class _AudioControlsState extends State<AudioControls> {
                 ),
                 child: Slider(
                   value: progress.clamp(0.0, 1.0),
+                  semanticFormatterCallback: (v) =>
+                      'Playback position ${formatPlaybackTime(duration * v)}',
                   onChanged: (v) {
                     final target = Duration(
                       milliseconds: (v * duration.inMilliseconds).round(),

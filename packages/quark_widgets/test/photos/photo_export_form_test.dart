@@ -176,4 +176,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('photo_export_submit')));
     expect(exports, 1);
   });
+
+  testWidgets('a screen reader hears what the slider sets', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpForm(tester, settings: const PhotoExportSettings(quality: 80));
+
+    expect(find.semantics.byValue('Quality 80'), findsOne);
+    semantics.dispose();
+  });
 }

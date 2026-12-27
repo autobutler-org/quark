@@ -128,6 +128,8 @@ class CollageControls extends StatelessWidget {
               value: borderFraction.clamp(0, maxBorderFraction),
               max: maxBorderFraction,
               label: 'Border width',
+              semanticFormatterCallback: (value) =>
+                  'Border width ${(value / maxBorderFraction * 100).round()}%',
               onChanged: onBorderChanged,
             ),
           ),
