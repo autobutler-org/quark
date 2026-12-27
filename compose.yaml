@@ -15,6 +15,12 @@ services:
     # or the make command line) to run another one. pg_trgm ships in this image; the migration
     # that adds filename search enables it, so there is no init script to keep in step.
     image: ${POSTGRES_IMAGE:-postgres:19}
+    # Room in the lock table for `go test` on 16 CPUs (#5685). Each package migrates and drops
+    # schemas, and one transaction locks every table and index it touches, so the default runs
+    # out with "out of shared memory". A server argument rather than POSTGRES_INITDB_ARGS so an
+    # existing data volume gets it too. A GitHub service container takes no arguments, so the
+    # workflows pass the same value through POSTGRES_INITDB_ARGS. Keep them in step.
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
     environment:
       POSTGRES_USER: quark
       POSTGRES_PASSWORD: quark

@@ -47,6 +47,9 @@ reaches the database over the compose network rather than the host's loopback. I
 - data lives in the `quark_postgres` Docker volume and survives a restart. The volume is mounted at
   `/var/lib/postgresql` and `PGDATA` is set to `/var/lib/postgresql/pgdata`, a layout every supported image
   accepts.
+- `max_locks_per_transaction` is 512, so the lock table has room for `go test` running 16 packages at once
+  (#5685). A PostgreSQL you run yourself needs the same setting, or the tests can fail with
+  `out of shared memory` on a machine with many CPUs. The workflows' service containers set it too.
 - `pg_trgm`, which filename search needs, ships in the image. The migration that adds filename search enables
   it (#2956), so there is no init script here to keep in step with the migrations.
 
