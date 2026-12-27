@@ -51,6 +51,23 @@ void main() {
     );
   });
 
+  test('the app asks for the macOS version its Go library needs', () {
+    // Go 1.27 dropped macOS 12, and the remote-access library is Go (#5676).
+    final project = File(
+      'macos/Runner.xcodeproj/project.pbxproj',
+    ).readAsStringSync();
+    expect(
+      RegExp(
+        r'MACOSX_DEPLOYMENT_TARGET = ([^;]+);',
+      ).allMatches(project).map((match) => match[1]).toSet(),
+      {'13.0'},
+    );
+    expect(
+      File('macos/Podfile').readAsStringSync(),
+      contains("platform :osx, '13.0'"),
+    );
+  });
+
   test('finding a Quark at home is declared and explained as on iOS', () {
     final mac = read('Info.plist');
     final ios = File('ios/Runner/Info.plist').readAsStringSync();

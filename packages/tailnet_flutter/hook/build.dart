@@ -1,13 +1,13 @@
 // cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv macosx mios mmacosx miphoneos ndk nologo rpath SDKROOT sysroot trimpath tsnetbridge
 
-/// Compiles the embedded tailnet library the iOS, Android, and Linux app loads
-/// (#1881, #4097).
+/// Compiles the embedded tailnet library the iOS, Android, Linux, and macOS app
+/// loads (#1881, #4097, #5676).
 ///
-/// Android and Linux build a Go c-shared library. iOS is a Go c-archive
+/// Android, Linux, and macOS build a Go c-shared library. iOS is a Go c-archive
 /// relinked into a dynamic library, which is what Flutter bundles. Every other
-/// target gets [stub.c] so macOS and Windows builds can link without pulling
-/// in the tailnet (#2877). On Windows the stub is built with the MSVC compiler
-/// Flutter hands the hook (#5670).
+/// target gets [stub.c] so a Windows build can link without pulling in the
+/// tailnet (#2877). There the stub is built with the MSVC compiler Flutter
+/// hands the hook (#5670).
 library;
 
 import 'dart:io';
@@ -29,7 +29,8 @@ void main(List<String> args) async {
 
     if (code.targetOS == OS.android ||
         code.targetOS == OS.iOS ||
-        code.targetOS == OS.linux) {
+        code.targetOS == OS.linux ||
+        code.targetOS == OS.macOS) {
       await _buildGo(input, code, out);
     } else {
       await _buildStub(input, code, out);
@@ -62,7 +63,7 @@ void main(List<String> args) async {
   });
 }
 
-/// Go arguments shared by the Android, iOS, and Linux builds. `ts_omit_logtail`
+/// Go arguments shared by every Go build. `ts_omit_logtail`
 /// compiles out the networking library's diagnostic log uploader, so the
 /// client has no path that sends those logs to the vendor (#3786).
 List<String> _goBuildArgs(String buildMode, String out) => [
@@ -84,10 +85,12 @@ List<String> _goBuildArgs(String buildMode, String out) => [
 Future<void> _buildGo(HookInput input, CodeConfig code, Uri out) async {
   final go = _requireGo();
   final root = _rootPath(input);
-  if (code.targetOS == OS.android || code.targetOS == OS.linux) {
-    final environment = code.targetOS == OS.android
-        ? _androidCgoEnv(code)
-        : _linuxCgoEnv(code);
+  if (code.targetOS != OS.iOS) {
+    final environment = switch (code.targetOS) {
+      OS.android => _androidCgoEnv(code),
+      OS.macOS => await _macCgoEnv(code),
+      _ => _linuxCgoEnv(code),
+    };
     await _run(
       go,
       _goBuildArgs('c-shared', out.toFilePath()),
@@ -180,23 +183,13 @@ Future<void> _buildStub(HookInput input, CodeConfig code, Uri out) async {
           : 'No C compiler for the desktop tailnet stub. Install gcc or clang.',
     );
   }
-  // Xcode's toolchain clang has no default SDK, and the hook runner drops
-  // SDKROOT, so a macOS build names the SDK itself. A release build runs this
-  // hook once per architecture and joins the results, so each names its own.
-  final shared = code.targetOS == OS.macOS
-      ? [
-          '-dynamiclib',
-          '-arch',
-          _clangArch(code.targetArchitecture),
-          '-isysroot',
-          await _xcrun(const ['--sdk', 'macosx', '--show-sdk-path']),
-          '-mmacosx-version-min=${code.macOS.targetVersion}.0',
-          '-install_name',
-          '@rpath/${code.targetOS.dylibFileName(_name)}',
-          '-Wl,-headerpad_max_install_names',
-        ]
-      : ['-shared', if (code.targetOS != OS.windows) '-fPIC'];
-  await _run(compiler, [...shared, '-o', out.toFilePath(), source]);
+  await _run(compiler, [
+    '-shared',
+    if (code.targetOS != OS.windows) '-fPIC',
+    '-o',
+    out.toFilePath(),
+    source,
+  ]);
 }
 
 /// The `cmd.exe` arguments that build the stub at [source] into [out] with
@@ -229,8 +222,8 @@ String _requireGo() {
       _firstExisting(const ['/usr/local/go/bin/go', '/opt/homebrew/bin/go']);
   if (found != null) return found;
   throw StateError(
-    'Go is required to build the embedded tailnet for iOS, Android, and Linux. '
-    'Install Go and put it on PATH.',
+    'Go is required to build the embedded tailnet for iOS, Android, Linux, and '
+    'macOS. Install Go and put it on PATH.',
   );
 }
 
@@ -251,6 +244,30 @@ Map<String, String> _androidCgoEnv(CodeConfig code) {
     'CC': compiler,
     'CGO_CFLAGS': '$target -fPIC -O2',
     'CGO_LDFLAGS': target,
+  };
+}
+
+/// Xcode's toolchain clang has no default SDK, and the hook runner drops
+/// SDKROOT, so the build names the SDK itself. A release build runs this hook
+/// once per architecture and joins the results, so each names its own. Flutter
+/// rewrites the install name when it bundles the library, which needs the
+/// header padding.
+Future<Map<String, String>> _macCgoEnv(CodeConfig code) async {
+  final sdkPath = await _xcrun(const ['--sdk', 'macosx', '--show-sdk-path']);
+  final flags =
+      '-arch ${_clangArch(code.targetArchitecture)} -isysroot $sdkPath '
+      '-mmacosx-version-min=${code.macOS.targetVersion}.0';
+  return {
+    'CGO_ENABLED': '1',
+    'GOOS': 'darwin',
+    'GOARCH': _goArch(code.targetArchitecture),
+    'CC':
+        code.cCompiler?.compiler.toFilePath() ??
+        await _xcrun(const ['--sdk', 'macosx', '--find', 'clang']),
+    'CGO_CFLAGS': '$flags -O2',
+    'CGO_LDFLAGS':
+        '$flags -Wl,-install_name,@rpath/${code.targetOS.dylibFileName(_name)} '
+        '-Wl,-headerpad_max_install_names',
   };
 }
 

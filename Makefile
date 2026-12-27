@@ -559,6 +559,8 @@ uninstall/frontend/linux: ## Remove the Linux desktop app installed by install/f
 build/frontend/macos: FLUTTER_BUILD_MODE = release
 build/frontend/macos: check/frontend/macos generate/frontend/sbom ## Build the macOS desktop app (build/macos/Build/Products/<Mode>/quark.app)
 	flutter build macos --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+	mode="$(FLUTTER_BUILD_MODE)"
+	./scripts/check-macos-app.bash "build/macos/Build/Products/$$(tr '[:lower:]' '[:upper:]' <<<"$${mode:0:1}")$${mode:1}/quark.app"
 
 .PHONY: check/frontend/macos
 check/frontend/macos: ## Check that this machine can build the macOS desktop app

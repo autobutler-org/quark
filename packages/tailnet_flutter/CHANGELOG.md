@@ -20,6 +20,7 @@ First version meant for use outside Quark. The API may still change before 1.0.
   default `tunnel.json` files.
 - Add `EmbeddedTunnel.watchStatus()`, a stream of status changes, and
   `TunnelStatus.errorCode`.
+- Run the node on macOS 13 and newer.
 - `enroll` stops the node again when the enrollment cannot be saved.
 - Add `LICENSE`, `NOTICE` with the third-party licenses, and a runnable example.
 

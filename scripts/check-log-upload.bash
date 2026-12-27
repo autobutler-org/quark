@@ -11,7 +11,7 @@ log uploader (#3786, #4605):
 
   1. cmd/quark does not depend on tailscale.com at all (the server talks to
      the system tailscaled over its Unix-socket LocalAPI).
-  2. Both phone builds in packages/tailnet_flutter/hook/build.dart go through
+  2. Every Go build in packages/tailnet_flutter/hook/build.dart go through
      the argument list that passes the ts_omit_logtail build tag.
   3. With that tag, packages/tailnet_flutter/cmd/tsnetbridge links the omit
      variant of tailscale.com/logtail and the disabled log-upload feature flag.
@@ -49,13 +49,13 @@ fi
 
 hook_build="packages/tailnet_flutter/hook/build.dart"
 if ! grep -q "'ts_omit_logtail'" "$hook_build"; then
-    fail "${hook_build} must pass ts_omit_logtail so both phone libraries compile out diagnostic log upload (#3786)."
+    fail "${hook_build} must pass ts_omit_logtail so every library compiles out diagnostic log upload (#3786)."
 fi
 
-# The definition plus the Android and iOS call sites.
+# The definition plus two call sites: c-shared (Android, Linux, macOS) and c-archive (iOS).
 go_build_args=$(grep -c '_goBuildArgs(' "$hook_build" || true)
 if [[ "$go_build_args" -ne 3 ]]; then
-    fail "${hook_build}: both phone builds must call _goBuildArgs, which passes ts_omit_logtail (found ${go_build_args} mentions, want 3)."
+    fail "${hook_build}: every Go build must call _goBuildArgs, which passes ts_omit_logtail (found ${go_build_args} mentions, want 3)."
 fi
 
 # go list prints one line per dependency. Keep the one line for this package.
