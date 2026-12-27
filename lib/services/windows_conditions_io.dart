@@ -22,14 +22,12 @@ class WindowsComputerConditions extends ComputerConditions {
     _lastAsked = DateTime.now();
     try {
       // The network's answer comes from another process.
-      final (cost, power) = await Isolate.run(
-        () => (readNetworkCost(), readPower()),
-      );
-      report(isMetered: isMeteredCost(cost), isSavingPower: power);
+      report(isMetered: isMeteredCost(await Isolate.run(readNetworkCost)));
     } catch (e) {
       debugPrint('[windows_conditions_io.dart] No answer: $e');
-      report(isMetered: false, isSavingPower: false);
+      report(isMetered: false);
     }
+    report(isSavingPower: readPower());
   }
 
   Future<void> _askAgain() async {
@@ -46,11 +44,10 @@ class WindowsComputerConditions extends ComputerConditions {
   }
 
   /// Whether [cost], a set of `NLM_CONNECTION_COST` flags, is a network that
-  /// may cost money: fixed, variable, over its limit or roaming. Null is one
-  /// Windows says nothing about.
+  /// may cost money: fixed, variable, over its limit or roaming.
   @visibleForTesting
-  static bool isMeteredCost(int? cost) =>
-      cost != null && cost & (0x2 | 0x4 | 0x10000 | 0x40000) != 0;
+  static bool isMeteredCost(int cost) =>
+      cost & (0x2 | 0x4 | 0x10000 | 0x40000) != 0;
 
   /// Whether a computer with these answers from `SYSTEM_POWER_STATUS` should
   /// save power: in battery saver, or low and not plugged in. An unknown
@@ -78,10 +75,10 @@ class WindowsComputerConditions extends ComputerConditions {
         isSaving(plugged: status[0], percent: status[2], saver: status[3]);
   });
 
-  /// Asks Windows what the network costs, null when it can't say. Goes
+  /// Asks Windows what the network costs, and throws when it can't say. Goes
   /// through `INetworkCostManager`, which only COM offers.
   @visibleForTesting
-  static int? readNetworkCost() => using((arena) {
+  static int readNetworkCost() => using((arena) {
     final ole32 = DynamicLibrary.open('ole32.dll');
     final initialize = ole32
         .lookupFunction<
@@ -120,14 +117,21 @@ class WindowsComputerConditions extends ComputerConditions {
       return bytes;
     }
 
+    void check(String call, int result) {
+      if (result >= 0) return;
+      final code = result.toUnsigned(32).toRadixString(16);
+      throw StateError('$call failed with 0x$code');
+    }
+
     final initialized = initialize(nullptr, 0) >= 0;
     try {
       final out = arena<Pointer<Pointer<Pointer<Void>>>>();
       const anyServer = 0x17;
       // NetworkListManager, as an INetworkCostManager.
-      if (create(id(0x0c01), nullptr, anyServer, id(0x0008), out) < 0) {
-        return null;
-      }
+      check(
+        'CoCreateInstance',
+        create(id(0x0c01), nullptr, anyServer, id(0x0008), out),
+      );
       final manager = out.value;
       final methods = manager.value;
       try {
@@ -141,7 +145,8 @@ class WindowsComputerConditions extends ComputerConditions {
             .asFunction<
               int Function(Pointer<Void>, Pointer<Uint32>, Pointer<Void>)
             >();
-        return getCost(manager.cast(), cost, nullptr) < 0 ? null : cost.value;
+        check('GetCost', getCost(manager.cast(), cost, nullptr));
+        return cost.value;
       } finally {
         methods[2]
             .cast<NativeFunction<Uint32 Function(Pointer<Void>)>>()

@@ -5,8 +5,8 @@ import 'package:quark/services/windows_conditions_io.dart';
 void main() {
   test('a network that may cost money is metered', () {
     const isMetered = WindowsComputerConditions.isMeteredCost;
-    // Unknown, unrestricted, and unrestricted but busy.
-    for (final cost in [null, 0, 1, 0x20001]) {
+    // Not known, unrestricted, and unrestricted but busy.
+    for (final cost in [0, 1, 0x20001]) {
       expect(isMetered(cost), isFalse, reason: '$cost');
     }
     // Fixed, variable, over the limit and roaming.
@@ -26,7 +26,10 @@ void main() {
   });
 
   test('Windows answers', () async {
-    expect(WindowsComputerConditions.readNetworkCost(), isNotNull);
+    expect(
+      WindowsComputerConditions.readNetworkCost(),
+      greaterThanOrEqualTo(0),
+    );
     expect(WindowsComputerConditions.readPower(), isFalse);
     final conditions = WindowsComputerConditions();
     addTearDown(conditions.dispose);

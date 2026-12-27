@@ -239,7 +239,7 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
     if (_isCloudOnly(path)) {
       throw FileSystemException('Only in the cloud', path);
     }
-    return (await sha256.bind(File(_native(path)).openRead()).first).toString();
+    return (await sha256.bind(readFileBytes(_native(path))).first).toString();
   }
 
   /// Whether reading the file at [path] would download it, which may have

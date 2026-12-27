@@ -176,7 +176,11 @@ void main() {
       Directory('${home.path}/.config/app').createSync(recursive: true);
       expect(await check(home.path), ComputerFolderRefusal.home);
       expect(await check(home.parent.path), ComputerFolderRefusal.home);
-      expect(await check('/'), ComputerFolderRefusal.system);
+      // On Windows `/` is the drive the tests run on.
+      expect(
+        await check(Platform.isWindows ? r'C:\' : '/'),
+        ComputerFolderRefusal.system,
+      );
       expect(
         await check(Platform.isWindows ? r'C:\Windows\System32' : '/usr/share'),
         ComputerFolderRefusal.system,
@@ -385,6 +389,16 @@ void main() {
         throwsA(isA<FileSystemException>()),
       );
       expect((await files().look(file))!.size, 3);
+      final source = await files().open(file.path);
+      await expectLater(
+        source!.putRange(
+          uri: Uri.parse('http://localhost'),
+          headers: const {},
+          start: 0,
+          end: 3,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
 
       lock
         ..unlockSync()
