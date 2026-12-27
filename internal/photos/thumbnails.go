@@ -116,7 +116,7 @@ const cacheVersion = "v3"
 // CacheDir returns the path to the thumbnail cache directory, creating it if
 // it doesn't exist.
 func CacheDir() (string, error) {
-	dir := filepath.Join(storageutil.GetDataDir(), "cache", "thumbnails")
+	dir := filepath.Join(storageutil.GetStateDir(), "cache", "thumbnails")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", fmt.Errorf("failed to create thumbnail cache directory: %w", err)
 	}

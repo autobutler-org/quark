@@ -38,6 +38,33 @@ func TestDataDirOverride(t *testing.T) {
 	}
 }
 
+// The state directory is the data directory until it is set, and setting it
+// leaves the data directory where it was.
+func TestStateDir(t *testing.T) {
+	data, state := t.TempDir(), t.TempDir()
+	t.Setenv(storageutil.DataDirEnvVar, data)
+	for _, tc := range []struct {
+		value, want string
+		ok          bool
+	}{
+		{value: "", want: data, ok: true},
+		{value: state, want: state, ok: true},
+		{value: "state", want: data},
+		{value: "/", want: data},
+	} {
+		t.Setenv(storageutil.StateDirEnvVar, tc.value)
+		if got := storageutil.GetStateDir(); got != tc.want {
+			t.Errorf("GetStateDir() with %q = %q, want %q", tc.value, got, tc.want)
+		}
+		if err := storageutil.ValidateStateDir(); (err == nil) != tc.ok {
+			t.Errorf("ValidateStateDir() with %q = %v, want ok = %v", tc.value, err, tc.ok)
+		}
+		if got := storageutil.GetDataDir(); got != data {
+			t.Errorf("GetDataDir() with a state dir of %q = %q, want %q", tc.value, got, data)
+		}
+	}
+}
+
 // A directory that already holds something else is refused: Quark clears old
 // entries from the tmp directory inside its data dir.
 func TestValidateDataDirRefusesAForeignDirectory(t *testing.T) {

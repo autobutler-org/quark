@@ -12,9 +12,31 @@ import (
 // away from the default for the operating system user (#5626).
 const DataDirEnvVar = "QUARK_DATA_DIR"
 
+// StateDirEnvVar names the environment variable that keeps what belongs to
+// one host out of a data directory several instances share (#5627).
+const StateDirEnvVar = "QUARK_STATE_DIR"
+
+// GetStateDir returns the directory for what belongs to this host alone and
+// can be made again: the self-signed certificate and the derived caches. It is
+// [StateDirEnvVar] when that is set, and the data directory otherwise.
+func GetStateDir() string {
+	if dir := configuredDir(StateDirEnvVar); dir != "" {
+		return dir
+	}
+	return GetDataDir()
+}
+
+// ValidateStateDir reports what is wrong with [StateDirEnvVar]. Unset is fine.
+func ValidateStateDir() error {
+	if raw := os.Getenv(StateDirEnvVar); raw != "" && configuredDir(StateDirEnvVar) == "" {
+		return fmt.Errorf("%s=%q must be an absolute path to a directory of its own", StateDirEnvVar, raw)
+	}
+	return nil
+}
+
 // configuredDir returns the absolute path in the environment variable name,
-// and "" when it is unset or not one Quark can use. [ValidateDataDir] is what
-// tells the operator about the second case.
+// and "" when it is unset or not one Quark can use. [ValidateDataDir] and
+// [ValidateStateDir] tell the operator about the second case.
 func configuredDir(name string) string {
 	dir := filepath.Clean(os.Getenv(name))
 	if !filepath.IsAbs(dir) || dir == filepath.Dir(dir) {

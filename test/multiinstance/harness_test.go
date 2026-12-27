@@ -72,9 +72,11 @@ func binary(t *testing.T) string {
 type instance struct {
 	name string
 	home string
-	port int
-	cmd  *exec.Cmd
-	done chan struct{}
+	// stateDir is the instance's QUARK_STATE_DIR, unset when empty.
+	stateDir string
+	port     int
+	cmd      *exec.Cmd
+	done     chan struct{}
 }
 
 func (in *instance) url() string { return "http://127.0.0.1:" + strconv.Itoa(in.port) }
@@ -158,7 +160,12 @@ func (c *cluster) add(name, bin string) *instance {
 // with another instance, with its own QUARK_INSTANCE_ID.
 func (c *cluster) addWithHome(name, bin, home string) *instance {
 	c.t.Helper()
-	in := &instance{name: name, home: home, port: freePort(c.t)}
+	return c.addInstance(&instance{name: name, home: home, port: freePort(c.t)}, bin)
+}
+
+// addInstance starts in and puts it behind the balancer.
+func (c *cluster) addInstance(in *instance, bin string) *instance {
+	c.t.Helper()
 	c.instances = append(c.instances, in)
 	c.start(in, bin)
 	c.lb.add(in.url())
@@ -177,6 +184,9 @@ func serveCommand(in *instance, bin, dbURL string) *exec.Cmd {
 		"GIN_MODE=release",
 		"QUARK_DATABASE_URL="+dbURL,
 	)
+	if in.stateDir != "" {
+		cmd.Env = append(cmd.Env, "QUARK_STATE_DIR="+in.stateDir)
+	}
 	return cmd
 }
 
