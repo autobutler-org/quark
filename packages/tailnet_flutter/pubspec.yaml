@@ -1,14 +1,24 @@
 name: tailnet_flutter
 description: Embedded tailnet node for Flutter on iOS, Android, and Linux, with a loopback HTTP proxy.
-version: 0.0.1
-homepage: "https://github.com/autobutler-org/quark"
+version: 0.1.0
+repository: https://github.com/autobutler-org/quark/tree/main/packages/tailnet_flutter
+issue_tracker: https://github.com/autobutler-org/quark/issues
+topics:
+  - networking
+  - vpn
+  - proxy
+  - ffi
+
+platforms:
+  android:
+  ios:
+  linux:
 
 environment:
   sdk: ^3.11.0
+  flutter: ">=3.41.0"
 
 resolution: workspace
-
-publish_to: none
 
 dependencies:
   flutter:

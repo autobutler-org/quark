@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/app_tunnel.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/local_trust.dart';
@@ -19,7 +20,7 @@ import 'package:tailnet_flutter/services/tunnel_token_client.dart';
 /// [tunnelTokenHeader]. Routing them through [LocalMediaProxy] forwards
 /// requests over Dart's [HttpClient], which adds the token automatically.
 bool isEmbeddedTunnelProxyUrl(Uri url) {
-  final creds = tunnelProxyCredentials;
+  final creds = appTunnel.proxyCredentials;
   return creds != null &&
       url.scheme == 'http' &&
       url.host == '127.0.0.1' &&

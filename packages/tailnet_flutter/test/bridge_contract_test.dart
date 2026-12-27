@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tailnet_flutter/services/embedded_tunnel.dart';
+import 'package:tailnet_flutter/services/tunnel_exception.dart';
 import 'package:tailnet_flutter/services/tunnel_token_client.dart';
 
 Set<String> _matches(String path, String pattern) => RegExp(
@@ -72,5 +73,25 @@ void main() {
       ).map((name) => name.toLowerCase()),
       [tunnelUnavailableHeader],
     );
+  });
+
+  test('Dart has a code for every start failure the bridge reports', () {
+    final codes = _matches(
+      'cmd/tsnetbridge/bridge.go',
+      r'^\tcode\w+\s+= "(\w+)"$',
+    );
+    expect(codes, isNotEmpty);
+    expect(TunnelErrorCode.values.map((c) => c.wireName), containsAll(codes));
+  });
+
+  test('NOTICE covers every Go module the library can link', () {
+    final notice = File('NOTICE').readAsStringSync();
+    final modules = _matches('go.mod', r'^(?:require |\t)(\S+) v\S+');
+    expect(modules, contains('tailscale.com'));
+    // `make generate/notice` writes it again after a new dependency.
+    expect([
+      for (final module in modules)
+        if (!notice.contains('- $module\n')) module,
+    ], isEmpty);
   });
 }

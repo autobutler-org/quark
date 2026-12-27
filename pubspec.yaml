@@ -20,6 +20,7 @@ workspace:
   - packages/quark_widgets
   - packages/quark_widgets/examples/widget_gallery
   - packages/tailnet_flutter
+  - packages/tailnet_flutter/example
 
 dependencies:
   flutter:
