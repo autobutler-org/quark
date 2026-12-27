@@ -55,10 +55,12 @@ Future<GoRouter> pumpRouted(
   ThemeData? theme,
   ThemeData? darkTheme,
   bool settle = true,
+  void Function(GoRouter router)? beforeApp,
 }) async {
   if (size != null) setViewport(tester, size);
   final router = GoRouter(initialLocation: initialLocation, routes: routes);
   addTearDown(router.dispose);
+  beforeApp?.call(router);
   await tester.pumpWidget(
     MaterialApp.router(
       theme:

@@ -22,6 +22,7 @@ import 'package:quark/utils/document_markdown_shortcuts.dart';
 import 'package:quark/utils/editor_focus_restore.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
 import 'package:quark/widgets/document_editor/document_conflict_dialog.dart';
@@ -198,23 +199,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     super.dispose();
   }
 
-  /// The editor's own way out when nothing was pushed underneath it.
-  ///
-  /// [AppBar] implies a back button only when the navigator can pop. The
-  /// docs list, a search hit and the file browser all open a doc at its own
-  /// URL (#2078), so nothing is underneath it and this is the button every
-  /// entry point gets.
-  Widget? _backButton() =>
-      Navigator.of(context).canPop() ? null : BackButton(onPressed: _leave);
-
   /// Closes a doc that has no history behind it, landing on the page it was
   /// opened from (#2403). A doc reached by a link has none, and lands in the
   /// folder that holds it rather than the home folder (#1749).
   Future<void> _leave() async {
     if (!await _mayLeave() || !mounted) return;
-    context.go(
-      AppRoutes.leaveFile(context, _drafts.path, serial: widget.deviceSerial),
-    );
+    leaveFilePage(context, _drafts.path, serial: widget.deviceSerial);
   }
 
   void _onPrefsChanged() => setState(() {});
@@ -516,7 +506,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   }
 
   /// Follows the document to [path] in the URL. The editor stays as it is.
-  void _goTo(String path) => context.go(
+  void _goTo(String path) => replaceFilePage(
+    GoRouter.of(context),
     AppRoutes.docFile(
       path,
       serial: widget.deviceSerial.isEmpty ? null : widget.deviceSerial,
@@ -711,7 +702,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
               )
             : Scaffold(
                 appBar: ChromeAppBar(
-                  leading: _backButton(),
+                  leading: BackButton(onPressed: _leave),
                   // Screen readers announce a save that did not land.
                   title: Semantics(
                     container: true,

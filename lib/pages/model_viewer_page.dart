@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/model_viewer_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/pages/generic_file_viewer_page.dart';
-import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
@@ -73,14 +72,8 @@ class _ModelViewerPageState extends State<ModelViewerPage> {
   @override
   Widget build(BuildContext context) {
     final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
-    final canPop = embedded ? false : context.canPop();
-    void leave() => context.go(
-      AppRoutes.leaveFile(
-        context,
-        widget.filePath,
-        serial: widget.deviceSerial,
-      ),
-    );
+    void leave() =>
+        leaveFilePage(context, widget.filePath, serial: widget.deviceSerial);
 
     Widget fallbackViewer() => GenericFileViewerPage(
       node: FileNode(
@@ -92,7 +85,7 @@ class _ModelViewerPageState extends State<ModelViewerPage> {
         deviceSerial: widget.deviceSerial,
         dirPath: widget.filePath,
       ),
-      onClose: embedded ? null : (canPop ? context.pop : leave),
+      onClose: embedded ? null : leave,
     );
 
     return ListenableBuilder(

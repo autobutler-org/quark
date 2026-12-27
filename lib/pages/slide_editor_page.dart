@@ -8,6 +8,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
@@ -204,8 +205,10 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
     showMessage(context, Errors.message(error, action));
   };
 
-  void _leave() =>
-      context.go(AppRoutes.editorOrigin(context) ?? AppRoutes.slides);
+  void _leave() => leavePageFor(
+    context,
+    AppRoutes.editorOrigin(context) ?? AppRoutes.slides,
+  );
 
   void _present(String slideId) {
     // Saving first writes notes still waiting for a pause into the
@@ -356,7 +359,6 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
   @override
   Widget build(BuildContext context) {
     final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
-    final canPop = embedded ? false : Navigator.of(context).canPop();
     final content = ListenableBuilder(
       listenable: Listenable.merge([_controller, _slidePane, _propertiesPane]),
       builder: (context, _) {
@@ -481,7 +483,7 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
             ? SlideViewOnlyBadge.label
             : SlideSaveStatus.statusOf(_controller.saveState);
         return QuarkEditorScaffold(
-          onBack: canPop ? null : _leave,
+          onBack: _leave,
           title: fileNameWithoutExtension(
             widget.filePath,
             SlidesService.extension,

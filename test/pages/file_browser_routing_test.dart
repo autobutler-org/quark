@@ -316,6 +316,8 @@ void main() {
         );
 
         await tester.tap(find.byType(BackButton));
+        // The folder is laid under the viewer, which then slides off it.
+        await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 
@@ -450,6 +452,56 @@ void main() {
         expect(router.state.uri.path, '/view/beach.jpg');
         expect(find.byType(FileBrowserPage), findsNothing);
       }, createHttpClient: overrides.createHttpClient);
+    });
+
+    // #5724: Files used to be rebuilt, so a file opened from a search closed
+    // to its folder with the search gone.
+    testWidgets('closing a photo found by a search returns to the results', (
+      tester,
+    ) async {
+      final quark = FakeIoQuark((method, url) async {
+        if (url.path.endsWith('/files/search')) {
+          return (
+            status: 200,
+            body: jsonEncode([
+              {
+                'name': 'sunset.jpg',
+                'size': 12,
+                'isDir': false,
+                'dirPath': 'elsewhere/sunset.jpg',
+                'fileType': 'image',
+              },
+            ]),
+          );
+        }
+        return (status: _statusFor(url), body: _bodyFor(url));
+      });
+      await HttpOverrides.runZoned(() async {
+        final router = await pumpBrowserRoute(tester, '/files/photos');
+        await tester.pump(const Duration(seconds: 1));
+        final files = tester.state(find.byType(FileBrowserPage));
+        await tester.tap(find.byKey(const ValueKey('file_top_bar_search')));
+        await tester.pump();
+        await tester.enterText(find.byType(EditableText).last, 'sun');
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+
+        await tester.tap(find.text('sunset.jpg'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(router.state.uri.path, '/view/elsewhere/sunset.jpg');
+
+        await tester.tap(find.byKey(const ValueKey('image_viewer_close')));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(router.state.uri.path, '/files/photos');
+        expect(tester.state(find.byType(FileBrowserPage)), same(files));
+        expect(find.text('sunset.jpg'), findsOneWidget);
+        expect(find.text('beach.jpg'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
+      }, createHttpClient: quark.createHttpClient);
     });
 
     testWidgets('clicking a pdf opens it at its own URL', (tester) async {

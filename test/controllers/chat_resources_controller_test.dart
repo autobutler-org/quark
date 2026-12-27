@@ -317,7 +317,7 @@ void main() {
       final granted = {AppId.files, AppId.docs, AppId.sheets, AppId.photos};
       expect(
         await c.resolveOpenRoute(10, from: '/chat/7', grantedApps: granted),
-        AppRoutes.sheetFile('Household/Budget.qsheet'),
+        AppRoutes.sheetFile('Household/Budget.qsheet', from: '/chat/7'),
       );
       expect(
         await c.resolveOpenRoute(12, grantedApps: granted),

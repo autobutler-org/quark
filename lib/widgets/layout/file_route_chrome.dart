@@ -1,6 +1,5 @@
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:quark/router.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
@@ -11,9 +10,8 @@ import 'package:quark/widgets/layout/leave_pop_scope.dart';
 /// back button and the page's [actions]. The theme lives in Settings and,
 /// on a phone, the account sheet (#4150).
 ///
-/// Back pops when there is a page underneath and otherwise leaves the file
-/// route through `AppRoutes.leaveFile`; a system back does the same through
-/// [LeavePopScope], so a page opened by `context.go` never closes the app
+/// Back is [leaveFilePage], and a system back does the same through
+/// [LeavePopScope], so a page with nothing underneath never closes the app
 /// (#2078).
 ///
 /// A false [showBar] leaves the bar out, so [body] fills the screen; the book
@@ -84,16 +82,13 @@ class FileRouteChrome extends StatelessWidget {
       );
     }
 
-    final canPop = context.canPop();
-    void leave() => context.go(
-      AppRoutes.leaveFile(context, filePath, serial: deviceSerial),
-    );
+    void leave() => leaveFilePage(context, filePath, serial: deviceSerial);
 
     final scaffold = Scaffold(
       appBar: showBar
           ? ChromeAppBar(
               title: Text(dirty ? '$shown •' : shown),
-              leading: BackButton(onPressed: canPop ? context.pop : leave),
+              leading: BackButton(onPressed: leave),
               actions: [
                 // Bar controls carry their own margin inside their 48dp touch
                 // target (#2605), so extra spacing here would overflow a 360dp

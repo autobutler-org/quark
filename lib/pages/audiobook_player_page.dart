@@ -1,11 +1,10 @@
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/pages/audio_player_page.dart';
-import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/playback_position_service.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/layout/file_viewer_unavailable.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -44,7 +43,7 @@ class AudiobookPlayerPage extends StatefulWidget {
   /// The player; the app's own when null.
   final MusicPlayerController? player;
 
-  /// Optional override when closed; defaults to leaving via [AppRoutes.leaveFile].
+  /// Optional override when closed; defaults to [leaveFilePage].
   final VoidCallback? onClose;
 
   @override
@@ -70,16 +69,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
       onClose();
       return;
     }
-    Router.neglect(
-      context,
-      () => context.go(
-        AppRoutes.leaveFile(
-          context,
-          widget.filePath,
-          serial: widget.deviceSerial,
-        ),
-      ),
-    );
+    leaveFilePage(context, widget.filePath, serial: widget.deviceSerial);
   }
 
   @override

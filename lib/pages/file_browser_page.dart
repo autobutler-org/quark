@@ -37,6 +37,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_kind.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_drag_config.dart';
@@ -2102,9 +2103,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     await _refreshFileState();
   }
 
-  /// Every file opens at its own `/docs`, `/sheets`, `/edit` or `/view` URL
-  /// rather than over this page, so a reload reopens the file instead of the
-  /// folder (#2078, #2328). Arriving from the file's own `/files` URL replaces
+  /// Every file opens at its own `/docs`, `/sheets`, `/edit` or `/view` URL,
+  /// so a reload reopens the file instead of the folder (#2078, #2328). This
+  /// page stays underneath, so closing the file comes back to the same place
+  /// in it. Arriving from the file's own `/files` URL replaces
   /// that history entry: left in place, browser back would land on it and
   /// bounce straight into the viewer again. The drive's serial is part of
   /// that URL; comparing without it left the file entry under the viewer.
@@ -2117,14 +2119,18 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     final current = AppRoutes.canonicalRoute(
       GoRouter.of(context).routeInformationProvider.value.uri.toString(),
     );
-    void go() => context.go(route, extra: extra);
     if (current ==
         AppRoutes.canonicalRoute(
           AppRoutes.filesPath(filePath, serial: serial),
         )) {
-      Router.neglect(context, go);
+      Router.neglect(context, () => context.go(route, extra: extra));
     } else {
-      go();
+      unawaited(
+        openFilePage(GoRouter.of(context), route, extra: extra).then((_) {
+          // The file may have been edited, renamed or deleted in there.
+          if (mounted) unawaited(_refreshFileState());
+        }),
+      );
     }
   }
 
@@ -2248,7 +2254,9 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     final route = viewerRouteFor(
       filePath,
       serial: serial,
-      from: AppRoutes.containingFolder(filePath, serial: drive),
+      from: kind == FileKind.qslide
+          ? AppRoutes.containingFolder(filePath, serial: drive)
+          : null,
     );
     if (route != null) {
       // `extra: true` opens a doc just created editable (#1568).

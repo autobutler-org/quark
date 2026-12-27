@@ -6,10 +6,10 @@ import 'package:material_ui/material_ui.dart';
 /// page is [dirty]: then [mayLeave] is asked first and the page pops only on
 /// a yes.
 ///
-/// A page opened by `context.go` is the usual case: Files, a viewer's Edit and
-/// a shared link all open an editor or viewer that way (#2078). [onLeave]
-/// usually goes to `AppRoutes.leaveFile`; the page's own back button calls
-/// the same thing, and asks [mayLeave] itself.
+/// A page opened by `context.go` is the usual case: a viewer's Edit and a
+/// shared link both open an editor or viewer that way (#2078). [onLeave] is
+/// usually `leaveFilePage`; the page's own back button calls the same thing,
+/// and asks [mayLeave] itself.
 ///
 /// A non-null [backStep] takes the back before any of that: the book
 /// reader's return from a jump (#4846). It is a parameter rather than a

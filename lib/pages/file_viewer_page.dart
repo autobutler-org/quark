@@ -17,6 +17,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_preview_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_kind.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/layout/file_viewer_unavailable.dart';
@@ -30,9 +31,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// never get here: `viewFileRedirect` sends them to their editors.
 ///
 /// Closing the viewer — its back button, Escape in the photo viewer, a system
-/// back — replaces this history entry with the page the URL's `?from=` names
-/// (#1678), or the file's folder without one, so browser back from there
-/// never bounces into the viewer again.
+/// back — is [leaveFilePage]: it uncovers the page the file was opened over.
+/// With none, it goes to the page the URL's `?from=` names (#1678), or the
+/// file's folder. Browser back from there never bounces into the viewer again.
 ///
 /// A photo opens at once, then steps through the other photos in its folder,
 /// by name as Files lists them, once the folder's listing lands; a listing
@@ -240,7 +241,8 @@ class _FileViewerPageState extends State<FileViewerPage> {
       embedded!.onSelectFilePath!(next.relPath, next.deviceSerial);
       return;
     }
-    context.go(
+    replaceFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         next.relPath,
         serial: next.deviceSerial.isEmpty ? null : next.deviceSerial,
@@ -257,12 +259,7 @@ class _FileViewerPageState extends State<FileViewerPage> {
       embedded.onCloseViewer?.call();
       return;
     }
-    Router.neglect(
-      context,
-      () => context.go(
-        AppRoutes.leaveFile(context, widget.filePath, serial: widget.serial),
-      ),
-    );
+    leaveFilePage(context, widget.filePath, serial: widget.serial);
   }
 
   @override
@@ -350,7 +347,9 @@ class _FileViewerPageState extends State<FileViewerPage> {
 
     if (embedded != null) return viewer;
     return PopScope<Object?>(
-      canPop: false,
+      // A photo keeps iOS's edge swipe off, which would take the swipe
+      // between photos (#1707).
+      canPop: _kind != FileKind.image && Navigator.of(context).canPop(),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },

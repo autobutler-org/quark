@@ -41,19 +41,35 @@ void main() {
     }
   });
 
-  test('the serial rides along, and from reaches only a presentation', () {
+  test('the serial rides along', () {
     expect(
       viewerRouteFor('a/main.go', serial: 's1'),
       '/code/a/main.go?serial=s1',
     );
-    expect(
-      viewerRouteFor('a/talk.qslide', from: '/files/a'),
-      '/slides/a/talk.qslide?from=/files/a',
-    );
-    expect(
-      viewerRouteFor('a/plan.qdoc', from: '/files/a'),
-      '/docs/a/plan.qdoc',
-    );
+  });
+
+  // #5724: a file opened from Chat closed to its folder unless it was a book
+  // or a presentation.
+  test('every page is told where the file was opened from', () {
+    for (final name in [
+      'main.go',
+      'readme.md',
+      'gear.stl',
+      'cv.docx',
+      'budget.xlsx',
+      'deck.pptx',
+      'dune.m4b',
+      'dune.epub',
+      'plan.qdoc',
+      'budget.qsheet',
+      'talk.qslide',
+    ]) {
+      expect(
+        viewerRouteFor('a/$name', from: '/chat/family'),
+        endsWith('/a/$name?from=/chat/family'),
+        reason: name,
+      );
+    }
   });
 
   test('a folder whose name has a dot is classified by the file name', () {

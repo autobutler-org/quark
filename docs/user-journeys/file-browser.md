@@ -950,6 +950,8 @@ it, so what changed while the client was away shows without a manual refresh.
 - A reload or a pasted URL reopens the same viewer.
 - Browser back closes the viewer and returns to the folder.
 - Closing the viewer returns to the folder, and browser back from there does not reopen the viewer.
+- Either way the file slides away, as going back, and Files is where it was left: the search, tag filter, scroll
+  position and selection are kept (#5724). After a reload, or from a link, closing opens the file's folder afresh.
 - Signed out, the URL goes to sign-in, and signing in returns to the file.
 
 **Notes:** Docs, sheets and text have their own `/docs`, `/sheets` and `/edit` URLs, and `/view/<path>` to one of
