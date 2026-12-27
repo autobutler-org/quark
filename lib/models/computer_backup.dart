@@ -63,6 +63,7 @@ class ComputerBackupSettings {
     this.folderNames = const {},
     this.claimed,
     this.leftOutOfPhotos = const {},
+    this.keepRunning = false,
   });
 
   /// Reads what [toJson] wrote. Anything missing or mistyped takes its
@@ -93,6 +94,7 @@ class ComputerBackupSettings {
           for (final serial in leftOutOfPhotos)
             if (serial is String) serial,
       },
+      keepRunning: json['keepRunning'] == true,
     );
   }
 
@@ -123,6 +125,10 @@ class ComputerBackupSettings {
   /// Photos**. It is added once, so a person who removes it is not overruled.
   final Set<String> leftOutOfPhotos;
 
+  /// Whether Quark keeps running, and backing up, with its window closed
+  /// (#5578). Off until chosen.
+  final bool keepRunning;
+
   /// The value of [claimed] for the folder [root] on the device [serial].
   static String claimOf(String serial, String root) => '$serial|$root';
 
@@ -135,6 +141,7 @@ class ComputerBackupSettings {
     Map<String, String>? folderNames,
     String? claimed,
     Set<String>? leftOutOfPhotos,
+    bool? keepRunning,
   }) => ComputerBackupSettings(
     enabled: enabled ?? this.enabled,
     serial: serial ?? this.serial,
@@ -143,11 +150,13 @@ class ComputerBackupSettings {
     folderNames: folderNames ?? this.folderNames,
     claimed: claimed ?? this.claimed,
     leftOutOfPhotos: leftOutOfPhotos ?? this.leftOutOfPhotos,
+    keepRunning: keepRunning ?? this.keepRunning,
   );
 
   /// The stored form.
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
+    if (keepRunning) 'keepRunning': true,
     'serial': ?serial,
     'computerName': computerName,
     'folders': [for (final folder in folders) folder.toJson()],

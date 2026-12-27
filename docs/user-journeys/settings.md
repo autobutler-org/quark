@@ -1422,6 +1422,7 @@ such as Documents.
 - Renaming the computer renames its folder on the Quark and sends nothing again. A name another backup has is refused.
 - Removing a folder, or turning backup off, deletes nothing on the Quark or on the computer, and the confirmation says
   so.
+- Nothing is copied while the app is closed, unless the person chose that (JN-ST-057).
 - `Computer backup` is added once to **Folders in Photos** (JN-PH-041), so these files stay out of Photos unless the
   person removes the entry.
 
@@ -1474,3 +1475,38 @@ every 6 hours and on each **Back up now**, and sends the counts to `PUT /api/v1/
 most once an hour while they stay the same (#5579). `computerBackupVerdict` words them for both places. The other
 devices read `GET /api/v1/computer-backups` through `ComputerBackupStatusController` and `ComputerBackupStatusSection`.
 The id is the one phone backup uses for the install.
+
+### JN-ST-057: Keep backing up with the window closed
+
+**Preconditions:** The Linux app backs up at least one folder (JN-ST-055), on a desktop other than the quark-de session.
+
+**Steps:**
+
+1. In Settings › This device, under **Back up folders from this computer**, turn on **Keep backing up when Quark is
+   closed** (`computer_backup_keep_running`).
+2. Close the window and read the notice.
+3. Save a file into the folder, wait a minute, and look for it from another device.
+4. Open Quark again from the applications menu.
+5. Close the window and choose **Quit Quark** on the notice, or open Quark and tap **Quit Quark**
+   (`computer_backup_quit`) in Settings.
+6. Log out of the computer and in again.
+7. Turn **Keep backing up when Quark is closed**, or **Back up my folders**, off.
+
+**Expected result:**
+
+- It is off until chosen. While it is off, closing the window quits Quark.
+- Closing the window hides it, and a notice reads **Quark is still backing up**, with **Open Quark** and **Quit Quark**.
+- The file reaches the Quark with the window closed.
+- Opening Quark again shows the window of the one that is running, and the notice goes away. There are never two.
+- **Quit Quark** ends it. It starts again at the next login, or when the person opens it.
+- After logging in to the computer Quark runs without a window, and the notice is in the list of notices without
+  showing up on the screen.
+- With either setting off, or after logging out of the Quark, it no longer starts at login. When its window is closed at
+  that moment it quits.
+- An AppImage that was moved or updated starts at login again once Quark has been opened from its new place. Opening a
+  new version while the old one runs without a window makes the old one exit.
+- In the quark-de session the switch is not shown and closing the window behaves as before.
+
+**Notes:** Backed by `ComputerBackgroundController`, `ComputerBackground` and the Linux runner's `my_application.cc`
+(#5578). The start-at-login entry is `org.autobutler.quark.desktop` in `$XDG_CONFIG_HOME/autostart`, or
+`~/.config/autostart`.

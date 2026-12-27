@@ -8,6 +8,7 @@ import 'package:quark/models/known_file.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
+import 'package:quark/services/computer_background.dart';
 import 'package:quark/services/computer_backup_files.dart';
 import 'package:quark/services/computer_backup_ledger.dart';
 import 'package:quark/services/computer_conditions.dart';
@@ -631,3 +632,54 @@ ComputerBackup fakeComputerBackup(
     lastFinishedAt: DateTime(2026, 12, 26, 8),
   ),
 );
+
+/// A computer that can keep Quark running with its window closed (#5578).
+class FakeBackground implements ComputerBackground {
+  @override
+  bool isSupported = true;
+  bool startsAtLogin = false;
+  int entryWrites = 0;
+  bool isVisible = true;
+  bool isNoticeQuiet = false;
+  Object? hideError;
+
+  /// What a newer Quark calls to take over.
+  void Function()? makeRoom;
+
+  @override
+  void listen(void Function() onMakeRoom) => makeRoom = onMakeRoom;
+
+  /// What answers the notice on the screen, null while there is none.
+  void Function(BackgroundNoticeChoice choice)? notice;
+
+  @override
+  Future<void> setStartsAtLogin(bool starts) async {
+    startsAtLogin = starts;
+    entryWrites++;
+  }
+
+  @override
+  Future<void> hideWindow() async {
+    if (hideError case final error?) throw error;
+    isVisible = false;
+  }
+
+  @override
+  Future<void> showWindow() async => isVisible = true;
+
+  @override
+  Future<void> showNotice({
+    required String title,
+    required String body,
+    required String openLabel,
+    required String quitLabel,
+    required void Function(BackgroundNoticeChoice choice) onChoice,
+    bool quiet = false,
+  }) async {
+    notice = onChoice;
+    isNoticeQuiet = quiet;
+  }
+
+  @override
+  Future<void> hideNotice() async => notice = null;
+}

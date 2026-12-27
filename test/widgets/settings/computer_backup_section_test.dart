@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/computer_background_controller.dart';
 import 'package:quark/models/computer_backup.dart';
 import 'package:quark/widgets/settings/computer_backup_section.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -21,13 +22,25 @@ void main() {
   Finder key(String name) => find.byKey(ValueKey('computer_backup_$name'));
 
   late ComputerBackupBench bench;
+  late FakeBackground computer;
+  late int quits;
 
-  setUp(() => bench = ComputerBackupBench()..picked = builtIn);
+  setUp(() {
+    bench = ComputerBackupBench()..picked = builtIn;
+    computer = FakeBackground();
+    quits = 0;
+  });
 
   Future<void> pump(WidgetTester tester, {Size size = wideViewport}) async {
     setViewport(tester, size);
     final controller = bench.build();
+    final background = ComputerBackgroundController(
+      backup: controller,
+      computer: computer,
+      quit: () => quits++,
+    )..start();
     addTearDown(controller.dispose);
+    addTearDown(background.stop);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -35,6 +48,7 @@ void main() {
             padding: const EdgeInsets.all(16),
             child: ComputerBackupSection(
               controller: controller,
+              background: background,
               pickDevice: (_, initial, _) async => initial,
             ),
           ),
@@ -298,5 +312,38 @@ void main() {
 
     expect(key('name'), findsOneWidget);
     expect(key('device'), findsNothing);
+  });
+
+  testWidgets('goes on with the window closed once that is chosen', (
+    tester,
+  ) async {
+    bench.backUp([docs]);
+    await pump(tester);
+    final toggle = find.descendant(
+      of: key('keep_running'),
+      matching: find.byType(Switch),
+    );
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(computer.startsAtLogin, isFalse);
+
+    await tap(tester, toggle);
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+    expect(computer.startsAtLogin, isTrue);
+
+    await tap(tester, key('quit'));
+    expect(quits, 1);
+    expect(computer.startsAtLogin, isTrue);
+
+    await tap(tester, toggle);
+    expect(key('quit'), findsNothing);
+    expect(computer.startsAtLogin, isFalse);
+  });
+
+  testWidgets('does not offer that where the computer cannot', (tester) async {
+    computer.isSupported = false;
+    bench.backUp([docs]);
+    await pump(tester);
+    expect(key('now'), findsOneWidget);
+    expect(key('keep_running'), findsNothing);
   });
 }
