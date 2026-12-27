@@ -8,7 +8,8 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart' show VideoPlaybackEdits;
 import 'package:video_player/video_player.dart';
 
-/// The video surface on a route of its own, landscape and immersive.
+/// The video surface on a route of its own, landscape and immersive. A swipe
+/// down leaves it for the page it was opened from (#5729).
 class FullscreenVideoPage extends StatefulWidget {
   final VideoPlayerController controller;
 
@@ -78,11 +79,13 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     final topInset = MediaQuery.of(context).padding.top;
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      // The surface draws the black, which fades as a swipe down leaves.
+      backgroundColor: Colors.transparent,
       body: VideoSurfaceWithControls(
         controller: widget.controller,
         isFullscreen: true,
         onToggleFullscreen: () => Navigator.of(context).pop(),
+        onSwipeDown: () => Navigator.of(context).pop(),
         subtitles: widget.subtitles,
         chapters: widget.chapters,
         upNext: widget.upNext,

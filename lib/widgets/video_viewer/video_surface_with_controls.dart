@@ -5,7 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/controllers/up_next_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
+import 'package:quark/widgets/image_viewer/photo_pull.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
+import 'package:quark/widgets/image_viewer/viewer_backdrop.dart';
+import 'package:quark/widgets/image_viewer/viewer_chrome.dart';
+import 'package:quark/widgets/layout/pull_to_dismiss.dart';
 import 'package:quark/widgets/video_viewer/chapter_sheet.dart';
 import 'package:quark/widgets/video_viewer/player_controls.dart';
 import 'package:quark/widgets/video_viewer/subtitle_sheet.dart';
@@ -25,6 +29,11 @@ import 'package:video_player/video_player.dart';
 /// lifted above the controls while they show. The [chapters] are marked on
 /// the seek bar and listed from its Chapters button, and in the last seconds
 /// of an episode [upNext]'s card counts down to the next one.
+///
+/// Given [onSwipeDown], a swipe down on the picture pulls it after the finger
+/// and closes, as a photo does, while the controls and the black fade
+/// (#5729). The controls lie over the picture, so a drag on the seek bar or a
+/// button is never a pull.
 ///
 /// Keyboard: Space plays and pauses, ← and → skip back and forward ten
 /// seconds, and ? lists those shortcuts.
@@ -76,6 +85,14 @@ class VideoSurfaceWithControls extends StatefulWidget {
   /// Called when the user drags the crop rectangle in [cropMode].
   final ValueChanged<VideoCropRect>? onCropChanged;
 
+  /// Called when a swipe down on the picture asks to close it, or to leave
+  /// full screen; null turns the gesture off, as [cropMode] does.
+  final VoidCallback? onSwipeDown;
+
+  /// Told how far the picture has been pulled, for the page around it to fade
+  /// with; null when nothing outside this widget does.
+  final ValueNotifier<PhotoPull>? pull;
+
   const VideoSurfaceWithControls({
     super.key,
     required this.controller,
@@ -97,6 +114,8 @@ class VideoSurfaceWithControls extends StatefulWidget {
     this.cropMode = false,
     this.cropAspect = VideoCropAspect.free,
     this.onCropChanged,
+    this.onSwipeDown,
+    this.pull,
   });
 
   @override
@@ -111,6 +130,7 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
   // shows.
   static const double _controlsHeight = 88;
   final FocusNode _focusNode = FocusNode(debugLabel: 'VideoSurface');
+  final _ownPull = ValueNotifier<PhotoPull>(photoAtRest);
   Timer? _hideTimer;
   bool _controlsVisible = true;
 
@@ -136,6 +156,7 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
     widget.controller.removeListener(_handlePlayerStateChanged);
     _cancelHideTimer();
     _focusNode.dispose();
+    _ownPull.dispose();
     super.dispose();
   }
 
@@ -274,133 +295,139 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
     final chapters = widget.chapters;
     final upNext = widget.upNext;
     final onPlayNext = widget.onPlayNext;
+    final pull = widget.pull ?? _ownPull;
     final cropping = widget.cropMode && widget.onCropChanged != null;
 
     return Focus(
       focusNode: _focusNode,
       autofocus: true,
       onKeyEvent: _handleKey,
-      child: ColoredBox(
-        color: Colors.black,
-        child: Stack(
-          alignment: Alignment.bottomCenter,
-          children: [
-            Center(
-              child: VideoEditedFrame(
-                aspectRatio: ratio,
-                edits: widget.edits,
-                showOriginal: widget.showOriginal,
-                applyCrop: !cropping,
-                overlay: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Outside the frame key, so Save frame keeps the picture
-                    // alone.
-                    if (subtitles != null)
-                      ListenableBuilder(
-                        listenable: subtitles,
-                        builder: (context, _) =>
-                            ValueListenableBuilder<VideoPlayerValue>(
-                              valueListenable: widget.controller,
-                              builder: (context, value, _) => SubtitleOverlay(
-                                cues: subtitles.cues,
-                                position: value.position,
-                                appearance: subtitles.appearance,
-                                bottomInset: _controlsVisible
-                                    ? _controlsHeight
-                                    : 0,
-                              ),
-                            ),
-                      ),
-                    if (cropping && !widget.showOriginal)
-                      VideoCropOverlay(
-                        crop: widget.edits.crop,
-                        sourceAspectRatio: orientedRatio,
-                        aspect: widget.cropAspect,
-                        onChanged: widget.onCropChanged!,
-                      ),
-                  ],
-                ),
-                child: RepaintBoundary(
-                  key: widget.frameKey,
-                  child: VideoPlayer(widget.controller),
-                ),
-              ),
-            ),
-            if (!cropping)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _onSurfaceTap,
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            if (widget.topOverlay != null)
-              AnimatedOpacity(
-                opacity: _controlsVisible ? 1 : 0,
-                duration: const Duration(milliseconds: 180),
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: widget.topOverlay,
-                ),
-              ),
-            AnimatedOpacity(
-              opacity: _controlsVisible ? 1 : 0,
-              duration: const Duration(milliseconds: 180),
-              child: IgnorePointer(
-                ignoring: !_controlsVisible,
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([?subtitles, ?chapters]),
-                  builder: (context, _) => PlayerControls(
-                    controller: widget.controller,
-                    onSubtitles: subtitles == null
-                        ? null
-                        : () => showSubtitleSheet(context, subtitles),
-                    subtitlesOn: subtitles?.selected != null,
-                    chapters: chapters?.chapters ?? const [],
-                    onChapters: chapters == null || chapters.chapters.isEmpty
-                        ? null
-                        : () => showChapterSheet(
-                            context,
-                            chapters,
-                            player: widget.controller,
-                            position: () => widget.controller.value.position,
-                            onSeek: widget.controller.seekTo,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          Positioned.fill(child: ViewerBackdrop(pull: pull)),
+          PullToDismiss(
+            onSwipeDown: cropping ? null : widget.onSwipeDown,
+            pull: pull,
+            child: Stack(
+              children: [
+                Center(
+                  child: VideoEditedFrame(
+                    aspectRatio: ratio,
+                    edits: widget.edits,
+                    showOriginal: widget.showOriginal,
+                    applyCrop: !cropping,
+                    overlay: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // Outside the frame key, so Save frame keeps the picture
+                        // alone.
+                        if (subtitles != null)
+                          ListenableBuilder(
+                            listenable: subtitles,
+                            builder: (context, _) =>
+                                ValueListenableBuilder<VideoPlayerValue>(
+                                  valueListenable: widget.controller,
+                                  builder: (context, value, _) =>
+                                      SubtitleOverlay(
+                                        cues: subtitles.cues,
+                                        position: value.position,
+                                        appearance: subtitles.appearance,
+                                        bottomInset: _controlsVisible
+                                            ? _controlsHeight
+                                            : 0,
+                                      ),
+                                ),
                           ),
-                    isFullscreen: widget.isFullscreen,
-                    onToggleFullscreen: () {
-                      _onControlsInteraction();
-                      widget.onToggleFullscreen();
-                    },
-                    onInteraction: _onControlsInteraction,
-                    trimMode: widget.trimMode,
-                    trimStart: widget.trimStart,
-                    trimEnd: widget.trimEnd,
-                    onTrimStartChanged: widget.onTrimStartChanged,
-                    onTrimEndChanged: widget.onTrimEndChanged,
+                        if (cropping && !widget.showOriginal)
+                          VideoCropOverlay(
+                            crop: widget.edits.crop,
+                            sourceAspectRatio: orientedRatio,
+                            aspect: widget.cropAspect,
+                            onChanged: widget.onCropChanged!,
+                          ),
+                      ],
+                    ),
+                    child: RepaintBoundary(
+                      key: widget.frameKey,
+                      child: VideoPlayer(widget.controller),
+                    ),
                   ),
                 ),
+                if (!cropping)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _onSurfaceTap,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (widget.topOverlay case final topOverlay?)
+            ViewerChrome(
+              hidden: !_controlsVisible,
+              pull: pull,
+              child: topOverlay,
+            ),
+          ViewerChrome(
+            hidden: !_controlsVisible,
+            pull: pull,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([?subtitles, ?chapters]),
+              builder: (context, _) => PlayerControls(
+                controller: widget.controller,
+                onSubtitles: subtitles == null
+                    ? null
+                    : () => showSubtitleSheet(context, subtitles),
+                subtitlesOn: subtitles?.selected != null,
+                chapters: chapters?.chapters ?? const [],
+                onChapters: chapters == null || chapters.chapters.isEmpty
+                    ? null
+                    : () => showChapterSheet(
+                        context,
+                        chapters,
+                        player: widget.controller,
+                        position: () => widget.controller.value.position,
+                        onSeek: widget.controller.seekTo,
+                      ),
+                isFullscreen: widget.isFullscreen,
+                onToggleFullscreen: () {
+                  _onControlsInteraction();
+                  widget.onToggleFullscreen();
+                },
+                onInteraction: _onControlsInteraction,
+                trimMode: widget.trimMode,
+                trimStart: widget.trimStart,
+                trimEnd: widget.trimEnd,
+                onTrimStartChanged: widget.onTrimStartChanged,
+                onTrimEndChanged: widget.onTrimEndChanged,
               ),
             ),
-            if (upNext != null && onPlayNext != null)
-              ListenableBuilder(
-                listenable: Listenable.merge([upNext, widget.controller]),
-                builder: (context, _) {
-                  final value = widget.controller.value;
-                  final left = upNext.countdownLeft(
-                    value.position,
-                    value.duration,
-                  );
-                  final next = upNext.next;
-                  if (left == null || next == null) {
-                    return const SizedBox.shrink();
-                  }
-                  return Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 16 + (_controlsVisible ? _controlsHeight : 0),
-                    child: Align(
-                      alignment: Alignment.bottomRight,
+          ),
+          if (upNext != null && onPlayNext != null)
+            ListenableBuilder(
+              listenable: Listenable.merge([upNext, widget.controller]),
+              builder: (context, _) {
+                final value = widget.controller.value;
+                final left = upNext.countdownLeft(
+                  value.position,
+                  value.duration,
+                );
+                final next = upNext.next;
+                if (left == null || next == null) {
+                  return const SizedBox.shrink();
+                }
+                return Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 16 + (_controlsVisible ? _controlsHeight : 0),
+                  child: Align(
+                    alignment: Alignment.bottomRight,
+                    child: ViewerChrome(
+                      hidden: false,
+                      pull: pull,
                       child: UpNextCard(
                         key: const ValueKey('video_up_next_card'),
                         title: next.heading,
@@ -411,11 +438,11 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
                         onCancel: upNext.cancel,
                       ),
                     ),
-                  );
-                },
-              ),
-          ],
-        ),
+                  ),
+                );
+              },
+            ),
+        ],
       ),
     );
   }
