@@ -1577,8 +1577,10 @@ TAILNET_FLUTTER_MOD := packages/tailnet_flutter
 
 .PHONY: test/unit/backend
 test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ## Run unit tests for backend
-	# Generate coverage report for unit tests (excludes integration test packages)
-	$(GO) test -v $(BACKEND_UNIT_PACKAGES) \
+	# Generate coverage report for unit tests (excludes integration test packages).
+	# internal/photos alone takes over nine minutes on a runner, too close to go
+	# test's default of ten per package.
+	$(GO) test -v -timeout 20m $(BACKEND_UNIT_PACKAGES) \
 		-coverprofile=coverage.out \
 		-covermode=atomic
 	# Apply coverage ignore directives
