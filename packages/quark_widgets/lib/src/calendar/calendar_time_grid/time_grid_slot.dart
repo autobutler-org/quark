@@ -98,6 +98,7 @@ class _TimeGridSlotState extends State<TimeGridSlot> {
         // for a screen reader.
         hitTestBehavior: SemanticsHitTestBehavior.transparent,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey(
             'calendar_slot_${CalendarDates.key(widget.start)}_${widget.start.hour}',
           ),

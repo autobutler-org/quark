@@ -163,6 +163,7 @@ class BookGridTile extends StatelessWidget {
             type: MaterialType.transparency,
             borderRadius: radius,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('${keyPrefix}_tile_${book.id}'),
               borderRadius: radius,
               onTap: () => onOpen(book),

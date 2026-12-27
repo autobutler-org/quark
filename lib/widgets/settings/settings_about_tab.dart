@@ -83,6 +83,7 @@ class SettingsAboutTab extends StatelessWidget {
               : Align(
                   alignment: Alignment.centerLeft,
                   child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     onTap: appReleaseUrl == null
                         ? null
                         : () => onOpenReleaseNotes(appReleaseUrl!),

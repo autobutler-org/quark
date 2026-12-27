@@ -59,6 +59,7 @@ class ChatMessageQuote extends StatelessWidget {
       button: onTap != null,
       label: 'Quoted message',
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('message_quote_$replyId'),
         onTap: onTap,
         child: ConstrainedBox(

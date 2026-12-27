@@ -44,6 +44,7 @@ class RecentFileChip extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('recent_file_${file.name}'),
                 onTap: onTap,
                 child: Padding(
@@ -92,6 +93,7 @@ class RecentFileChip extends StatelessWidget {
               Tooltip(
                 message: 'Go to folder',
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('recent_file_folder_${file.name}'),
                   onTap: onFolderTap,
                   child: SizedBox(

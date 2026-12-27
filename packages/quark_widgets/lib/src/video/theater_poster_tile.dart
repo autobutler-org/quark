@@ -66,6 +66,7 @@ class TheaterPosterTile extends StatelessWidget {
         type: MaterialType.transparency,
         borderRadius: radius,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('theater_tile_${item.id}'),
           borderRadius: radius,
           onTap: onTap,

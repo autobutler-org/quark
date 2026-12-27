@@ -34,6 +34,7 @@ class ClassicalMovementRow extends StatelessWidget {
     final duration = movement.duration;
 
     return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('classical_movement_${movement.path}'),
       onTap: () => onTap(movement),
       child: ConstrainedBox(

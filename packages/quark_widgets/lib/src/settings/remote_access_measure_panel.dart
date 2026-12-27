@@ -109,6 +109,7 @@ class RemoteAccessMeasurePanel extends StatelessWidget {
           children: [
             for (final network in networks)
               ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('remote_access_measure_network_${network.id}'),
                 label: Text(network.label),
                 selected: network.id == selectedNetworkId,

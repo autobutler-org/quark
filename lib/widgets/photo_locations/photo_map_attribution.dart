@@ -32,6 +32,7 @@ class PhotoMapAttribution extends StatelessWidget {
             color: tokens.card.withValues(alpha: 0.9),
             borderRadius: BorderRadius.circular(tokens.radiusSm),
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('photo_map_attribution'),
               borderRadius: BorderRadius.circular(tokens.radiusSm),
               onTap: () => launchUrl(

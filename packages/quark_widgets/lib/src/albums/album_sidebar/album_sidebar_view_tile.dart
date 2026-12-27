@@ -60,6 +60,7 @@ class AlbumSidebarViewTile extends StatelessWidget {
     final count = this.count;
 
     return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: rowKey,
       onTap: onTap,
       borderRadius: radius,

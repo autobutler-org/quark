@@ -50,6 +50,7 @@ class PhotoExportChoices<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     ChoiceChip chip(PhotoExportChoice<T> choice) => ChoiceChip(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey(choice.keyName),
       label: Text(choice.label),
       selected: choice.value == selected,

@@ -95,6 +95,7 @@ class BookEditField extends StatelessWidget {
               children: [
                 for (final (i, suggestion) in suggestions.indexed)
                   ActionChip(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: ValueKey('book_edit_${name}_suggestion_$i'),
                     label: Text(suggestion),
                     onPressed: enabled ? () => pick(suggestion) : null,

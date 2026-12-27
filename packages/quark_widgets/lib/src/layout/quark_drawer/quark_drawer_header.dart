@@ -138,6 +138,7 @@ class QuarkDrawerHeader extends StatelessWidget {
 
     return padded(
       InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: const ValueKey('drawer_host_header'),
         onTap: () => _showMenu(context, onSelect),
         child: label,

@@ -216,6 +216,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
             onLongPressHint: compact ? 'Slide $number options' : null,
             excludeSemantics: true,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('slide_thumb_$id'),
               onTap: onSelect,
               borderRadius: BorderRadius.circular(tokens.radiusSm),

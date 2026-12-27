@@ -59,6 +59,7 @@ class ChatBranchChip extends StatelessWidget {
       button: onOpen != null,
       label: branch.hasUnread ? 'Side conversation, new replies' : null,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('message_branch_$messageId'),
         onTap: onOpen,
         borderRadius: BorderRadius.circular(tokens.radiusSm),

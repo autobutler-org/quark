@@ -124,6 +124,7 @@ class BackupStatusBanner extends StatelessWidget {
           ),
           if (pendingLabel != null)
             ActionChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('backup_status_banner_pending'),
               label: Text(pendingLabel!),
               onPressed: onTapPending ?? onTap,

@@ -103,6 +103,12 @@ abstract final class QuarkTheme {
       ),
     );
 
+    // Material shows the pointing hand over its buttons on the web only: a
+    // native app gets the arrow. Quark shows the hand everywhere, over what is
+    // enabled (#5717). What Material gives no theme for (a bare [InkWell], a
+    // chip, a dropdown) sets the same cursor itself.
+    const cursor = WidgetStateMouseCursor.clickable;
+
     return ThemeData(
       brightness: brightness,
       colorScheme: colorScheme,
@@ -175,26 +181,40 @@ abstract final class QuarkTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(tokens.radiusMd),
           ),
-        ).copyWith(side: focusRing(tokens)),
+        ).copyWith(side: focusRing(tokens), mouseCursor: cursor),
       ),
+      elevatedButtonTheme: const ElevatedButtonThemeData(
+        style: ButtonStyle(mouseCursor: cursor),
+      ),
+      segmentedButtonTheme: const SegmentedButtonThemeData(
+        style: ButtonStyle(mouseCursor: cursor),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        mouseCursor: cursor,
+      ),
+      radioTheme: const RadioThemeData(mouseCursor: cursor),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: tokens.secondaryForeground,
-          side: BorderSide(color: tokens.border),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.radiusMd),
-          ),
-        ).copyWith(side: focusRing(tokens, resting: tokens.border)),
+        style:
+            OutlinedButton.styleFrom(
+              foregroundColor: tokens.secondaryForeground,
+              side: BorderSide(color: tokens.border),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+              ),
+            ).copyWith(
+              side: focusRing(tokens, resting: tokens.border),
+              mouseCursor: cursor,
+            ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: tokens.primary,
-        ).copyWith(side: focusRing(tokens)),
+        ).copyWith(side: focusRing(tokens), mouseCursor: cursor),
       ),
       // Material's only focus cue for an icon button is a faint tint, and a
       // bare glyph has no edge for a tint to show against (#2604).
       iconButtonTheme: IconButtonThemeData(
-        style: ButtonStyle(side: focusRing(tokens)),
+        style: ButtonStyle(side: focusRing(tokens), mouseCursor: cursor),
       ),
       dividerTheme: DividerThemeData(color: tokens.border, thickness: 1),
       drawerTheme: DrawerThemeData(backgroundColor: tokens.chrome),
@@ -223,6 +243,7 @@ abstract final class QuarkTheme {
         }),
       ),
       checkboxTheme: CheckboxThemeData(
+        mouseCursor: cursor,
         fillColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return tokens.primary;
           return Colors.transparent;
@@ -249,6 +270,7 @@ abstract final class QuarkTheme {
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
+        mouseCursor: cursor,
         color: tokens.card,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -257,6 +279,7 @@ abstract final class QuarkTheme {
       ),
       menuButtonTheme: MenuButtonThemeData(
         style: ButtonStyle(
+          mouseCursor: cursor,
           // Start, not center: a centered row parks the label in the middle
           // of the menu, away from its icon.
           alignment: AlignmentDirectional.centerStart,

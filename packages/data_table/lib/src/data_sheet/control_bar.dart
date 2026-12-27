@@ -380,6 +380,8 @@ Future<void> _showSortDialog(
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<int>(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
               initialValue: col,
               decoration: const InputDecoration(labelText: 'Column'),
               items: List.generate(
@@ -391,6 +393,8 @@ Future<void> _showSortDialog(
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<bool>(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
               initialValue: ascending,
               decoration: const InputDecoration(labelText: 'Direction'),
               items: const [

@@ -79,6 +79,7 @@ class _PresentationThumbnailTileState extends State<PresentationThumbnailTile> {
       onTap: widget.onTap,
       excludeSemantics: true,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: widget.onTap,
         borderRadius: BorderRadius.circular(tokens.radiusMd),
         child: Padding(

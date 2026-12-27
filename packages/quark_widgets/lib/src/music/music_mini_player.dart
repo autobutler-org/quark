@@ -116,6 +116,7 @@ class MusicMiniPlayer extends StatelessWidget {
                     button: true,
                     label: 'Open player',
                     child: InkWell(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
                       key: const ValueKey('music_mini_player'),
                       onTap: onOpen,
                       child: Padding(

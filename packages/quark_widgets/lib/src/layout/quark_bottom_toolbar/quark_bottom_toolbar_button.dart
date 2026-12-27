@@ -48,6 +48,7 @@ class QuarkBottomToolbarButton extends StatelessWidget {
             message: item.tooltip ?? item.label,
             excludeFromSemantics: true,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('bottom_toolbar_${item.id}'),
               onTap: onTap,
               borderRadius: BorderRadius.circular(tokens.radiusSm),

@@ -46,6 +46,7 @@ class AgendaStripDay extends StatelessWidget {
       // carries its own (#2603).
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(tokens.radiusMd),
         onTap: onTap,
         child: Padding(

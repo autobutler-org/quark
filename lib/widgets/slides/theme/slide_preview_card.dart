@@ -56,6 +56,7 @@ class SlidePreviewCard extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onPressed,
         borderRadius: BorderRadius.circular(tokens.radiusSm),
         child: SizedBox(

@@ -178,48 +178,52 @@ class _QuarkBookScrubberState extends State<QuarkBookScrubber> {
                   onDecrease: previous == null
                       ? null
                       : () => widget.onChapterSelected(previous),
-                  child: GestureDetector(
-                    key: const ValueKey('book_scrubber'),
-                    behavior: HitTestBehavior.opaque,
-                    // The Semantics above speaks for it, chapter by chapter.
-                    excludeFromSemantics: true,
-                    onTapUp: (details) => widget.onSeek(
-                      _fractionAt(
-                        details.localPosition.dx,
-                        constraints.maxWidth,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      key: const ValueKey('book_scrubber'),
+                      behavior: HitTestBehavior.opaque,
+                      // The Semantics above speaks for it, chapter by chapter.
+                      excludeFromSemantics: true,
+                      onTapUp: (details) => widget.onSeek(
+                        _fractionAt(
+                          details.localPosition.dx,
+                          constraints.maxWidth,
+                        ),
                       ),
-                    ),
-                    onHorizontalDragStart: (details) => setState(
-                      () => _drag = _fractionAt(
-                        details.localPosition.dx,
-                        constraints.maxWidth,
+                      onHorizontalDragStart: (details) => setState(
+                        () => _drag = _fractionAt(
+                          details.localPosition.dx,
+                          constraints.maxWidth,
+                        ),
                       ),
-                    ),
-                    onHorizontalDragUpdate: (details) => setState(
-                      () => _drag = _fractionAt(
-                        details.localPosition.dx,
-                        constraints.maxWidth,
+                      onHorizontalDragUpdate: (details) => setState(
+                        () => _drag = _fractionAt(
+                          details.localPosition.dx,
+                          constraints.maxWidth,
+                        ),
                       ),
-                    ),
-                    onHorizontalDragEnd: (_) {
-                      final drag = _drag;
-                      setState(() => _drag = null);
-                      if (drag != null) widget.onSeek(drag);
-                    },
-                    onHorizontalDragCancel: () => setState(() => _drag = null),
-                    child: SizedBox(
-                      height: QuarkBookScrubber.targetSize,
-                      child: CustomPaint(
-                        painter: BookScrubberPainter(
-                          value: shown,
-                          ticks: widget.showTicks
-                              ? widget.chapterStarts
-                              : const [],
-                          trackColor: tokens.border,
-                          fillColor: tokens.primary,
-                          tickColor: tokens.mutedForeground,
-                          thumbColor: tokens.primary,
-                          thumbBorderColor: tokens.card,
+                      onHorizontalDragEnd: (_) {
+                        final drag = _drag;
+                        setState(() => _drag = null);
+                        if (drag != null) widget.onSeek(drag);
+                      },
+                      onHorizontalDragCancel: () =>
+                          setState(() => _drag = null),
+                      child: SizedBox(
+                        height: QuarkBookScrubber.targetSize,
+                        child: CustomPaint(
+                          painter: BookScrubberPainter(
+                            value: shown,
+                            ticks: widget.showTicks
+                                ? widget.chapterStarts
+                                : const [],
+                            trackColor: tokens.border,
+                            fillColor: tokens.primary,
+                            tickColor: tokens.mutedForeground,
+                            thumbColor: tokens.primary,
+                            thumbBorderColor: tokens.card,
+                          ),
                         ),
                       ),
                     ),

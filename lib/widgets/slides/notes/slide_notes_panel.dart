@@ -109,6 +109,7 @@ class _SlideNotesPanelState extends State<SlideNotesPanel> {
             onTap: onToggle,
             excludeSemantics: true,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('slide_notes_toggle'),
               onTap: onToggle,
               child: ConstrainedBox(

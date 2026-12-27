@@ -50,6 +50,7 @@ class EventDetailsPlace extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('event_details_place'),
             onTap: () => open(place),
             borderRadius: radius,

@@ -100,6 +100,7 @@ class _AdjustPhotoDatesDialogState extends State<AdjustPhotoDatesDialog> {
                   (AdjustDatesMode.set, 'Set one date'),
                 ])
                   ChoiceChip(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: ValueKey('adjust_dates_mode_${mode.name}'),
                     label: Text(label),
                     selected: _mode == mode,

@@ -58,13 +58,16 @@ class QuarkPlaybackSpeedMenu extends StatelessWidget {
           ),
       ],
       // A 48dp floor keeps the text button a full touch target.
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Text(
-          '${speed.toStringAsFixed(2)}x',
-          style: textStyle ?? Theme.of(context).textTheme.bodyMedium,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            '${speed.toStringAsFixed(2)}x',
+            style: textStyle ?? Theme.of(context).textTheme.bodyMedium,
+          ),
         ),
       ),
     );

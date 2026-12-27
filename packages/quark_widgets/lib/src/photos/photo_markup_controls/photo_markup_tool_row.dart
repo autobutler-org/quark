@@ -37,6 +37,7 @@ class PhotoMarkupToolRow extends StatelessWidget {
         children: [
           for (final t in PhotoMarkupTool.values)
             ChoiceChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('photo_markup_tool_${t.name}'),
               label: Text(t.label),
               selected: t == tool,

@@ -54,6 +54,7 @@ class ThemeColorSwatch extends StatelessWidget {
       child: Tooltip(
         message: label,
         child: InkResponse(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           radius: 20,
           child: SizedBox.square(

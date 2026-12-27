@@ -139,6 +139,7 @@ class UpcomingEventRow extends StatelessWidget {
       // carries its own, or a screen reader cannot press it (#2603).
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('calendar_upcoming_${item.key}'),
         onTap: onTap,
         child: ConstrainedBox(

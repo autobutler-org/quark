@@ -287,6 +287,7 @@ class ChatOutboxRow extends StatelessWidget {
           children: [
             if (canTapRetry)
               InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('chat_outbox_tap_retry_${item.id}'),
                 onTap: onRetry,
                 borderRadius: BorderRadius.circular(tokens.radiusSm),

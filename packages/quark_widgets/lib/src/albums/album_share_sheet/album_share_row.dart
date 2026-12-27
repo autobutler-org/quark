@@ -103,26 +103,29 @@ class AlbumShareRow extends StatelessWidget {
                         ),
                       ),
                   ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: kMinInteractiveDimension,
-                      minHeight: kMinInteractiveDimension,
-                    ),
-                    child: Center(
-                      widthFactor: 1,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: tokens.spacingXs,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              entry.role.label,
-                              style: theme.textTheme.labelMedium,
-                            ),
-                            const Icon(QuarkIcons.arrow_drop_down, size: 18),
-                          ],
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: kMinInteractiveDimension,
+                        minHeight: kMinInteractiveDimension,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spacingXs,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                entry.role.label,
+                                style: theme.textTheme.labelMedium,
+                              ),
+                              const Icon(QuarkIcons.arrow_drop_down, size: 18),
+                            ],
+                          ),
                         ),
                       ),
                     ),

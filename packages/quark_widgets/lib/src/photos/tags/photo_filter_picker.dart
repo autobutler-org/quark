@@ -93,6 +93,7 @@ class PhotoFilterPicker extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: FilterChip(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('photo_filter_picker_favorites'),
             avatar: const Icon(QuarkIcons.star, size: 16),
             label: const Text('Favorites'),
@@ -124,6 +125,7 @@ class PhotoFilterPicker extends StatelessWidget {
             children: [
               for (final tag in own)
                 FilterChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('photo_filter_picker_tag_${tag.id}'),
                   avatar: const Icon(QuarkIcons.photo_tag, size: 16),
                   label: Text(tag.name, overflow: TextOverflow.ellipsis),

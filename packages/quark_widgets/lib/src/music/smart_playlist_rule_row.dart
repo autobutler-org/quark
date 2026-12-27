@@ -129,6 +129,8 @@ class _SmartPlaylistRuleRowState extends State<SmartPlaylistRuleRow> {
           SizedBox(
             width: 156,
             child: DropdownButtonFormField<SmartPlaylistField>(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('smart_playlist_rule_field_$index'),
               initialValue: rule.field,
               isExpanded: true,
@@ -158,6 +160,8 @@ class _SmartPlaylistRuleRowState extends State<SmartPlaylistRuleRow> {
           SizedBox(
             width: 176,
             child: DropdownButtonFormField<SmartPlaylistOperator>(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('smart_playlist_rule_op_$index'),
               initialValue: activeOp,
               isExpanded: true,
@@ -195,6 +199,8 @@ class _SmartPlaylistRuleRowState extends State<SmartPlaylistRuleRow> {
             SizedBox(
               width: 132,
               child: DropdownButtonFormField<String>(
+                mouseCursor: WidgetStateMouseCursor.clickable,
+                dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('smart_playlist_rule_value_$index'),
                 initialValue: rule.value == 'false' ? 'false' : 'true',
                 isExpanded: true,
@@ -220,6 +226,8 @@ class _SmartPlaylistRuleRowState extends State<SmartPlaylistRuleRow> {
             SizedBox(
               width: 132,
               child: DropdownButtonFormField<String>(
+                mouseCursor: WidgetStateMouseCursor.clickable,
+                dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('smart_playlist_rule_value_$index'),
                 initialValue:
                     const ['1', '2', '3', '4', '5'].contains(rule.value)
@@ -251,6 +259,8 @@ class _SmartPlaylistRuleRowState extends State<SmartPlaylistRuleRow> {
             SizedBox(
               width: 132,
               child: DropdownButtonFormField<String>(
+                mouseCursor: WidgetStateMouseCursor.clickable,
+                dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('smart_playlist_rule_value_$index'),
                 initialValue: _audioFormats.contains(rule.value.toLowerCase())
                     ? rule.value.toLowerCase()

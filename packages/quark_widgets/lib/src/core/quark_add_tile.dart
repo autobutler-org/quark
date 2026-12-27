@@ -52,6 +52,7 @@ class QuarkAddTile extends StatelessWidget {
         message: tooltip,
         excludeFromSemantics: true,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onPressed,
           borderRadius: radius,
           child: CustomPaint(

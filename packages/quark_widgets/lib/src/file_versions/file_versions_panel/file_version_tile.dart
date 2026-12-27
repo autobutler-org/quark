@@ -180,6 +180,7 @@ class FileVersionTile extends StatelessWidget {
           : Colors.transparent,
       borderRadius: BorderRadius.circular(tokens.radiusSm),
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(tokens.radiusSm),
         onTap: onToggleSelect,
         child: row,

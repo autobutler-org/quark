@@ -58,6 +58,7 @@ class QuarkBookCollectionCard extends StatelessWidget {
         type: MaterialType.transparency,
         borderRadius: radius,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('book_collection_${collection.id}'),
           borderRadius: radius,
           onTap: () => onOpen(collection),

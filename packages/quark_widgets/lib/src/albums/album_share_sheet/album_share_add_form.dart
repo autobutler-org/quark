@@ -87,6 +87,8 @@ class _AlbumShareAddFormState extends State<AlbumShareAddForm> {
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<int>(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('album_share_person_picker'),
               value: selected.id,
               isExpanded: true,
@@ -116,6 +118,7 @@ class _AlbumShareAddFormState extends State<AlbumShareAddForm> {
           children: [
             for (final role in AlbumShareRole.values)
               ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('album_share_role_choice_${role.apiValue}'),
                 label: Text(role.label),
                 selected: _role == role,

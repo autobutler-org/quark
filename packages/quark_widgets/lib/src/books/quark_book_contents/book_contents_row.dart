@@ -59,6 +59,7 @@ class BookContentsRow extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: tapKey,
         onTap: onTap,
         child: ConstrainedBox(

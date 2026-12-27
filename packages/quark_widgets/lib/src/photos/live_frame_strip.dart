@@ -314,218 +314,228 @@ class _LiveFrameStripState extends State<LiveFrameStrip> {
                                 ),
                                 count,
                               );
-                        return GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTapDown: movable
-                              ? (d) {
-                                  _focus.requestFocus();
-                                  widget.onScrub(
+                        return MouseRegion(
+                          cursor: movable
+                              ? SystemMouseCursors.click
+                              : MouseCursor.defer,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: movable
+                                ? (d) {
+                                    _focus.requestFocus();
+                                    widget.onScrub(
+                                      _snapped(d.localPosition.dx, width),
+                                    );
+                                  }
+                                : null,
+                            onTapUp: movable
+                                ? (d) => widget.onScrubEnd(
                                     _snapped(d.localPosition.dx, width),
-                                  );
-                                }
-                              : null,
-                          onTapUp: movable
-                              ? (d) => widget.onScrubEnd(
-                                  _snapped(d.localPosition.dx, width),
-                                )
-                              : null,
-                          onHorizontalDragStart: movable
-                              ? (d) {
-                                  setState(() => _dragging = true);
-                                  widget.onScrub(
+                                  )
+                                : null,
+                            onHorizontalDragStart: movable
+                                ? (d) {
+                                    setState(() => _dragging = true);
+                                    widget.onScrub(
+                                      _snapped(d.localPosition.dx, width),
+                                    );
+                                  }
+                                : null,
+                            onHorizontalDragUpdate: movable
+                                ? (d) => widget.onScrub(
                                     _snapped(d.localPosition.dx, width),
-                                  );
-                                }
-                              : null,
-                          onHorizontalDragUpdate: movable
-                              ? (d) => widget.onScrub(
-                                  _snapped(d.localPosition.dx, width),
-                                )
-                              : null,
-                          onHorizontalDragEnd: movable
-                              ? (_) {
-                                  setState(() => _dragging = false);
-                                  widget.onScrubEnd(widget.position);
-                                }
-                              : null,
-                          onHorizontalDragCancel: () =>
-                              setState(() => _dragging = false),
-                          child: SizedBox(
-                            height:
-                                previewHeight +
-                                8 +
-                                LiveFrameStrip.stripHeight +
-                                12,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  top: previewHeight + 8,
-                                  height: LiveFrameStrip.stripHeight,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Row(
-                                      children: [
-                                        for (final (i, tile) in [
-                                          for (var i = 0; i < count; i++)
-                                            (
-                                              i,
-                                              widget.isLoading
-                                                  ? null
-                                                  : widget.tileBuilder(
-                                                      context,
-                                                      i,
-                                                      count,
-                                                    ),
-                                            ),
-                                        ])
-                                          Expanded(
-                                            child: DecoratedBox(
-                                              position:
-                                                  DecorationPosition.foreground,
-                                              decoration: BoxDecoration(
-                                                border: Border.all(
-                                                  color: outline,
-                                                ),
+                                  )
+                                : null,
+                            onHorizontalDragEnd: movable
+                                ? (_) {
+                                    setState(() => _dragging = false);
+                                    widget.onScrubEnd(widget.position);
+                                  }
+                                : null,
+                            onHorizontalDragCancel: () =>
+                                setState(() => _dragging = false),
+                            child: SizedBox(
+                              height:
+                                  previewHeight +
+                                  8 +
+                                  LiveFrameStrip.stripHeight +
+                                  12,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    top: previewHeight + 8,
+                                    height: LiveFrameStrip.stripHeight,
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Row(
+                                        children: [
+                                          for (final (i, tile) in [
+                                            for (var i = 0; i < count; i++)
+                                              (
+                                                i,
+                                                widget.isLoading
+                                                    ? null
+                                                    : widget.tileBuilder(
+                                                        context,
+                                                        i,
+                                                        count,
+                                                      ),
                                               ),
-                                              child: ColoredBox(
-                                                color: tokens.input,
-                                                child: AnimatedSwitcher(
-                                                  duration: fade,
-                                                  switchInCurve: Curves.easeOut,
-                                                  child: SizedBox.expand(
-                                                    key: ValueKey(
-                                                      'tile_${i}_${tile != null}',
+                                          ])
+                                            Expanded(
+                                              child: DecoratedBox(
+                                                position: DecorationPosition
+                                                    .foreground,
+                                                decoration: BoxDecoration(
+                                                  border: Border.all(
+                                                    color: outline,
+                                                  ),
+                                                ),
+                                                child: ColoredBox(
+                                                  color: tokens.input,
+                                                  child: AnimatedSwitcher(
+                                                    duration: fade,
+                                                    switchInCurve:
+                                                        Curves.easeOut,
+                                                    child: SizedBox.expand(
+                                                      key: ValueKey(
+                                                        'tile_${i}_${tile != null}',
+                                                      ),
+                                                      child: tile == null
+                                                          ? null
+                                                          : FittedBox(
+                                                              fit: BoxFit.cover,
+                                                              clipBehavior:
+                                                                  Clip.hardEdge,
+                                                              child: tile,
+                                                            ),
                                                     ),
-                                                    child: tile == null
-                                                        ? null
-                                                        : FittedBox(
-                                                            fit: BoxFit.cover,
-                                                            clipBehavior:
-                                                                Clip.hardEdge,
-                                                            child: tile,
-                                                          ),
                                                   ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                if (!widget.isLoading)
-                                  Positioned(
-                                    left: handleX - 2,
-                                    top: previewHeight + 8,
-                                    width: 4,
-                                    height: LiveFrameStrip.stripHeight,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        // Drawn on frames of a photograph, so
-                                        // fixed white with a dark rim rather
-                                        // than a theme color.
-                                        color: Colors.white,
-                                        border: Border.all(
-                                          color: Colors.black54,
-                                        ),
-                                        borderRadius: BorderRadius.circular(2),
+                                        ],
                                       ),
                                     ),
                                   ),
-                                Positioned(
-                                  left: (handleX - previewWidth / 2).clamp(
-                                    0,
-                                    (width - previewWidth).clamp(0, width),
-                                  ),
-                                  top: 0,
-                                  width: previewWidth,
-                                  height: previewHeight,
-                                  child: IgnorePointer(
-                                    child: AnimatedOpacity(
-                                      opacity: _dragging && previewTile != null
-                                          ? 1
-                                          : 0,
-                                      duration: fade,
-                                      curve: Curves.easeOut,
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(6),
-                                        child: DecoratedBox(
-                                          position:
-                                              DecorationPosition.foreground,
-                                          decoration: BoxDecoration(
-                                            border: Border.all(
-                                              color: Colors.white,
-                                              width: 2,
+                                  if (!widget.isLoading)
+                                    Positioned(
+                                      left: handleX - 2,
+                                      top: previewHeight + 8,
+                                      width: 4,
+                                      height: LiveFrameStrip.stripHeight,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          // Drawn on frames of a photograph, so
+                                          // fixed white with a dark rim rather
+                                          // than a theme color.
+                                          color: Colors.white,
+                                          border: Border.all(
+                                            color: Colors.black54,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            2,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  Positioned(
+                                    left: (handleX - previewWidth / 2).clamp(
+                                      0,
+                                      (width - previewWidth).clamp(0, width),
+                                    ),
+                                    top: 0,
+                                    width: previewWidth,
+                                    height: previewHeight,
+                                    child: IgnorePointer(
+                                      child: AnimatedOpacity(
+                                        opacity:
+                                            _dragging && previewTile != null
+                                            ? 1
+                                            : 0,
+                                        duration: fade,
+                                        curve: Curves.easeOut,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          child: DecoratedBox(
+                                            position:
+                                                DecorationPosition.foreground,
+                                            decoration: BoxDecoration(
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 2,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
                                             ),
-                                            borderRadius: BorderRadius.circular(
-                                              6,
+                                            child: FittedBox(
+                                              fit: BoxFit.cover,
+                                              clipBehavior: Clip.hardEdge,
+                                              child: previewTile,
                                             ),
                                           ),
-                                          child: FittedBox(
-                                            fit: BoxFit.cover,
-                                            clipBehavior: Clip.hardEdge,
-                                            child: previewTile,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (keyPosition != null)
+                                    Positioned(
+                                      key: const ValueKey(
+                                        'live_key_photo_key_marker',
+                                      ),
+                                      left: xOf(keyPosition) - 3,
+                                      top:
+                                          previewHeight +
+                                          8 +
+                                          LiveFrameStrip.stripHeight +
+                                          4,
+                                      width: 6,
+                                      height: 6,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: tokens.primary,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ),
+                                  if (originalPosition != null)
+                                    Positioned(
+                                      key: const ValueKey(
+                                        'live_key_photo_original_marker',
+                                      ),
+                                      left: xOf(originalPosition) - 3,
+                                      top:
+                                          previewHeight +
+                                          8 +
+                                          LiveFrameStrip.stripHeight +
+                                          4,
+                                      width: 6,
+                                      height: 6,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color:
+                                                LiveFrameStrip.frameAt(
+                                                      originalPosition,
+                                                      widget.duration,
+                                                      widget.frameCount,
+                                                    ) ==
+                                                    frame
+                                                ? tokens.primary
+                                                : tokens.mutedForeground,
+                                            width: 1.5,
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                                if (keyPosition != null)
-                                  Positioned(
-                                    key: const ValueKey(
-                                      'live_key_photo_key_marker',
-                                    ),
-                                    left: xOf(keyPosition) - 3,
-                                    top:
-                                        previewHeight +
-                                        8 +
-                                        LiveFrameStrip.stripHeight +
-                                        4,
-                                    width: 6,
-                                    height: 6,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: tokens.primary,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                  ),
-                                if (originalPosition != null)
-                                  Positioned(
-                                    key: const ValueKey(
-                                      'live_key_photo_original_marker',
-                                    ),
-                                    left: xOf(originalPosition) - 3,
-                                    top:
-                                        previewHeight +
-                                        8 +
-                                        LiveFrameStrip.stripHeight +
-                                        4,
-                                    width: 6,
-                                    height: 6,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color:
-                                              LiveFrameStrip.frameAt(
-                                                    originalPosition,
-                                                    widget.duration,
-                                                    widget.frameCount,
-                                                  ) ==
-                                                  frame
-                                              ? tokens.primary
-                                              : tokens.mutedForeground,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         );

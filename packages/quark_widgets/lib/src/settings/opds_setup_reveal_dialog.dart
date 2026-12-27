@@ -137,6 +137,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
                 children: [
                   for (var i = 0; i < addresses.length; i++)
                     ChoiceChip(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
                       key: ValueKey(
                         '${prefix}_address_choice_${addresses[i].kind}_$i',
                       ),
@@ -238,6 +239,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
                 children: [
                   for (var i = 0; i < guides.length; i++)
                     ChoiceChip(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
                       key: ValueKey('${prefix}_guide_tab_$i'),
                       label: Text(guides[i].client),
                       selected: i == guideIndex,

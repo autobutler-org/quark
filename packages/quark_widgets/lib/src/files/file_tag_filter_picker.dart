@@ -101,6 +101,7 @@ class FileTagFilterPicker extends StatelessWidget {
             children: [
               for (final tag in own)
                 FilterChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('file_tag_filter_picker_tag_${tag.id}'),
                   avatar: const Icon(QuarkIcons.photo_tag, size: 16),
                   label: Text(

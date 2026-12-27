@@ -129,6 +129,7 @@ class BackupStatusCard extends StatelessWidget {
               ),
               if (pendingLabel != null)
                 ActionChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('backup_status_pending_${device.id}'),
                   label: Text(pendingLabel),
                   avatar: Icon(

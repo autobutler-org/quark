@@ -40,7 +40,11 @@ class MarkdownLink extends StatelessWidget {
         link: true,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(onTap: () => onTap(href), child: child),
+          // Selectable text shows its own cursor, and takes this one instead.
+          child: DefaultSelectionStyle.merge(
+            mouseCursor: SystemMouseCursors.click,
+            child: GestureDetector(onTap: () => onTap(href), child: child),
+          ),
         ),
       ),
     );

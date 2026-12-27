@@ -40,6 +40,7 @@ class EventPhotoTile extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               onTap: () => onOpen(photo),
               child: ExcludeSemantics(child: thumbnailBuilder(context, photo)),
             ),

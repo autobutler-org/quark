@@ -169,6 +169,7 @@ class FeedLibraryPane extends StatelessWidget {
                     : null,
                 borderRadius: BorderRadius.circular(tokens.radiusMd),
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: view.key,
                   onTap: () => onSelect(view.selection),
                   borderRadius: BorderRadius.circular(tokens.radiusMd),

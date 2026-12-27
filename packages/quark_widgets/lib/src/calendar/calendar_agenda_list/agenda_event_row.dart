@@ -85,6 +85,7 @@ class AgendaEventRow extends StatelessWidget {
       // carries its own (#2603).
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: ConstrainedBox(
           // A one-line all-day row is still a whole finger tall.

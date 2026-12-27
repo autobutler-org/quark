@@ -84,6 +84,7 @@ class ConnectionIndicator extends StatelessWidget {
               : Material(
                   type: MaterialType.transparency,
                   child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     borderRadius: radius,
                     onTap: onTap,
                     child: glyph,

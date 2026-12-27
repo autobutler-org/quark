@@ -148,6 +148,7 @@ class PhotoMarkupControls extends StatelessWidget {
                               selected: c == color,
                               label: 'Color ${i + 1}',
                               child: InkResponse(
+                                mouseCursor: WidgetStateMouseCursor.clickable,
                                 key: ValueKey('photo_markup_color_$i'),
                                 onTap: () => onColorChanged(c),
                                 radius: 22,

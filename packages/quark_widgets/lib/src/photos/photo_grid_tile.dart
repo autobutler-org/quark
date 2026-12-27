@@ -180,7 +180,6 @@ class PhotoGridTile extends StatelessWidget {
       child: QuarkTappable(
         key: ValueKey('photo_tile_${item.id}'),
         onTap: onTap,
-        mouseCursor: selectionMode ? MouseCursor.defer : null,
         child: GestureDetector(
           excludeFromSemantics: true,
           onLongPress: longPressMenu ? null : onLongPress,

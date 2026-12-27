@@ -203,6 +203,7 @@ class _FeedSubscribeDialogState extends State<FeedSubscribeDialog> {
                   children: [
                     for (final folder in widget.existingFolders)
                       ActionChip(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         materialTapTargetSize: MaterialTapTargetSize.padded,
                         label: Text(folder),
                         onPressed: _submitting
@@ -246,6 +247,7 @@ class _FeedSubscribeDialogState extends State<FeedSubscribeDialog> {
                           color: tokens.card,
                           borderRadius: BorderRadius.circular(tokens.radiusSm),
                           child: InkWell(
+                            mouseCursor: WidgetStateMouseCursor.clickable,
                             key: ValueKey('feed_candidate_$i'),
                             onTap: _submitting
                                 ? null

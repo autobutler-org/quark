@@ -108,6 +108,7 @@ class ReaderStyleChip extends StatelessWidget {
                 excludeSemantics: true,
                 onTap: enabled ? onSelect : null,
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   borderRadius: radius,
                   onTap: enabled ? onSelect : null,
                   onLongPress: enabled && hasMenu

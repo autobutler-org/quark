@@ -55,6 +55,7 @@ class ReaderRulerColorRow extends StatelessWidget {
                 excludeSemantics: true,
                 onTap: () => onChanged(choice),
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('reader_ruler_color_${choice.name}'),
                   customBorder: const CircleBorder(),
                   onTap: () => onChanged(choice),

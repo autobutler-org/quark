@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:quark/utils/document_markdown_shortcuts.dart';
 import 'package:quark/utils/editor_shortcuts.dart';
+import 'package:quark/widgets/document_editor/document_checklist_box.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A `QuillEditorConfig.onKeyPressed` handler: non-null stops the event.
@@ -391,6 +392,10 @@ class _DocumentPageFrameState extends State<DocumentPageFrame> {
               pageCs,
               QuarkDocumentLayout.bodyFontSizeOf(context),
             ),
+            // ignore: experimental_member_use
+            customLeadingBlockBuilder: (node, config) => config.lineSize == null
+                ? null
+                : DocumentChecklistBox(config: config),
             customShortcuts: editorNavigationShortcuts(),
             // Type the markdown, get the block — see
             // [documentSpaceShortcuts] for the whole table (#1854).

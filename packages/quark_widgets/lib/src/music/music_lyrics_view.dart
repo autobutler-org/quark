@@ -317,6 +317,7 @@ class _MusicLyricsViewState extends State<MusicLyricsView> {
                                     : 'Jump to ${_formatLyricTime(line.time)}, '
                                           '${line.text.isEmpty ? 'instrumental pause' : line.text}',
                                 child: InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   key: i == _current ? _currentKey : null,
                                   borderRadius: BorderRadius.circular(
                                     tokens.radiusSm,

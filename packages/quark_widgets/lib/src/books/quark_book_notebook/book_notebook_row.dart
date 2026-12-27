@@ -89,6 +89,7 @@ class BookNotebookRow extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('book_notebook_entry_${entry.id}'),
           onTap: canJump ? onSelect : null,
           child: Padding(

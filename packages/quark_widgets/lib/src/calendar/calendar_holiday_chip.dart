@@ -75,6 +75,7 @@ class CalendarHolidayChip extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('calendar_holiday_${holiday.key}'),
           onTap: onTap,
           borderRadius: radius,

@@ -94,6 +94,7 @@ class RawDevelopControls extends StatelessWidget {
                     ? 'Put back the settings Auto replaced'
                     : 'Choose brightness, warmth, and highlights automatically',
                 child: FilterChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: const ValueKey('raw_develop_auto'),
                   avatar: autoLoading
                       ? const QuarkLoader(size: 16)

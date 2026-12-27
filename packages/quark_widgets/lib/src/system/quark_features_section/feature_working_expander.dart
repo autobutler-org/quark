@@ -38,6 +38,7 @@ class FeatureWorkingExpander extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('features_working_toggle'),
             borderRadius: BorderRadius.circular(tokens.radiusMd),
             onTap: onToggle,

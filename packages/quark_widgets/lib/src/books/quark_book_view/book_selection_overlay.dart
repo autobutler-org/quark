@@ -328,6 +328,7 @@ class _NoteMarginMarker extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('book_note_marker_${marker.highlight.id}'),
               onTap: onTap,
               customBorder: const CircleBorder(),

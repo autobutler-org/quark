@@ -51,6 +51,7 @@ class SlideSwatchButton extends StatelessWidget {
       child: Tooltip(
         message: name,
         child: InkResponse(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onPressed,
           radius: 24,
           child: SizedBox.square(

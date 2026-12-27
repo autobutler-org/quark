@@ -92,6 +92,7 @@ class MusicQueueToolbar extends StatelessWidget {
               children: [
                 for (final option in MusicQueueShuffleMode.values)
                   ChoiceChip(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: ValueKey('music_queue_shuffle_mode_${option.name}'),
                     label: Text(option.label),
                     tooltip: option.description,

@@ -28,6 +28,7 @@ class ThemeOption extends StatelessWidget {
       selected: isSelected,
       label: '$label theme${isSelected ? ', selected' : ''}',
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(

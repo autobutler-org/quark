@@ -35,6 +35,7 @@ class TheaterEpisodeRow extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final progress = episode.watched ? null : episode.progress;
     return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('theater_episode_${episode.id}'),
       onTap: onTap,
       child: Padding(

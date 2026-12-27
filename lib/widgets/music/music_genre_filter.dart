@@ -35,9 +35,12 @@ class MusicGenreFilter extends StatelessWidget {
         child: InputChip(
           key: const ValueKey('music_genre_filter'),
           label: Text('Genre: $genre'),
-          deleteIcon: const Icon(
-            QuarkIcons.close,
-            key: ValueKey('music_genre_filter_clear'),
+          deleteIcon: const MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Icon(
+              QuarkIcons.close,
+              key: ValueKey('music_genre_filter_clear'),
+            ),
           ),
           deleteButtonTooltipMessage: 'Show every genre',
           onDeleted: onClear,

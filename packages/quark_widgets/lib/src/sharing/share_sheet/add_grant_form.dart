@@ -91,6 +91,7 @@ class _AddGrantFormState extends State<AddGrantForm> {
             for (final option in AccessLevel.values)
               if (option != AccessLevel.owner || widget.canGrantOwner)
                 ChoiceChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('share_add_level_${option.name}'),
                   label: Text(option.label),
                   selected: option == level,

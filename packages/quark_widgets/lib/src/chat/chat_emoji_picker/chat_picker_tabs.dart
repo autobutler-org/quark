@@ -35,6 +35,7 @@ class ChatPickerTabs extends StatelessWidget {
           selected: selected,
           button: true,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey(stickers ? 'sticker_tab' : 'emoji_tab'),
             // The chosen tab stays a working button for a screen reader; a
             // tap on it changes nothing.

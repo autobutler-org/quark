@@ -47,6 +47,8 @@ class DocumentEditorToolbar extends StatelessWidget {
         iconButtonUnselectedData: IconButtonData(
           color: cs.onSurface,
           style: quill_material.IconButton.styleFrom(
+            enabledMouseCursor: SystemMouseCursors.click,
+            disabledMouseCursor: SystemMouseCursors.basic,
             backgroundColor: cs.onSurface.withValues(alpha: 0.05),
             shape: quill_material.RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(6),
@@ -55,6 +57,8 @@ class DocumentEditorToolbar extends StatelessWidget {
         ),
         iconButtonSelectedData: IconButtonData(
           style: quill_material.IconButton.styleFrom(
+            enabledMouseCursor: SystemMouseCursors.click,
+            disabledMouseCursor: SystemMouseCursors.basic,
             foregroundColor: cs.onPrimary,
             backgroundColor: cs.primary,
             shape: quill_material.RoundedRectangleBorder(
@@ -97,31 +101,41 @@ class DocumentEditorToolbar extends StatelessWidget {
         // `Wrap`, which the scroller's unbounded width holds to one line.
         alignment: Alignment.center,
         child: QuarkToolbarScroller(
-          child: QuillSimpleToolbar(
-            controller: controller,
-            config: QuillSimpleToolbarConfig(
-              toolbarIconAlignment: WrapAlignment.center,
-              buttonOptions: QuillSimpleToolbarButtonOptions(
-                base: baseOptions,
-                indentIncrease: indentSlot(isIncrease: false),
-                indentDecrease: indentSlot(isIncrease: true),
-                selectHeaderStyleDropdownButton:
-                    QuillToolbarSelectHeaderStyleDropdownButtonOptions(
-                      textStyle: TextStyle(color: cs.onSurface, fontSize: 13),
-                    ),
-                backgroundColor: QuillToolbarColorButtonOptions(
-                  customOnPressedCallback: onPickBackgroundColor,
-                ),
+          child: quill_material.MenuButtonTheme(
+            // The heading menu's rows, which take their theme from
+            // package:flutter/material rather than from Quark's.
+            data: quill_material.MenuButtonThemeData(
+              style: quill_material.MenuItemButton.styleFrom(
+                enabledMouseCursor: SystemMouseCursors.click,
+                disabledMouseCursor: SystemMouseCursors.basic,
               ),
-              showFontFamily: false,
-              showFontSize: false,
-              showInlineCode: true,
-              showCodeBlock: true,
-              showQuote: true,
-              showLink: false,
-              showSearchButton: false,
-              showSubscript: false,
-              showSuperscript: false,
+            ),
+            child: QuillSimpleToolbar(
+              controller: controller,
+              config: QuillSimpleToolbarConfig(
+                toolbarIconAlignment: WrapAlignment.center,
+                buttonOptions: QuillSimpleToolbarButtonOptions(
+                  base: baseOptions,
+                  indentIncrease: indentSlot(isIncrease: false),
+                  indentDecrease: indentSlot(isIncrease: true),
+                  selectHeaderStyleDropdownButton:
+                      QuillToolbarSelectHeaderStyleDropdownButtonOptions(
+                        textStyle: TextStyle(color: cs.onSurface, fontSize: 13),
+                      ),
+                  backgroundColor: QuillToolbarColorButtonOptions(
+                    customOnPressedCallback: onPickBackgroundColor,
+                  ),
+                ),
+                showFontFamily: false,
+                showFontSize: false,
+                showInlineCode: true,
+                showCodeBlock: true,
+                showQuote: true,
+                showLink: false,
+                showSearchButton: false,
+                showSubscript: false,
+                showSuperscript: false,
+              ),
             ),
           ),
         ),

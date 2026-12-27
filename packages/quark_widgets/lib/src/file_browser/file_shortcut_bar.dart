@@ -61,6 +61,7 @@ class FileShortcutBar extends StatelessWidget {
         actions: [
           for (final shortcut in shortcuts)
             ActionChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('file_shortcut_${shortcut.id}'),
               avatar: Icon(shortcut.icon, size: 18),
               label: Text(shortcut.label),

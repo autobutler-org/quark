@@ -45,6 +45,7 @@ class ReaderPageSwatch extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: radius,
         onTap: onTap,
         child: SizedBox(

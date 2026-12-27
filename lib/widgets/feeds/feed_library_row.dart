@@ -100,6 +100,7 @@ class FeedLibraryRow extends StatelessWidget {
       color: selected ? tokens.primary.withValues(alpha: 0.12) : null,
       borderRadius: BorderRadius.circular(tokens.radiusMd),
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('feed_row_${feed.id}'),
         onTap: onSelect,
         borderRadius: BorderRadius.circular(tokens.radiusMd),

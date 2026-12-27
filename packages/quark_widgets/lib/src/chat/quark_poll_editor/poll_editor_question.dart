@@ -92,6 +92,7 @@ class PollEditorQuestion extends StatelessWidget {
           children: [
             for (final choice in ChatPollType.values)
               ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey(_key('type_${choice.name}')),
                 label: Text(choice.label),
                 selected: type == choice,

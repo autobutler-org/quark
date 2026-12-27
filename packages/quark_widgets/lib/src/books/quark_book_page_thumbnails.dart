@@ -272,6 +272,7 @@ class _PageThumbnailTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(tokens.radiusMd),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('book_page_thumbnail_$pageNumber'),
           onTap: onTap,
           child: Padding(

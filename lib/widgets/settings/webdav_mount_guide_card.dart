@@ -272,6 +272,7 @@ class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
                 children: [
                   for (final (index, address) in widget.addresses.indexed)
                     ChoiceChip(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
                       key: ValueKey('webdav_server_$index'),
                       label: Text(address.label),
                       selected: address.origin == origin,
@@ -330,6 +331,7 @@ class _WebdavMountGuideCardState extends State<WebdavMountGuideCard> {
               children: [
                 for (final platform in WebdavMountPlatform.values)
                   ChoiceChip(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: ValueKey('webdav_platform_${platform.name}'),
                     label: Text(platform.label),
                     selected: _platform == platform,

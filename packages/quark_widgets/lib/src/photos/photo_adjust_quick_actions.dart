@@ -98,6 +98,7 @@ class PhotoAdjustQuickActions extends StatelessWidget {
                     ? 'Put back the levels Auto replaced'
                     : 'Set the levels from this photo',
                 child: FilterChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: const ValueKey('photo_adjust_auto'),
                   avatar: autoLoading
                       ? const QuarkLoader(size: 16)

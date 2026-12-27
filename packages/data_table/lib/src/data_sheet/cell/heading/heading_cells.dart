@@ -132,24 +132,29 @@ class ColumnHeaderCell extends StatelessWidget {
     final onFilter = this.onFilter;
     return Stack(
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onSelect,
-          child: Container(
-            height: kHeaderHeight,
-            decoration: BoxDecoration(
-              color: headerColor(cs, isSelected, isFiltered: isFiltered),
-              border: Border.all(color: cs.onSurface.withValues(alpha: 0.2)),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: cs.onSurface,
+        MouseRegion(
+          cursor: onSelect != null
+              ? SystemMouseCursors.click
+              : MouseCursor.defer,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onSelect,
+            child: Container(
+              height: kHeaderHeight,
+              decoration: BoxDecoration(
+                color: headerColor(cs, isSelected, isFiltered: isFiltered),
+                border: Border.all(color: cs.onSurface.withValues(alpha: 0.2)),
               ),
-              overflow: TextOverflow.clip,
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
+                ),
+                overflow: TextOverflow.clip,
+              ),
             ),
           ),
         ),
@@ -224,23 +229,28 @@ class RowNumberCell extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Stack(
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onSelect,
-          child: Container(
-            width: kGutterWidth,
-            height: height,
-            decoration: BoxDecoration(
-              color: headerColor(cs, isSelected),
-              border: Border.all(color: cs.onSurface.withValues(alpha: 0.2)),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '$number',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: cs.onSurface,
+        MouseRegion(
+          cursor: onSelect != null
+              ? SystemMouseCursors.click
+              : MouseCursor.defer,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onSelect,
+            child: Container(
+              width: kGutterWidth,
+              height: height,
+              decoration: BoxDecoration(
+                color: headerColor(cs, isSelected),
+                border: Border.all(color: cs.onSurface.withValues(alpha: 0.2)),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                '$number',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: cs.onSurface,
+                ),
               ),
             ),
           ),

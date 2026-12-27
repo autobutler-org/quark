@@ -78,6 +78,7 @@ class ChatStickerGrid extends StatelessWidget {
               return Tooltip(
                 message: sticker.name,
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('sticker_${sticker.id}'),
                   borderRadius: BorderRadius.circular(tokens.radiusLg),
                   onTap: () => onPick(sticker),

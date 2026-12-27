@@ -47,6 +47,7 @@ class LocationClusterMarker extends StatelessWidget {
       label: describeCluster(cluster),
       excludeSemantics: true,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('location_cluster_${cluster.id}'),
         borderRadius: radius,
         onTap: onTap,

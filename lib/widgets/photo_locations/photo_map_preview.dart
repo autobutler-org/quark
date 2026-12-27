@@ -98,6 +98,7 @@ class PhotoMapPreview extends StatelessWidget {
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: const ValueKey('photo_map_preview_open'),
                     onTap: onOpen,
                   ),

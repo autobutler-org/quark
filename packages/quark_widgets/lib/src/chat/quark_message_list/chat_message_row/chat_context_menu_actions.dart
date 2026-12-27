@@ -63,6 +63,7 @@ class ChatContextMenuActions extends StatelessWidget {
                   )
                 else
                   InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: entry.key,
                     onTap: switch (entry.onSelected) {
                       final run? => () => onSelected(run),

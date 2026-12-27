@@ -152,6 +152,7 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
                   children: [
                     for (final preset in widget.presets)
                       ActionChip(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         key: ValueKey('smart_playlist_preset_${preset.id}'),
                         label: Text(preset.label),
                         onPressed: isSaving
@@ -186,6 +187,9 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
                   SizedBox(
                     width: 108,
                     child: DropdownButtonFormField<SmartPlaylistMatchMode>(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
+                      dropdownMenuItemMouseCursor:
+                          WidgetStateMouseCursor.clickable,
                       key: const ValueKey('smart_playlist_match_mode'),
                       initialValue: draft.matchMode,
                       isExpanded: true,
@@ -279,6 +283,9 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
                   SizedBox(
                     width: 180,
                     child: DropdownButtonFormField<SmartPlaylistSortField>(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
+                      dropdownMenuItemMouseCursor:
+                          WidgetStateMouseCursor.clickable,
                       key: const ValueKey('smart_playlist_sort_field'),
                       initialValue: draft.sortField,
                       isExpanded: true,
@@ -307,6 +314,9 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
                     SizedBox(
                       width: 144,
                       child: DropdownButtonFormField<SmartPlaylistSortOrder>(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
+                        dropdownMenuItemMouseCursor:
+                            WidgetStateMouseCursor.clickable,
                         key: const ValueKey('smart_playlist_sort_order'),
                         initialValue: draft.sortOrder,
                         isExpanded: true,

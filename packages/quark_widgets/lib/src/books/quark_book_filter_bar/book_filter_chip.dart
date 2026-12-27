@@ -33,6 +33,7 @@ class BookFilterChip extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final color = selected ? tokens.primary : tokens.secondaryForeground;
     return ChoiceChip(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       avatar: icon == null ? null : Icon(icon, size: 18, color: color),
       label: Text(label),
       selected: selected,

@@ -88,6 +88,7 @@ class CalendarSearchHolidaySection extends StatelessWidget {
                       ? null
                       : () => onHolidayTap!(item),
                   child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: ValueKey('calendar_search_holiday_${item.key}'),
                     onTap: onHolidayTap == null
                         ? null

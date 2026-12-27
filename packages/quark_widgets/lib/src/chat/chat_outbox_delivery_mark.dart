@@ -127,6 +127,7 @@ class ChatOutboxDeliveryMark extends StatelessWidget {
     final tap = onTap;
     if (tap == null) return row;
     return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('chat_outbox_delivery_tap_$id'),
       onTap: tap,
       borderRadius: BorderRadius.circular(tokens.radiusSm),

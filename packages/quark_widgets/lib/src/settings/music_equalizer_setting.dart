@@ -89,6 +89,7 @@ class MusicEqualizerSetting extends StatelessWidget {
               children: [
                 for (final p in EqualizerPreset.values)
                   ChoiceChip(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: ValueKey('settings_music_eq_preset_${p.name}'),
                     label: Text(p.label),
                     selected: p == preset,

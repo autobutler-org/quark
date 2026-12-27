@@ -251,6 +251,7 @@ class _MonthDayCellState extends State<MonthDayCell> {
         child: Material(
           color: background,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('calendar_day_$key'),
             onTap: widget.onTap,
             onLongPress: widget.onLongPress,

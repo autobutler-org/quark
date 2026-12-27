@@ -30,6 +30,7 @@ class TripRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('trip_${item.id}'),
       onTap: onOpen,
       borderRadius: BorderRadius.circular(tokens.radiusMd),

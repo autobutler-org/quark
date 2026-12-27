@@ -29,6 +29,8 @@ class PhotoOffsetDropdown extends StatelessWidget {
         ? PhotoDates.offsets
         : ([...PhotoDates.offsets, value]..sort());
     return DropdownButtonFormField<int>(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
       initialValue: value,
       decoration: InputDecoration(labelText: label),
       isExpanded: true,

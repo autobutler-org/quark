@@ -56,6 +56,7 @@ class QuarkBrandButton extends StatelessWidget {
           container: true,
           button: true,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('brand_button'),
             onTap: onTap,
             borderRadius: radius,

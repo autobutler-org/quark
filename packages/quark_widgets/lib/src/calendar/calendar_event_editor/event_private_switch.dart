@@ -37,6 +37,7 @@ class EventPrivateSwitch extends StatelessWidget {
       spacing: 4,
       children: [
         InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: enabled ? () => onChanged!(!value) : null,
           borderRadius: BorderRadius.circular(tokens.radiusSm),
           child: Row(

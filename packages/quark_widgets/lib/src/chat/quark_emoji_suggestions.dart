@@ -82,6 +82,7 @@ class QuarkEmojiSuggestions extends StatelessWidget {
           children: [
             for (final suggestion in suggestions)
               InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('emoji_suggestion_${suggestion.shortcode}'),
                 onTap: () => onSelect(suggestion),
                 child: Container(

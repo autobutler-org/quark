@@ -138,6 +138,7 @@ class AlbumGridTile extends StatelessWidget {
           type: MaterialType.transparency,
           borderRadius: radius,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('music_album_$albumKey'),
             borderRadius: radius,
             onTap: () => onTap(albumKey),

@@ -73,6 +73,7 @@ class ReviewWindowPicker extends StatelessWidget {
       children: [
         if (allowOff)
           ChoiceChip(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('review_window_off'),
             label: const Text('Not used'),
             selected: days == null,
@@ -80,6 +81,7 @@ class ReviewWindowPicker extends StatelessWidget {
           ),
         for (final choice in offered)
           ChoiceChip(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('review_window_$choice'),
             label: Text(labelFor(choice)),
             selected: days == choice,
