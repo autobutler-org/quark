@@ -1096,7 +1096,7 @@ download/frontend/android/play-apk: check/build-name ## Download Play-signed uni
 # rather than www.gstatic.com; web/flutter_bootstrap.js does the same for fonts
 # (#4216). check/frontend/web/offline then fails the build on any Google host left.
 build/frontend/web: internal/server/public/stub.txt generate/frontend/sbom ## Build web app
-	flutter build web --$(FLUTTER_BUILD_MODE) --no-web-resources-cdn $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+	flutter build web --$(FLUTTER_BUILD_MODE) --wasm --no-web-resources-cdn $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
 	cp -R ./build/web/. ./internal/server/public/
 	$(MAKE) check/frontend/web/offline
 

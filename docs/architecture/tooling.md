@@ -45,6 +45,9 @@ engine's fallback fonts at `web/fonts/`, which carries the Noto files the app's 
 engine asks for. `check/frontend/web/offline` fails the build when anything else names a Google host, or when a
 Flutter upgrade moves the engine's fonts away from the ones bundled.
 
+It also passes `--wasm`, so the build holds the app twice (#5718): as WebAssembly, which Chrome, Edge and other
+Chromium browsers run, and as JavaScript, which Flutter's loader picks for Firefox and Safari.
+
 ## Running locally
 
 | Target                      | Serves                                                   |
