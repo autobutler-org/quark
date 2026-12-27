@@ -34,25 +34,6 @@ func itemOf(fill byte) vault.ItemFields {
 	return vault.ItemFields{Ciphertext: bytes.Repeat([]byte{fill}, 40), Nonce: bytes.Repeat([]byte{fill}, 24), FormatVersion: 1}
 }
 
-// onEachBackend runs test against a SQLite database, and against PostgreSQL
-// under `make test/db/postgres`, each with two accounts, bob and carol.
-func onEachBackend(t *testing.T, test func(t *testing.T, database *db.DatabaseSqlc, bob, carol int64)) {
-	t.Run("sqlite", func(t *testing.T) {
-		database := dbtest.NewDB(t)
-		bob, carol := addAccounts(t, database)
-		test(t, database, bob, carol)
-	})
-	t.Run("postgres", func(t *testing.T) {
-		database, err := db.ConnectToPostgres(dbtest.PostgresURL(t))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = database.Db.Close() })
-		bob, carol := addAccounts(t, database)
-		test(t, database, bob, carol)
-	})
-}
-
 // addAccounts adds bob and carol and returns their ids.
 func addAccounts(t *testing.T, database *db.DatabaseSqlc) (int64, int64) {
 	t.Helper()
@@ -125,10 +106,8 @@ func TestValidateItem(t *testing.T) {
 // TestKey creates, re-wraps and reads an account's vault key, and never lets
 // a second create replace it.
 func TestKey(t *testing.T) {
-	onEachBackend(t, testKey)
-}
-
-func testKey(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
+	database := dbtest.NewDB(t)
+	bob, carol := addAccounts(t, database)
 	ctx := context.Background()
 	q := database.Queries
 
@@ -170,10 +149,8 @@ func testKey(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
 // TestItems drives an account's items, and checks another account reads
 // every one of them as not found.
 func TestItems(t *testing.T) {
-	onEachBackend(t, testItems)
-}
-
-func testItems(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
+	database := dbtest.NewDB(t)
+	bob, carol := addAccounts(t, database)
 	ctx := context.Background()
 	q := database.Queries
 
@@ -236,10 +213,8 @@ func testItems(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
 
 // TestDeleteVault removes one account's items and key and leaves another's.
 func TestDeleteVault(t *testing.T) {
-	onEachBackend(t, testDeleteVault)
-}
-
-func testDeleteVault(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
+	database := dbtest.NewDB(t)
+	bob, carol := addAccounts(t, database)
 	ctx := context.Background()
 	q := database.Queries
 	for _, user := range []int64{bob, carol} {
@@ -283,15 +258,11 @@ func TestPublishChanged(t *testing.T) {
 	}
 }
 
+// TestCreateItemConcurrent creates items from many goroutines at once to verify
+// concurrent vault writes complete cleanly without transient transaction errors.
 func TestCreateItemConcurrent(t *testing.T) {
-	onEachBackend(t, testCreateItemConcurrent)
-}
-
-// testCreateItemConcurrent creates items from many goroutines at once. On
-// SQLite a transaction that reads before it writes fails with SQLITE_BUSY the
-// moment another writer commits in between, which was a 500 on a vault item
-// create that happened to land beside any other write.
-func testCreateItemConcurrent(t *testing.T, database *db.DatabaseSqlc, bob, carol int64) {
+	database := dbtest.NewDB(t)
+	bob, carol := addAccounts(t, database)
 	ctx := context.Background()
 	for _, user := range []int64{bob, carol} {
 		if _, err := vault.CreateKey(vault.CreateKeyParams{Ctx: ctx, Queries: database.Queries, UserID: user, Key: keyOf(1)}); err != nil {

@@ -114,8 +114,8 @@ most directly, run with `-count=1` because Go's test cache cannot see the databa
 - **The packages that lean on the database** (`pkg/util/sqlutil`, `pkg/util/searchutil`, `pkg/backup`,
   `pkg/util/authutil`, `internal/chat`, `internal/music`, `internal/photos`, `internal/vault`).
 
-CI runs the target in `test.yml`'s `test-postgres` job, against a service container with the same image and
-credentials as `compose.yaml`.
+In CI, `test.yml`'s `test-backend-suite` job runs the full backend suite against a PostgreSQL service container
+with the same image and credentials as `compose.yaml`.
 
 [`sql/queries/AGENTS.md`](../../sql/queries/AGENTS.md) has the rules for writing a query, and
 [`internal/db/AGENTS.md`](../../internal/db/AGENTS.md) the rules for migrations.
