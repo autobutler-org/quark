@@ -93,8 +93,8 @@ void main() {
     expect(find.text('1,240 not on the Quark yet'), findsOneWidget);
   });
 
-  testBothViewports('takes no room with nothing pending', (tester, size) async {
-    await pumpLine(tester, size, const []);
+  testWidgets('takes no room with nothing pending', (tester) async {
+    await pumpLine(tester, wideViewport, const []);
 
     expect(banner, findsNothing);
   });

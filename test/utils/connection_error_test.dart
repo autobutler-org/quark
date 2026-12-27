@@ -11,59 +11,37 @@ import 'package:quark/utils/connection_error.dart';
 /// bug on the Quark; calling an unreachable Quark a server error is the raw
 /// socket dump this replaced. Both directions are pinned here.
 void main() {
-  group('is unreachable', () {
-    test('a refused connection, as package:http reports it', () {
-      // What IOClient throws once it has folded the SocketException in.
-      expect(
-        isQuarkUnreachableError(
-          http.ClientException(
-            'Connection refused',
-            Uri.parse('https://quark.local$apiBasePath/health'),
-          ),
+  test('classifies unreachable and non-unreachable errors', () {
+    final cases = <(String, Object, bool)>[
+      (
+        'refused connection (IOClient)',
+        http.ClientException(
+          'Connection refused',
+          Uri.parse('https://quark.local$apiBasePath/health'),
         ),
-        isTrue,
-      );
-    });
-
-    test("the browser's opaque network error", () {
-      expect(
-        isQuarkUnreachableError(
-          http.ClientException(
-            'XMLHttpRequest error.',
-            Uri.parse('https://quark.local$apiBasePath/health'),
-          ),
+        true,
+      ),
+      (
+        'browser opaque network error',
+        http.ClientException(
+          'XMLHttpRequest error.',
+          Uri.parse('https://quark.local$apiBasePath/health'),
         ),
-        isTrue,
-      );
-    });
+        true,
+      ),
+      ('timeout', TimeoutException('no response'), true),
+      ('server HTTP status', Exception('Failed to fetch health (500)'), false),
+      ('expired session', const UnauthorizedException(), false),
+      (
+        'invalid response format',
+        const FormatException('Invalid health format'),
+        false,
+      ),
+      ('app bug', StateError('bad state'), false),
+    ];
 
-    test('a request that was accepted and then never answered', () {
-      expect(isQuarkUnreachableError(TimeoutException('no response')), isTrue);
-    });
-  });
-
-  group('is not unreachable', () {
-    test('a status code the Quark itself returned', () {
-      // Every service raises a plain Exception for a non-2xx response.
-      expect(
-        isQuarkUnreachableError(Exception('Failed to fetch health (500)')),
-        isFalse,
-      );
-    });
-
-    test('an expired session', () {
-      expect(isQuarkUnreachableError(const UnauthorizedException()), isFalse);
-    });
-
-    test('a response body that did not parse', () {
-      expect(
-        isQuarkUnreachableError(const FormatException('Invalid health format')),
-        isFalse,
-      );
-    });
-
-    test('a bug in the app', () {
-      expect(isQuarkUnreachableError(StateError('bad state')), isFalse);
-    });
+    for (final (label, error, expected) in cases) {
+      expect(isQuarkUnreachableError(error), expected, reason: label);
+    }
   });
 }

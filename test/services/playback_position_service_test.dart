@@ -34,6 +34,9 @@ void main() {
       'deviceSerial': 'USB1',
     });
     expect(state.position, const Duration(seconds: 4));
+    expect(state.duration, const Duration(seconds: 10));
+    expect(state.watched, isFalse);
+    expect(state.updatedAt, DateTime.utc(2026, 10, 10, 9, 30));
   });
 
   test('save puts the position and adopts the state as stored', () async {
@@ -74,6 +77,9 @@ void main() {
       'watched': false,
     });
     expect(state.watched, isFalse);
+    expect(state.position, Duration.zero);
+    expect(state.duration, Duration.zero);
+    expect(state.updatedAt, isNull);
   });
 
   test('listInProgress asks for a capped list and reads each video', () async {
@@ -186,6 +192,85 @@ void main() {
     expect(manifest.isFolder, isTrue);
     expect(manifest.tracks.single.relPath, 'Audiobooks/Dune/01.mp3');
     expect(manifest.chapters.single.title, 'Chapter 1');
+  });
+
+  group('theater (#4709)', () {
+    test('reads films, shows, seasons and episodes with their state', () async {
+      answer(200, {
+        'libraries': [
+          {'kind': 'movies', 'deviceSerial': '', 'relPath': 'Movies'},
+        ],
+        'movies': [
+          {
+            'deviceSerial': '',
+            'relPath': 'Movies/Heist (2019)/heist.mkv',
+            'name': 'heist.mkv',
+            'state': {
+              'positionMs': 60000,
+              'durationMs': 120000,
+              'watched': false,
+            },
+            'title': 'Heist',
+            'year': 2019,
+            'posterRelPath': 'Movies/Heist (2019)/poster.jpg',
+          },
+        ],
+        'shows': [
+          {
+            'title': 'Harbor',
+            'deviceSerial': 'USB1',
+            'relPath': 'TV/Harbor',
+            'seasons': [
+              {
+                'number': 1,
+                'episodes': [
+                  {
+                    'deviceSerial': 'USB1',
+                    'relPath': 'TV/Harbor/Season 1/Harbor S01E01.mkv',
+                    'name': 'Harbor S01E01.mkv',
+                    'state': {
+                      'positionMs': 0,
+                      'durationMs': 0,
+                      'watched': true,
+                    },
+                    'number': 1,
+                    'title': 'Pilot',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      final theater = await PlaybackPositionService.theater();
+
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '$apiBasePath/playback/theater');
+      final heist = theater.movies.single;
+      expect(heist.title, 'Heist');
+      expect(heist.year, 2019);
+      expect(heist.posterRelPath, 'Movies/Heist (2019)/poster.jpg');
+      expect(heist.video.id, 'Movies/Heist (2019)/heist.mkv');
+      expect(heist.video.state.position, const Duration(minutes: 1));
+
+      final harbor = theater.shows.single;
+      expect(harbor.posterRelPath, '');
+      final pilot = harbor.episodes.single;
+      expect(pilot.number, 1);
+      expect(pilot.title, 'Pilot');
+      expect(pilot.video.state.watched, isTrue);
+      expect(pilot.video.id, 'USB1:TV/Harbor/Season 1/Harbor S01E01.mkv');
+    });
+
+    test('an empty answer is an empty theater', () async {
+      answer(200, const <String, Object>{});
+
+      final theater = await PlaybackPositionService.theater();
+
+      expect(theater.movies, isEmpty);
+      expect(theater.shows, isEmpty);
+    });
   });
 
   for (final (name, call) in <(String, Future<Object?> Function())>[

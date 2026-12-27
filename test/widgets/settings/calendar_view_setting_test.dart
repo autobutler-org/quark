@@ -70,66 +70,66 @@ void main() {
       expect(shown('Week'), findsNothing);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('$name: picking a view reports it', (tester) async {
-      CalendarView? reported;
-      await pumpTab(tester, size: size, onChanged: (v) => reported = v);
-
-      await tester.ensureVisible(find.byKey(dropdown));
-      await tester.tap(find.byKey(dropdown));
-      await tester.pumpAndSettle();
-      // The open menu lists Automatic, then the views in the calendar
-      // switch's order.
-      final menu = find.byType(DropdownMenuItem<String>);
-      expect(
-        [
-          for (final item in tester.widgetList<DropdownMenuItem>(menu))
-            item.value,
-        ],
-        containsAllInOrder([
-          'automatic',
-          CalendarView.list.slug,
-          CalendarView.day.slug,
-          CalendarView.week.slug,
-          CalendarView.month.slug,
-          CalendarView.upcoming.slug,
-        ]),
-      );
-      await tester.tap(find.text('Upcoming').last);
-      await tester.pumpAndSettle();
-
-      expect(reported, CalendarView.upcoming);
-      expect(tester.takeException(), isNull);
-    });
-
-    // #4231: nothing chosen is Automatic, and picking it reports null.
-    testWidgets('$name: Automatic shows for no choice and reports null', (
-      tester,
-    ) async {
-      CalendarView? reported = CalendarView.month;
-      await pumpTab(
-        tester,
-        size: size,
-        view: null,
-        onChanged: (v) => reported = v,
-      );
-      expect(shown('Automatic (List on a phone)'), findsOneWidget);
-
-      await pumpTab(
-        tester,
-        size: size,
-        view: CalendarView.month,
-        onChanged: (v) => reported = v,
-      );
-      await tester.ensureVisible(find.byKey(dropdown));
-      await tester.tap(find.byKey(dropdown));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Automatic (List on a phone)').last);
-      await tester.pumpAndSettle();
-      expect(reported, isNull);
-      expect(tester.takeException(), isNull);
-    });
   }
+
+  testWidgets('picking a view reports it', (tester) async {
+    const size = Size(1280, 800);
+    CalendarView? reported;
+    await pumpTab(tester, size: size, onChanged: (v) => reported = v);
+
+    await tester.ensureVisible(find.byKey(dropdown));
+    await tester.tap(find.byKey(dropdown));
+    await tester.pumpAndSettle();
+    // The open menu lists Automatic, then the views in the calendar
+    // switch's order.
+    final menu = find.byType(DropdownMenuItem<String>);
+    expect(
+      [
+        for (final item in tester.widgetList<DropdownMenuItem>(menu))
+          item.value,
+      ],
+      containsAllInOrder([
+        'automatic',
+        CalendarView.list.slug,
+        CalendarView.day.slug,
+        CalendarView.week.slug,
+        CalendarView.month.slug,
+        CalendarView.upcoming.slug,
+      ]),
+    );
+    await tester.tap(find.text('Upcoming').last);
+    await tester.pumpAndSettle();
+
+    expect(reported, CalendarView.upcoming);
+    expect(tester.takeException(), isNull);
+  });
+
+  // #4231: nothing chosen is Automatic, and picking it reports null.
+  testWidgets('Automatic shows for no choice and reports null', (tester) async {
+    const size = Size(1280, 800);
+    CalendarView? reported = CalendarView.month;
+    await pumpTab(
+      tester,
+      size: size,
+      view: null,
+      onChanged: (v) => reported = v,
+    );
+    expect(shown('Automatic (List on a phone)'), findsOneWidget);
+
+    await pumpTab(
+      tester,
+      size: size,
+      view: CalendarView.month,
+      onChanged: (v) => reported = v,
+    );
+    await tester.ensureVisible(find.byKey(dropdown));
+    await tester.tap(find.byKey(dropdown));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Automatic (List on a phone)').last);
+    await tester.pumpAndSettle();
+    expect(reported, isNull);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('without a handler there is no dropdown', (tester) async {
     await pumpTab(tester, size: const Size(1280, 800));

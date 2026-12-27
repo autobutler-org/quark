@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/account_request_decision.dart';
 import 'package:quark/services/account_request_history_service.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/utils/error_text.dart';
@@ -41,6 +42,20 @@ void main() {
     expect(decisions.map((d) => d.username), ['eli', 'grace']);
     expect(decisions.map((d) => d.approved), [false, true]);
     expect(decisions.first.decidedBy, 'ada');
+    expect(decisions.first.decidedAt.isUtc, isFalse);
+    expect(
+      decisions.first.decidedAt,
+      DateTime.utc(2026, 10, 9, 11, 23, 39).toLocal(),
+    );
+  });
+
+  test('missing fields fall back rather than throw', () {
+    final decision = AccountRequestDecision.fromJson(const {});
+
+    expect(decision.username, '');
+    expect(decision.approved, isFalse);
+    expect(decision.decidedBy, '');
+    expect(decision.decidedAt, DateTime.fromMillisecondsSinceEpoch(0));
   });
 
   test('an empty history is an empty list', () async {

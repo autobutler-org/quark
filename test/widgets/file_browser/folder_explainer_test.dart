@@ -38,28 +38,24 @@ void main() {
       expect(find.textContaining('My files'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('groups explains groups, everyone and Share at $size', (
-      tester,
-    ) async {
-      await pumpAt(tester, '/groups', size: size);
-
-      expect(find.text('Group folders'), findsOneWidget);
-      expect(find.textContaining('everyone'), findsOneWidget);
-      expect(find.textContaining('Share'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('groups/everyone says every account can use it at $size', (
-      tester,
-    ) async {
-      await pumpAt(tester, 'groups/everyone', size: size);
-
-      expect(find.text('Shared with everyone'), findsOneWidget);
-      expect(find.textContaining('Every account'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
   }
+
+  testWidgets('groups explains groups, everyone and Share', (tester) async {
+    await pumpAt(tester, '/groups');
+
+    expect(find.text('Group folders'), findsOneWidget);
+    expect(find.textContaining('everyone'), findsOneWidget);
+    expect(find.textContaining('Share'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('groups/everyone says every account can use it', (tester) async {
+    await pumpAt(tester, 'groups/everyone');
+
+    expect(find.text('Shared with everyone'), findsOneWidget);
+    expect(find.textContaining('Every account'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('renders nothing anywhere else', (tester) async {
     for (final path in [

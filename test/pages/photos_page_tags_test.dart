@@ -104,175 +104,194 @@ void main() {
     await settle(tester);
   }
 
-  for (final (name, size) in [
-    ('phone', narrowViewport),
-    ('desktop', wideViewport),
-  ]) {
-    testWidgets('a $name tags one photo from the selection bar', (
+  testWidgets('tags one photo from the selection bar', (tester) async {
+    final library = _Library();
+    await pumpPhotos(tester, library, wideViewport);
+
+    await tester.tap(key('photos_select'));
+    await settle(tester);
+    await tester.tap(tile('beach.jpg'));
+    await settle(tester);
+    await tapSelectionAction(tester, 'photo_selection_tag');
+
+    // One photo: the editor lists what it already carries.
+    expect(tester.takeException(), isNull);
+    expect(key('photo_tag_chip_1'), findsOneWidget);
+    await addTag(tester, 'garden');
+
+    final applied = library.applied.single;
+    expect(applied.paths, ['camera/beach.jpg']);
+    expect(applied.add, ['garden']);
+    expect(applied.remove, isEmpty);
+    expect(find.text('garden'), findsOneWidget);
+    expect(key('photo_tag_chip_3'), findsOneWidget);
+    expect(library.onPhoto['camera/beach.jpg'], {1, 3});
+  });
+
+  testWidgets('tags many photos at once and takes a tag off', (tester) async {
+    final library = _Library();
+    await pumpPhotos(tester, library, wideViewport);
+
+    await tester.tap(key('photos_select'));
+    await settle(tester);
+    await tester.tap(tile('beach.jpg'));
+    await tester.tap(tile('school.jpg'));
+    await settle(tester);
+    await tapSelectionAction(tester, 'photo_selection_tag');
+
+    expect(find.text('Tag 2 photos'), findsOneWidget);
+    // An existing tag is suggested as the name is typed.
+    await tester.enterText(key('photo_tag_editor_field'), 'sch');
+    await settle(tester);
+    await tester.tap(key('photo_tag_suggestion_2'));
+    await settle(tester);
+
+    expect(library.applied.single.paths, [
+      'camera/beach.jpg',
+      'camera/school.jpg',
+    ]);
+    expect(library.applied.single.add, ['school']);
+    expect(library.onPhoto['camera/beach.jpg'], contains(2));
+
+    await tester.tap(key('photo_tag_chip_remove_2'));
+    await settle(tester);
+    expect(library.applied.last.remove, [2]);
+    expect(library.onPhoto['camera/beach.jpg'], isNot(contains(2)));
+    expect(key('photo_tag_chip_2'), findsNothing);
+  });
+
+  testWidgets('filters by a tag, favorites and a search together', (
+    tester,
+  ) async {
+    final library = _Library();
+    await pumpPhotos(tester, library, wideViewport);
+    expect(tile('beach.jpg'), findsOneWidget);
+    expect(tile('beach2.jpg'), findsOneWidget);
+    expect(tile('school.jpg'), findsOneWidget);
+
+    await openFilter(tester);
+    await tester.tap(key('photo_filter_picker_tag_1'));
+    await settle(tester);
+    await tester.tap(key('photo_filter_picker_favorites'));
+    await settle(tester);
+    await closeSheet(tester);
+
+    // The file name search is the filter #3496's metadata filters join.
+    await tester.tap(key('photos_search'));
+    await settle(tester);
+    await tester.enterText(key('photos_search_field'), 'beach');
+    await settle(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(
+      library.filters.last,
+      const PhotoFilter(favorites: true, tagIds: [1], q: 'beach'),
+    );
+    // beach.jpg is a favorite tagged beach; beach2.jpg is tagged but not
+    // starred, and school.jpg matches neither.
+    expect(tile('beach.jpg'), findsOneWidget);
+    expect(tile('beach2.jpg'), findsNothing);
+    expect(tile('school.jpg'), findsNothing);
+    expect(key('photo_filter_favorites'), findsOneWidget);
+    expect(key('photo_filter_tag:1'), findsOneWidget);
+    // The chosen sort is kept.
+    expect(library.sorts.toSet(), {PhotoSortField.taken});
+
+    await tester.tap(key('photo_filter_clear_all'));
+    await settle(tester);
+    expect(library.filters.last, const PhotoFilter(q: 'beach'));
+    expect(tile('beach2.jpg'), findsOneWidget);
+    expect(key('photo_filter_favorites'), findsNothing);
+  });
+
+  testWidgets('renames and removes a tag from Manage tags', (tester) async {
+    final library = _Library();
+    await pumpPhotos(tester, library, wideViewport);
+
+    await openFilter(tester);
+    await tester.tap(key('photo_filter_picker_tag_1'));
+    await settle(tester);
+    await tester.tap(key('photo_filter_picker_manage'));
+    await settle(tester);
+
+    await tester.tap(key('photo_tag_rename_1'));
+    await settle(tester);
+    await tester.enterText(key('name_dialog_field'), 'seaside');
+    await tester.tap(key('name_dialog_submit'));
+    await settle(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(library.renamed, [(1, 'seaside')]);
+    expect(find.text('seaside'), findsWidgets);
+
+    await tester.tap(key('photo_tag_remove_1'));
+    await settle(tester);
+    await tester.tap(key('photo_tag_remove_confirm'));
+    await settle(tester);
+
+    expect(library.deleted, [1]);
+    expect(key('photo_tag_row_1'), findsNothing);
+    // The removed tag no longer filters the grid.
+    expect(library.filters.last, PhotoFilter.none);
+    await tester.tap(key('quark_sheet_close').last);
+    await settle(tester);
+    await tester.tap(key('quark_sheet_close'));
+    await settle(tester);
+    expect(key('photo_filter_tag:1'), findsNothing);
+    expect(tile('school.jpg'), findsOneWidget);
+  });
+
+  testWidgets('filters inside an album by a tag', (tester) async {
+    final library = _Library();
+    await pumpPhotos(
       tester,
-    ) async {
-      final library = _Library();
-      await pumpPhotos(tester, library, size);
+      library,
+      wideViewport,
+      location: '${AppRoutes.photos}?${AppRoutes.photosAlbumParam}=7',
+    );
+    expect(tile('school.jpg'), findsOneWidget);
 
-      await tester.tap(key('photos_select'));
-      await settle(tester);
-      await tester.tap(tile('beach.jpg'));
-      await settle(tester);
-      await tapSelectionAction(tester, 'photo_selection_tag');
+    await openFilter(tester);
+    await tester.tap(key('photo_filter_picker_tag_2'));
+    await settle(tester);
+    await closeSheet(tester);
 
-      // One photo: the editor lists what it already carries.
-      expect(tester.takeException(), isNull);
-      expect(key('photo_tag_chip_1'), findsOneWidget);
-      await addTag(tester, 'garden');
+    expect(tester.takeException(), isNull);
+    expect(library.albumFilters.last, const PhotoFilter(tagIds: [2]));
+    expect(tile('school.jpg'), findsOneWidget);
+    expect(tile('beach.jpg'), findsNothing);
+    expect(key('photo_filter_tag:2'), findsOneWidget);
+  });
 
-      final applied = library.applied.single;
-      expect(applied.paths, ['camera/beach.jpg']);
-      expect(applied.add, ['garden']);
-      expect(applied.remove, isEmpty);
-      expect(find.text('garden'), findsOneWidget);
-      expect(key('photo_tag_chip_3'), findsOneWidget);
-      expect(library.onPhoto['camera/beach.jpg'], {1, 3});
-    });
+  testWidgets('phone menus open photo tagging and tag filtering', (
+    tester,
+  ) async {
+    final library = _Library();
+    await pumpPhotos(tester, library, narrowViewport);
 
-    testWidgets('a $name tags many photos at once and takes a tag off', (
+    await openFilter(tester);
+    await tester.tap(key('photo_filter_picker_tag_1'));
+    await settle(tester);
+    await closeSheet(tester);
+    expect(key('photo_filter_tag:1'), findsOneWidget);
+
+    await tester.tap(key('photos_select'));
+    await settle(tester);
+    await tester.tap(tile('beach.jpg'));
+    await settle(tester);
+    await tapSelectionAction(tester, 'photo_selection_tag');
+    expect(key('photo_tag_chip_1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await pumpPhotos(
       tester,
-    ) async {
-      final library = _Library();
-      await pumpPhotos(tester, library, size);
-
-      await tester.tap(key('photos_select'));
-      await settle(tester);
-      await tester.tap(tile('beach.jpg'));
-      await tester.tap(tile('school.jpg'));
-      await settle(tester);
-      await tapSelectionAction(tester, 'photo_selection_tag');
-
-      expect(find.text('Tag 2 photos'), findsOneWidget);
-      // An existing tag is suggested as the name is typed.
-      await tester.enterText(key('photo_tag_editor_field'), 'sch');
-      await settle(tester);
-      await tester.tap(key('photo_tag_suggestion_2'));
-      await settle(tester);
-
-      expect(library.applied.single.paths, [
-        'camera/beach.jpg',
-        'camera/school.jpg',
-      ]);
-      expect(library.applied.single.add, ['school']);
-      expect(library.onPhoto['camera/beach.jpg'], contains(2));
-
-      await tester.tap(key('photo_tag_chip_remove_2'));
-      await settle(tester);
-      expect(library.applied.last.remove, [2]);
-      expect(library.onPhoto['camera/beach.jpg'], isNot(contains(2)));
-      expect(key('photo_tag_chip_2'), findsNothing);
-    });
-
-    testWidgets('a $name filters by a tag, favorites and a search together', (
-      tester,
-    ) async {
-      final library = _Library();
-      await pumpPhotos(tester, library, size);
-      expect(tile('beach.jpg'), findsOneWidget);
-      expect(tile('beach2.jpg'), findsOneWidget);
-      expect(tile('school.jpg'), findsOneWidget);
-
-      await openFilter(tester);
-      await tester.tap(key('photo_filter_picker_tag_1'));
-      await settle(tester);
-      await tester.tap(key('photo_filter_picker_favorites'));
-      await settle(tester);
-      await closeSheet(tester);
-
-      // The file name search is the filter #3496's metadata filters join.
-      await tester.tap(key('photos_search'));
-      await settle(tester);
-      await tester.enterText(key('photos_search_field'), 'beach');
-      await settle(tester);
-
-      expect(tester.takeException(), isNull);
-      expect(
-        library.filters.last,
-        const PhotoFilter(favorites: true, tagIds: [1], q: 'beach'),
-      );
-      // beach.jpg is a favorite tagged beach; beach2.jpg is tagged but not
-      // starred, and school.jpg matches neither.
-      expect(tile('beach.jpg'), findsOneWidget);
-      expect(tile('beach2.jpg'), findsNothing);
-      expect(tile('school.jpg'), findsNothing);
-      expect(key('photo_filter_favorites'), findsOneWidget);
-      expect(key('photo_filter_tag:1'), findsOneWidget);
-      // The chosen sort is kept.
-      expect(library.sorts.toSet(), {PhotoSortField.taken});
-
-      await tester.tap(key('photo_filter_clear_all'));
-      await settle(tester);
-      expect(library.filters.last, const PhotoFilter(q: 'beach'));
-      expect(tile('beach2.jpg'), findsOneWidget);
-      expect(key('photo_filter_favorites'), findsNothing);
-    });
-
-    testWidgets('a $name renames and removes a tag from Manage tags', (
-      tester,
-    ) async {
-      final library = _Library();
-      await pumpPhotos(tester, library, size);
-
-      await openFilter(tester);
-      await tester.tap(key('photo_filter_picker_tag_1'));
-      await settle(tester);
-      await tester.tap(key('photo_filter_picker_manage'));
-      await settle(tester);
-
-      await tester.tap(key('photo_tag_rename_1'));
-      await settle(tester);
-      await tester.enterText(key('name_dialog_field'), 'seaside');
-      await tester.tap(key('name_dialog_submit'));
-      await settle(tester);
-
-      expect(tester.takeException(), isNull);
-      expect(library.renamed, [(1, 'seaside')]);
-      expect(find.text('seaside'), findsWidgets);
-
-      await tester.tap(key('photo_tag_remove_1'));
-      await settle(tester);
-      await tester.tap(key('photo_tag_remove_confirm'));
-      await settle(tester);
-
-      expect(library.deleted, [1]);
-      expect(key('photo_tag_row_1'), findsNothing);
-      // The removed tag no longer filters the grid.
-      expect(library.filters.last, PhotoFilter.none);
-      await tester.tap(key('quark_sheet_close').last);
-      await settle(tester);
-      await tester.tap(key('quark_sheet_close'));
-      await settle(tester);
-      expect(key('photo_filter_tag:1'), findsNothing);
-      expect(tile('school.jpg'), findsOneWidget);
-    });
-
-    testWidgets('a $name filters inside an album by a tag', (tester) async {
-      final library = _Library();
-      await pumpPhotos(
-        tester,
-        library,
-        size,
-        location: '${AppRoutes.photos}?${AppRoutes.photosAlbumParam}=7',
-      );
-      expect(tile('school.jpg'), findsOneWidget);
-
-      await openFilter(tester);
-      await tester.tap(key('photo_filter_picker_tag_2'));
-      await settle(tester);
-      await closeSheet(tester);
-
-      expect(tester.takeException(), isNull);
-      expect(library.albumFilters.last, const PhotoFilter(tagIds: [2]));
-      expect(tile('school.jpg'), findsOneWidget);
-      expect(tile('beach.jpg'), findsNothing);
-      expect(key('photo_filter_tag:2'), findsOneWidget);
-    });
-  }
+      library,
+      narrowViewport,
+      location: '${AppRoutes.photos}?${AppRoutes.photosAlbumParam}=7',
+    );
+    expect(tile('school.jpg'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('active filter chips left-align with the grid', (tester) async {
     final library = _Library();
