@@ -22,6 +22,7 @@ import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
+import 'package:quark/controllers/computer_background_controller.dart';
 import 'package:quark/controllers/computer_backup_scheduler.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/albums_cache.dart';
@@ -46,6 +47,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
+import 'package:quark/services/computer_background.dart';
 import 'package:quark/services/download_notices.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/instant_chat_service_channel.dart';
@@ -67,7 +69,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/probe_bootstrap.dart';
 
 /// Runs the app with every uncaught error recorded in the app log on this device's own disk (#1822).
-void main() => AppLog.instance.guard(_run);
+///
+/// The Linux app is given [ComputerBackground.argument] when it starts at login
+/// to back up folders without a window (#5578).
+void main(List<String> args) => AppLog.instance.guard(
+  () => _run(isHidden: args.contains(ComputerBackground.argument)),
+);
 
 /// Where the phone starts the app when it wakes it in the background to back
 /// up photos and no screen is open: `PhoneBackupBackground.swift` on iOS
@@ -140,7 +147,7 @@ void vaultAutofillSaveBackgroundMain() => AppLog.instance.guard(() async {
 /// Neither wait is open-ended (#2066): settings slower than [StartupConfig.settingsGrace] get a [StartupLoader]
 /// painted meanwhile, and the first frame is held for at most [StartupConfig.firstFrameMaxHold]. A [StartupTrace]
 /// times each step and logs where the time before the first frame went.
-Future<void> _run() async {
+Future<void> _run({bool isHidden = false}) async {
   final trace = StartupTrace();
   AppLog.instance.info('App started');
   usePathUrlStrategy();
@@ -167,6 +174,14 @@ Future<void> _run() async {
     ),
   );
   await trace.step('services', _startServices);
+  // Without a window the pages would only cost memory and requests.
+  void show(bool isVisible) =>
+      runApp(isVisible ? const QuarkApp() : const SizedBox.shrink());
+  ComputerBackgroundController.instance.start(
+    isHidden: isHidden,
+    onVisible: show,
+  );
+  if (isHidden) return show(false);
   deferFirstFrameUntilRouted(
     binding,
     router.routerDelegate,

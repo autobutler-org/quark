@@ -41,6 +41,7 @@ void main() {
     ComputerBackupQuestion? question,
     List<String> skipped = const [],
     bool showSkipped = false,
+    bool? keepsRunning,
     String? error,
   }) async {
     final events = <String>[];
@@ -68,6 +69,9 @@ void main() {
           onStop: () => events.add('stop'),
           skipped: skipped,
           onShowSkipped: showSkipped ? () => events.add('skipped') : null,
+          keepsRunning: keepsRunning,
+          onKeepsRunningChanged: (on) => events.add('keep running $on'),
+          onQuit: () => events.add('quit'),
           error: error,
         ),
       ),
@@ -90,6 +94,7 @@ void main() {
       skipped: const ['3 folders of files that apps can make again skipped.'],
       showSkipped: true,
       question: question,
+      keepsRunning: true,
       error: 'That folder is already being backed up.',
     );
     expect(tester.takeException(), isNull);
@@ -143,6 +148,31 @@ void main() {
       'skipped',
       'now',
     ]);
+  });
+
+  testWidgets('offers to go on with the window closed', (tester) async {
+    await pump(tester);
+    expect(key('keep_running'), findsNothing);
+    expect(key('quit'), findsNothing);
+
+    final events = await pump(tester, keepsRunning: false);
+    expect(key('quit'), findsNothing);
+    final toggle = find.descendant(
+      of: key('keep_running'),
+      matching: find.byType(Switch),
+    );
+    await tap(tester, toggle);
+    expect(events, ['keep running true']);
+  });
+
+  testWidgets('while it goes on, says so and can be quit', (tester) async {
+    final events = await pump(tester, keepsRunning: true);
+    expect(
+      find.textContaining('keeps running when you close its window'),
+      findsOneWidget,
+    );
+    await tap(tester, key('quit'));
+    expect(events, ['quit']);
   });
 
   testWidgets('with no folder there is nothing to back up yet', (tester) async {

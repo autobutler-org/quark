@@ -27,7 +27,8 @@ import 'settings_row.dart';
 /// the status, `computer_backup_question`, `computer_backup_accept` and
 /// `computer_backup_decline` on the question, `computer_backup_now`,
 /// `computer_backup_stop`, `computer_backup_show_skipped`,
-/// `computer_backup_show_deleted`, those of [BackupStatusCard] and
+/// `computer_backup_show_deleted`, `computer_backup_keep_running` and
+/// `computer_backup_quit`, those of [BackupStatusCard] and
 /// `computer_backup_error`.
 ///
 /// ```dart
@@ -48,6 +49,9 @@ class ComputerBackupPanel extends StatelessWidget {
   const ComputerBackupPanel({
     required this.enabled,
     this.onEnabledChanged,
+    this.keepsRunning,
+    this.onKeepsRunningChanged,
+    this.onQuit,
     this.folders = const [],
     this.onRemoveFolder,
     this.shortcuts = const {},
@@ -77,6 +81,17 @@ class ComputerBackupPanel extends StatelessWidget {
 
   /// Called with the new value when the switch is flipped. Null disables it.
   final ValueChanged<bool>? onEnabledChanged;
+
+  /// Whether the app keeps running, and backing up, with its window closed
+  /// (#5578). Null leaves the switch out, where that is not offered.
+  final bool? keepsRunning;
+
+  /// Called with the new value when that switch is flipped. Null disables it.
+  final ValueChanged<bool>? onKeepsRunningChanged;
+
+  /// Called by **Quit Quark**, shown while [keepsRunning] is true. Null
+  /// disables it.
+  final VoidCallback? onQuit;
 
   /// The folders being backed up.
   final List<ComputerBackupFolderItem> folders;
@@ -162,6 +177,7 @@ class ComputerBackupPanel extends StatelessWidget {
     final deviceName = this.deviceName;
     final question = this.question;
     final summary = this.summary;
+    final keepsRunning = this.keepsRunning;
     final error = this.error;
     final gap = SizedBox(height: tokens.spacingSm);
 
@@ -244,6 +260,34 @@ class ComputerBackupPanel extends StatelessWidget {
             ),
           ],
           const Divider(height: 1),
+          if (keepsRunning != null) ...[
+            SettingsRow.toggle(
+              key: const ValueKey('computer_backup_keep_running'),
+              title: const Text('Keep backing up when Quark is closed'),
+              subtitle: const Text(
+                'Quark also starts by itself, without a window, when you log '
+                'in to this computer.',
+              ),
+              value: keepsRunning,
+              onChanged: onKeepsRunningChanged,
+            ),
+            if (keepsRunning) ...[
+              Text(
+                'Quark keeps running when you close its window. To see it, '
+                'open Quark again. To stop it, choose Quit Quark.',
+                style: muted,
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  key: const ValueKey('computer_backup_quit'),
+                  onPressed: onQuit,
+                  child: const Text('Quit Quark'),
+                ),
+              ),
+            ],
+            const Divider(height: 1),
+          ],
           gap,
           if (summary != null && !isBusy && question == null) ...[
             BackupStatusCard(device: summary, onRetryAll: onRetryAll),

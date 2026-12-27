@@ -18,4 +18,12 @@ G_DECLARE_FINAL_TYPE(MyApplication,
  */
 MyApplication* my_application_new();
 
+/**
+ * my_application_should_retry:
+ *
+ * Returns: whether another version of Quark made room for this one, so that a
+ * new #MyApplication should be run.
+ */
+gboolean my_application_should_retry(MyApplication* self);
+
 #endif  // FLUTTER_MY_APPLICATION_H_

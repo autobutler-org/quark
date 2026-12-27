@@ -3,8 +3,8 @@
 <!-- cspell:ignore crdownload opdownload inotify UPower venv pycache CACHEDIR pyvenv rebuildable -->
 
 **Status: Accepted, partly built** (#5573, part of #5562): the Linux app backs up chosen folders on **Back up now**
-(#5574) and by itself while it runs (#5575), and every device shows how it stands (#5579). Running with the window
-closed (#5578), and macOS and Windows (#5580) do not exist yet. The owner answered the three
+(#5574) and by itself while it runs (#5575), also with its window closed when the person chooses that (#5578), and every
+device shows how it stands (#5579). macOS and Windows (#5580) do not exist yet. The owner answered the three
 [questions](#what-the-owner-decided) on 2026-12-26. The work is in the tickets under [Tickets](#tickets).
 
 ## The problem
@@ -161,7 +161,7 @@ file.
   seconds. If it changes while being sent, the SHA-256 check refuses it and it is tried again later.
 - **A full scan** at start, after waking from sleep, and every 6 hours, because folder watching misses events. Only
   files whose size or time changed are read again.
-- **With the window closed** when the person turns that on (#5578).
+- **With the window closed** when the person turns that on (#5578). See [below](#with-the-window-closed).
 
 On Linux, Dart's `Directory.watch` does not watch subfolders, so each one needs its own watch and the system limits how
 many there are. When the limit is reached the app gives its watches back, since other programs share the limit, scans
@@ -170,6 +170,23 @@ is looked up by its path, so one saved file does not read every folder: with 100
 the watches took half a second, a scan that found nothing to send about one, and one changed file under 50 ms.
 
 **Stop** also stops the runs that start by themselves, until **Back up now** or until the app is started again.
+
+### With the window closed
+
+**Keep backing up when Quark is closed** is off until chosen, and works only while folder backup is on.
+
+- **Closing the window hides it.** The app goes on without its pages: only the backup runs. Opening Quark again shows
+  the window of the one that is running, since the app is one instance per login session.
+- **A desktop notification says it is running**, with **Open Quark** and **Quit Quark**. Settings has **Quit Quark** as
+  well. A tray icon was not used because GNOME shows none, and GNOME's own list of background apps holds only sandboxed
+  ones. The notification at login is a quiet one.
+- **Quark starts at login** from `org.autobutler.quark.desktop` in `$XDG_CONFIG_HOME/autostart`, with `--background` for
+  no window. The entry names the AppImage file itself, not the folder it is mounted at, and is put right at each start,
+  so it follows an AppImage that was moved or updated once Quark has been opened from its new place. It is removed when
+  either setting is turned off or the person logs out of the Quark.
+- **An update takes over.** Opening another version while an old one runs without a window makes the old one exit.
+- **Not offered in the quark-de session**, where Quark always runs and is started again when it exits. The entry carries
+  `NotShowIn=Quark` for a computer that has both.
 
 ### Network and battery
 

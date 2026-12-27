@@ -298,6 +298,20 @@ abstract final class ComputerBackupText {
       '${n == 1 ? "It isn't" : "They aren't"} copied again unless '
       '${n == 1 ? 'it changes' : 'they change'}.';
 
+  /// The notice that Quark goes on with its window closed (#5578).
+  static const String runningTitle = 'Quark is still backing up';
+
+  /// See [runningTitle].
+  static const String runningBody =
+      'The window is closed, but new and changed files in your folders are '
+      'still copied to your Quark. To stop that, choose Quit Quark.';
+
+  /// The notice's button that shows the window again.
+  static const String open = 'Open Quark';
+
+  /// The button that ends Quark, on the notice and in Settings.
+  static const String quit = 'Quit Quark';
+
   /// The title of the list of files deleted on the Quark.
   static const String deletedTitle = 'Deleted on your Quark';
 

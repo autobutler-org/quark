@@ -286,6 +286,9 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// Names the Quark and account whose settings are open, null before one is.
   String? get accountKey => _openKey;
 
+  /// Whether the signed-in account's settings have been read.
+  bool get isLoaded => _ledger != null;
+
   /// Whether a run is going, also one [status] says nothing about.
   bool get isRunning => _current != null;
 
@@ -455,6 +458,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       debugPrint('[computer_backup_controller.dart] Photos not told: $e');
     }
   }
+
+  /// Makes Quark keep running with its window closed, or no longer (#5578).
+  Future<void> setKeepRunning(bool keepRunning) =>
+      _save(_settings.copyWith(keepRunning: keepRunning));
 
   /// Asks [pick] which storage device the backup goes to. What is on the old
   /// one stays there, and the next run copies everything to the new one,

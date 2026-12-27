@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/computer_background_controller.dart';
 import 'package:quark/controllers/computer_backup_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart'
     show PhoneBackupDevicePicker;
@@ -35,10 +36,19 @@ import 'package:quark_widgets/quark_widgets.dart';
 class ComputerBackupSection extends StatefulWidget {
   /// Creates the section over [controller],
   /// [ComputerBackupController.instance] unless a test passes its own.
-  const ComputerBackupSection({super.key, this.controller, this.pickDevice});
+  const ComputerBackupSection({
+    super.key,
+    this.controller,
+    this.background,
+    this.pickDevice,
+  });
 
   /// The controller the section reads and drives.
   final ComputerBackupController? controller;
+
+  /// Keeps the app running with its window closed (#5578),
+  /// [ComputerBackgroundController.instance] unless a test passes its own.
+  final ComputerBackgroundController? background;
 
   /// Asks which storage device to use. A test passes its own; null opens
   /// the **Upload to device** sheet.
@@ -53,6 +63,8 @@ class ComputerBackupSection extends StatefulWidget {
 class ComputerBackupSectionState extends State<ComputerBackupSection> {
   late final ComputerBackupController _controller =
       widget.controller ?? ComputerBackupController.instance;
+  late final ComputerBackgroundController _background =
+      widget.background ?? ComputerBackgroundController.instance;
   String? _error;
 
   @override
@@ -325,6 +337,9 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
               ),
           ],
           onRemoveFolder: _removeFolder,
+          keepsRunning: _background.isSupported ? settings.keepRunning : null,
+          onKeepsRunningChanged: _controller.setKeepRunning,
+          onQuit: _background.quit,
           shortcuts: {
             for (final shortcut in _controller.shortcuts.keys)
               shortcut.name: _shortcutLabels[shortcut]!,

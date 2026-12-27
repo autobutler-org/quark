@@ -10390,6 +10390,10 @@ final List<GalleryEntry> registry = [
         onShowSkipped: () => log('ComputerBackupPanel.onShowSkipped'),
         onShowDeleted: () => log('ComputerBackupPanel.onShowDeleted'),
         onBackUpNow: () => log('ComputerBackupPanel.onBackUpNow'),
+        keepsRunning: true,
+        onKeepsRunningChanged: (on) =>
+            log('ComputerBackupPanel.onKeepsRunningChanged($on)'),
+        onQuit: () => log('ComputerBackupPanel.onQuit'),
       ),
     ),
   ),
