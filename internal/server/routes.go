@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/cast"
 	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/computers"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/favorites"
 	"github.com/autobutler-org/quark/internal/feeds"
@@ -363,6 +364,10 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			IOSemaphore:  deps.IOSemaphore,
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
+		}),
+		computers.NewRouter(computers.Deps{
+			Database:    deps.Database,
+			VFSRegistry: deps.VFSRegistry,
 		}),
 		files.NewTagsRouter(files.TagsDeps{
 			Database:     deps.Database,

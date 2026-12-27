@@ -112,6 +112,7 @@ var (
 		"photo_backup_devices",
 		"photo_backup_uploads",
 		"photo_imports",
+		"computer_backups",
 	}
 )
 
@@ -205,8 +206,12 @@ func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (Libra
 			"photo_imports": {"user_id", "device_serial", "rel_path"},
 		},
 		// A phone that backed up here since keeps the uploads it recorded,
-		// so it does not send them again.
-		keepKeys: map[string][]string{"photo_backup_devices": {"user_id", "client_id"}},
+		// so it does not send them again. A computer that reported here since
+		// said something newer than the backup's.
+		keepKeys: map[string][]string{
+			"photo_backup_devices": {"user_id", "client_id"},
+			"computer_backups":     {"user_id", "client_id"},
+		},
 	})
 	if err != nil {
 		return LibraryImportResult{}, err

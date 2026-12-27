@@ -1177,3 +1177,33 @@ func TestNameList(t *testing.T) {
 		}
 	}
 }
+
+// A restore brings back the computers an account had, and one that reported
+// here since keeps its newer report (#5579).
+func TestImportLibrary_ComputerBackups(t *testing.T) {
+	ctx := context.Background()
+	const add = `INSERT INTO computer_backups (user_id, client_id, name, backup_enabled, target_serial, files_backed_up,
+			files_left, files_failed, files_deleted_on_quark, folders, folders_missing, folders_unreadable, reported_at, created_at)
+		SELECT id, $1, $2, TRUE, '', 1, 0, 0, 0, 1, 0, 0, NOW(), NOW() FROM users WHERE username = 'alice'`
+	put := func(database *sql.DB, clientID, name string) {
+		t.Helper()
+		if _, err := database.Exec(add, clientID, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := dbtest.NewDB(t)
+	addTestUsers(t, src.Db, "alice")
+	put(src.Db, "computer-1", "old report")
+	put(src.Db, "computer-2", "only in the backup")
+	dumpDir := exportDatabaseForTest(t, src.Db)
+
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "alice")
+	put(live.Db, "computer-1", "new report")
+	if _, err := ImportLibrary(ctx, live.Db, dumpDir); err != nil {
+		t.Fatalf("ImportLibrary: %v", err)
+	}
+	if got := queryString(t, live.Db, `SELECT string_agg(name, ', ' ORDER BY client_id) FROM computer_backups`); got != "new report, only in the backup" {
+		t.Errorf("computers after the restore = %q", got)
+	}
+}
