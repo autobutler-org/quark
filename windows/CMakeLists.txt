@@ -53,6 +53,11 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# The app ships media_kit's audio-only libraries, for music. media_kit_video would
+# take them for the video ones and look for ANGLE headers they do not carry, so
+# build it as the no-op it has for that case until the video libraries land (#5678).
+set(MEDIA_KIT_LIBS_AVAILABLE OFF)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
