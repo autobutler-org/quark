@@ -1,0 +1,121 @@
+# cspell:ignore provisionprofile
+name: macOS Release
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to App Store Connect. Uncheck to build and verify only."
+        required: false
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      upload:
+        required: false
+        type: boolean
+        default: true
+    # None is required: scripts/macos-ci-signing.bash skips what has no secrets.
+    secrets:
+      MACOS_DIST_CERTS_P12_BASE64:
+        required: false
+      MACOS_DIST_CERTS_PASSWORD:
+        required: false
+      MACOS_PROVISIONING_PROFILE_BASE64:
+        required: false
+      MACOS_DEVELOPER_ID_CERT_P12_BASE64:
+        required: false
+      MACOS_DEVELOPER_ID_CERT_PASSWORD:
+        required: false
+      APP_STORE_CONNECT_KEY_ID:
+        required: false
+      APP_STORE_CONNECT_ISSUER_ID:
+        required: false
+      APP_STORE_CONNECT_PRIVATE_KEY:
+        required: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release-macos:
+    # The runner and Xcode build-macos in build.yml uses.
+    runs-on: xcode-27
+    # Notarization alone may wait 30 minutes on Apple.
+    timeout-minutes: 90
+    env:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The version comes from the most recent tag, and the default checkout has none.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Xcode
+        uses: ./.github/actions/setup-xcode
+
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+
+      - name: Setup GNU make
+        uses: ./.github/actions/setup-gnu-make
+
+      # packages/tailnet_flutter's build hook needs Go and fails without it.
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Prepare code signing
+        id: signing
+        env:
+          MACOS_DIST_CERTS_P12_BASE64: ${{ secrets.MACOS_DIST_CERTS_P12_BASE64 }}
+          MACOS_DIST_CERTS_PASSWORD: ${{ secrets.MACOS_DIST_CERTS_PASSWORD }}
+          MACOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}
+          MACOS_DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_CERT_P12_BASE64 }}
+          MACOS_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_CERT_PASSWORD }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: ./scripts/macos-ci-signing.bash
+
+      # Asks App Store Connect for the next build number, which release-ios.yml explains.
+      - name: Build the Mac App Store package
+        if: steps.signing.outputs.app_store == 'true'
+        run: make build/frontend/macos/pkg
+
+      - name: Build the app
+        if: steps.signing.outputs.app_store != 'true'
+        run: make build/frontend/macos
+
+      - name: Publish to App Store Connect
+        if: inputs.upload && steps.signing.outputs.app_store == 'true'
+        run: make publish/frontend/macos
+
+      # Without a Developer ID certificate this still proves the app packages.
+      - name: Build the disk image
+        env:
+          MACOS_UNSIGNED: ${{ steps.signing.outputs.developer_id != 'true' && '1' || '' }}
+        run: make build/frontend/macos/dmg MACOS_SKIP_BUILD=1
+
+      # For testers. The disk image is not attached to the GitHub release: the Mac App
+      # Store is how the app reaches everyone else (docs/design/desktop-app.md).
+      - name: Upload the packages
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-release
+          path: build/macos-release/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          rm -rf ~/.appstoreconnect/private_keys ~/.config/quark/macos-app-store.provisionprofile
+          security delete-keychain ~/Library/Keychains/quark-signing.keychain-db || true

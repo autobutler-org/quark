@@ -425,6 +425,10 @@ jobs:
       - name: Build [macos]
         run: |
           make build/frontend/macos
+      # The packaging release-macos.yml does, without its certificates.
+      - name: Package [macos]
+        run: |
+          make build/frontend/macos/dmg MACOS_SKIP_BUILD=1 MACOS_UNSIGNED=1
       - name: Test [macos]
         run: |
           make test/unit/frontend/macos
