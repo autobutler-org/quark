@@ -413,6 +413,7 @@ export 'src/models/chat_pinned_item.dart';
 export 'src/models/chat_saved_item.dart';
 export 'src/models/chat_schedule_preset.dart';
 export 'src/models/chat_permission_preset.dart';
+export 'src/models/chat_plan_item.dart';
 export 'src/models/chat_poll_answer.dart';
 export 'src/models/chat_poll_draft.dart';
 export 'src/models/chat_poll_item.dart';

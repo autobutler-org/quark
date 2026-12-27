@@ -9716,6 +9716,57 @@ final List<GalleryEntry> registry = [
               onExport: () => log('QuarkPollCard.onExport'),
             ),
           ),
+          for (final (id, plan) in [
+            (
+              'plan',
+              ChatPlanItem(
+                title: 'Picnic',
+                time: (
+                  start: DateTime(2026, 11, 8, 13),
+                  end: DateTime(2026, 11, 8, 15),
+                  allDay: false,
+                ),
+                location: 'Riverside Park',
+                movedFrom: (
+                  start: DateTime(2026, 11, 7, 13),
+                  end: DateTime(2026, 11, 7, 15),
+                  allDay: false,
+                ),
+                names: const [
+                  ['ada', 'bob'],
+                  ['cy'],
+                ],
+              ),
+            ),
+            (
+              'plan_canceled',
+              ChatPlanItem(
+                title: 'Yard sale',
+                time: (
+                  start: DateTime(2026, 11, 14),
+                  end: DateTime(2026, 11, 15),
+                  allDay: true,
+                ),
+                isCanceled: true,
+              ),
+            ),
+          ])
+            SizedBox(
+              width: 340,
+              child: QuarkPollCard(
+                id: id,
+                poll: ChatPollItem(
+                  prompt: 'Are you coming?',
+                  options: const ['Coming', 'Maybe', "Can't"],
+                  counts: plan.isCanceled ? const [] : const [2, 1, 0],
+                  responseCount: plan.isCanceled ? 0 : 3,
+                  allowChange: true,
+                  plan: plan,
+                ),
+                onAnswer: answer,
+                onOpenPlan: () => log('QuarkPollCard.onOpenPlan'),
+              ),
+            ),
           SizedBox(
             width: 320,
             child: QuarkPollCard(

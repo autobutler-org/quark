@@ -57,6 +57,10 @@ import 'calendar_reminders.dart';
 /// naming other people. An opened private event shows "Only you can see this"
 /// with a lock under the title.
 ///
+/// With [isPlan] it is the form that plans an event from a chat channel
+/// (#5639): titled "Plan an event", without the kind, **Privacy** and
+/// **Repeat** rows, and saved by **Post**.
+///
 /// Key prefixes: `event_kind_event`, `event_kind_birthday`,
 /// `event_kind_anniversary`, `event_occasion_name`, `event_occasion_month`,
 /// `event_occasion_day`, `event_occasion_year`, `event_title`,
@@ -105,6 +109,7 @@ class CalendarEventEditor extends StatefulWidget {
     this.me,
     this.isOwner = true,
     this.hasOwner = true,
+    this.isPlan = false,
     super.key,
   });
 
@@ -171,6 +176,11 @@ class CalendarEventEditor extends StatefulWidget {
   /// Whether this event has an owner (#4840). Events with no owner cannot be
   /// marked private.
   final bool hasOwner;
+
+  /// Whether the event is being planned with other people (#5639): one event
+  /// everyone can see, posted where they will answer. It leaves out the kind,
+  /// Privacy and Repeat rows, and Save reads "Post".
+  final bool isPlan;
 
   /// At this width and above, at the regular text size, the labels sit
   /// beside their fields. It grows with the text size.
@@ -250,7 +260,8 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
   }
 
   String _heading(CalendarEventKind kind) => switch ((widget.isNew, kind)) {
-    (true, CalendarEventKind.event) => 'New event',
+    (true, CalendarEventKind.event) =>
+      widget.isPlan ? 'Plan an event' : 'New event',
     (true, CalendarEventKind.birthday) => 'New birthday',
     (true, CalendarEventKind.anniversary) => 'New anniversary',
     (false, CalendarEventKind.event) => 'Edit event',
@@ -326,7 +337,9 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
     final saveAction = busy || draft.hasUnknownRepeat ? null : widget.onSave;
     final errorStyle = TextStyle(fontSize: 12, color: tokens.error);
     final namesOtherPeople = draft.namesOtherPeople(widget.me);
-    final showPrivacy = widget.isNew || widget.isOwner || !widget.hasOwner;
+    final showPrivacy =
+        !widget.isPlan && (widget.isNew || widget.isOwner || !widget.hasOwner);
+    final saveLabel = Text(widget.isPlan ? 'Post' : 'Save');
     final canTogglePrivate = widget.isNew
         ? (draft.isPrivate || !namesOtherPeople)
         : (widget.hasOwner &&
@@ -391,7 +404,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: gap,
                   children: [
-                    if (widget.isNew)
+                    if (widget.isNew && !widget.isPlan)
                       EventKindPicker(
                         value: draft.kind,
                         onChanged: _selectKind,
@@ -592,50 +605,52 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                           ],
                         ),
                       ),
-                      EditorFieldRow(
-                        label: 'Repeat',
-                        icon: QuarkIcons.event_repeat_outlined,
-                        wide: wide,
-                        alignTop: true,
-                        child: RepeatPresetPicker(
-                          value: draft.repeat,
-                          interval: draft.repeatInterval,
-                          weekdays: draft.repeatWeekdays,
-                          monthlyBy: draft.repeatMonthlyBy,
-                          start: draft.start,
-                          until: draft.savedRepeatUntil,
-                          customOpen: _customRepeatOpen || draft.isCustomRepeat,
-                          onPresetSelected: (repeat, interval) {
-                            if (_customRepeatOpen) {
-                              setState(() => _customRepeatOpen = false);
-                            }
-                            widget.onChanged(
-                              draft.withRepeatPreset(
-                                repeat,
-                                interval: interval,
-                              ),
-                            );
-                          },
-                          onCustomSelected: () {
-                            setState(() => _customRepeatOpen = true);
-                            if (draft.repeat == CalendarRepeat.none) {
+                      if (!widget.isPlan)
+                        EditorFieldRow(
+                          label: 'Repeat',
+                          icon: QuarkIcons.event_repeat_outlined,
+                          wide: wide,
+                          alignTop: true,
+                          child: RepeatPresetPicker(
+                            value: draft.repeat,
+                            interval: draft.repeatInterval,
+                            weekdays: draft.repeatWeekdays,
+                            monthlyBy: draft.repeatMonthlyBy,
+                            start: draft.start,
+                            until: draft.savedRepeatUntil,
+                            customOpen:
+                                _customRepeatOpen || draft.isCustomRepeat,
+                            onPresetSelected: (repeat, interval) {
+                              if (_customRepeatOpen) {
+                                setState(() => _customRepeatOpen = false);
+                              }
                               widget.onChanged(
-                                draft.withRepeatPreset(CalendarRepeat.weekly),
+                                draft.withRepeatPreset(
+                                  repeat,
+                                  interval: interval,
+                                ),
                               );
-                            }
-                          },
-                          onIntervalChanged: (interval) => widget.onChanged(
-                            draft.withRepeatInterval(interval),
+                            },
+                            onCustomSelected: () {
+                              setState(() => _customRepeatOpen = true);
+                              if (draft.repeat == CalendarRepeat.none) {
+                                widget.onChanged(
+                                  draft.withRepeatPreset(CalendarRepeat.weekly),
+                                );
+                              }
+                            },
+                            onIntervalChanged: (interval) => widget.onChanged(
+                              draft.withRepeatInterval(interval),
+                            ),
+                            onUnitChanged: (unit) =>
+                                widget.onChanged(draft.withRepeatUnit(unit)),
+                            onWeekdayToggled: (wd) => widget.onChanged(
+                              draft.withRepeatWeekdayToggled(wd),
+                            ),
+                            onMonthlyByChanged: (by) =>
+                                widget.onChanged(draft.withRepeatMonthlyBy(by)),
                           ),
-                          onUnitChanged: (unit) =>
-                              widget.onChanged(draft.withRepeatUnit(unit)),
-                          onWeekdayToggled: (wd) => widget.onChanged(
-                            draft.withRepeatWeekdayToggled(wd),
-                          ),
-                          onMonthlyByChanged: (by) =>
-                              widget.onChanged(draft.withRepeatMonthlyBy(by)),
                         ),
-                      ),
                       if (draft.repeat != CalendarRepeat.none &&
                           !draft.hasUnknownRepeat)
                         EditorFieldRow(
@@ -810,7 +825,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                               onPressed: saveAction,
                               child: busy
                                   ? const QuarkLoader(size: 18)
-                                  : const Text('Save'),
+                                  : saveLabel,
                             )
                           else
                             Expanded(
@@ -819,7 +834,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                                 onPressed: saveAction,
                                 child: busy
                                     ? const QuarkLoader(size: 18)
-                                    : const Text('Save'),
+                                    : saveLabel,
                               ),
                             ),
                         ],

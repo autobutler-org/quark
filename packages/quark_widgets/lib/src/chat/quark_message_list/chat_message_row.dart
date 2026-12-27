@@ -39,7 +39,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// [onOpenLink] like the link in the text; it draws only the bytes the
 /// message carries and fetches nothing. Save actions on a tile call [onSaveAttachmentToDevice]
 /// and [onSaveAttachmentToFiles]. A poll's card answers with [onAnswerPoll],
-/// closes with [onClosePoll] and exports with [onExportPoll]. System
+/// closes with [onClosePoll], exports with [onExportPoll] and opens its
+/// event with [onOpenPlan]. System
 /// lines are a `ChatSystemLine` instead. A text message's reactions sit under
 /// its body as a `ChatReactionBar`, and [onReact] adds a `ChatReactionPicker`
 /// at the row's end as the quick way to react. "More emoji" there, and in the
@@ -146,6 +147,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onAnswerPoll,
     this.onClosePoll,
     this.onExportPoll,
+    this.onOpenPlan,
     this.onOpenAttachment,
     this.onPlayAttachment,
     this.onSaveAttachmentToDevice,
@@ -241,6 +243,10 @@ class ChatMessageRow extends StatefulWidget {
 
   /// Exports a poll message's results. Null leaves its card's "Export" out.
   final VoidCallback? onExportPoll;
+
+  /// Opens the event a poll message asks about. Null leaves its card's "Open
+  /// in Calendar" out.
+  final VoidCallback? onOpenPlan;
 
   /// Called with an image or a file attached to this message when its tile
   /// is tapped. Null leaves those tiles inert.
@@ -595,6 +601,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                   onAnswer: widget.onAnswerPoll,
                   onClose: widget.onClosePoll,
                   onExport: widget.onExportPoll,
+                  onOpenPlan: widget.onOpenPlan,
                 ),
               ),
       ChatMessageKind.text when message.sticker != null => Padding(

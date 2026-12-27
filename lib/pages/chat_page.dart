@@ -11,6 +11,7 @@ import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_emoji_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
+import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_resource.dart';
@@ -35,6 +36,7 @@ import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
+import 'package:quark/widgets/chat/chat_ask_menu_button.dart';
 import 'package:quark/widgets/chat/ask_for_chat_alerts.dart';
 import 'package:quark/widgets/chat/chat_attachment_preview.dart';
 import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
@@ -56,6 +58,7 @@ import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_add_household_emoji.dart';
 import 'package:quark/widgets/chat/show_chat_deliver_later_sheet.dart';
 import 'package:quark/widgets/chat/show_chat_nickname_dialog.dart';
+import 'package:quark/widgets/chat/show_chat_plan_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
 import 'package:quark/widgets/chat/show_chat_remind_me_sheet.dart';
@@ -1008,6 +1011,10 @@ class _ChatPageState extends State<ChatPage>
     if (error == null || !mounted) return;
     showMessage(context, Errors.message(error, 'close the poll'));
   }
+
+  void _openPlan(ChatPlanItem plan) => context.go(
+    AppRoutes.calendarView(CalendarView.day, date: plan.time.start),
+  );
 
   Future<void> _exportPoll(String id) async {
     final choice = await showChatPollExport(context);
@@ -2036,6 +2043,12 @@ class _ChatPageState extends State<ChatPage>
                                       onAnswerPoll: _answerPoll,
                                       onClosePoll: _closePoll,
                                       onExportPoll: _exportPoll,
+                                      onOpenPlan:
+                                          AppSettings.instance.hasApp(
+                                            AppId.calendar,
+                                          )
+                                          ? _openPlan
+                                          : null,
                                       onEncryptionHelp: _explainEncryption,
                                       onOpenLink: _openLink,
                                       onCopyCode: _copyCode,
@@ -2179,7 +2192,14 @@ class _ChatPageState extends State<ChatPage>
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  if (c.canPostPoll)
+                                  if (c.canPlanEvent)
+                                    ChatAskMenuButton(
+                                      onPoll: () =>
+                                          showChatPollEditor(context, chat: c),
+                                      onEvent: () =>
+                                          showChatPlanEditor(context, chat: c),
+                                    )
+                                  else if (c.canPostPoll)
                                     QuarkBarIconButton(
                                       key: const ValueKey('chat_new_poll'),
                                       icon: QuarkIcons.poll,

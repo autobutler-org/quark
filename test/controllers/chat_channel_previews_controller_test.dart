@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/events_service.dart';
@@ -292,6 +293,21 @@ void main() {
 
     test('puts text on one line without its Markdown', () {
       expect(line(utf8.encode('*so*\n\n- good')), 'so good');
+    });
+
+    test('names an event by its title (#5639)', () {
+      final payload = ChatPollQuestion.forPlan(
+        ChatPlan(
+          eventId: 14,
+          title: 'Picnic',
+          start: DateTime.utc(2026, 11, 8, 21),
+          end: DateTime.utc(2026, 11, 8, 23),
+        ),
+      ).toPayload();
+      expect(
+        line(utf8.encode(payload), poll: const ChatPoll()),
+        'Event: Picnic',
+      );
     });
 
     test('names a poll by its question', () {

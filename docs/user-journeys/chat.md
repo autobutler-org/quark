@@ -490,7 +490,8 @@ on two devices or browsers, one with `general` open and one on **Files**.
 
 **Steps:**
 
-1. As `carol`, tap **New poll**, the poll button beside the composer.
+1. As `carol`, tap **New poll**, the poll button beside the composer. Where an event can be planned too
+   (JN-CHAT-076) it reads **New poll or event**; pick **Poll**.
 2. Type `Where for lunch?` as the question, and `Tacos` and `Pho` as the two options.
 3. Tap **Post poll**.
 4. As `bob`, look at the channel.
@@ -2304,3 +2305,41 @@ messages from `bob`. She has never opened `garden` on this device.
 - A noticeboard is a starting point, not a kind of channel: it sets what `everyone` may do, and **Members** changes it
   later. Giving `everyone` **Read and react** there turns any channel but `general` into one.
 - Nothing posted on it is sent to any other channel.
+
+---
+
+### JN-CHAT-076: Plan an event and see who is coming
+
+**Preconditions:** `ada` and `bob` both have Chat and Calendar, with chat unlocked, and have `general` open.
+
+**Steps:**
+
+1. As `ada`, tap **New poll or event** beside the composer, then **Event**.
+2. Type `Picnic`, pick a day and time, and tap **Post**.
+3. As `bob`, choose **Coming** on the card and tap **Answer**.
+4. As `ada`, open the event in Calendar and move it to the next day.
+5. As `ada`, delete the event.
+
+**Expected result:**
+
+- Step 1 opens Calendar's event form, titled "Plan an event", without **Repeat**, **Privacy** or the birthday and
+  anniversary choices. It starts out for everyone.
+- After step 2 the event is in Calendar, and the channel shows a card with its title, time and place, and
+  **Coming**, **Maybe** and **Can't**.
+- After step 3 both see "Coming: bob". `bob` can change the answer later.
+- After step 4 the card shows the new time, "Moved", and when it was first planned for. No new message is posted.
+- After step 5 the card says "Canceled" and takes no more answers. Restoring the event in Calendar undoes that.
+- **Open in Calendar** on the card opens the event's day.
+
+**Notes:**
+
+- An event is offered only in a channel every account reads, because every account with Calendar sees the event. A
+  private channel, a direct message and an anonymous channel offer only a poll, and so does an account without Calendar.
+- Someone without Calendar sees the time that was planned, and can still answer, but not whether it moved.
+- An event made private later reads as canceled to everyone but its owner.
+- Reminders are Calendar's own, for the people the event is for, whatever they answered.
+- If the event is saved but posting fails, the form stays open and says so. **Post** again uses the same event.
+- Who is coming is encrypted ([`docs/chat-security.md`](../chat-security.md#polls)). The event is stored in Calendar like
+  any other.
+- Keys: `chat_ask`, `chat_plan_event`, `poll_plan_title_<id>`, `poll_plan_when_<id>`, `poll_plan_was_<id>`,
+  `poll_plan_moved_<id>`, `poll_plan_canceled_<id>`, `poll_plan_open_<id>`, `poll_plan_names_<id>_<option>`.

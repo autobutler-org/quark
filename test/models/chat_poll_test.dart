@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -79,6 +80,61 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  group('a plan (#5639)', () {
+    final plan = ChatPlan(
+      eventId: 14,
+      title: 'Picnic',
+      start: DateTime.utc(2026, 11, 8, 21),
+      end: DateTime.utc(2026, 11, 8, 23),
+      location: 'Riverside',
+    );
+
+    test('travels beside a question an older app still shows', () {
+      final payload = ChatPollQuestion.forPlan(plan).toPayload();
+
+      final json = jsonDecode(payload) as Map;
+      expect(json['quark'], ChatPollQuestion.marker);
+      expect(json['questions'], [
+        {
+          'id': 'q1',
+          'type': 'single',
+          'prompt': 'Picnic',
+          'options': ['Coming', 'Maybe', "Can't"],
+        },
+      ]);
+      final read = ChatPollQuestion.parse(payload)!;
+      expect(read.plan!.toJson(), plan.toJson());
+      expect(read.plan!.time, plan.time);
+    });
+
+    test('that does not read is an ordinary poll', () {
+      for (final event in [
+        'soon',
+        {'id': '14', 'title': 'x', 'start': 'x', 'end': 'x'},
+        {'id': 14, 'title': 'x', 'start': 'today', 'end': 'x'},
+      ]) {
+        final json = jsonDecode(ChatPollQuestion.forPlan(plan).toPayload());
+        final read = ChatPollQuestion.parse(
+          jsonEncode({...json as Map, 'event': event}),
+        );
+        expect(read!.plan, isNull, reason: '$event');
+        expect(read.prompt, 'Picnic');
+      }
+    });
+
+    test('of an all-day event keeps its dates in any time zone', () {
+      final day = ChatPlan(
+        eventId: 1,
+        title: 'Yard sale',
+        start: DateTime.utc(2026, 11, 14),
+        end: DateTime.utc(2026, 11, 15),
+        allDay: true,
+      );
+      expect(day.time.start, DateTime(2026, 11, 14));
+      expect(day.time.end, DateTime(2026, 11, 15));
+    });
   });
 
   test('a draft of several questions posts one payload', () {

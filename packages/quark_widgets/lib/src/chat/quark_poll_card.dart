@@ -7,6 +7,8 @@ import '../models/chat_poll_answer.dart';
 import '../models/chat_poll_item.dart';
 import '../models/chat_poll_type.dart';
 import '../theme/quark_tokens.dart';
+import 'quark_poll_card/poll_plan_details.dart';
+import 'quark_poll_card/poll_plan_names.dart';
 import 'quark_poll_card/poll_question_body.dart';
 
 /// A chat poll: its questions, a way to answer them, and the tally so far.
@@ -39,6 +41,12 @@ import 'quark_poll_card/poll_question_body.dart';
 /// [onExport] and is offered only while [onExport] is set and the results
 /// are visible.
 ///
+/// With a [ChatPollItem.plan] the poll asks who is coming to a calendar event
+/// (#5639). The card is headed "Event" and shows the event above the answers
+/// and who gave each one below them. A moved event says "Moved" and when it
+/// was first planned for; a canceled one says "Canceled" and takes no more
+/// answers. "Open in Calendar" fires [onOpenPlan].
+///
 /// Key prefixes, with [id]. A poll with one question uses these as written.
 /// A poll with more inserts `_q<index>` (the question, from 0) after the
 /// name: `poll_option_<id>_<index>` on each option, `poll_tally_<id>_<index>`
@@ -49,7 +57,10 @@ import 'quark_poll_card/poll_question_body.dart';
 /// on each star and `poll_rating_tally_<id>_<step>` on that step's tally,
 /// `poll_results_hidden_<id>` on the results-after-close line,
 /// `poll_anonymous_<id>` and `poll_closed_<id>` (or `poll_closes_<id>`) on
-/// the header's badges, and `poll_answer_<id>`, `poll_close_<id>` and
+/// the header's badges, `poll_plan_moved_<id>`, `poll_plan_canceled_<id>`,
+/// `poll_plan_title_<id>`, `poll_plan_when_<id>`, `poll_plan_was_<id>`,
+/// `poll_plan_where_<id>`, `poll_plan_open_<id>` and
+/// `poll_plan_names_<id>_<index>` on an event's parts, and `poll_answer_<id>`, `poll_close_<id>` and
 /// `poll_export_<id>` on the buttons.
 ///
 /// ```dart
@@ -69,6 +80,7 @@ class QuarkPollCard extends StatefulWidget {
     this.onAnswer,
     this.onClose,
     this.onExport,
+    this.onOpenPlan,
     super.key,
   });
 
@@ -86,6 +98,10 @@ class QuarkPollCard extends StatefulWidget {
 
   /// Exports the results. Null leaves "Export" out.
   final VoidCallback? onExport;
+
+  /// Opens the event the poll asks about in the calendar. Null leaves "Open
+  /// in Calendar" out, as an ordinary poll does.
+  final VoidCallback? onOpenPlan;
 
   /// The longest written answer, in characters. An answer is padded to
   /// 4 KiB before it is encrypted, and a thousand characters of up to four
@@ -225,6 +241,7 @@ class _QuarkPollCardState extends State<QuarkPollCard> {
     final tokens = QuarkTokens.of(context);
     final id = widget.id;
     final poll = widget.poll;
+    final plan = poll.plan;
     final questions = poll.shownQuestions;
     final mine = poll.myAnswer;
     final onAnswer = widget.onAnswer;
@@ -233,6 +250,7 @@ class _QuarkPollCardState extends State<QuarkPollCard> {
     final canAnswer =
         onAnswer != null &&
         !poll.isClosed &&
+        !(plan?.isCanceled ?? false) &&
         (mine == null || poll.allowChange);
     final pending = _pending;
     final closesAt = poll.closesAt;
@@ -261,10 +279,29 @@ class _QuarkPollCardState extends State<QuarkPollCard> {
                   mainAxisSize: MainAxisSize.min,
                   spacing: tokens.spacingXs,
                   children: [
-                    Icon(QuarkIcons.poll, size: 16, color: tokens.primary),
-                    Text('Poll', style: muted),
+                    Icon(
+                      plan == null
+                          ? QuarkIcons.poll
+                          : QuarkIcons.calendar_today_outlined,
+                      size: 16,
+                      color: tokens.primary,
+                    ),
+                    Text(plan == null ? 'Poll' : 'Event', style: muted),
                   ],
                 ),
+                if (plan != null && plan.isCanceled)
+                  QuarkTintBadge(
+                    key: ValueKey('poll_plan_canceled_$id'),
+                    label: 'Canceled',
+                    color: tokens.error,
+                    dense: true,
+                  )
+                else if (plan?.movedFrom != null)
+                  QuarkTintBadge(
+                    key: ValueKey('poll_plan_moved_$id'),
+                    label: 'Moved',
+                    dense: true,
+                  ),
                 if (poll.anonymous)
                   QuarkTintBadge(
                     key: ValueKey('poll_anonymous_$id'),
@@ -288,6 +325,8 @@ class _QuarkPollCardState extends State<QuarkPollCard> {
                   ),
               ],
             ),
+            if (plan != null)
+              PollPlanDetails(id: id, plan: plan, onOpen: widget.onOpenPlan),
             for (final (index, question) in questions.indexed) ...[
               if (index > 0) Divider(height: 1, color: tokens.border),
               PollQuestionBody(
@@ -310,6 +349,12 @@ class _QuarkPollCardState extends State<QuarkPollCard> {
                 maxTextLength: QuarkPollCard.maxTextLength,
               ),
             ],
+            if (plan != null && showResults)
+              PollPlanNames(
+                id: id,
+                options: questions.first.options,
+                names: plan.names,
+              ),
             if (!showResults)
               Row(
                 key: ValueKey('poll_results_hidden_$id'),
@@ -352,7 +397,7 @@ class _QuarkPollCardState extends State<QuarkPollCard> {
                     key: ValueKey('poll_close_$id'),
                     onPressed: onClose,
                     icon: const Icon(QuarkIcons.lock_outline, size: 18),
-                    label: const Text('Close poll'),
+                    label: Text(plan == null ? 'Close poll' : 'Stop answers'),
                   ),
                 if (onExport != null && showResults)
                   TextButton.icon(

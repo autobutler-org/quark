@@ -89,6 +89,22 @@ class CalendarService with AuthenticatedService {
         .toList();
   }
 
+  /// Event [id] as it stands: a repeating one's whole series. A 404 when it
+  /// was deleted, or is someone else's private event.
+  ///
+  /// api: GET /api/v1/calendar/events/{id}
+  static Future<CalendarEvent> getEvent(int id) async {
+    final response = await instance.authenticatedGet(
+      _apiUri('/calendar/events/$id'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load the event');
+    }
+    return CalendarEvent.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   /// Searches the household calendar and every followed calendar for events
   /// whose title, location or notes contain [query], ignoring case (#4825),
   /// plus matching enabled public holidays (#4887).

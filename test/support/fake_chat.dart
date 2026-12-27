@@ -11,6 +11,7 @@ import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_pins_controller.dart';
+import 'package:quark/controllers/chat_plans_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_resources_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
@@ -23,6 +24,7 @@ import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/models/chat_system_notice.dart';
 import 'package:quark/models/path_grant.dart';
@@ -213,6 +215,21 @@ class FakeChatMessages extends ChatMessagesController {
     await onSend?.call(text);
   }
 
+  /// Every plan [sendPlan] posted.
+  final List<ChatPlan> sentPlans = [];
+
+  /// Thrown by the next [sendPlan], once.
+  Object? failPlanWith;
+
+  @override
+  Future<void> sendPlan(ChatPlan plan) async {
+    if (failPlanWith case final error?) {
+      failPlanWith = null;
+      throw error;
+    }
+    sentPlans.add(plan);
+  }
+
   @override
   Future<void> sendAttachment({
     required String name,
@@ -309,6 +326,7 @@ class FakeChat {
     ChatOutboxController? outbox,
     ChatRemindersController? reminders,
     ChatCollapsedAreasStore? collapsedAreasStore,
+    ChatPlansController? plans,
   }) : nicknames = nicknames ?? FakeChatNicknames(),
        channels = [...(channels ?? fakeChannels)],
        areas = [...(areas ?? const <ChatChannelArea>[])],
@@ -328,6 +346,7 @@ class FakeChat {
         return this.channels;
       },
       readCache: readCache,
+      plans: plans,
       outbox: outbox,
       reminders: reminders,
       collapsedAreasStore: collapsedAreasStore,

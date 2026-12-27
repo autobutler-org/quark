@@ -2563,6 +2563,11 @@ abstract final class Errors {
   static const String chatPollTooLong =
       'That poll is too long. Shorten the question or its options.';
 
+  /// An event planned from a chat channel that reached Calendar while its
+  /// post did not (#5639).
+  static const String chatPlanNotPosted =
+      "The event is in Calendar, but it couldn't be posted here. Try again.";
+
   /// A written poll answer that doesn't fit the 4 KiB every answer is padded
   /// to (#3894).
   static const String chatPollAnswerTooLong =
