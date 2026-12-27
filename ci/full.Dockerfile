@@ -11,6 +11,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     PATH=/opt/flutter/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PUB_CACHE=/home/runner/.pub-cache \
+    RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
     FLUTTER_HOME=/opt/flutter \
     ANDROID_HOME=/opt/android-sdk \
     ANDROID_SDK_ROOT=/opt/android-sdk
