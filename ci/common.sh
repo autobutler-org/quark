@@ -236,7 +236,7 @@ check_backend() {
 	go version
 	check_tool "go/${GO_VERSION}/${nodearch}" bin/go version
 	# A job runs `go install` as runner, so it has to go to runner's own directory.
-	test -z "$(go env GOBIN)"
+	test -z "${GOBIN:-}"
 	command -v golangci-lint
 	golangci-lint version
 	command -v govulncheck
