@@ -115,6 +115,87 @@ void main() {
     expect(run.listed.single.path, '/docs/big.iso');
   });
 
+  test(
+    'keeps the copies a file has, and moves them with the computer',
+    () async {
+      final ledger = await open();
+      await ledger.record(
+        const ComputerBackupEntry(
+          folder: '/docs',
+          relativePath: 'big.iso',
+          size: 3,
+          modified: 1700000000123456,
+          sha256: 'sha',
+          quarkPath: 'Computer backup/Laptop/docs/big.iso',
+          serial: '',
+          sentAt: 1700000000,
+          copies: ['Computer backup/Laptop/docs/big_(1).iso'],
+          elsewhere: true,
+        ),
+      );
+      await ledger.recordFolderMove(
+        'Computer backup/Laptop',
+        'Computer backup/Den',
+        serial: '',
+      );
+
+      final kept = (await open()).entry('/docs', 'big.iso')!;
+      expect(kept.sentAt, 1700000000);
+      expect(kept.copies, ['Computer backup/Den/docs/big_(1).iso']);
+      expect(kept.elsewhere, isTrue);
+    },
+  );
+
+  test('a run that went as the last one did is one short line', () async {
+    ComputerBackupRun run(int hour, {int backedUp = 4}) => ComputerBackupRun(
+      at: DateTime(2026, 12, 26, hour),
+      finished: true,
+      total: 5,
+      backedUp: backedUp,
+      listed: [
+        for (var i = 0; i < 50; i++)
+          ComputerBackupSkipped(
+            path: '/docs/$i.iso',
+            reason: ComputerBackupSkip.tooLarge,
+          ),
+      ],
+    );
+    final ledger = await open();
+    await ledger.recordRun(run(9));
+    final before = await file.length();
+    await ledger.recordRun(run(10));
+    expect(await file.length() - before, lessThan(100));
+    expect((await open()).lastRun!.at, DateTime(2026, 12, 26, 10));
+    expect((await open()).lastRun!.listed, hasLength(50));
+
+    await ledger.recordRun(run(11, backedUp: 5));
+    expect((await open()).lastRun!.backedUp, 5);
+  });
+
+  test('is written again without its old lines once those pile up', () async {
+    final ledger = await open();
+    for (var i = 0; i < 1200; i++) {
+      await ledger.record(entry('a.txt'));
+    }
+    await ledger.record(entry('b.txt', serial: 'USB1'));
+    await ledger.recordRun(
+      ComputerBackupRun(
+        at: DateTime(2026),
+        finished: true,
+        total: 2,
+        backedUp: 2,
+      ),
+    );
+
+    final read = await open();
+    expect((await file.readAsLines()).where((l) => l.isNotEmpty), hasLength(3));
+    expect(folder.listSync(), hasLength(1));
+    await read.record(entry('c.txt'));
+    final again = await open();
+    expect(again.all.map((e) => e.relativePath), ['a.txt', 'b.txt', 'c.txt']);
+    expect(again.lastRun!.total, 2);
+  });
+
   test('a line cut short by a crash costs that line only', () async {
     final ledger = await open();
     await ledger.record(entry('a.txt'));

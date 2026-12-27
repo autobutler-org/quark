@@ -44,10 +44,21 @@ abstract interface class ComputerBackupFiles {
   /// Lists the files in [folders], in a stable order, at most [maxFiles]
   /// altogether, passing over what the rules in `computer_backup_rules.dart`
   /// say. No file is opened.
+  ///
+  /// With [only], looks at just those paths of each folder, relative to it,
+  /// and at everything inside the ones that are folders. A path that is gone
+  /// is left out.
   Future<ComputerBackupScan> scan(
     List<String> folders, {
     int maxFiles = ComputerBackupConfig.maxFiles,
+    Map<String, Set<String>>? only,
   });
+
+  /// The paths of those of [files] that are certainly no longer there: the
+  /// folder that held each one can be read, and does not list it. One on a
+  /// drive that is not plugged in, or in a folder that can't be opened, is
+  /// not among them.
+  Future<Set<String>> gone(List<ComputerFile> files);
 
   /// The SHA-256 of the file at [path] in lowercase hex, read as a stream.
   /// Throws when it cannot be read.

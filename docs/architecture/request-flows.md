@@ -79,9 +79,13 @@ cut off mid-file is resumed by the next run from the offset `GET /files/upload-s
 waits for `ConnectionController.whenSettled`, and one that ended out of reach or waiting for Wi-Fi starts again when
 the connection turns to home or remote, or Wi-Fi returns, while the app is on screen (#5564).
 
-The Linux app sends the folders a person chooses the same way (#5574). `ComputerBackupController` runs only when
-**Back up now** is pressed: it lists the folders, skips what its ledger on the computer holds with the same size and
-time, and hashes and sends the rest through `VerifiedUploader` with `keepBoth`. A file renamed on the computer is moved
+The Linux app sends the folders a person chooses the same way (#5574). `ComputerBackupController` runs when
+**Back up now** is pressed, and when `ComputerBackupScheduler` says so (#5575): at start, after waking, every 6 hours,
+and for the paths `ComputerFolderWatcher` reports, once they have been left alone. A run lists the folders or just those
+paths, skips what its ledger on the computer holds with the same size and time, and hashes the rest. It asks
+`POST /files/known-hashes` about new files, and sends what the Quark lacks through `VerifiedUploader` with `keepBoth`. A
+changed file is sent with `overwrite` and the hash of the copy sent before, so the old one becomes a version (#5576),
+and with `keepBoth` after a 412. A file renamed on the computer is moved
 on the Quark with `PUT /files`, after a session opened with its hash answers that the Quark's copy is unchanged.
 
 On iOS the same run also starts while the app is closed (#4164). `PhoneBackupBackground.swift` registers a

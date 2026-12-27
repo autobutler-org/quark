@@ -41,6 +41,55 @@ abstract final class ComputerBackupConfig {
   /// The longest name a computer can be given.
   static const int maxNameLength = 60;
 
+  /// How long a file has to be left alone before it is sent by itself.
+  static const Duration quietTime = Duration(seconds: 30);
+
+  /// The least time between two sends of one file, when nobody asks.
+  static const Duration resendInterval = Duration(minutes: 10);
+
+  /// The largest copy the Quark keeps as an earlier version. Beyond it, and on
+  /// a USB drive, the old copy and the new one both stay.
+  static const int maxVersionedBytes = 256 * 1024 * 1024;
+
+  /// The least time between two separate copies of one file.
+  static const Duration separateCopyInterval = Duration(days: 1);
+
+  /// How many separate copies of one file are sent before the person has to
+  /// ask for more.
+  static const int maxSeparateCopies = 3;
+
+  /// How often every folder is read again, since watching misses changes.
+  static const Duration scanInterval = Duration(hours: 6);
+
+  /// The same once the system allows no more watched folders.
+  static const Duration unwatchedScanInterval = Duration(minutes: 15);
+
+  /// How long a run that could not go on waits before it tries again, unless
+  /// the Quark comes back in reach sooner.
+  static const Duration retryInterval = Duration(minutes: 15);
+
+  /// How many changes may be waiting before reading every folder is the
+  /// lesser work.
+  static const int maxQueuedChanges = 5000;
+
+  /// How long changes are gathered before they are handed over.
+  static const Duration watchBatchInterval = Duration(seconds: 1);
+
+  /// How often a folder that is missing is looked for, such as one on a
+  /// drive that is not plugged in.
+  static const Duration missingFolderInterval = Duration(minutes: 1);
+
+  /// Backup waits while the battery is below this many percent and not
+  /// charging.
+  static const int lowBatteryPercent = 20;
+
+  /// How many files, and how many bytes of them, are read before the Quark is
+  /// asked whether it already has them.
+  static const int maxHashedAhead = 100;
+
+  /// See [maxHashedAhead].
+  static const int maxHashedAheadBytes = 64 * 1024 * 1024;
+
   /// The free space, in bytes, a run leaves on a drive of [totalBytes].
   static int reserveFor(int totalBytes) =>
       math.min(reserveBytes, totalBytes ~/ 10);
@@ -91,14 +140,23 @@ abstract final class ComputerBackupText {
       ComputerBackupPhase.finished when (run?.notCopied ?? 0) > 0 =>
         'Backed up ${count(status.backedUp)} of ${files(status.total)}. '
             '${_notCopied(run!.notCopied)}',
+      ComputerBackupPhase.finished when (run?.waiting ?? 0) > 0 =>
+        'Backed up ${count(status.backedUp)} of ${files(status.total)}. The '
+            'rest changed a short while ago and will be copied by themselves.',
       ComputerBackupPhase.finished =>
         'All done. ${files(status.backedUp)} '
             '${status.backedUp == 1 ? 'is' : 'are'} on your Quark.',
       ComputerBackupPhase.stopped =>
         'Stopped. Choose Back up now to carry on where it left off.',
       ComputerBackupPhase.interrupted =>
-        "Couldn't reach your Quark. Choose Back up now to carry on where it "
-            'left off.',
+        "Couldn't reach your Quark. The backup carries on by itself once it "
+            'can.',
+      ComputerBackupPhase.waitingForNetwork =>
+        "Waiting for a network that isn't metered, such as your Wi-Fi at "
+            'home. To copy now anyway, choose Back up now.',
+      ComputerBackupPhase.waitingForPower =>
+        'Waiting until this computer is charged and no longer saving power. '
+            'To copy now anyway, choose Back up now.',
       ComputerBackupPhase.quarkFull =>
         'Your Quark is almost full, so the backup stopped. Make some room on '
             'it, then choose Back up now.',
@@ -106,6 +164,7 @@ abstract final class ComputerBackupText {
         'The drive this backup goes to is not connected to your Quark. Plug '
             'it in, or choose another drive.',
       ComputerBackupPhase.confirmCopy ||
+      ComputerBackupPhase.confirmMetered ||
       ComputerBackupPhase.nameTaken ||
       ComputerBackupPhase.copyMissing => '',
     };
@@ -125,6 +184,11 @@ abstract final class ComputerBackupText {
       'That is more than it has room for, so the backup will stop when your '
           'Quark is almost full.',
   ].join(' ');
+
+  /// Asked when the person wants to back up on a metered network.
+  static const String metered =
+      'This network may charge for what you send, as a phone sharing its '
+      'connection does. Do you want to back up now anyway?';
 
   /// Asked when the Quark already has a folder with this computer's name.
   static String nameTaken(String name) =>
@@ -150,6 +214,12 @@ abstract final class ComputerBackupText {
       ComputerBackupQuestion(
         message: ComputerBackupText.estimate(estimate),
         acceptLabel: 'Start copying',
+        declineLabel: 'Not now',
+      ),
+    ComputerBackupStatus(phase: ComputerBackupPhase.confirmMetered) =>
+      const ComputerBackupQuestion(
+        message: metered,
+        acceptLabel: 'Back up anyway',
         declineLabel: 'Not now',
       ),
     ComputerBackupStatus(phase: ComputerBackupPhase.nameTaken) =>
@@ -199,6 +269,9 @@ abstract final class ComputerBackupText {
             '${_n(n, 'empty file', 'empty files')} skipped.',
           ComputerBackupSkip.networkDrive =>
             '${_n(n, 'network drive', 'network drives')} skipped.',
+          ComputerBackupSkip.waiting =>
+            '${_n(n, 'file', 'files')} changed a short while ago and will be '
+                'copied by ${n == 1 ? 'itself' : 'themselves'}.',
           _ => null,
         },
   ];

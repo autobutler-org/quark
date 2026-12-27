@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/computer_backup.dart';
 import 'package:quark/services/computer_backup_ledger_stub.dart'
@@ -39,8 +41,27 @@ class ComputerBackupLedger {
   /// Keeps [entry], replacing the one for the same file.
   Future<void> record(ComputerBackupEntry entry) => _keep(entry.toJson());
 
-  /// Keeps [run] as the last one.
-  Future<void> recordRun(ComputerBackupRun run) => _keep(run.toJson());
+  /// Keeps [run] as the last one. One that ended just as the last did costs a
+  /// short line, since runs that copy a file or two happen all day.
+  Future<void> recordRun(ComputerBackupRun run) {
+    final last = _lastRun;
+    final same =
+        last != null &&
+        jsonEncode(last.endedAt(run.at).toJson()) == jsonEncode(run.toJson());
+    return _keep(
+      same
+          ? {'kind': _again, 'at': run.at.millisecondsSinceEpoch}
+          : run.toJson(),
+    );
+  }
+
+  /// The shortest list of lines that [apply] turns into this record.
+  Iterable<Map<String, dynamic>> get lines sync* {
+    for (final entry in all) {
+      yield entry.toJson();
+    }
+    if (_lastRun case final run?) yield run.toJson();
+  }
 
   /// Records that the file [from] tells of is now the one [to] does, on the
   /// computer and on the Quark.
@@ -64,6 +85,7 @@ class ComputerBackupLedger {
   Future<void> forget(String serial) =>
       _keep({'kind': _forgotten, 'serial': serial});
 
+  static const _again = 'again';
   static const _moved = 'moved';
   static const _folderMoved = 'folderMoved';
   static const _forgotten = 'forgotten';
@@ -85,6 +107,10 @@ class ComputerBackupLedger {
         _put(ComputerBackupEntry.fromJson(line));
       case ComputerBackupRun.kind:
         _lastRun = ComputerBackupRun.fromJson(line) ?? _lastRun;
+      case _again:
+        if (line['at'] case final int at) {
+          _lastRun = _lastRun?.endedAt(DateTime.fromMillisecondsSinceEpoch(at));
+        }
       case _moved:
         _folders[line['fromFolder']]?.remove(line['fromPath']);
         _put(ComputerBackupEntry.fromJson(line));
@@ -92,13 +118,15 @@ class ComputerBackupLedger {
         final from = line['from'];
         final to = line['to'];
         if (from is! String || to is! String) return;
+        String moved(String path) => path.startsWith('$from/')
+            ? '$to${path.substring(from.length)}'
+            : path;
         _rewrite(
           line['serial'],
-          (entry) => entry.quarkPath.startsWith('$from/')
-              ? entry.copyWith(
-                  quarkPath: '$to${entry.quarkPath.substring(from.length)}',
-                )
-              : entry,
+          (entry) => entry.copyWith(
+            quarkPath: moved(entry.quarkPath),
+            copies: [for (final copy in entry.copies) moved(copy)],
+          ),
         );
       case _forgotten:
         _rewrite(line['serial'], (_) => null);

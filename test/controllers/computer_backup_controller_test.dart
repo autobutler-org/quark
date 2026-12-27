@@ -2,15 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/computer_backup_controller.dart';
 import 'package:quark/models/computer_backup.dart';
+import 'package:quark/models/known_file.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/services/computer_backup_files.dart';
+import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart' show UploadTarget;
 
 import '../support/computer_backup_fakes.dart';
 
-/// Backing up a computer's folders (#5574), over a computer and a Quark that
+/// Backing up a computer's folders (#5574, #5575), over a computer and a Quark that
 /// live in memory.
 void main() {
   const docs = '/home/ada/Documents';
@@ -286,17 +288,18 @@ void main() {
       expect(quark.created, hasLength(1));
     });
 
-    test('a changed file is kept as a second copy', () async {
+    test('a changed file replaces its copy, which becomes a version', () async {
       bench.backUp([docs]);
       computer.put('$docs/a.txt', 'old');
       await run();
       computer.put('$docs/a.txt', 'newer', modified: 2000);
       await run();
 
-      expect(quark.files, {
-        '$root/Documents/a.txt': 'old',
-        '$root/Documents/a_(1).txt': 'newer',
-      });
+      const path = '$root/Documents/a.txt';
+      expect(quark.files, {path: 'newer'});
+      expect(quark.versions[path], ['old']);
+      expect(quark.created.last.baseSha256, fakeHash('old'));
+      expect(quark.dated[path], DateTime.fromMicrosecondsSinceEpoch(2000));
     });
 
     test('a file deleted on the computer stays on the Quark', () async {
@@ -560,7 +563,7 @@ void main() {
       final controller = await run();
 
       expect(controller.status.phase, ComputerBackupPhase.interrupted);
-      expect(computer.hashed.length, lessThan(10));
+      expect(quark.created.length, lessThan(10));
 
       quark
         ..down = null
@@ -729,6 +732,535 @@ void main() {
 
       expect(quark.files, hasLength(1));
       expect(quark.drives['USB1'], {'$root/Documents/a.txt': 'a'});
+    });
+  });
+
+  group('a changed file', () {
+    const copy = '$root/Documents/a.txt';
+    const own = '$root/Documents/a_(1).txt';
+
+    Future<ComputerBackupController> change(String content, int modified) {
+      computer.put('$docs/a.txt', content, modified: modified);
+      return run();
+    }
+
+    setUp(() => bench.backUp([docs]));
+
+    test('that landed under a number updates that same file', () async {
+      await run();
+      quark.files[copy] = 'not from here';
+      await change('one', 1000);
+      expect(quark.files, {copy: 'not from here', own: 'one'});
+      await change('two!', 2000);
+
+      expect(quark.files, {copy: 'not from here', own: 'two!'});
+      expect(quark.versions[own], ['one']);
+    });
+
+    test('leaves a copy edited on the Quark alone, then updates its '
+        'own', () async {
+      await change('one', 1000);
+      quark.files[copy] = 'edited there';
+      await change('two!', 2000);
+      expect(quark.files, {copy: 'edited there', own: 'two!'});
+
+      await change('three', 3000);
+      expect(quark.files, {copy: 'edited there', own: 'three'});
+      expect(quark.versions, {
+        own: ['two!'],
+      });
+    });
+
+    test('edited on the Quark while it is sent does the same', () async {
+      await change('one', 1000);
+      quark.beforeLanding = () {
+        quark.beforeLanding = null;
+        quark.files[copy] = 'edited there';
+      };
+      await change('two!', 2000);
+
+      expect(quark.files, {copy: 'edited there', own: 'two!'});
+      expect(quark.versions, isEmpty);
+    });
+
+    test('is sent though its copy was deleted on the Quark', () async {
+      await change('one', 1000);
+      quark.files.remove(copy);
+      // Something has to be left, or the whole backup is gone.
+      quark.files['$root/Documents/b.txt'] = 'b';
+      await change('two!', 2000);
+
+      expect(quark.files[copy], 'two!');
+    });
+
+    test('whose answer was lost is not sent twice', () async {
+      await change('one', 1000);
+      quark.files[copy] = 'two!';
+      final chunks = quark.chunks;
+      final controller = await change('two!', 2000);
+
+      expect(quark.files, {copy: 'two!'});
+      expect(quark.chunks, chunks);
+      expect(controller.status.backedUp, 1);
+    });
+
+    test('whose old copy could not be kept is tried again, with the bytes it '
+        'already sent', () async {
+      await change('one', 1000);
+      quark.cannotKeep = true;
+      final failed = await change('longer than one chunk', 2000);
+      expect(quark.files, {copy: 'one'});
+      expect(
+        failed.status.lastRun!.listed.single.reason,
+        ComputerBackupSkip.refused,
+      );
+      expect(failed.status.backedUp, 0);
+
+      quark.cannotKeep = false;
+      final sessions = quark.created.length;
+      final chunks = quark.chunks;
+      await run();
+      expect(quark.files, {copy: 'longer than one chunk'});
+      expect(quark.created, hasLength(sessions));
+      expect(quark.chunks, chunks + 1);
+    });
+
+    test('over the size of a version is sent once a day, and three times in '
+        'all', () async {
+      quark.maxVersioned = 2;
+      Future<ComputerBackupController> next(String content, Duration later) {
+        bench.now = bench.now.add(later);
+        return change(content, bench.now.microsecondsSinceEpoch);
+      }
+
+      await change('one', 1000);
+      final early = await next('two!', const Duration(hours: 23));
+      expect(quark.files, hasLength(1));
+      expect(early.status.lastRun!.waiting, 1);
+      expect(early.status.backedUp, 0);
+      expect(
+        ComputerBackupText.status(early.status),
+        startsWith('Backed up 0 of 1 file.'),
+      );
+
+      await next('two!', const Duration(hours: 2));
+      await next('three', const Duration(days: 1, hours: 1));
+      expect(quark.files.keys, [
+        copy,
+        '$root/Documents/a_(1).txt',
+        '$root/Documents/a_(2).txt',
+      ]);
+      final last = await next('four!!', const Duration(days: 2));
+      expect(quark.files, hasLength(3));
+      final listed = last.status.lastRun!.listed.single;
+      expect(listed.reason, ComputerBackupSkip.tooOften);
+      expect(listed.path, '$docs/a.txt');
+
+      // Not read again until it changes.
+      computer.hashed.clear();
+      await last.run();
+      expect(computer.hashed, isEmpty);
+
+      await last.retry(['$docs/a.txt']);
+      expect(quark.files, hasLength(4));
+      expect(last.status.lastRun!.notCopied, 0);
+    });
+
+    test('that changed too often is sent once a copy is deleted', () async {
+      quark.maxVersioned = 2;
+      for (final content in ['one', 'two!', 'three', 'four!!']) {
+        bench.now = bench.now.add(const Duration(days: 2));
+        await change(content, bench.now.microsecondsSinceEpoch);
+      }
+      expect(quark.files, hasLength(3));
+      quark.files.remove(copy);
+      await run();
+
+      expect(quark.files.values, containsAll(['two!', 'three', 'four!!']));
+    });
+
+    test('on a USB drive is a copy of its own each time', () async {
+      quark.devices.add(FakeQuark.device(serial: 'USB1'));
+      bench.settings = bench.settings.copyWith(serial: 'USB1');
+      for (final content in ['one', 'two!', 'three', 'four!!']) {
+        bench.now = bench.now.add(const Duration(days: 2));
+        await change(content, bench.now.microsecondsSinceEpoch);
+      }
+
+      expect(quark.drives['USB1'], {
+        copy: 'one',
+        own: 'two!',
+        '$root/Documents/a_(2).txt': 'three',
+      });
+    });
+  });
+
+  group('a file the Quark already has somewhere else', () {
+    const elsewhere = 'users/ada/Taxes/form.pdf';
+
+    void know(String path, {bool inHome = true, String serial = ''}) =>
+        quark.known
+          ..clear()
+          ..add(
+            KnownFile(
+              hash: fakeHash('a form'),
+              serial: serial,
+              path: path,
+              inHome: inHome,
+            ),
+          );
+
+    setUp(() {
+      bench.backUp([docs]);
+      computer.put('$docs/form.pdf', 'a form');
+    });
+
+    test('is recorded with where it is, and not sent or touched', () async {
+      know(elsewhere);
+      final controller = await run();
+
+      expect(quark.files, isEmpty);
+      expect(quark.dated, isEmpty);
+      final entry = bench.ledger.entry(docs, 'form.pdf')!;
+      expect(entry.quarkPath, elsewhere);
+      expect(entry.elsewhere, isTrue);
+      expect(controller.status.backedUp, 1);
+
+      final again = await run();
+      expect(again.status.phase, ComputerBackupPhase.finished);
+      expect(quark.created, isEmpty);
+    });
+
+    test('is sent once that one goes away', () async {
+      know(elsewhere);
+      await run();
+      quark.known.clear();
+      await run();
+
+      expect(quark.files, {'$root/Documents/form.pdf': 'a form'});
+      expect(bench.ledger.entry(docs, 'form.pdf')!.elsewhere, isFalse);
+    });
+
+    test('is left be while the Quark cannot say', () async {
+      know(elsewhere);
+      await run();
+      quark.knownError = const ApiException(500);
+      await run();
+
+      expect(quark.created, isEmpty);
+    });
+
+    test('is sent when it changes, leaving the other one alone', () async {
+      know(elsewhere);
+      quark.files[elsewhere] = 'a form';
+      await run();
+      computer.put('$docs/form.pdf', 'signed', modified: 2000);
+      await run();
+
+      expect(quark.files, {
+        elsewhere: 'a form',
+        '$root/Documents/form.pdf': 'signed',
+      });
+    });
+
+    for (final (what, set) in [
+      ("someone else's", () => know(elsewhere, inHome: false)),
+      ('on another drive', () => know(elsewhere, serial: 'USB1')),
+      (
+        'another backup',
+        () => know('users/ada/Computer backup/Den/Documents/form.pdf'),
+      ),
+    ]) {
+      test('does not count when it is $what', () async {
+        set();
+        await run();
+
+        expect(quark.files, hasLength(1));
+      });
+    }
+
+    test('is asked about many at a time', () async {
+      for (var i = 0; i < 50; i++) {
+        computer.put('$docs/$i.txt', 'content $i');
+      }
+      await run();
+
+      expect(quark.knownAsked.single, hasLength(51));
+    });
+  });
+
+  group('by itself', () {
+    ComputerBackupController app() {
+      bench.now = DateTime.fromMicrosecondsSinceEpoch(
+        1000,
+      ).add(const Duration(days: 1));
+      return build();
+    }
+
+    int ago(Duration time) => bench.now.subtract(time).microsecondsSinceEpoch;
+
+    test('skips a folder nobody agreed to, and asks nothing', () async {
+      bench.backUp([docs]);
+      bench.settings = bench.settings.copyWith(
+        folders: [
+          ...bench.settings.folders,
+          const ComputerBackupFolder(path: downloads, name: 'Downloads'),
+        ],
+      );
+      computer
+        ..put('$docs/a.txt', 'a')
+        ..put('$downloads/b.txt', 'b');
+      final end = await app().runAutomatic();
+
+      expect(end, ComputerBackupPhase.finished);
+      expect(quark.files.values, ['a']);
+      expect(bench.settings.folders.last.confirmed, isFalse);
+    });
+
+    test('leaves a question on the screen while it works', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      final controller = app();
+      await controller.runAutomatic();
+      computer
+        ..put('$downloads/b.txt', 'b')
+        ..chosen = downloads;
+      await controller.addFolder();
+      await controller.run();
+      expect(controller.status.phase, ComputerBackupPhase.confirmCopy);
+
+      computer.put('$docs/c.txt', 'c');
+      await controller.runAutomatic(changed: {'$docs/c.txt'});
+      expect(controller.status.phase, ComputerBackupPhase.confirmCopy);
+      expect(quark.files.values, ['a', 'c']);
+
+      await controller.confirmCopy();
+      expect(quark.files, hasLength(3));
+    });
+
+    test('sends a file only once it has been left alone', () async {
+      bench.backUp([docs]);
+      final controller = app();
+      computer
+        ..put('$docs/a.txt', 'a', modified: ago(const Duration(seconds: 10)))
+        ..put('$docs/b.txt', 'b', modified: ago(const Duration(seconds: 31)));
+      await controller.runAutomatic();
+
+      expect(quark.files.values, ['b']);
+      expect(controller.waiting, {
+        '$docs/a.txt': bench.now.add(const Duration(seconds: 20)),
+      });
+      expect(controller.status.backedUp, 1);
+      expect(controller.status.total, 2);
+
+      bench.now = bench.now.add(const Duration(seconds: 21));
+      await controller.runAutomatic(changed: {'$docs/a.txt'});
+      expect(quark.files.values, ['b', 'a']);
+      expect(controller.waiting, isEmpty);
+      expect(computer.scans, 1);
+    });
+
+    test('sends one file at most every ten minutes, or when asked', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'one');
+      final controller = app();
+      await controller.runAutomatic();
+      bench.now = bench.now.add(const Duration(minutes: 5));
+      computer.put(
+        '$docs/a.txt',
+        'two!',
+        modified: ago(const Duration(minutes: 1)),
+      );
+      await controller.runAutomatic();
+      expect(quark.files.values, ['one']);
+      expect(
+        controller.waiting.values.single,
+        bench.now.add(const Duration(minutes: 5)),
+      );
+
+      await controller.run();
+      expect(quark.files.values, ['two!']);
+      expect(controller.waiting, isEmpty);
+    });
+
+    test('a changed file is found without reading every folder', () async {
+      bench.backUp([docs]);
+      for (var i = 0; i < 20; i++) {
+        computer.put('$docs/$i.txt', '$i');
+      }
+      final controller = app();
+      await controller.runAutomatic();
+      computer.put('$docs/3.txt', 'new');
+      computer.files.remove('$docs/4.txt');
+      computer.hashed.clear();
+      await controller.runAutomatic(changed: {'$docs/3.txt', '$docs/4.txt'});
+
+      expect(computer.scans, 1);
+      expect(computer.looks, [
+        {
+          docs: {'3.txt', '4.txt'},
+        },
+      ]);
+      expect(controller.status.total, 19);
+      expect(controller.status.backedUp, 18, reason: 'sent moments ago');
+      bench.now = bench.now.add(const Duration(minutes: 11));
+      await controller.runAutomatic(changed: {'$docs/3.txt'});
+      expect(controller.status.backedUp, 19);
+      expect(quark.files['$root/Documents/3.txt'], 'new');
+    });
+
+    test('a renamed folder is moved, not sent', () async {
+      bench.backUp([docs]);
+      computer
+        ..put('$docs/old/a.txt', 'a')
+        ..put('$docs/old/b.txt', 'b!');
+      final controller = app();
+      await controller.runAutomatic();
+      final chunks = quark.chunks;
+      computer.files
+        ..['$docs/new/a.txt'] = computer.files.remove('$docs/old/a.txt')!
+        ..['$docs/new/b.txt'] = computer.files.remove('$docs/old/b.txt')!;
+      await controller.runAutomatic(changed: {'$docs/old', '$docs/new'});
+
+      expect(quark.files.keys, [
+        '$root/Documents/new/a.txt',
+        '$root/Documents/new/b.txt',
+      ]);
+      expect(quark.chunks, chunks);
+      expect(controller.status.total, 2);
+      expect(controller.status.backedUp, 2);
+    });
+
+    test('a drive unplugged halfway takes nothing off the count', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      final controller = app();
+      await controller.runAutomatic();
+      computer.states[docs] = ComputerFolderState.missing;
+      await controller.runAutomatic(changed: {docs});
+
+      expect(controller.scanOf(docs)!.state, ComputerFolderState.missing);
+      expect(controller.status.total, 1);
+      expect(quark.moves, isEmpty);
+    });
+
+    test('waits on a metered network, where asking goes ahead', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      bench.conditions.set(isMetered: true);
+      final controller = app();
+      expect(
+        await controller.runAutomatic(),
+        ComputerBackupPhase.waitingForNetwork,
+      );
+      expect(quark.files, isEmpty);
+
+      await controller.run();
+      expect(controller.status.phase, ComputerBackupPhase.confirmMetered);
+      expect(quark.files, isEmpty);
+      await controller.confirmMetered();
+      expect(quark.files, hasLength(1));
+
+      // Agreed to once, not from then on.
+      computer.put('$docs/b.txt', 'b');
+      await controller.run();
+      expect(controller.status.phase, ComputerBackupPhase.confirmMetered);
+      controller.decline();
+      expect(quark.files, hasLength(1));
+    });
+
+    test('stops when the network becomes metered, also when asked', () async {
+      bench.backUp([docs]);
+      for (var i = 0; i < 10; i++) {
+        computer.put('$docs/$i.txt', '$i');
+      }
+      quark.onLanded = (_) => bench.conditions.set(isMetered: true);
+      final controller = app();
+      expect(
+        await controller.runAutomatic(),
+        ComputerBackupPhase.waitingForNetwork,
+      );
+      final sent = quark.files.length;
+      expect(sent, lessThan(4));
+
+      bench.conditions.set(isMetered: false);
+      await controller.run();
+      expect(controller.status.phase, ComputerBackupPhase.confirmMetered);
+      expect(quark.files.length, lessThan(sent + 4));
+    });
+
+    test('waits on a low battery, where asking goes ahead', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      bench.conditions.set(isSavingPower: true);
+      final controller = app();
+      expect(
+        await controller.runAutomatic(),
+        ComputerBackupPhase.waitingForPower,
+      );
+      await controller.run();
+      expect(quark.files, hasLength(1));
+    });
+
+    test('waits while the Quark is out of reach', () async {
+      bench
+        ..backUp([docs])
+        ..isOffline = true;
+      computer.put('$docs/a.txt', 'a');
+
+      expect(await app().runAutomatic(), ComputerBackupPhase.interrupted);
+      expect(computer.scans, 0);
+    });
+
+    test('does not go on after the person chose Stop', () async {
+      bench.backUp([docs]);
+      for (var i = 0; i < 10; i++) {
+        computer.put('$docs/$i.txt', '$i');
+      }
+      final controller = app();
+      quark.onLanded = (_) => controller.stop();
+      await controller.runAutomatic();
+      quark.onLanded = null;
+      final sent = quark.files.length;
+      expect(await controller.runAutomatic(), ComputerBackupPhase.stopped);
+      expect(quark.files, hasLength(sent));
+
+      await controller.run();
+      expect(quark.files, hasLength(10));
+      computer.put('$docs/more.txt', 'more');
+      await controller.runAutomatic();
+      expect(quark.files, hasLength(11));
+    });
+
+    test('is finished first when the person chooses Back up now', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      final controller = app();
+      final automatic = controller.runAutomatic();
+      final asked = controller.run();
+      await automatic;
+      await asked;
+
+      expect(computer.scans, 2);
+      expect(controller.status.phase, ComputerBackupPhase.finished);
+    });
+
+    test('nothing is running while the computer is renamed', () async {
+      bench.backUp([docs]);
+      for (var i = 0; i < 10; i++) {
+        computer.put('$docs/$i.txt', '$i');
+      }
+      final controller = app();
+      await controller.runAutomatic();
+      computer.put('$docs/more.txt', 'more');
+      final automatic = controller.runAutomatic();
+      await controller.setComputerName('Kitchen');
+      await automatic;
+
+      expect(
+        quark.files.keys.where((path) => !path.contains('/Kitchen/')),
+        isEmpty,
+      );
     });
   });
 

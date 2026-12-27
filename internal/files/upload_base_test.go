@@ -265,3 +265,28 @@ func TestBaseSessionRejectsABadBase(t *testing.T) {
 		}
 	}
 }
+
+// A copy that landed under a number is itself replaced by its own name, and
+// keeping both numbers from the name it is sent with (#5575).
+func TestBaseSessionReplacesANumberedCopy(t *testing.T) {
+	t.Parallel()
+	engine, filesDir, _ := newUploadSessionEngine(t)
+	other := seedBackup(t, filesDir, "tax.pdf", "not ours")
+	own := seedBackup(t, filesDir, "tax_(1).pdf", "one")
+	id := openReplace(t, engine, replaceBody("tax_(1).pdf", "one", "two"))
+	done := decodeSession(t, uploadInChunks(t, engine, id, []byte("two"), 3))
+	if done.Path != backupTestDir+"/tax_(1).pdf" {
+		t.Errorf("landed at %q, want the numbered copy replaced", done.Path)
+	}
+	expectContent(t, other, "not ours")
+	expectContent(t, own, "two")
+
+	body := replaceBody("tax.pdf", "", "three")
+	delete(body, "baseSha256")
+	delete(body, "overwrite")
+	body["keepBoth"] = true
+	done = decodeSession(t, uploadInChunks(t, engine, openReplace(t, engine, body), []byte("three"), 5))
+	if done.Path != backupTestDir+"/tax_(2).pdf" {
+		t.Errorf("landed at %q, want tax_(2).pdf", done.Path)
+	}
+}

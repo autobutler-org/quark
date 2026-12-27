@@ -13,6 +13,7 @@ import 'package:quark/models/computer_backup.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/photo_index_service.dart';
@@ -963,6 +964,12 @@ abstract final class Errors {
               'time.',
         ComputerBackupSkip.refused =>
           "Your Quark didn't accept it. Quark will try again next time.",
+        ComputerBackupSkip.tooOften =>
+          'Changes too often to back up. Your Quark has '
+              '${ComputerBackupConfig.maxSeparateCopies} copies of it. Delete '
+              'one there, or choose Retry to send it again.',
+        ComputerBackupSkip.waiting =>
+          'It changed a short while ago. Quark will copy it soon.',
         ComputerBackupSkip.canceled =>
           'Its upload was canceled. Quark will try again next time.',
       };

@@ -139,9 +139,38 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
   Future<ComputerBackupScan> scan(
     List<String> folders, {
     int maxFiles = ComputerBackupConfig.maxFiles,
+    Map<String, Set<String>>? only,
   }) async {
     final drives = networkMounts(await _mounts());
-    return Isolate.run(() => _Scan(maxFiles, drives).run(folders));
+    return Isolate.run(() => _Scan(maxFiles, drives).run(folders, only));
+  }
+
+  @override
+  Future<Set<String>> gone(List<ComputerFile> files) async =>
+      files.isEmpty ? const {} : Isolate.run(() => _gone(files));
+
+  static Set<String> _gone(List<ComputerFile> files) {
+    // Files are renamed a folder at a time, so each folder is read once.
+    final names = <String, Set<String>?>{};
+    Set<String>? list(String folder) => names.putIfAbsent(
+      folder,
+      () => _Scan.list(folder)?.map((entity) => entity.path).toSet(),
+    );
+    bool isGone(ComputerFile file) {
+      var path = file.folder;
+      for (final name in file.relativePath.split('/')) {
+        final inside = list(path);
+        if (inside == null) return false;
+        path = '$path/$name';
+        if (!inside.contains(path)) return true;
+      }
+      return false;
+    }
+
+    return {
+      for (final file in files)
+        if (isGone(file)) file.path,
+    };
   }
 
   @override
@@ -184,22 +213,37 @@ class _Scan {
   int leftOut = 0;
   Set<String> unreadable = {};
 
-  ComputerBackupScan run(List<String> folders) => ComputerBackupScan(
-    folders: [for (final folder in folders) _folder(folder)],
+  ComputerBackupScan run(
+    List<String> folders,
+    Map<String, Set<String>>? only,
+  ) => ComputerBackupScan(
+    folders: [
+      for (final folder in folders)
+        if (only == null)
+          _folder(folder, null)
+        else if (only[folder] case final paths?)
+          _folder(folder, paths),
+    ],
     files: files,
     skips: skips,
   );
 
-  ComputerFolderScan _folder(String folder) {
+  ComputerFolderScan _folder(String folder, Set<String>? only) {
     leftOut = 0;
     unreadable = {};
-    final entries = _list(folder);
+    final entries = list(folder);
     final state = entries != null
         ? ComputerFolderState.read
         : FileSystemEntity.typeSync(folder) == FileSystemEntityType.notFound
         ? ComputerFolderState.missing
         : ComputerFolderState.unreadable;
-    if (entries != null) _read(folder, '', entries);
+    if (entries != null) {
+      if (only == null || only.contains('')) {
+        _read(folder, '', entries);
+      } else {
+        _readOnly(folder, only);
+      }
+    }
     return ComputerFolderScan(
       path: folder,
       state: state,
@@ -210,12 +254,63 @@ class _Scan {
 
   /// What is in the folder at [path], by name so that every scan goes in the
   /// same order. Null when it cannot be opened.
-  static List<FileSystemEntity>? _list(String path) {
+  static List<FileSystemEntity>? list(String path) {
     try {
       return Directory(path).listSync(followLinks: false)
         ..sort((a, b) => a.path.compareTo(b.path));
     } on FileSystemException {
       return null;
+    }
+  }
+
+  /// Takes in what is at each of [paths] in [folder], if a scan of the whole
+  /// folder would.
+  void _readOnly(String folder, Set<String> paths) {
+    // Whether a scan goes into each folder on the way.
+    final entered = <String, bool>{'': true};
+    bool enters(String inside) => entered.putIfAbsent(inside, () {
+      final (parent, name) = _split(inside);
+      final path = '$folder/$inside';
+      return enters(parent) &&
+          !isHiddenName(name) &&
+          !networkDrives.contains(path) &&
+          FileSystemEntity.typeSync(path, followLinks: false) ==
+              FileSystemEntityType.directory &&
+          !isRebuildableFolder(name, (f) => File('$path/$f').existsSync());
+    });
+
+    for (final inside in paths.toList()..sort()) {
+      final (parent, name) = _split(inside);
+      // Read with the folder it is in.
+      if (_ancestors(inside).any(paths.contains)) continue;
+      if (isHiddenName(name) || !enters(parent)) continue;
+      final path = '$folder/$inside';
+      final type = FileSystemEntity.typeSync(path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) continue;
+      if (type == FileSystemEntityType.link) {
+        _skip(path, ComputerBackupSkip.link);
+      } else if (type == FileSystemEntityType.directory) {
+        _readFolder(folder, inside, name, path);
+      } else {
+        _readFile(folder, inside, name, path);
+      }
+    }
+  }
+
+  static (String parent, String name) _split(String inside) {
+    final slash = inside.lastIndexOf('/');
+    return slash < 0
+        ? ('', inside)
+        : (inside.substring(0, slash), inside.substring(slash + 1));
+  }
+
+  static Iterable<String> _ancestors(String inside) sync* {
+    for (
+      var slash = inside.lastIndexOf('/');
+      slash > 0;
+      slash = inside.lastIndexOf('/', slash - 1)
+    ) {
+      yield inside.substring(0, slash);
     }
   }
 
@@ -245,7 +340,7 @@ class _Scan {
     if (networkDrives.contains(path)) {
       return _skip(path, ComputerBackupSkip.networkDrive);
     }
-    final entries = _list(path);
+    final entries = list(path);
     if (entries == null) {
       unreadable.add(relativePath);
       return _skip(path, ComputerBackupSkip.unreadable);
@@ -289,6 +384,5 @@ class _Scan {
     );
   }
 
-  void _skip(String path, ComputerBackupSkip reason) =>
-      skips.add(path, reason, limit: ComputerBackupConfig.maxListedSkips);
+  void _skip(String path, ComputerBackupSkip reason) => skips.add(path, reason);
 }

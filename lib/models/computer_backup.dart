@@ -1,7 +1,9 @@
-/// Models for folder backup from a computer (#5574): the settings, one file a
+/// Models for folder backup from a computer (#5574, #5575): the settings, one file a
 /// scan found, the record of what the Quark holds, what was passed over and
 /// why, and how a run went. `docs/design/computer-backup.md` is the design.
 library;
+
+import 'package:quark/utils/computer_backup_config.dart';
 
 /// One folder the person chose to back up.
 class ComputerBackupFolder {
@@ -206,7 +208,16 @@ enum ComputerBackupSkip {
   refused(listed: true),
 
   /// Its upload was canceled from the Jobs page. Listed, and tried again.
-  canceled(listed: true);
+  canceled(listed: true),
+
+  /// The Quark can't keep its earlier versions and already holds
+  /// `ComputerBackupConfig.maxSeparateCopies` of it. Listed, and sent again
+  /// once a copy is deleted or the person asks.
+  tooOften(listed: true),
+
+  /// Changed a moment ago, or was sent a short while ago. Counted, and sent
+  /// by itself when its time comes.
+  waiting(listed: false);
 
   const ComputerBackupSkip({required this.listed});
 
@@ -239,23 +250,45 @@ class ComputerBackupSkipped {
   Map<String, dynamic> toJson() => {'path': path, 'reason': reason.name};
 }
 
-/// Everything a scan or a run did not copy: how many for each reason, and
-/// the first `ComputerBackupConfig.maxListedSkips` that are listed by name.
+/// Everything that was not copied: how many for each reason, and by name the
+/// ones whose reason is listed.
 class ComputerBackupSkips {
+  final Map<ComputerBackupSkip, int> _counted = {};
+  final Map<String, ComputerBackupSkip> _named = {};
+
   /// How many, by reason.
-  final Map<ComputerBackupSkip, int> counts = {};
+  Map<ComputerBackupSkip, int> get counts {
+    final counts = Map.of(_counted);
+    for (final reason in _named.values) {
+      counts[reason] = (counts[reason] ?? 0) + 1;
+    }
+    return counts;
+  }
 
-  /// The ones listed by name.
-  final List<ComputerBackupSkipped> listed = [];
+  /// The ones listed by name, at most [limit].
+  List<ComputerBackupSkipped> listed({
+    int limit = ComputerBackupConfig.maxListedSkips,
+  }) => [
+    for (final MapEntry(key: path, value: reason) in _named.entries.take(limit))
+      ComputerBackupSkipped(path: path, reason: reason),
+  ];
 
-  /// Counts [path], and lists it when its reason is one that is listed and
-  /// fewer than [limit] are.
-  void add(String path, ComputerBackupSkip reason, {required int limit}) {
-    counts[reason] = (counts[reason] ?? 0) + 1;
-    if (reason.listed && listed.length < limit) {
-      listed.add(ComputerBackupSkipped(path: path, reason: reason));
+  /// Takes in [path], by name when its reason is one that is listed.
+  void add(String path, ComputerBackupSkip reason) {
+    if (reason.listed) {
+      _named[path] = reason;
+    } else {
+      _counted[reason] = (_counted[reason] ?? 0) + 1;
     }
   }
+
+  /// Takes in the ones [other] has by name. What it only counted may be
+  /// counted here already, so that waits for the next full scan.
+  void addNamed(ComputerBackupSkips other) => _named.addAll(other._named);
+
+  /// Drops every one listed by name that [test] holds for.
+  void removeWhere(bool Function(String path) test) =>
+      _named.removeWhere((path, _) => test(path));
 }
 
 /// One file a scan found, not opened yet.
@@ -361,6 +394,9 @@ class ComputerBackupEntry {
     required this.quarkPath,
     required this.serial,
     this.dated = false,
+    this.sentAt,
+    this.copies = const [],
+    this.elsewhere = false,
   });
 
   /// Reads what [toJson] wrote, or null when [json] is not an entry.
@@ -372,6 +408,8 @@ class ComputerBackupEntry {
     final sha256 = json['sha256'];
     final quarkPath = json['on'];
     final serial = json['serial'];
+    final sentAt = json['sent'];
+    final copies = json['copies'];
     if (folder is! String ||
         relativePath is! String ||
         size is! int ||
@@ -389,6 +427,13 @@ class ComputerBackupEntry {
       quarkPath: quarkPath,
       serial: serial is String ? serial : '',
       dated: json['dated'] == true,
+      sentAt: sentAt is int ? sentAt : null,
+      copies: [
+        if (copies is List)
+          for (final copy in copies)
+            if (copy is String) copy,
+      ],
+      elsewhere: json['elsewhere'] == true,
     );
   }
 
@@ -416,6 +461,20 @@ class ComputerBackupEntry {
   /// Whether the Quark's copy was given the file's own modified date.
   final bool dated;
 
+  /// When this computer last sent it, in milliseconds since 1970. Null when
+  /// it is not known, as in a record an older build made.
+  final int? sentAt;
+
+  /// Where the Quark holds each separate copy this computer sent, oldest
+  /// first, when it could not keep the earlier ones as versions. Empty
+  /// otherwise.
+  final List<String> copies;
+
+  /// Whether [quarkPath] is a file of the account's own that already had
+  /// these bytes, rather than a copy this computer sent. Such a file is never
+  /// changed, moved or dated by the backup.
+  final bool elsewhere;
+
   /// Whether [file] still has the size and time this entry was made from.
   bool matches(ComputerFile file) =>
       size == file.size && modified == file.modified;
@@ -428,6 +487,7 @@ class ComputerBackupEntry {
     String? quarkPath,
     String? serial,
     bool? dated,
+    List<String>? copies,
   }) => ComputerBackupEntry(
     folder: folder ?? this.folder,
     relativePath: relativePath ?? this.relativePath,
@@ -437,6 +497,23 @@ class ComputerBackupEntry {
     quarkPath: quarkPath ?? this.quarkPath,
     serial: serial ?? this.serial,
     dated: dated ?? this.dated,
+    sentAt: sentAt,
+    copies: copies ?? this.copies,
+    elsewhere: elsewhere,
+  );
+
+  /// This entry with nothing remembered about when it was sent or how many
+  /// copies there are, so that it may be sent again at once.
+  ComputerBackupEntry afresh() => ComputerBackupEntry(
+    folder: folder,
+    relativePath: relativePath,
+    size: size,
+    modified: modified,
+    sha256: sha256,
+    quarkPath: quarkPath,
+    serial: serial,
+    dated: dated,
+    elsewhere: elsewhere,
   );
 
   /// The stored form.
@@ -449,6 +526,9 @@ class ComputerBackupEntry {
     'on': quarkPath,
     if (serial.isNotEmpty) 'serial': serial,
     if (dated) 'dated': true,
+    'sent': ?sentAt,
+    if (copies.isNotEmpty) 'copies': copies,
+    if (elsewhere) 'elsewhere': true,
   };
 }
 
@@ -510,6 +590,19 @@ class ComputerBackupRun {
 
   /// The files listed by name.
   final List<ComputerBackupSkipped> listed;
+
+  /// This run ending at [at] instead.
+  ComputerBackupRun endedAt(DateTime at) => ComputerBackupRun(
+    at: at,
+    finished: finished,
+    total: total,
+    backedUp: backedUp,
+    counts: counts,
+    listed: listed,
+  );
+
+  /// How many files will be copied by themselves in a while.
+  int get waiting => counts[ComputerBackupSkip.waiting] ?? 0;
 
   /// How many files the person would expect on the Quark that are not: every
   /// reason that is listed by name.
@@ -577,6 +670,12 @@ enum ComputerBackupPhase {
   /// The Quark could not be reached.
   interrupted,
 
+  /// Waits for a network that isn't metered.
+  waitingForNetwork,
+
+  /// Waits for the battery to be charged, or for power saving to end.
+  waitingForPower,
+
   /// The Quark's drive has too little free space.
   quarkFull,
 
@@ -585,6 +684,9 @@ enum ComputerBackupPhase {
 
   /// Waits for the person to agree to [ComputerBackupStatus.estimate].
   confirmCopy,
+
+  /// Waits for the person to agree to use a network that may cost money.
+  confirmMetered,
 
   /// Waits for the person to say whether a folder already on the Quark under
   /// this computer's name is this computer's.
@@ -620,6 +722,22 @@ class ComputerBackupStatus {
 
   /// How the last run ended, null before one has.
   final ComputerBackupRun? lastRun;
+
+  /// Whether the person was asked something after choosing to back up. A run
+  /// that starts by itself leaves the question on the screen.
+  bool get isAsking =>
+      phase == ComputerBackupPhase.confirmCopy ||
+      phase == ComputerBackupPhase.confirmMetered;
+
+  /// This status with [lastRun] replaced.
+  ComputerBackupStatus withLastRun(ComputerBackupRun? lastRun) =>
+      ComputerBackupStatus(
+        phase: phase,
+        total: total,
+        backedUp: backedUp,
+        estimate: estimate,
+        lastRun: lastRun,
+      );
 
   /// Whether a run is going.
   bool get isBusy =>

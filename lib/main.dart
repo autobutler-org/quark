@@ -22,6 +22,7 @@ import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
+import 'package:quark/controllers/computer_backup_scheduler.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
@@ -204,6 +205,9 @@ Future<void> _startServices() async {
   // Offers phone backup after a sign-in, and in Photos while it is off
   // (#5571). Does nothing off iOS and Android.
   PhoneBackupOfferController.instance.start();
+  // Backs up the folders chosen on this computer as they change (#5575). Does
+  // nothing off Linux, or with backup off.
+  ComputerBackupScheduler.instance.start();
   // Tracks OS notification permission once for every phone alert controller
   // (#5469). Does nothing off iOS and Android.
   unawaited(LocalAlertsPermissionController.instance.start());

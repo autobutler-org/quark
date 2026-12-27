@@ -10555,6 +10555,7 @@ final List<GalleryEntry> registry = [
         ),
       ],
       total: 12,
+      onRetry: () => log('ComputerBackupSkippedDialog.onRetry'),
       onClose: () => log('ComputerBackupSkippedDialog.onClose'),
     ),
   ),

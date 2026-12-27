@@ -1,15 +1,20 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart'
     show PhoneBackupAccount, PhoneBackupController, PhoneBackupDevicePicker;
 import 'package:quark/models/computer_backup.dart';
+import 'package:quark/models/known_file.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/computer_backup_files.dart';
 import 'package:quark/services/computer_backup_ledger.dart';
 import 'package:quark/services/computer_backup_prefs.dart';
+import 'package:quark/services/computer_conditions.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/known_files_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -17,15 +22,16 @@ import 'package:quark/services/verified_uploader.dart';
 import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/utils/computer_backup_rules.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_browser_path_utils.dart' hide isWithin;
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/upload_config.dart';
 import 'package:quark/utils/upload_destination.dart';
 import 'package:quark/utils/upload_session_record.dart';
+import 'package:quark_widgets/quark_widgets.dart' show ConnectionMode;
 
 /// Backs up the folders a person chooses on their computer to the Quark
-/// (#5574), and holds the settings for it. `docs/design/computer-backup.md`
-/// is the design.
+/// (#5574, #5575), and holds the settings for it.
+/// `docs/design/computer-backup.md` is the design.
 ///
 /// It is a copy, not a sync. Files go from the computer to
 /// `Computer backup/<computer name>/<folder>/…` in the account's home.
@@ -40,8 +46,17 @@ import 'package:quark/utils/upload_session_record.dart';
 /// computer's own folder is gone; [status] says which, and [confirmCopy],
 /// [useExistingFolder] and [backUpAgain] are the answers.
 ///
-/// It does nothing until [run] is called. Every service call is a
-/// constructor parameter, so a test passes fakes.
+/// A changed file replaces the copy this computer sent before, which the
+/// Quark keeps as an earlier version. A copy that was edited or deleted on the
+/// Quark is left alone, and the file lands beside it. A file whose bytes are
+/// already somewhere in the account's own home is recorded, not sent.
+///
+/// It does nothing until it is told to: [run] is the person's **Back up
+/// now**, and [runAutomatic] is `ComputerBackupScheduler`'s. An automatic run
+/// waits on a metered network and a low battery, skips a folder nobody agreed
+/// to yet, and never answers a question for the person.
+///
+/// Every service call is a constructor parameter, so a test passes fakes.
 class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller. The defaults are the real computer and the real
   /// Quark.
@@ -80,6 +95,11 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         SettingsService.getMyPhotoFolders,
     Future<PhotoFolders> Function(PhotoFolders folders) setPhotoFolders =
         SettingsService.setMyPhotoFolders,
+    Future<Map<String, KnownFile>> Function(Iterable<String> hashes)
+        knownFiles =
+        KnownFilesService.knownFiles,
+    ComputerConditions? conditions,
+    bool Function() isOffline = _appIsOffline,
     Future<ComputerBackupLedger> Function(String accountKey) openLedger =
         openComputerBackupLedger,
     Future<UploadSessionStore> Function(String accountKey) openSessions =
@@ -95,6 +115,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     bool Function() isSupported = runsOnComputer,
     DateTime Function() now = DateTime.now,
     int maxFiles = ComputerBackupConfig.maxFiles,
+    int maxVersionedBytes = ComputerBackupConfig.maxVersionedBytes,
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
     Duration chunkRetryBackoff = UploadConfig.chunkRetryBackoff,
   }) : _makeFiles = files,
@@ -106,6 +127,9 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
        _resolveSerial = resolveSerial,
        _getPhotoFolders = getPhotoFolders,
        _setPhotoFolders = setPhotoFolders,
+       _knownFiles = knownFiles,
+       _conditions = conditions ?? ComputerConditions.instance,
+       _isOffline = isOffline,
        _openLedger = openLedger,
        _openSessions = openSessions,
        _loadSettings = loadSettings,
@@ -115,6 +139,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
        _isSupported = isSupported,
        _now = now,
        _maxFiles = maxFiles,
+       _maxVersionedBytes = maxVersionedBytes,
        _chunkSizeBytes = chunkSizeBytes,
        _chunkRetryBackoff = chunkRetryBackoff;
 
@@ -125,6 +150,9 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// macOS and Windows are #5580's.
   static bool runsOnComputer() =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
+  static bool _appIsOffline() =>
+      ConnectionController.instance.mode == ConnectionMode.offline;
 
   final ComputerBackupFiles Function() _makeFiles;
   late final ComputerBackupFiles _files = _makeFiles();
@@ -155,6 +183,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   _resolveSerial;
   final Future<PhotoFolders> Function() _getPhotoFolders;
   final Future<PhotoFolders> Function(PhotoFolders folders) _setPhotoFolders;
+  final Future<Map<String, KnownFile>> Function(Iterable<String> hashes)
+  _knownFiles;
+  final ComputerConditions _conditions;
+  final bool Function() _isOffline;
   final Future<ComputerBackupLedger> Function(String accountKey) _openLedger;
   final Future<UploadSessionStore> Function(String accountKey) _openSessions;
   final Future<ComputerBackupSettings> Function(String accountKey)
@@ -169,6 +201,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   final bool Function() _isSupported;
   final DateTime Function() _now;
   final int _maxFiles;
+  final int _maxVersionedBytes;
   final int _chunkSizeBytes;
   final Duration _chunkRetryBackoff;
 
@@ -186,8 +219,42 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   ComputerBackupLedger? _ledger;
   UploadSessionStore? _sessions;
 
+  /// What the folders hold and what of it is not on the Quark yet, null
+  /// until a run has read them all.
+  _Inventory? _inventory;
+
   Future<void>? _current;
+  bool _isAutomatic = false;
+  Future<void>? _queued;
+  Set<String>? _queuedPaths;
   bool _stopRequested = false;
+
+  /// Set when the person chose Stop, until they choose Back up now.
+  bool _heldByPerson = false;
+
+  /// Set when the person agreed to use a metered network, until that backup
+  /// is over.
+  bool _meteredAgreed = false;
+
+  /// The files that wait their turn, and when it comes.
+  Map<String, DateTime> _waiting = const {};
+
+  /// The files over the limit on separate copies that were read since they
+  /// last changed, with the time they had. They are not read again.
+  final Map<String, int> _overLimit = {};
+
+  /// Names the Quark and account whose settings are open, null before one is.
+  String? get accountKey => _openKey;
+
+  /// Whether a run is going, also one [status] says nothing about.
+  bool get isRunning => _current != null;
+
+  /// Completes when the run that is going is over, at once when none is.
+  Future<void> get whenIdle => _current ?? Future.value();
+
+  /// The files that are waiting until they have been left alone for a while,
+  /// by path, and when each may be sent.
+  Map<String, DateTime> get waiting => _waiting;
 
   /// Whether this platform offers folder backup. Settings hides the section
   /// where it does not.
@@ -246,6 +313,11 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     _status = const ComputerBackupStatus();
     _scanned = const {};
     _deviceName = null;
+    _inventory = null;
+    _waiting = const {};
+    _overLimit.clear();
+    _heldByPerson = false;
+    _meteredAgreed = false;
   }
 
   bool _isOpen(PhoneBackupAccount account) =>
@@ -312,12 +384,13 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     required PhoneBackupDevicePicker pick,
   }) async {
     if (!enabled) {
-      stop();
+      _requestStop();
       return _save(_settings.copyWith(enabled: false));
     }
     final account = _account();
     if (account == null) return;
     await _open(account);
+    _heldByPerson = false;
     final serial = !_isAdmin()
         ? ''
         : _settings.serial ?? await _resolveSerial(pick: pick);
@@ -345,6 +418,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     if (_status.isBusy || !_isAdmin()) return;
     final serial = await _resolveSerial(pick: pick, chooseDevice: true);
     if (serial == null || serial == _settings.serial) return;
+    await _interruptAutomatic();
     await _save(_settings.copyWith(serial: serial, folders: _unconfirmed()));
     decline();
     await _refreshDeviceName();
@@ -406,6 +480,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         cleaned == _settings.computerName) {
       return;
     }
+    await _interruptAutomatic();
     final serial = _settings.serial ?? '';
     final from = _root(account, _settings.computerName);
     final to = _root(account, cleaned);
@@ -439,17 +514,100 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Copies whatever the Quark does not hold yet, or stops at the first
-  /// question for the person. While a run is going, answers that run. Does
+  /// question for the person. While a run the person started is going,
+  /// answers that run; one that started by itself is finished first. Does
   /// nothing signed out, with backup off, or with no folder added.
-  Future<void> run() => _current ??= _runOnce().whenComplete(() {
-    _current = null;
-    notifyListeners();
-  });
+  Future<void> run() => _runAsked();
 
-  /// Stops the run that is going before its next request. What was sent
-  /// stays, and the next run carries on.
+  Future<void> _runAsked({Set<String>? only}) {
+    _heldByPerson = false;
+    final current = _current;
+    if (current == null) return _start(automatic: false, only: only);
+    if (!_isAutomatic) return current;
+    // Everything, once asked for, is not narrowed by a Retry.
+    _queuedPaths = _queued == null
+        ? only
+        : only == null || _queuedPaths == null
+        ? null
+        : {..._queuedPaths!, ...only};
+    return _queued ??= current.then((_) {
+      _queued = null;
+      return _runAsked(only: _queuedPaths);
+    });
+  }
+
+  /// A run nobody asked for: everything in the folders the person has agreed
+  /// to, or just the files at [changed] and what is inside the folders there.
+  /// Answers how it ended, or null when there was nothing to do. While another
+  /// run is going, answers null at once.
+  Future<ComputerBackupPhase?> runAutomatic({Set<String>? changed}) async {
+    if (_current != null) return null;
+    _lastEnd = null;
+    await _start(automatic: true, only: changed);
+    return _lastEnd;
+  }
+
+  ComputerBackupPhase? _lastEnd;
+
+  Future<void> _start({required bool automatic, Set<String>? only}) {
+    _isAutomatic = automatic;
+    return _current = _runOnce(only).whenComplete(() {
+      _current = null;
+      _isAutomatic = false;
+      if (!_status.isAsking) _meteredAgreed = false;
+      notifyListeners();
+    });
+  }
+
+  /// Sends the files at [paths] again, also ones that changed too often or
+  /// were sent a short while ago.
+  Future<void> retry(Iterable<String> paths) async {
+    final ledger = _ledger;
+    if (ledger == null) return;
+    final only = <String>{};
+    for (final path in paths) {
+      final (folder, inside) = _locate(path) ?? ('', '');
+      if (folder.isEmpty) continue;
+      only.add(path);
+      _overLimit.remove(path);
+      final entry = ledger.entry(folder, inside);
+      if (entry != null && (entry.copies.isNotEmpty || entry.sentAt != null)) {
+        await ledger.record(entry.afresh());
+      }
+    }
+    if (only.isNotEmpty) await _runAsked(only: only);
+  }
+
+  /// The added folder [path] is in, and where in it.
+  (String folder, String inside)? _locate(String path) {
+    for (final folder in _settings.folders) {
+      if (path == folder.path) return (folder.path, '');
+      if (isWithin(path, folder.path)) {
+        return (folder.path, path.substring(folder.path.length + 1));
+      }
+    }
+    return null;
+  }
+
+  /// Stops the run that is going before its next request, and starts none by
+  /// itself until the person chooses Back up now or the app is started again.
+  /// What was sent stays, and the next run carries on.
   void stop() {
+    if (_current == null) return;
+    _heldByPerson = true;
+    _requestStop();
+  }
+
+  void _requestStop() {
     if (_current != null) _stopRequested = true;
+  }
+
+  /// Ends a run that started by itself, before a change it must not see
+  /// halfway. It starts again later.
+  Future<void> _interruptAutomatic() async {
+    if (!_isAutomatic) return;
+    _requestStop();
+    await _current;
   }
 
   /// Agrees to the copy in [ComputerBackupStatus.estimate] and starts it.
@@ -460,10 +618,17 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     await run();
   }
 
+  /// Agrees to use a network that may cost money, for this one backup.
+  Future<void> confirmMetered() async {
+    _meteredAgreed = true;
+    await run();
+  }
+
   /// Goes back to not copying after the person turned an estimate or a
   /// question down.
   void decline() {
     if (_status.isBusy) return;
+    _meteredAgreed = false;
     _status = ComputerBackupStatus(lastRun: _status.lastRun);
     notifyListeners();
   }
@@ -548,7 +713,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     );
   }
 
-  Future<void> _runOnce() async {
+  Future<void> _runOnce(Set<String>? only) async {
     final account = _account();
     if (account == null || !_isSupported()) return;
     _stopRequested = false;
@@ -559,7 +724,11 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
           _settings.folders.isEmpty) {
         return;
       }
-      await _run(account);
+      if (_isAutomatic && !_settings.folders.any((f) => f.confirmed)) return;
+      await _conditions.refresh();
+      if (!_isOpen(account)) return;
+      if (_mustWait case final phase?) return _show(phase);
+      await _run(account, only);
     } catch (e) {
       // The record holds everything that landed, and the next run carries on
       // from there.
@@ -568,37 +737,67 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Shows [phase], keeping the counts.
+  /// What keeps the run that is going from sending now, null when nothing
+  /// does.
+  ComputerBackupPhase? get _mustWait {
+    final metered = _conditions.isMetered && !_meteredAgreed;
+    if (!_isAutomatic) {
+      return metered ? ComputerBackupPhase.confirmMetered : null;
+    }
+    if (_heldByPerson) return ComputerBackupPhase.stopped;
+    if (_isOffline()) return ComputerBackupPhase.interrupted;
+    if (metered) return ComputerBackupPhase.waitingForNetwork;
+    return _conditions.isSavingPower
+        ? ComputerBackupPhase.waitingForPower
+        : null;
+  }
+
+  /// Shows [status], unless a run that started by itself would take a
+  /// question off the screen.
+  void _publish(ComputerBackupStatus status) {
+    _status = _isAutomatic && _status.isAsking
+        ? _status.withLastRun(status.lastRun)
+        : status;
+    notifyListeners();
+  }
+
+  /// Ends the run with [phase], keeping the counts.
   void _show(ComputerBackupPhase phase, {ComputerBackupEstimate? estimate}) {
-    _status = ComputerBackupStatus(
-      phase: phase,
-      total: _status.total,
-      backedUp: _status.backedUp,
-      estimate: estimate,
-      lastRun: _ledger?.lastRun,
+    _lastEnd = phase;
+    _publish(
+      ComputerBackupStatus(
+        phase: phase,
+        total: _inventory?.total ?? _status.total,
+        backedUp: _inventory?.backedUp ?? _status.backedUp,
+        estimate: estimate,
+        lastRun: _ledger?.lastRun,
+      ),
     );
-    notifyListeners();
   }
 
-  void _count({required int total, required int backedUp}) {
-    _status = ComputerBackupStatus(
+  /// Shows how far the run is.
+  void _count(_Run run) => _publish(
+    ComputerBackupStatus(
       phase: ComputerBackupPhase.running,
-      total: total,
-      backedUp: backedUp,
-      lastRun: _status.lastRun,
-    );
-    notifyListeners();
-  }
+      total: run.inventory.total,
+      backedUp: run.inventory.backedUp,
+      lastRun: run.ledger.lastRun,
+    ),
+  );
 
-  Future<void> _run(PhoneBackupAccount account) async {
+  Future<void> _run(PhoneBackupAccount account, Set<String>? changed) async {
     final ledger = _ledger!;
     final serial = _settings.serial ?? '';
     final root = _root(account, _settings.computerName);
-    _status = ComputerBackupStatus(
-      phase: ComputerBackupPhase.counting,
-      lastRun: ledger.lastRun,
-    );
-    notifyListeners();
+    // One that starts by itself mostly finds nothing to do, and says nothing
+    // until it does.
+    if (!_isAutomatic) {
+      _status = ComputerBackupStatus(
+        phase: ComputerBackupPhase.counting,
+        lastRun: ledger.lastRun,
+      );
+      notifyListeners();
+    }
 
     final device = await _device(serial);
     if (!_isOpen(account)) return;
@@ -611,7 +810,8 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     if (onQuark && _settings.claimed != _claim(account)) {
       return _show(ComputerBackupPhase.nameTaken);
     }
-    if (!onQuark && ledger.all.any((entry) => entry.serial == serial)) {
+    if (!onQuark &&
+        ledger.all.any((entry) => entry.serial == serial && !entry.elsewhere)) {
       return _show(ComputerBackupPhase.copyMissing);
     }
     try {
@@ -623,6 +823,22 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     }
     if (!_isOpen(account)) return;
 
+    final folders = [
+      for (final folder in _settings.folders)
+        // Nobody has agreed to copying an unconfirmed one.
+        if (folder.confirmed || !_isAutomatic) folder.path,
+    ];
+    // Without a full look at the folders first there is nothing to add to.
+    final only = _inventory == null ? null : _byFolder(changed, folders);
+    final scan = await _files.scan(folders, maxFiles: _maxFiles, only: only);
+    if (!_isOpen(account)) return;
+    final inventory = only == null
+        ? _inventory = _Inventory(scan)
+        : (_inventory!..update(scan, only, maxFiles: _maxFiles));
+    _scanned = {
+      ..._scanned,
+      for (final folder in inventory.folders.values) folder.path: folder,
+    };
     final run = _Run(
       account: account,
       serial: serial,
@@ -640,23 +856,30 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       folderNames: {
         for (final folder in _settings.folders) folder.path: folder.name,
       },
+      inventory: inventory,
+      waiting: only == null
+          ? {}
+          : {
+              for (final MapEntry(key: path, value: due) in _waiting.entries)
+                if (!changed!.any((other) => isWithin(path, other))) path: due,
+            },
     );
-    final scan = await _files.scan([
-      for (final folder in _settings.folders) folder.path,
-    ], maxFiles: _maxFiles);
-    if (!_isOpen(account)) return;
-    _scanned = {for (final folder in scan.folders) folder.path: folder};
-    run.skips = scan.skips;
+    final found = only == null
+        ? scan.files
+        : [
+            for (final file in scan.files)
+              if (inventory.holds(file)) file,
+          ];
+    await _checkElsewhere(run, found);
     final pending = [
-      for (final file in scan.files)
-        if (!(_known(run, file)?.matches(file) ?? false)) file,
+      for (final file in found)
+        if (run.lost.contains(file.path) ||
+            !(_known(run, file)?.matches(file) ?? false))
+          file,
     ];
-    if (_shouldStop(run)) return _show(ComputerBackupPhase.stopped);
+    inventory.left.addAll([for (final file in pending) file.path]);
+    if (_shouldStop(run)) return _end(run);
 
-    final read = {
-      for (final folder in scan.folders)
-        if (folder.state == ComputerFolderState.read) folder.path,
-    };
     final unconfirmed = {
       for (final folder in _settings.folders)
         if (!folder.confirmed) folder.path,
@@ -669,7 +892,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         estimate: ComputerBackupEstimate(
           files: pending.length,
           bytes: bytes,
-          folders: read,
+          folders: _readFolders(scan),
           freeBytes: free,
           fits: free == null || free - bytes >= run.reserveBytes,
         ),
@@ -680,17 +903,21 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     if (_settings.claimed != _claim(account)) {
       await _save(_settings.copyWith(claimed: _claim(account)));
     }
-    await _confirm(read);
+    if (unconfirmed.isNotEmpty && !_isAutomatic) {
+      await _confirm(_readFolders(scan));
+    }
 
-    _count(
-      total: scan.files.length,
-      backedUp: scan.files.length - pending.length,
-    );
-    await _followMoves(run, scan, pending);
+    pending.removeWhere((file) => _putOff(run, file));
+    if (pending.isNotEmpty) {
+      _count(run);
+      await _followMoves(run, scan, pending, isWhole: only == null);
+    }
     var next = 0;
     Future<void> worker() async {
       while (next < pending.length && !run.full && !_shouldStop(run)) {
-        await _backUp(run, pending[next++]);
+        final file = next++;
+        await _prepare(run, pending, file);
+        if (!_shouldStop(run)) await _backUp(run, pending[file]);
       }
     }
 
@@ -698,28 +925,174 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       for (var i = 0; i < ComputerBackupConfig.maxConcurrentUploads; i++)
         worker(),
     ]);
-    await _dateOlder(run, scan.files);
+    await _dateOlder(run, found);
+    if (only == null) inventory.isComplete = !run.stopped && !run.full;
     await _end(run);
+  }
+
+  static Set<String> _readFolders(ComputerBackupScan scan) => {
+    for (final folder in scan.folders)
+      if (folder.state == ComputerFolderState.read) folder.path,
+  };
+
+  /// [changed] by the one of [folders] each path is in, relative to it. Null
+  /// for null, which is everything.
+  Map<String, Set<String>>? _byFolder(
+    Set<String>? changed,
+    List<String> folders,
+  ) {
+    if (changed == null) return null;
+    final only = <String, Set<String>>{};
+    for (final path in changed) {
+      if (_locate(path) case (
+        final folder,
+        final inside,
+      ) when folders.contains(folder)) {
+        (only[folder] ??= {}).add(inside);
+      }
+    }
+    return only;
+  }
+
+  /// Whether [file] has to wait before it is sent, and if so keeps until
+  /// when. Every run waits a day between two copies of a file the Quark keeps
+  /// as separate copies when it is large. The other waits are only for a run
+  /// that starts by itself: a file has to be left alone for a while, so that
+  /// one still being written is not sent, and one that is saved all day is
+  /// not sent each time.
+  bool _putOff(_Run run, ComputerFile file) {
+    final known = _known(run, file);
+    final now = _now();
+    var due = _isAutomatic
+        ? DateTime.fromMicrosecondsSinceEpoch(
+            file.modified,
+          ).add(ComputerBackupConfig.quietTime)
+        : now;
+    // A clock that was set back must not hold a file for years.
+    if (due.difference(now) > ComputerBackupConfig.quietTime) due = now;
+    if (known case ComputerBackupEntry(:final sentAt?, elsewhere: false)) {
+      final isLarge = math.max(known.size, file.size) > _maxVersionedBytes;
+      final gap = isLarge || (_isAutomatic && run.serial.isNotEmpty)
+          ? ComputerBackupConfig.separateCopyInterval
+          : _isAutomatic
+          ? ComputerBackupConfig.resendInterval
+          : Duration.zero;
+      final next = DateTime.fromMillisecondsSinceEpoch(sentAt).add(gap);
+      if (next.isAfter(due) && next.difference(now) <= gap) due = next;
+    }
+    if (!due.isAfter(now)) return false;
+    run.waiting[file.path] = due;
+    return true;
+  }
+
+  /// Asks the Quark whether the files in [files] that were recorded as being
+  /// somewhere else in the account's home are still there, and marks the ones
+  /// that are not to be sent.
+  Future<void> _checkElsewhere(_Run run, List<ComputerFile> files) async {
+    final entries = <ComputerFile, ComputerBackupEntry>{
+      for (final file in files)
+        if (_known(run, file) case final entry?
+            when entry.elsewhere && entry.matches(file))
+          file: entry,
+    };
+    if (entries.isEmpty) return;
+    final Map<String, KnownFile> known;
+    try {
+      known = await _knownFiles({
+        for (final entry in entries.values) entry.sha256,
+      });
+    } on ApiException catch (e) {
+      debugPrint('[computer_backup_controller.dart] Not checked: $e');
+      return;
+    }
+    for (final MapEntry(key: file, value: entry) in entries.entries) {
+      if (!_countsAsCopy(run, known[entry.sha256])) run.lost.add(file.path);
+    }
+  }
+
+  /// Whether [match] can stand for a copy of this computer's: it has to be in
+  /// the account's own home, since anyone else's folder could lose it, and on
+  /// the drive the backup goes to. One inside `Computer backup` changes
+  /// whenever its own file does.
+  bool _countsAsCopy(_Run run, KnownFile? match) =>
+      match != null &&
+      match.inHome &&
+      match.serial == run.serial &&
+      !isWithin(match.path, _parent(run.account));
+
+  /// Hashes the file at [index] of [pending] and the ones after it, and asks
+  /// the Quark about all of them at once, unless that was done already.
+  Future<void> _prepare(_Run run, List<ComputerFile> pending, int index) async {
+    while (run.prepared <= index && !_shouldStop(run)) {
+      await (run.preparing ??= _prepareNext(
+        run,
+        pending,
+      ).whenComplete(() => run.preparing = null));
+    }
+  }
+
+  Future<void> _prepareNext(_Run run, List<ComputerFile> pending) async {
+    var bytes = 0;
+    final unknown = <String>{};
+    for (
+      var count = 0;
+      run.prepared < pending.length &&
+          count < ComputerBackupConfig.maxHashedAhead &&
+          (count == 0 || bytes < ComputerBackupConfig.maxHashedAheadBytes);
+      count++
+    ) {
+      final file = pending[run.prepared++];
+      bytes += file.size;
+      final known = _known(run, file);
+      // One that has its own copy goes on updating that.
+      if (known != null && !known.elsewhere) continue;
+      if (_shouldStop(run)) return;
+      try {
+        unknown.add(
+          run.hashes[file.path] ??= await _files.hash(
+            file.path,
+            size: file.size,
+          ),
+        );
+      } catch (e) {
+        // Sending it fails the same way, which is where it is reported.
+        debugPrint('[computer_backup_controller.dart] Cannot read: $e');
+      }
+    }
+    if (unknown.isEmpty || run.knownStopped) return;
+    try {
+      run.elsewhere.addAll(await _knownFiles(unknown));
+    } catch (e) {
+      // Sending a file the Quark already has only costs room.
+      debugPrint('[computer_backup_controller.dart] Not asked: $e');
+      run.knownStopped = true;
+    }
   }
 
   /// Ends [run]: keeps how it went, and shows it.
   Future<void> _end(_Run run) async {
     if (!_isOpen(run.account)) return;
+    _waiting = run.waiting;
     final phase = run.full
         ? ComputerBackupPhase.quarkFull
         : _stopRequested || !_settings.enabled
         ? ComputerBackupPhase.stopped
-        : run.unreachable
-        ? ComputerBackupPhase.interrupted
-        : ComputerBackupPhase.finished;
+        : _mustWait ??
+              (run.unreachable
+                  ? ComputerBackupPhase.interrupted
+                  : ComputerBackupPhase.finished);
+    final inventory = run.inventory;
     await run.ledger.recordRun(
       ComputerBackupRun(
         at: _now(),
-        finished: phase == ComputerBackupPhase.finished,
-        total: _status.total,
-        backedUp: _status.backedUp,
-        counts: run.skips.counts,
-        listed: run.skips.listed,
+        finished: phase == ComputerBackupPhase.finished && inventory.isComplete,
+        total: inventory.total,
+        backedUp: inventory.backedUp,
+        counts: {
+          ...inventory.skips.counts,
+          if (_waiting.isNotEmpty) ComputerBackupSkip.waiting: _waiting.length,
+        },
+        listed: inventory.skips.listed(),
       ),
     );
     if (_isOpen(run.account)) _show(phase);
@@ -742,6 +1115,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       _stopRequested ||
       run.stopped ||
       !_settings.enabled ||
+      _mustWait != null ||
       !_isOpen(run.account);
 
   /// Moves the Quark's copy of each file that was renamed or moved on the
@@ -755,21 +1129,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   Future<void> _followMoves(
     _Run run,
     ComputerBackupScan scan,
-    List<ComputerFile> pending,
-  ) async {
-    final found = {for (final folder in scan.folders) folder.path: <String>{}};
-    for (final file in scan.files) {
-      found[file.folder]?.add(file.relativePath);
-    }
-    final folders = {for (final folder in scan.folders) folder.path: folder};
-    final gone = <int, List<ComputerBackupEntry>>{};
-    for (final entry in run.ledger.all) {
-      if (entry.serial == run.serial &&
-          (folders[entry.folder]?.provesGone(entry.relativePath) ?? false) &&
-          !found[entry.folder]!.contains(entry.relativePath)) {
-        (gone[entry.size] ??= []).add(entry);
-      }
-    }
+    List<ComputerFile> pending, {
+    required bool isWhole,
+  }) async {
+    final gone = isWhole ? _notFound(run, scan) : await _goneNow(run, pending);
     if (gone.isEmpty) return;
 
     final arrived = <String, List<ComputerFile>>{};
@@ -801,6 +1164,68 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     pending.removeWhere((file) => moved.contains(file.path));
   }
 
+  /// The recorded files that [scan], which read every folder, shows are gone
+  /// from the computer, by size.
+  static Map<int, List<ComputerBackupEntry>> _notFound(
+    _Run run,
+    ComputerBackupScan scan,
+  ) {
+    final found = {for (final folder in scan.folders) folder.path: <String>{}};
+    for (final file in scan.files) {
+      found[file.folder]?.add(file.relativePath);
+    }
+    final folders = {for (final folder in scan.folders) folder.path: folder};
+    final gone = <int, List<ComputerBackupEntry>>{};
+    for (final entry in run.ledger.all) {
+      if (entry.serial == run.serial &&
+          !entry.elsewhere &&
+          (folders[entry.folder]?.provesGone(entry.relativePath) ?? false) &&
+          !found[entry.folder]!.contains(entry.relativePath)) {
+        (gone[entry.size] ??= []).add(entry);
+      }
+    }
+    return gone;
+  }
+
+  /// The recorded files that are gone from the computer and have the size of
+  /// a new file in [pending], by size: all a run that looked at a few files
+  /// needs to know which of those were only renamed.
+  Future<Map<int, List<ComputerBackupEntry>>> _goneNow(
+    _Run run,
+    List<ComputerFile> pending,
+  ) async {
+    final sizes = {
+      for (final file in pending)
+        if (_known(run, file) == null) file.size,
+    };
+    if (sizes.isEmpty) return const {};
+    final entries = [
+      for (final entry in run.ledger.all)
+        if (entry.serial == run.serial &&
+            !entry.elsewhere &&
+            sizes.contains(entry.size) &&
+            run.folderNames.containsKey(entry.folder))
+          entry,
+    ];
+    final paths = await _files.gone([
+      for (final entry in entries) _asFile(entry),
+    ]);
+    final gone = <int, List<ComputerBackupEntry>>{};
+    for (final entry in entries) {
+      if (paths.contains('${entry.folder}/${entry.relativePath}')) {
+        (gone[entry.size] ??= []).add(entry);
+      }
+    }
+    return gone;
+  }
+
+  static ComputerFile _asFile(ComputerBackupEntry entry) => ComputerFile(
+    folder: entry.folder,
+    relativePath: entry.relativePath,
+    size: entry.size,
+    modified: entry.modified,
+  );
+
   /// Moves the Quark's copy of [entry] to where [file] belongs. False when
   /// it is not certain to be the same file, or the new name is taken.
   Future<bool> _followMove(
@@ -811,14 +1236,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     final target =
         '${_dirFor(run, file)}/${cleanFolderName(_nameOf(file.relativePath))}';
     try {
-      final before = await _files.look(
-        ComputerFile(
-          folder: entry.folder,
-          relativePath: entry.relativePath,
-          size: entry.size,
-          modified: entry.modified,
-        ),
-      );
+      final before = await _files.look(_asFile(entry));
       if (before != null ||
           target == entry.quarkPath ||
           !await _quarkStillHolds(entry) ||
@@ -848,9 +1266,15 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         modified: file.modified,
         quarkPath: target,
         dated: entry.dated && entry.modified == file.modified,
+        copies: entry.copies.isEmpty
+            ? null
+            : [
+                ...entry.copies.where((copy) => copy != entry.quarkPath),
+                target,
+              ],
       ),
     );
-    _advance(run);
+    _advance(run, file);
     return true;
   }
 
@@ -895,10 +1319,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       cleanFolderName(name),
   ].join('/');
 
-  void _advance(_Run run) {
+  void _advance(_Run run, ComputerFile file) {
     run.unreachableInARow = 0;
-    if (!_isOpen(run.account)) return;
-    _count(total: _status.total, backedUp: _status.backedUp + 1);
+    run.inventory.left.remove(file.path);
+    if (_isOpen(run.account)) _count(run);
   }
 
   /// Hashes [file], sends it unless it only looks changed, and records it.
@@ -907,6 +1331,12 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     if (!_settings.folders.any((folder) => folder.path == file.folder)) return;
     final known = _known(run, file);
     try {
+      if (_overLimit[file.path] == file.modified &&
+          known != null &&
+          (await _separateCopies(run, known)).length >=
+              ComputerBackupConfig.maxSeparateCopies) {
+        return run.inventory.skips.add(file.path, ComputerBackupSkip.tooOften);
+      }
       final String hash;
       try {
         hash =
@@ -917,31 +1347,56 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         throw const UploadFailed(UploadFailure.unreadable);
       }
       if (_shouldStop(run)) return;
-      if (known != null && known.sha256 == hash) {
+      final isLost = run.lost.contains(file.path);
+      if (known != null && known.sha256 == hash && !isLost) {
         // Touched, not changed.
         await run.ledger.record(known.copyWith(modified: file.modified));
-        return _advance(run);
+        return _advance(run, file);
+      }
+      final replaces = known == null || known.elsewhere ? null : known;
+      if (replaces == null) {
+        final match = run.elsewhere[hash];
+        if (_countsAsCopy(run, match)) {
+          await run.ledger.record(
+            _entry(run, file, hash, match!.path, dated: true, elsewhere: true),
+          );
+          return _advance(run, file);
+        }
+      }
+      // Where the Quark can't keep the old copy as a version, both stay.
+      final keepsBoth =
+          replaces != null &&
+          (run.serial.isNotEmpty || replaces.size > _maxVersionedBytes);
+      final copies = keepsBoth ? await _separateCopies(run, replaces) : null;
+      if (copies != null &&
+          copies.length >= ComputerBackupConfig.maxSeparateCopies) {
+        _overLimit[file.path] = file.modified;
+        return run.inventory.skips.add(file.path, ComputerBackupSkip.tooOften);
       }
       if (!await _hasRoom(run, file.size)) return;
       final String path;
       try {
-        path = await _send(run, file, hash);
+        path = await _send(
+          run,
+          file,
+          hash,
+          replaces: keepsBoth ? null : replaces,
+        );
       } finally {
         run.sending -= file.size;
       }
-      final entry = ComputerBackupEntry(
-        folder: file.folder,
-        relativePath: file.relativePath,
-        size: file.size,
-        modified: file.modified,
-        sha256: hash,
-        quarkPath: path,
-        serial: run.serial,
+      final entry = _entry(
+        run,
+        file,
+        hash,
+        path,
+        sentAt: _now().millisecondsSinceEpoch,
+        copies: copies == null ? const [] : [...copies, path],
       );
       // One write for each file. If the app is closed before it, the Quark
       // recognizes the file when it is offered again.
       await run.ledger.record(await _date(run, entry));
-      _advance(run);
+      _advance(run, file);
     } on UploadInterrupted catch (e) {
       debugPrint('[computer_backup_controller.dart] Left for later: $e');
       if (_shouldStop(run)) return;
@@ -958,7 +1413,12 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       // Deleted or renamed since the scan. The next one sees it as it is.
       if (now == null) return;
       final changed = now.size != file.size || now.modified != file.modified;
-      run.skips.add(
+      if (changed) {
+        // Tried again by itself once it has been left alone.
+        run.waiting[file.path] = _now().add(ComputerBackupConfig.quietTime);
+        if (_isAutomatic) return;
+      }
+      run.inventory.skips.add(
         file.path,
         changed
             ? ComputerBackupSkip.changed
@@ -966,16 +1426,67 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
                 UploadFailure.unreadable => ComputerBackupSkip.unreadable,
                 UploadFailure.canceled => ComputerBackupSkip.canceled,
                 UploadFailure.mismatch ||
-                UploadFailure.refused => ComputerBackupSkip.refused,
+                UploadFailure.refused ||
+                UploadFailure.baseChanged ||
+                UploadFailure.notKept => ComputerBackupSkip.refused,
               },
-        limit: ComputerBackupConfig.maxListedSkips,
       );
+    }
+  }
+
+  ComputerBackupEntry _entry(
+    _Run run,
+    ComputerFile file,
+    String hash,
+    String quarkPath, {
+    bool dated = false,
+    bool elsewhere = false,
+    int? sentAt,
+    List<String> copies = const [],
+  }) => ComputerBackupEntry(
+    folder: file.folder,
+    relativePath: file.relativePath,
+    size: file.size,
+    modified: file.modified,
+    sha256: hash,
+    quarkPath: quarkPath,
+    serial: run.serial,
+    dated: dated,
+    elsewhere: elsewhere,
+    sentAt: sentAt,
+    copies: copies,
+  );
+
+  /// The separate copies of [entry] that are on the Quark. Only once there
+  /// are as many as there may be is the Quark asked whether some were deleted.
+  Future<List<String>> _separateCopies(
+    _Run run,
+    ComputerBackupEntry entry,
+  ) async {
+    final copies = entry.copies.isEmpty ? [entry.quarkPath] : entry.copies;
+    if (copies.length < ComputerBackupConfig.maxSeparateCopies) return copies;
+    try {
+      return [
+        for (final copy in copies)
+          if (await _isOnQuark(copy, run.serial)) copy,
+      ];
+    } catch (e) {
+      throw UploadInterrupted('$e');
     }
   }
 
   /// Sends [file], whose hash is [hash], and answers where it landed. One
   /// that arrives damaged is sent once more.
-  Future<String> _send(_Run run, ComputerFile file, String hash) async {
+  ///
+  /// With [replaces], it takes the place of that copy, wherever that landed.
+  /// If someone has edited or deleted that one on the Quark, it lands as a new
+  /// file instead, which is the one updated from then on.
+  Future<String> _send(
+    _Run run,
+    ComputerFile file,
+    String hash, {
+    ComputerBackupEntry? replaces,
+  }) async {
     for (var attempt = 1; ; attempt++) {
       final source = await _files.open(file.path);
       if (source == null) throw const UploadFailed(UploadFailure.unreadable);
@@ -983,15 +1494,25 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         if (source.size != file.size) {
           throw const UploadFailed(UploadFailure.mismatch);
         }
+        final slash = replaces?.quarkPath.lastIndexOf('/') ?? 0;
         return await run.uploader.send(
           source: source,
-          rootDir: _dirFor(run, file),
-          fileName: _nameOf(file.relativePath),
+          rootDir:
+              replaces?.quarkPath.substring(0, slash) ?? _dirFor(run, file),
+          fileName:
+              replaces?.quarkPath.substring(slash + 1) ??
+              _nameOf(file.relativePath),
           sha256: hash,
+          baseSha256: replaces?.sha256,
           serial: serialOrNull(run.serial),
           shouldStop: () => _shouldStop(run),
         );
       } on UploadFailed catch (e) {
+        if (e.reason == UploadFailure.baseChanged && replaces != null) {
+          replaces = null;
+          attempt--;
+          continue;
+        }
         if (e.reason != UploadFailure.mismatch ||
             source.size != file.size ||
             attempt > 1) {
@@ -1088,6 +1609,8 @@ class _Run {
     required this.freeBytes,
     required this.reserveBytes,
     required this.folderNames,
+    required this.inventory,
+    required this.waiting,
   });
 
   final PhoneBackupAccount account;
@@ -1114,11 +1637,26 @@ class _Run {
   /// Each added folder's name on the Quark, by its path.
   final Map<String, String> folderNames;
 
-  /// Hashes read while looking for renamed files, by path.
+  /// Hashes read before their file is sent, by path.
   final Map<String, String> hashes = {};
 
-  /// What was not copied.
-  ComputerBackupSkips skips = ComputerBackupSkips();
+  /// What the folders hold.
+  final _Inventory inventory;
+
+  /// The files that wait their turn, and when it comes.
+  final Map<String, DateTime> waiting;
+
+  /// The files whose match somewhere else in the home is gone.
+  final Set<String> lost = {};
+
+  /// Where the Quark already holds what the files to send hold, by hash, and
+  /// how many of them it was asked about.
+  final Map<String, KnownFile> elsewhere = {};
+  int prepared = 0;
+  Future<void>? preparing;
+
+  /// Set once the Quark failed to say what it holds.
+  bool knownStopped = false;
 
   /// Whether the Quark failed to answer at some point, and how many files in
   /// a row did not get through.
@@ -1134,4 +1672,125 @@ class _Run {
 
   /// Set once the Quark showed it can't date files now.
   bool datingStopped = false;
+}
+
+/// What the added folders held when they were last looked at, kept up to date
+/// by the runs that look at a few files, so that a changed file does not take
+/// reading every folder again to say how many there are.
+class _Inventory {
+  /// What a scan of every folder found.
+  _Inventory(ComputerBackupScan scan)
+    : folders = {for (final folder in scan.folders) folder.path: folder},
+      skips = scan.skips {
+    for (final file in scan.files) {
+      (_files[file.folder] ??= {}).add(file.relativePath);
+    }
+  }
+
+  /// How each folder went.
+  final Map<String, ComputerFolderScan> folders;
+
+  /// What was not copied.
+  final ComputerBackupSkips skips;
+
+  /// The files that are not on the Quark as they are now, by path.
+  final Set<String> left = {};
+
+  /// Whether a run has got through everything since [folders] were read.
+  bool isComplete = false;
+
+  final Map<String, Set<String>> _files = {};
+
+  /// How many files there are to back up.
+  int get total => _files.values.fold(0, (sum, files) => sum + files.length);
+
+  /// How many of them the Quark holds.
+  int get backedUp => total - left.length;
+
+  /// Whether [file] is one of them.
+  bool holds(ComputerFile file) =>
+      _files[file.folder]?.contains(file.relativePath) ?? false;
+
+  /// Takes in [scan], which looked at just the paths in [only].
+  void update(
+    ComputerBackupScan scan,
+    Map<String, Set<String>> only, {
+    required int maxFiles,
+  }) {
+    final found = {for (final file in scan.files) file.path};
+    for (final folder in scan.folders) {
+      final paths = only[folder.path]!;
+      final before = folders[folder.path];
+      final isRead = folder.state == ComputerFolderState.read;
+      folders[folder.path] = ComputerFolderScan(
+        path: folder.path,
+        state: folder.state,
+        leftOut: isRead ? before?.leftOut ?? 0 : 0,
+        unreadable: {...?before?.unreadable, ...folder.unreadable},
+      );
+      // A drive that was unplugged takes nothing off the list.
+      if (!isRead) continue;
+      _forget(folder.path, paths, found);
+    }
+    skips.addNamed(scan.skips);
+    var count = total;
+    final leftOut = <String, int>{};
+    for (final file in scan.files) {
+      final files = _files[file.folder] ??= {};
+      if (files.contains(file.relativePath)) continue;
+      if (count >= maxFiles) {
+        leftOut[file.folder] = (leftOut[file.folder] ?? 0) + 1;
+        continue;
+      }
+      files.add(file.relativePath);
+      count++;
+    }
+    for (final MapEntry(key: path, value: more) in leftOut.entries) {
+      final folder = folders[path]!;
+      folders[path] = ComputerFolderScan(
+        path: path,
+        state: folder.state,
+        leftOut: math.max(folder.leftOut, more),
+        unreadable: folder.unreadable,
+      );
+    }
+  }
+
+  /// Drops what was known of [paths] in [folder] and of everything inside
+  /// them, except the files in [found].
+  void _forget(String folder, Set<String> paths, Set<String> found) {
+    final files = _files[folder] ?? const {};
+    // Only a path that was no file can stand for a folder, and only then is
+    // every file looked at.
+    final isEach = paths.every(
+      (path) => files.contains(path) || found.contains('$folder/$path'),
+    );
+    bool isUnder(String inside) {
+      if (paths.contains('') || paths.contains(inside)) return true;
+      for (
+        var slash = inside.lastIndexOf('/');
+        slash > 0;
+        slash = inside.lastIndexOf('/', slash - 1)
+      ) {
+        if (paths.contains(inside.substring(0, slash))) return true;
+      }
+      return false;
+    }
+
+    bool isGone(String inside) =>
+        !found.contains('$folder/$inside') && isUnder(inside);
+    if (isEach) {
+      for (final path in paths) {
+        if (!found.contains('$folder/$path')) files.remove(path);
+      }
+    } else {
+      files.removeWhere(isGone);
+    }
+    bool isUnderPath(String path) =>
+        isWithin(path, folder) &&
+        path != folder &&
+        isUnder(path.substring(folder.length + 1));
+    left.removeWhere(isUnderPath);
+    skips.removeWhere(isUnderPath);
+  }
 }

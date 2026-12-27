@@ -47,6 +47,13 @@ class VerifiedUploader {
   /// file that already holds these bytes under the name is the answer itself,
   /// with nothing sent.
   ///
+  /// [baseSha256] is the SHA-256 of the copy at that place this upload
+  /// replaces (#5576). The Quark keeps that copy as a version first. Where it
+  /// can't, both stay and the answer is a numbered name. Throws an
+  /// [UploadFailed] with [UploadFailure.baseChanged] when the Quark's copy is
+  /// no longer that one or is gone, and [UploadFailure.notKept] when the old
+  /// copy could not be kept, with the session left open for the next try.
+  ///
   /// [shouldStop] is asked before every request. Throws an
   /// [UploadInterrupted] when it says so or the Quark cannot be reached, with
   /// the session kept for the next try, and an [UploadFailed] otherwise.
@@ -57,11 +64,19 @@ class VerifiedUploader {
     required String sha256,
     required bool Function() shouldStop,
     String? serial,
+    String? baseSha256,
   }) async {
     final total = source.size;
     // The place is part of the key: a session opened for one folder must not
-    // be finished for another.
-    final key = '${serial ?? ''}|$rootDir|$fileName|$sha256';
+    // be finished for another, nor one that replaces a file for one that
+    // does not.
+    final key = [
+      serial ?? '',
+      rootDir,
+      fileName,
+      sha256,
+      ?baseSha256,
+    ].join('|');
     for (var attempt = 1; attempt <= maxSessionAttempts; attempt++) {
       _check(shouldStop);
       var record = await _guard(() => _resume(key, total));
@@ -72,8 +87,11 @@ class VerifiedUploader {
             fileName: fileName,
             totalSize: total,
             serial: serial,
-            conflict: UploadConflictChoice.keepBoth,
+            conflict: baseSha256 == null
+                ? UploadConflictChoice.keepBoth
+                : UploadConflictChoice.replace,
             sha256: sha256,
+            baseSha256: baseSha256,
           ),
         );
         if (session.existing) return session.path ?? '$rootDir/$fileName';
@@ -87,7 +105,12 @@ class VerifiedUploader {
         );
         _keep(record);
       }
-      final landed = await _sendChunks(record, source, shouldStop);
+      final landed = await _sendChunks(
+        record,
+        source,
+        shouldStop,
+        replaces: baseSha256 != null,
+      );
       _sessions.remove(key);
       if (landed == null) continue;
       if (landed.sha256 != null && landed.sha256 != sha256) {
@@ -126,8 +149,9 @@ class VerifiedUploader {
   Future<ChunkAccepted?> _sendChunks(
     UploadSessionRecord record,
     UploadChunkSource source,
-    bool Function() shouldStop,
-  ) async {
+    bool Function() shouldStop, {
+    required bool replaces,
+  }) async {
     final total = record.totalSize;
     var offset = record.offset;
     var stalled = 0;
@@ -164,6 +188,11 @@ class VerifiedUploader {
             throw const UploadFailed(UploadFailure.canceled);
           }
           return null;
+        case ChunkRejected(statusCode: 500) when replaces && end == total:
+          // The old copy could not be kept, so it is still in place. The
+          // session has every byte, and its last chunk can be sent again.
+          _sessions.write(record.copyWith(offset: total));
+          throw const UploadFailed(UploadFailure.notKept);
         case ChunkRejected(:final statusCode):
           _sessions.remove(record.fileKey);
           if (statusCode == 422) {
@@ -226,9 +255,11 @@ class VerifiedUploader {
 
   /// A Quark that is busy or in trouble is tried again later; any other
   /// refusal is about this file.
-  static Exception _forStatus(int status) => status == 429 || status >= 500
-      ? UploadInterrupted('status $status')
-      : const UploadFailed(UploadFailure.refused);
+  static Exception _forStatus(int status) => switch (status) {
+    429 || >= 500 => UploadInterrupted('status $status'),
+    412 => const UploadFailed(UploadFailure.baseChanged),
+    _ => const UploadFailed(UploadFailure.refused),
+  };
 }
 
 /// The Quark could not be reached or the caller is stopping, so the file is
@@ -260,6 +291,12 @@ enum UploadFailure {
 
   /// Someone canceled the upload from the Jobs page.
   canceled,
+
+  /// The copy it was to replace is not the one named, or is gone.
+  baseChanged,
+
+  /// The copy it was to replace could not be kept as a version first.
+  notKept,
 }
 
 /// One file did not land, and the next one may.
