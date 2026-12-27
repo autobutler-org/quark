@@ -201,11 +201,11 @@ jobs:
           fetch-tags: true
           fetch-depth: 0
       # errand: remove on errand-x64-quark-full/errand-arm-quark-full; ci-full carries linux/apt-packages.txt.
+      - name: Remove Microsoft's apt feed
+        uses: ./.github/actions/remove-microsoft-apt-feed
+      # errand: remove on errand-x64-quark-full/errand-arm-quark-full; ci-full carries linux/apt-packages.txt.
       - name: Install Linux build dependencies
         run: |
-          # The hosted x64 image enables Microsoft's apt feed, but this build uses
-          # only Ubuntu packages. Do not let an outage there block the Linux build.
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           xargs sudo apt-get install -y < linux/apt-packages.txt
       # errand: remove on errand-x64-quark-full/errand-arm-quark-full; ci-full carries Go.

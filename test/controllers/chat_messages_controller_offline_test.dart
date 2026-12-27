@@ -81,6 +81,7 @@ void main() {
       'reach', () async {
     quark
       ..postSealed(3)
+      ..editSealed(1, 'dentist at noon')
       ..events.add(
         ChatChannelEvent(
           id: 1,
@@ -99,7 +100,7 @@ void main() {
     first.dispose();
     cache.dispose();
     final file = storage.files[(account.host, 7, 'window_$_channel')]!;
-    expect(latin1.decode(file), isNot(contains('m1')));
+    expect(latin1.decode(file), isNot(contains('dentist')));
 
     quark.offline = true;
     final restarted = await cacheNow();
@@ -108,7 +109,7 @@ void main() {
 
     expect(second.error, isNull);
     expect(second.isFromCache, isTrue);
-    expect(_texts(second), ['m1', 'm2', 'm3']);
+    expect(_texts(second), ['dentist at noon', 'm2', 'm3']);
     expect(second.entries.whereType<ChatTimelineSystem>(), hasLength(1));
     expect(second.hasOlder, isFalse);
   });

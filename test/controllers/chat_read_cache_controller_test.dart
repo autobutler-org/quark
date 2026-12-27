@@ -26,7 +26,7 @@ ChatMessage _message(int id, {int channelId = 4, DateTime? at}) => ChatMessage(
 
 ChatChannel _channel(int id, {int retentionDays = 0}) => ChatChannel(
   id: id,
-  name: 'c$id',
+  name: 'channel $id',
   permissions: {ChatPermission.readMessages},
   retentionDays: retentionDays,
 );
@@ -190,7 +190,7 @@ void main() {
     final file = storage.files[(account.host, 7, 'window_4')]!;
     final list = storage.files[(account.host, 7, 'channels_0')]!;
     expect(latin1.decode(file), isNot(contains('dentist')));
-    expect(latin1.decode(list), isNot(contains('c4')));
+    expect(latin1.decode(list), isNot(contains('channel 4')));
 
     final deviceKey = storage.keys[(account.host, 7)]!;
     storage.keys[(account.host, 7)] = base64Encode(List.filled(32, 1));

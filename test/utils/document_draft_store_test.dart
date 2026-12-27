@@ -272,8 +272,9 @@ void main() {
 
     test('neither file names nor contents nor key names give anything '
         'away', () async {
-      // Not a name hex digits can spell: the random file names are hex.
-      await open().write(_host, 'marisol', _draft(serial: 'USB1'));
+      // None of these can be written in hex, so a hash never holds one.
+      const username = 'zoe-w';
+      await open().write(_host, username, _draft(serial: 'USB1'));
 
       final onDisk = files().single;
       final seen = [
@@ -281,7 +282,7 @@ void main() {
         String.fromCharCodes(onDisk.readAsBytesSync()),
         ...keystore.keys,
       ].join(' ');
-      for (final secret in ['Resignation', 'marisol', 'quark.local', 'USB1']) {
+      for (final secret in ['Resignation', username, 'quark.local', 'USB1']) {
         expect(seen, isNot(contains(secret)));
       }
       expect(seen, isNot(contains('dear all')));
