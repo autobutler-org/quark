@@ -80,8 +80,11 @@ linux:
 windows:
   - *flutter
   - windows/**
-  # build-windows runs this one test on Windows.
+  # build-windows runs these tests on Windows.
   - test/utils/chat_outbox_storage_io_test.dart
+  - test/services/computer_backup_files_test.dart
+  - test/services/computer_folder_watcher_test.dart
+  - test/services/windows_conditions_test.dart
 ios:
   - *flutter
   - ios/**

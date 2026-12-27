@@ -1,10 +1,11 @@
-// cspell:ignore pyvenv venv
+// cspell:ignore pyvenv venv fsutil
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/computer_backup.dart';
 import 'package:quark/services/computer_backup_files_io.dart';
+import 'package:quark/utils/windows_paths.dart';
 
 bool _isCloud(String path) => path.split('/').last.startsWith('cloud');
 
@@ -15,7 +16,7 @@ void main() {
 
   setUp(() async {
     final made = await Directory.systemTemp.createTemp('computer_backup_files');
-    home = Directory(made.resolveSymbolicLinksSync());
+    home = Directory(fromWindowsPath(made.resolveSymbolicLinksSync()));
     docs = await Directory('${home.path}/Documents').create();
   });
   tearDown(() => home.delete(recursive: true));
@@ -78,6 +79,7 @@ void main() {
     expect(result.skips.listed(), isEmpty);
   });
 
+  // On Windows the listing itself says so: see the Windows tests below.
   test('counts what is only in the cloud, and never opens it', () async {
     write('here.txt');
     write('cloud.pdf', 'far away');
@@ -89,7 +91,8 @@ void main() {
     expect(result.skips.counts, {ComputerBackupSkip.cloudOnly: 3});
     expect(result.skips.listed(), isEmpty);
     expect(result.folders.single.provesGone('cloud folder/a.txt'), isFalse);
-  });
+    expect(result.folders.single.provesGone('cloud.pdf'), isFalse);
+  }, testOn: '!windows');
 
   test('does not download a file that left after the scan', () async {
     write('cloud.pdf', 'far away');
@@ -156,7 +159,7 @@ void main() {
     expect(result.skips.listed().single.reason, ComputerBackupSkip.unreadable);
     expect(result.folders.single.provesGone('private/b.txt'), isFalse);
     expect(result.folders.single.provesGone('c.txt'), isTrue);
-  });
+  }, testOn: '!windows');
 
   test('a network drive inside a folder is not read', () async {
     write('Quark/a.txt');
@@ -207,8 +210,15 @@ void main() {
       Directory('${home.path}/.config/app').createSync(recursive: true);
       expect(await check(home.path), ComputerFolderRefusal.home);
       expect(await check(home.parent.path), ComputerFolderRefusal.home);
-      expect(await check('/'), ComputerFolderRefusal.system);
-      expect(await check('/usr/share'), ComputerFolderRefusal.system);
+      // On Windows `/` is the drive the tests run on.
+      expect(
+        await check(Platform.isWindows ? r'C:\' : '/'),
+        ComputerFolderRefusal.system,
+      );
+      expect(
+        await check(Platform.isWindows ? r'C:\Windows\System32' : '/usr/share'),
+        ComputerFolderRefusal.system,
+      );
       expect(
         await check('${home.path}/.config/app'),
         ComputerFolderRefusal.hidden,
@@ -320,4 +330,149 @@ void main() {
     docs.renameSync('${home.path}/unplugged');
     expect(await files().gone(all), isEmpty);
   });
+
+  group('on Windows', () {
+    void attribute(String flag, String path) {
+      final result = Process.runSync('attrib', [
+        flag,
+        shownPath('${docs.path}/$path'),
+      ]);
+      expect('${result.stdout}${result.stderr}'.trim(), isEmpty);
+    }
+
+    test('a file over 260 characters deep is found and read', () async {
+      final deep = List.filled(4, 'long name ' * 10 + 'x').join('/');
+      write('$deep/a.txt', 'abc');
+      final file = (await scan()).files.single;
+
+      expect(file.path.length, greaterThan(400));
+      expect(await files().hash(file.path, size: 3), startsWith('ba7816bf'));
+      expect((await files().look(file))!.modified, file.modified);
+      final source = await files().open(file.path);
+      expect(source!.size, 3);
+      source.release();
+      expect(
+        found(
+          await files().scan(
+            [docs.path],
+            only: {
+              docs.path: {deep},
+            },
+          ),
+        ),
+        ['$deep/a.txt'],
+      );
+    });
+
+    test('a file only in OneDrive is counted, and never opened', () async {
+      write('here.txt');
+      write('cloud.txt', 'abc');
+      final before = (await scan()).files.first;
+      // OneDrive's own flags can't be set by hand, and this one means the
+      // same.
+      attribute('+O', 'cloud.txt');
+      final result = await scan();
+
+      expect(found(result), ['here.txt']);
+      expect(result.skips.counts, {ComputerBackupSkip.cloudOnly: 1});
+      expect(result.folders.single.provesGone('cloud.txt'), isFalse);
+      // One that went to the cloud after the scan.
+      await expectLater(
+        files().hash(before.path, size: 3),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await files().open(before.path), isNull);
+      expect(await files().look(before), isNotNull);
+    });
+
+    test('hidden files and folders are passed over', () async {
+      write('here.txt');
+      write('secret.txt');
+      write('settings/a.txt');
+      attribute('+H', 'secret.txt');
+      attribute('+H', 'settings');
+      final result = await scan();
+
+      expect(found(result), ['here.txt']);
+      expect(result.skips.counts, isEmpty);
+      expect(
+        found(
+          await files().scan(
+            [docs.path],
+            only: {
+              docs.path: {'secret.txt', 'settings/a.txt'},
+            },
+          ),
+        ),
+        isEmpty,
+      );
+      final answer = await files().checkFolder(
+        '${docs.path}/settings',
+        added: const [],
+      );
+      expect(answer.refusal, ComputerFolderRefusal.hidden);
+    });
+
+    test('a locked file is found but not read, until it is let go', () async {
+      write('mail.pst', 'abc');
+      final lock = File('${docs.path}/mail.pst').openSync(mode: FileMode.append)
+        ..lockSync();
+      final file = (await scan()).files.single;
+      await expectLater(
+        files().hash(file.path, size: 3),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect((await files().look(file))!.size, 3);
+      final source = await files().open(file.path);
+      await expectLater(
+        source!.putRange(
+          uri: Uri.parse('http://localhost'),
+          headers: const {},
+          start: 0,
+          end: 3,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      lock
+        ..unlockSync()
+        ..closeSync();
+      expect(await files().hash(file.path, size: 3), startsWith('ba7816bf'));
+    });
+
+    test('a name that changed only by case is another file', () async {
+      write('Taxes/Form.pdf');
+      final before = (await scan()).files.single;
+      Directory('${docs.path}/Taxes').renameSync('${docs.path}/taxes');
+
+      expect(found(await scan()), ['taxes/Form.pdf']);
+      expect(await files().look(before), isNull);
+      expect(await files().gone([before]), {before.path});
+    });
+
+    test('names that differ only by case are two files', () async {
+      final result = Process.runSync('fsutil', [
+        'file',
+        'setCaseSensitiveInfo',
+        shownPath(docs.path),
+        'enable',
+      ]);
+      if (result.exitCode != 0) {
+        return markTestSkipped('this Windows tells no case apart');
+      }
+      write('a.txt', 'abc');
+      write('A.txt', 'four');
+      final both = (await scan()).files;
+
+      expect([for (final file in both) file.relativePath], ['A.txt', 'a.txt']);
+      expect([for (final file in both) file.size], [4, 3]);
+      expect((await files().look(both.last))!.size, 3);
+      expect(await files().hash(both.last.path, size: 3), startsWith('ba7816'));
+    });
+
+    test('the top of the system drive is refused', () async {
+      final answer = await files().checkFolder(r'C:\', added: const []);
+      expect(answer.refusal, ComputerFolderRefusal.system);
+    });
+  }, skip: Platform.isWindows ? null : 'Windows only');
 }

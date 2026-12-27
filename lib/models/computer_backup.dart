@@ -368,8 +368,8 @@ class ComputerFolderScan {
   /// How many files were over the limit for one computer.
   final int leftOut;
 
-  /// The files and folders inside it, relative to it, that could not be
-  /// opened.
+  /// The files and folders inside it, relative to it, that are there but
+  /// could not be opened, or are only in the cloud.
   final Set<String> unreadable;
 
   /// Whether a recorded file at [relativePath] that the scan did not find is
@@ -378,9 +378,21 @@ class ComputerFolderScan {
   bool provesGone(String relativePath) =>
       state == ComputerFolderState.read &&
       leftOut == 0 &&
-      !unreadable.any(
-        (path) => relativePath == path || relativePath.startsWith('$path/'),
-      );
+      !_isUnreadable(relativePath);
+
+  /// Looks up the path and the folders it is in, rather than each of
+  /// [unreadable]: thousands of files may be only in the cloud.
+  bool _isUnreadable(String relativePath) {
+    if (unreadable.isEmpty) return false;
+    for (
+      var end = relativePath.length;
+      end > 0;
+      end = relativePath.lastIndexOf('/', end - 1)
+    ) {
+      if (unreadable.contains(relativePath.substring(0, end))) return true;
+    }
+    return false;
+  }
 }
 
 /// What a scan of every added folder found.

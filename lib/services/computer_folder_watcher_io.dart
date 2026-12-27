@@ -7,8 +7,10 @@ import 'dart:isolate';
 import 'package:quark/services/computer_backup_files_io.dart';
 import 'package:quark/services/computer_folder_access.dart';
 import 'package:quark/services/computer_folder_watcher.dart';
+import 'package:quark/services/windows_files_io.dart';
 import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/utils/computer_backup_rules.dart';
+import 'package:quark/utils/windows_paths.dart';
 
 /// The desktop app's [ComputerFolderWatcher].
 ComputerFolderWatcher computerFolderWatcher() {
@@ -23,7 +25,7 @@ ComputerFolderWatcher computerFolderWatcher() {
 /// Watches this computer's folders (#5575).
 ///
 /// Linux watches one folder at a time, so each gets its own watch. macOS
-/// watches an added folder with everything in it, through FSEvents. Setting
+/// and Windows watch an added folder with everything in it (#5683, #5684). Setting
 /// those up and hearing about every write happen in an isolate, which hands
 /// over what changed once a second: unpacking an archive of ten thousand files
 /// must not hold up the screen.
@@ -192,7 +194,7 @@ class _Watch {
   }
 
   /// Whether one watch covers everything inside a folder.
-  static final bool _watchesTree = Platform.isMacOS;
+  static final bool _watchesTree = Platform.isMacOS || Platform.isWindows;
 
   /// Watches the folder at [path] and every one inside it that a scan reads.
   void _add(String path) {
@@ -221,11 +223,14 @@ class _Watch {
     }
   }
 
+  /// Watches the added folder [root] and all that is in it at once. When
+  /// Windows could not keep up with the changes it ends the watch, and the
+  /// folder is watched and read again as one that was missing is.
   void _addTree(String root) {
     // macOS accepts a watch on a folder that is not there, and never says a
     // thing about it.
     if (!Directory(root).existsSync()) return;
-    _watched[root] = Directory(root)
+    _watched[root] = Directory(Platform.isWindows ? toWindowsPath(root) : root)
         .watch(recursive: true)
         .listen(
           (event) => _onTreeEvent(root, event),
@@ -235,10 +240,23 @@ class _Watch {
   }
 
   void _onTreeEvent(String root, FileSystemEvent event) {
-    final path = event.path;
+    _reportIn(root, event.path, event);
+    if (event case FileSystemMoveEvent(:final destination?)) {
+      _reportIn(root, destination, event);
+    }
+  }
+
+  /// Reports [reported], unless it is in a folder of [root] that no scan reads.
+  void _reportIn(String root, String reported, FileSystemEvent event) {
+    final path = Platform.isWindows ? fromWindowsPath(reported) : reported;
     // A folder's own times change with what is in it, which is reported by
     // itself.
-    if (path == root || event is FileSystemModifyEvent && event.isDirectory) {
+    if (path == root ||
+        event is FileSystemModifyEvent &&
+            (Platform.isWindows
+                ? WindowsFiles.find(path)?.type ==
+                      FileSystemEntityType.directory
+                : event.isDirectory)) {
       return;
     }
     // Whether a scan goes into every folder on the way.

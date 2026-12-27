@@ -155,12 +155,13 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// The app's one controller, so a run goes on when Settings is closed.
   static final ComputerBackupController instance = ComputerBackupController();
 
-  /// Whether this is the Linux or the macOS app. Windows is #5580's.
+  /// Whether this is a desktop app, which can read the person's folders.
   static bool runsOnComputer() =>
       !kIsWeb &&
       const {
         TargetPlatform.linux,
         TargetPlatform.macOS,
+        TargetPlatform.windows,
       }.contains(defaultTargetPlatform);
 
   static bool _appIsOffline() =>
