@@ -24,6 +24,7 @@ import (
 	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/camera"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/trash"
 	"github.com/autobutler-org/quark/internal/versions"
@@ -796,6 +797,24 @@ func tagAnonymousPollAnswers(ctx context.Context, deps *Deps) {
 	}
 }
 
+// lockInstance claims the operator's QUARK_INSTANCE_ID for this process
+// (#5625). Two processes with one id share a tmp directory, so without the
+// lock the second to start would delete the first one's staged uploads. A
+// generated id is unique already and gets no lock: lockInstance returns nil,
+// which is safe to release.
+func lockInstance(ctx context.Context, database *db.DatabaseSqlc) (*db.InstanceLock, error) {
+	id := storageutil.ConfiguredInstanceID()
+	if id == "" {
+		return nil, nil
+	}
+	lock, err := db.LockInstanceID(ctx, db.LockInstanceIDParams{Database: database, InstanceID: id})
+	if errors.Is(err, db.ErrInstanceIDInUse) {
+		return nil, fmt.Errorf("%w: another Quark on this database is running as %q. Give each instance its own %s",
+			err, id, storageutil.InstanceIDEnvVar)
+	}
+	return lock, err
+}
+
 // clearDataTmp cleans this instance's own <DataDir>/tmp/<instanceID> subtree
 // and, on startup, reaps stale sibling/legacy entries older than 24h, logging
 // what was freed (#2968).
@@ -1244,10 +1263,6 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// maintenance rows and the events it relays (#3088).
 	log.Printf("[server] instance id %s (owner %s)", storageutil.InstanceID(), storageutil.InstanceOwner())
 
-	// Before any worker or upload session can write to it: whatever is
-	// in the data dir's tmp was stranded by a previous run.
-	clearDataTmp("startup")
-
 	if deps == nil {
 		deps, err = DefaultDepsWithOptions(DepsOptions{
 			MultiInstance: opts.MultiInstance,
@@ -1259,6 +1274,17 @@ func StartServer(deps *Deps, opts StartOptions) error {
 			return fmt.Errorf("failed to initialize dependencies: %w", err)
 		}
 	}
+	instanceLock, err := lockInstance(ctx, deps.Database)
+	if err != nil {
+		closeListener()
+		return err
+	}
+
+	// Before any worker or upload session can write to it, and only once the
+	// instance id is this process's alone: whatever is in the data dir's tmp
+	// was stranded by a previous run.
+	clearDataTmp("startup")
+
 	if opts.MultiInstance || deps.MultiInstance {
 		opts.MultiInstance = true
 		deps.WithMultiInstance()
@@ -1318,6 +1344,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		rt.stop(budget)
 		deps.Remote.Stop()
 		clearDataTmp("shutdown")
+		instanceLock.Release()
 	}
 
 	router, err := newEngine()

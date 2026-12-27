@@ -1,6 +1,6 @@
 # An instance id, and a data root split into shared and instance-local
 
-**Status: slice 1 built, the rest proposed** (#3088, parent #2964). The pull request that adds this document also
+**Status: slices 1 and 2 built, 3, 4 and 6 decided and ticketed, 5 dropped** (#3088, parent #2964). The pull request that adds this document also
 builds the first slice, [one instance id](#slice-1-one-instance-id-built). The root split is not built: it needs
 answers to the [open questions](#open-questions) first.
 
@@ -64,7 +64,7 @@ that holds it, and the suffix says which start.
   instance on a shared mount the same id.
 - **It does not catch two processes given the same `QUARK_INSTANCE_ID`.** That is already unsafe today:
   `ClearTmpDir` removes `tmp/<own id>/` at startup, so the second process would delete the first one's live upload
-  staging. See slice 2.
+  staging. Slice 2 closes this.
 - **It does not label `/health`** (audit row S15) or prefix every log line. The startup line is enough to map a log
   stream to an owner value.
 
@@ -106,9 +106,10 @@ setting would let an operator split what must stay together.
 Each is one reviewable pull request, in this order.
 
 1. **One instance id.** Built.
-2. **Refuse a duplicate instance id.** At startup take a PostgreSQL session advisory lock keyed on the instance
-   id and hold it for the life of the process; fail to start if it is taken. No table and no migration. This
-   closes the tmp-wipe hazard above and makes a persisted id safe.
+2. **Refuse a duplicate instance id.** Built in #5625 (`internal/db/instance_lock.go`). At startup, before it clears
+   its tmp directory, a server with a configured id takes a PostgreSQL session advisory lock keyed on the schema and
+   the id, and holds it for the life of the process. A taken id is retried for 45 s, which covers a restart and a
+   host that vanished, and then the server refuses to start. No table and no migration.
 3. **`QUARK_DATA_DIR`.** `GetDataDir()` honors the override, `quark serve` takes `--data-dir`, and
    the NixOS service module (`nix/modules/service.nix`) gets the option. This is small in code and wide in effect: every one of the
    seventy call sites follows it, `GetDataDirForDevice("/")` has to agree with it, and `quark bundle` and

@@ -18,9 +18,10 @@ var processNonce = sync.OnceValue(func() string {
 	return strings.ToLower(rand.Text())
 })
 
-// configuredInstanceID returns the [InstanceIDEnvVar] value when it is a safe
-// single path component, and "" otherwise.
-func configuredInstanceID() string {
+// ConfiguredInstanceID returns the [InstanceIDEnvVar] value when it is a safe
+// single path component, and "" otherwise. Only a configured id can collide
+// with another process's, so only it needs a lock (#5625).
+func ConfiguredInstanceID() string {
 	if raw := strings.TrimSpace(os.Getenv(InstanceIDEnvVar)); isValidInstanceID(raw) {
 		return raw
 	}
@@ -34,7 +35,7 @@ func configuredInstanceID() string {
 // component, and otherwise falls back to a random identifier generated once
 // for the process lifetime.
 func InstanceID() string {
-	if id := configuredInstanceID(); id != "" {
+	if id := ConfiguredInstanceID(); id != "" {
 		return id
 	}
 	return "inst-" + processNonce()
@@ -47,7 +48,7 @@ func InstanceID() string {
 // instance does not own, or keep alive, what the process before it left
 // behind, even when an operator gave both the same [InstanceIDEnvVar].
 func InstanceOwner() string {
-	if id := configuredInstanceID(); id != "" {
+	if id := ConfiguredInstanceID(); id != "" {
 		return id + ":" + processNonce()
 	}
 	return "inst-" + processNonce()

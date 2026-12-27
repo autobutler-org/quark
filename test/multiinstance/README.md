@@ -26,6 +26,7 @@ build under test, and processes need no Docker.
 | --- | --- | --- |
 | `TestSessionsAreShared` | sessions (audit, "Confirmed safe") | passes |
 | `TestSharedFileWrites` | #2968: no lost writes, partial reads or staging files left | passes |
+| `TestDuplicateInstanceIDIsRefused` | #5625: a second process with a running instance's id refuses to start | passes |
 | `TestJobOwnership` | #2966: a late instance leaves a running job alone; a killed owner's running job is finished by another | passes |
 | `TestEventsCrossInstances` | #2965: an upload is live on the other instance's socket; a share works on both | known broken |
 | `TestChunkedUploadSplitAcrossInstances` | #2967: a chunked upload spread over both | known broken |

@@ -165,13 +165,8 @@ func (c *cluster) addWithHome(name, bin, home string) *instance {
 	return in
 }
 
-// start runs bin as in and waits until it answers.
-func (c *cluster) start(in *instance, bin string) {
-	c.t.Helper()
-	logFile, err := os.OpenFile(in.logPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		c.t.Fatal(err)
-	}
+// serveCommand is `quark serve` as in, on the database at dbURL.
+func serveCommand(in *instance, bin, dbURL string) *exec.Cmd {
 	cmd := exec.Command(bin, "serve")
 	cmd.Env = append(os.Environ(),
 		"HOME="+in.home,
@@ -180,8 +175,19 @@ func (c *cluster) start(in *instance, bin string) {
 		"QUARK_INSECURE=true",
 		"QUARK_INSTANCE_ID="+in.name,
 		"GIN_MODE=release",
-		"QUARK_DATABASE_URL="+c.dbURL,
+		"QUARK_DATABASE_URL="+dbURL,
 	)
+	return cmd
+}
+
+// start runs bin as in and waits until it answers.
+func (c *cluster) start(in *instance, bin string) {
+	c.t.Helper()
+	logFile, err := os.OpenFile(in.logPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	cmd := serveCommand(in, bin, c.dbURL)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {

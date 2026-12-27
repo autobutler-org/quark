@@ -295,6 +295,48 @@ func TestSharedTmpRestartPreservesSiblingStaging(t *testing.T) {
 	}
 }
 
+// TestDuplicateInstanceIDIsRefused (#5625): a second process given a running
+// instance's id neither serves nor clears that instance's staged files, and the
+// id is free again as soon as its holder is killed.
+func TestDuplicateInstanceIDIsRefused(t *testing.T) {
+	bin := binary(t)
+	c := newCluster(t, 1, bin)
+	first := c.instances[0]
+	staged := filepath.Join(dataDirForHome(first.home), "tmp", first.name, "upload-sessions", "upload-live.part")
+	if err := os.MkdirAll(filepath.Dir(staged), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staged, []byte("in-flight"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	second := &instance{name: first.name, home: first.home, port: freePort(t)}
+	var output bytes.Buffer
+	cmd := serveCommand(second, bin, c.dbURL)
+	cmd.Stdout, cmd.Stderr = &output, &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	select {
+	case err := <-exited:
+		if err == nil || !strings.Contains(output.String(), "QUARK_INSTANCE_ID") {
+			t.Fatalf("the second process ended with %v, want a refusal naming QUARK_INSTANCE_ID:\n%s", err, output.String())
+		}
+	case <-time.After(90 * time.Second):
+		_ = cmd.Process.Kill()
+		<-exited
+		t.Fatalf("the second process kept running:\n%s", output.String())
+	}
+	if _, err := os.Stat(staged); err != nil {
+		t.Errorf("the refused process removed the running instance's staged upload: %v", err)
+	}
+
+	first.stop(syscall.SIGKILL)
+	c.start(first, bin)
+}
+
 type job struct {
 	ID       int64  `json:"id"`
 	Status   string `json:"status"`
