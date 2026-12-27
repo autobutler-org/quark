@@ -1107,6 +1107,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // #5638: the third answer makes a channel everyone reads and few post in.
+  testWidgets('creates a noticeboard', (tester) async {
+    final (r, fake) = await pumpChat(tester, wide);
+
+    await tapKey(tester, 'chat_new_channel');
+    await tester.enterText(
+      find.byKey(const ValueKey('channel_dialog_name')),
+      'notices',
+    );
+    await tester.pump();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('channel_dialog_noticeboard')),
+    );
+    await tapKey(tester, 'channel_dialog_noticeboard');
+    await tapKey(tester, 'channel_dialog_submit');
+
+    expect(fake.calls, contains('set 12 user=null group=1 Read and react'));
+    expect(at(r), '/chat/12');
+    expect(tester.takeException(), isNull);
+  });
+
   // #2497, #2423: one flow from the top bar to a direct message.
   testWidgets('messages someone in a direct message', (tester) async {
     final (r, fake) = await pumpChat(tester, wide);

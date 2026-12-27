@@ -782,7 +782,7 @@ void main() {
       final created = await chat.controller.createChannel(
         'design',
         '',
-        isPrivate: false,
+        audience: ChatChannelAudience.everyone,
       );
 
       expect(created?.name, 'design');
@@ -797,6 +797,21 @@ void main() {
       chat.controller.dispose();
     });
 
+    test('a noticeboard gives everyone read and react (#5638)', () async {
+      final chat = FakeChat();
+      await chat.controller.refresh();
+
+      await chat.controller.createChannel(
+        'notices',
+        '',
+        audience: ChatChannelAudience.noticeboard,
+      );
+
+      expect(chat.calls, contains('set 12 user=null group=1 Read and react'));
+      expect(chat.controller.saveError, isNull);
+      chat.controller.dispose();
+    });
+
     test('a channel that could not open to everyone still opens', () async {
       final chat = FakeChat()..setFailWith = const ApiException(500);
       await chat.controller.refresh();
@@ -804,7 +819,7 @@ void main() {
       final channel = await chat.controller.createChannel(
         'design',
         '',
-        isPrivate: false,
+        audience: ChatChannelAudience.everyone,
       );
 
       expect(channel?.name, 'design', reason: 'it was created');

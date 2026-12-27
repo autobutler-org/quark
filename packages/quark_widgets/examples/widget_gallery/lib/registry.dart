@@ -9210,8 +9210,8 @@ final List<GalleryEntry> registry = [
       submitLabel: 'Create',
       nameMaxLength: 64,
       topicMaxLength: 512,
-      onPrivacyChanged: (isPrivate) =>
-          log('QuarkChannelDialog.onPrivacyChanged($isPrivate)'),
+      onAudienceChanged: (audience) =>
+          log('QuarkChannelDialog.onAudienceChanged(${audience.name})'),
       onAnonymousChanged: (anonymous) =>
           log('QuarkChannelDialog.onAnonymousChanged($anonymous)'),
       slowModeSeconds: 60,
