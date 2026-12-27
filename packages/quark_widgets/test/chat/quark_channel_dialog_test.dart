@@ -103,19 +103,19 @@ void main() {
 
   // #2501: a new channel was private with no say in it and no word why.
   group('who can see it', () {
-    Future<List<bool>> pumpChoice(
+    Future<List<ChatChannelAudience>> pumpChoice(
       WidgetTester tester, {
       Size size = wideViewport,
-      bool isPrivate = true,
+      ChatChannelAudience audience = ChatChannelAudience.private,
     }) async {
-      final changes = <bool>[];
+      final changes = <ChatChannelAudience>[];
       await pumpAt(
         tester,
         QuarkChannelDialog(
           title: 'New channel',
           submitLabel: 'Create',
-          isPrivate: isPrivate,
-          onPrivacyChanged: changes.add,
+          audience: audience,
+          onAudienceChanged: changes.add,
           onSubmit: (_, _) {},
           onCancel: () {},
         ),
@@ -124,7 +124,7 @@ void main() {
       return changes;
     }
 
-    testBothViewports('offers private and everyone, saying what each means', (
+    testBothViewports('offers each audience, saying what each means', (
       tester,
       size,
     ) async {
@@ -133,10 +133,7 @@ void main() {
       expect(key('channel_dialog_private'), findsOneWidget);
       expect(key('channel_dialog_public'), findsOneWidget);
       expect(find.textContaining('Only people you add'), findsOneWidget);
-      expect(
-        find.textContaining('Every account on this Quark'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('can read and post in it'), findsOneWidget);
       expect(
         tester
             .widget<Semantics>(
@@ -154,15 +151,24 @@ void main() {
 
       await tester.ensureVisible(key('channel_dialog_public'));
       await tester.tap(key('channel_dialog_public'));
-      expect(changes, [false]);
+      expect(find.textContaining('can read it and react'), findsOneWidget);
+      await tester.ensureVisible(key('channel_dialog_noticeboard'));
+      await tester.tap(key('channel_dialog_noticeboard'));
+      expect(changes, [
+        ChatChannelAudience.everyone,
+        ChatChannelAudience.noticeboard,
+      ]);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('picks private back from everyone', (tester) async {
-      final changes = await pumpChoice(tester, isPrivate: false);
+      final changes = await pumpChoice(
+        tester,
+        audience: ChatChannelAudience.everyone,
+      );
 
       await tester.tap(key('channel_dialog_private'));
-      expect(changes, [true]);
+      expect(changes, [ChatChannelAudience.private]);
     });
 
     testWidgets('an edit without the callback offers no choice', (
@@ -172,6 +178,7 @@ void main() {
 
       expect(key('channel_dialog_private'), findsNothing);
       expect(key('channel_dialog_public'), findsNothing);
+      expect(key('channel_dialog_noticeboard'), findsNothing);
     });
   });
 

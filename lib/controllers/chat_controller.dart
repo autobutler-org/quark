@@ -3108,16 +3108,16 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       false;
 
   /// Creates channel [name] with [topic], owned by this account, sets up its
-  /// first key, and lists it. The Quark makes every channel private; unless
-  /// [isPrivate], `everyone` then gets the Member set, signed like any member
-  /// change. The new channel, or null with [saveError] set. A channel that
+  /// first key, and lists it. The Quark makes every channel private;
+  /// `everyone` then gets the set [audience] gives it, if any, signed like any
+  /// member change. The new channel, or null with [saveError] set. A channel that
   /// was made but couldn't be opened to everyone is still returned, with
   /// [saveError] saying why, so the page goes to it rather than offering a
   /// name now taken. The page then goes to it.
   Future<ChatChannel?> createChannel(
     String name,
     String topic, {
-    bool isPrivate = true,
+    ChatChannelAudience audience = ChatChannelAudience.private,
     bool anonymous = false,
     int? areaId,
   }) async {
@@ -3126,11 +3126,16 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       final channel = await _withFirstKey(
         _createChannel(name, topic, anonymous: anonymous, areaId: areaId),
       );
-      if (!isPrivate) {
+      final everyonePreset = audience.everyonePreset;
+      if (everyonePreset != null) {
         try {
           final principals = await _loadPrincipals();
           final everyone = principals.groups.firstWhere((g) => g.builtin);
-          await _addMember(channel.id, groupId: everyone.id);
+          await _addMember(
+            channel.id,
+            groupId: everyone.id,
+            preset: everyonePreset,
+          );
         } catch (e) {
           openError = e;
         }
@@ -3765,10 +3770,15 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     return channel;
   }
 
-  /// Gives account [userId] or group [groupId] the Member set on channel
+  /// Gives account [userId] or group [groupId] the [preset] set on channel
   /// [channelId] and signs the change, as the share sheet does.
-  Future<void> _addMember(int channelId, {int? userId, int? groupId}) async {
-    final permissions = ChatPermissionPreset.member.permissions;
+  Future<void> _addMember(
+    int channelId, {
+    int? userId,
+    int? groupId,
+    ChatPermissionPreset preset = ChatPermissionPreset.member,
+  }) async {
+    final permissions = preset.permissions;
     final change = await _setMember(
       channelId,
       userId: userId,

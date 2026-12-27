@@ -397,6 +397,7 @@ export 'src/models/chat_attachment_item.dart';
 export 'src/models/chat_branch_item.dart';
 export 'src/models/chat_branch_suggestion_item.dart';
 export 'src/models/chat_channel_area_item.dart';
+export 'src/models/chat_channel_audience.dart';
 export 'src/models/chat_channel_item.dart';
 export 'src/models/chat_channel_resource_item.dart';
 export 'src/models/chat_encryption_status.dart';

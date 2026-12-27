@@ -5,6 +5,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_dropdown_field.dart';
 import '../core/quark_loader.dart';
 import '../models/chat_channel_area_item.dart';
+import '../models/chat_channel_audience.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_channel_dialog/channel_privacy_option.dart';
 
@@ -18,10 +19,11 @@ import 'quark_channel_dialog/channel_privacy_option.dart';
 /// name another channel has, comes back in as [error], so the dialog stays
 /// open with what was typed.
 ///
-/// With [onPrivacyChanged] set, as for a new channel, it also asks who can
+/// With [onAudienceChanged] set, as for a new channel, it also asks who can
 /// see the channel, and says what each answer means: private, for only the
-/// people added from its members, or every account on the Quark (#2501).
-/// Which is picked is the caller's: [isPrivate] in, [onPrivacyChanged] out.
+/// people added from its members, every account on the Quark (#2501), or a
+/// noticeboard every account reads and few post on (#5638). Which is picked
+/// is the caller's: [audience] in, [onAudienceChanged] out.
 ///
 /// With [onAnonymousChanged] set, as for a new channel, a switch asks
 /// whether its members see each other only by alias (#2949), which can't be
@@ -45,7 +47,8 @@ import 'quark_channel_dialog/channel_privacy_option.dart';
 /// Key prefixes: `channel_dialog_name`, `channel_dialog_topic`,
 /// `channel_dialog_area`, `channel_dialog_area_none`,
 /// `channel_dialog_area_<id>`, `channel_dialog_private`,
-/// `channel_dialog_public`, `channel_dialog_anonymous`,
+/// `channel_dialog_public`, `channel_dialog_noticeboard`,
+/// `channel_dialog_anonymous`,
 /// `channel_dialog_slow_mode`, `channel_dialog_slow_mode_<seconds>` on each of
 /// its choices, `channel_dialog_history`, `channel_dialog_cancel`, and
 /// `channel_dialog_submit`.
@@ -59,8 +62,8 @@ import 'quark_channel_dialog/channel_privacy_option.dart';
 ///     nameMaxLength: 64,
 ///     isSubmitting: controller.isSaving,
 ///     error: saveError,
-///     isPrivate: isPrivate,
-///     onPrivacyChanged: (value) => isPrivate = value,
+///     audience: audience,
+///     onAudienceChanged: (value) => audience = value,
 ///     onSubmit: (name, topic) => create(name, topic),
 ///     onCancel: () => Navigator.of(ctx).pop(),
 ///   ),
@@ -79,8 +82,8 @@ class QuarkChannelDialog extends StatefulWidget {
     this.topicMaxLength,
     this.isSubmitting = false,
     this.error,
-    this.isPrivate = true,
-    this.onPrivacyChanged,
+    this.audience = ChatChannelAudience.private,
+    this.onAudienceChanged,
     this.isAnonymous = false,
     this.onAnonymousChanged,
     this.slowModeSeconds = 0,
@@ -127,13 +130,12 @@ class QuarkChannelDialog extends StatefulWidget {
   /// caller. Shown under the fields.
   final String? error;
 
-  /// Whether the channel is private rather than open to every account. Shown
-  /// only with [onPrivacyChanged].
-  final bool isPrivate;
+  /// Who the channel is for. Shown only with [onAudienceChanged].
+  final ChatChannelAudience audience;
 
-  /// Called with whether the channel should be private when the other answer
-  /// is tapped. Null offers no choice, as when editing a channel.
-  final ValueChanged<bool>? onPrivacyChanged;
+  /// Called with who the channel should be for when an answer is tapped.
+  /// Null offers no choice, as when editing a channel.
+  final ValueChanged<ChatChannelAudience>? onAudienceChanged;
 
   /// Whether the channel's members see each other only by alias. Shown only
   /// with [onAnonymousChanged].
@@ -226,7 +228,7 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final error = widget.error;
-    final onPrivacyChanged = widget.onPrivacyChanged;
+    final onAudienceChanged = widget.onAudienceChanged;
     final onAnonymousChanged = widget.onAnonymousChanged;
     final onSlowModeChanged = widget.onSlowModeChanged;
     final onShowHistoryChanged = widget.onShowHistoryChanged;
@@ -298,7 +300,7 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
                       ),
               ),
             ],
-            if (onPrivacyChanged != null) ...[
+            if (onAudienceChanged != null) ...[
               SizedBox(height: tokens.spacingSm),
               Text(
                 'Who can see it',
@@ -312,8 +314,8 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
                 description:
                     "Only people you add can see it. Add them from Members in "
                     "the channel's settings.",
-                isSelected: widget.isPrivate,
-                onTap: () => onPrivacyChanged(true),
+                isSelected: widget.audience == ChatChannelAudience.private,
+                onTap: () => onAudienceChanged(ChatChannelAudience.private),
               ),
               SizedBox(height: tokens.spacingXs),
               ChannelPrivacyOption(
@@ -322,8 +324,19 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
                 title: 'Everyone',
                 description:
                     'Every account on this Quark can read and post in it.',
-                isSelected: !widget.isPrivate,
-                onTap: () => onPrivacyChanged(false),
+                isSelected: widget.audience == ChatChannelAudience.everyone,
+                onTap: () => onAudienceChanged(ChatChannelAudience.everyone),
+              ),
+              SizedBox(height: tokens.spacingXs),
+              ChannelPrivacyOption(
+                key: const ValueKey('channel_dialog_noticeboard'),
+                icon: QuarkIcons.pinned_message,
+                title: 'Noticeboard',
+                description:
+                    'Every account on this Quark can read it and react. Only '
+                    'you, and people you make moderators, can post.',
+                isSelected: widget.audience == ChatChannelAudience.noticeboard,
+                onTap: () => onAudienceChanged(ChatChannelAudience.noticeboard),
               ),
             ],
             if (onAnonymousChanged != null) ...[

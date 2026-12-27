@@ -1150,7 +1150,7 @@ class _ChatPageState extends State<ChatPage>
     _controller.clearSaveError();
     // Not disposed: the dialog still rebuilds from it while it animates out
     // after showDialog returns, and once it's gone nothing listens.
-    final isPrivate = ValueNotifier(true);
+    final audience = ValueNotifier(ChatChannelAudience.private);
     final anonymous = ValueNotifier(false);
     final selectedAreaId = ValueNotifier<String?>(null);
     await showDialog<void>(
@@ -1158,7 +1158,7 @@ class _ChatPageState extends State<ChatPage>
       builder: (dialogContext) => ListenableBuilder(
         listenable: Listenable.merge([
           _controller,
-          isPrivate,
+          audience,
           anonymous,
           selectedAreaId,
         ]),
@@ -1169,8 +1169,8 @@ class _ChatPageState extends State<ChatPage>
           topicMaxLength: ChatController.maxTopicLength,
           isSubmitting: _controller.isSaving,
           error: _saveError('create the channel'),
-          isPrivate: isPrivate.value,
-          onPrivacyChanged: (value) => isPrivate.value = value,
+          audience: audience.value,
+          onAudienceChanged: (value) => audience.value = value,
           isAnonymous: anonymous.value,
           onAnonymousChanged: (value) => anonymous.value = value,
           areas: _controller.areaItems,
@@ -1182,7 +1182,7 @@ class _ChatPageState extends State<ChatPage>
             final channel = await _controller.createChannel(
               name,
               topic,
-              isPrivate: isPrivate.value,
+              audience: audience.value,
               anonymous: anonymous.value,
               areaId: int.tryParse(selectedAreaId.value ?? ''),
             );

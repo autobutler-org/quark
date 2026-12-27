@@ -39,6 +39,7 @@ void main() {
   test('each preset is its exact set', () {
     final want = {
       ChatPermissionPreset.viewer: {read},
+      ChatPermissionPreset.reactor: {read, react},
       ChatPermissionPreset.member: {read, send, react, attach},
       ChatPermissionPreset.moderator: {
         read,

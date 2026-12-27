@@ -149,7 +149,7 @@ channels (#2949), side conversations branched from one message (#3561), slow mod
 **Notes:**
 
 - A name another channel already has, ignoring case, keeps the dialog open with "A channel with that name already exists. Pick another name."
-- What a member may do is a set of permissions, picked with a preset: **Viewer** reads, **Member** also sends and reacts, **Moderator** also deletes other people's messages and manages members, and **Owner** also renames and deletes the channel. **Custom** opens a checkbox per permission; any set that matches no preset shows as Custom.
+- What a member may do is a set of permissions, picked with a preset: **Viewer** reads, **Read and react** also reacts and answers polls, **Member** also sends and reacts, **Moderator** also deletes other people's messages and manages members, and **Owner** also renames and deletes the channel. **Custom** opens a checkbox per permission; any set that matches no preset shows as Custom.
 - Checkboxes and presets with permissions you don't hold are disabled, with "You can't grant a permission you don't have".
 
 ---
@@ -2277,3 +2277,30 @@ messages from `bob`. She has never opened `garden` on this device.
 
 - An admin never receives decryption keys, message plaintext, direct messages, or private reading activity ([`docs/chat-security.md`](../chat-security.md#household-admin-controls)).
 - Keys: `chat_household_admin`, `chat_admin_guardrail_notice`, `chat_admin_summary`, `chat_admin_attention_count`, `chat_admin_tab_channels`, `chat_admin_tab_activity`, `chat_admin_tab_members`, `chat_admin_channel_row_<id>`, `chat_admin_keys_healthy_<id>`, `chat_admin_waiting_keys_<id>`, `chat_admin_no_owner_<id>`, `chat_admin_transfer_<id>`, `chat_admin_event_row_<id>`, `chat_admin_unverified_<id>`, `chat_admin_member_row_<userId>`, `chat_admin_remove_member_<userId>`, `chat_transfer_owner_dropdown`, `chat_transfer_owner_confirm`, `chat_remove_handover_dropdown`, `chat_remove_member_confirm`.
+
+---
+
+### JN-CHAT-075: Make a noticeboard everyone reads and few post on
+
+**Preconditions:** Signed in as `ada`, chat unlocked (JN-CHAT-001). Another account, `bob`, exists.
+
+**Steps:**
+
+1. Tap **New channel**, enter `notices`, and under **Who can see it** choose **Noticeboard**.
+2. Tap **Create**, then post "Boiler service on Friday" and a poll.
+3. As `bob`, open `notices`, react to the message, and answer the poll.
+4. As `ada`, open the channel's settings, then **Members**, add `bob`, and choose **Moderator**.
+
+**Expected result:**
+
+- Step 1 says that every account can read it and react, and that only you, and people you make moderators, can post.
+- Step 2 goes to the new channel, and the timeline reads "ada gave everyone Read and react".
+- In step 3 `bob` sees the channel without being added. The composer is closed with "You can read this channel but
+  not send messages in it", and the reaction and the answer both count.
+- After step 4 `bob` can post.
+
+**Notes:**
+
+- A noticeboard is a starting point, not a kind of channel: it sets what `everyone` may do, and **Members** changes it
+  later. Giving `everyone` **Read and react** there turns any channel but `general` into one.
+- Nothing posted on it is sent to any other channel.

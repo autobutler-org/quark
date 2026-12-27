@@ -12,6 +12,13 @@ enum ChatPermissionPreset {
   /// See the channel and read it.
   viewer('Viewer', {ChatPermission.readMessages}),
 
+  /// A viewer who also reacts and answers polls, as everyone does on a
+  /// noticeboard (#5638).
+  reactor('Read and react', {
+    ChatPermission.readMessages,
+    ChatPermission.addReactions,
+  }),
+
   /// A viewer who also posts, reacts and attaches files.
   member('Member', {
     ChatPermission.readMessages,
