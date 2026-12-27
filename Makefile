@@ -553,6 +553,32 @@ uninstall/frontend/linux: ## Remove the Linux desktop app installed by install/f
 	update-desktop-database "$(LINUX_APPS_DIR)" 2>/dev/null || true
 	gtk-update-icon-cache -q -f -t "$(LINUX_ICONS_DIR)" 2>/dev/null || true
 
+# Release by default, like the Linux target, and universal (arm64 and x86_64). Signed to run
+# locally only: distribution signing comes with the App Store release (#5680).
+.PHONY: build/frontend/macos
+build/frontend/macos: FLUTTER_BUILD_MODE = release
+build/frontend/macos: check/frontend/macos generate/frontend/sbom ## Build the macOS desktop app (build/macos/Build/Products/<Mode>/quark.app)
+	flutter build macos --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+
+.PHONY: check/frontend/macos
+check/frontend/macos: ## Check that this machine can build the macOS desktop app
+	if [ "$(UNAME_S)" != "Darwin" ]; then
+		echo "Error: the macOS app builds only on macOS (found $(UNAME_S))."
+		echo "  Fix: run this on a Mac, or let the build-macos CI job build it on a pull request."
+		exit 1
+	fi
+	if ! xcodebuild -version >/dev/null 2>&1; then
+		echo "Error: building the macOS app needs the full Xcode, not only its command line tools."
+		echo "  Fix: install Xcode from the App Store, then run"
+		echo "       sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
+		exit 1
+	fi
+	if ! command -v pod >/dev/null 2>&1; then
+		echo "Error: CocoaPods is not installed."
+		echo "  Fix: make setup/cocoapods"
+		exit 1
+	fi
+
 .PHONY: build/frontend/ios
 build/frontend/ios: generate/frontend/sbom ## Build iOS app
 	flutter build ios --$(FLUTTER_BUILD_MODE) --no-codesign \
@@ -1934,7 +1960,8 @@ tidy/flutter: ## Tidy Flutter dependencies
 	# app, every package under packages/, and every example app.
 	flutter pub get
 ifeq ($(UNAME_S),Darwin)
-	cd ios && pod install
+	(cd ios && pod install)
+	(cd macos && pod install)
 endif
 
 .PHONY: tidy/go

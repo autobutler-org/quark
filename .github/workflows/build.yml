@@ -45,6 +45,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       linux: ${{ steps.filter.outputs.linux }}
       ios: ${{ steps.filter.outputs.ios }}
+      macos: ${{ steps.filter.outputs.macos }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -357,3 +358,44 @@ jobs:
           rm -f ios/ExportOptions.ci.plist
           security delete-keychain ~/Library/Keychains/quark-signing.keychain-db || true
           git checkout -- ios/Flutter/Release.xcconfig || true
+  build-macos:
+    # The same runner as build-ios, for the same Xcode. It has no signing step: the build is
+    # signed to run locally, so nothing here needs a secret, dependabot's runs included.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # Forks are skipped for the reason build-ios gives.
+    needs: changes
+    if: >-
+      needs.changes.outputs.macos != 'false'
+      && (github.event_name != 'pull_request'
+        || github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The app version comes from the most recent tag, and the default checkout is
+          # shallow with no tags, so git describe would find nothing.
+          fetch-tags: true
+          fetch-depth: 0
+      - name: Setup Xcode
+        uses: ./.github/actions/setup-xcode
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+      - name: Setup GNU make
+        uses: ./.github/actions/setup-gnu-make
+      # For packages/tailnet_flutter's build hook. The macOS app still links the stand-in,
+      # which needs no Go; the real library (#5676) does.
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build [macos]
+        run: |
+          make build/frontend/macos
+      # As in build-ios: a pub bump that changes the plugins' pods leaves the lock stale.
+      - name: Check Podfile.lock
+        run: |
+          if ! git diff --exit-code -I '^COCOAPODS:' macos/Podfile.lock; then
+            echo "::error file=macos/Podfile.lock::Podfile.lock is stale. Run 'gmake tidy/flutter' on macOS and commit macos/Podfile.lock."
+            exit 1
+          fi

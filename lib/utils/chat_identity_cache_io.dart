@@ -1,7 +1,8 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:quark/utils/mac_keychain.dart';
 
 /// The native chat identity cache: the platform keystore.
-const _storage = FlutterSecureStorage();
+const _storage = FlutterSecureStorage(mOptions: macKeychain);
 
 /// Reads [key] from the keystore.
 Future<String?> read(String key) => _storage.read(key: key);

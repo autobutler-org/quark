@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:quark/utils/chat_search_storage.dart';
+import 'package:quark/utils/mac_keychain.dart';
 
 /// The chat search index on native: `chat_search/<hash of the host>.bin`
 /// under the app's cache directory, and its key in the platform keystore.
@@ -27,9 +28,7 @@ class IoChatSearchStorage implements ChatSearchStorage {
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
-    mOptions: MacOsOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
+    mOptions: macKeychain,
   );
 
   final Future<Directory> Function() _root;
