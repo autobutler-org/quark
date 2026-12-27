@@ -18,7 +18,7 @@ flowchart TB
         files["fileutil · uploadutil · searchutil"]
         media["photoutil · albumutil · videoutil<br/>thumbnailutil · transcodeutil"]
         auth["authutil · accessutil"]
-        ops["storageutil · jobutil · workerutil<br/>settingsutil · updateutil · remoteutil"]
+        ops["storageutil · jobutil · workerutil<br/>settingsutil · updateutil"]
         vault["vaultutil"]
         bus["eventbus"]
     end
@@ -132,7 +132,7 @@ sequenceDiagram
     s->>bg: FileIndex.BuildAndWatch, content indexer + backfill
     s->>bg: USB monitor (5 s)
     s->>bg: session purge (24 h), trash purge (1 h), upload-session sweeper
-    s-->>bg: tsnet remote access, if enabled
+    s-->>bg: remote access through the host's tailscaled, if enabled
     s->>gin: middleware.Use, setupRoutes, Swagger, SPA fallback
     s->>gin: listen on :443 (TLS 1.3) or :8080
 ```

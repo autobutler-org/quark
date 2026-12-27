@@ -1,0 +1,21 @@
+name: tailnet_flutter_example
+description: Joins a tailnet with an auth key and sends a request through the node.
+publish_to: "none"
+
+environment:
+  sdk: ^3.11.0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.2.0
+  tailnet_flutter:
+    path: ..
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -56,7 +56,7 @@ void main() {
             required String upstream,
             String host = '',
           }) async {},
-      nodeStatus: () async => const TunnelStatus(state: 'Running'),
+      nodeStatus: () async => const TunnelStatus(state: TunnelState.running),
     );
     addTearDown(c.dispose);
     return c;

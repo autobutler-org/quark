@@ -16,6 +16,7 @@ class HouseholdSheetFields {
     this.internetContractHolder = '',
     this.internetBoxLoginHolder = '',
     this.customDomainHolder = '',
+    this.connectionService = '',
   });
 
   /// Where the Quark sits in the house.
@@ -36,6 +37,10 @@ class HouseholdSheetFields {
   /// Whose name any custom domain account is in (never a password).
   final String customDomainHolder;
 
+  /// Name or address of the away-from-home connection service, when the
+  /// household switched from the default (#5661). Never its key.
+  final String connectionService;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -45,7 +50,8 @@ class HouseholdSheetFields {
           other.recoveryPhraseLocation == recoveryPhraseLocation &&
           other.internetContractHolder == internetContractHolder &&
           other.internetBoxLoginHolder == internetBoxLoginHolder &&
-          other.customDomainHolder == customDomainHolder;
+          other.customDomainHolder == customDomainHolder &&
+          other.connectionService == connectionService;
 
   @override
   int get hashCode => Object.hash(
@@ -55,5 +61,6 @@ class HouseholdSheetFields {
     internetContractHolder,
     internetBoxLoginHolder,
     customDomainHolder,
+    connectionService,
   );
 }

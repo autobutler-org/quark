@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/app_tunnel.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/local_trust_overrides_io.dart';
-import 'package:tailnet_flutter/services/tunnel_token_client.dart';
 
 final _rangePattern = RegExp(r'bytes=(\d*)-(\d*)');
 
@@ -207,10 +207,10 @@ void main() {
     });
 
     test('engages for the embedded tunnel loopback proxy URL', () {
-      final previous = tunnelProxyCredentials;
-      addTearDown(() => tunnelProxyCredentials = previous);
+      final previous = appTunnel.proxyCredentials;
+      addTearDown(() => appTunnel.proxyCredentials = previous);
 
-      tunnelProxyCredentials = (port: 43210, token: 'secret-token');
+      appTunnel.proxyCredentials = (port: 43210, token: 'secret-token');
       expect(
         mediaNeedsLocalProxy(
           Uri.parse(
@@ -224,7 +224,7 @@ void main() {
         isFalse,
       );
 
-      tunnelProxyCredentials = null;
+      appTunnel.proxyCredentials = null;
       expect(
         mediaNeedsLocalProxy(Uri.parse('http://127.0.0.1:43210/media.mp4')),
         isFalse,
@@ -378,16 +378,19 @@ void main() {
     test(
       'attaches embedded tunnel token when LocalTrustHttpOverrides is active',
       () async {
-        final previousCreds = tunnelProxyCredentials;
+        final previousCreds = appTunnel.proxyCredentials;
         final previousOverrides = HttpOverrides.current;
         addTearDown(() {
-          tunnelProxyCredentials = previousCreds;
+          appTunnel.proxyCredentials = previousCreds;
           HttpOverrides.global = previousOverrides;
         });
 
         HttpOverrides.global = LocalTrustHttpOverrides();
         upstream = await _FakeUpstream.start(body: body);
-        tunnelProxyCredentials = (port: upstream.port, token: 'tunnel-secret');
+        appTunnel.proxyCredentials = (
+          port: upstream.port,
+          token: 'tunnel-secret',
+        );
         proxy = await LocalMediaProxy.start(
           upstream.url,
           headers: const {'Authorization': 'Bearer session'},

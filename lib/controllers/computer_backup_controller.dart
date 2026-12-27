@@ -155,12 +155,12 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// The app's one controller, so a run goes on when Settings is closed.
   static final ComputerBackupController instance = ComputerBackupController();
 
-  /// Whether this is a desktop app that can read the person's folders: the
-  /// Linux and the Windows one. macOS is #5683's.
+  /// Whether this is a desktop app, which can read the person's folders.
   static bool runsOnComputer() =>
       !kIsWeb &&
       const {
         TargetPlatform.linux,
+        TargetPlatform.macOS,
         TargetPlatform.windows,
       }.contains(defaultTargetPlatform);
 
@@ -225,6 +225,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   ComputerBackupStatus _status = const ComputerBackupStatus();
   Map<ComputerFolderShortcut, String> _shortcuts = const {};
   String? _deviceName;
+  int _timesChosenAgain = 0;
 
   /// What the last scan said about each added folder, by path.
   Map<String, ComputerFolderScan> _scanned = const {};
@@ -320,6 +321,9 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     for (final MapEntry(:key, :value) in _shortcuts.entries)
       if (!_settings.folders.any((folder) => folder.path == value)) key: value,
   };
+
+  /// How often a folder was chosen again, which opened one that was shut.
+  int get timesChosenAgain => _timesChosenAgain;
 
   /// The chosen storage device's name, null when it is not known.
   String? get deviceName => _deviceName;
@@ -505,6 +509,25 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       ),
     );
     decline();
+    return null;
+  }
+
+  /// Asks the person for the added folder at [path] once more, after the system
+  /// stopped letting Quark open it (#5683). Answers why the folder they chose
+  /// won't do, or null when it did or they canceled.
+  Future<ComputerFolderRefusal?> chooseFolderAgain(String path) async {
+    final chosen = await _files.chooseFolder(startIn: path);
+    if (chosen == null || chosen.isEmpty) return null;
+    final (path: real, :refusal) = await _files.checkFolder(
+      chosen,
+      added: const [],
+    );
+    if (real == null) return refusal;
+    if (real != path) return ComputerFolderRefusal.notTheSame;
+    _scanned = {..._scanned}..remove(path);
+    _timesChosenAgain++;
+    _report = _makeReport();
+    notifyListeners();
     return null;
   }
 

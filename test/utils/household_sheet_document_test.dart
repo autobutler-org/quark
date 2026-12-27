@@ -34,6 +34,7 @@ void main() {
               internetContractHolder: 'Pat Miller (Comcast)',
               internetBoxLoginHolder: 'Pat Miller',
               customDomainHolder: 'Sam Miller (Porkbun)',
+              connectionService: 'https://connect.family-example.org',
             ),
           ),
         );
@@ -100,6 +101,13 @@ void main() {
         expect(
           text,
           contains(
+            'Away-from-home connection service (if changed from the default): '
+            'https://connect.family-example.org',
+          ),
+        );
+        expect(
+          text,
+          contains(
             'Never write passwords or your recovery phrase on this sheet.',
           ),
         );
@@ -125,7 +133,7 @@ void main() {
         ),
       );
 
-      expect(content.fields, hasLength(6));
+      expect(content.fields, hasLength(7));
       expect(content.fields.every((f) => f.value.isEmpty), isTrue);
       expect(
         content.qrLink,
@@ -258,6 +266,9 @@ void main() {
               customDomainHolder:
                   'Christopher Henderson (domain billing account listed in '
                   'the family papers binder)',
+              connectionService:
+                  'https://connect.henderson-montgomery-family.example.org '
+                  '(run by Christopher Henderson for the whole family)',
             ),
           ),
         );

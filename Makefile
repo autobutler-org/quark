@@ -560,6 +560,12 @@ build/frontend/macos: FLUTTER_BUILD_MODE = release
 build/frontend/macos: check/frontend/macos generate/frontend/sbom ## Build the macOS desktop app (build/macos/Build/Products/<Mode>/quark.app)
 	flutter build macos --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
 
+# The rest of the suite runs on Linux, where these skip what only macOS can answer.
+.PHONY: test/unit/frontend/macos
+test/unit/frontend/macos: check/frontend/macos ## Run the folder backup tests that need macOS (FSEvents, file flags)
+	flutter test test/services/computer_folder_watcher_test.dart test/services/computer_folder_access_test.dart \
+		test/services/computer_backup_files_test.dart test/utils/cloud_only_file_test.dart
+
 .PHONY: check/frontend/macos
 check/frontend/macos: ## Check that this machine can build the macOS desktop app
 	if [ "$(UNAME_S)" != "Darwin" ]; then

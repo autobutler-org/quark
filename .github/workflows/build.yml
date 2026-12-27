@@ -426,6 +426,9 @@ jobs:
       - name: Build [macos]
         run: |
           make build/frontend/macos
+      - name: Test [macos]
+        run: |
+          make test/unit/frontend/macos
       # As in build-ios: a pub bump that changes the plugins' pods leaves the lock stale.
       - name: Check Podfile.lock
         run: |

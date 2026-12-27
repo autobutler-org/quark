@@ -125,6 +125,28 @@ void main() {
     expect(bench.quark.files.values, ['save 29']);
   });
 
+  scheduled('watches and reads a folder again once it was chosen again', (
+    tester,
+  ) async {
+    bench
+      ..backUp([docs])
+      ..computer.put('$docs/a.txt', 'a')
+      ..computer.states[docs] = ComputerFolderState.unreadable;
+    await start(tester);
+    expect(bench.quark.files, isEmpty);
+    expect(bench.computer.scans, 1);
+
+    watcher.folders = const [];
+    bench.computer
+      ..states.clear()
+      ..chosen = docs;
+    await controller.chooseFolderAgain(docs);
+    await pass(tester, Duration.zero);
+    expect(watcher.folders, [docs]);
+    expect(bench.computer.scans, 2);
+    expect(bench.quark.files.values, ['a']);
+  });
+
   scheduled('watches only once it is on and the folder agreed to', (
     tester,
   ) async {

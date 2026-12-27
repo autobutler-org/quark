@@ -219,7 +219,8 @@ void main() {
           readPairing: (_) async => null,
           savePairing: (_, _) async {},
           clearPairing: (_) async {},
-          nodeStatus: () async => const TunnelStatus(state: 'Stopped'),
+          nodeStatus: () async =>
+              const TunnelStatus(state: TunnelState.stopped),
         );
         await connection.pause(DevicePauseChoice.untilManual);
         await connection.check();

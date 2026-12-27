@@ -6,9 +6,9 @@
 /// The proxy on 127.0.0.1 forwards only a request that carries the token it
 /// handed this app when it started, so another app on the phone cannot use it
 /// to reach the upstream. Requests go to it from the `http` package, `dart:io`
-/// clients, image loaders and the events WebSocket alike, so the token is
-/// added below all of them: [LocalTrustHttpOverrides] wraps every
-/// [HttpClient] it creates in a [TunnelTokenHttpClient].
+/// clients, image loaders and WebSockets alike, so add the token below all of
+/// them: wrap the client an [HttpOverrides] creates in a
+/// [TunnelTokenHttpClient].
 ///
 /// Imported by `dart:io` code only.
 library;
@@ -21,32 +21,34 @@ import 'package:tailnet_flutter/services/embedded_tunnel.dart';
 /// The header the proxy reads. `cmd/tsnetbridge/proxy.go` names the same one.
 const tunnelTokenHeader = 'X-Tailnet-Proxy-Token';
 
-/// The running proxy's port and token, or null while it is stopped.
-///
-/// Set by the embedded tunnel when its proxy starts and cleared when it stops.
-({int port, String token})? tunnelProxyCredentials;
-
 /// An [HttpClient] that adds [tunnelTokenHeader] to each request bound for
 /// the proxy, `http://127.0.0.1:<port>`, and to no other host.
 ///
 /// It also watches each of those requests' responses: one carrying
-/// [tunnelUnavailableHeader] calls [onTunnelUnavailable], so every client in
-/// the app (API calls, image loads, listings) reports a dead remote-access
-/// path the same way.
+/// [tunnelUnavailableHeader] calls `onUnavailable`, so every client in the app
+/// (API calls, image loads, listings) reports a dead remote-access path the
+/// same way.
+///
+/// ```dart
+/// final client = TunnelTokenHttpClient(
+///   HttpClient(),
+///   credentials: () => tunnel.proxyCredentials,
+///   onUnavailable: tunnel.reportUnavailable,
+/// );
+/// ```
 class TunnelTokenHttpClient implements HttpClient {
-  /// Wraps [inner]. [credentials] is read on every request, because the proxy
-  /// restarts on a new port with a new token. [onUnavailable] defaults to
-  /// reading [onTunnelUnavailable] when a response needs it.
+  /// Wraps a client, however it is already configured. [credentials] is read on
+  /// every request, because the proxy restarts on a new port with a new token.
   TunnelTokenHttpClient(
     this._inner, {
-    ({int port, String token})? Function()? credentials,
+    required TunnelProxyCredentials? Function() credentials,
     void Function()? onUnavailable,
-  }) : _credentials = credentials ?? (() => tunnelProxyCredentials),
-       _onUnavailable = onUnavailable ?? (() => onTunnelUnavailable?.call());
+  }) : _credentials = credentials,
+       _onUnavailable = onUnavailable;
 
   final HttpClient _inner;
-  final ({int port, String token})? Function() _credentials;
-  final void Function() _onUnavailable;
+  final TunnelProxyCredentials? Function() _credentials;
+  final void Function()? _onUnavailable;
 
   Future<HttpClientRequest> _tag(Future<HttpClientRequest> pending) async {
     final request = await pending;
@@ -61,7 +63,7 @@ class TunnelTokenHttpClient implements HttpClient {
       unawaited(
         request.done.then((response) {
           if (response.headers.value(tunnelUnavailableHeader) != null) {
-            _onUnavailable();
+            _onUnavailable?.call();
           }
         }, onError: (Object _) {}),
       );

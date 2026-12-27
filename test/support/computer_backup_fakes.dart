@@ -643,6 +643,9 @@ class FakeBackground implements ComputerBackground {
   bool isNoticeQuiet = false;
   Object? hideError;
 
+  /// Whether the app is asked to quit rather than to close its window.
+  bool isQuitting = false;
+
   /// What a newer Quark calls to take over.
   void Function()? makeRoom;
 
@@ -659,9 +662,11 @@ class FakeBackground implements ComputerBackground {
   }
 
   @override
-  Future<void> hideWindow() async {
+  Future<bool> hideWindow() async {
     if (hideError case final error?) throw error;
+    if (isQuitting) return false;
     isVisible = false;
+    return true;
   }
 
   @override

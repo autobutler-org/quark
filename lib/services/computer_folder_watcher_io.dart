@@ -1,9 +1,11 @@
-// cspell:ignore ENOSPC EMFILE inotify
+// cspell:ignore ENOSPC EMFILE inotify FSEvents
 
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:quark/services/computer_backup_files_io.dart';
+import 'package:quark/services/computer_folder_access.dart';
 import 'package:quark/services/computer_folder_watcher.dart';
 import 'package:quark/services/windows_files_io.dart';
 import 'package:quark/utils/computer_backup_config.dart';
@@ -11,21 +13,38 @@ import 'package:quark/utils/computer_backup_rules.dart';
 import 'package:quark/utils/windows_paths.dart';
 
 /// The desktop app's [ComputerFolderWatcher].
-ComputerFolderWatcher computerFolderWatcher() => LocalComputerFolderWatcher();
+ComputerFolderWatcher computerFolderWatcher() {
+  if (!Platform.isMacOS) return LocalComputerFolderWatcher();
+  const access = ComputerFolderAccess();
+  return LocalComputerFolderWatcher(
+    openFolders: access.open,
+    mounts: access.mounts,
+  );
+}
 
 /// Watches this computer's folders (#5575).
 ///
-/// Linux watches one folder at a time, so each gets its own watch. Setting
+/// Linux watches one folder at a time, so each gets its own watch. macOS
+/// and Windows watch an added folder with everything in it (#5683, #5684). Setting
 /// those up and hearing about every write happen in an isolate, which hands
 /// over what changed once a second: unpacking an archive of ten thousand files
-/// must not hold up the screen. Windows watches a folder with everything in it
-/// (#5684).
+/// must not hold up the screen.
 class LocalComputerFolderWatcher implements ComputerFolderWatcher {
-  /// Creates a watcher. A test passes shorter times.
+  /// Creates a watcher. A test passes shorter times. [openFolders] is called
+  /// before folders are watched, for a system that has to be asked first, and
+  /// [mounts] is the text of `/proc/self/mounts`.
   LocalComputerFolderWatcher({
+    this.openFolders,
+    this.mounts = LocalComputerBackupFiles.readMounts,
     this.batchEvery = ComputerBackupConfig.watchBatchInterval,
     this.lookForMissingEvery = ComputerBackupConfig.missingFolderInterval,
   });
+
+  /// Makes folders readable before they are watched. Null when they are.
+  final Future<void> Function(List<String> folders)? openFolders;
+
+  /// What says where network drives are.
+  final Future<String> Function() mounts;
 
   /// How long changes are gathered before they are reported.
   final Duration batchEvery;
@@ -41,11 +60,14 @@ class LocalComputerFolderWatcher implements ComputerFolderWatcher {
     required void Function(Set<String> paths) onChanged,
     required void Function() onLimit,
   }) async {
-    await stop();
+    _watcher?.stop();
     final watcher = _watcher = _Watcher(onChanged, onLimit);
+    await openFolders?.call(folders);
+    final drives = networkMounts(await mounts());
+    if (watcher.isStopped) return watcher.port.close();
     await Isolate.spawn(
       _Watch.run,
-      (watcher.port.sendPort, folders, batchEvery, lookForMissingEvery),
+      (watcher.port.sendPort, folders, drives, batchEvery, lookForMissingEvery),
       onExit: watcher.port.sendPort,
       debugName: 'computer folder watcher',
     );
@@ -71,6 +93,8 @@ class _Watcher {
   final Completer<void> ready = Completer();
   SendPort? _isolate;
   bool _stopped = false;
+
+  bool get isStopped => _stopped;
 
   void _hear(Object? message) {
     switch (message) {
@@ -108,13 +132,19 @@ enum _Said { ready, limit }
 
 /// The isolate's side.
 class _Watch {
-  _Watch(this.to, this.roots, this.batchEvery, this.lookForMissingEvery);
+  _Watch(
+    this.to,
+    this.roots,
+    this.networkDrives,
+    this.batchEvery,
+    this.lookForMissingEvery,
+  );
 
   static Future<void> run(
-    (SendPort, List<String>, Duration, Duration) start,
+    (SendPort, List<String>, Set<String>, Duration, Duration) start,
   ) async {
-    final (to, roots, batchEvery, lookForMissingEvery) = start;
-    final watch = _Watch(to, roots, batchEvery, lookForMissingEvery);
+    final (to, roots, drives, batchEvery, lookForMissingEvery) = start;
+    final watch = _Watch(to, roots, drives, batchEvery, lookForMissingEvery);
     final orders = ReceivePort();
     orders.listen((_) {
       watch.close();
@@ -126,6 +156,7 @@ class _Watch {
 
   final SendPort to;
   final List<String> roots;
+  final Set<String> networkDrives;
   final Duration batchEvery;
   final Duration lookForMissingEvery;
 
@@ -133,18 +164,9 @@ class _Watch {
   Set<String> _changed = {};
   Timer? _batch;
   Timer? _lookForMissing;
-  Set<String> _networkDrives = const {};
   bool _closed = false;
 
   Future<void> open() async {
-    try {
-      _networkDrives = networkMounts(
-        await File('/proc/self/mounts').readAsString(),
-      );
-    } on FileSystemException {
-      // Not a system that lists them.
-    }
-    if (_closed) return;
     roots.forEach(_add);
     // The system says a watch was refused through the watch's own stream, a
     // moment later.
@@ -171,9 +193,12 @@ class _Watch {
     _watched.clear();
   }
 
+  /// Whether one watch covers everything inside a folder.
+  static final bool _watchesTree = Platform.isMacOS || Platform.isWindows;
+
   /// Watches the folder at [path] and every one inside it that a scan reads.
   void _add(String path) {
-    if (Platform.isWindows) return _addWhole(path);
+    if (_watchesTree) return _addTree(path);
     final folders = [path];
     while (folders.isNotEmpty && !_closed) {
       final folder = folders.removeLast();
@@ -201,44 +226,53 @@ class _Watch {
   /// Watches the added folder [root] and all that is in it at once. When
   /// Windows could not keep up with the changes it ends the watch, and the
   /// folder is watched and read again as one that was missing is.
-  void _addWhole(String root) {
-    _watched[root] = Directory(toWindowsPath(root))
+  void _addTree(String root) {
+    // macOS accepts a watch on a folder that is not there, and never says a
+    // thing about it.
+    if (!Directory(root).existsSync()) return;
+    _watched[root] = Directory(Platform.isWindows ? toWindowsPath(root) : root)
         .watch(recursive: true)
         .listen(
-          (event) => _onWholeEvent(root, event),
+          (event) => _onTreeEvent(root, event),
           onError: (Object e) => _onError(root, e),
           onDone: () => _watched.remove(root)?.cancel(),
         );
   }
 
-  void _onWholeEvent(String root, FileSystemEvent event) {
-    final path = fromWindowsPath(event.path);
-    // A folder's own times change with what is in it, which is reported by
-    // itself.
-    if (event is! FileSystemModifyEvent ||
-        WindowsFiles.find(path)?.type != FileSystemEntityType.directory) {
-      _reportIn(root, path);
-    }
+  void _onTreeEvent(String root, FileSystemEvent event) {
+    _reportIn(root, event.path, event);
     if (event case FileSystemMoveEvent(:final destination?)) {
-      _reportIn(root, fromWindowsPath(destination));
+      _reportIn(root, destination, event);
     }
   }
 
-  /// Reports [path], unless it is in a folder of [root] that no scan reads.
-  void _reportIn(String root, String path) {
+  /// Reports [reported], unless it is in a folder of [root] that no scan reads.
+  void _reportIn(String root, String reported, FileSystemEvent event) {
+    final path = Platform.isWindows ? fromWindowsPath(reported) : reported;
+    // A folder's own times change with what is in it, which is reported by
+    // itself.
+    if (path == root ||
+        event is FileSystemModifyEvent &&
+            (Platform.isWindows
+                ? WindowsFiles.find(path)?.type ==
+                      FileSystemEntityType.directory
+                : event.isDirectory)) {
+      return;
+    }
+    // Whether a scan goes into every folder on the way.
     for (
-      var folder = path.substring(0, path.lastIndexOf('/'));
-      folder.length > root.length;
-      folder = folder.substring(0, folder.lastIndexOf('/'))
+      var slash = path.indexOf('/', root.length + 1);
+      slash > 0;
+      slash = path.indexOf('/', slash + 1)
     ) {
-      if (!_reads(folder)) return;
+      if (!_reads(path.substring(0, slash))) return;
     }
     _report(path);
   }
 
   bool _reads(String folder) =>
       !isHiddenName(_nameOf(folder)) &&
-      !_networkDrives.contains(folder) &&
+      !networkDrives.contains(folder) &&
       !isRebuildableFolder(
         _nameOf(folder),
         (file) => File('$folder/$file').existsSync(),

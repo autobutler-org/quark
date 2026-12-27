@@ -113,9 +113,11 @@ void main() {
   });
 
   test('the stub and a stopped bridge report no path', () async {
-    expect((await tunnelPeerStatusJson())['upstream'], isNull);
-    expect((await tunnelPingJson(3))['tunnel'], isNull);
-    expect((await EmbeddedTunnel.peerStatus())['state'], 'Stopped');
-    expect(((await EmbeddedTunnel.ping())['tcp'] as Map)['sent'], 0);
+    final stub = TunnelBackend(healthProbe: () => null, onCredentials: (_) {});
+    expect((await stub.peerStatusJson())['upstream'], isNull);
+    expect((await stub.pingJson(3))['tunnel'], isNull);
+    final tunnel = EmbeddedTunnel();
+    expect((await tunnel.peerStatus())['state'], 'Stopped');
+    expect(((await tunnel.ping())['tcp'] as Map)['sent'], 0);
   });
 }

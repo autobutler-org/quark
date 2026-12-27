@@ -5,9 +5,11 @@ import '../../models/computer_backup_folder_item.dart';
 import '../../theme/quark_tokens.dart';
 
 /// One folder a `ComputerBackupPanel` lists: its name over where it is, what
-/// is wrong with it if anything is, and Remove.
+/// is wrong with it if anything is, **Choose this folder again** when that
+/// helps, and Remove.
 ///
-/// Key prefixes: `computer_backup_folder_<id>` on the row and
+/// Key prefixes: `computer_backup_folder_<id>` on the row,
+/// `computer_backup_choose_again_<id>` on Choose this folder again and
 /// `computer_backup_remove_<id>` on Remove.
 ///
 /// ```dart
@@ -21,6 +23,7 @@ class ComputerBackupFolderRow extends StatelessWidget {
   const ComputerBackupFolderRow({
     required this.folder,
     this.onRemove,
+    this.onChooseAgain,
     super.key,
   });
 
@@ -29,6 +32,10 @@ class ComputerBackupFolderRow extends StatelessWidget {
 
   /// Called by Remove. Null disables it.
   final VoidCallback? onRemove;
+
+  /// Called by Choose this folder again, shown while
+  /// [ComputerBackupFolderItem.canChooseAgain] is true. Null disables it.
+  final VoidCallback? onChooseAgain;
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +66,15 @@ class ComputerBackupFolderRow extends StatelessWidget {
                 ),
                 if (note != null)
                   Text(note, style: small?.copyWith(color: tokens.error)),
+                if (folder.canChooseAgain)
+                  TextButton(
+                    key: ValueKey('computer_backup_choose_again_${folder.id}'),
+                    onPressed: onChooseAgain,
+                    child: Text(
+                      'Choose this folder again',
+                      semanticsLabel: 'Choose ${folder.name} again',
+                    ),
+                  ),
               ],
             ),
           ),

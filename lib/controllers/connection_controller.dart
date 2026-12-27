@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/services/app_tunnel.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/device_pairing_store.dart';
@@ -101,16 +102,14 @@ class ConnectionController extends ChangeNotifier {
     bool? hasOnDeviceNode,
     Future<void> Function(String upstream, {String host}) warmEmbeddedTunnel =
         _appWarm,
-    Future<void> Function({String host}) forgetEmbeddedTunnel =
-        EmbeddedTunnel.forget,
+    Future<void> Function({String host}) forgetEmbeddedTunnel = _appForget,
     Future<String?> Function(String upstream, {String host}) backgroundProxy =
         _appBackgroundProxyUrl,
-    Future<void> Function() stopBackgroundTunnel =
-        EmbeddedTunnel.stopBackground,
-    Future<void> Function() reconnectEmbeddedTunnel = EmbeddedTunnel.reconnect,
+    Future<void> Function() stopBackgroundTunnel = _appStopBackground,
+    Future<void> Function() reconnectEmbeddedTunnel = _appReconnect,
     void Function(void Function(Future<void> reconnected) onResume)
         watchEmbeddedTunnel =
-        EmbeddedTunnel.watchLifecycle,
+        _appWatchLifecycle,
     Future<PairedDevice> Function() pairDevice = RemoteAccessService.pairDevice,
     Future<StoredPairing?> Function(String host) readPairing =
         DevicePairingStore.readPairing,
@@ -440,8 +439,9 @@ class ConnectionController extends ChangeNotifier {
     _started = true;
     _firstCheck = Completer<void>();
     _watchEmbeddedTunnel(_onResume);
-    onTunnelUnavailable = reportRemoteAccessUnavailable;
-    tunnelHealthProbe = _probe;
+    appTunnel
+      ..onUnavailable = reportRemoteAccessUnavailable
+      ..healthProbe = _probe;
     _activeHostChanges.addListener(_onHostChanged);
     unawaited(_restore().then((_) => check()));
   }
@@ -971,8 +971,13 @@ class ConnectionController extends ChangeNotifier {
       if (!isCurrent()) return;
       _noteNode(node);
       final state = node?.state;
-      final rejected = state == 'NeedsLogin' || state == 'NeedsMachineAuth';
-      final running = node == null || state == 'Running' || state == 'Starting';
+      final rejected =
+          state == TunnelState.needsLogin ||
+          state == TunnelState.needsMachineAuth;
+      final running =
+          node == null ||
+          state == TunnelState.running ||
+          state == TunnelState.starting;
       if (!rejected && running) {
         _setPhone(PhoneRemoteAccess.ready);
         return;
@@ -1305,10 +1310,10 @@ class ConnectionController extends ChangeNotifier {
     if (_started) {
       _activeHostChanges.removeListener(_onHostChanged);
     }
-    if (onTunnelUnavailable == reportRemoteAccessUnavailable) {
-      onTunnelUnavailable = null;
+    if (appTunnel.onUnavailable == reportRemoteAccessUnavailable) {
+      appTunnel.onUnavailable = null;
     }
-    if (tunnelHealthProbe == _probe) tunnelHealthProbe = null;
+    if (appTunnel.healthProbe == _probe) appTunnel.healthProbe = null;
     _resumeCheck = null;
     _firstCheck?.complete();
     _firstCheck = null;
@@ -1333,26 +1338,37 @@ class ConnectionController extends ChangeNotifier {
       AppSettings.instance.tunnelCertificateFor(host);
 
   static Future<String?> _appProxyUrl(String upstream, {String host = ''}) =>
-      EmbeddedTunnel.proxyUrl(upstream, certSha256: _pinFor(host), host: host);
+      appTunnel.proxyUrl(upstream, certSha256: _pinFor(host), host: host);
 
   static Future<String?> _appBackgroundProxyUrl(
     String upstream, {
     String host = '',
-  }) => EmbeddedTunnel.backgroundProxyUrl(
+  }) => appTunnel.backgroundProxyUrl(
     upstream,
     certSha256: _pinFor(host),
     host: host,
   );
 
   static Future<void> _appWarm(String upstream, {String host = ''}) =>
-      EmbeddedTunnel.warm(upstream, certSha256: _pinFor(host), host: host);
+      appTunnel.warm(upstream, certSha256: _pinFor(host), host: host);
+
+  static Future<void> _appForget({String host = ''}) =>
+      appTunnel.forget(host: host);
+
+  static Future<void> _appStopBackground() => appTunnel.stopBackground();
+
+  static Future<void> _appReconnect() => appTunnel.reconnect();
+
+  static void _appWatchLifecycle(
+    void Function(Future<void> reconnected) onResume,
+  ) => appTunnel.watchLifecycle(onResume);
 
   static Future<void> _appEnroll({
     required String controlUrl,
     required String authKey,
     required String upstream,
     String host = '',
-  }) => EmbeddedTunnel.enroll(
+  }) => appTunnel.enroll(
     controlUrl: controlUrl,
     authKey: authKey,
     upstream: upstream,
@@ -1381,7 +1397,7 @@ class ConnectionController extends ChangeNotifier {
   /// The embedded node's status, or null where the app does not embed one,
   /// so a desktop build never drops its pairing over a node it has not got.
   static Future<TunnelStatus?> _appNodeStatus() async =>
-      EmbeddedTunnel.isSupported ? EmbeddedTunnel.status() : null;
+      EmbeddedTunnel.isSupported ? appTunnel.status() : null;
 }
 
 /// Where remote access on this phone stands (#3776), as the switch and its
@@ -1442,10 +1458,10 @@ enum PhoneNodeState {
   /// [node]'s state, or [none] when there is no node.
   static PhoneNodeState of(TunnelStatus? node) => switch (node?.state) {
     null => none,
-    'Running' => connected,
-    'Starting' || 'NoState' => starting,
-    'NeedsLogin' || 'NeedsMachineAuth' => needsSignIn,
-    _ => stopped,
+    TunnelState.running => connected,
+    TunnelState.starting => starting,
+    TunnelState.needsLogin || TunnelState.needsMachineAuth => needsSignIn,
+    TunnelState.stopped || TunnelState.unknown => stopped,
   };
 }
 

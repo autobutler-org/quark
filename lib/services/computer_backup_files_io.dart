@@ -8,16 +8,20 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:quark/models/computer_backup.dart';
 import 'package:quark/services/computer_backup_files.dart';
+import 'package:quark/services/computer_backup_files_macos.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/services/upload_chunk_source_io.dart';
 import 'package:quark/services/windows_files_io.dart';
+import 'package:quark/utils/cloud_only_file.dart';
 import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/utils/computer_backup_rules.dart';
 import 'package:quark/utils/reading_device_name.dart';
 import 'package:quark/utils/windows_paths.dart';
 
 /// The desktop app's [ComputerBackupFiles].
-ComputerBackupFiles computerBackupFiles() => const LocalComputerBackupFiles();
+ComputerBackupFiles computerBackupFiles() => Platform.isMacOS
+    ? MacComputerBackupFiles()
+    : const LocalComputerBackupFiles();
 
 /// Reads this computer's folders (#5574).
 ///
@@ -27,22 +31,27 @@ ComputerBackupFiles computerBackupFiles() => const LocalComputerBackupFiles();
 /// On Windows a path has `/` between names here too, and [WindowsFiles] lists
 /// the folders (#5684).
 class LocalComputerBackupFiles implements ComputerBackupFiles {
-  /// Creates a reader. A test passes its own [home] and [mounts], the text of
-  /// `/proc/self/mounts`.
+  /// Creates a reader. A test passes its own [home], [mounts], the text of
+  /// `/proc/self/mounts`, and [isCloudOnly], which says whether reading a file
+  /// would download it.
   const LocalComputerBackupFiles({
     String? home,
-    Future<String> Function() mounts = _readMounts,
+    Future<String> Function() mounts = readMounts,
+    bool Function(String path) isCloudOnly = _isOnlyInCloud,
   }) : _home = home,
-       _mounts = mounts;
+       _mounts = mounts,
+       _isCloudOnly = isCloudOnly;
 
   final String? _home;
   final Future<String> Function() _mounts;
+  final bool Function(String path) _isCloudOnly;
 
   /// Files at or over this size are hashed in an isolate. Starting one costs
   /// more than hashing a smaller file does.
   static const int _isolateHashBytes = 1024 * 1024;
 
-  static Future<String> _readMounts() async {
+  /// The text of `/proc/self/mounts`, empty on a system without it.
+  static Future<String> readMounts() async {
     try {
       return await File('/proc/self/mounts').readAsString();
     } on FileSystemException {
@@ -200,7 +209,10 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
     Map<String, Set<String>>? only,
   }) async {
     final drives = networkMounts(await _mounts());
-    return Isolate.run(() => _Scan(maxFiles, drives).run(folders, only));
+    final isCloudOnly = _isCloudOnly;
+    return Isolate.run(
+      () => _Scan(maxFiles, drives, isCloudOnly).run(folders, only),
+    );
   }
 
   @override
@@ -232,20 +244,23 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
   }
 
   @override
-  Future<String> hash(String path, {required int size}) =>
-      size < _isolateHashBytes ? _hash(path) : Isolate.run(() => _hash(path));
-
-  static Future<String> _hash(String path) async {
+  Future<String> hash(String path, {required int size}) async {
+    // It may have left the computer since the scan.
     if (_isCloudOnly(path)) {
       throw FileSystemException('Only in the cloud', path);
     }
-    return (await sha256.bind(readFileBytes(_native(path))).first).toString();
+    return size < _isolateHashBytes
+        ? _hash(path)
+        : Isolate.run(() => _hash(path));
   }
 
-  /// Whether reading the file at [path] would download it, which may have
-  /// come to be so since the scan.
-  static bool _isCloudOnly(String path) =>
-      Platform.isWindows && (WindowsFiles.find(path)?.isCloudOnly ?? false);
+  static Future<String> _hash(String path) async =>
+      (await sha256.bind(readFileBytes(_native(path))).first).toString();
+
+  /// Whether reading the file at [path] would download it, on this system.
+  static bool _isOnlyInCloud(String path) => Platform.isWindows
+      ? WindowsFiles.find(path)?.isCloudOnly ?? false
+      : isCloudOnlyFile(path);
 
   @override
   Future<ComputerFile?> look(ComputerFile file) async {
@@ -288,10 +303,11 @@ class _Entry {
 /// One pass over the added folders. It runs in its own isolate, so it reads
 /// folders one after another without waiting on anything else.
 class _Scan {
-  _Scan(this.maxFiles, this.networkDrives);
+  _Scan(this.maxFiles, this.networkDrives, this.isCloudOnly);
 
   final int maxFiles;
   final Set<String> networkDrives;
+  final bool Function(String path) isCloudOnly;
   final List<ComputerFile> files = [];
   final ComputerBackupSkips skips = ComputerBackupSkips();
 
@@ -438,13 +454,16 @@ class _Scan {
 
   /// Takes in [entry], which is at [relativePath] of [folder].
   void _take(String folder, String relativePath, _Entry entry) {
-    if (entry.isHidden) return;
     final path = '$folder/$relativePath';
+    if (isCloudPlaceholder(entry.name)) {
+      _skip(path, ComputerBackupSkip.cloudOnly);
+    }
+    if (entry.isHidden) return;
     switch (entry.type) {
       case FileSystemEntityType.link:
         _skip(path, ComputerBackupSkip.link);
       case FileSystemEntityType.directory:
-        _readFolder(folder, relativePath, entry.name, path);
+        _readFolder(folder, relativePath, entry, path);
       default:
         _readFile(folder, relativePath, entry, path);
     }
@@ -453,18 +472,25 @@ class _Scan {
   void _readFolder(
     String folder,
     String relativePath,
-    String name,
+    _Entry entry,
     String path,
   ) {
     if (networkDrives.contains(path)) {
       return _skip(path, ComputerBackupSkip.networkDrive);
+    }
+    // On Windows a folder is always listed, and each file in it says for itself.
+    if (entry.details == null && isCloudOnly(path)) {
+      // Listing it would fetch the list, so it counts as one and says nothing
+      // about the files in it.
+      unreadable.add(relativePath);
+      return _skip(path, ComputerBackupSkip.cloudOnly);
     }
     final entries = list(path);
     if (entries == null) {
       unreadable.add(relativePath);
       return _skip(path, ComputerBackupSkip.unreadable);
     }
-    if (isRebuildableFolder(name, (f) => File('$path/$f').existsSync())) {
+    if (isRebuildableFolder(entry.name, (f) => File('$path/$f').existsSync())) {
       return _skip(path, ComputerBackupSkip.rebuildable);
     }
     _read(folder, relativePath, entries);
@@ -480,11 +506,6 @@ class _Scan {
     final int size;
     final int modified;
     if (entry.details case final details?) {
-      if (details.isCloudOnly) {
-        // It is there, so its copy on the Quark is no renamed file's.
-        unreadable.add(relativePath);
-        return _skip(path, ComputerBackupSkip.cloudOnly);
-      }
       (size, modified) = (details.size, details.modified);
     } else {
       final stat = FileStat.statSync(path);
@@ -503,6 +524,11 @@ class _Scan {
       (size, modified) = (stat.size, stat.modified.microsecondsSinceEpoch);
     }
     if (size == 0) return _skip(path, ComputerBackupSkip.empty);
+    if (entry.details?.isCloudOnly ?? isCloudOnly(path)) {
+      // It is there, so its copy on the Quark is no renamed file's.
+      unreadable.add(relativePath);
+      return _skip(path, ComputerBackupSkip.cloudOnly);
+    }
     if (size > ComputerBackupConfig.maxFileBytes) {
       return _skip(path, ComputerBackupSkip.tooLarge);
     }

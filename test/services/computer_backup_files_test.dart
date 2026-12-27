@@ -7,6 +7,8 @@ import 'package:quark/models/computer_backup.dart';
 import 'package:quark/services/computer_backup_files_io.dart';
 import 'package:quark/utils/windows_paths.dart';
 
+bool _isCloud(String path) => path.split('/').last.startsWith('cloud');
+
 /// Reading a real computer's folders for a backup (#5574).
 void main() {
   late Directory home;
@@ -21,6 +23,13 @@ void main() {
 
   LocalComputerBackupFiles files({String mounts = ''}) =>
       LocalComputerBackupFiles(home: home.path, mounts: () async => mounts);
+
+  /// A computer where what is called `cloud` is only in iCloud.
+  LocalComputerBackupFiles cloudy() => LocalComputerBackupFiles(
+    home: home.path,
+    mounts: () async => '',
+    isCloudOnly: _isCloud,
+  );
 
   void write(String path, [String content = 'x']) => File('${docs.path}/$path')
     ..createSync(recursive: true)
@@ -68,6 +77,31 @@ void main() {
       ComputerBackupSkip.link: 1,
     });
     expect(result.skips.listed(), isEmpty);
+  });
+
+  // On Windows the listing itself says so: see the Windows tests below.
+  test('counts what is only in the cloud, and never opens it', () async {
+    write('here.txt');
+    write('cloud.pdf', 'far away');
+    write('cloud folder/a.txt');
+    write('.old.pdf.icloud');
+    final result = await cloudy().scan([docs.path]);
+
+    expect(found(result), ['here.txt']);
+    expect(result.skips.counts, {ComputerBackupSkip.cloudOnly: 3});
+    expect(result.skips.listed(), isEmpty);
+    expect(result.folders.single.provesGone('cloud folder/a.txt'), isFalse);
+    expect(result.folders.single.provesGone('cloud.pdf'), isFalse);
+  }, testOn: '!windows');
+
+  test('does not download a file that left after the scan', () async {
+    write('cloud.pdf', 'far away');
+    final path = '${docs.path}/cloud.pdf';
+    await expectLater(
+      cloudy().hash(path, size: 8),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await cloudy().open(path), isNull);
   });
 
   test('names a file over 4 GiB', () async {

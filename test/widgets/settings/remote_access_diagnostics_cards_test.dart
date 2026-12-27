@@ -61,7 +61,7 @@ void main() {
       readPause: (_) async => null,
       savePause: (_, _) async {},
       clearPause: (_) async {},
-      nodeStatus: () async => const TunnelStatus(state: 'Stopped'),
+      nodeStatus: () async => const TunnelStatus(state: TunnelState.stopped),
     );
     addTearDown(c.dispose);
     return c;

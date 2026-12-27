@@ -26,12 +26,12 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:tailnet_flutter/services/embedded_tunnel.dart'
-    show tunnelHealthProbe;
+import 'package:tailnet_flutter/services/enrollment_store.dart';
+import 'package:tailnet_flutter/services/tunnel_exception.dart';
 import 'package:tailnet_flutter/services/tunnel_path_log.dart';
 import 'package:tailnet_flutter/services/tunnel_resume.dart';
 import 'package:tailnet_flutter/services/tunnel_session.dart';
-import 'package:tailnet_flutter/services/tunnel_token_client.dart';
+import 'package:tailnet_flutter/services/tunnel_status.dart';
 
 @Native<
   Int32 Function(
@@ -119,39 +119,11 @@ external Pointer<Utf8> _ping(int count);
 )
 external void _free(Pointer<Utf8> p);
 
-var _watching = false;
-final _lifecycle = TunnelLifecycleObserver()..log = _log;
-final _session = TunnelSessionManager(
-  rootDir: _rootDir,
-  startNative: _startNative,
-  stopNative: _stopNative,
-  stopBackgroundNative: _stopBackgroundNative,
-  statusNative: _statusNative,
-  healthProbe: () => tunnelHealthProbe,
-  onStarted: (port, token, _) {
-    tunnelProxyCredentials = (port: port, token: token);
-    _startPathLog();
-  },
-  onStopped: () {
-    _stopPathLog();
-    tunnelProxyCredentials = null;
-  },
-  log: _log,
-  onWarmError: (error, stack) => developer.log(
-    'embedded tunnel did not start',
-    name: 'tailnet.tunnel',
-    error: error,
-    stackTrace: stack,
-  ),
-);
-
 /// How often a debug build logs the upstream's path and recent requests (#3883).
 const _pathLogInterval = Duration(seconds: 30);
 
 /// How many pings each summary line in the debug path log is made from.
 const _pathLogPings = 3;
-Timer? _pathLogTimer;
-final _pathLog = TunnelPathLog();
 
 /// A debug-only timeline of the node's lifecycle (#3882).
 void _log(String message) {
@@ -187,153 +159,201 @@ bool get _inFlutterTest => Platform.environment.containsKey('FLUTTER_TEST');
 /// desktop; false on macOS and Windows.
 bool get tunnelIsSupported => _supported;
 
-Future<Map<String, dynamic>> tunnelStatusJson() async {
-  if (!_supported) {
-    return const {
-      'state': 'Stopped',
-      'tailnetIPs': <String>[],
-      'port': 0,
-      'error': '',
-    };
-  }
-  return _session.runSerialized(_statusNative);
-}
-
-Future<Map<String, dynamic>> tunnelPeerStatusJson() async {
-  if (!_supported) {
-    return const {
-      'state': 'Stopped',
-      'upstream': null,
-      'network': null,
-      'pathChanges': <Object>[],
-      'requests': <Object>[],
-    };
-  }
-  // Not serialized: it only reads, and the bridge locks its own state.
-  return Isolate.run(() => _readJson(_peerStatus()));
-}
-
-Future<Map<String, dynamic>> tunnelPingJson(int count) async {
-  if (!_supported) {
-    return const {
-      'tunnel': null,
-      'tcp': {
-        'sent': 0,
-        'received': 0,
-        'minMs': 0,
-        'avgMs': 0,
-        'error': 'no node',
+/// The native node and the foreground lifecycle around it, behind
+/// `EmbeddedTunnel`.
+class TunnelBackend {
+  /// Creates the backend. [healthProbe] is read on each return to the
+  /// foreground, and [onCredentials] is told each new proxy's port and token,
+  /// or null once it stops.
+  TunnelBackend({
+    EnrollmentStore? enrollmentStore,
+    required Future<bool> Function(String proxyUrl)? Function() healthProbe,
+    required void Function(({int port, String token})? credentials)
+    onCredentials,
+  }) {
+    _session = TunnelSessionManager(
+      rootDir: _rootDir,
+      store: enrollmentStore,
+      startNative: _startNative,
+      stopNative: _stopNative,
+      stopBackgroundNative: _stopBackgroundNative,
+      statusNative: _statusNative,
+      healthProbe: healthProbe,
+      onStarted: (port, token, _) {
+        onCredentials((port: port, token: token));
+        _startPathLog();
       },
-    };
+      onStopped: () {
+        _stopPathLog();
+        onCredentials(null);
+      },
+      log: _log,
+      onWarmError: (error, stack) => developer.log(
+        'embedded tunnel did not start',
+        name: 'tailnet.tunnel',
+        error: error,
+        stackTrace: stack,
+      ),
+    );
   }
-  return Isolate.run(() => _readJson(_ping(count)));
-}
 
-/// In a debug build, logs the upstream's path and the requests the proxy carried
-/// every [_pathLogInterval] while the node runs, then pings the upstream
-/// [_pathLogPings] times and logs one summary line (#3883). A tick that finds
-/// the last one still pinging is skipped. Release builds never start the
-/// timer.
-void _startPathLog() {
-  assert(() {
+  late final TunnelSessionManager _session;
+  final _lifecycle = TunnelLifecycleObserver()..log = _log;
+  var _watching = false;
+  Timer? _pathLogTimer;
+  final _pathLog = TunnelPathLog();
+
+  /// The node's state once every start and stop asked for so far is done.
+  Future<Map<String, dynamic>> statusJson() =>
+      _session.runSerialized(currentStatusJson);
+
+  /// The node's state now, without waiting for a start or stop under way.
+  Future<Map<String, dynamic>> currentStatusJson() async => _supported
+      ? _statusNative()
+      : const {
+          'state': 'Stopped',
+          'tailnetIPs': <String>[],
+          'port': 0,
+          'error': '',
+          'errorCode': '',
+        };
+
+  Future<Map<String, dynamic>> peerStatusJson() async {
+    if (!_supported) {
+      return const {
+        'state': 'Stopped',
+        'upstream': null,
+        'network': null,
+        'pathChanges': <Object>[],
+        'requests': <Object>[],
+      };
+    }
+    // Not serialized: it only reads, and the bridge locks its own state.
+    return _peerStatusNative();
+  }
+
+  Future<Map<String, dynamic>> pingJson(int count) async {
+    if (!_supported) {
+      return const {
+        'tunnel': null,
+        'tcp': {
+          'sent': 0,
+          'received': 0,
+          'minMs': 0,
+          'avgMs': 0,
+          'error': 'no node',
+        },
+      };
+    }
+    return _pingNative(count);
+  }
+
+  /// In a debug build, logs the upstream's path and the requests the proxy carried
+  /// every [_pathLogInterval] while the node runs, then pings the upstream
+  /// [_pathLogPings] times and logs one summary line (#3883). A tick that finds
+  /// the last one still pinging is skipped. Release builds never start the
+  /// timer.
+  void _startPathLog() {
+    assert(() {
+      _pathLogTimer?.cancel();
+      _pathLog.reset();
+      var busy = false;
+      _pathLogTimer = Timer.periodic(_pathLogInterval, (_) async {
+        if (busy) return;
+        busy = true;
+        try {
+          _pathLog.lines(await peerStatusJson()).forEach(_log);
+          final ping = await pingJson(_pathLogPings);
+          _log(TunnelPathLog.summary(await peerStatusJson(), ping));
+        } catch (error) {
+          _log('path status failed: $error');
+        } finally {
+          busy = false;
+        }
+      });
+      return true;
+    }());
+  }
+
+  void _stopPathLog() {
     _pathLogTimer?.cancel();
-    _pathLog.reset();
-    var busy = false;
-    _pathLogTimer = Timer.periodic(_pathLogInterval, (_) async {
-      if (busy) return;
-      busy = true;
-      try {
-        _pathLog.lines(await tunnelPeerStatusJson()).forEach(_log);
-        final ping = await tunnelPingJson(_pathLogPings);
-        _log(TunnelPathLog.summary(await tunnelPeerStatusJson(), ping));
-      } catch (error) {
-        _log('path status failed: $error');
-      } finally {
-        busy = false;
-      }
-    });
-    return true;
-  }());
+    _pathLogTimer = null;
+  }
+
+  Future<String?> proxyUrl(
+    String upstream, {
+    required String certSha256,
+    String host = '',
+  }) {
+    if (!_supported || _inFlutterTest) return Future<String?>.value();
+    return _session.proxyUrl(upstream, certSha256: certSha256, host: host);
+  }
+
+  Future<String?> backgroundProxyUrl(
+    String upstream, {
+    required String certSha256,
+    String host = '',
+  }) {
+    if (!_supported || _inFlutterTest) return Future<String?>.value();
+    return _session.proxyUrl(
+      upstream,
+      certSha256: certSha256,
+      host: host,
+      background: true,
+    );
+  }
+
+  Future<void> stopBackground() {
+    if (!_supported || _inFlutterTest) return Future<void>.value();
+    return _session.stopBackground();
+  }
+
+  Future<void> reconnect() {
+    if (!_supported || _inFlutterTest) return Future<void>.value();
+    return _session.resume();
+  }
+
+  Future<void> warm(
+    String upstream, {
+    required String certSha256,
+    String host = '',
+  }) {
+    if (!_supported || _inFlutterTest) return Future<void>.value();
+    return _session.warm(upstream, certSha256: certSha256, host: host);
+  }
+
+  Future<void> enroll({
+    required String controlUrl,
+    required String authKey,
+    required String upstream,
+    required String certSha256,
+    String host = '',
+  }) {
+    if (!_supported || _inFlutterTest) return Future<void>.value();
+    return _session.enroll(
+      controlUrl: controlUrl,
+      authKey: authKey,
+      upstream: upstream,
+      certSha256: certSha256,
+      host: host,
+    );
+  }
+
+  Future<void> forget({String host = ''}) {
+    if (!_supported || _inFlutterTest) return Future<void>.value();
+    return _session.forget(host: host);
+  }
+
+  void watch(void Function(Future<void> reconnected) onResume) {
+    if (!_supported || _inFlutterTest) return;
+    _lifecycle.onReturn = () => onResume(_session.resume());
+    if (_watching) return;
+    _watching = true;
+    WidgetsBinding.instance.addObserver(_lifecycle);
+  }
 }
 
-void _stopPathLog() {
-  _pathLogTimer?.cancel();
-  _pathLogTimer = null;
-}
-
-Future<String?> tunnelProxyUrl(
-  String upstream, {
-  required String certSha256,
-  String host = '',
-}) {
-  if (!_supported || _inFlutterTest) return Future<String?>.value();
-  return _session.proxyUrl(upstream, certSha256: certSha256, host: host);
-}
-
-Future<String?> tunnelBackgroundProxyUrl(
-  String upstream, {
-  required String certSha256,
-  String host = '',
-}) {
-  if (!_supported || _inFlutterTest) return Future<String?>.value();
-  return _session.proxyUrl(
-    upstream,
-    certSha256: certSha256,
-    host: host,
-    background: true,
-  );
-}
-
-Future<void> tunnelStopBackground() {
-  if (!_supported || _inFlutterTest) return Future<void>.value();
-  return _session.stopBackground();
-}
-
-Future<void> tunnelReconnect() {
-  if (!_supported || _inFlutterTest) return Future<void>.value();
-  return _session.resume();
-}
-
-Future<void> tunnelWarm(
-  String upstream, {
-  required String certSha256,
-  String host = '',
-}) {
-  if (!_supported || _inFlutterTest) return Future<void>.value();
-  return _session.warm(upstream, certSha256: certSha256, host: host);
-}
-
-Future<void> tunnelEnroll({
-  required String controlUrl,
-  required String authKey,
-  required String upstream,
-  required String certSha256,
-  String host = '',
-}) {
-  if (!_supported || _inFlutterTest) return Future<void>.value();
-  return _session.enroll(
-    controlUrl: controlUrl,
-    authKey: authKey,
-    upstream: upstream,
-    certSha256: certSha256,
-    host: host,
-  );
-}
-
-Future<void> tunnelForget({String host = ''}) {
-  if (!_supported || _inFlutterTest) return Future<void>.value();
-  return _session.forget(host: host);
-}
-
-void tunnelWatch(void Function(Future<void> reconnected) onResume) {
-  if (!_supported || _inFlutterTest) return;
-  _lifecycle.onReturn = () => onResume(_session.resume());
-  if (_watching) return;
-  _watching = true;
-  WidgetsBinding.instance.addObserver(_lifecycle);
-}
-
-Future<(int, String, String)> _startNative({
+Future<TunnelStart> _startNative({
   required String stateDir,
   required String controlUrl,
   required String authKey,
@@ -362,9 +382,14 @@ Future<void> _stopBackgroundNative() => Isolate.run(_stopBackgroundBlocking);
 
 Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
 
-/// Starts the bridge. Returns the proxy port, or -1, the error text, and the
-/// token the proxy asks for.
-(int, String, String) _startBlocking({
+Future<Map<String, dynamic>> _peerStatusNative() =>
+    Isolate.run(() => _readJson(_peerStatus()));
+
+Future<Map<String, dynamic>> _pingNative(int count) =>
+    Isolate.run(() => _readJson(_ping(count)));
+
+/// Starts the bridge and waits for the node to join.
+TunnelStart _startBlocking({
   required String stateDir,
   required String controlUrl,
   required String authKey,
@@ -385,22 +410,33 @@ Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
       native(certSha256),
     );
   });
-  if (port > 0) return (port, '', _readToken());
-  final status = _readStatus();
-  if (allowAlreadyRunning) {
+  if (port > 0) return (port: port, token: _readToken(), error: null);
+  final status = TunnelStatus.fromJson(_readStatus());
+  if (allowAlreadyRunning &&
+      status.state == TunnelState.running &&
+      status.port > 0) {
     // A second start leaves the node running and returns -1. The status port
     // is the one already listening; the error text is not always filled in.
-    final existing = status['port'];
-    if (status['state'] == 'Running' && existing is int && existing > 0) {
-      return (existing, '', _readToken());
-    }
+    return (port: status.port, token: _readToken(), error: null);
   }
-  final error = status['error'] as String? ?? '';
-  if (error.isEmpty && status['state'] == 'Running') {
-    return (port, 'node already running', '');
-  }
-  return (port, error, '');
+  return (port: 0, token: '', error: startFailure(status));
 }
+
+/// Why a start failed, from the [status] read just after it.
+///
+/// The bridge records the failures of a start it tried. It records nothing for
+/// one it refused because a node is there, or one that was stopped.
+TunnelException startFailure(TunnelStatus status) => switch (status) {
+  TunnelStatus(:final errorCode?) => TunnelException(errorCode, status.error),
+  TunnelStatus(state: TunnelState.stopped) => const TunnelException(
+    TunnelErrorCode.stopped,
+    'the start was stopped before it finished',
+  ),
+  _ => const TunnelException(
+    TunnelErrorCode.alreadyRunning,
+    'node already running',
+  ),
+};
 
 String _readToken() {
   final pointer = _token();

@@ -1,11 +1,11 @@
 # Backing up folders from a computer
 
-<!-- cspell:ignore crdownload opdownload inotify UPower venv pycache CACHEDIR pyvenv rebuildable -->
+<!-- cspell:ignore DATALESS crdownload opdownload inotify UPower venv pycache CACHEDIR pyvenv rebuildable -->
 
 **Status: Accepted, partly built** (#5573, part of #5562): the Linux app backs up chosen folders on **Back up now**
 (#5574) and by itself while it runs (#5575), also with its window closed when the person chooses that (#5578), and every
-device shows how it stands (#5579). The Windows app does the same while it is open (#5684). macOS (#5683) does not
-exist yet. The owner answered the three
+device shows how it stands (#5579). The macOS app does the same (#5683), and so does the Windows app while it is open
+(#5684). The owner answered the three
 [questions](#what-the-owner-decided) on 2026-12-26. The work is in the tickets under [Tickets](#tickets).
 
 ## The problem
@@ -250,12 +250,21 @@ the account's home. Each **Back up now** checks that, and so does a full scan ev
 
 ## macOS and Windows
 
-The Windows app backs up folders (#5684). macOS is #5683's, and nothing about it here is tested.
+Both back up folders: macOS since #5683, Windows since #5684.
 
 - **macOS.** The Mac App Store requires the sandbox (`desktop-app.md`). The app can read a folder only after the person
   picks it in the system's folder chooser, so the Downloads and Documents shortcuts open the chooser at that folder
-  rather than adding it. To keep access after a restart the app stores a security-scoped bookmark, and if that stops
-  working the folder shows "Choose this folder again". Files kept only in iCloud are skipped, not downloaded.
+  rather than adding it. To keep access after a restart the app stores a security-scoped bookmark for reading only, and
+  if that stops working the folder shows "Choose this folder again". The sandbox still says whether a folder is there,
+  so one that is shut is never taken for one that is gone.
+  - **iCloud.** A file or folder that is only in iCloud has the flag `SF_DATALESS`, which is read without opening it. It
+    is skipped and counted, a folder as one. The same goes for the `.name.icloud` files macOS 13 and earlier leave
+    behind. A backed-up file that macOS later moves to iCloud counts as skipped too; its copy stays on the Quark.
+  - **Watching** is one FSEvents watch per added folder, which covers everything inside it. There is no limit to reach.
+  - **Network and battery.** A phone's hotspot and Low Data Mode count as metered, and Low Power Mode as power saving.
+  - **With the window closed.** Quark starts at login through `SMAppService`, which needs macOS 13; on macOS 12 the
+    switch is not shown. There is no notice: the Dock icon shows that Quark runs, opens the window, and has Quit. Quit
+    there or in the menu always quits.
 - **Windows.** No permission prompt is expected for ordinary folders.
   - **OneDrive.** Documents is often redirected into OneDrive, and reading a cloud-only file downloads it. The scan
     lists folders through the Win32 API, which gives the attributes `OFFLINE`, `RECALL_ON_OPEN` and

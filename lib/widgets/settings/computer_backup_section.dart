@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/computer_background_controller.dart';
 import 'package:quark/controllers/computer_backup_controller.dart';
@@ -23,7 +24,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// turned off or a folder is removed, opens the **Upload to device** sheet,
 /// the rename dialog and the lists of files that were not copied and of those
 /// deleted on the Quark, and words
-/// a failure with [Errors]. Shown in the Linux and Windows apps only.
+/// a failure with [Errors]. Shown in the desktop apps only.
 ///
 /// Keys: the panel's, `computer_backup_off_confirm` and
 /// `computer_backup_off_cancel` on the question before backup is turned off,
@@ -135,17 +136,22 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
     await _change(() => _controller.setEnabled(enabled, pick: _pick));
   }
 
-  Future<void> _addFolder(String? shortcut) async {
+  Future<void> _addFolder(String? shortcut) => _choose(
+    () => _controller.addFolder(
+      startIn: shortcut == null
+          ? null
+          : _controller.shortcuts[ComputerFolderShortcut.values.byName(
+              shortcut,
+            )],
+    ),
+  );
+
+  /// Lets the person choose a folder, and says why it won't do.
+  Future<void> _choose(Future<ComputerFolderRefusal?> Function() choose) async {
     setState(() => _error = null);
     String? error;
     try {
-      final refusal = await _controller.addFolder(
-        startIn: shortcut == null
-            ? null
-            : _controller.shortcuts[ComputerFolderShortcut.values.byName(
-                shortcut,
-              )],
-      );
+      final refusal = await choose();
       if (refusal != null) error = Errors.computerFolderRefusal(refusal);
     } catch (e) {
       error = Errors.message(e, 'add the folder');
@@ -338,9 +344,17 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
                   ),
                   null => null,
                 },
+                // A Mac opens only the folders the person chose, and can
+                // forget one.
+                canChooseAgain:
+                    defaultTargetPlatform == TargetPlatform.macOS &&
+                    _controller.scanOf(folder.path)?.state ==
+                        ComputerFolderState.unreadable,
               ),
           ],
           onRemoveFolder: _removeFolder,
+          onChooseFolderAgain: (path) =>
+              _choose(() => _controller.chooseFolderAgain(path)),
           keepsRunning: _background.isSupported ? settings.keepRunning : null,
           onKeepsRunningChanged: _controller.setKeepRunning,
           onQuit: _background.quit,

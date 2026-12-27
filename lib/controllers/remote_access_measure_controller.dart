@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/services/app_tunnel.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/remote_access_measure_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -37,10 +38,8 @@ class RemoteAccessMeasureController extends ChangeNotifier with SafeNotifier {
   RemoteAccessMeasureController({
     Future<MeasureDownload> Function({int bytes}) timeDownload =
         _defaultTimeDownload,
-    Future<Map<String, dynamic>> Function() peerStatus =
-        EmbeddedTunnel.peerStatus,
-    Future<Map<String, dynamic>> Function({int count}) ping =
-        EmbeddedTunnel.ping,
+    Future<Map<String, dynamic>> Function() peerStatus = _defaultPeerStatus,
+    Future<Map<String, dynamic>> Function({int count}) ping = _defaultPing,
     Future<String?> Function() quarkNetworkCheck =
         RemoteAccessMeasureService.quarkNetworkCheck,
     Future<List<RemoteAccessMeasurement>> Function() loadSaved =
@@ -76,6 +75,10 @@ class RemoteAccessMeasureController extends ChangeNotifier with SafeNotifier {
   static Future<MeasureDownload> _defaultTimeDownload({
     int bytes = RemoteAccessMeasureConfig.downloadBytes,
   }) => RemoteAccessMeasureService.timeDownload(bytes: bytes);
+  static Future<Map<String, dynamic>> _defaultPeerStatus() =>
+      appTunnel.peerStatus();
+  static Future<Map<String, dynamic>> _defaultPing({int count = 5}) =>
+      appTunnel.ping(count: count);
   static ConnectionMode? _defaultMode() => ConnectionController.instance.mode;
   static bool _defaultHasNode() => EmbeddedTunnel.runsOnDeviceNode;
   static bool _defaultIsAdmin() => AppSettings.instance.isAdmin.value;
