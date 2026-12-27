@@ -256,6 +256,7 @@ class _PhotoExportFormState extends State<PhotoExportForm> {
               max: 100,
               divisions: 99,
               label: '${settings.quality}',
+              semanticFormatterCallback: (value) => 'Quality ${value.round()}',
               onChanged: (value) =>
                   widget.onChanged(settings.copyWith(quality: value.round())),
             ),

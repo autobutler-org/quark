@@ -48,4 +48,12 @@ void main() {
 
     await expectTapTargetGuidelines(tester);
   });
+
+  testWidgets('a screen reader hears what the slider sets', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpAt(tester, slider());
+
+    expect(find.semantics.byValue('4 photos across'), findsOne);
+    semantics.dispose();
+  });
 }

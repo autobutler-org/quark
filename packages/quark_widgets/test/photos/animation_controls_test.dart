@@ -45,4 +45,12 @@ void main() {
     expect(find.byTooltip('How long each photo shows'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a screen reader hears what the slider sets', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpAt(tester, controls([]));
+
+    expect(find.semantics.byValue('Speed 0.5 seconds per photo'), findsOne);
+    semantics.dispose();
+  });
 }

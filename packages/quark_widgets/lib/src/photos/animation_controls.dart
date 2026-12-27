@@ -66,6 +66,9 @@ class AnimationControls extends StatelessWidget {
   /// Called with the mode tapped.
   final ValueChanged<bool> onBounceChanged;
 
+  static String _seconds(int ms) =>
+      (ms / 1000).toStringAsFixed(ms % 100 == 0 ? 1 : 2);
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -74,7 +77,7 @@ class AnimationControls extends StatelessWidget {
       minFrameDelay.inMilliseconds,
       maxFrameDelay.inMilliseconds,
     );
-    final seconds = (ms / 1000).toStringAsFixed(ms % 100 == 0 ? 1 : 2);
+    final seconds = _seconds(ms);
     return Padding(
       padding: EdgeInsets.all(tokens.spacingMd),
       child: Column(
@@ -123,6 +126,8 @@ class AnimationControls extends StatelessWidget {
                       minFrameDelay.inMilliseconds) ~/
                   50,
               label: '$seconds s',
+              semanticFormatterCallback: (value) =>
+                  'Speed ${_seconds(value.round())} seconds per photo',
               onChanged: (value) =>
                   onFrameDelayChanged(Duration(milliseconds: value.round())),
             ),

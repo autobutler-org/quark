@@ -76,4 +76,12 @@ void main() {
     expect(engine.seeks.first, const Duration(seconds: 20));
     expect(engine.seeks, hasLength(2));
   });
+
+  testWidgets('the scrubber reads the time played', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpControls(tester, playing: true, muted: false);
+
+    expect(find.semantics.byValue('Playback position 0:30'), findsOne);
+    semantics.dispose();
+  });
 }
