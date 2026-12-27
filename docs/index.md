@@ -49,6 +49,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Queue and shuffle behavior in the music player](./design/music-queue-shuffle.md) — proposed: four-layer queue model, shuffle bags and album shuffle, repeat rules, lane isolation, lock-screen and gapless interaction, and follow-up tickets
 - [PowerPoint embedded fonts](./design/pptx-embedded-fonts.md) — proposed: OOXML font encodings, embedding license checks, per-deck storage, scoped Flutter loading, viewer fonts, and export round-tripping
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
+- [Home network VLANs and Home Assistant](./guides/vlan-and-home-assistant.md) — where Quark goes on a segmented network, firewall and mDNS rules between VLANs, and running Home Assistant beside it
 - [Bluetooth music output from a Quark display frame](./design/frame-bluetooth-audio.md) — proposed: audio paths for Android frames and NixOS kiosks, NixOS vs backend D-Bus boundary, keyboard-free pairing, reconnect rules, security, and follow-up tickets
 - [Authentication](./auth.md) — local auth setup, login, recovery
 - [Chat Security](./chat-security.md) — end-to-end encrypted chat: identity keys and the threat model
