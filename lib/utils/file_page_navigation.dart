@@ -15,7 +15,8 @@ import 'package:quark/router.dart';
 /// alone would leave the address bar on the page underneath.
 ///
 /// The future completes when the page is popped. A browser's own Back does
-/// not complete it.
+/// not complete it, so a page that has to catch up with what changed in the
+/// file does that through `AutoRefreshMixin`, which hears of both.
 Future<void> openFilePage(GoRouter router, String location, {Object? extra}) {
   _showAddressOfNextPage(router);
   return router.push<void>(location, extra: extra);
@@ -24,12 +25,12 @@ Future<void> openFilePage(GoRouter router, String location, {Object? extra}) {
 /// Shows the file at [location] in place of the file page showing: a renamed
 /// document, the next episode. The page underneath, if any, stays there for
 /// [leaveFilePage].
-void replaceFilePage(GoRouter router, String location) {
+void replaceFilePage(GoRouter router, String location, {Object? extra}) {
   if (router.canPop()) {
     _showAddressOfNextPage(router);
-    unawaited(router.replace<void>(location));
+    unawaited(router.replace<void>(location, extra: extra));
   } else {
-    router.go(location);
+    router.go(location, extra: extra);
   }
 }
 

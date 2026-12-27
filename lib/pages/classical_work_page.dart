@@ -9,6 +9,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -85,7 +86,8 @@ class _ClassicalWorkPageState extends State<ClassicalWorkPage>
         id: detail.workKey,
       ),
     );
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         first.relPath,
         serial: first.serial,

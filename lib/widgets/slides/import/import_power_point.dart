@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/slides/import/power_point_import_progress_dialog.dart';
 import 'package:quark/widgets/slides/import/power_point_import_summary_dialog.dart';
 
@@ -52,5 +53,7 @@ Future<void> importPowerPointAndOpen(
   if (result.warnings.isNotEmpty && navigator.mounted) {
     await PowerPointImportSummaryDialog.show(navigator.context, result);
   }
-  router.go(AppRoutes.slideFile(result.path, serial: serial));
+  unawaited(
+    openFilePage(router, AppRoutes.slideFile(result.path, serial: serial)),
+  );
 }

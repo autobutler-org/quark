@@ -10,6 +10,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/photo_map_config.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/widgets/photo_locations/location_cluster_list.dart';
@@ -80,7 +81,8 @@ class _PhotoLocationsPageState extends State<PhotoLocationsPage>
 
   void _openPhoto(int index) {
     final point = _controller.pointAt(index);
-    context.push(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         point.relPath,
         serial: point.serial,

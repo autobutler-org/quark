@@ -26,6 +26,7 @@ import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_reader_body.dart';
@@ -506,7 +507,8 @@ class _BookReaderPageState extends State<BookReaderPage>
     if (delete == true) await _controller.deleteStyle(id);
   }
 
-  void _openNext(Book next) => context.go(
+  void _openNext(Book next) => replaceFilePage(
+    GoRouter.of(context),
     AppRoutes.viewFilePath(
       next.path,
       serial: next.deviceSerial,

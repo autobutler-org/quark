@@ -4,6 +4,7 @@ import 'package:quark/controllers/code_viewer_controller.dart';
 import 'package:quark/controllers/markdown_viewer_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/widgets/code_viewer/code_viewer_body.dart';
 import 'package:quark/widgets/document_properties_sheet.dart';
@@ -98,7 +99,8 @@ class _MarkdownViewerPageState extends State<MarkdownViewerPage> {
         if (embedded?.onSelectFilePath != null) {
           embedded!.onSelectFilePath!(target.value, widget.deviceSerial);
         } else {
-          context.go(
+          replaceFilePage(
+            GoRouter.of(context),
             AppRoutes.viewFilePath(target.value, serial: widget.deviceSerial),
           );
         }

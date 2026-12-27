@@ -35,6 +35,7 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/close_file.dart';
 import '../support/tap_target_guidelines.dart' as tap;
 import '../support/text_scale.dart';
 
@@ -611,7 +612,7 @@ void main() {
     // The viewer's URL says it was opened from Books, so closing it comes
     // back here rather than to the book's folder.
     expect(
-      router.routerDelegate.currentConfiguration.uri.toString(),
+      router.state.uri.toString(),
       '/view/library/sci%20fi/Dune.epub?from=/books',
     );
     expect(find.text('viewer library/sci fi/Dune.epub'), findsOneWidget);
@@ -661,10 +662,7 @@ void main() {
     // One tap opens it.
     await tester.tap(find.byKey(const ValueKey('book_shelf_tile_New.epub')));
     await tester.pumpAndSettle();
-    expect(
-      router.routerDelegate.currentConfiguration.uri.toString(),
-      '/view/New.epub?from=/books',
-    );
+    expect(router.state.uri.toString(), '/view/New.epub?from=/books');
   });
 
   testWidgets('More filters picks a drive', (tester) async {
@@ -759,7 +757,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      router.routerDelegate.currentConfiguration.uri.toString(),
+      router.state.uri.toString(),
       '/view/library/Manual.pdf?serial=STICK&from=/books',
     );
   });
@@ -1220,7 +1218,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('reader Emma.epub at its notebook'), findsOneWidget);
       expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
+        router.state.uri.toString(),
         '/read/Emma.epub?notebook=1&from=/books/notes',
       );
 
@@ -1235,7 +1233,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
+        router.state.uri.toString(),
         '/view/papers/manual.pdf?serial=LAB-USB-STICK&notebook=1'
         '&from=/books/notes',
       );
@@ -1319,10 +1317,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(collectionNames, {1: 'Book club'});
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/books/collections/1',
-      );
+      expect(router.state.uri.toString(), '/books/collections/1');
     });
 
     testWidgets('add a book from its menu, with a check where it is', (
@@ -1544,10 +1539,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('book_author_-')));
       await tester.pumpAndSettle();
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/books/authors/-',
-      );
+      expect(router.state.uri.toString(), '/books/authors/-');
 
       router.go(AppRoutes.booksTab(BooksTab.authors));
       await tester.pumpAndSettle();
@@ -1603,7 +1595,7 @@ void main() {
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(
-      Uri.decodeFull(router.routerDelegate.currentConfiguration.uri.toString()),
+      Uri.decodeFull(router.state.uri.toString()),
       '/read/novels/pride.txt?serial=LAB-USB-STICK&from=/books',
     );
   });
@@ -1716,7 +1708,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          router.routerDelegate.currentConfiguration.uri.toString(),
+          router.state.uri.toString(),
           AppRoutes.booksTab(BooksTab.insights),
         );
         expect(find.text('Your reading will show up here.'), findsOneWidget);
@@ -2041,7 +2033,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          router.routerDelegate.currentConfiguration.uri.toString(),
+          router.state.uri.toString(),
           '/listen/Audiobooks/Dune?from=/books',
         );
         expect(find.text('audiobook Audiobooks/Dune'), findsOneWidget);
@@ -2078,10 +2070,45 @@ void main() {
         find.byKey(const ValueKey('book_details_show_in_files')),
       );
       await tester.pumpAndSettle();
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/files/Audiobooks/Dune',
-      );
+      expect(router.state.uri.toString(), '/files/Audiobooks/Dune');
     });
+  });
+
+  // #5728: closing the book rebuilt the page with its search gone.
+  testWidgets('closing a book keeps the search and shows how far it got', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.wideViewport);
+    listing = [
+      _node('Dune.epub', title: 'Dune'),
+      _node('Emma.epub', title: 'Emma'),
+    ];
+    final router = await visit(tester);
+    await tester.enterText(find.byType(TextField).first, 'dune');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Emma'), findsNothing);
+
+    await tester.tap(find.text('Dune').first);
+    await tester.pumpAndSettle();
+    expect(find.text('viewer Dune.epub'), findsOneWidget);
+    listing = [
+      _node(
+        'Dune.epub',
+        title: 'Dune',
+        progress: 0.3,
+        lastRead: DateTime(2026, 12, 1),
+      ),
+      _node('Emma.epub', title: 'Emma'),
+    ];
+
+    await closeFile(tester, router);
+    expect(router.state.uri.toString(), '/books/library');
+    expect(find.text('dune'), findsOneWidget);
+    expect(find.text('Emma'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('book_cover_progress')),
+      findsAtLeastNWidgets(1),
+    );
   });
 }

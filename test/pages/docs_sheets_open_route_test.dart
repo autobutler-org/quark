@@ -14,6 +14,8 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/content_result_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/close_file.dart';
+
 /// #2081: a sheet opened from the Sheets list was pushed, and a push does not
 /// change the address bar, so a reload read `/sheets` and reopened the list.
 /// The Docs list had the same defect. A file opened from either list must be
@@ -82,8 +84,7 @@ void main() {
     return router;
   }
 
-  String location(GoRouter router) =>
-      router.routeInformationProvider.value.uri.toString();
+  String location(GoRouter router) => router.state.uri.toString();
 
   testWidgets('a sheet opened from the Sheets list is at its own URL', (
     tester,
@@ -176,4 +177,36 @@ void main() {
       expect(find.byType(ContentResultTile), findsNothing);
     },
   );
+
+  // #5728: closing the file rebuilt the list with its search gone.
+  for (final (list, type) in [
+    (AppRoutes.docs, 'qdoc'),
+    (AppRoutes.sheets, 'qsheet'),
+  ]) {
+    testWidgets('closing a file keeps the search and asks for $list again', (
+      tester,
+    ) async {
+      final router = await pumpList(tester, list);
+      await tester.enterText(find.byType(TextField), 'budget');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('budget').at(1));
+      await tester.pumpAndSettle();
+      expect(location(router), '$list/reports/budget.$type?from=$list');
+
+      var listed = 0;
+      resetSharedHttpClient();
+      sharedHttpClientFactory = () => MockClient((request) async {
+        if (request.url.path == '$apiBasePath/files/by-type') listed++;
+        return http.Response('[]', 200);
+      });
+      await closeFile(tester, router);
+      expect(location(router), list);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'budget',
+      );
+      expect(listed, greaterThan(0));
+    });
+  }
 }

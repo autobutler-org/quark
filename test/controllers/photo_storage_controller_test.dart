@@ -179,4 +179,18 @@ void main() {
     expect(c.error, isA<ApiException>());
     expect(c.isLoading, isFalse);
   });
+
+  // #5728: the page refreshes when a photo opened from it closes, which must
+  // not take the list back to its first page.
+  test('loading again keeps as many items as were loaded', () async {
+    final quark = _FakeQuark();
+    final c = quark.controller();
+    await c.load();
+    await c.loadMore();
+    quark.library.removeAt(0);
+
+    await c.load();
+    expect(c.items.map((i) => i.sizeBytes), [4000, 300, 200, 100]);
+    expect(c.hasMore, isFalse);
+  });
 }

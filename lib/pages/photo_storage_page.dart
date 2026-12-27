@@ -7,6 +7,7 @@ import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/utils/trash_config.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
@@ -43,7 +44,8 @@ class _PhotoStoragePageState extends State<PhotoStoragePage>
   void _open(String id) {
     final item = _controller.itemFor(id);
     if (item == null) return;
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         item.relPath,
         serial: item.serial,

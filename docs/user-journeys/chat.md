@@ -2215,7 +2215,7 @@ messages from `bob`. She has never opened `garden` on this device.
 
 - In step 1 the empty state reads **No channel resources yet** — *Attach household docs, sheets, folders, or photo albums to keep them one tap away.*, and managers see **Attach resource** plus the note *Removing a resource takes it off this channel without changing the file or album.*
 - In steps 2–3 each reference (`kind`, path or album id, and title) is encrypted on the device under `family`'s active channel key and signed with `ada`'s signing key before upload; the channel header's **Channel resources** button updates its count badge live across open devices.
-- In step 4 `carol` sees no **Attach resource** or remove buttons (those require `manage_channel`); tapping `Budget 2026` verifies her live access, closes the sheet, and opens `/sheets` on `Household/Budget 2026.qsheet`.
+- In step 4 `carol` sees no **Attach resource** or remove buttons (those require `manage_channel`); tapping `Budget 2026` verifies her live access, closes the sheet, and opens `/sheets` on `Household/Budget 2026.qsheet`. Closing the spreadsheet uncovers the channel as it was; a message that arrived meanwhile counts as unread until then (#5728).
 - In step 5 `dave`'s open-time check against Files returns 403/404, marks `Taxes` with *Unavailable — you don't have access or it was moved*, and shows *This item isn't available to your account, or it was moved.* without revealing `users/ada/Taxes.qdoc` or its contents.
 - In step 6 `erin` sees `Waiting for the channel key` on each row until `ada`'s app grants the key, after which the titles decrypt in place without reloading.
 - In step 7 `Taxes` leaves `family`'s resource list while `users/ada/Taxes.qdoc` in Files remains untouched.

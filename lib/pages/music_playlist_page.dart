@@ -12,6 +12,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
@@ -94,7 +95,8 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
         id: _controller.name,
       ),
     );
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         track.relPath,
         serial: track.serial,

@@ -11,6 +11,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/close_file.dart';
 import '../support/tap_target_guidelines.dart' as tap;
 
 TheaterVideo _video(String path, {bool watched = false}) => TheaterVideo(
@@ -113,8 +114,7 @@ void main() {
     return router;
   }
 
-  String location(GoRouter router) =>
-      router.routerDelegate.currentConfiguration.uri.toString();
+  String location(GoRouter router) => router.state.uri.toString();
 
   for (final (name, size) in [
     ('narrow', tap.narrowViewport),
@@ -184,4 +184,54 @@ void main() {
       '/view/Movies/Heist%20(2019).mp4?from=/videos/movies',
     );
   });
+
+  // #5728: closing the film rebuilt the page at its top.
+  for (final browserBack in [false, true]) {
+    testWidgets('closing a film uncovers the same page, with how far it got '
+        '(${browserBack ? "browser Back" : "close"})', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      Theater films({PlaybackPosition state = const PlaybackPosition()}) =>
+          Theater(
+            movies: [
+              for (var i = 10; i < 40; i++)
+                TheaterMovie(
+                  video: TheaterVideo(
+                    relPath: 'Movies/$i.mp4',
+                    name: '$i.mp4',
+                    state: i == 30 ? state : const PlaybackPosition(),
+                  ),
+                  title: 'Film $i',
+                ),
+            ],
+          );
+      theater = films();
+      final router = await visit(tester, AppRoutes.videos);
+      final film = find.byKey(const ValueKey('theater_tile_Movies/30.mp4'));
+      await tester.scrollUntilVisible(
+        film,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      final before = tester.getTopLeft(film);
+
+      await tester.tap(film);
+      await tester.pumpAndSettle();
+      expect(find.text('viewer Movies/30.mp4'), findsOneWidget);
+      expect(router.canPop(), isTrue);
+      theater = films(state: const PlaybackPosition(watched: true));
+
+      await closeFile(tester, router, browserBack: browserBack);
+      expect(location(router), '/videos/movies');
+      expect(tester.getTopLeft(film), before);
+      expect(
+        tester
+            .widgetList<TheaterGrid>(find.byType(TheaterGrid))
+            .expand((grid) => grid.items)
+            .firstWhere((item) => item.id == 'Movies/30.mp4')
+            .watched,
+        isTrue,
+      );
+    });
+  }
 }

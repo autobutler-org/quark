@@ -9,6 +9,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/delete_doc_sheet.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
 import 'package:quark/widgets/layout/file_library_page.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
@@ -60,8 +61,10 @@ class _SlidesPageState extends State<SlidesPage>
   @override
   Future<void> refresh() => _controller.refresh();
 
-  void _open(FileNode node) =>
-      context.go(AppRoutes.slideFile(node.apiPath, serial: node.deviceSerial));
+  void _open(FileNode node) => openFilePage(
+    GoRouter.of(context),
+    AppRoutes.slideFile(node.apiPath, serial: node.deviceSerial),
+  );
 
   Future<void> _rename(FileNode node) async {
     final renamed = await renameDocOrSheet(
@@ -92,7 +95,9 @@ class _SlidesPageState extends State<SlidesPage>
     if (name == null || name.trim().isEmpty || !mounted) return;
     try {
       final path = await _controller.create(name.trim());
-      if (mounted) context.go(AppRoutes.slideFile(path));
+      if (mounted) {
+        openFilePage(GoRouter.of(context), AppRoutes.slideFile(path));
+      }
     } catch (e) {
       if (!mounted) return;
       showMessage(context, Errors.upload(e, 'create the presentation'));

@@ -4,6 +4,7 @@ import 'package:quark/models/photo_storage_usage.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/photo_location.dart';
+import 'package:quark/utils/reload_pages.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -160,13 +161,22 @@ class PhotoStorageController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
     try {
       final usage = await _getUsage();
-      final page = await _getLargest(offset: 0, limit: pageSize);
+      var total = 0;
+      final photos = await reloadPages(
+        loaded: _items.length,
+        pageSize: pageSize,
+        fetch: (offset, limit) async {
+          final page = await _getLargest(offset: offset, limit: limit);
+          total = page.total;
+          return page.photos;
+        },
+      );
       _deviceNames = await _fetchDeviceNames();
       _usage = usage;
       _items
         ..clear()
-        ..addAll(page.photos);
-      _total = page.total;
+        ..addAll({for (final p in photos) _id(p): p}.values);
+      _total = total;
       final listed = {for (final item in _items) _id(item)};
       _selected.retainAll(listed);
     } catch (e) {

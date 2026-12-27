@@ -117,8 +117,7 @@ void main() {
     return router;
   }
 
-  String location(GoRouter router) =>
-      router.routeInformationProvider.value.uri.toString();
+  String location(GoRouter router) => router.state.uri.toString();
 
   final openAsDoc = find.byKey(const ValueKey('document_viewer_open_as_doc'));
 

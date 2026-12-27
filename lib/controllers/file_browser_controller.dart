@@ -28,6 +28,7 @@ import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/calendar/show_calendar_file_added_dialog.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
@@ -673,10 +674,13 @@ class FileBrowserController {
         return null;
       case FileMenuAction.readAsBook:
         if (context.mounted) {
-          context.go(
-            AppRoutes.bookReaderPath(
-              node.apiPath,
-              serial: serialOrNull(node.deviceSerial),
+          unawaited(
+            openFilePage(
+              GoRouter.of(context),
+              AppRoutes.bookReaderPath(
+                node.apiPath,
+                serial: serialOrNull(node.deviceSerial),
+              ),
             ),
           );
         }

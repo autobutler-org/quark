@@ -537,6 +537,10 @@ class PhotosPageState extends State<PhotosPage>
     }
   }
 
+  /// The viewer says when it changed something.
+  @override
+  bool get refreshesWhenUncovered => false;
+
   @override
   Future<void> refresh() async {
     final reloadTags = _tags.hasLoaded;

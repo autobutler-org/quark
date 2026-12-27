@@ -33,7 +33,8 @@ Covers the Docs page (`/docs`), the document editor for `.qdoc` files, and the r
 - Document editor opens (`DocumentEditorPage`) with the file contents rendered.
 - URL updates to `/docs/<path-to-file>?from=/docs`.
 - The editor's back arrow, or a system back, returns to the Docs list. A document opened from Files returns to its
-  folder, as a deep link does (#2403).
+  folder, as a deep link does (#2403). The list keeps its search and scroll position, and shows what changed: a new
+  document, a new name (#5728).
 
 ---
 

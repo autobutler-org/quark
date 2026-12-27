@@ -86,7 +86,8 @@ chips in the bar's second row.
   (JN-SL-041); on a window up to 900 pixels wide it is a strip across the top; on a wide window it runs down the
   left.
 - The bar's back arrow, or a system back, returns to the page it was opened from: the Slides list at `/slides`
-  (#2896), or the folder when it was opened in Files (#2403). A link lands in the Slides list.
+  (#2896), or the folder when it was opened in Files (#2403). A link lands in the Slides list. The list keeps its
+  search and scroll position (#5728).
 
 ---
 

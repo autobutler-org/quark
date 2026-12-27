@@ -1381,6 +1381,22 @@ void main() {
       expect(chat.marked, ['1 12']);
     });
 
+    test('a message arriving under an open file waits for the page to be '
+        'back (#5728)', () async {
+      final chat = await open();
+      chat.controller.setAtBottom(true);
+      await pumpEventQueue();
+
+      chat.controller.setOnScreen(false);
+      chat.opened[1]!.setEntries([entry(11), entry(12), entry(13)]);
+      await pumpEventQueue();
+      expect(chat.marked, ['1 12']);
+
+      chat.controller.setOnScreen(true);
+      await pumpEventQueue();
+      expect(chat.marked, ['1 12', '1 13']);
+    });
+
     test('a message arriving at the bottom moves the marker; one arriving '
         'while scrolled up waits', () async {
       final chat = await open();

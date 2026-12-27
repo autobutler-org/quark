@@ -11,6 +11,7 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/classical_person_recording_list.dart';
 import 'package:quark/widgets/music/classical_work_list.dart';
@@ -107,7 +108,8 @@ class _MusicArtistPageState extends State<MusicArtistPage>
         id: widget.name,
       ),
     );
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         track.relPath,
         serial: track.serial,

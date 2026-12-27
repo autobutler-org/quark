@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/theater_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/videos/videos_show_body.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -52,7 +53,8 @@ class _VideosShowPageState extends State<VideosShowPage>
   @override
   Future<void> refresh() => _controller.refresh();
 
-  void _play(String relPath, String serial) => context.go(
+  void _play(String relPath, String serial) => openFilePage(
+    GoRouter.of(context),
     AppRoutes.viewFilePath(
       relPath,
       serial: serial.isEmpty ? null : serial,

@@ -1466,8 +1466,9 @@ final router = GoRouter(
       // editor, so a deep link the user never navigated to still answers
       // "back" with a page they never visited, and leaving the editor left the
       // folder the document lives in entirely (#1749). The lists open an
-      // editor with `go`, so nothing is stacked underneath it either; where it
-      // was opened from rides in `?from=` instead (#2403).
+      // editor with `openFilePage`, which keeps the list itself underneath;
+      // for a link or a reload, where it was opened from rides in `?from=`
+      // (#2403).
       path: '${AppRoutes.docs}/:path(.*)',
       builder: (context, state) {
         final filePath = state.pathParameters['path'] ?? '';

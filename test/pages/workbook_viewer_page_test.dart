@@ -124,8 +124,7 @@ void main() {
     return router;
   }
 
-  String location(GoRouter router) =>
-      router.routeInformationProvider.value.uri.toString();
+  String location(GoRouter router) => router.state.uri.toString();
 
   final openAsSheet = find.byKey(
     const ValueKey('workbook_viewer_open_as_sheet'),

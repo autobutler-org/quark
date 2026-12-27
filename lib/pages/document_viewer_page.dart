@@ -7,6 +7,7 @@ import 'package:quark/utils/document_viewer_files.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/document_properties_sheet.dart';
 import 'package:quark/widgets/document_viewer/document_convert_conflict_dialog.dart';
@@ -98,7 +99,8 @@ class _DocumentViewerPageState extends State<DocumentViewerPage> {
       embedded!.onSelectFilePath!(path, widget.deviceSerial);
       return;
     }
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.docFile(
         path,
         serial: widget.deviceSerial,

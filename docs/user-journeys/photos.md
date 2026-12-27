@@ -1555,7 +1555,8 @@ frames, which it does when their thumbnails first render or when its library che
 - **Review** beside **Clean up** opens the cleanup review of bursts, screenshots and very large videos (JN-PH-079).
 - **Biggest items** lists the largest photos and videos first, each with its size, date and folder, and a video
   marked as one. **Show more** loads the next page, so the view stays quick on a large library.
-- Tapping an item opens it in the viewer; closing the viewer comes back to the storage view.
+- Tapping an item opens it in the viewer; closing the viewer comes back to the storage view, with the items loaded and
+  marked before still there (#5728).
 - While items are marked, the bar at the bottom counts them and adds up their size. Nothing is deleted before the
   confirmation. After the delete, a message says how much moved to the trash and that emptying the trash frees it;
   space is never promised beforehand.
@@ -3039,7 +3040,8 @@ alike), some screenshots, or videos of 256 MB or more. Photos has looked through
   largest first. Each heading says how many there are, and a long section says it shows the first 200.
 - Nothing starts marked, and nothing is suggested. Each burst frame reads **Keep** until tapped, then **Delete**.
 - Step 3 does nothing: a burst always keeps at least one frame. Its heading counts the frames kept.
-- Tapping a screenshot or video row opens it in the viewer; closing the viewer comes back here.
+- Tapping a screenshot or video row opens it in the viewer; closing the viewer comes back here, with the
+  same items marked (#5728).
 - While items are marked, the bar at the bottom counts them and adds up their size.
 - The confirmation says everything moves to Trash and can be restored, and, when a deleted burst frame was a
   favorite or in an album, that the favorite or album membership moves to the frame kept.

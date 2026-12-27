@@ -33,6 +33,8 @@ class _FolderDropTargetState extends State<FolderDropTarget>
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return DropTarget(
+      // Not under a file opened over the page (#5728).
+      enable: ModalRoute.isCurrentOf(context) ?? true,
       onDragEntered: (_) {
         if (!mounted) return;
         setStateSafely(() => _isDragOver = true);

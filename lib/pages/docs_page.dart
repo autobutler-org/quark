@@ -10,6 +10,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/delete_doc_sheet.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
 import 'package:quark/widgets/doc_sheet_body.dart';
 import 'package:quark/widgets/doc_sheet_kind.dart';
@@ -72,7 +73,8 @@ class _DocsPageState extends State<DocsPage>
   @override
   Future<void> refresh() => _controller.refresh();
 
-  void _openDoc(FileNode node) => context.go(
+  void _openDoc(FileNode node) => openFilePage(
+    GoRouter.of(context),
     AppRoutes.docFile(
       node.apiPath,
       serial: node.deviceSerial,
@@ -82,7 +84,8 @@ class _DocsPageState extends State<DocsPage>
 
   void _openSheet(FileNode node) {
     if (AppSettings.instance.hasApp(AppId.sheets)) {
-      context.go(
+      openFilePage(
+        GoRouter.of(context),
         AppRoutes.sheetFile(
           node.apiPath,
           serial: node.deviceSerial,
@@ -90,7 +93,8 @@ class _DocsPageState extends State<DocsPage>
         ),
       );
     } else if (AppSettings.instance.hasApp(AppId.files)) {
-      context.go(
+      openFilePage(
+        GoRouter.of(context),
         AppRoutes.viewFilePath(
           node.apiPath,
           serial: node.deviceSerial,
@@ -123,7 +127,11 @@ class _DocsPageState extends State<DocsPage>
     try {
       final path = await _controller.create(name);
       if (mounted) {
-        context.go(AppRoutes.docFile(path, from: AppRoutes.docs), extra: true);
+        openFilePage(
+          GoRouter.of(context),
+          AppRoutes.docFile(path, from: AppRoutes.docs),
+          extra: true,
+        );
       }
     } catch (e) {
       if (!mounted) return;

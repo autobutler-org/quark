@@ -66,7 +66,9 @@ internal drive is `book_tile_<path>`, and one on another drive `book_tile_<seria
 - The book opens on the drive it is on, from the grid or the list: an `.epub` in the book reader at its
   `/read/<path>` URL (JN-BK-015), a `.pdf` in the PDF viewer at its `/view/<path>` URL (JN-FB-043, JN-FB-045), and an
   audiobook in the audio player at its `/listen/<path>` URL (JN-MU-017, #4932).
-- Closing the book returns to `/books`, not to the book's folder in Files.
+- Closing the book returns to `/books`, not to the book's folder in Files. The page is where it was left, with its
+  search and scroll position kept, and shows how far the book was read (#5728). The same goes for a collection's, an
+  author's and a series' page.
 
 **Notes:** Books opens `/view/<path>?from=/books`, which sends an EPUB on to `/read/<path>` with `from` kept, so
 Books, Files, search results and pasted links all reach the reader the same way. The URL carries `?serial=` when

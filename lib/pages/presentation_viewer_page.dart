@@ -6,6 +6,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/document_properties_sheet.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
@@ -81,7 +82,8 @@ class _PresentationViewerPageState extends State<PresentationViewerPage> {
   void _present() {
     final presentation = _controller.presentation;
     if (presentation == null || !_controller.canPresent) return;
-    context.go(
+    replaceFilePage(
+      GoRouter.of(context),
       AppRoutes.slidePresent(
         widget.filePath,
         serial: widget.deviceSerial,
@@ -97,7 +99,8 @@ class _PresentationViewerPageState extends State<PresentationViewerPage> {
       embedded!.onSelectFilePath!(path, widget.deviceSerial);
       return;
     }
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.slideFile(
         path,
         serial: widget.deviceSerial,

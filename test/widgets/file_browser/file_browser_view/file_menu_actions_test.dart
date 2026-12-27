@@ -454,7 +454,7 @@ void main() {
 
         expect(imported, [('talks/$name', 'SN1')]);
         expect(
-          router.routerDelegate.currentConfiguration.uri.toString(),
+          router.state.uri.toString(),
           '/slides/talks/Talk.qslide?serial=SN1',
         );
       });
@@ -466,10 +466,7 @@ void main() {
       await tester.tap(find.text('Open as presentation'));
       await tester.pumpAndSettle();
       expect(find.text(Errors.unreadablePowerPoint), findsOneWidget);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        AppRoutes.files,
-      );
+      expect(router.state.uri.toString(), AppRoutes.files);
     });
 
     for (final (why, item, inArchive) in [
@@ -530,10 +527,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('file_menu_readAsBook')));
         await tester.pumpAndSettle();
 
-        expect(
-          router.routerDelegate.currentConfiguration.uri.toString(),
-          '/read/books/$name',
-        );
+        expect(router.state.uri.toString(), '/read/books/$name');
       });
     }
 
@@ -548,7 +542,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
+        router.state.uri.toString(),
         '/read/novels/pride.txt?serial=USB-1',
       );
     });

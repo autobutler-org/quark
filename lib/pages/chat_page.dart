@@ -32,6 +32,7 @@ import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/chat/ask_for_chat_alerts.dart';
@@ -298,6 +299,14 @@ class _ChatPageState extends State<ChatPage>
     _syncViewing();
   }
 
+  /// A channel under a file opened from it is not on screen: its badge
+  /// counts, and the URL waits to follow the controller (#5728).
+  @override
+  void didChangeCovered() {
+    _controller.setOnScreen(!isCovered);
+    _followController();
+  }
+
   @override
   void didUpdateWidget(covariant ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -348,6 +357,8 @@ class _ChatPageState extends State<ChatPage>
   /// [didUpdateWidget], mid-build.
   void _followController() {
     _syncViewing();
+    // Moving the URL would close the file open over the page (#5728).
+    if (isCovered) return;
     bool behind() {
       final id = _controller.selectedChannel?.id;
       return !_selecting &&
@@ -358,7 +369,7 @@ class _ChatPageState extends State<ChatPage>
 
     if (!behind()) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !behind()) return;
+      if (!mounted || isCovered || !behind()) return;
       context.go(
         AppRoutes.chatChannel(
           '${_controller.selectedChannel!.id}',
@@ -654,7 +665,13 @@ class _ChatPageState extends State<ChatPage>
       );
       if (route == null || !mounted) return;
       if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-      context.go(route);
+      final path = Uri.parse(route).path;
+      if (path == AppRoutes.photos || path.startsWith(AppRoutes.files)) {
+        // An album or a folder is a page of its own, not a file's.
+        context.go(route);
+      } else {
+        unawaited(openFilePage(GoRouter.of(context), route));
+      }
     } catch (e) {
       if (!mounted) return;
       showMessage(context, Errors.chatResource(e, 'open the resource'));
@@ -1020,7 +1037,8 @@ class _ChatPageState extends State<ChatPage>
       if (destination == ChatPollExportDestination.quark &&
           format == ChatPollExportFormat.qsheet &&
           AppSettings.instance.hasApp(AppId.sheets)) {
-        context.go(
+        openFilePage(
+          GoRouter.of(context),
           AppRoutes.sheetFile(
             saved,
             from: GoRouterState.of(context).uri.toString(),
@@ -1077,7 +1095,9 @@ class _ChatPageState extends State<ChatPage>
   /// Tells the shared unread counts which channel is on screen, so its badge
   /// stays at zero while this window is focused on it.
   void _syncViewing() {
-    final id = _windowFocused ? _controller.selectedChannel?.id : null;
+    final id = _windowFocused && !isCovered
+        ? _controller.selectedChannel?.id
+        : null;
     ChatUnreadController.instance.setViewing(id, focused: id != null);
   }
 
@@ -1715,7 +1735,7 @@ class _ChatPageState extends State<ChatPage>
         final encryption = c.encryptionStatus;
         final saved = c.searchResults;
         final matches = saved?.length ?? c.searchMatchCount;
-        final openId = _windowFocused && channel != null
+        final openId = _windowFocused && !isCovered && channel != null
             ? '${channel.id}'
             : null;
         final shownChannels = _channelsWithoutOwnBadge(c.channelItems, openId);

@@ -7,6 +7,7 @@ import 'package:quark/controllers/slide_present_controller.dart';
 import 'package:quark/pages/slide_present_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark_slides/quark_slides.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../widgets/slides/present/fake_fullscreen.dart';
@@ -198,6 +199,25 @@ void main() {
       router.routeInformationProvider.value.uri.toString(),
       AppRoutes.slideFile('talks/Deck.qslide', slide: 3),
     );
+    c.dispose();
+  });
+
+  // #5728: presenting went to a new place, which dropped the list the deck
+  // was opened from.
+  testWidgets('exiting keeps the page under the deck', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    final c = await pumpPresent(tester, location: '/slides/list');
+    openFilePage(router, AppRoutes.slideFile('talks/Deck.qslide'));
+    await tester.pumpAndSettle();
+    replaceFilePage(router, AppRoutes.slidePresent('talks/Deck.qslide'));
+    await tester.pumpAndSettle();
+    expect(showing(1), findsOneWidget);
+
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.text('editor talks/Deck.qslide'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(router.state.uri.toString(), '/slides/list');
     c.dispose();
   });
 

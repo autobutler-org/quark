@@ -45,7 +45,10 @@ class _UploadDropZoneState extends State<UploadDropZone>
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return DropTarget(
-      enable: kIsWeb && widget.enabled,
+      // The plugin goes by position alone, so a page under another one would
+      // take the files dropped on that (#5728).
+      enable:
+          kIsWeb && widget.enabled && (ModalRoute.isCurrentOf(context) ?? true),
       onDragEntered: (_) => _setDragging(true),
       onDragExited: (_) => _setDragging(false),
       onDragDone: (details) {

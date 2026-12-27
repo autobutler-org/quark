@@ -179,6 +179,107 @@ void main() {
     });
     expect(state.starts, 2, reason: 'refreshed once it settled');
   });
+
+  // #5728: a page under an open file used to be rebuilt when the file closed.
+  // Now it stays, so it has to catch up by itself, and rest meanwhile.
+  testWidgets('a page rests under another one and refreshes when it is back', (
+    tester,
+  ) async {
+    final interval = AppSettings.instance.refreshInterval;
+    final prior = interval.value;
+    addTearDown(() => interval.value = prior);
+    interval.value = 1;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: _RefreshProbe(completeImmediately: true, followSettings: true),
+      ),
+    );
+    final state = tester.state<_RefreshProbeState>(find.byType(_RefreshProbe));
+    final navigator = Navigator.of(state.context);
+
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const Text('file')));
+    await tester.pumpAndSettle();
+    expect(state.isCovered, isTrue);
+    expect(state.coverChanges, [true]);
+    final before = state.starts;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1300)),
+    );
+    await tester.pump(const Duration(seconds: 3));
+    expect(state.starts, before, reason: 'the timer rests');
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(state.isCovered, isFalse);
+    expect(state.coverChanges, [true, false]);
+    expect(state.starts, before + 1);
+
+    // A place saved while the file was closing shows too.
+    interval.value = 0;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(state.starts, before + 2);
+  });
+
+  // Photos hears from its viewer whether a photo changed: reloading the library
+  // after each one looked at is a lot to ask of a Quark.
+  testWidgets('a page that opts out only runs a refresh it missed', (
+    tester,
+  ) async {
+    final interval = AppSettings.instance.refreshInterval;
+    final prior = interval.value;
+    addTearDown(() => interval.value = prior);
+    interval.value = 60;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: _RefreshProbe(
+          completeImmediately: true,
+          followSettings: true,
+          refreshesWhenUncovered: false,
+        ),
+      ),
+    );
+    final state = tester.state<_RefreshProbeState>(find.byType(_RefreshProbe));
+    final navigator = Navigator.of(state.context);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+
+    Future<void> openFor(Duration time) async {
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const Text('photo')),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(time);
+      navigator.pop();
+      await tester.pumpAndSettle();
+    }
+
+    await openFor(const Duration(seconds: 5));
+    expect(state.starts, 1);
+    await openFor(const Duration(seconds: 60));
+    expect(state.starts, 2);
+  });
+
+  testWidgets('a dialog neither covers a page nor refreshes it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: _RefreshProbe(completeImmediately: true)),
+    );
+    final state = tester.state<_RefreshProbeState>(find.byType(_RefreshProbe));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    showDialog<void>(context: state.context, builder: (_) => const Text('?'));
+    await tester.pumpAndSettle();
+    expect(state.isCovered, isFalse);
+    Navigator.of(state.context).pop();
+    await tester.pumpAndSettle();
+    expect(state.starts, 1);
+  });
 }
 
 class _RefreshProbe extends StatefulWidget {
@@ -186,6 +287,7 @@ class _RefreshProbe extends StatefulWidget {
     this.throwOnRefresh = false,
     this.completeImmediately = false,
     this.followSettings = false,
+    this.refreshesWhenUncovered = true,
     this.connectionSettled,
   });
 
@@ -194,6 +296,9 @@ class _RefreshProbe extends StatefulWidget {
 
   /// Uses the interval from settings rather than none.
   final bool followSettings;
+
+  /// Whether the page refreshes when the one over it closes.
+  final bool refreshesWhenUncovered;
 
   /// Stands in for the app's connection check after a resume.
   final Future<void> Function()? connectionSettled;
@@ -205,6 +310,14 @@ class _RefreshProbe extends StatefulWidget {
 class _RefreshProbeState extends State<_RefreshProbe>
     with WidgetsBindingObserver, AutoRefreshMixin<_RefreshProbe> {
   int starts = 0;
+  final List<bool> coverChanges = [];
+
+  @override
+  bool get refreshesWhenUncovered => widget.refreshesWhenUncovered;
+
+  @override
+  void didChangeCovered() => coverChanges.add(isCovered);
+
   final List<Completer<void>> _pending = [];
 
   // No periodic timer unless asked: most of these are about the in-flight

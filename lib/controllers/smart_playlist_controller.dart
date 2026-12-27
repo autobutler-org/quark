@@ -7,6 +7,7 @@ import 'package:quark/models/playlist_io.dart';
 import 'package:quark/models/smart_playlist.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/music_service.dart';
+import 'package:quark/utils/reload_pages.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 
 /// Fetches one evaluated page of a smart playlist.
@@ -130,15 +131,31 @@ class SmartPlaylistController extends ChangeNotifier with SafeNotifier {
   /// Thrown object from the last failed refresh, or null.
   Object? get error => _error;
 
-  /// Evaluates the first page of the smart playlist from the Quark.
+  /// Evaluates the smart playlist on the Quark again, as far as it was loaded.
+  /// The seed of the first load is kept, so a random one stays in its order.
   Future<void> refresh() async {
     try {
-      final page = await _getSmartPlaylist(_name, offset: 0, limit: pageSize);
-      _detail = page;
-      _seed = page.seed;
+      late SmartPlaylistDetail detail;
+      var seed = _seed;
+      final tracks = await reloadPages(
+        loaded: _tracks.length,
+        pageSize: pageSize,
+        fetch: (offset, limit) async {
+          detail = await _getSmartPlaylist(
+            _name,
+            offset: offset,
+            limit: limit,
+            seed: seed == 0 ? null : seed,
+          );
+          seed = detail.seed;
+          return detail.tracks;
+        },
+      );
+      _detail = detail;
+      _seed = seed;
       _tracks
         ..clear()
-        ..addAll(page.tracks);
+        ..addAll(tracks);
       _error = null;
     } catch (e) {
       _error = e;
