@@ -117,7 +117,7 @@ class RawDevelopControls extends StatelessWidget {
           ),
           RawDevelopSlider(
             label: 'Brightness',
-            valueText: RawDevelopRecipe.formatBrightness(recipe.exposure),
+            formatValue: RawDevelopRecipe.formatBrightness,
             value: recipe.exposure,
             min: RawDevelopRecipe.minExposure,
             max: RawDevelopRecipe.maxExposure,
@@ -129,7 +129,7 @@ class RawDevelopControls extends StatelessWidget {
           ),
           RawDevelopSlider(
             label: 'Warmth',
-            valueText: RawDevelopRecipe.formatWarmth(recipe.warmth),
+            formatValue: RawDevelopRecipe.formatWarmth,
             value: recipe.warmth,
             min: RawDevelopRecipe.minWarmth,
             max: RawDevelopRecipe.maxWarmth,
@@ -141,7 +141,7 @@ class RawDevelopControls extends StatelessWidget {
           ),
           RawDevelopSlider(
             label: 'Bring back bright areas',
-            valueText: RawDevelopRecipe.formatHighlights(recipe.highlights),
+            formatValue: RawDevelopRecipe.formatHighlights,
             value: recipe.highlights,
             min: RawDevelopRecipe.minHighlights,
             max: RawDevelopRecipe.maxHighlights,

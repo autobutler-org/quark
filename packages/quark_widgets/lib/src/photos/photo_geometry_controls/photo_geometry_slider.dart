@@ -31,11 +31,15 @@ class PhotoGeometrySlider extends StatelessWidget {
   /// Called with the new value as the slider moves.
   final ValueChanged<double> onChanged;
 
+  static String _format(double value) {
+    final shown = (value * 100).round();
+    return shown > 0 ? '+$shown' : '$shown';
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
-    final shown = (value * 100).round();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -43,7 +47,7 @@ class PhotoGeometrySlider extends StatelessWidget {
           children: [
             Expanded(child: Text(label, style: textTheme.labelLarge)),
             Text(
-              shown > 0 ? '+$shown' : '$shown',
+              _format(value),
               style: textTheme.labelLarge?.copyWith(
                 color: tokens.mutedForeground,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -58,6 +62,7 @@ class PhotoGeometrySlider extends StatelessWidget {
           divisions: 200,
           value: value.clamp(-1.0, 1.0),
           label: label,
+          semanticFormatterCallback: (v) => '$label ${_format(v)}',
           onChanged: onChanged,
         ),
         Text(

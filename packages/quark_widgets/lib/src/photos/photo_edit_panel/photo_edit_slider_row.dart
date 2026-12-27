@@ -73,6 +73,8 @@ class PhotoEditSliderRow extends StatelessWidget {
               value: value.clamp(min, max),
               min: min,
               max: max,
+              semanticFormatterCallback: (v) =>
+                  '$label ${((v - min) / (max - min) * 100).round()}%',
               onChanged: onChanged,
             ),
           ),

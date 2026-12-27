@@ -34,7 +34,7 @@ class PhotoAdjustSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     return PhotoValueSlider(
       label: adjustment.label,
-      valueText: adjustment.format(value),
+      formatValue: adjustment.format,
       value: value,
       min: adjustment.min,
       max: 1,
