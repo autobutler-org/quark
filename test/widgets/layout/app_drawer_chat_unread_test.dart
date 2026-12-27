@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../../support/fake_chat_alerts.dart';
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
@@ -22,8 +24,9 @@ void main() {
   Future<void> pumpDrawer(
     WidgetTester tester,
     Size size,
-    ChatUnreadController unread,
-  ) async {
+    ChatUnreadController unread, {
+    ChatAlertsController? alerts,
+  }) async {
     setViewport(tester, size);
     await tester.pumpWidget(
       MaterialApp(
@@ -32,6 +35,7 @@ void main() {
           body: AppDrawer(
             activeSection: QuarkDrawerSection.files,
             unread: unread,
+            alerts: alerts,
           ),
         ),
       ),
@@ -74,6 +78,35 @@ void main() {
       expect(find.byKey(dot), findsNothing);
     });
   }
+
+  // #5641: a muted channel keeps its count in the list and lights no dot.
+  testWidgets('a muted channel lights no dot, any other still does', (
+    tester,
+  ) async {
+    final fake = FakeChatAlerts()
+      ..channels = const [ChatChannel(id: 4, name: 'family', unreadCount: 2)]
+      ..settings = {
+        'mutedChatChannels': [4],
+      };
+    addTearDown(fake.dispose);
+    await fake.controller.load();
+
+    await pumpDrawer(
+      tester,
+      const Size(360, 640),
+      fake.unread,
+      alerts: fake.controller,
+    );
+    expect(fake.unread.countOf(4), 2);
+    expect(find.byKey(dot), findsNothing);
+
+    fake.settings = {
+      'mentionsOnlyChatChannels': [4],
+    };
+    await fake.controller.load();
+    await tester.pumpAndSettle();
+    expect(find.byKey(dot), findsOneWidget);
+  });
 
   testWidgets('shows no dot with everything read', (tester) async {
     final unread = ChatUnreadController(
