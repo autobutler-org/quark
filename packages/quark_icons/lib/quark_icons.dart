@@ -245,6 +245,15 @@ class QuarkIcons {
   /// A numbered list.
   static const IconData format_list_numbered = Icons.format_list_numbered;
 
+  /// Set the selected paragraphs as a quote.
+  static const IconData format_quote = Icons.format_quote;
+
+  /// Set the selection as code.
+  static const IconData code = Icons.code;
+
+  /// Turn the selected lines into a checklist.
+  static const IconData check_box = Icons.check_box;
+
   /// The font family of the selected text. A type specimen, not a download.
   static const IconData font_family = Icons.type_specimen;
 

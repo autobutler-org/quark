@@ -76,6 +76,30 @@ void main() {
     });
   }
 
+  testWidgets('a screen reader can name every button (#5741)', (tester) async {
+    await pumpToolbar(tester, const Size(1280, 800));
+
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+  });
+
+  testWidgets('an on/off button shows and changes the style', (tester) async {
+    await pumpToolbar(tester, const Size(1280, 800));
+
+    for (final (name, key, value) in [
+      ('Quote', 'blockquote', true),
+      ('Bullet list', 'list', 'bullet'),
+      ('Checked list', 'list', 'unchecked'),
+    ]) {
+      await tester.tap(find.byTooltip(name));
+      await tester.pumpAndSettle();
+      expect(lineAttributes()[key], value, reason: name);
+
+      await tester.tap(find.byTooltip(name));
+      await tester.pumpAndSettle();
+      expect(lineAttributes()[key], isNull, reason: name);
+    }
+  });
+
   // A phone used to wrap the toolbar onto three rows, taking the space the
   // document needs. It scrolls sideways instead (#2770).
   testWidgets('is one row high on a narrow viewport', (

@@ -338,15 +338,15 @@ Widget _btn(
   VoidCallback? onPressed, {
   String? key,
 }) {
-  return Tooltip(
-    message: tooltip,
-    child: IconButton(
-      key: key == null ? null : ValueKey(key),
-      icon: Icon(icon),
-      onPressed: onPressed,
-      iconSize: 20,
-      visualDensity: VisualDensity.compact,
-    ),
+  // The button's own tooltip, because a Tooltip around it leaves the button
+  // itself without a name for a screen reader (#5741).
+  return IconButton(
+    key: key == null ? null : ValueKey(key),
+    tooltip: tooltip,
+    icon: Icon(icon),
+    onPressed: onPressed,
+    iconSize: 20,
+    visualDensity: VisualDensity.compact,
   );
 }
 

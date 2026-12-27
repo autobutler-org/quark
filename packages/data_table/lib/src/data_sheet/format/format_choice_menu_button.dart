@@ -31,17 +31,15 @@ class FormatChoiceMenuButton extends StatelessWidget {
     final enabled = choices.any((c) => c.onSelected != null);
     return MenuAnchor(
       menuChildren: [for (final c in choices) FormatChoiceItem(choice: c)],
-      builder: (context, menu, _) => Tooltip(
-        message: tooltip,
-        child: IconButton(
-          key: ValueKey(buttonKey),
-          icon: Icon(icon),
-          onPressed: enabled
-              ? () => menu.isOpen ? menu.close() : menu.open()
-              : null,
-          iconSize: 20,
-          visualDensity: VisualDensity.compact,
-        ),
+      builder: (context, menu, _) => IconButton(
+        key: ValueKey(buttonKey),
+        tooltip: tooltip,
+        icon: Icon(icon),
+        onPressed: enabled
+            ? () => menu.isOpen ? menu.close() : menu.open()
+            : null,
+        iconSize: 20,
+        visualDensity: VisualDensity.compact,
       ),
     );
   }
