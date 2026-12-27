@@ -5,6 +5,8 @@ import 'package:quark/widgets/layout/file_library_page.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../../support/pump.dart';
+
 /// #4105: the page Docs, Sheets and Slides share puts the title, the create
 /// chip, the search bar, the optional bottom row and the listing where each
 /// page had them, on a phone and on a desktop. #4227: a phone trades the chip
@@ -27,57 +29,48 @@ void main() {
     Size size, {
     PreferredSizeWidget? bottom,
     VoidCallback? onPhoneCreate,
-  }) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
-        home: FileLibraryPage(
-          title: 'Docs',
-          icon: QuarkIcons.description_outlined,
-          drawerSection: QuarkDrawerSection.docs,
-          keyPrefix: 'docs',
-          createLabel: 'New document',
-          onCreate: () => created++,
-          searchController: search,
-          searchHint: 'Search docs…',
-          onRefresh: () async => refreshed++,
-          isRefreshing: false,
-          bottom: bottom,
-          onPhoneCreate: onPhoneCreate,
-          child: const Center(child: Text('the listing')),
-        ),
+  }) => pumpApp(
+    tester,
+    FileLibraryPage(
+      title: 'Docs',
+      icon: QuarkIcons.description_outlined,
+      drawerSection: QuarkDrawerSection.docs,
+      keyPrefix: 'docs',
+      createLabel: 'New document',
+      onCreate: () => created++,
+      searchController: search,
+      searchHint: 'Search docs…',
+      onRefresh: () async => refreshed++,
+      isRefreshing: false,
+      bottom: bottom,
+      onPhoneCreate: onPhoneCreate,
+      child: const Center(child: Text('the listing')),
+    ),
+    size: size,
+  );
+
+  testBothViewports('lays out', (tester, size) async {
+    await pump(
+      tester,
+      size,
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(40),
+        child: Text('the bottom row', key: ValueKey('bottom_row')),
       ),
     );
-    await tester.pump();
-  }
-
-  for (final size in const [Size(360, 640), Size(1280, 800)]) {
-    testWidgets('lays out at ${size.width.toInt()} wide', (tester) async {
-      await pump(
-        tester,
-        size,
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(40),
-          child: Text('the bottom row', key: ValueKey('bottom_row')),
-        ),
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.text('Docs'), findsOneWidget);
-      expect(find.byType(FileTypeSearchBar), findsOneWidget);
-      expect(find.byKey(const ValueKey('docs_search')), findsOneWidget);
-      expect(find.text('the listing'), findsOneWidget);
-      // The listing sits under the search bar.
-      expect(
-        tester.getTopLeft(find.text('the listing')).dy,
-        greaterThanOrEqualTo(
-          tester.getBottomLeft(find.byType(FileTypeSearchBar)).dy,
-        ),
-      );
-    });
-  }
+    expect(tester.takeException(), isNull);
+    expect(find.text('Docs'), findsOneWidget);
+    expect(find.byType(FileTypeSearchBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('docs_search')), findsOneWidget);
+    expect(find.text('the listing'), findsOneWidget);
+    // The listing sits under the search bar.
+    expect(
+      tester.getTopLeft(find.text('the listing')).dy,
+      greaterThanOrEqualTo(
+        tester.getBottomLeft(find.byType(FileTypeSearchBar)).dy,
+      ),
+    );
+  });
 
   testWidgets('the create chip and refresh call back', (tester) async {
     await pump(tester, const Size(1280, 800));
@@ -128,30 +121,25 @@ void main() {
   });
 
   testWidgets('the + fades while the listing scrolls down', (tester) async {
-    tester.view.physicalSize = const Size(360, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
-        home: FileLibraryPage(
-          title: 'Docs',
-          icon: QuarkIcons.description_outlined,
-          drawerSection: QuarkDrawerSection.docs,
-          keyPrefix: 'docs',
-          createLabel: 'New document',
-          onCreate: () => created++,
-          searchController: search,
-          searchHint: 'Search docs…',
-          onRefresh: () async {},
-          isRefreshing: false,
-          child: ListView(
-            children: [for (var i = 0; i < 60; i++) Text('row $i')],
-          ),
+    await pumpApp(
+      tester,
+      FileLibraryPage(
+        title: 'Docs',
+        icon: QuarkIcons.description_outlined,
+        drawerSection: QuarkDrawerSection.docs,
+        keyPrefix: 'docs',
+        createLabel: 'New document',
+        onCreate: () => created++,
+        searchController: search,
+        searchHint: 'Search docs…',
+        onRefresh: () async {},
+        isRefreshing: false,
+        child: ListView(
+          children: [for (var i = 0; i < 60; i++) Text('row $i')],
         ),
       ),
+      size: narrowViewport,
     );
-    await tester.pump();
     QuarkCreateFab fab() =>
         tester.widget<QuarkCreateFab>(find.byType(QuarkCreateFab));
     expect(fab().visible, isTrue);

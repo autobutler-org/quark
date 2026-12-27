@@ -8,6 +8,8 @@ import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/recovery_phrase.dart';
 
+import '../support/pump.dart';
+
 /// The restore wizard from the first screen to sign-in (#5393): the Backup
 /// Key, what comes back, the restore, and the refusals in plain words.
 void main() {
@@ -42,9 +44,6 @@ void main() {
       ),
     ],
   }) async {
-    tester.view.physicalSize = const Size(700, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     final controller = DriveRestoreController(
       listDrives: () async => drives,
       inspect:
@@ -69,7 +68,9 @@ void main() {
           },
     );
     addTearDown(controller.dispose);
-    final router = GoRouter(
+    return pumpRouted(
+      tester,
+      size: const Size(700, 1600),
       initialLocation: AppRoutes.driveRestore,
       routes: [
         GoRoute(
@@ -88,10 +89,6 @@ void main() {
         ),
       ],
     );
-    addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-    await tester.pumpAndSettle();
-    return router;
   }
 
   setUp(() {

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/privacy_page.dart';
@@ -17,6 +16,8 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/fake_quark_http.dart';
+import '../support/pump.dart';
 import '../support/text_scale.dart';
 import '../support/unreachable_quark.dart';
 import '../support/secure_storage.dart';
@@ -156,15 +157,12 @@ void main() {
   testWidgets(
     'Apps tab persists pinned apps on 200 and rolls back with error on failure',
     (tester) async {
-      tester.view.physicalSize = const Size(1280, 1200);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      setViewport(tester, const Size(1280, 1200));
 
-      final requests = <http.Request>[];
+      requests.clear();
       var shouldFail = false;
-      sharedHttpClientFactory = () => MockClient((request) async {
-        requests.add(request);
-        if (request.url.path == '$apiBasePath/users/me/landing-app') {
+      answerRoutes({
+        '$apiBasePath/users/me/landing-app': (request) {
           if (shouldFail) {
             return http.Response(
               jsonEncode({'error': 'app is not enabled on your account'}),
@@ -176,13 +174,9 @@ void main() {
             jsonEncode({'pinnedApps': body['pinnedApps']}),
             200,
           );
-        }
-        if (request.url.path == '$apiBasePath/auth/sessions') {
-          return http.Response('[]', 200);
-        }
-        return http.Response('{"packages":[]}', 200);
-      });
-      resetSharedHttpClient();
+        },
+        '$apiBasePath/auth/sessions': (_) => http.Response('[]', 200),
+      }, fallback: (_) => http.Response('{"packages":[]}', 200));
       addTearDown(() {
         resetSharedHttpClient();
         sharedHttpClientFactory = buildLocalTrustHttpClient;
@@ -238,9 +232,7 @@ void main() {
   testWidgets('About tab Privacy Policy row navigates to /privacy', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    setViewport(tester, const Size(1280, 900));
 
     String? landed;
     final testRouter = GoRouter(

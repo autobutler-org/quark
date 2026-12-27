@@ -10,110 +10,7 @@ import 'package:quark/services/phone_calendar.dart';
 import 'package:quark/services/phone_calendar_ledger_store.dart';
 import 'package:quark/services/phone_calendar_sync_engine.dart';
 
-class _TestPhoneCalendar implements PhoneCalendar {
-  @override
-  bool get isSupported => true;
-
-  PhoneCalendarAccess accessState = PhoneCalendarAccess.notAsked;
-  PhoneCalendarAccess grantOnRequest = PhoneCalendarAccess.allowed;
-  bool requireCloud = false;
-  int requestAccessCalls = 0;
-
-  final Map<String, PhoneCalendarRef> calendars = {};
-  final Map<String, List<PhoneCalendarEvent>> eventsByCal = {};
-  final StreamController<void> changeStream =
-      StreamController<void>.broadcast();
-  int _nextId = 1;
-
-  @override
-  Stream<void> get changes => changeStream.stream;
-
-  @override
-  Future<PhoneCalendarAccess> access() async => accessState;
-
-  @override
-  Future<PhoneCalendarAccess> requestAccess() async {
-    requestAccessCalls++;
-    accessState = grantOnRequest;
-    return accessState;
-  }
-
-  @override
-  Future<PhoneCalendarRef?> calendar(String id) async => calendars[id];
-
-  @override
-  Future<PhoneCalendarRef> createCalendar({
-    required String title,
-    bool allowCloud = false,
-  }) async {
-    if (requireCloud && !allowCloud) {
-      throw const PhoneCalendarNeedsCloud();
-    }
-    final id = 'cal-${_nextId++}';
-    final ref = PhoneCalendarRef(
-      id: id,
-      store: requireCloud
-          ? PhoneCalendarStore.cloud
-          : PhoneCalendarStore.device,
-    );
-    calendars[id] = ref;
-    eventsByCal[id] = [];
-    return ref;
-  }
-
-  @override
-  Future<void> deleteCalendar(String id) async {
-    calendars.remove(id);
-    eventsByCal.remove(id);
-  }
-
-  @override
-  Future<List<PhoneCalendarEvent>> events(
-    String calendarId, {
-    required DateTime from,
-    required DateTime to,
-  }) async =>
-      List<PhoneCalendarEvent>.from(eventsByCal[calendarId] ?? const []);
-
-  @override
-  Future<String> saveEvent(String calendarId, PhoneCalendarEvent event) async {
-    final list = eventsByCal.putIfAbsent(calendarId, () => []);
-    final id = event.id ?? 'ev-${_nextId++}';
-    final saved = PhoneCalendarEvent(
-      id: id,
-      syncId: event.syncId,
-      title: event.title,
-      location: event.location,
-      notes: event.notes,
-      start: event.start,
-      end: event.end,
-      allDay: event.allDay,
-      timeZone: event.timeZone,
-      repeat: event.repeat,
-      excludedStarts: event.excludedStarts,
-      reminderMinutes: event.reminderMinutes,
-    );
-    final idx = list.indexWhere((e) => e.id == id);
-    if (idx >= 0) {
-      list[idx] = saved;
-    } else {
-      list.add(saved);
-    }
-    return id;
-  }
-
-  @override
-  Future<void> deleteEvent(String calendarId, PhoneCalendarEvent event) async {
-    eventsByCal[calendarId]?.removeWhere((e) => e.id == event.id);
-  }
-
-  @override
-  Future<void> acknowledge(String calendarId, List<String> ids) async {
-    eventsByCal[calendarId]?.removeWhere(
-      (e) => e.deleted && ids.contains(e.id),
-    );
-  }
-}
+import '../support/fake_phone_calendar.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -122,7 +19,7 @@ void main() {
   const account = 'maya';
   final fixedClock = DateTime.utc(2026, 12, 25, 14);
 
-  late _TestPhoneCalendar phone;
+  late FakePhoneCalendar phone;
   late InMemoryPhoneCalendarLedgerStore store;
   late StreamController<FileEvent> serverEvents;
   late ValueNotifier<String?> session;
@@ -190,7 +87,7 @@ void main() {
   }
 
   setUp(() {
-    phone = _TestPhoneCalendar();
+    phone = FakePhoneCalendar(currentAccess: PhoneCalendarAccess.notAsked);
     store = InMemoryPhoneCalendarLedgerStore();
     serverEvents = StreamController<FileEvent>.broadcast();
     session = ValueNotifier<String?>('tok-1');
@@ -252,14 +149,14 @@ void main() {
       expect(controller.isHealthy, isTrue);
 
       // Revoke permission in phone Settings.
-      phone.accessState = PhoneCalendarAccess.denied;
+      phone.currentAccess = PhoneCalendarAccess.denied;
       await controller.syncNow();
       expect(controller.isPermissionBlocked, isTrue);
       expect(controller.isHealthy, isFalse);
       expect(controller.statusMessage, contains('Calendar access is off'));
 
       // Restore permission, then simulate fatal server error.
-      phone.accessState = PhoneCalendarAccess.allowed;
+      phone.currentAccess = PhoneCalendarAccess.allowed;
       fetchError = StateError('fatal failure');
       await controller.syncNow();
       expect(controller.hasFatalError, isTrue);
@@ -300,7 +197,10 @@ void main() {
       expect(controller.includePrivateEvents, isFalse);
 
       final calId = phone.calendars.keys.single;
-      expect([for (final e in phone.eventsByCal[calId]!) e.title], ['Checkup']);
+      expect(
+        [for (final e in phone.eventsByCalendar[calId]!) e.title],
+        ['Checkup'],
+      );
 
       // Calling setIncludePrivateEvents(true) without allowCloudOptIn keeps it off!
       await controller.setIncludePrivateEvents(true);
@@ -310,7 +210,7 @@ void main() {
       await controller.setIncludePrivateEvents(true, allowCloudOptIn: true);
       expect(controller.includePrivateEvents, isTrue);
       expect([
-        for (final e in phone.eventsByCal[calId]!) e.title,
+        for (final e in phone.eventsByCalendar[calId]!) e.title,
       ], containsAll(['Checkup', 'Secret therapy']));
     },
   );
@@ -336,20 +236,20 @@ void main() {
       await controller.setEnabled(true);
 
       final calId = phone.calendars.keys.single;
-      expect(phone.eventsByCal[calId], hasLength(8));
+      expect(phone.eventsByCalendar[calId], hasLength(8));
 
       // Wipe 7 of 8 events on the phone (> 5 and >= 50%).
-      phone.eventsByCal[calId]!.removeRange(0, 7);
+      phone.eventsByCalendar[calId]!.removeRange(0, 7);
       await controller.syncNow();
       expect(controller.pendingBulkRemovalCount, 7);
       expect(deletedOnRemote, isEmpty);
 
       await controller.restoreBulkToPhone();
       expect(controller.pendingBulkRemovalCount, 0);
-      expect(phone.eventsByCal[calId], hasLength(8));
+      expect(phone.eventsByCalendar[calId], hasLength(8));
 
       // Wipe 6 events again and confirm bulk delete from Quark.
-      phone.eventsByCal[calId]!.removeRange(0, 6);
+      phone.eventsByCalendar[calId]!.removeRange(0, 6);
       await controller.syncNow();
       expect(controller.pendingBulkRemovalCount, 6);
 

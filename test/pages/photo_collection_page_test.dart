@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,21 +12,15 @@ import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/photo_mark_copy.dart';
-import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_thumbnail_store.dart';
+import '../support/pump.dart';
+import '../support/test_images.dart';
 
 /// #4487: each view states its rules; the private one asks for the password,
 /// and leaving it locks it again.
 void main() {
-  final png = Uint8List.fromList(
-    base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3P'
-      'QQkAAAgEsIttCIMZywi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'
-      'BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgvWNcGlSbHPawAAAABJRU5ErkJg'
-      'gg==',
-    ),
-  );
+  final png = testPng64;
   late bool unlocked;
   late int locks;
   late int getPhotosCalls;
@@ -79,25 +71,17 @@ void main() {
   Future<PhotoCollectionController> pump(
     WidgetTester tester,
     PhotoMark collection, {
-    Size size = const Size(1280, 800),
+    Size size = wideViewport,
     bool settle = true,
   }) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     final c = controller(collection);
     addTearDown(c.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
-        home: PhotoCollectionPage(collection: collection, controller: c),
-      ),
+    await pumpApp(
+      tester,
+      PhotoCollectionPage(collection: collection, controller: c),
+      size: size,
+      settle: settle,
     );
-    if (settle) {
-      await tester.pumpAndSettle();
-    } else {
-      await tester.pump();
-    }
     return c;
   }
 
@@ -114,29 +98,30 @@ void main() {
     AppSettings.instance.sessionTokenNotifier.value = 'token-1';
   });
 
-  for (final size in const [Size(360, 640), Size(1280, 800)]) {
-    testWidgets('the archive states its rules and lists nothing yet at '
-        '$size', (tester) async {
-      await pump(tester, PhotoMark.archived, size: size);
+  testBothViewports('the archive states its rules and lists nothing yet', (
+    tester,
+    size,
+  ) async {
+    await pump(tester, PhotoMark.archived, size: size);
 
-      expect(find.text(PhotoMarkCopy.archiveRules), findsOneWidget);
-      expect(find.text('No archived photos'), findsOneWidget);
-      expect(find.byKey(const ValueKey('photo_private_unlock')), findsNothing);
-      expect(find.byKey(const ValueKey('photo_collection_lock')), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+    expect(find.text(PhotoMarkCopy.archiveRules), findsOneWidget);
+    expect(find.text('No archived photos'), findsOneWidget);
+    expect(find.byKey(const ValueKey('photo_private_unlock')), findsNothing);
+    expect(find.byKey(const ValueKey('photo_collection_lock')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('the private collection asks for the password at $size', (
-      tester,
-    ) async {
-      await pump(tester, PhotoMark.private, size: size);
+  testBothViewports('the private collection asks for the password', (
+    tester,
+    size,
+  ) async {
+    await pump(tester, PhotoMark.private, size: size);
 
-      expect(find.text(PhotoMarkCopy.privateRules), findsOneWidget);
-      expect(find.text('Your private photos are locked'), findsOneWidget);
-      expect(find.byKey(const ValueKey('photo_collection_lock')), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-  }
+    expect(find.text(PhotoMarkCopy.privateRules), findsOneWidget);
+    expect(find.text('Your private photos are locked'), findsOneWidget);
+    expect(find.byKey(const ValueKey('photo_collection_lock')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a wrong password says so and stays locked', (tester) async {
     await pump(tester, PhotoMark.private);

@@ -1,19 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/read_aloud_controller.dart';
 import 'package:quark/models/media_session_item.dart';
-import 'package:quark/services/media_session.dart';
-import 'package:quark/services/read_aloud_audio_session.dart';
 import 'package:quark/services/read_aloud_engine.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/fake_media_session.dart';
+import '../support/fake_read_aloud.dart';
 
 void main() {
   const voice = ReadAloudVoice(id: 'en', name: 'Samantha', locale: 'en-US');
 
-  late _Engine engine;
-  late _SystemSession system;
+  late FakeReadAloudEngine engine;
+  late FakeMediaSession system;
   late List<BookLocator> followed;
   late List<(BookLocator, bool)> saved;
 
@@ -51,7 +50,7 @@ void main() {
           : null,
       mediaSession: system,
       createEngine: () => engine,
-      createAudioSession: _AudioSession.new,
+      createAudioSession: FakeReadAloudAudioSession.new,
       pauseMusic: () {},
       musicPlaybackListenable: ValueNotifier<bool>(false),
       isMusicPlaying: () => false,
@@ -66,8 +65,8 @@ void main() {
   }
 
   setUp(() {
-    engine = _Engine([voice]);
-    system = _SystemSession();
+    engine = FakeReadAloudEngine(voices: const [voice]);
+    system = FakeMediaSession();
     followed = [];
     saved = [];
   });
@@ -85,14 +84,14 @@ void main() {
 
     // A sentence within the chapter is no news for the system.
     final reports = system.updates;
-    engine.complete();
+    engine.emitComplete();
     await settle();
-    expect(engine.spoken.last, 'Two.');
+    expect(engine.spokenTexts.last, 'Two.');
     expect(system.updates, reports);
 
-    engine.complete();
+    engine.emitComplete();
     await settle();
-    expect(engine.spoken.last, 'Three.');
+    expect(engine.spokenTexts.last, 'Three.');
     expect(system.item?.album, 'Chapter 2');
 
     await controller.pause();
@@ -115,23 +114,23 @@ void main() {
     actions.play();
     await settle();
     expect(controller.isPlaying, isTrue);
-    expect(engine.spoken.last, 'One.');
+    expect(engine.spokenTexts.last, 'One.');
 
     actions.next();
     await settle();
-    expect(engine.spoken.last, 'Two.');
+    expect(engine.spokenTexts.last, 'Two.');
 
     actions.previous();
     await settle();
-    expect(engine.spoken.last, 'One.');
+    expect(engine.spokenTexts.last, 'One.');
 
     actions.seekForward();
     await settle();
-    expect(engine.spoken.last, 'Two.');
+    expect(engine.spokenTexts.last, 'Two.');
 
     actions.seekBackward();
     await settle();
-    expect(engine.spoken.last, 'One.');
+    expect(engine.spokenTexts.last, 'One.');
     controller.dispose();
   });
 
@@ -147,11 +146,11 @@ void main() {
     expect(saved.last.$2, isTrue);
     expect(controller.isPlaying, isTrue);
 
-    engine.complete();
+    engine.emitComplete();
     await settle();
-    engine.complete();
+    engine.emitComplete();
     await settle();
-    expect(engine.spoken.last, 'Three.');
+    expect(engine.spokenTexts.last, 'Three.');
     expect(followed, hasLength(1));
     expect(saved.last.$1.chapter, 0);
 
@@ -189,93 +188,4 @@ void main() {
       controller.dispose();
     }
   });
-}
-
-class _Engine implements ReadAloudEngine {
-  _Engine(this.voices);
-
-  final List<ReadAloudVoice> voices;
-  final spoken = <String>[];
-  final _completions = StreamController<void>.broadcast();
-
-  void complete() => _completions.add(null);
-
-  @override
-  bool get isSupported => true;
-
-  @override
-  Future<List<ReadAloudVoice>> getLocalVoices() async => voices;
-
-  @override
-  Future<void> speak(
-    String text, {
-    required double speed,
-    ReadAloudVoice? voice,
-  }) async => spoken.add(text);
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  Stream<ReadAloudWordBoundary> get wordBoundaries => const Stream.empty();
-
-  @override
-  Stream<void> get completions => _completions.stream;
-
-  @override
-  Stream<Object> get errors => const Stream.empty();
-
-  @override
-  void dispose() => unawaited(_completions.close());
-}
-
-class _AudioSession implements ReadAloudAudioSession {
-  @override
-  Future<void> configureForSpeech() async {}
-
-  @override
-  Future<void> setActive(bool active) async {}
-
-  @override
-  Stream<void> get becomingNoisy => const Stream.empty();
-
-  @override
-  Stream<void> get interruptionBegan => const Stream.empty();
-
-  @override
-  void dispose() {}
-}
-
-/// Records what Read Aloud tells the system's now-playing session.
-class _SystemSession implements MediaSession {
-  MediaSessionActions? actions;
-  MediaSessionItem? item;
-  bool playing = false;
-  bool cleared = false;
-  int updates = 0;
-
-  @override
-  void bind(MediaSessionActions actions) => this.actions = actions;
-
-  @override
-  void update({
-    required MediaSessionItem item,
-    required bool playing,
-    required Duration position,
-    required Duration duration,
-    double speed = 1,
-    bool skips = false,
-  }) {
-    this.item = item;
-    this.playing = playing;
-    cleared = false;
-    updates++;
-  }
-
-  @override
-  void clear() {
-    item = null;
-    playing = false;
-    cleared = true;
-  }
 }

@@ -17,7 +17,8 @@ import 'package:quark/pages/music_page.dart';
 import 'package:quark/pages/smart_playlist_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
-import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/pump.dart';
 
 void main() {
   late StreamController<FileEvent> events;
@@ -33,10 +34,6 @@ void main() {
   testWidgets(
     'MusicPage creates a smart playlist in plain words and navigates to it',
     (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
       final playlists = <MusicPlaylistSummary>[];
       SmartPlaylistSpec? createdSpec;
 
@@ -76,7 +73,10 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      final router = GoRouter(
+      await pumpRouted(
+        tester,
+        size: wideViewport,
+        brightness: Brightness.light,
         initialLocation: AppRoutes.musicTab(MusicTab.playlists),
         routes: [
           GoRoute(
@@ -91,15 +91,6 @@ void main() {
           ),
         ],
       );
-      addTearDown(router.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp.router(
-          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-          routerConfig: router,
-        ),
-      );
-      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('music_new_smart_playlist')));
       await tester.pumpAndSettle();
@@ -123,10 +114,6 @@ void main() {
   testWidgets(
     'SmartPlaylistPage loads pages lazily, exports .nsp, and saves snapshot',
     (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
       String? savedExportFile;
       final queue = PlayQueueController();
       addTearDown(queue.dispose);
@@ -170,7 +157,10 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      final router = GoRouter(
+      await pumpRouted(
+        tester,
+        size: wideViewport,
+        brightness: Brightness.light,
         initialLocation: AppRoutes.musicSmartPlaylist(
           'Played in the last month',
         ),
@@ -194,15 +184,6 @@ void main() {
           ),
         ],
       );
-      addTearDown(router.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp.router(
-          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-          routerConfig: router,
-        ),
-      );
-      await tester.pumpAndSettle();
 
       expect(find.text('Auto-updated · 2 songs'), findsOneWidget);
       expect(find.text('So What'), findsOneWidget);

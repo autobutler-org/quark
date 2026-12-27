@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/app_settings.dart';
+import '../support/secure_storage.dart';
 
 /// #3148: on Linux the session token lives in the Secret Service (GNOME
 /// Keyring, KWallet). A desktop with none running answers every secure-storage
@@ -11,36 +13,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const secureStorage = MethodChannel(
-    'plugins.it_nomads.com/flutter_secure_storage',
+  setUpAll(
+    () => mockSecureStorage(
+      null,
+      // What flutter_secure_storage_linux sends back when libsecret
+      // cannot reach org.freedesktop.secrets.
+      PlatformException(
+        code: 'Libsecret error',
+        message: 'The name org.freedesktop.secrets was not provided',
+      ),
+    ),
   );
-
-  setUpAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureStorage, (call) async {
-          // What flutter_secure_storage_linux sends back when libsecret
-          // cannot reach org.freedesktop.secrets.
-          throw PlatformException(
-            code: 'Libsecret error',
-            message: 'The name org.freedesktop.secrets was not provided',
-          );
-        });
-  });
-
-  tearDownAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(secureStorage, null);
-  });
 
   final settings = AppSettings.instance;
 
-  Future<void> loadOneHost() async {
-    SharedPreferences.setMockInitialValues({
-      'hosts': '[{"name":"Home","hostAddress":"https://quark.local"}]',
-      'activeHostIndex': 0,
-    });
-    await settings.load();
-  }
+  Future<void> loadOneHost() => useTestAppSettings(
+    hosts: [HostEntry(name: 'Home', hostAddress: 'https://quark.local')],
+    mockStorage: false,
+  );
 
   test('load succeeds with no keyring and reports no session', () async {
     await loadOneHost();

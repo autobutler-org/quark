@@ -13,63 +13,8 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
-class _ReadyVideoPlatform extends VideoPlayerPlatform {
-  final StreamController<VideoEvent> _events = StreamController<VideoEvent>();
-
-  @override
-  Future<void> init() async {}
-
-  @override
-  Future<void> dispose(int playerId) async {}
-
-  @override
-  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
-
-  @override
-  Stream<VideoEvent> videoEventsFor(int playerId) {
-    _events.add(
-      VideoEvent(
-        eventType: VideoEventType.initialized,
-        duration: const Duration(seconds: 4),
-        size: const Size(160, 90),
-      ),
-    );
-    return _events.stream;
-  }
-
-  @override
-  Future<void> play(int playerId) async {}
-
-  @override
-  Future<void> pause(int playerId) async {}
-
-  @override
-  Future<void> setLooping(int playerId, bool looping) async {}
-
-  @override
-  Future<void> setVolume(int playerId, double volume) async {}
-
-  @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
-
-  @override
-  Future<void> seekTo(int playerId, Duration position) async {}
-
-  @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
-
-  @override
-  Future<void> setMixWithOthers(bool mixWithOthers) async {}
-
-  @override
-  Future<void> setPreventsDisplaySleepDuringVideoPlayback(
-    int playerId,
-    bool preventsDisplaySleepDuringVideoPlayback,
-  ) async {}
-
-  @override
-  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
-}
+import '../support/fake_video_player_platform.dart';
+import '../support/pump.dart';
 
 void main() {
   late StreamController<FileEvent> events;
@@ -100,47 +45,49 @@ void main() {
   testWidgets('Edit video opens rotate/crop/color controls and queues Save', (
     tester,
   ) async {
-    VideoPlayerPlatform.instance = _ReadyVideoPlatform();
+    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform(
+      duration: const Duration(seconds: 4),
+      size: const Size(160, 90),
+    );
     String? savedMode;
     int? savedDelta;
     VideoPlaybackEdits? savedEdits;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: VideoViewerPage(
-          url: Uri.http('quark.test', '$apiBasePath/files/download', {
-            'filePath': 'Movies/clip.mp4',
-          }),
-          name: 'clip.mp4',
-          canAutoplay: () => false,
-          loadPlayback: (relPath, {serial}) async => const PlaybackPosition(),
-          savePlayback:
-              (relPath, {serial, required position, required duration}) async =>
-                  const PlaybackPosition(),
-          setPlaybackWatched: (relPath, {serial, required watched}) async =>
-              const PlaybackPosition(),
-          loadTranscodeFormats: (relPath, {serial}) async =>
-              const <TranscodeFormat>[],
-          transcodeVideo: (relPath, {serial, required format}) async => 0,
-          loadVideoEdit: (relPath, {serial}) async =>
-              const VideoEditState(canBakeRotation: true),
-          editVideo:
-              (
-                relPath, {
-                serial,
-                required mode,
-                rotateDelta = 0,
-                edits = VideoPlaybackEdits.none,
-                destDir,
-              }) async {
-                savedMode = mode;
-                savedDelta = rotateDelta;
-                savedEdits = edits;
-                return 99;
-              },
-          revertVideoEdit: (relPath, {serial}) async => false,
-          jobs: jobs,
-        ),
+    await pumpApp(
+      tester,
+      VideoViewerPage(
+        url: Uri.http('quark.test', '$apiBasePath/files/download', {
+          'filePath': 'Movies/clip.mp4',
+        }),
+        name: 'clip.mp4',
+        canAutoplay: () => false,
+        loadPlayback: (relPath, {serial}) async => const PlaybackPosition(),
+        savePlayback:
+            (relPath, {serial, required position, required duration}) async =>
+                const PlaybackPosition(),
+        setPlaybackWatched: (relPath, {serial, required watched}) async =>
+            const PlaybackPosition(),
+        loadTranscodeFormats: (relPath, {serial}) async =>
+            const <TranscodeFormat>[],
+        transcodeVideo: (relPath, {serial, required format}) async => 0,
+        loadVideoEdit: (relPath, {serial}) async =>
+            const VideoEditState(canBakeRotation: true),
+        editVideo:
+            (
+              relPath, {
+              serial,
+              required mode,
+              rotateDelta = 0,
+              edits = VideoPlaybackEdits.none,
+              destDir,
+            }) async {
+              savedMode = mode;
+              savedDelta = rotateDelta;
+              savedEdits = edits;
+              return 99;
+            },
+        revertVideoEdit: (relPath, {serial}) async => false,
+        jobs: jobs,
       ),
     );
     for (var i = 0; i < 6; i++) {
@@ -181,47 +128,49 @@ void main() {
   testWidgets('Revert to original shows when saved edits exist and confirms', (
     tester,
   ) async {
-    VideoPlayerPlatform.instance = _ReadyVideoPlatform();
+    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform(
+      duration: const Duration(seconds: 4),
+      size: const Size(160, 90),
+    );
     var reverted = 0;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: VideoViewerPage(
-          url: Uri.http('quark.test', '$apiBasePath/files/download', {
-            'filePath': 'Movies/clip.mp4',
-          }),
-          name: 'clip.mp4',
-          canAutoplay: () => false,
-          loadPlayback: (relPath, {serial}) async => const PlaybackPosition(),
-          savePlayback:
-              (relPath, {serial, required position, required duration}) async =>
-                  const PlaybackPosition(),
-          setPlaybackWatched: (relPath, {serial, required watched}) async =>
-              const PlaybackPosition(),
-          loadTranscodeFormats: (relPath, {serial}) async =>
-              const <TranscodeFormat>[],
-          transcodeVideo: (relPath, {serial, required format}) async => 0,
-          loadVideoEdit: (relPath, {serial}) async => const VideoEditState(
-            hasOriginal: false,
-            hasEdits: true,
-            canBakeRotation: true,
-            edits: VideoPlaybackEdits(flipHorizontal: true),
-          ),
-          editVideo:
-              (
-                relPath, {
-                serial,
-                required mode,
-                rotateDelta = 0,
-                edits = VideoPlaybackEdits.none,
-                destDir,
-              }) async => 1,
-          revertVideoEdit: (relPath, {serial}) async {
-            reverted++;
-            return false;
-          },
-          jobs: jobs,
+    await pumpApp(
+      tester,
+      VideoViewerPage(
+        url: Uri.http('quark.test', '$apiBasePath/files/download', {
+          'filePath': 'Movies/clip.mp4',
+        }),
+        name: 'clip.mp4',
+        canAutoplay: () => false,
+        loadPlayback: (relPath, {serial}) async => const PlaybackPosition(),
+        savePlayback:
+            (relPath, {serial, required position, required duration}) async =>
+                const PlaybackPosition(),
+        setPlaybackWatched: (relPath, {serial, required watched}) async =>
+            const PlaybackPosition(),
+        loadTranscodeFormats: (relPath, {serial}) async =>
+            const <TranscodeFormat>[],
+        transcodeVideo: (relPath, {serial, required format}) async => 0,
+        loadVideoEdit: (relPath, {serial}) async => const VideoEditState(
+          hasOriginal: false,
+          hasEdits: true,
+          canBakeRotation: true,
+          edits: VideoPlaybackEdits(flipHorizontal: true),
         ),
+        editVideo:
+            (
+              relPath, {
+              serial,
+              required mode,
+              rotateDelta = 0,
+              edits = VideoPlaybackEdits.none,
+              destDir,
+            }) async => 1,
+        revertVideoEdit: (relPath, {serial}) async {
+          reverted++;
+          return false;
+        },
+        jobs: jobs,
       ),
     );
     for (var i = 0; i < 6; i++) {

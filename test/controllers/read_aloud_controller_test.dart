@@ -1,101 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/read_aloud_controller.dart';
-import 'package:quark/services/read_aloud_audio_session.dart';
 import 'package:quark/services/read_aloud_engine.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-class _FakeReadAloudEngine implements ReadAloudEngine {
-  _FakeReadAloudEngine({this.supported = true, this.voices = const []});
-
-  final bool supported;
-  List<ReadAloudVoice> voices;
-  final List<({String text, double speed, ReadAloudVoice? voice})> spoken = [];
-  int stopCount = 0;
-  bool disposed = false;
-
-  final _words = StreamController<ReadAloudWordBoundary>.broadcast();
-  final _completions = StreamController<void>.broadcast();
-  final _errors = StreamController<Object>.broadcast();
-
-  @override
-  bool get isSupported => supported;
-
-  @override
-  Future<List<ReadAloudVoice>> getLocalVoices() async => voices;
-
-  @override
-  Future<void> speak(
-    String text, {
-    required double speed,
-    ReadAloudVoice? voice,
-  }) async {
-    spoken.add((text: text, speed: speed, voice: voice));
-  }
-
-  @override
-  Future<void> stop() async {
-    stopCount++;
-  }
-
-  void emitWord(int start, int end) =>
-      _words.add(ReadAloudWordBoundary(start: start, end: end));
-
-  void emitComplete() => _completions.add(null);
-
-  void emitError(Object err) => _errors.add(err);
-
-  @override
-  Stream<ReadAloudWordBoundary> get wordBoundaries => _words.stream;
-
-  @override
-  Stream<void> get completions => _completions.stream;
-
-  @override
-  Stream<Object> get errors => _errors.stream;
-
-  @override
-  void dispose() {
-    disposed = true;
-    unawaited(_words.close());
-    unawaited(_completions.close());
-    unawaited(_errors.close());
-  }
-}
-
-class _FakeAudioSession implements ReadAloudAudioSession {
-  int configureCount = 0;
-  final List<bool> activeHistory = [];
-  bool disposed = false;
-  final _noisy = StreamController<void>.broadcast();
-  final _interruption = StreamController<void>.broadcast();
-
-  @override
-  Future<void> configureForSpeech() async => configureCount++;
-
-  @override
-  Future<void> setActive(bool active) async => activeHistory.add(active);
-
-  void emitNoisy() => _noisy.add(null);
-
-  void emitInterruption() => _interruption.add(null);
-
-  @override
-  Stream<void> get becomingNoisy => _noisy.stream;
-
-  @override
-  Stream<void> get interruptionBegan => _interruption.stream;
-
-  @override
-  void dispose() {
-    disposed = true;
-    unawaited(_noisy.close());
-    unawaited(_interruption.close());
-  }
-}
+import '../support/fake_read_aloud.dart';
 
 void main() {
   const englishVoice = ReadAloudVoice(
@@ -124,7 +34,7 @@ void main() {
     test(
       'hides availability on unsupported platforms and web with zero voices',
       () async {
-        final linuxEngine = _FakeReadAloudEngine(supported: false);
+        final linuxEngine = FakeReadAloudEngine(supported: false);
         final linux = ReadAloudController(
           chapterCount: () => 1,
           blocksOf: (_) => [para('Hello.')],
@@ -135,7 +45,7 @@ void main() {
           onFollowLocator: (_) {},
           onSaveLocator: (_, {flushNow = false}) {},
           createEngine: () => linuxEngine,
-          createAudioSession: _FakeAudioSession.new,
+          createAudioSession: FakeReadAloudAudioSession.new,
           pauseMusic: () {},
           musicPlaybackListenable: ValueNotifier<bool>(false),
           isMusicPlaying: () => false,
@@ -150,7 +60,7 @@ void main() {
         expect(linux.isAvailable, isFalse);
         linux.dispose();
 
-        final webEngine = _FakeReadAloudEngine(
+        final webEngine = FakeReadAloudEngine(
           supported: true,
           voices: const [],
         );
@@ -164,7 +74,7 @@ void main() {
           onFollowLocator: (_) {},
           onSaveLocator: (_, {flushNow = false}) {},
           createEngine: () => webEngine,
-          createAudioSession: _FakeAudioSession.new,
+          createAudioSession: FakeReadAloudAudioSession.new,
           pauseMusic: () {},
           musicPlaybackListenable: ValueNotifier<bool>(false),
           isMusicPlaying: () => false,
@@ -185,10 +95,10 @@ void main() {
     test(
       'tracks sentence and word highlights, advances across chapters, and stops cleanly',
       () async {
-        final engine = _FakeReadAloudEngine(
+        final engine = FakeReadAloudEngine(
           voices: const [englishVoice, britishVoice],
         );
-        final session = _FakeAudioSession();
+        final session = FakeReadAloudAudioSession();
         final chapters = <int, List<QuarkDocumentBlock>>{
           0: [para('Call me Ishmael. Some years ago.')],
           1: [para('Chapter two begins.')],
@@ -278,8 +188,8 @@ void main() {
     test(
       'pauses on headphone unplug, OS interruption, music start, and manual navigation',
       () async {
-        final engine = _FakeReadAloudEngine(voices: const [englishVoice]);
-        final session = _FakeAudioSession();
+        final engine = FakeReadAloudEngine(voices: const [englishVoice]);
+        final session = FakeReadAloudAudioSession();
         final musicPlaying = ValueNotifier<bool>(false);
 
         final controller = ReadAloudController(
@@ -333,7 +243,7 @@ void main() {
     test(
       'sleep timer finishes current sentence and End of chapter stops at chapter boundary',
       () async {
-        final engine = _FakeReadAloudEngine(voices: const [englishVoice]);
+        final engine = FakeReadAloudEngine(voices: const [englishVoice]);
         var now = DateTime(2026, 12, 24, 21, 0, 0);
 
         final controller = ReadAloudController(
@@ -347,7 +257,7 @@ void main() {
           onFollowLocator: (_) {},
           onSaveLocator: (_, {flushNow = false}) {},
           createEngine: () => engine,
-          createAudioSession: _FakeAudioSession.new,
+          createAudioSession: FakeReadAloudAudioSession.new,
           pauseMusic: () {},
           musicPlaybackListenable: ValueNotifier<bool>(false),
           isMusicPlaying: () => false,
@@ -393,7 +303,7 @@ void main() {
     test(
       'changing speed restarts current sentence and persists preference',
       () async {
-        final engine = _FakeReadAloudEngine(voices: const [englishVoice]);
+        final engine = FakeReadAloudEngine(voices: const [englishVoice]);
         double? savedSpeed;
 
         final controller = ReadAloudController(
@@ -406,7 +316,7 @@ void main() {
           onFollowLocator: (_) {},
           onSaveLocator: (_, {flushNow = false}) {},
           createEngine: () => engine,
-          createAudioSession: _FakeAudioSession.new,
+          createAudioSession: FakeReadAloudAudioSession.new,
           pauseMusic: () {},
           musicPlaybackListenable: ValueNotifier<bool>(false),
           isMusicPlaying: () => false,
@@ -432,7 +342,7 @@ void main() {
     test(
       'pauses with offline retry error when next chapter fails to load',
       () async {
-        final engine = _FakeReadAloudEngine(voices: const [englishVoice]);
+        final engine = FakeReadAloudEngine(voices: const [englishVoice]);
         final chapters = <int, List<QuarkDocumentBlock>?>{
           0: [para('Last line of chapter zero.')],
           1: null,
@@ -455,7 +365,7 @@ void main() {
           onFollowLocator: (_) {},
           onSaveLocator: (_, {flushNow = false}) {},
           createEngine: () => engine,
-          createAudioSession: _FakeAudioSession.new,
+          createAudioSession: FakeReadAloudAudioSession.new,
           pauseMusic: () {},
           musicPlaybackListenable: ValueNotifier<bool>(false),
           isMusicPlaying: () => false,
@@ -490,7 +400,7 @@ void main() {
     test(
       'shows plain offline-voice notice when zero local voices exist on mobile',
       () async {
-        final engine = _FakeReadAloudEngine(supported: true, voices: const []);
+        final engine = FakeReadAloudEngine(supported: true, voices: const []);
 
         final controller = ReadAloudController(
           chapterCount: () => 1,
@@ -502,7 +412,7 @@ void main() {
           onFollowLocator: (_) {},
           onSaveLocator: (_, {flushNow = false}) {},
           createEngine: () => engine,
-          createAudioSession: _FakeAudioSession.new,
+          createAudioSession: FakeReadAloudAudioSession.new,
           pauseMusic: () {},
           musicPlaybackListenable: ValueNotifier<bool>(false),
           isMusicPlaying: () => false,

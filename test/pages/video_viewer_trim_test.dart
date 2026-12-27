@@ -19,68 +19,11 @@ import 'package:quark/widgets/video_viewer/inline_video_player.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../support/fake_video_player_platform.dart';
+
 /// The sparse-GOP fixture the Go trim tests cut (`h264-gop72.mp4`): four
 /// seconds with keyframes at 0 and 3 seconds only.
 const _videoLength = Duration(seconds: 4);
-
-/// A [VideoPlayerPlatform] whose one player opens a [_videoLength] video.
-class _ReadyPlatform extends VideoPlayerPlatform {
-  final StreamController<VideoEvent> _events = StreamController<VideoEvent>();
-
-  @override
-  Future<void> init() async {}
-
-  @override
-  Future<void> dispose(int playerId) async {}
-
-  @override
-  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
-
-  @override
-  Stream<VideoEvent> videoEventsFor(int playerId) {
-    _events.add(
-      VideoEvent(
-        eventType: VideoEventType.initialized,
-        duration: _videoLength,
-        size: const Size(128, 72),
-      ),
-    );
-    return _events.stream;
-  }
-
-  @override
-  Future<void> play(int playerId) async {}
-
-  @override
-  Future<void> pause(int playerId) async {}
-
-  @override
-  Future<void> setLooping(int playerId, bool looping) async {}
-
-  @override
-  Future<void> setVolume(int playerId, double volume) async {}
-
-  @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
-
-  @override
-  Future<void> seekTo(int playerId, Duration position) async {}
-
-  @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
-
-  @override
-  Future<void> setMixWithOthers(bool mixWithOthers) async {}
-
-  @override
-  Future<void> setPreventsDisplaySleepDuringVideoPlayback(
-    int playerId,
-    bool preventsDisplaySleepDuringVideoPlayback,
-  ) async {}
-
-  @override
-  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
-}
 
 /// Drives Save Clip on the video viewer against a fake Quark, so the start
 /// the trim job reports reaches the confirmation through the real service,
@@ -152,7 +95,10 @@ void main() {
   }
 
   Future<void> pumpViewer(WidgetTester tester) async {
-    VideoPlayerPlatform.instance = _ReadyPlatform();
+    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform(
+      duration: _videoLength,
+      size: const Size(128, 72),
+    );
     jobs = JobsController(
       listJobs: ({required kinds}) async => served,
       cancelJob: (id) async {

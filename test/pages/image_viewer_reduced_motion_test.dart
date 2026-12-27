@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,29 +6,16 @@ import 'package:quark/widgets/image_viewer/current_photo.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/pump.dart' show reduceMotion, setViewport;
+import '../support/test_images.dart';
 
 /// #2607: the viewer slides to the next photo and turns a rotated one, and
 /// under reduced motion it does neither: the page and the rotation land on
 /// the first frame.
 void main() {
-  // 64x64 solid PNG — the photo needs a real box to lay out.
-  final bytes = Uint8List.fromList(
-    base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3P'
-      'QQkAAAgEsIttCIMZywi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'
-      'BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgvWNcGlSbHPawAAAABJRU5ErkJg'
-      'gg==',
-    ),
-  );
+  final bytes = testPng64;
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
-
-  void reduceMotion(WidgetTester tester) {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(reduceMotion: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-  }
 
   /// Pumps the viewer wide, on photo 1 of 3. A [relPath] makes it a Quark
   /// photo, which is what offers rotation.

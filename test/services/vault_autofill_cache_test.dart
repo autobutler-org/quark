@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+
+import '../support/fake_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/vault_item.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
@@ -475,8 +477,7 @@ void main() {
     });
 
     test('forgetVaultAutofillCache deletes only the named account', () async {
-      final deleted = <String>[];
-      final fakeStore = _RecordingStore(onDelete: deleted.add);
+      final fakeStore = MemoryVaultAutofillCacheStore();
       final expected = VaultAutofillCache.accountKey(
         host: 'https://quark.local',
         username: 'grace',
@@ -492,7 +493,7 @@ void main() {
         username: 'grace',
         store: fakeStore,
       );
-      expect(deleted, [expected]);
+      expect(fakeStore.deletedKeys, [expected]);
     });
 
     test('Errors.vaultAutofillStale uses plain wording', () {
@@ -502,22 +503,4 @@ void main() {
       );
     });
   });
-}
-
-class _RecordingStore implements VaultAutofillCacheStore {
-  _RecordingStore({required this.onDelete});
-
-  final void Function(String accountKey) onDelete;
-
-  @override
-  Future<void> clear() async {}
-
-  @override
-  Future<void> delete(String accountKey) async => onDelete(accountKey);
-
-  @override
-  Future<String?> read(String accountKey) async => null;
-
-  @override
-  Future<void> write(String accountKey, String contents) async {}
 }

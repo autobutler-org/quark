@@ -16,8 +16,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_events_channel.dart';
+import '../support/pump.dart';
 import '../support/secure_storage.dart';
-import '../support/tap_target_guidelines.dart' show narrowViewport;
 
 /// #2250: the trash has had multi-select since it had a restore button, but
 /// the only way in was a long press on a row. A mouse does not long-press, so
@@ -181,9 +181,7 @@ void main() {
   // whole trash is a labeled button under the list, never a bar icon.
   group('on a phone', () {
     Future<void> pumpPhone(WidgetTester tester, {TrashLocation? at}) async {
-      tester.view.physicalSize = narrowViewport;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      setViewport(tester, narrowViewport);
       await tester.pumpWidget(MaterialApp(home: TrashPage(location: at)));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));

@@ -67,31 +67,11 @@ class _FakeQuickTypeStore {
   }
 }
 
-class _FakeAutofillCacheStore implements VaultAutofillCacheStore {
-  final Map<String, String> files = {};
-
-  @override
-  Future<void> write(String accountKey, String contents) async {
-    files
-      ..clear()
-      ..[accountKey] = contents;
-  }
-
-  @override
-  Future<String?> read(String accountKey) async => files[accountKey];
-
-  @override
-  Future<void> delete(String accountKey) async => files.remove(accountKey);
-
-  @override
-  Future<void> clear() async => files.clear();
-}
-
 void main() {
   late AccountCrypto crypto;
   late FakeVault server;
   late FakeVaultBiometricKeystore keystore;
-  late _FakeAutofillCacheStore cacheStore;
+  late MemoryVaultAutofillCacheStore cacheStore;
   late _FakeQuickTypeStore store;
   late StreamController<FileEvent> events;
   late ValueNotifier<String?> session;
@@ -106,7 +86,7 @@ void main() {
   setUp(() {
     server = FakeVault()..loginAuthKey = fakeLoginAuthKey(crypto, _password);
     keystore = FakeVaultBiometricKeystore(available: true);
-    cacheStore = _FakeAutofillCacheStore();
+    cacheStore = MemoryVaultAutofillCacheStore();
     store = _FakeQuickTypeStore();
     events = StreamController<FileEvent>.broadcast();
     session = ValueNotifier(_sessionToken);
