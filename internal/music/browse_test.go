@@ -1,17 +1,30 @@
 package music_test
 
+// cspell:ignore REPLAYGAIN
+
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/gin-gonic/gin"
 )
 
 // track is a row to seed.
@@ -272,5 +285,396 @@ func TestBrowse_OversizedLimitIsClamped(t *testing.T) {
 				t.Errorf("got %d tracks of %d, want all and at most %d", len(got.Tracks), got.Total, music.MaxLimit)
 			}
 		})
+	}
+}
+
+// TestSearch_MatchesTagsWithinAccess finds tracks by any tag, honors a column
+// filter, folds accents, and never returns a track the caller cannot read.
+func TestSearch_MatchesTagsWithinAccess(t *testing.T) {
+	database := library(t)
+	seed(t, database.Db, track{path: "shared/cafe/1.flac", title: "Café Song", artist: "Dee", album: "Cafés", genre: "Pop"})
+	ctx := context.Background()
+	admin, shared := adminAccess(t), memberAccess(t, database, "shared")
+	search := func(query string, member bool) []string {
+		t.Helper()
+		access := admin
+		if member {
+			access = shared
+		}
+		got, err := music.Search(music.SearchParams{Ctx: ctx, DB: database.Db, Access: access, Query: query})
+		if err != nil {
+			t.Fatalf("Search(%q): %v", query, err)
+		}
+		out := []string{}
+		for _, r := range got.Results {
+			out = append(out, r.Track.Title)
+			if !strings.Contains(r.Snippet, "<b>") {
+				t.Errorf("snippet %q has no highlighted match", r.Snippet)
+			}
+		}
+		return out
+	}
+
+	if got := search("ann", false); len(got) != 3 {
+		t.Errorf("admin search ann = %v, want the three Ann tracks", got)
+	}
+	if got := search("ann", true); len(got) != 2 {
+		t.Errorf("member search ann = %v, want only the two shared Ann tracks", got)
+	}
+	if got := search("secret", true); len(got) != 0 {
+		t.Errorf("member search secret = %v, want nothing from the private folder", got)
+	}
+	if got := search("genre:jazz", false); len(got) != 1 || got[0] != "Gamma" {
+		t.Errorf("search genre:jazz = %v, want [Gamma]", got)
+	}
+	if got := search("cafe", true); len(got) != 1 || got[0] != "Café Song" {
+		t.Errorf("search cafe = %v, want the accented track", got)
+	}
+	if got := search(`odd "quote`, false); len(got) != 0 {
+		t.Errorf("search with a stray quote = %v, want no matches and no error", got)
+	}
+}
+
+// scanQueue is a queue that knows the rescan kind but runs nothing, so a
+// queued scan stays pending until the test settles it.
+func scanQueue(database *db.DatabaseSqlc) *jobutil.Queue {
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
+	queue.Register(jobutil.RegisterParams{Kind: music.RescanKind, Handler: jobutil.Handler{}})
+	return queue
+}
+
+// completeJob runs a pending job to completion the way an instance would.
+func completeJob(t *testing.T, database *db.DatabaseSqlc, id int64) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := database.Queries.ClaimJob(ctx, db.ClaimJobParams{Owner: "test", ID: id, LaneLimit: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Queries.FinishJob(ctx, db.FinishJobParams{Status: string(jobutil.StatusCompleted), Progress: 1, ID: id, Owner: "test"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStatus_CountsReadableTracksAndReportsScans follows a library from no
+// scan on record through a finished scan and a second one queued, and checks
+// that a member's count covers only what they can read.
+func TestStatus_CountsReadableTracksAndReportsScans(t *testing.T) {
+	database := library(t)
+	ctx := context.Background()
+	queue := scanQueue(database)
+	status := func(t *testing.T, params music.StatusParams) music.StatusResult {
+		t.Helper()
+		params.Ctx, params.DB = ctx, database.Db
+		got, err := music.Status(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	got := status(t, music.StatusParams{Access: adminAccess(t), Jobs: queue})
+	if got.TrackCount != 5 || got.LastScanAt != nil || got.ScanJobID != nil {
+		t.Fatalf("before any scan = %+v, want 5 tracks and no scan", got)
+	}
+	if got := status(t, music.StatusParams{Access: memberAccess(t, database, "shared")}); got.TrackCount != 3 {
+		t.Errorf("member TrackCount = %d, want 3", got.TrackCount)
+	}
+
+	first, err := music.Rescan(music.RescanParams{Ctx: ctx, Jobs: queue})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Job.Kind != music.RescanKind || first.Job.Status != jobutil.StatusPending {
+		t.Fatalf("Rescan queued %+v, want a pending %s job", first.Job, music.RescanKind)
+	}
+	got = status(t, music.StatusParams{Access: adminAccess(t), Jobs: queue})
+	if got.ScanJobID == nil || *got.ScanJobID != first.Job.ID || got.LastScanAt != nil {
+		t.Fatalf("while scanning = %+v, want scan job %d and no last scan", got, first.Job.ID)
+	}
+
+	completeJob(t, database, first.Job.ID)
+	second, err := music.Rescan(music.RescanParams{Ctx: ctx, Jobs: queue})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = status(t, music.StatusParams{Access: adminAccess(t), Jobs: queue})
+	if got.LastScanAt == nil {
+		t.Error("LastScanAt is nil after a completed scan")
+	}
+	if got.ScanJobID == nil || *got.ScanJobID != second.Job.ID {
+		t.Errorf("ScanJobID = %v, want %d", got.ScanJobID, second.Job.ID)
+	}
+}
+
+// seedTrack is a library row to seed on the internal drive.
+type seedTrack struct {
+	path, title, artist, album, genre string
+	trackNo                           int64
+	cover                             bool
+}
+
+// library is split between a folder the member can read and one they cannot.
+// Album "Mixed" has a track on each side; "Secret", its artist Cy and the
+// Metal genre exist only on the private side.
+var seedLibrary = []seedTrack{
+	{path: "shared/mixed/1.flac", title: "Alpha", artist: "Ann", album: "Mixed", genre: "Rock", trackNo: 1},
+	{path: "shared/mixed/2.flac", title: "Beta", artist: "Ann", album: "Mixed", genre: "Rock", trackNo: 2},
+	{path: "shared/solo/1.flac", title: "Gamma", artist: "Bo", album: "Solo", genre: "Jazz", trackNo: 1},
+	{path: "private/mixed/3.flac", title: "Delta", artist: "Ann", album: "Mixed", genre: "Rock", trackNo: 3, cover: true},
+	{path: "private/secret/1.flac", title: "Epsilon", artist: "Cy", album: "Secret", genre: "Metal", trackNo: 1, cover: true},
+}
+
+// musicHarness serves the music routes over a migrated database and the real
+// admin gate, acting as whoever principal names: the admin or a member who
+// can read only "shared".
+type musicHarness struct {
+	engine    *gin.Engine
+	database  *db.DatabaseSqlc
+	principal *accessutil.Principal
+	username  *string
+	admin     accessutil.Principal
+	member    accessutil.Principal
+	// bus is what the music routes publish on.
+	bus *eventbus.Bus
+	// files is the internal drive the routes read.
+	files vfs.VFS
+}
+
+func newMusicHarness(t *testing.T) musicHarness {
+	t.Helper()
+	store := testkit.NewSystemStorage(t)
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	admin := testkit.CreateUser(t, database, "admin")
+	if _, err := database.Queries.PromoteToAdmin(ctx, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	member := testkit.CreateUser(t, database, "member")
+	testkit.GrantPathAccess(t, database, member.ID, "shared", accessutil.Read)
+	for _, tr := range seedLibrary {
+		row := db.UpsertMusicTrackParams{
+			RelPath: tr.path, ScannerVersion: music.ScannerVersion,
+			Title: tr.title, Artist: tr.artist, AlbumArtist: tr.artist, Album: tr.album,
+			AlbumKey: tr.artist + "/" + tr.album, Genre: tr.genre,
+			TrackNo:    sql.NullInt64{Int64: tr.trackNo, Valid: true},
+			DurationMs: sql.NullInt64{Int64: 60_000, Valid: true},
+		}
+		if tr.cover {
+			row.CoverSource, row.CoverKey = "embedded", "key-"+tr.album
+		}
+		if _, err := database.Queries.UpsertMusicTrack(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The queue runs nothing, so a queued scan stays pending.
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
+	queue.Register(jobutil.RegisterParams{Kind: music.RescanKind, Handler: jobutil.Handler{}})
+
+	h := musicHarness{
+		database:  database,
+		principal: &accessutil.Principal{},
+		username:  new(string),
+		admin:     accessutil.Principal{UserID: admin.ID, IsAdmin: true},
+		member:    accessutil.Principal{UserID: member.ID},
+		bus:       eventbus.New(),
+		files:     store.Files,
+	}
+	h.as(h.admin)
+	h.engine = testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *h.principal }),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "username", *h.username)
+			c.Next()
+		}),
+		testkit.WithRouter(music.NewRouter(music.Deps{
+			Database:    database,
+			EventBus:    h.bus,
+			JobQueue:    queue,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
+		})),
+		testkit.WithAdminRouter(database, music.NewAdminRouter(music.AdminDeps{
+			JobQueue: queue,
+		})),
+	)
+	return h
+}
+
+// as makes the following requests come from p.
+func (h musicHarness) as(p accessutil.Principal) {
+	*h.principal = p
+	*h.username = "member"
+	if p.IsAdmin {
+		*h.username = "admin"
+	}
+}
+
+// get sends a GET and decodes a 200 into out. It returns the status.
+func (h musicHarness) get(t *testing.T, path string, out any) int {
+	t.Helper()
+	return h.send(t, http.MethodGet, path, out)
+}
+
+func (h musicHarness) send(t *testing.T, method, path string, out any) int {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.engine.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+	if (w.Code == http.StatusOK || w.Code == http.StatusAccepted) && out != nil {
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatalf("decode %s: %v", w.Body.String(), err)
+		}
+	}
+	return w.Code
+}
+
+func TestListTracks_HTTPMapping(t *testing.T) {
+	h := newMusicHarness(t)
+	cases := []struct {
+		name   string
+		member bool
+		query  string
+		wantN  int
+		total  int
+		first  string
+	}{
+		{name: "default", query: "", wantN: 5, total: 5, first: "Alpha"},
+		{name: "member access forwarded", member: true, query: "", wantN: 3, total: 3, first: "Alpha"},
+		{name: "sort and order", query: "?sort=title&order=desc", wantN: 5, total: 5, first: "Gamma"},
+		{name: "offset and limit", query: "?sort=title&offset=1&limit=2", wantN: 2, total: 5, first: "Beta"},
+		{name: "artist filter", query: "?artist=ann", wantN: 3, total: 3, first: "Alpha"},
+		{name: "genre filter", query: "?genre=metal", wantN: 1, total: 1, first: "Epsilon"},
+		{name: "albumKey filter", member: true, query: "?albumKey=Ann/Mixed", wantN: 2, total: 2, first: "Alpha"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h.as(h.admin)
+			if tc.member {
+				h.as(h.member)
+			}
+			var got music.TracksResponse
+			if code := h.get(t, "/api/v1/music/tracks"+tc.query, &got); code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", code)
+			}
+			if len(got.Tracks) != tc.wantN || got.Total != tc.total {
+				t.Fatalf("got %d tracks (total %d), want %d (total %d)", len(got.Tracks), got.Total, tc.wantN, tc.total)
+			}
+			if tc.wantN > 0 && got.Tracks[0].Title != tc.first {
+				t.Errorf("first track = %q, want %q", got.Tracks[0].Title, tc.first)
+			}
+		})
+	}
+	for _, query := range []string{"?sort=bogus", "?order=sideways", "?limit=-1", "?offset=x"} {
+		if code := h.get(t, "/api/v1/music/tracks"+query, nil); code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", query, code)
+		}
+	}
+}
+
+func TestBrowseAndSearch_HTTPMapping(t *testing.T) {
+	h := newMusicHarness(t)
+
+	var albums music.AlbumsResponse
+	if code := h.get(t, "/api/v1/music/albums?artist=BO", &albums); code != http.StatusOK || albums.Total != 1 || len(albums.Albums) != 1 {
+		t.Errorf("GET /music/albums?artist=BO = %d total=%d len=%d, want 200 with 1 album", code, albums.Total, len(albums.Albums))
+	}
+	h.as(h.member)
+	albums = music.AlbumsResponse{}
+	if code := h.get(t, "/api/v1/music/albums", &albums); code != http.StatusOK || albums.Total != 2 {
+		t.Errorf("member GET /music/albums = %d total=%d, want 200 with 2 albums", code, albums.Total)
+	}
+
+	var artists music.ArtistsResponse
+	if code := h.get(t, "/api/v1/music/artists?offset=1&limit=1", &artists); code != http.StatusOK || len(artists.Artists) != 1 || artists.Total != 2 {
+		t.Errorf("member GET /music/artists paged = %d len=%d total=%d, want 200 with 1 of 2", code, len(artists.Artists), artists.Total)
+	}
+
+	var genres music.GenresResponse
+	if code := h.get(t, "/api/v1/music/genres", &genres); code != http.StatusOK || len(genres.Genres) != 2 {
+		t.Errorf("member GET /music/genres = %d len=%d, want 200 with 2 genres", code, len(genres.Genres))
+	}
+
+	var search music.SearchResponse
+	if code := h.get(t, "/api/v1/music/search?q=ann", &search); code != http.StatusOK || len(search.Results) != 2 {
+		t.Errorf("member GET /music/search?q=ann = %d len=%d, want 200 with 2 results", code, len(search.Results))
+	}
+
+	for _, path := range []string{
+		"/api/v1/music/albums?limit=many",
+		"/api/v1/music/search?q=",
+		"/api/v1/music/search?q=%20",
+		"/api/v1/music/search?q=ann&limit=x",
+	} {
+		if code := h.get(t, path, nil); code != http.StatusBadRequest {
+			t.Errorf("GET %s = %d, want 400", path, code)
+		}
+	}
+}
+
+func TestStatusAndRescan(t *testing.T) {
+	h := newMusicHarness(t)
+	var status music.StatusResult
+	if code := h.get(t, "/api/v1/music/status", &status); code != http.StatusOK || status.TrackCount != 5 || status.ScanJobID != nil {
+		t.Fatalf("admin status = %d %+v, want 5 tracks and no scan", code, status)
+	}
+
+	// Only an admin may queue a scan; the member's request queues nothing.
+	h.as(h.member)
+	if code := h.send(t, http.MethodPost, "/api/v1/music/rescan", nil); code != http.StatusForbidden {
+		t.Fatalf("member rescan = %d, want 403", code)
+	}
+	status = music.StatusResult{}
+	if code := h.get(t, "/api/v1/music/status", &status); code != http.StatusOK || status.TrackCount != 3 || status.ScanJobID != nil {
+		t.Fatalf("member status = %d %+v, want 3 tracks and no scan", code, status)
+	}
+
+	h.as(h.admin)
+	var job jobutil.Job
+	if code := h.send(t, http.MethodPost, "/api/v1/music/rescan", &job); code != http.StatusAccepted {
+		t.Fatalf("admin rescan = %d, want 202", code)
+	}
+	if job.Kind != music.RescanKind || job.Status != jobutil.StatusPending {
+		t.Errorf("rescan queued %+v, want a pending %s job", job, music.RescanKind)
+	}
+
+	// Anyone's status names the scan in progress.
+	h.as(h.member)
+	status = music.StatusResult{}
+	if code := h.get(t, "/api/v1/music/status", &status); code != http.StatusOK || status.ScanJobID == nil || *status.ScanJobID != job.ID {
+		t.Errorf("status while scanning = %d %+v, want scan job %d", code, status, job.ID)
+	}
+}
+
+func TestGainRoute(t *testing.T) {
+	h := newMusicHarness(t)
+	write(t, h.files, "shared/song.flac", flacFile(10, nil, "TITLE=Song",
+		"REPLAYGAIN_TRACK_GAIN=-6.5 dB", "REPLAYGAIN_ALBUM_GAIN=-8 dB", "REPLAYGAIN_ALBUM_PEAK=0.9"))
+	write(t, h.files, "shared/plain.flac", flacFile(10, nil, "TITLE=Plain"))
+	write(t, h.files, "private/song.flac", flacFile(10, nil, "REPLAYGAIN_TRACK_GAIN=-1 dB"))
+	h.as(h.member)
+
+	var got music.GainResponse
+	if code := h.get(t, "/api/v1/music/gain?relPath=shared/song.flac", &got); code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	g := got.Gain
+	if g == nil || g.TrackGainDB == nil || *g.TrackGainDB != -6.5 || g.TrackPeak != nil ||
+		g.AlbumGainDB == nil || *g.AlbumGainDB != -8 || g.AlbumPeak == nil || *g.AlbumPeak != 0.9 {
+		t.Errorf("gain = %+v, want track -6.5 dB, no track peak, album -8 dB peak 0.9", g)
+	}
+
+	got = music.GainResponse{Gain: &music.Gain{}}
+	if code := h.get(t, "/api/v1/music/gain?relPath=shared/plain.flac", &got); code != http.StatusOK || got.Gain != nil {
+		t.Errorf("untagged: status %d, gain %+v; want 200 and null", code, got.Gain)
+	}
+
+	for query, want := range map[string]int{
+		"relPath=private/song.flac": http.StatusNotFound,
+		"relPath=shared/gone.flac":  http.StatusNotFound,
+		"relPath=shared/notes.txt":  http.StatusBadRequest,
+		"":                          http.StatusBadRequest,
+	} {
+		if code := h.get(t, "/api/v1/music/gain?"+query, nil); code != want {
+			t.Errorf("%q: status = %d, want %d", query, code, want)
+		}
 	}
 }
