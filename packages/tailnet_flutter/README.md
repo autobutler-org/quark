@@ -119,7 +119,8 @@ the `TunnelErrorCode`, and write your own copy for the user.
 ### Coming back to the foreground
 
 Call `tunnel.watchLifecycle` once. A phone suspends the node in the background;
-on return this keeps a node that still works and restarts one that does not. Set
+on return this keeps a node that still works and restarts one that does not. On a
+computer the same check runs when it wakes from sleep. Set
 `tunnel.healthProbe` to a cheap request to your upstream to have "still works"
 mean that it answers.
 

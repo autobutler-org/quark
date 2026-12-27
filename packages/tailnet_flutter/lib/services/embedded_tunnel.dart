@@ -212,7 +212,8 @@ class EmbeddedTunnel {
   /// not inherit the last one's node.
   Future<void> forget({String host = ''}) => _backend.forget(host: host);
 
-  /// Checks the node when the app comes back from the background (#3882).
+  /// Checks the node when the app comes back from the background (#3882), and
+  /// on a computer when it wakes from sleep (#5679).
   ///
   /// [onResume] is called as the check starts, with a future that completes
   /// once the node is known good or has been restarted, so the caller can

@@ -354,6 +354,7 @@ class TunnelBackend {
     if (_watching) return;
     _watching = true;
     WidgetsBinding.instance.addObserver(_lifecycle);
+    if (!Platform.isAndroid && !Platform.isIOS) _lifecycle.watchForWake();
   }
 }
 

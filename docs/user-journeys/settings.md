@@ -678,6 +678,8 @@ The Quark has at least one feature still in beta.
   device offer a switch that pauses or resumes remote access on this device only (worded **Remote access on this
   phone** on mobile and **Remote access on this computer** on Linux, macOS and
   Windows) alongside **Details for support**. A member reaches it there too.
+- On a computer, the connection is checked again within a few seconds of it waking from sleep, also with the window
+  left open (#5679). A laptop closed at home and opened somewhere else finds its Quark over remote access.
 
 ---
 

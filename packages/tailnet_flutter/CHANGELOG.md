@@ -22,6 +22,7 @@ First version meant for use outside Quark. The API may still change before 1.0.
   `TunnelStatus.errorCode`.
 - Run the node on macOS 13 and newer.
 - Run the node on Windows x64. Building there needs a MinGW-w64 `gcc`.
+- Check the node when a computer wakes from sleep.
 - `enroll` stops the node again when the enrollment cannot be saved.
 - Add `LICENSE`, `NOTICE` with the third-party licenses, and a runnable example.
 
