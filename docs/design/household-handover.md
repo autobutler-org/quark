@@ -80,6 +80,7 @@ What it prints:
 | Where it sits, and where the backup drives are kept | typed, or left as a line to fill in |
 | Where the sealed recovery phrase is kept, and whose it is | typed, or left as a line to fill in |
 | Whose name the internet contract, the internet box login and any custom domain are in | typed, or left as a line to fill in; never a password |
+| The away-from-home connection service, if it was changed from the default | typed, or left as a line to fill in; its name or web address, never a key |
 | The date it was printed | the device |
 
 The steps it prints:
@@ -98,7 +99,7 @@ The steps it prints:
 - anything from a vault
 - a two-factor secret or code
 - a one-time sign-in code, which is what **Connect a phone** shows
-- the remote access address or the household's remote access token
+- the remote access address, the household's remote access token, or a key for the connection service
 - the key to the backup drives
 
 The recovery phrase goes on separate paper, written by hand, in a sealed envelope kept with the will or in a safe.
@@ -181,6 +182,10 @@ Three things outside the Quark often are in one person's name, and the sheet lea
 internet contract, the login for the internet box, and, for a household that set up a custom domain (JN-ST-047), the
 account that pays for the domain. If the domain lapses, that address stops working and the app's own connection does
 not.
+
+A household can also move its Quark to another connection service (JN-ST-058). The sheet has an optional line for that
+service's name or web address, so the family knows who to ask when away-from-home access stops. It is not a secret, and
+the key that joins the service never goes on the sheet.
 
 ## Deliberately not covered
 

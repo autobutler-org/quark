@@ -555,8 +555,9 @@ changes there apply to the whole household (#5166). Folder access is still set f
 3. If there is only one active admin, read the notice and optionally tap **Name a second adult** to return to the
    **People** list.
 4. Fill in any of the optional notes (where this Quark sits, where the backup drives are kept, where the sealed
-   recovery phrase is kept and whose it is, and whose name the internet contract, internet box login, and any custom
-   domain are in) or leave them blank to fill in by hand.
+   recovery phrase is kept and whose it is, whose name the internet contract, internet box login, and any custom
+   domain are in, and the away-from-home connection service if it was changed (JN-ST-058)) or leave them blank to fill
+   in by hand.
 5. Tap **Print**.
 
 **Expected result:**
@@ -582,7 +583,7 @@ changes there apply to the whole household (#5166). Folder access is still set f
 - Keys: `household_sheet_tile`, `household_sheet_one_admin_notice`, `household_sheet_name_second_adult`,
   `household_sheet_quark_location`, `household_sheet_backup_drives`, `household_sheet_recovery_phrase`,
   `household_sheet_internet_contract`, `household_sheet_internet_box`, `household_sheet_custom_domain`,
-  `household_sheet_cancel`, `household_sheet_print`, `household_sheet_retry`.
+  `household_sheet_connection_service`, `household_sheet_cancel`, `household_sheet_print`, `household_sheet_retry`.
 
 ---
 

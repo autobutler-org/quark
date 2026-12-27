@@ -24,7 +24,7 @@ flowchart LR
 
     web -- "HTTPS / WSS :443" --> bin
     mobile -- "HTTPS / WSS" --> bin
-    mobile -. remote .-> tailnet -. tsnet proxy .-> bin
+    mobile -. remote .-> tailnet -. host tailscaled .-> bin
     bin --> postgres
     bin --> disk
 ```
