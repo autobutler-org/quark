@@ -73,17 +73,92 @@ void main() {
     matching: matching,
   );
 
+  final defaultMessages = messages;
+
+  Future<void> pumpList(
+    WidgetTester tester, {
+    List<ChatMessageItem>? messages,
+    bool isLoading = false,
+    String? error,
+    bool hasMore = false,
+    VoidCallback? onLoadOlder,
+    Set<ChatPermission>? permissions,
+    String? currentUserId,
+    List<String> mentionNames = const [],
+    String? currentUserName,
+    Set<String> mentionEveryoneAuthorIds = const {},
+    ValueChanged<String>? onCopy,
+    ValueChanged<String>? onReply,
+    ValueChanged<String>? onForward,
+    ValueChanged<String>? onToggleSaved,
+    String? jumpToId,
+    VoidCallback? onJumped,
+    ValueChanged<String>? onOpenBranch,
+    bool isBranch = false,
+    ValueChanged<String>? onEdit,
+    ValueChanged<String>? onDelete,
+    void Function(String messageId, String emoji)? onReact,
+    Future<String?> Function(BuildContext context, String messageId)?
+    pickMoreEmoji,
+    ValueChanged<Uri>? onOpenLink,
+    void Function(String messageId, ChatAttachmentItem attachment)?
+    onOpenAttachment,
+    VoidCallback? onEncryptionHelp,
+    ValueChanged<bool>? onAtBottomChanged,
+    Widget Function(BuildContext context, String userId)? avatarBuilder,
+    ScrollController? controller,
+    Size size = wideViewport,
+    Brightness brightness = Brightness.dark,
+    ThemeData? theme,
+  }) => pumpAt(
+    tester,
+    QuarkMessageList(
+      messages: messages ?? defaultMessages,
+      isLoading: isLoading,
+      error: error,
+      hasMore: hasMore,
+      onLoadOlder: onLoadOlder,
+      permissions: permissions,
+      currentUserId: currentUserId,
+      mentionNames: mentionNames,
+      currentUserName: currentUserName,
+      mentionEveryoneAuthorIds: mentionEveryoneAuthorIds,
+      onCopy: onCopy,
+      onReply: onReply,
+      onForward: onForward,
+      onToggleSaved: onToggleSaved,
+      jumpToId: jumpToId,
+      onJumped: onJumped,
+      onOpenBranch: onOpenBranch,
+      isBranch: isBranch,
+      onEdit: onEdit,
+      onDelete: onDelete,
+      onReact: onReact,
+      pickMoreEmoji: pickMoreEmoji,
+      onOpenLink: onOpenLink,
+      onOpenAttachment: onOpenAttachment,
+      onEncryptionHelp: onEncryptionHelp,
+      onAtBottomChanged: onAtBottomChanged,
+      avatarBuilder: avatarBuilder,
+      controller: controller,
+    ),
+    size: size,
+    brightness: brightness,
+    theme: theme,
+  );
+
   testWidgets('shows a spinner while the first page loads', (tester) async {
-    await pumpAt(tester, const QuarkMessageList(messages: [], isLoading: true));
+    await pumpList(tester, messages: const [], isLoading: true);
 
     expect(find.byType(QuarkLoader), findsOneWidget);
     expect(find.text('No messages yet'), findsNothing);
   });
 
   testWidgets('renders the error the caller handed it', (tester) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      const QuarkMessageList(messages: [], error: "Couldn't load messages."),
+      messages: const [],
+      error: "Couldn't load messages.",
     );
 
     expect(find.text("Couldn't load messages."), findsOneWidget);
@@ -93,13 +168,11 @@ void main() {
 
   testWidgets('retries the first page after it fails', (tester) async {
     final events = <String>[];
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: const [],
-        error: "Couldn't load messages.",
-        onLoadOlder: () => events.add('load'),
-      ),
+      messages: const [],
+      error: "Couldn't load messages.",
+      onLoadOlder: () => events.add('load'),
     );
 
     await tester.tap(find.byKey(const ValueKey('message_list_retry')));
@@ -109,23 +182,24 @@ void main() {
   });
 
   testWidgets('offers no retry when the caller cannot load', (tester) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      const QuarkMessageList(messages: [], error: "Couldn't load messages."),
+      messages: const [],
+      error: "Couldn't load messages.",
     );
 
     expect(find.byKey(const ValueKey('message_list_retry')), findsNothing);
   });
 
   testWidgets('says so when the channel is empty', (tester) async {
-    await pumpAt(tester, const QuarkMessageList(messages: []));
+    await pumpList(tester, messages: const []);
 
     expect(find.text('No messages yet'), findsOneWidget);
     expect(find.byType(QuarkLoader), findsNothing);
   });
 
   testWidgets('draws the newest message at the bottom', (tester) async {
-    await pumpAt(tester, QuarkMessageList(messages: messages));
+    await pumpList(tester);
 
     final newest = tester.getTopLeft(find.byKey(const ValueKey('message_m6')));
     final oldest = tester.getTopLeft(find.byKey(const ValueKey('message_m1')));
@@ -136,15 +210,12 @@ void main() {
     tester,
   ) async {
     final avatars = <String>[];
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: messages,
-        avatarBuilder: (context, userId) {
-          avatars.add(userId);
-          return const SizedBox();
-        },
-      ),
+      avatarBuilder: (context, userId) {
+        avatars.add(userId);
+        return const SizedBox();
+      },
     );
 
     // m1 starts ada's run, m2 joins it. The system line m3 breaks runs, so
@@ -165,14 +236,12 @@ void main() {
   });
 
   testWidgets('starts a new header after five quiet minutes', (tester) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          msg('b', day1.add(const Duration(minutes: 6))),
-          msg('a', day1),
-        ],
-      ),
+      messages: [
+        msg('b', day1.add(const Duration(minutes: 6))),
+        msg('a', day1),
+      ],
     );
 
     expect(inMessage('a', find.text('Ada')), findsOneWidget);
@@ -186,18 +255,16 @@ void main() {
     tester,
     size,
   ) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          msg('c', day1.add(const Duration(minutes: 2)), body: 'three'),
-          msg('b', day1.add(const Duration(minutes: 1)), body: 'two'),
-          msg('a', day1, body: 'one'),
-        ],
-        onCopy: (_) {},
-        onDelete: (_) {},
-        onReact: (_, _) {},
-      ),
+      messages: [
+        msg('c', day1.add(const Duration(minutes: 2)), body: 'three'),
+        msg('b', day1.add(const Duration(minutes: 1)), body: 'two'),
+        msg('a', day1, body: 'one'),
+      ],
+      onCopy: (_) {},
+      onDelete: (_) {},
+      onReact: (_, _) {},
       size: size,
     );
 
@@ -209,20 +276,18 @@ void main() {
   });
 
   testWidgets('draws the special lines their own way', (tester) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          msg(
-            'u',
-            day2.add(const Duration(minutes: 3)),
-            kind: ChatMessageKind.system,
-            body: 'Eve joined',
-            isUnverified: true,
-          ),
-          ...messages,
-        ],
-      ),
+      messages: [
+        msg(
+          'u',
+          day2.add(const Duration(minutes: 3)),
+          kind: ChatMessageKind.system,
+          body: 'Eve joined',
+          isUnverified: true,
+        ),
+        ...messages,
+      ],
     );
 
     expect(
@@ -253,19 +318,17 @@ void main() {
   });
 
   testWidgets('unverified lines take the warning color', (tester) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          msg(
-            'u',
-            day1,
-            kind: ChatMessageKind.system,
-            body: 'Eve joined',
-            isUnverified: true,
-          ),
-        ],
-      ),
+      messages: [
+        msg(
+          'u',
+          day1,
+          kind: ChatMessageKind.system,
+          body: 'Eve joined',
+          isUnverified: true,
+        ),
+      ],
     );
 
     final text = tester.widget<Text>(find.text('Eve joined (unverified)'));
@@ -274,13 +337,10 @@ void main() {
 
   testWidgets('asks for older messages from the load button', (tester) async {
     final events = <String>[];
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: messages,
-        hasMore: true,
-        onLoadOlder: () => events.add('older'),
-      ),
+      hasMore: true,
+      onLoadOlder: () => events.add('older'),
     );
 
     await tester.tap(find.byKey(const ValueKey('message_list_load_older')));
@@ -292,10 +352,7 @@ void main() {
   testWidgets('shows progress at the top while older ones load', (
     tester,
   ) async {
-    await pumpAt(
-      tester,
-      QuarkMessageList(messages: messages, hasMore: true, isLoading: true),
-    );
+    await pumpList(tester, hasMore: true, isLoading: true);
 
     expect(find.byType(QuarkLoader), findsOneWidget);
     expect(find.byKey(const ValueKey('message_list_load_older')), findsNothing);
@@ -304,14 +361,11 @@ void main() {
 
   testWidgets('retries older messages after an error', (tester) async {
     final events = <String>[];
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: messages,
-        hasMore: true,
-        error: "Couldn't load older messages.",
-        onLoadOlder: () => events.add('older'),
-      ),
+      hasMore: true,
+      error: "Couldn't load older messages.",
+      onLoadOlder: () => events.add('older'),
     );
 
     expect(find.text("Couldn't load older messages."), findsOneWidget);
@@ -324,7 +378,7 @@ void main() {
   testWidgets('offers nothing older at the start of the channel', (
     tester,
   ) async {
-    await pumpAt(tester, QuarkMessageList(messages: messages));
+    await pumpList(tester);
 
     expect(find.byKey(const ValueKey('message_list_load_older')), findsNothing);
     expect(find.byKey(const ValueKey('message_list_retry')), findsNothing);
@@ -342,13 +396,11 @@ void main() {
           author: i.isEven ? 'ada' : 'bob',
         ),
     ];
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: many,
-        hasMore: true,
-        onLoadOlder: () => asked++,
-      ),
+      messages: many,
+      hasMore: true,
+      onLoadOlder: () => asked++,
     );
     expect(asked, 0);
 
@@ -385,10 +437,7 @@ void main() {
       tester,
     ) async {
       final copied = <String>[];
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: messages, onCopy: copied.add),
-      );
+      await pumpList(tester, onCopy: copied.add);
       expect(find.byType(SelectionArea), findsNothing);
 
       await tester.longPress(key('message_body_m4'));
@@ -409,19 +458,17 @@ void main() {
       tester,
     ) async {
       final edited = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            msg('u1', day2, author: 'ada', body: 'garbled', isUnverified: true),
-            ...messages,
-          ],
-          currentUserId: 'ada',
-          // Every permission still grants no edit of someone else's.
-          permissions: ChatPermission.values.toSet(),
-          onCopy: (_) {},
-          onEdit: edited.add,
-        ),
+        messages: [
+          msg('u1', day2, author: 'ada', body: 'garbled', isUnverified: true),
+          ...messages,
+        ],
+        currentUserId:
+            'ada', // Every permission still grants no edit of someone else's.
+        permissions: ChatPermission.values.toSet(),
+        onCopy: (_) {},
+        onEdit: edited.add,
       );
 
       Future<bool> offersEdit(String id) async {
@@ -445,21 +492,19 @@ void main() {
     });
 
     testWidgets('an edited message says so under its body', (tester) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            ChatMessageItem(
-              id: 'e1',
-              authorId: 'ada',
-              authorName: 'Ada',
-              sentAt: day2,
-              body: 'Dinner at 6, traffic',
-              isEdited: true,
-            ),
-            ...messages,
-          ],
-        ),
+        messages: [
+          ChatMessageItem(
+            id: 'e1',
+            authorId: 'ada',
+            authorName: 'Ada',
+            sentAt: day2,
+            body: 'Dinner at 6, traffic',
+            isEdited: true,
+          ),
+          ...messages,
+        ],
       );
 
       expect(key('message_edited_e1'), findsOneWidget);
@@ -471,14 +516,11 @@ void main() {
     ) async {
       final replied = <String>[];
       Future<bool> offersReply(Set<ChatPermission> permissions) async {
-        await pumpAt(
+        await pumpList(
           tester,
-          QuarkMessageList(
-            messages: messages,
-            permissions: permissions,
-            onCopy: (_) {},
-            onReply: replied.add,
-          ),
+          permissions: permissions,
+          onCopy: (_) {},
+          onReply: replied.add,
         );
         await tester.longPress(key('message_body_m4'));
         await tester.pumpAndSettle();
@@ -504,33 +546,31 @@ void main() {
     });
 
     testWidgets('a reply quotes its message, or a placeholder', (tester) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            ChatMessageItem(
-              id: 'r2',
-              authorId: 'bob',
-              authorName: 'Bob',
-              sentAt: day2.add(const Duration(minutes: 40)),
-              body: 'it was deleted?',
-              quote: const ChatQuoteItem(messageId: 'm6', authorName: 'Ada'),
+        messages: [
+          ChatMessageItem(
+            id: 'r2',
+            authorId: 'bob',
+            authorName: 'Bob',
+            sentAt: day2.add(const Duration(minutes: 40)),
+            body: 'it was deleted?',
+            quote: const ChatQuoteItem(messageId: 'm6', authorName: 'Ada'),
+          ),
+          ChatMessageItem(
+            id: 'r1',
+            authorId: 'bob',
+            authorName: 'Bob',
+            sentAt: day2.add(const Duration(minutes: 30)),
+            body: 'yes, 10am',
+            quote: const ChatQuoteItem(
+              messageId: 'm2',
+              authorName: 'Ada',
+              text: 'still me',
             ),
-            ChatMessageItem(
-              id: 'r1',
-              authorId: 'bob',
-              authorName: 'Bob',
-              sentAt: day2.add(const Duration(minutes: 30)),
-              body: 'yes, 10am',
-              quote: const ChatQuoteItem(
-                messageId: 'm2',
-                authorName: 'Ada',
-                text: 'still me',
-              ),
-            ),
-            ...messages,
-          ],
-        ),
+          ),
+          ...messages,
+        ],
       );
 
       expect(
@@ -570,7 +610,7 @@ void main() {
         for (var i = 59; i >= 0; i--)
           msg('$i', day1.add(Duration(minutes: i)), body: 'line $i'),
       ];
-      await pumpAt(tester, QuarkMessageList(messages: many));
+      await pumpList(tester, messages: many);
       expect(key('message_body_3'), findsNothing);
 
       await tester.tap(key('message_quote_reply'));
@@ -623,12 +663,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpAt(
-        tester,
-        theme: pointer,
-        QuarkMessageList(messages: messages, onCopy: (_) {}),
-        size: size,
-      );
+      await pumpList(tester, onCopy: (_) {}, theme: pointer, size: size);
 
       final at = tester.getCenter(key('message_body_m2'));
       await tester.tapAt(at, buttons: kSecondaryButton);
@@ -642,11 +677,7 @@ void main() {
 
     testWidgets('the menu button opens it from the keyboard', (tester) async {
       final copied = <String>[];
-      await pumpAt(
-        tester,
-        theme: pointer,
-        QuarkMessageList(messages: messages, onCopy: copied.add),
-      );
+      await pumpList(tester, onCopy: copied.add, theme: pointer);
 
       Focus.of(
         tester.element(find.byIcon(QuarkIcons.more_vert).first),
@@ -667,14 +698,11 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.member.permissions,
+        onReact: (_, _) {},
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.member.permissions,
-          onReact: (_, _) {},
-        ),
         size: size,
       );
       Finder glyph(String id) =>
@@ -694,14 +722,11 @@ void main() {
       tester,
     ) async {
       final events = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.member.permissions,
+        onReact: (id, emoji) => events.add('$id $emoji'),
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.member.permissions,
-          onReact: (id, emoji) => events.add('$id $emoji'),
-        ),
       );
 
       await tester.tap(key('message_menu_m4'));
@@ -722,14 +747,11 @@ void main() {
       tester,
     ) async {
       final events = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.member.permissions,
+        onReact: (id, emoji) => events.add('$id $emoji'),
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.member.permissions,
-          onReact: (id, emoji) => events.add('$id $emoji'),
-        ),
       );
 
       await tester.tap(key('message_menu_m4'));
@@ -772,15 +794,12 @@ void main() {
     testWidgets('a viewer without add_reactions gets no Add reaction', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.viewer.permissions,
+        onCopy: (_) {},
+        onReact: (_, _) {},
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.viewer.permissions,
-          onCopy: (_) {},
-          onReact: (_, _) {},
-        ),
       );
 
       await tester.tap(key('message_menu_m4'));
@@ -791,15 +810,12 @@ void main() {
 
     testWidgets('a moderator may delete any text message', (tester) async {
       final deleted = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.moderator.permissions,
+        currentUserId: 'ada',
+        onDelete: deleted.add,
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.moderator.permissions,
-          currentUserId: 'ada',
-          onDelete: deleted.add,
-        ),
       );
 
       expect(await offersDelete(tester, 'm2'), isTrue);
@@ -819,16 +835,13 @@ void main() {
     testWidgets('without delete_messages only the author may delete', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.member.permissions,
+        currentUserId: 'ada',
+        onCopy: (_) {},
+        onDelete: (_) {},
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.member.permissions,
-          currentUserId: 'ada',
-          onCopy: (_) {},
-          onDelete: (_) {},
-        ),
       );
 
       expect(await offersDelete(tester, 'm2'), isTrue);
@@ -838,16 +851,13 @@ void main() {
     testWidgets('a viewer sees no delete on anyone else\'s message', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.viewer.permissions,
+        currentUserId: 'cy',
+        onCopy: (_) {},
+        onDelete: (_) {},
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.viewer.permissions,
-          currentUserId: 'cy',
-          onCopy: (_) {},
-          onDelete: (_) {},
-        ),
       );
 
       expect(await offersDelete(tester, 'm2'), isFalse);
@@ -857,17 +867,14 @@ void main() {
     testWidgets('deleted, waiting and system lines have no menu', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
+        permissions: ChatPermissionPreset.owner.permissions,
+        currentUserId: 'ada',
+        onCopy: (_) {},
+        onDelete: (_) {},
+        onReact: (_, _) {},
         theme: pointer,
-        QuarkMessageList(
-          messages: messages,
-          permissions: ChatPermissionPreset.owner.permissions,
-          currentUserId: 'ada',
-          onCopy: (_) {},
-          onDelete: (_) {},
-          onReact: (_, _) {},
-        ),
       );
 
       for (final id in ['m3', 'm5', 'm6']) {
@@ -902,10 +909,7 @@ void main() {
           .where((paragraph) => paragraph.selections.isNotEmpty);
 
       testWidgets('dragging the mouse selects message text', (tester) async {
-        await pumpAt(
-          tester,
-          QuarkMessageList(messages: linked, onCopy: (_) {}),
-        );
+        await pumpList(tester, messages: linked, onCopy: (_) {});
         expect(selected(tester), isEmpty);
 
         final body = tester.getRect(key('message_body_m1'));
@@ -930,10 +934,7 @@ void main() {
         tester,
       ) async {
         final copied = <String>[];
-        await pumpAt(
-          tester,
-          QuarkMessageList(messages: linked, onCopy: copied.add),
-        );
+        await pumpList(tester, messages: linked, onCopy: copied.add);
 
         await tester.tap(
           key('message_body_m1'),
@@ -949,10 +950,7 @@ void main() {
       }, variant: desktop);
 
       testWidgets('a long press is not the menu\'s', (tester) async {
-        await pumpAt(
-          tester,
-          QuarkMessageList(messages: linked, onCopy: (_) {}),
-        );
+        await pumpList(tester, messages: linked, onCopy: (_) {});
 
         await tester.longPress(key('message_body_m1'));
         await tester.pumpAndSettle();
@@ -965,10 +963,7 @@ void main() {
       // action, so text under one cannot be selected or deselected.
       testWidgets('a message is not announced as clickable', (tester) async {
         final semantics = tester.ensureSemantics();
-        await pumpAt(
-          tester,
-          QuarkMessageList(messages: messages, onCopy: (_) {}),
-        );
+        await pumpList(tester, onCopy: (_) {});
 
         SemanticsNode? node = tester.getSemantics(find.text('morning'));
         while (node != null) {
@@ -1052,17 +1047,15 @@ void main() {
           tester,
         ) async {
           final semantics = tester.ensureSemantics();
-          await pumpAt(
+          await pumpList(
             tester,
-            QuarkMessageList(
-              messages: [item],
-              permissions: ChatPermissionPreset.moderator.permissions,
-              currentUserId: 'ada',
-              onReact: (_, _) {},
-              onOpenLink: (_) {},
-              onOpenAttachment: (_, _) {},
-              onOpenBranch: (_) {},
-            ),
+            messages: [item],
+            permissions: ChatPermissionPreset.moderator.permissions,
+            currentUserId: 'ada',
+            onReact: (_, _) {},
+            onOpenLink: (_) {},
+            onOpenAttachment: (_, _) {},
+            onOpenBranch: (_) {},
           );
 
           SemanticsNode? node = tester.getSemantics(find.text('plain words'));
@@ -1080,18 +1073,16 @@ void main() {
 
       testWidgets('only the reaction itself answers a click', (tester) async {
         final reacted = <String>[];
-        await pumpAt(
+        await pumpList(
           tester,
-          QuarkMessageList(
-            messages: [
-              withPart(
-                reactions: const [
-                  ChatReactionItem(emoji: '👍', count: 1, reactedByMe: false),
-                ],
-              ),
-            ],
-            onReact: (_, emoji) => reacted.add(emoji),
-          ),
+          messages: [
+            withPart(
+              reactions: const [
+                ChatReactionItem(emoji: '👍', count: 1, reactedByMe: false),
+              ],
+            ),
+          ],
+          onReact: (_, emoji) => reacted.add(emoji),
         );
         final chip = tester.getRect(
           find.byKey(const ValueKey('message_reaction_p1_👍')),
@@ -1111,10 +1102,7 @@ void main() {
         tester,
       ) async {
         final opened = <Uri>[];
-        await pumpAt(
-          tester,
-          QuarkMessageList(messages: linked, onOpenLink: opened.add),
-        );
+        await pumpList(tester, messages: linked, onOpenLink: opened.add);
         expect(find.byType(SelectionArea), findsOneWidget);
 
         await tester.tapOnText(find.textRange.ofSubstring('https://a.com/x'));
@@ -1126,19 +1114,17 @@ void main() {
       testWidgets('a double-click opens a link once', (tester) async {
         final opened = <Uri>[];
         final link = Uri.parse('https://a.com/x');
-        await pumpAt(
+        await pumpList(
           tester,
-          QuarkMessageList(
-            messages: [
-              msg(
-                'm1',
-                day1,
-                body: 'see https://a.com/x',
-                linkPreview: ChatLinkPreviewItem(url: link, title: 'A page'),
-              ),
-            ],
-            onOpenLink: opened.add,
-          ),
+          messages: [
+            msg(
+              'm1',
+              day1,
+              body: 'see https://a.com/x',
+              linkPreview: ChatLinkPreviewItem(url: link, title: 'A page'),
+            ),
+          ],
+          onOpenLink: opened.add,
         );
         final text = tester.getRect(key('message_body_m1')).centerRight;
 
@@ -1193,7 +1179,7 @@ void main() {
         testWidgets('a double-click on blank space selects nothing', (
           tester,
         ) async {
-          await pumpAt(tester, QuarkMessageList(messages: items));
+          await pumpList(tester, messages: items);
           final first = tester.getRect(key('message_body_m1'));
           final second = tester.getRect(key('message_body_m2'));
           final blanks = {
@@ -1215,7 +1201,7 @@ void main() {
         testWidgets('a double-click selects a word and a click clears it', (
           tester,
         ) async {
-          await pumpAt(tester, QuarkMessageList(messages: items));
+          await pumpList(tester, messages: items);
           final body = tester.getRect(key('message_body_m1'));
 
           for (final (at, word) in [
@@ -1239,7 +1225,7 @@ void main() {
         testWidgets('a drag from blank space selects across messages', (
           tester,
         ) async {
-          await pumpAt(tester, QuarkMessageList(messages: items));
+          await pumpList(tester, messages: items);
           final gesture = await tester.startGesture(
             tester.getRect(key('message_body_m1')).topLeft - const Offset(9, 0),
             kind: PointerDeviceKind.mouse,
@@ -1502,15 +1488,12 @@ void main() {
   });
 
   testWidgets('a delegated manager gets the not-a-member pane', (tester) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: messages,
-        isLoading: true,
-        permissions: const {ChatPermission.manageMembers},
-        currentUserId: 'ada',
-        onDelete: (_) {},
-      ),
+      isLoading: true,
+      permissions: const {ChatPermission.manageMembers},
+      currentUserId: 'ada',
+      onDelete: (_) {},
     );
 
     expect(
@@ -1528,21 +1511,19 @@ void main() {
     tester,
     size,
   ) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          for (var i = 999; i >= 0; i--)
-            msg(
-              '$i',
-              day1.add(Duration(minutes: i * 3)),
-              author: i % 3 == 0 ? 'ada' : 'bob',
-              body: i.isEven ? 'x' * 500 : 'word ' * 80,
-            ),
-        ],
-        permissions: ChatPermissionPreset.owner.permissions,
-        onDelete: (_) {},
-      ),
+      messages: [
+        for (var i = 999; i >= 0; i--)
+          msg(
+            '$i',
+            day1.add(Duration(minutes: i * 3)),
+            author: i % 3 == 0 ? 'ada' : 'bob',
+            body: i.isEven ? 'x' * 500 : 'word ' * 80,
+          ),
+      ],
+      permissions: ChatPermissionPreset.owner.permissions,
+      onDelete: (_) {},
       size: size,
     );
     expect(tester.takeException(), isNull);
@@ -1572,7 +1553,7 @@ void main() {
     ];
 
     testWidgets('shows each emoji with its count', (tester) async {
-      await pumpAt(tester, QuarkMessageList(messages: reacted));
+      await pumpList(tester, messages: reacted);
 
       expect(inMessage('r1', find.text('👍 3')), findsOneWidget);
       expect(inMessage('r1', find.text('😂 1')), findsOneWidget);
@@ -1596,13 +1577,11 @@ void main() {
       tester,
     ) async {
       final events = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: reacted,
-          permissions: ChatPermissionPreset.member.permissions,
-          onReact: (id, emoji) => events.add('$id $emoji'),
-        ),
+        messages: reacted,
+        permissions: ChatPermissionPreset.member.permissions,
+        onReact: (id, emoji) => events.add('$id $emoji'),
       );
 
       await tester.tap(find.byKey(const ValueKey('message_reaction_r1_👍')));
@@ -1621,13 +1600,11 @@ void main() {
       tester,
     ) async {
       final events = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: reacted,
-          permissions: ChatPermissionPreset.member.permissions,
-          onReact: (id, emoji) => events.add('$id $emoji'),
-        ),
+        messages: reacted,
+        permissions: ChatPermissionPreset.member.permissions,
+        onReact: (id, emoji) => events.add('$id $emoji'),
       );
 
       await tester.tap(find.byKey(const ValueKey('message_react_r1')));
@@ -1656,17 +1633,15 @@ void main() {
     ) async {
       final events = <String>[];
       var calls = 0;
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: reacted,
-          permissions: ChatPermissionPreset.member.permissions,
-          onReact: (id, emoji) => events.add('$id $emoji'),
-          pickMoreEmoji: (context, id) async {
-            calls += 1;
-            return calls == 1 ? null : '🦄';
-          },
-        ),
+        messages: reacted,
+        permissions: ChatPermissionPreset.member.permissions,
+        onReact: (id, emoji) => events.add('$id $emoji'),
+        pickMoreEmoji: (context, id) async {
+          calls += 1;
+          return calls == 1 ? null : '🦄';
+        },
       );
 
       await tester.tap(find.byKey(const ValueKey('message_react_r1')));
@@ -1692,13 +1667,11 @@ void main() {
       size,
     ) async {
       final events = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: reacted,
-          permissions: ChatPermissionPreset.member.permissions,
-          onReact: (id, emoji) => events.add('$id $emoji'),
-        ),
+        messages: reacted,
+        permissions: ChatPermissionPreset.member.permissions,
+        onReact: (id, emoji) => events.add('$id $emoji'),
         size: size,
       );
       final handle = tester.ensureSemantics();
@@ -1720,13 +1693,11 @@ void main() {
       tester,
     ) async {
       final events = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: reacted,
-          permissions: ChatPermissionPreset.viewer.permissions,
-          onReact: (id, emoji) => events.add('$id $emoji'),
-        ),
+        messages: reacted,
+        permissions: ChatPermissionPreset.viewer.permissions,
+        onReact: (id, emoji) => events.add('$id $emoji'),
       );
 
       expect(find.byKey(const ValueKey('message_react_r1')), findsNothing);
@@ -1741,10 +1712,7 @@ void main() {
       addTearDown(
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: reacted, onReact: (_, _) {}),
-      );
+      await pumpList(tester, messages: reacted, onReact: (_, _) {});
 
       await tester.tap(find.byKey(const ValueKey('message_react_r1')));
       await tester.pump();
@@ -1856,9 +1824,10 @@ void main() {
       testWidgets('$label: a link takes the primary color and an underline', (
         tester,
       ) async {
-        await pumpAt(
+        await pumpList(
           tester,
-          QuarkMessageList(messages: linked, onOpenLink: (_) {}),
+          messages: linked,
+          onOpenLink: (_) {},
           brightness: brightness,
         );
 
@@ -1885,10 +1854,7 @@ void main() {
       tester,
     ) async {
       final opened = <Uri>[];
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: linked, onOpenLink: opened.add),
-      );
+      await pumpList(tester, messages: linked, onOpenLink: opened.add);
 
       await tester.tapOnText(find.textRange.ofSubstring(first));
       await tester.pump();
@@ -1910,25 +1876,23 @@ void main() {
       size,
     ) async {
       final opened = <Uri>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            ChatMessageItem(
-              id: 'p1',
-              authorId: '1',
-              authorName: 'ada',
-              sentAt: day1,
-              body: 'read https://news.example.com/a',
-              linkPreview: ChatLinkPreviewItem(
-                url: Uri.parse('https://news.example.com/a'),
-                title: 'A headline ' * 30,
-                siteName: 'Example News',
-              ),
+        messages: [
+          ChatMessageItem(
+            id: 'p1',
+            authorId: '1',
+            authorName: 'ada',
+            sentAt: day1,
+            body: 'read https://news.example.com/a',
+            linkPreview: ChatLinkPreviewItem(
+              url: Uri.parse('https://news.example.com/a'),
+              title: 'A headline ' * 30,
+              siteName: 'Example News',
             ),
-          ],
-          onOpenLink: opened.add,
-        ),
+          ),
+        ],
+        onOpenLink: opened.add,
         size: size,
       );
 
@@ -1944,16 +1908,11 @@ void main() {
       tester,
     ) async {
       final opened = <Uri>[];
-      await pumpAt(
+      await pumpList(tester, messages: linked, onOpenLink: opened.add);
+      await pumpList(
         tester,
-        QuarkMessageList(messages: linked, onOpenLink: opened.add),
-      );
-      await pumpAt(
-        tester,
-        QuarkMessageList(
-          messages: [msg('l1', day1, body: 'now http://c.net')],
-          onOpenLink: opened.add,
-        ),
+        messages: [msg('l1', day1, body: 'now http://c.net')],
+        onOpenLink: opened.add,
       );
 
       await tester.tapOnText(find.textRange.ofSubstring('http://c.net'));
@@ -1962,7 +1921,7 @@ void main() {
     });
 
     testWidgets('draws no link the caller cannot open', (tester) async {
-      await pumpAt(tester, QuarkMessageList(messages: linked));
+      await pumpList(tester, messages: linked);
 
       final body = find.byKey(const ValueKey('message_body_l1'));
       final rich = tester.widget<RichText>(
@@ -1980,12 +1939,10 @@ void main() {
       tester,
     ) async {
       final opened = <Uri>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [msg('l1', day1, body: 'see $first', isUnverified: true)],
-          onOpenLink: opened.add,
-        ),
+        messages: [msg('l1', day1, body: 'see $first', isUnverified: true)],
+        onOpenLink: opened.add,
       );
 
       final text = tester.widget<Text>(find.text('see $first'));
@@ -1997,14 +1954,12 @@ void main() {
     });
 
     testWidgets('a system line keeps its address plain', (tester) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            msg('l1', day1, body: 'see $first', kind: ChatMessageKind.system),
-          ],
-          onOpenLink: (_) {},
-        ),
+        messages: [
+          msg('l1', day1, body: 'see $first', kind: ChatMessageKind.system),
+        ],
+        onOpenLink: (_) {},
       );
 
       expect(find.byKey(const ValueKey('message_body_l1')), findsNothing);
@@ -2017,22 +1972,20 @@ void main() {
     ) async {
       final long = 'https://a.com/${'segment-' * 80}end';
       final opened = <Uri>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            msg('l2', day1.add(const Duration(minutes: 1)), body: long),
-            msg(
-              'l1',
-              day1,
-              body: 'one\ntwo $first\n\nthree ${'word ' * 60}$second',
-            ),
-          ],
-          permissions: ChatPermissionPreset.owner.permissions,
-          onDelete: (_) {},
-          onReact: (_, _) {},
-          onOpenLink: opened.add,
-        ),
+        messages: [
+          msg('l2', day1.add(const Duration(minutes: 1)), body: long),
+          msg(
+            'l1',
+            day1,
+            body: 'one\ntwo $first\n\nthree ${'word ' * 60}$second',
+          ),
+        ],
+        permissions: ChatPermissionPreset.owner.permissions,
+        onDelete: (_) {},
+        onReact: (_, _) {},
+        onOpenLink: opened.add,
         size: size,
       );
 
@@ -2049,24 +2002,22 @@ void main() {
   // them; other system lines don't.
   testWidgets('encryption and unverified lines offer help', (tester) async {
     final asked = <String>[];
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          msg('u', day2, kind: ChatMessageKind.system, isUnverified: true),
-          ChatMessageItem(
-            id: 'k',
-            authorId: 'ada',
-            authorName: 'Ada',
-            sentAt: day1.add(const Duration(minutes: 1)),
-            body: 'Ada set up encryption for this channel',
-            kind: ChatMessageKind.system,
-            isEncryptionEvent: true,
-          ),
-          msg('j', day1, kind: ChatMessageKind.system, body: 'Bob joined'),
-        ],
-        onEncryptionHelp: () => asked.add('help'),
-      ),
+      messages: [
+        msg('u', day2, kind: ChatMessageKind.system, isUnverified: true),
+        ChatMessageItem(
+          id: 'k',
+          authorId: 'ada',
+          authorName: 'Ada',
+          sentAt: day1.add(const Duration(minutes: 1)),
+          body: 'Ada set up encryption for this channel',
+          kind: ChatMessageKind.system,
+          isEncryptionEvent: true,
+        ),
+        msg('j', day1, kind: ChatMessageKind.system, body: 'Bob joined'),
+      ],
+      onEncryptionHelp: () => asked.add('help'),
     );
 
     expect(find.byKey(const ValueKey('message_help_j')), findsNothing);
@@ -2082,13 +2033,11 @@ void main() {
   });
 
   testWidgets('without onEncryptionHelp no line offers help', (tester) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          msg('u', day2, kind: ChatMessageKind.system, isUnverified: true),
-        ],
-      ),
+      messages: [
+        msg('u', day2, kind: ChatMessageKind.system, isUnverified: true),
+      ],
     );
 
     expect(find.byKey(const ValueKey('message_help_u')), findsNothing);
@@ -2100,12 +2049,10 @@ void main() {
     tester,
   ) async {
     final reports = <bool>[];
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [msg('m1', day1)],
-        onAtBottomChanged: reports.add,
-      ),
+      messages: [msg('m1', day1)],
+      onAtBottomChanged: reports.add,
     );
 
     // No scroll happened: this is the first layout's metrics alone.
@@ -2117,16 +2064,14 @@ void main() {
     final reports = <bool>[];
     final controller = ScrollController();
     addTearDown(controller.dispose);
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          for (var i = 200; i > 0; i--)
-            msg('m$i', day1.add(Duration(minutes: i)), body: 'message $i'),
-        ],
-        controller: controller,
-        onAtBottomChanged: reports.add,
-      ),
+      messages: [
+        for (var i = 200; i > 0; i--)
+          msg('m$i', day1.add(Duration(minutes: i)), body: 'message $i'),
+      ],
+      controller: controller,
+      onAtBottomChanged: reports.add,
     );
     expect(reports.last, isTrue);
 
@@ -2194,10 +2139,7 @@ void main() {
         for (var i = 40; i >= 1; i--)
           msg('m$i', day1.add(Duration(minutes: i)), body: 'message $i'),
       ];
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: history, controller: controller),
-      );
+      await pumpList(tester, messages: history, controller: controller);
       expect(find.byKey(const ValueKey('message_list_jump')), findsNothing);
 
       expect(controller.position.maxScrollExtent, greaterThan(0));
@@ -2205,19 +2147,17 @@ void main() {
       await tester.pump();
       expect(find.text('1 new message'), findsNothing);
 
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            msg(
-              'm41',
-              day1.add(const Duration(minutes: 41)),
-              body: 'just arrived',
-            ),
-            ...history,
-          ],
-          controller: controller,
-        ),
+        messages: [
+          msg(
+            'm41',
+            day1.add(const Duration(minutes: 41)),
+            body: 'just arrived',
+          ),
+          ...history,
+        ],
+        controller: controller,
       );
 
       expect(find.text('1 new message'), findsOneWidget);
@@ -2267,14 +2207,12 @@ void main() {
     testWidgets('draws members mentioned and highlights the reader', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: mentioning,
-          mentionNames: const ['ada', 'bob'],
-          currentUserName: 'ada',
-          onOpenLink: (_) {},
-        ),
+        messages: mentioning,
+        mentionNames: const ['ada', 'bob'],
+        currentUserName: 'ada',
+        onOpenLink: (_) {},
       );
 
       expect(mentionsIn(tester, 'm1'), ['@ada']);
@@ -2293,17 +2231,15 @@ void main() {
     testWidgets('@everyone reaches the reader from an allowed author', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            msg('m2', day2.add(const Duration(minutes: 1)), body: '@everyone'),
-            msg('m1', day2, author: 'bob', body: 'hi @everyone'),
-          ],
-          mentionNames: const ['ada', 'bob'],
-          mentionEveryoneAuthorIds: const {'bob'},
-          currentUserName: 'ada',
-        ),
+        messages: [
+          msg('m2', day2.add(const Duration(minutes: 1)), body: '@everyone'),
+          msg('m1', day2, author: 'bob', body: 'hi @everyone'),
+        ],
+        mentionNames: const ['ada', 'bob'],
+        mentionEveryoneAuthorIds: const {'bob'},
+        currentUserName: 'ada',
       );
 
       expect(mentionsIn(tester, 'm1'), ['@everyone']);
@@ -2314,29 +2250,25 @@ void main() {
     });
 
     testWidgets('without names or a reader nothing is marked', (tester) async {
-      await pumpAt(tester, QuarkMessageList(messages: mentioning));
+      await pumpList(tester, messages: mentioning);
       expect(mentionsIn(tester, 'm1'), isEmpty);
       expect(find.byKey(const ValueKey('message_mention_m1')), findsNothing);
 
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: mentioning,
-          mentionNames: const ['ada', 'bob'],
-        ),
+        messages: mentioning,
+        mentionNames: const ['ada', 'bob'],
       );
       expect(mentionsIn(tester, 'm1'), ['@ada']);
       expect(find.byKey(const ValueKey('message_mention_m1')), findsNothing);
     });
 
     testWidgets('an unverified message draws no mention', (tester) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [msg('m1', day2, body: 'hey @ada', isUnverified: true)],
-          mentionNames: const ['ada'],
-          currentUserName: 'ada',
-        ),
+        messages: [msg('m1', day2, body: 'hey @ada', isUnverified: true)],
+        mentionNames: const ['ada'],
+        currentUserName: 'ada',
       );
 
       expect(mentionsIn(tester, 'm1'), isEmpty);
@@ -2454,10 +2386,7 @@ void main() {
     testWidgets('a pointer opens the menu without focusing into it', (
       tester,
     ) async {
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: thread(const {}), onReact: (_, _) {}),
-      );
+      await pumpList(tester, messages: thread(const {}), onReact: (_, _) {});
 
       await tester.tap(find.byKey(const ValueKey('message_react_k3')));
       await tester.pumpAndSettle();
@@ -2472,12 +2401,10 @@ void main() {
     tester,
     size,
   ) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [msg('long', day1, body: 'word ' * 200)],
-        onReact: (_, _) {},
-      ),
+      messages: [msg('long', day1, body: 'word ' * 200)],
+      onReact: (_, _) {},
       size: size,
     );
 
@@ -2541,10 +2468,7 @@ void main() {
     ];
 
     testWidgets('a branched message draws its chip under it', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: branched, onOpenBranch: (_) {}),
-      );
+      await pumpList(tester, messages: branched, onOpenBranch: (_) {});
 
       expect(key('message_branch_b1'), findsOneWidget);
       expect(find.text('3 replies, last 2h ago'), findsOneWidget);
@@ -2561,10 +2485,7 @@ void main() {
       tester,
     ) async {
       final opened = <String>[];
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: branched, onOpenBranch: opened.add),
-      );
+      await pumpList(tester, messages: branched, onOpenBranch: opened.add);
 
       await tester.tap(key('message_branch_b1'));
       expect(opened, ['b1']);
@@ -2591,14 +2512,12 @@ void main() {
         Set<ChatPermission> permissions,
         String id,
       ) async {
-        await pumpAt(
+        await pumpList(
           tester,
-          QuarkMessageList(
-            messages: branched,
-            permissions: permissions,
-            onCopy: (_) {},
-            onOpenBranch: opened.add,
-          ),
+          messages: branched,
+          permissions: permissions,
+          onCopy: (_) {},
+          onOpenBranch: opened.add,
         );
         await tester.longPress(key('message_body_$id'));
         await tester.pumpAndSettle();
@@ -2636,14 +2555,12 @@ void main() {
       tester,
     ) async {
       final opened = <String>[];
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: branched,
-          isBranch: true,
-          onCopy: (_) {},
-          onOpenBranch: opened.add,
-        ),
+        messages: branched,
+        isBranch: true,
+        onCopy: (_) {},
+        onOpenBranch: opened.add,
       );
 
       expect(key('message_branch_b1'), findsNothing);
@@ -2681,10 +2598,7 @@ void main() {
 
     testWidgets('a long press offers Forward, with a tooltip', (tester) async {
       final forwarded = <String>[];
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: messages, onForward: forwarded.add),
-      );
+      await pumpList(tester, onForward: forwarded.add);
 
       await tester.longPress(key('message_body_m4'));
       await tester.pumpAndSettle();
@@ -2702,11 +2616,7 @@ void main() {
 
     testWidgets('the pointer menu offers Forward too', (tester) async {
       final forwarded = <String>[];
-      await pumpAt(
-        tester,
-        theme: pointer,
-        QuarkMessageList(messages: messages, onForward: forwarded.add),
-      );
+      await pumpList(tester, onForward: forwarded.add, theme: pointer);
 
       await tester.tap(key('message_menu_m2'));
       await tester.pumpAndSettle();
@@ -2723,10 +2633,11 @@ void main() {
     testWidgets(
       'polls, system lines, deleted, waiting and unopened messages have none',
       (tester) async {
-        await pumpAt(
+        await pumpList(
           tester,
+          messages: withPoll,
+          onForward: (_) {},
           theme: pointer,
-          QuarkMessageList(messages: withPoll, onForward: (_) {}),
         );
 
         for (final id in ['p1', 'u1', 'm3', 'm5', 'm6']) {
@@ -2737,21 +2648,19 @@ void main() {
     );
 
     testWidgets('a forwarded copy says so above its body', (tester) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            ChatMessageItem(
-              id: 'f1',
-              authorId: 'ada',
-              authorName: 'Ada',
-              sentAt: day2,
-              body: 'Trail closes at dusk.',
-              isForwarded: true,
-            ),
-            msg('m1', day1, body: 'first'),
-          ],
-        ),
+        messages: [
+          ChatMessageItem(
+            id: 'f1',
+            authorId: 'ada',
+            authorName: 'Ada',
+            sentAt: day2,
+            body: 'Trail closes at dusk.',
+            isForwarded: true,
+          ),
+          msg('m1', day1, body: 'first'),
+        ],
       );
 
       expect(key('message_forwarded_f1'), findsOneWidget);
@@ -2789,10 +2698,11 @@ void main() {
                 )
               : m,
       ];
-      await pumpAt(
+      await pumpList(
         tester,
+        messages: shown,
+        onToggleSaved: toggled.add,
         theme: pointer,
-        QuarkMessageList(messages: shown, onToggleSaved: toggled.add),
       );
 
       await tester.tap(key('message_menu_m2'));
@@ -2825,16 +2735,14 @@ void main() {
     testWidgets('waiting, deleted and unopened messages offer no Save', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
+        messages: [
+          msg('u1', day2, isUnverified: true, body: 'unopened'),
+          ...messages,
+        ],
+        onToggleSaved: (_) {},
         theme: pointer,
-        QuarkMessageList(
-          messages: [
-            msg('u1', day2, isUnverified: true, body: 'unopened'),
-            ...messages,
-          ],
-          onToggleSaved: (_) {},
-        ),
       );
       for (final id in ['u1', 'm5', 'm6']) {
         expect(key('message_menu_$id'), findsNothing, reason: id);
@@ -2849,13 +2757,11 @@ void main() {
           msg('$i', day1.add(Duration(minutes: i)), body: 'line $i'),
       ];
       var jumped = 0;
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: many,
-          jumpToId: '3',
-          onJumped: () => jumped++,
-        ),
+        messages: many,
+        jumpToId: '3',
+        onJumped: () => jumped++,
       );
       await tester.pumpAndSettle();
 
@@ -2910,10 +2816,7 @@ void main() {
     testWidgets('a sticker is drawn as the picture, not its caption', (
       tester,
     ) async {
-      await pumpAt(
-        tester,
-        QuarkMessageList(messages: [stickerMessage, msg('m1', day1)]),
-      );
+      await pumpList(tester, messages: [stickerMessage, msg('m1', day1)]);
 
       expect(key('message_sticker_s1'), findsOneWidget);
       expect(
@@ -2930,24 +2833,22 @@ void main() {
     testWidgets('an unknown sticker is a placeholder with its name', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            ChatMessageItem(
-              id: 's2',
-              authorId: 'bob',
-              authorName: 'Bob',
-              sentAt: day2,
-              body: '[Sticker: dancing llama]',
-              sticker: const ChatStickerItem(
-                pack: 'quark',
-                id: 'dancing-llama',
-                name: 'dancing llama',
-              ),
+        messages: [
+          ChatMessageItem(
+            id: 's2',
+            authorId: 'bob',
+            authorName: 'Bob',
+            sentAt: day2,
+            body: '[Sticker: dancing llama]',
+            sticker: const ChatStickerItem(
+              pack: 'quark',
+              id: 'dancing-llama',
+              name: 'dancing llama',
             ),
-          ],
-        ),
+          ),
+        ],
       );
 
       expect(key('chat_sticker_missing_dancing-llama'), findsOneWidget);
@@ -2957,19 +2858,17 @@ void main() {
 
     testWidgets('its menu replies, reacts and deletes but has no text to copy, '
         'edit or forward', (tester) async {
-      await pumpAt(
+      await pumpList(
         tester,
+        messages: [stickerMessage],
+        currentUserId: 'ada',
+        onCopy: (_) {},
+        onReply: (_) {},
+        onForward: (_) {},
+        onEdit: (_) {},
+        onDelete: (_) {},
+        onReact: (_, _) {},
         theme: pointer,
-        QuarkMessageList(
-          messages: [stickerMessage],
-          currentUserId: 'ada',
-          onCopy: (_) {},
-          onReply: (_) {},
-          onForward: (_) {},
-          onEdit: (_) {},
-          onDelete: (_) {},
-          onReact: (_, _) {},
-        ),
       );
 
       await tester.tap(key('message_menu_s1'));
@@ -2986,26 +2885,24 @@ void main() {
     testWidgets('a reply to a sticker quotes a small picture and name', (
       tester,
     ) async {
-      await pumpAt(
+      await pumpList(
         tester,
-        QuarkMessageList(
-          messages: [
-            ChatMessageItem(
-              id: 'r1',
-              authorId: 'bob',
-              authorName: 'Bob',
-              sentAt: day2.add(const Duration(minutes: 1)),
-              body: 'so cute',
-              quote: ChatQuoteItem(
-                messageId: 's1',
-                authorName: 'Ada',
-                text: 'waving cat',
-                sticker: cat,
-              ),
+        messages: [
+          ChatMessageItem(
+            id: 'r1',
+            authorId: 'bob',
+            authorName: 'Bob',
+            sentAt: day2.add(const Duration(minutes: 1)),
+            body: 'so cute',
+            quote: ChatQuoteItem(
+              messageId: 's1',
+              authorName: 'Ada',
+              text: 'waving cat',
+              sticker: cat,
             ),
-            stickerMessage,
-          ],
-        ),
+          ),
+          stickerMessage,
+        ],
       );
 
       final quote = key('message_quote_r1');
@@ -3029,20 +2926,18 @@ void main() {
     tester,
     size,
   ) async {
-    await pumpAt(
+    await pumpList(
       tester,
-      QuarkMessageList(
-        messages: [
-          ChatMessageItem(
-            id: 'm1',
-            authorId: 'bob',
-            authorName: 'Bartholomew Montgomery-Smith III',
-            authorLabel: 'Treasurer of everything we own',
-            sentAt: DateTime(2026, 9, 25, 10),
-            body: 'hello',
-          ),
-        ],
-      ),
+      messages: [
+        ChatMessageItem(
+          id: 'm1',
+          authorId: 'bob',
+          authorName: 'Bartholomew Montgomery-Smith III',
+          authorLabel: 'Treasurer of everything we own',
+          sentAt: DateTime(2026, 9, 25, 10),
+          body: 'hello',
+        ),
+      ],
       size: size,
     );
 
