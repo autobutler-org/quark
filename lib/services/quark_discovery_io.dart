@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/quark_discovery.dart';
 
-/// The native browser on iOS, Android, Linux and macOS, where bonsoir browses
-/// mDNS. Null elsewhere.
+/// The native browser on iOS, Android, Linux, macOS and Windows, where bonsoir
+/// browses mDNS. Null elsewhere.
 ///
 /// On Android, bonsoir holds the Wi-Fi multicast lock while it browses and
 /// merges `CHANGE_WIFI_MULTICAST_STATE` into the manifest itself.
@@ -15,14 +15,21 @@ import 'package:quark/services/quark_discovery.dart';
 /// On Linux, bonsoir talks to the Avahi daemon over D-Bus. A Quark is
 /// addressed by its IP first, as on Android: `.local` names resolve only
 /// where nss-mdns is configured, and an address works everywhere.
+///
+/// On Windows, bonsoir uses the DNS-SD client built into the system.
 QuarkBrowser? get quarkBrowser =>
     canBrowseForQuarks(Platform.operatingSystem) ? () => browseQuarks() : null;
 
 /// Whether the app browses for Quarks on [operatingSystem], named the way
 /// [Platform.operatingSystem] names it.
 @visibleForTesting
-bool canBrowseForQuarks(String operatingSystem) =>
-    const {'ios', 'android', 'linux', 'macos'}.contains(operatingSystem);
+bool canBrowseForQuarks(String operatingSystem) => const {
+  'ios',
+  'android',
+  'linux',
+  'macos',
+  'windows',
+}.contains(operatingSystem);
 
 /// Browses for Quarks through bonsoir and emits every one found so far.
 ///
@@ -58,8 +65,8 @@ Stream<List<HostEntry>> browseQuarks({
         return;
       case BonsoirDiscoveryServiceResolvedEvent(:final service) ||
           BonsoirDiscoveryServiceUpdatedEvent(:final service):
-        // iOS and macOS address a Quark by its SRV target; Android and Linux
-        // by its IP address, since `.local` resolves on Linux only through
+        // iOS and macOS address a Quark by its SRV target; the others by its
+        // IP address, since `.local` resolves on Linux only through
         // nss-mdns, which not every machine configures.
         final entry = discoveredQuark(
           name: service.name,

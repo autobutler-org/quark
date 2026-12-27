@@ -117,6 +117,16 @@ void main() {
     },
   );
 
+  // build-windows runs this file on Windows, where `df` does not exist (#5670).
+  test('IoChatOutboxStorage reads the real free space on a desktop', () async {
+    final root = await Directory.systemTemp.createTemp('quark_outbox_test_');
+    addTearDown(() => root.delete(recursive: true));
+
+    final storage = IoChatOutboxStorage(root: () async => root);
+
+    expect(await storage.availableSpaceBytes(), greaterThan(0));
+  });
+
   test('IoChatOutboxStorage.parseDfAvailableBytes parses POSIX df -kP', () {
     const sample =
         'Filesystem     1024-blocks      Used Available Capacity Mounted on\n'

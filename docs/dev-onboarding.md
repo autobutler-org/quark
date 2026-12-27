@@ -159,6 +159,20 @@ you pick, and nothing else: a feature that needs more needs an entitlement in bo
 `macos/Runner/*.entitlements`. The build is signed to run on the Mac that made it. Remote access isn't in the
 macOS app yet (#5676), and neither is a store or `.dmg` release (#5680).
 
+Windows desktop, x64 only, from Git Bash on a Windows 11 PC:
+
+```bash
+make build/frontend/windows                       # release bundle
+./build/windows/x64/runner/Release/quark.exe
+flutter run -d windows                            # or run it with hot reload
+```
+
+The bundle is `quark.exe` plus the DLLs and the `data/` directory beside it; move them together. The build needs
+Flutter, GNU make, and Visual Studio with the "Desktop development with C++" workload and its ATL component, and
+Developer Mode on, because Flutter links plugins with symlinks. The `build-windows` job builds it on every pull
+request that touches the app and uploads it as `windows-bundle-x64`. Remote access away from home isn't in the
+Windows app yet (#5677), and neither is video (#5678).
+
 ## Running Quark as a Linux desktop app
 
 `make install/frontend/linux` builds the release bundle for this machine's architecture and installs it for your
@@ -319,6 +333,7 @@ Run `make help` to see everything. The most common ones:
 | `make build/frontend/linux/appimage LINUX_ARCH=x64\|arm64` | Linux AppImage (Ubuntu 22.04) |
 | `make install/frontend/linux` | Install the Linux desktop app into the launcher |
 | `make uninstall/frontend/linux` | Remove it again |
+| `make build/frontend/windows` | Windows x64 desktop release bundle, on Windows only |
 | `make build`                    | Build everything                      |
 | `make generate`                 | Regenerate sqlc + swagger             |
 | `make generate/backend/sqlc`    | Regenerate DB layer only              |

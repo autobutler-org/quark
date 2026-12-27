@@ -579,6 +579,13 @@ check/frontend/macos: ## Check that this machine can build the macOS desktop app
 		exit 1
 	fi
 
+# Release by default, like the Linux bundle. Flutter names the output directory after the
+# mode with a capital: Release, Debug or Profile.
+.PHONY: build/frontend/windows
+build/frontend/windows: FLUTTER_BUILD_MODE = release
+build/frontend/windows: check/frontend/windows generate/frontend/sbom ## Build the Windows x64 desktop bundle, on Windows (build/windows/x64/runner/<Mode>)
+	flutter build windows --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+
 .PHONY: build/frontend/ios
 build/frontend/ios: generate/frontend/sbom ## Build iOS app
 	flutter build ios --$(FLUTTER_BUILD_MODE) --no-codesign \
@@ -1042,6 +1049,15 @@ check/linux-arch: ## Check that LINUX_ARCH names an architecture to build the Li
 	if [ "$(LINUX_ARCH)" != x64 ] && [ "$(LINUX_ARCH)" != arm64 ]; then
 		echo "Error: LINUX_ARCH is '$(LINUX_ARCH)'; the Linux build needs x64 or arm64."
 		echo "  Fix: pass it, e.g. make build/frontend/linux LINUX_ARCH=x64   (or arm64)"
+		exit 1
+	fi
+
+.PHONY: check/frontend/windows
+check/frontend/windows: ## Check that this machine can build the Windows app
+	if [ "$(OS)" != Windows_NT ]; then
+		echo "Error: Flutter builds the Windows app only on Windows; this is $(UNAME_S)."
+		echo "  Fix: run this in Git Bash on a Windows PC with Visual Studio's \"Desktop development with C++\""
+		echo "       workload, or download the windows-bundle-x64 artifact from the build-windows job."
 		exit 1
 	fi
 

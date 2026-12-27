@@ -41,6 +41,9 @@ dependencies:
   # SHA-256 of a Quark's certificate, for pinning (#2721).
   crypto: ^3.0.7
   flutter_secure_storage: ^11.2.0
+  # Asks Windows for the free disk space before the chat outbox stages an
+  # attachment (#5670). Already in the resolution through tailnet_flutter.
+  ffi: ^2.2.0
   shared_preferences: ^2.5.5
   open_file: ^4.0.0
   path_provider: ^2.1.6
@@ -71,7 +74,8 @@ dependencies:
   # (#4867) can build its pages with it.
   pdf: ^3.13.1
   flutter_svg: ^2.3.0
-  # mDNS browsing for `_quark._tcp` on iOS, Android, Linux and macOS (#2312).
+  # mDNS browsing for `_quark._tcp` on iOS, Android, Linux, macOS and
+  # Windows (#2312).
   bonsoir: ^7.1.5
   data_table:
     path: packages/data_table
@@ -182,6 +186,10 @@ flutter_launcher_icons:
   macos:
     generate: true
     image_path: assets/quark.png
+  windows:
+    generate: true
+    image_path: assets/quark.png
+    icon_size: 256
   image_path: assets/quark.png
   remove_alpha_ios: true
 
