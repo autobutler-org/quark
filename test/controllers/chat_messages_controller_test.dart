@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/models/chat_channel.dart';
@@ -19,514 +18,38 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import '../support/fake_chat.dart';
+
 const _channel = 7;
 final _epoch = DateTime.utc(2026, 9, 1);
 
-/// The keys one client holds, set by hand.
-class _FakeKeys extends ChatChannelKeysController {
-  final Map<int, SecureKey> held = {};
-  int current = 1;
-
-  /// Makes [version] available, as a grant landing would.
-  void grant(int version, SecureKey key) {
-    held[version] = key;
-    notifyListeners();
-  }
-
-  /// Forgets every key, as locking chat does.
-  void forgetAll() {
-    held.clear();
-    notifyListeners();
-  }
-
-  @override
-  Future<bool> ensureKeys(int channelId) async => held[current] == null;
-
-  @override
-  SecureKey? keyFor(int channelId, int version) =>
-      channelId == _channel ? held[version] : null;
-
-  @override
-  int currentVersion(int channelId) => current;
-
-  @override
-  bool verifyEvent(ChatChannelEvent event) => event.signature != null;
-}
-
-/// A Quark storing messages and events the way the real one does. [live]
-/// is its events socket; set [drop] to lose what it would send.
-class _FakeQuark {
-  final List<ChatMessage> messages = [];
-  final List<ChatChannelEvent> events = [];
-  final Map<int, List<ChatReaction>> reactions = {};
-
-  /// Each poll's settings and state, by message id.
-  final Map<int, ChatPoll> polls = {};
-
-  /// Each poll's answers by the account that gave them.
-  final Map<int, Map<int, ChatPollResponse>> answers = {};
-
-  /// Who hears an event on [live]; everyone when unset.
-  final audience = Expando<Set<int>>();
-  final live = StreamController<FileEvent>.broadcast();
-  final reconnects = StreamController<void>.broadcast();
-  bool drop = false;
-
-  /// Stores the next post and then throws, as a response lost on the way
-  /// back does.
-  bool loseResponse = false;
-
-  /// What each client message id was stored as, the way the Quark answers a
-  /// repeated one (#3531).
-  final Map<String, ChatMessage> byClientId = {};
-
-  /// Attachment ids uploaded with [putAttachment], in order.
-  final List<String> uploadedAttachmentIds = [];
-
-  /// The ids on the last post, when it named any.
-  List<String>? lastAttachmentIds;
-
-  /// How many times an attachment body was downloaded.
-  var attachmentDownloads = 0;
-
-  /// Ciphertext uploaded for an attachment id, so a later download can open it.
-  final Map<String, List<int>> attachmentBodies = {};
-
-  /// One-shot error thrown on the next [putAttachment] call.
-  Object? failNextUpload;
-
-  /// When true, the next [getAttachment] returns a truncated ciphertext stream.
-  bool truncateNextDownload = false;
-
-  /// How many times a client said it was typing.
-  var typings = 0;
-
-  /// Each account's saved messages (#3562), by account id.
-  final Map<int, Set<int>> savedBy = {};
-
-  /// Refuses the next save or unsave.
-  Object? failNextSave;
-
-  /// How many times a client read a side conversation's replies.
-  var replyFetches = 0;
-
-  int _nextId = 1;
-
-  ChatMessagesController client(
-    _FakeKeys keys,
-    ChatCrypto crypto, {
-    int userId = 2,
-    bool selfFromKeys = false,
-    int? rootId,
-    bool Function()? isLocked,
-    SaveChatAttachmentFn? saveAttachmentFile,
-    UploadChatAttachmentFn? uploadAttachmentFile,
-    Future<Uint8List?> Function(String name, Uint8List bytes)?
-    renderVideoThumbnail,
-  }) => ChatMessagesController(
-    channelId: _channel,
-    rootId: rootId,
-    keys: keys,
-    crypto: () => (isLocked?.call() ?? false) ? null : crypto,
-    fetchMessages: (channelId, {before, after, limit}) async {
-      final n = limit ?? 50;
-      final inChannel = messages.where(
-        (m) => m.channelId == channelId && m.rootId == null,
-      );
-      ChatMessage withReactions(ChatMessage m) => m.copyWith(
-        reactions: reactions[m.id] ?? const [],
-        poll: polls[m.id]?.copyWith(answers: visibleAnswers(m.id, userId)),
-        saved: savedBy[userId]?.contains(m.id) ?? false,
-      );
-      if (after != null) {
-        return inChannel
-            .where((m) => m.id > after)
-            .take(n)
-            .map(withReactions)
-            .toList();
-      }
-      final older = inChannel
-          .where((m) => before == null || m.id < before)
-          .map(withReactions)
-          .toList();
-      return older.sublist(older.length > n ? older.length - n : 0);
-    },
-    fetchReplies: (rootId, {before, after, limit}) async {
-      replyFetches++;
-      final replies = messages.where((m) => m.rootId == rootId);
-      return [
-        for (final m in replies)
-          if ((after == null || m.id > after) &&
-              (before == null || m.id < before))
-            m,
-      ];
-    },
-    fetchBranches: (channelId, {before}) async {
-      // Each root with a live reply, newest last reply first, two a page.
-      final newest = <int, ChatMessage>{};
-      for (final m in messages) {
-        final root = m.rootId;
-        if (root == null || m.isDeleted) continue;
-        if ((newest[root]?.id ?? 0) < m.id) newest[root] = m;
-      }
-      final order =
-          newest.entries
-              .where((e) => before == null || e.value.id < before)
-              .toList()
-            ..sort((a, b) => b.value.id.compareTo(a.value.id));
-      final page = order.take(2).toList();
-      return (
-        messages: [
-          for (final e in page)
-            messages
-                .firstWhere((m) => m.id == e.key)
-                .copyWith(
-                  branch: ChatBranch(
-                    replyCount: messages
-                        .where((m) => m.rootId == e.key && !m.isDeleted)
-                        .length,
-                    lastReplyAt: e.value.createdAt,
-                  ),
-                ),
-        ],
-        nextBefore: page.length == 2 ? page.last.value.id : null,
-      );
-    },
-    postMessage:
-        (
-          channelId,
-          keyVersion,
-          ciphertext, {
-          clientMessageId,
-          attachmentIds,
-          poll,
-          rootId,
-        }) async {
-          lastAttachmentIds = attachmentIds;
-          final stored = byClientId[clientMessageId];
-          if (stored != null) return stored;
-          final message = post(
-            channelId,
-            keyVersion,
-            ciphertext,
-            poll: poll,
-            rootId: rootId,
-          );
-          if (clientMessageId != null) byClientId[clientMessageId] = message;
-          if (loseResponse) {
-            loseResponse = false;
-            throw Exception('timed out');
-          }
-          return message;
-        },
-    sendTyping: (channelId) async {
-      typings++;
-      _emit('chat_typing', {
-        'channelId': channelId,
-        'userId': userId,
-      }, hears: {2, 3}..remove(userId));
-    },
-    editMessage: (id, keyVersion, ciphertext) async =>
-        edit(id, keyVersion, ciphertext),
-    setSaved: (id, {required saved}) async {
-      final error = failNextSave;
-      if (error != null) {
-        failNextSave = null;
-        throw error;
-      }
-      final mine = savedBy.putIfAbsent(userId, () => {});
-      if (saved ? mine.add(id) : mine.remove(id)) {
-        _emit(
-          'chat_saved_changed',
-          {'messageId': id, 'saved': saved},
-          hears: {userId},
-        );
-      }
-    },
-    deleteMessage: (id) async {
-      final i = messages.indexWhere((m) => m.id == id);
-      messages[i] = messages[i].tombstone(_epoch);
-      reactions.remove(id);
-      return messages[i];
-    },
-    addReaction: (messageId, keyVersion, ciphertext) async =>
-        react(messageId, userId, keyVersion, ciphertext),
-    deleteReaction: (id) async => removeReaction(id),
-    answerPoll: (messageId, keyVersion, ciphertext) async =>
-        answer(messageId, userId, keyVersion, ciphertext),
-    fetchPollAnswers: (messageId) async => visibleAnswers(messageId, userId),
-    closePoll: (messageId) async => close(messageId),
-    putAttachment: (channelId, id, body) async {
-      final uploadError = failNextUpload;
-      if (uploadError != null) {
-        failNextUpload = null;
-        throw uploadError;
-      }
-      uploadedAttachmentIds.add(id);
-      final bytes = body is List<int> ? List<int>.from(body) : const <int>[];
-      attachmentBodies[id] = bytes;
-      return bytes.length;
-    },
-    getAttachment: (channelId, id, {sink}) async {
-      attachmentDownloads++;
-      final stored = attachmentBodies[id] ?? const <int>[];
-      if (truncateNextDownload) {
-        truncateNextDownload = false;
-        return Stream<List<int>>.value(
-          stored.sublist(0, stored.length > 8 ? 8 : 0),
-        );
-      }
-      return Stream<List<int>>.value(stored);
-    },
-    currentUserId: selfFromKeys ? null : () => userId,
-    fetchEvents: (channelId, {after = 0}) async =>
-        events.where((e) => e.id > after).toList(),
-    events: live.stream.where((e) => audience[e]?.contains(userId) ?? true),
-    reconnects: reconnects.stream,
-    saveAttachmentFile: saveAttachmentFile,
-    uploadAttachmentFile: uploadAttachmentFile,
-    renderVideoThumbnail: renderVideoThumbnail,
-  );
-
-  ChatReaction react(
-    int messageId,
-    int userId,
-    int keyVersion,
-    Uint8List ciphertext,
-  ) {
-    final reaction = ChatReaction(
-      id: _nextId++,
-      messageId: messageId,
-      userId: userId,
-      keyVersion: keyVersion,
-      ciphertext: ciphertext,
-      createdAt: _epoch,
-    );
-    (reactions[messageId] ??= []).add(reaction);
-    _reactionChanged(reaction.messageId, reaction.id, {
-      'id': reaction.id,
-      'messageId': messageId,
-      'userId': userId,
-      'keyVersion': keyVersion,
-      'ciphertext': base64Encode(ciphertext),
-      'createdAt': _epoch.toIso8601String(),
-    });
-    return reaction;
-  }
-
-  void removeReaction(int id) {
-    for (final MapEntry(key: messageId, value: list) in reactions.entries) {
-      if (list.any((r) => r.id == id)) {
-        list.removeWhere((r) => r.id == id);
-        _reactionChanged(messageId, id, null);
-        return;
-      }
-    }
-  }
-
-  void _reactionChanged(int messageId, int id, Map<String, Object>? row) {
-    if (drop) return;
-    live.add(
-      FileEvent(
-        kind: 'chat_reaction_changed',
-        path: '',
-        data: jsonDecode(
-          jsonEncode({
-            'channelId': _channel,
-            'messageId': messageId,
-            'reactionId': id,
-            'reaction': ?row,
-          }),
-        ),
-      ),
-    );
-  }
-
-  /// [row] as account [viewer] is served it: no account on an anonymous
-  /// poll, and marked when it is the viewer's own.
-  ChatPollResponse served(ChatPollResponse row, int viewer) => ChatPollResponse(
-    id: row.id,
-    messageId: row.messageId,
-    keyVersion: row.keyVersion,
-    ciphertext: row.ciphertext,
-    userId: polls[row.messageId]!.anonymous ? null : row.userId,
-    mine: row.userId == viewer,
-  );
-
-  /// The answers to poll [messageId] that account [viewer] may see: only
-  /// its own while a results-after-close poll is open and it isn't the
-  /// author.
-  List<ChatPollResponse> visibleAnswers(int messageId, int viewer) {
-    final poll = polls[messageId]!;
-    final ownOnly = poll.resultsAfterClose && !poll.closed && viewer != 2;
-    return [
-      for (final row in answers[messageId]?.values ?? <ChatPollResponse>[])
-        if (!ownOnly || row.userId == viewer) served(row, viewer),
-    ];
-  }
-
-  ChatPollResponse answer(
-    int messageId,
-    int userId,
-    int keyVersion,
-    Uint8List ciphertext,
-  ) {
-    final poll = polls[messageId];
-    if (poll == null) throw const ApiException(404);
-    expect(ciphertext, hasLength(4136));
-    final held = answers[messageId]?[userId];
-    if (poll.closed || (held != null && !poll.allowChange)) {
-      throw const ApiException(409);
-    }
-    final row = ChatPollResponse(
-      id: held?.id ?? _nextId++,
-      messageId: messageId,
-      userId: userId,
-      keyVersion: keyVersion,
-      ciphertext: ciphertext,
-    );
-    (answers[messageId] ??= {})[userId] = row;
-    // An anonymous poll names the poll and not the answer. The server holds
-    // the author's copy of a results-after-close note until a clock boundary;
-    // this delivers it now, and the client only reads the answers again.
-    if (poll.anonymous) {
-      _emit('chat_poll_answers_changed', {
-        'channelId': _channel,
-        'messageId': messageId,
-      }, hears: poll.resultsAfterClose ? {2, userId} : null);
-      return served(row, userId);
-    }
-    final event = served(row, 0);
-    _emit('chat_poll_answer_changed', {
-      'channelId': _channel,
-      'messageId': messageId,
-      'answer': {
-        'id': event.id,
-        'messageId': messageId,
-        'userId': ?event.userId,
-        'mine': false,
-        'keyVersion': keyVersion,
-        'ciphertext': base64Encode(ciphertext),
-      },
-    }, hears: poll.resultsAfterClose ? {2, userId} : null);
-    return served(row, userId);
-  }
-
-  ChatPoll close(int messageId) {
-    final poll = polls[messageId] = polls[messageId]!.copyWith(closed: true);
-    _emit('chat_poll_closed', {'channelId': _channel, 'messageId': messageId});
-    return poll;
-  }
-
-  void _emit(String kind, Map<String, Object> data, {Set<int>? hears}) {
-    if (drop) return;
-    final event = FileEvent(
-      kind: kind,
-      path: '',
-      data: jsonDecode(jsonEncode(data)),
-    );
-    audience[event] = hears;
-    live.add(event);
-  }
-
-  /// Replaces message [id]'s ciphertext as the Quark does: editedAt set,
-  /// and the row without its reactions to every reader.
-  ChatMessage edit(int id, int keyVersion, Uint8List ciphertext) {
-    final i = messages.indexWhere((m) => m.id == id);
-    final old = messages[i];
-    final edited = messages[i] = ChatMessage(
-      id: id,
-      channelId: old.channelId,
-      authorId: old.authorId,
-      keyVersion: keyVersion,
-      ciphertext: ciphertext,
-      createdAt: old.createdAt,
-      editedAt: _epoch.add(const Duration(days: 1)),
-      rootId: old.rootId,
-    );
-    _emit('chat_message_edited', {
-      'channelId': old.channelId,
-      'messageId': id,
-      'message': {
-        'id': id,
-        'channelId': old.channelId,
-        'authorId': old.authorId,
-        'keyVersion': keyVersion,
-        'ciphertext': base64Encode(ciphertext),
-        'createdAt': old.createdAt.toIso8601String(),
-        'editedAt': edited.editedAt!.toIso8601String(),
-        'rootId': ?old.rootId,
-      },
-    });
-    return edited;
-  }
-
-  ChatMessage post(
-    int channelId,
-    int keyVersion,
-    Uint8List ciphertext, {
-    ChatPoll? poll,
-    int? rootId,
-    int authorId = 2,
-  }) {
-    final id = _nextId++;
-    final message = ChatMessage(
-      id: id,
-      channelId: channelId,
-      authorId: authorId,
-      keyVersion: keyVersion,
-      ciphertext: ciphertext,
-      createdAt: _epoch.add(Duration(minutes: id * 2)),
-      poll: poll,
-      rootId: rootId,
-    );
-    if (poll != null) polls[id] = poll;
-    messages.add(message);
-    if (!drop) {
-      live.add(
-        FileEvent(
-          kind: 'chat_message_created',
-          path: '',
-          data: jsonDecode(
-            jsonEncode({
-              'channelId': channelId,
-              'messageId': id,
-              'rootId': ?rootId,
-              'message': {
-                'id': id,
-                'channelId': channelId,
-                'authorId': authorId,
-                'rootId': ?rootId,
-                'keyVersion': keyVersion,
-                'ciphertext': base64Encode(ciphertext),
-                'createdAt': message.createdAt.toIso8601String(),
-                'poll': ?poll?.settingsJson(),
-              },
-            }),
-          ),
-        ),
-      );
-    }
-    if (rootId != null) {
-      // The Quark tells the readers the root's new count too (#4346).
-      final replies = messages.where((m) => m.rootId == rootId && !m.isDeleted);
-      _emit('chat_branch_changed', {
-        'channelId': channelId,
-        'messageId': rootId,
-        'replyCount': replies.length,
-        'lastReplyAt': message.createdAt.toIso8601String(),
-      });
-    }
-    return message;
-  }
-}
-
 void main() {
   late ChatCrypto crypto;
-  late _FakeQuark quark;
+  late FakeChatMessagesQuark quark;
 
   setUpAll(() async => crypto = await ChatCrypto.load());
-  setUp(() => quark = _FakeQuark());
+  setUp(() => quark = FakeChatMessagesQuark());
+
+  /// Opens [alice] (user 2) and [bob] (user 3) on the same channel key with
+  /// separate cloned key instances.
+  Future<
+    ({SecureKey key, ChatMessagesController alice, ChatMessagesController bob})
+  >
+  openPair({int? userIdBob = 3}) async {
+    final key = crypto.newChannelKey();
+    final alice = quark.client(
+      FakeChatChannelKeysController()..grant(1, key),
+      crypto,
+    );
+    final bob = quark.client(
+      FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
+      crypto,
+      userId: userIdBob ?? 3,
+    );
+    await alice.open();
+    await bob.open();
+    return (key: key, alice: alice, bob: bob);
+  }
 
   List<String?> texts(ChatMessagesController c) => [
     for (final e in c.entries)
@@ -538,7 +61,7 @@ void main() {
   // the client message id is what makes it one row on every device.
   test('a retry after a lost response is one message', () async {
     final key = crypto.newChannelKey();
-    final alice = _FakeKeys()..grant(1, key);
+    final alice = FakeChatChannelKeysController()..grant(1, key);
     final sender = quark.client(alice, crypto);
     await sender.open();
 
@@ -554,16 +77,17 @@ void main() {
 
     expect(texts(sender), ['hi']);
     expect(quark.messages, hasLength(1));
-    final reader = quark.client(_FakeKeys()..grant(1, key), crypto);
+    final reader = quark.client(
+      FakeChatChannelKeysController()..grant(1, key),
+      crypto,
+    );
     await reader.open();
     expect(texts(reader), ['hi']);
-    sender.dispose();
-    reader.dispose();
   });
 
   test('send encrypts, and another member decrypts on open', () async {
     final key = crypto.newChannelKey();
-    final alice = _FakeKeys()..grant(1, key);
+    final alice = FakeChatChannelKeysController()..grant(1, key);
     final sender = quark.client(alice, crypto);
     await sender.open();
 
@@ -576,8 +100,8 @@ void main() {
       isNot(contains('hello')),
     );
 
-    final bob = _FakeKeys()
-      ..grant(1, crypto.channelKeyFromBytes(key.extractBytes()));
+    final bob = FakeChatChannelKeysController()
+      ..grant(1, cloneChannelKey(crypto, key));
     final reader = quark.client(bob, crypto);
     await reader.open();
     expect(texts(reader), ['hello there']);
@@ -586,7 +110,10 @@ void main() {
   // #2429: what search saves is read past the timeline, not into it.
   test('readHistory opens a page without loading it', () async {
     final key = crypto.newChannelKey();
-    final sender = quark.client(_FakeKeys()..grant(1, key), crypto);
+    final sender = quark.client(
+      FakeChatChannelKeysController()..grant(1, key),
+      crypto,
+    );
     await sender.open();
     await sender.send('first');
     await sender.send('second');
@@ -595,20 +122,18 @@ void main() {
     expect(sender.oldestMessageId, ids.first);
 
     final reader = quark.client(
-      _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+      FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
       crypto,
     );
     final page = await reader.readHistory(before: ids.last);
     expect(page.map((e) => e.text), ['first', 'second']);
     expect(page.map((e) => e.message.id), ids.take(2));
     expect(texts(reader), isEmpty);
-    sender.dispose();
-    reader.dispose();
   });
 
   test('an attachment posts with an empty caption and opens as text', () async {
     final key = crypto.newChannelKey();
-    final alice = _FakeKeys()..grant(1, key);
+    final alice = FakeChatChannelKeysController()..grant(1, key);
     final sender = quark.client(alice, crypto);
     await sender.open();
 
@@ -647,8 +172,8 @@ void main() {
     final file = ChatController.itemFor(entries[1], (_) => 'Ada');
     expect(file.attachments.single.kind, ChatAttachmentKind.file);
 
-    final bob = _FakeKeys()
-      ..grant(1, crypto.channelKeyFromBytes(key.extractBytes()));
+    final bob = FakeChatChannelKeysController()
+      ..grant(1, cloneChannelKey(crypto, key));
     final reader = quark.client(bob, crypto);
     await reader.open();
     final got = [
@@ -658,8 +183,6 @@ void main() {
     expect(got[0].text, 'look');
     expect(got[0].attachments.single.id, entries[0].attachments.single.id);
     expect(got[1].text, isEmpty);
-    sender.dispose();
-    reader.dispose();
   });
 
   test('a sent video keeps its preview frame', () async {
@@ -668,7 +191,7 @@ void main() {
     final plain = Uint8List.fromList(const [1, 2, 3, 4]);
     var renders = 0;
     final sender = quark.client(
-      _FakeKeys()..grant(1, key),
+      FakeChatChannelKeysController()..grant(1, key),
       crypto,
       renderVideoThumbnail: (name, bytes) async {
         renders++;
@@ -692,7 +215,6 @@ void main() {
     expect(await sender.videoPreview(id), thumb);
     expect(renders, 1);
     expect(quark.attachmentDownloads, 0);
-    sender.dispose();
   });
 
   test('a video with no stored frame is rendered once from the file', () async {
@@ -701,7 +223,7 @@ void main() {
     final plain = Uint8List.fromList(const [1, 2, 3, 4]);
     var renders = 0;
     final sender = quark.client(
-      _FakeKeys()..grant(1, key),
+      FakeChatChannelKeysController()..grant(1, key),
       crypto,
       renderVideoThumbnail: (name, bytes) async {
         renders++;
@@ -724,14 +246,13 @@ void main() {
     expect(await sender.videoPreview(id), thumb);
     expect(renders, 2);
     expect(quark.attachmentDownloads, 1);
-    sender.dispose();
   });
 
   test('saving an attachment to a folder uploads its name there', () async {
     final key = crypto.newChannelKey();
     final uploads = <({String folder, String name, List<int> bytes})>[];
     final sender = quark.client(
-      _FakeKeys()..grant(1, key),
+      FakeChatChannelKeysController()..grant(1, key),
       crypto,
       uploadAttachmentFile:
           ({required plaintext, required folder, required fileName}) async {
@@ -760,7 +281,6 @@ void main() {
     expect(uploads.single.folder, '/Photos');
     expect(uploads.single.name, 'cabin.png');
     expect(uploads.single.bytes, plain);
-    sender.dispose();
   });
 
   test('an image over 20 MiB is refused before it is downloaded', () async {
@@ -795,7 +315,10 @@ void main() {
         createdAt: _epoch,
       ),
     );
-    final reader = quark.client(_FakeKeys()..grant(1, key), crypto);
+    final reader = quark.client(
+      FakeChatChannelKeysController()..grant(1, key),
+      crypto,
+    );
     await reader.open();
     final entry = reader.entries.single as ChatTimelineMessage;
     expect(entry.attachments.single.name, 'big.png');
@@ -804,16 +327,18 @@ void main() {
       throwsA(isA<StateError>()),
     );
     expect(quark.attachmentDownloads, 0);
-    reader.dispose();
   });
 
   test('a message under a key not yet granted waits, then opens', () async {
     final key = crypto.newChannelKey();
-    final sender = quark.client(_FakeKeys()..grant(1, key), crypto);
+    final sender = quark.client(
+      FakeChatChannelKeysController()..grant(1, key),
+      crypto,
+    );
     await sender.open();
     await sender.send('secret');
 
-    final waiting = _FakeKeys();
+    final waiting = FakeChatChannelKeysController();
     final reader = quark.client(waiting, crypto);
     await reader.open();
     final entry = reader.entries.single as ChatTimelineMessage;
@@ -830,7 +355,7 @@ void main() {
       ),
     );
 
-    waiting.grant(1, crypto.channelKeyFromBytes(key.extractBytes()));
+    waiting.grant(1, cloneChannelKey(crypto, key));
     expect(texts(reader), ['secret']);
 
     // Locking forgets the keys, and the text goes with them.
@@ -846,9 +371,12 @@ void main() {
     'live events apply, and a reconnect catches up on dropped ones',
     () async {
       final key = crypto.newChannelKey();
-      final sender = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final sender = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       final reader = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
         crypto,
       );
       await reader.open();
@@ -892,7 +420,10 @@ void main() {
     );
     quark.post(_channel, 1, elsewhere);
 
-    final reader = quark.client(_FakeKeys()..grant(1, key), crypto);
+    final reader = quark.client(
+      FakeChatChannelKeysController()..grant(1, key),
+      crypto,
+    );
     await reader.open();
 
     final entry = reader.entries.single as ChatTimelineMessage;
@@ -902,7 +433,10 @@ void main() {
 
   test('events merge into the timeline as verified or unverified', () async {
     final key = crypto.newChannelKey();
-    final sender = quark.client(_FakeKeys()..grant(1, key), crypto);
+    final sender = quark.client(
+      FakeChatChannelKeysController()..grant(1, key),
+      crypto,
+    );
     await sender.open();
     ChatChannelEvent event(int id, int minutes, {bool signed = true}) =>
         ChatChannelEvent(
@@ -922,7 +456,7 @@ void main() {
     await sender.send('second'); // minute 4
 
     final reader = quark.client(
-      _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+      FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
       crypto,
     );
     await reader.open();
@@ -953,15 +487,7 @@ void main() {
   group('edit (#2426)', () {
     test('the author edits, and readers see the new text live, with its '
         'reactions kept', () async {
-      final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-      final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-        crypto,
-        userId: 3,
-      );
-      await alice.open();
-      await bob.open();
+      final (key: _, :alice, :bob) = await openPair();
       await alice.send('Dinner at 7');
       await pumpEventQueue();
       final id = quark.messages.single.id;
@@ -986,13 +512,14 @@ void main() {
       final item = ChatController.itemFor(entry, (_) => 'Ada', me: 3);
       expect(item.isEdited, isTrue);
       expect(item.reactions.single.count, 1);
-      alice.dispose();
-      bob.dispose();
     });
 
     test('editing a caption keeps the file', () async {
       final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final alice = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await alice.open();
       await alice.sendAttachment(
         name: 'cabin.png',
@@ -1005,7 +532,7 @@ void main() {
       await alice.edit(sent.message.id, 'look at this');
 
       final reader = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
         crypto,
         userId: 3,
       );
@@ -1014,17 +541,15 @@ void main() {
       expect(got.text, 'look at this');
       expect(got.attachments.single.id, sent.attachments.single.id);
       expect(got.attachments.single.key, sent.attachments.single.key);
-      alice.dispose();
-      reader.dispose();
     });
 
     test('editing a message after key rotation encrypts under the new key and '
         'decrypts for readers (#3483)', () async {
       final key1 = crypto.newChannelKey();
       final key2 = crypto.newChannelKey();
-      final aliceKeys = _FakeKeys()..grant(1, key1);
-      final bobKeys = _FakeKeys()
-        ..grant(1, crypto.channelKeyFromBytes(key1.extractBytes()));
+      final aliceKeys = FakeChatChannelKeysController()..grant(1, key1);
+      final bobKeys = FakeChatChannelKeysController()
+        ..grant(1, cloneChannelKey(crypto, key1));
       final alice = quark.client(aliceKeys, crypto);
       final bob = quark.client(bobKeys, crypto, userId: 3);
       await alice.open();
@@ -1040,7 +565,7 @@ void main() {
         ..grant(2, key2);
       bobKeys
         ..current = 2
-        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+        ..grant(2, cloneChannelKey(crypto, key2));
       await alice.edit(firstId, 'v2 edited text');
       await pumpEventQueue();
 
@@ -1055,9 +580,9 @@ void main() {
         isTrue,
       );
 
-      final daveKeys = _FakeKeys()
+      final daveKeys = FakeChatChannelKeysController()
         ..current = 2
-        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+        ..grant(2, cloneChannelKey(crypto, key2));
       final dave = quark.client(daveKeys, crypto, userId: 4);
       await dave.open();
       final daveEntries = dave.entries
@@ -1067,9 +592,6 @@ void main() {
       expect(daveEntries[0].text, 'v2 edited text');
       expect(daveEntries[1].state, ChatMessageState.waiting);
       expect(daveEntries[1].text, isNull);
-      alice.dispose();
-      bob.dispose();
-      dave.dispose();
     });
   });
 
@@ -1085,15 +607,7 @@ void main() {
 
     test('a preview travels inside the ciphertext; every reader gets the '
         'same card, and an older client still gets the text', () async {
-      final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-      final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-        crypto,
-        userId: 3,
-      );
-      await alice.open();
-      await bob.open();
+      final (:key, :alice, :bob) = await openPair();
 
       await alice.send('read this $url', preview: preview);
       await pumpEventQueue();
@@ -1137,14 +651,15 @@ void main() {
       expect(plain['v'], 1);
       expect(plain['attachments'], isEmpty);
       expect(plain['text'], 'read this $url');
-      alice.dispose();
-      bob.dispose();
     });
 
     test('an edit keeps the card while the first address stays, and drops '
         'it when that changes', () async {
       final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final alice = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await alice.open();
       await alice.send('read this $url', preview: preview);
       final id = quark.messages.single.id;
@@ -1156,13 +671,15 @@ void main() {
 
       await alice.edit(id, 'no, this one https://other.example/b');
       expect(card(), isNull);
-      alice.dispose();
     });
 
     test('a reader drops a card that is not for the text\'s first '
         'address', () async {
       final key = crypto.newChannelKey();
-      final mallory = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final mallory = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await mallory.open();
       await mallory.send(
         'your statement https://bank.example.net/login',
@@ -1174,7 +691,6 @@ void main() {
       final entry = mallory.entries.whereType<ChatTimelineMessage>().single;
       expect(entry.text, 'your statement https://bank.example.net/login');
       expect(entry.linkPreview, isNull);
-      mallory.dispose();
     });
   });
 
@@ -1182,9 +698,13 @@ void main() {
     testWidgets('typing reaches the others, is sent at most every interval, '
         'and lapses on its own or when the message arrives', (tester) async {
       final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final alice = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+        autoDispose: false,
+      );
       final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
         crypto,
         userId: 3,
       );
@@ -1216,7 +736,6 @@ void main() {
       expect(bob.typingUserIds, isEmpty);
 
       alice.notifyTyping();
-      bob.dispose();
       alice.dispose();
       await tester.pump(ChatConfig.typingTimeout);
     });
@@ -1226,9 +745,12 @@ void main() {
       (tester) async {
         final key = crypto.newChannelKey();
         var locked = false;
-        final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-        final bobKeys = _FakeKeys()
-          ..grant(1, crypto.channelKeyFromBytes(key.extractBytes()));
+        final alice = quark.client(
+          FakeChatChannelKeysController()..grant(1, key),
+          crypto,
+        );
+        final bobKeys = FakeChatChannelKeysController()
+          ..grant(1, cloneChannelKey(crypto, key));
         final bob = quark.client(
           bobKeys,
           crypto,
@@ -1251,9 +773,6 @@ void main() {
         alice.notifyTyping();
         await tester.pump();
         expect(bob.typingUserIds, isEmpty);
-
-        alice.dispose();
-        bob.dispose();
       },
     );
   });
@@ -1261,15 +780,7 @@ void main() {
   group('quote-reply (#2426)', () {
     test('a reply carries its quote inside the ciphertext, quoted from each '
         'reader\'s own copy, and degrades when the original goes', () async {
-      final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-      final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-        crypto,
-        userId: 3,
-      );
-      await alice.open();
-      await bob.open();
+      final (:key, :alice, :bob) = await openPair();
       await alice.send('dentist at 10?');
       await pumpEventQueue();
       final original = quark.messages.single.id;
@@ -1323,8 +834,6 @@ void main() {
         quoteIn(alice),
         ChatQuoteItem(messageId: '$original', authorName: 'alice'),
       );
-      alice.dispose();
-      bob.dispose();
     });
 
     test('a quote the reader has not loaded names no one', () {
@@ -1338,15 +847,7 @@ void main() {
       'deleting an edited original degrades the reply quote without dropping '
       'the reply (#3483)',
       () async {
-        final key = crypto.newChannelKey();
-        final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-        final bob = quark.client(
-          _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-          crypto,
-          userId: 3,
-        );
-        await alice.open();
-        await bob.open();
+        final (key: _, :alice, :bob) = await openPair();
         await alice.send('original text');
         await pumpEventQueue();
         final original = quark.messages.single.id;
@@ -1372,15 +873,16 @@ void main() {
           ).quote,
           ChatQuoteItem(messageId: '$original', authorName: 'alice'),
         );
-        alice.dispose();
-        bob.dispose();
       },
     );
 
     test('a quote naming a message from another channel stays unavailable and '
         'leaks nothing (#3483)', () async {
       final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final alice = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await alice.open();
       final otherChannelMsg = quark.post(
         _channel + 1,
@@ -1404,7 +906,6 @@ void main() {
         ).quote,
         ChatQuoteItem(messageId: '${otherChannelMsg.id}'),
       );
-      alice.dispose();
     });
   });
 
@@ -1418,15 +919,7 @@ void main() {
     test(
       'toggle adds and takes back, and live events keep others current',
       () async {
-        final key = crypto.newChannelKey();
-        final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-        final bob = quark.client(
-          _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-          crypto,
-          userId: 3,
-        );
-        await alice.open();
-        await bob.open();
+        final (key: _, :alice, :bob) = await openPair();
         await alice.send('lunch?');
         await pumpEventQueue();
         final messageId = quark.messages.single.id;
@@ -1462,11 +955,17 @@ void main() {
     // so the reaction's additional data binds the channel's selfId, which
     // the keys controller holds, not the account id.
     test('an anonymous channel binds reactions to the pseudonym', () async {
-      _FakeKeys keysAs(int selfId, SecureKey key) => _FakeKeys()
-        ..rememberChannels([
-          ChatChannel(id: _channel, name: 'c', anonymous: true, selfId: selfId),
-        ])
-        ..grant(1, key);
+      FakeChatChannelKeysController keysAs(int selfId, SecureKey key) =>
+          FakeChatChannelKeysController()
+            ..rememberChannels([
+              ChatChannel(
+                id: _channel,
+                name: 'c',
+                anonymous: true,
+                selfId: selfId,
+              ),
+            ])
+            ..grant(1, key);
       final key = crypto.newChannelKey();
       final alice = quark.client(
         keysAs(-2, key),
@@ -1475,7 +974,7 @@ void main() {
         selfFromKeys: true,
       );
       final bob = quark.client(
-        keysAs(-3, crypto.channelKeyFromBytes(key.extractBytes())),
+        keysAs(-3, cloneChannelKey(crypto, key)),
         crypto,
         userId: -3,
         selfFromKeys: true,
@@ -1504,9 +1003,12 @@ void main() {
 
     test('a reconnect catches up on dropped reactions and deletions', () async {
       final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final alice = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
         crypto,
         userId: 3,
       );
@@ -1535,7 +1037,10 @@ void main() {
 
     test('a reaction moved to another message does not open', () async {
       final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final alice = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await alice.open();
       await alice.send('one');
       await alice.send('two');
@@ -1554,7 +1059,7 @@ void main() {
       ];
 
       final reader = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
         crypto,
       );
       await reader.open();
@@ -1567,9 +1072,9 @@ void main() {
         'new key, while new-key reactions open (#3483)', () async {
       final key1 = crypto.newChannelKey();
       final key2 = crypto.newChannelKey();
-      final aliceKeys = _FakeKeys()..grant(1, key1);
-      final bobKeys = _FakeKeys()
-        ..grant(1, crypto.channelKeyFromBytes(key1.extractBytes()));
+      final aliceKeys = FakeChatChannelKeysController()..grant(1, key1);
+      final bobKeys = FakeChatChannelKeysController()
+        ..grant(1, cloneChannelKey(crypto, key1));
       final alice = quark.client(aliceKeys, crypto);
       final bob = quark.client(bobKeys, crypto, userId: 3);
       await alice.open();
@@ -1586,29 +1091,29 @@ void main() {
         ..grant(2, key2);
       bobKeys
         ..current = 2
-        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+        ..grant(2, cloneChannelKey(crypto, key2));
       await bob.toggleReaction(messageId, '👍');
       await alice.toggleReaction(messageId, '🔥');
       await pumpEventQueue();
 
-      final daveKeys = _FakeKeys()
+      final daveKeys = FakeChatChannelKeysController()
         ..current = 2
-        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+        ..grant(2, cloneChannelKey(crypto, key2));
       final dave = quark.client(daveKeys, crypto, userId: 4);
       await dave.open();
       expect(reactionsOf(dave, 4), const [
         ChatReactionItem(emoji: '🔥', count: 1),
       ]);
-      alice.dispose();
-      bob.dispose();
-      dave.dispose();
     });
 
     test(
       'a reaction ciphertext replayed on another channel does not open (#3483)',
       () async {
         final key = crypto.newChannelKey();
-        final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+        final alice = quark.client(
+          FakeChatChannelKeysController()..grant(1, key),
+          crypto,
+        );
         await alice.open();
         await alice.send('one');
         final messageId = quark.messages.single.id;
@@ -1634,29 +1139,20 @@ void main() {
         ];
 
         final reader = quark.client(
-          _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+          FakeChatChannelKeysController()
+            ..grant(1, cloneChannelKey(crypto, key)),
           crypto,
         );
         await reader.open();
         final entry = reader.entries.whereType<ChatTimelineMessage>().single;
         expect(entry.reactions.single.emoji, isNull);
         expect(ChatController.reactionItems(entry.reactions, 2), isEmpty);
-        alice.dispose();
-        reader.dispose();
       },
     );
 
     test('any-emoji reactions including multi-codepoint emoji round-trip and '
         'toggle (#3452, #3483)', () async {
-      final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-      final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-        crypto,
-        userId: 3,
-      );
-      await alice.open();
-      await bob.open();
+      final (key: _, :alice, :bob) = await openPair();
       await alice.send('celebrate');
       await pumpEventQueue();
       final messageId = quark.messages.single.id;
@@ -1700,15 +1196,13 @@ void main() {
         ChatReactionItem(emoji: '🥑', count: 1, reactedByMe: true),
         ChatReactionItem(emoji: '👩‍💻', count: 1, reactedByMe: true),
       ]);
-      alice.dispose();
-      bob.dispose();
     });
   });
 
   group('polls (#3894)', () {
     late SecureKey key;
-    _FakeKeys keys() =>
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes()));
+    FakeChatChannelKeysController keys() =>
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key));
 
     setUp(() => key = crypto.newChannelKey());
 
@@ -1931,7 +1425,10 @@ void main() {
   group('side conversations (#4345)', () {
     test('a live reply with a rootId stays out of the timeline', () async {
       final key = crypto.newChannelKey();
-      final reader = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final reader = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await reader.open();
       final root = quark.post(
         _channel,
@@ -1978,7 +1475,6 @@ void main() {
       await pumpEventQueue();
 
       expect(texts(reader), ['root']);
-      reader.dispose();
     });
 
     test('a reply opens under its root, and an edit seals it under the same '
@@ -2018,7 +1514,7 @@ void main() {
       // The channel's list leaves replies out: they open in their root's
       // side conversation.
       final author = quark.client(
-        _FakeKeys()..grant(1, key),
+        FakeChatChannelKeysController()..grant(1, key),
         crypto,
         rootId: 4,
       );
@@ -2045,7 +1541,6 @@ void main() {
         () => crypto.decrypt(stored.ciphertext!, key, additionalData: aad()),
         throwsA(anything),
       );
-      author.dispose();
     });
   });
 
@@ -2074,7 +1569,10 @@ void main() {
           'branch': {'replyCount': 1, 'lastReplyAt': lastAt.toIso8601String()},
         }),
       );
-      final reader = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final reader = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await reader.open();
       ChatBranchItem? chip() => ChatController.itemFor(
         reader.entries.whereType<ChatTimelineMessage>().single,
@@ -2132,7 +1630,6 @@ void main() {
       );
       await pumpEventQueue();
       expect(reader.entries, hasLength(1), reason: 'a root not loaded');
-      reader.dispose();
     });
   });
 
@@ -2149,7 +1646,10 @@ void main() {
           rootId: rootId,
         ),
       );
-      final reader = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final reader = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await reader.open();
       final roots = [
         for (final text in ['sink', 'holiday', 'projector'])
@@ -2194,7 +1694,6 @@ void main() {
       );
       await pumpEventQueue();
       expect(listed(), ['sink', 'projector']);
-      reader.dispose();
     });
   });
 
@@ -2227,7 +1726,10 @@ void main() {
           },
         }),
       );
-      final reader = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final reader = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await reader.open();
       ChatBranch? branch() =>
           reader.entries.whereType<ChatTimelineMessage>().single.message.branch;
@@ -2275,7 +1777,6 @@ void main() {
       });
       await pumpEventQueue();
       expect(branch()?.unreadCount, 0);
-      reader.dispose();
     });
   });
 
@@ -2293,12 +1794,15 @@ void main() {
     test('a reply posts with its root and lands in the side conversation, '
         'not the channel', () async {
       final key = crypto.newChannelKey();
-      final channel = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final channel = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       await channel.open();
       final root = quark.post(_channel, 1, seal(key, 'the sink'));
       await pumpEventQueue();
       final branch = quark.client(
-        _FakeKeys()..grant(1, key),
+        FakeChatChannelKeysController()..grant(1, key),
         crypto,
         rootId: root.id,
       );
@@ -2327,8 +1831,6 @@ void main() {
       );
       expect(texts(branch), ['on it']);
       expect(texts(channel), ['the sink']);
-      channel.dispose();
-      branch.dispose();
     });
 
     test('a live reply from someone else lands only in its own side '
@@ -2336,9 +1838,12 @@ void main() {
       final key = crypto.newChannelKey();
       final root = quark.post(_channel, 1, seal(key, 'the sink'));
       final other = quark.post(_channel, 1, seal(key, 'dinner'));
-      final channel = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final channel = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
       final branch = quark.client(
-        _FakeKeys()..grant(1, key),
+        FakeChatChannelKeysController()..grant(1, key),
         crypto,
         rootId: root.id,
       );
@@ -2363,15 +1868,13 @@ void main() {
 
       expect(texts(branch), ['plumber at 3']);
       expect(texts(channel), ['the sink', 'dinner']);
-      channel.dispose();
-      branch.dispose();
     });
 
     test('reconnecting reads the replies again', () async {
       final key = crypto.newChannelKey();
       final root = quark.post(_channel, 1, seal(key, 'the sink'));
       final branch = quark.client(
-        _FakeKeys()..grant(1, key),
+        FakeChatChannelKeysController()..grant(1, key),
         crypto,
         rootId: root.id,
       );
@@ -2393,7 +1896,6 @@ void main() {
       await pumpEventQueue();
       expect(quark.replyFetches, greaterThan(before));
       expect(texts(branch), ['missed']);
-      branch.dispose();
     });
 
     test('a root that is no channel message here is missing', () async {
@@ -2407,14 +1909,13 @@ void main() {
       );
       for (final id in [reply.id, 999]) {
         final branch = quark.client(
-          _FakeKeys()..grant(1, key),
+          FakeChatChannelKeysController()..grant(1, key),
           crypto,
           rootId: id,
         );
         await branch.open();
         expect(branch.isRootMissing, isTrue, reason: '$id');
         expect(branch.entries, isEmpty);
-        branch.dispose();
       }
     });
   });
@@ -2427,10 +1928,16 @@ void main() {
         'member of the destination only', () async {
       final keyA = crypto.newChannelKey();
       final keyB = crypto.newChannelKey();
-      final quark = _TwoChannelQuark();
-      final alice = _ChannelKeys({source: keyA, destination: keyB});
-      final from = quark.client(source, alice, crypto, userId: 2);
-      final to = quark.client(destination, alice, crypto, userId: 2);
+      final quark = FakeChatMessagesQuark(
+        epoch: _epoch,
+        multiChannelStrict: true,
+      );
+      final alice = FakeChatChannelKeysController.channels({
+        source: keyA,
+        destination: keyB,
+      });
+      final from = quark.client(alice, crypto, channelId: source, userId: 2);
+      final to = quark.client(alice, crypto, channelId: destination, userId: 2);
       await from.open();
       // Several chunks, so the copy is sealed and uploaded piece by piece.
       final image = Uint8List.fromList(
@@ -2454,10 +1961,15 @@ void main() {
       expect(copy.authorId, 2);
       // Carol is in the destination and not the source: she holds only
       // its key, and the Quark serves her only its files.
-      final carol = _ChannelKeys({
-        destination: crypto.channelKeyFromBytes(keyB.extractBytes()),
+      final carol = FakeChatChannelKeysController.channels({
+        destination: cloneChannelKey(crypto, keyB),
       });
-      final reader = quark.client(destination, carol, crypto, userId: 3);
+      final reader = quark.client(
+        carol,
+        crypto,
+        channelId: destination,
+        userId: 3,
+      );
       await reader.open();
       final got = reader.entries.whereType<ChatTimelineMessage>().single;
       expect(got.state, ChatMessageState.ready);
@@ -2500,18 +2012,21 @@ void main() {
           'size',
         });
       }
-      from.dispose();
-      to.dispose();
-      reader.dispose();
     });
 
     test('editing or deleting the original leaves the copy alone', () async {
       final keyA = crypto.newChannelKey();
       final keyB = crypto.newChannelKey();
-      final quark = _TwoChannelQuark();
-      final alice = _ChannelKeys({source: keyA, destination: keyB});
-      final from = quark.client(source, alice, crypto, userId: 2);
-      final to = quark.client(destination, alice, crypto, userId: 2);
+      final quark = FakeChatMessagesQuark(
+        epoch: _epoch,
+        multiChannelStrict: true,
+      );
+      final alice = FakeChatChannelKeysController.channels({
+        source: keyA,
+        destination: keyB,
+      });
+      final from = quark.client(alice, crypto, channelId: source, userId: 2);
+      final to = quark.client(alice, crypto, channelId: destination, userId: 2);
       await from.open();
       await from.send('meet at noon');
       final original = from.entries.whereType<ChatTimelineMessage>().single;
@@ -2523,21 +2038,26 @@ void main() {
       await from.edit(original.message.id, 'meet at one');
       await from.delete(original.message.id);
 
-      final reader = quark.client(destination, alice, crypto, userId: 3);
+      final reader = quark.client(
+        alice,
+        crypto,
+        channelId: destination,
+        userId: 3,
+      );
       await reader.open();
       final got = reader.entries.whereType<ChatTimelineMessage>().single;
       expect(got.text, 'meet at noon');
       expect(got.forwarded, isTrue);
-      from.dispose();
-      to.dispose();
-      reader.dispose();
     });
 
     test('an edit of the copy keeps it marked forwarded', () async {
       final keyB = crypto.newChannelKey();
-      final quark = _TwoChannelQuark();
-      final alice = _ChannelKeys({destination: keyB});
-      final to = quark.client(destination, alice, crypto, userId: 2);
+      final quark = FakeChatMessagesQuark(
+        epoch: _epoch,
+        multiChannelStrict: true,
+      );
+      final alice = FakeChatChannelKeysController.channels({destination: keyB});
+      final to = quark.client(alice, crypto, channelId: destination, userId: 2);
       await to.open();
       await to.forward(
         text: 'trail closes at dusk',
@@ -2550,7 +2070,6 @@ void main() {
       final edited = to.entries.whereType<ChatTimelineMessage>().single;
       expect(edited.text, 'trail closes at dark');
       expect(edited.forwarded, isTrue);
-      to.dispose();
     });
 
     test('an older client reads a forwarded copy as its text', () {
@@ -2574,15 +2093,7 @@ void main() {
 
     test('multi-chunk PNG with unicode filename and zero-byte file stream E2EE '
         'and decrypt byte-identically', () async {
-      final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-      final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-        crypto,
-        userId: 3,
-      );
-      await alice.open();
-      await bob.open();
+      final (key: _, :alice, :bob) = await openPair();
 
       final image = Uint8List.fromList(
         List<int>.generate(
@@ -2622,21 +2133,11 @@ void main() {
       expect(await bob.readImageAttachment(imageId), image);
       expect(await collect(bob.openAttachmentPlaintext(imageId)), image);
       expect(await collect(bob.openAttachmentPlaintext(emptyId)), isEmpty);
-      alice.dispose();
-      bob.dispose();
     });
 
     test('corrupt bytes with a .png extension do not crash thumbnail creation '
         'and round-trip cleanly', () async {
-      final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-      final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-        crypto,
-        userId: 3,
-      );
-      await alice.open();
-      await bob.open();
+      final (key: _, :alice, :bob) = await openPair();
 
       final corrupt = Uint8List.fromList([0xde, 0xad, 0xbe, 0xef]);
       await alice.sendAttachment(
@@ -2650,21 +2151,11 @@ void main() {
       final id = entry.attachments.single.id;
       expect(alice.thumbnailFor(id), isNull);
       expect(await bob.readImageAttachment(id), corrupt);
-      alice.dispose();
-      bob.dispose();
     });
 
     test('mid-upload failure posts no message and retry succeeds; '
         'mid-download failure does not poison retry', () async {
-      final key = crypto.newChannelKey();
-      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
-      final bob = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
-        crypto,
-        userId: 3,
-      );
-      await alice.open();
-      await bob.open();
+      final (key: _, :alice, :bob) = await openPair();
 
       final payload = Uint8List.fromList(List<int>.generate(128, (i) => i));
       quark.failNextUpload = Exception('connection dropped');
@@ -2695,20 +2186,18 @@ void main() {
       quark.truncateNextDownload = true;
       await expectLater(bob.readImageAttachment(id), throwsA(anything));
       expect(await bob.readImageAttachment(id), payload);
-      alice.dispose();
-      bob.dispose();
     });
 
     test('attachment under a missing key waits then opens when granted, and '
         'cross-channel attachment ciphertext fails to open', () async {
       final key1 = crypto.newChannelKey();
       final key2 = crypto.newChannelKey();
-      final aliceKeys = _FakeKeys()
+      final aliceKeys = FakeChatChannelKeysController()
         ..grant(1, key1)
         ..current = 2
         ..grant(2, key2);
-      final bobKeys = _FakeKeys()
-        ..grant(1, crypto.channelKeyFromBytes(key1.extractBytes()));
+      final bobKeys = FakeChatChannelKeysController()
+        ..grant(1, cloneChannelKey(crypto, key1));
       final alice = quark.client(aliceKeys, crypto);
       final bob = quark.client(bobKeys, crypto, userId: 3);
       await alice.open();
@@ -2734,7 +2223,7 @@ void main() {
 
       bobKeys
         ..current = 2
-        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+        ..grant(2, cloneChannelKey(crypto, key2));
       final opened = bob.entries.whereType<ChatTimelineMessage>().single;
       expect(opened.state, ChatMessageState.ready);
       expect(opened.attachments.single.name, 'secret.png');
@@ -2766,7 +2255,8 @@ void main() {
         ),
       );
       final reader = quark.client(
-        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key1.extractBytes())),
+        FakeChatChannelKeysController()
+          ..grant(1, cloneChannelKey(crypto, key1)),
         crypto,
       );
       await reader.open();
@@ -2775,9 +2265,6 @@ void main() {
       );
       expect(bad.state, ChatMessageState.unreadable);
       expect(bad.attachments, isEmpty);
-      alice.dispose();
-      bob.dispose();
-      reader.dispose();
     });
   });
 
@@ -2786,7 +2273,7 @@ void main() {
       'a page says what is saved, and toggling saves and takes it off',
       () async {
         final key = crypto.newChannelKey();
-        final keys = _FakeKeys()..grant(1, key);
+        final keys = FakeChatChannelKeysController()..grant(1, key);
         final writer = quark.client(keys, crypto, userId: 3);
         await writer.open();
         await writer.send('the address');
@@ -2810,7 +2297,8 @@ void main() {
     );
 
     test('a refused save goes back and rethrows', () async {
-      final keys = _FakeKeys()..grant(1, crypto.newChannelKey());
+      final keys = FakeChatChannelKeysController()
+        ..grant(1, crypto.newChannelKey());
       final client = quark.client(keys, crypto);
       await client.open();
       await client.send('hello');
@@ -2822,7 +2310,8 @@ void main() {
     });
 
     test('another session\'s change and a delete keep it current', () async {
-      final keys = _FakeKeys()..grant(1, crypto.newChannelKey());
+      final keys = FakeChatChannelKeysController()
+        ..grant(1, crypto.newChannelKey());
       final client = quark.client(keys, crypto);
       final other = quark.client(keys, crypto);
       await client.open();
@@ -2839,111 +2328,4 @@ void main() {
       expect(client.isSaved(id), isFalse);
     });
   });
-}
-
-/// Each channel's key, version 1, for a client in more than one channel.
-class _ChannelKeys extends ChatChannelKeysController {
-  _ChannelKeys(this.held);
-
-  final Map<int, SecureKey> held;
-
-  @override
-  Future<bool> ensureKeys(int channelId) async => false;
-
-  @override
-  SecureKey? keyFor(int channelId, int version) =>
-      version == 1 ? held[channelId] : null;
-
-  @override
-  int currentVersion(int channelId) => 1;
-
-  @override
-  bool verifyEvent(ChatChannelEvent event) => false;
-}
-
-/// A Quark with many channels, which serves a channel's attachment files
-/// only to a request on that channel, as the real one serves them only to
-/// its readers.
-class _TwoChannelQuark {
-  final List<ChatMessage> messages = [];
-  final Map<(int, String), List<int>> attachments = {};
-  final live = StreamController<FileEvent>.broadcast();
-  int _nextId = 1;
-
-  List<ChatMessage> inChannel(int channelId) => [
-    for (final m in messages)
-      if (m.channelId == channelId) m,
-  ];
-
-  ChatMessagesController client(
-    int channelId,
-    ChatChannelKeysController keys,
-    ChatCrypto crypto, {
-    required int userId,
-  }) => ChatMessagesController(
-    channelId: channelId,
-    keys: keys,
-    crypto: () => crypto,
-    currentUserId: () => userId,
-    fetchMessages: (channelId, {before, after, limit}) async => [
-      for (final m in inChannel(channelId))
-        if (after == null || m.id > after) m,
-    ],
-    fetchEvents: (channelId, {after = 0}) async => const [],
-    events: live.stream,
-    reconnects: const Stream.empty(),
-    postMessage:
-        (
-          channelId,
-          keyVersion,
-          ciphertext, {
-          clientMessageId,
-          attachmentIds,
-          poll,
-          rootId,
-        }) async {
-          final message = ChatMessage(
-            id: _nextId++,
-            channelId: channelId,
-            authorId: userId,
-            keyVersion: keyVersion,
-            ciphertext: ciphertext,
-            createdAt: _epoch,
-          );
-          messages.add(message);
-          return message;
-        },
-    editMessage: (id, keyVersion, ciphertext) async {
-      final i = messages.indexWhere((m) => m.id == id);
-      final old = messages[i];
-      return messages[i] = ChatMessage(
-        id: id,
-        channelId: old.channelId,
-        authorId: old.authorId,
-        keyVersion: keyVersion,
-        ciphertext: ciphertext,
-        createdAt: old.createdAt,
-        editedAt: _epoch,
-      );
-    },
-    deleteMessage: (id) async {
-      final i = messages.indexWhere((m) => m.id == id);
-      return messages[i] = messages[i].tombstone(_epoch);
-    },
-    putAttachment: (channelId, id, body) async {
-      final bytes = <int>[
-        if (body is Stream<List<int>>)
-          for (final part in await body.toList()) ...part
-        else
-          ...body as List<int>,
-      ];
-      attachments[(channelId, id)] = bytes;
-      return bytes.length;
-    },
-    getAttachment: (channelId, id, {sink}) async {
-      final bytes = attachments[(channelId, id)];
-      if (bytes == null) throw const MessageException('not found');
-      return Stream<List<int>>.value(bytes);
-    },
-  );
 }

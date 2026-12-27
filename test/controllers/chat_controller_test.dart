@@ -45,6 +45,36 @@ void main() {
   // from leaking one into the next.
   tearDown(ChatController.clearSessionDrafts);
 
+  /// Opens a [FakeChat], optionally selecting [select] and refreshing, and
+  /// registers disposal on tearDown unless [autoDispose] is false.
+  Future<FakeChat> openChat({
+    String? select = 'general',
+    bool refresh = true,
+    bool autoDispose = true,
+    FakeChat? chat,
+    List<ChatChannel>? channels,
+    List<ChatMember>? members,
+    List<ChatChannel> otherChannels = const [],
+    bool isAdmin = false,
+    bool unlocked = true,
+    bool needsPhraseWrap = false,
+  }) async {
+    final instance =
+        chat ??
+        FakeChat(
+          channels: channels,
+          members: members,
+          otherChannels: otherChannels,
+          isAdmin: isAdmin,
+          unlocked: unlocked,
+          needsPhraseWrap: needsPhraseWrap,
+        );
+    if (autoDispose) addTearDown(instance.controller.dispose);
+    if (select != null) instance.controller.select(select);
+    if (refresh) await instance.controller.refresh();
+    return instance;
+  }
+
   test('opens general for the general slug, and before any select', () async {
     for (final requested in ['general', 'unselected']) {
       final chat = FakeChat();
@@ -60,9 +90,7 @@ void main() {
   // #4232: bare /chat on a phone is the channel list, with no channel open,
   // so none is marked read and every unread count shows.
   test('selecting null opens no channel and closes the open one', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general');
 
     chat.controller.select(null);
     expect(chat.controller.selectedChannel, isNull);
@@ -72,29 +100,28 @@ void main() {
 
     chat.controller.select('2');
     expect(chat.controller.selectedChannel?.name, 'random');
-    chat.controller.dispose();
   });
 
   test('memberCount counts each account once, named or in a group', () async {
-    final chat = FakeChat(
-      members: [
-        ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
-        ChatMember(
-          groupId: 3,
-          name: 'family',
-          permissions: memberSet,
-          users: const [
-            ChatMemberUser(id: 7, username: 'ada'),
-            ChatMemberUser(id: 8, username: 'bob'),
-          ],
-        ),
-      ],
+    final chat = await openChat(
+      select: 'general',
+      chat: FakeChat(
+        members: [
+          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+          ChatMember(
+            groupId: 3,
+            name: 'family',
+            permissions: memberSet,
+            users: const [
+              ChatMemberUser(id: 7, username: 'ada'),
+              ChatMemberUser(id: 8, username: 'bob'),
+            ],
+          ),
+        ],
+      ),
     );
-    chat.controller.select('general');
-    await chat.controller.refresh();
 
     expect(chat.controller.memberCount, 2);
-    chat.controller.dispose();
   });
 
   test(
@@ -123,9 +150,7 @@ void main() {
   );
 
   test('a saved message is marked, and toggling it goes through', () async {
-    final chat = FakeChat();
-    chat.controller.select('1');
-    await chat.controller.refresh();
+    final chat = await openChat(select: '1');
     chat.opened[1]!.fakeEntries = [
       ChatTimelineMessage(
         message: message(5),
@@ -138,13 +163,10 @@ void main() {
     expect(await chat.controller.toggleSaved('5'), isNull);
     expect(chat.opened[1]!.fakeSaved, {5});
     expect(chat.controller.messageItems.single.isSaved, isTrue);
-    chat.controller.dispose();
   });
 
   test('a jump waits for its channel and is forgotten for another', () async {
-    final chat = FakeChat();
-    chat.controller.select('1');
-    await chat.controller.refresh();
+    final chat = await openChat(select: '1');
 
     chat.controller.jumpTo(2, 40);
     expect(chat.controller.channelJumpId, isNull, reason: 'not open yet');
@@ -161,13 +183,10 @@ void main() {
 
     expect(chat.controller.channelNameOf(2), '#random');
     expect(chat.controller.channelNameOf(999), 'Chat');
-    chat.controller.dispose();
   });
 
   test('switching channels disposes the old timeline', () async {
-    final chat = FakeChat();
-    chat.controller.select('1');
-    await chat.controller.refresh();
+    final chat = await openChat(select: '1', autoDispose: false);
     final general = chat.opened[1]!;
 
     chat.controller.select('2');
@@ -180,9 +199,7 @@ void main() {
   });
 
   test('a send shows pending at once and leaves once stored', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general');
     final timeline = chat.opened[1]!;
     final gate = Completer<void>();
     timeline.onSend = (_) => gate.future;
@@ -196,7 +213,6 @@ void main() {
     await sending;
     expect(timeline.sent, ['hi']);
     expect(chat.controller.outboundSends, isEmpty);
-    chat.controller.dispose();
   });
 
   // #3254: a draft belongs to one channel on one Quark, and to this app
@@ -271,9 +287,7 @@ void main() {
   });
 
   test('a failed send is kept for retry or discard', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general');
     final timeline = chat.opened[1]!;
     timeline.onSend = (_) async => throw const MessageException('offline');
 
@@ -292,16 +306,13 @@ void main() {
     await chat.controller.send('again');
     chat.controller.discard(chat.controller.outboundSends.single.id);
     expect(chat.controller.outboundSends, isEmpty);
-    chat.controller.dispose();
   });
 
   // #3531: a retry encrypts again, so it is the client message id, the same
   // on every attempt, that lets the Quark answer a send it already stored.
   // Each send gets its own.
   test('a retry sends under the first attempt\'s client message id', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general');
     final timeline = chat.opened[1]!;
     timeline.onSend = (_) async => throw Exception('timed out');
 
@@ -317,16 +328,13 @@ void main() {
     expect(ids[2], ids[0]);
     expect(ids[1], isNot(ids[0]));
     expect(failed.first.clientMessageId, ids[0]);
-    chat.controller.dispose();
   });
 
   // #3370 review: the composer clears on send because a failed send stays on
   // screen with its own retry. Leaving chat with it still failed puts it
   // back in the channel's draft, ahead of what was typed since.
   test('a failed send left behind returns to its draft', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general', autoDispose: false);
     final timeline = chat.opened[1]!;
     timeline.onSend = (_) async => throw const MessageException('offline');
 
@@ -347,9 +355,7 @@ void main() {
   test(
     'three offline sends each fail, and retrying one delivers only it',
     () async {
-      final chat = FakeChat();
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(select: 'general');
       final timeline = chat.opened[1]!;
       timeline.onSend = (_) async => throw const MessageException('offline');
 
@@ -381,14 +387,14 @@ void main() {
         'one',
         'three',
       ]);
-      chat.controller.dispose();
     },
   );
 
   test('locked chat opens nothing until unlocked', () async {
-    final chat = FakeChat(unlocked: false);
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(
+      select: 'general',
+      chat: FakeChat(unlocked: false),
+    );
     expect(chat.controller.isLocked, isTrue);
     expect(chat.opened[1]!.opens, 0);
 
@@ -400,27 +406,27 @@ void main() {
     expect(chat.controller.isLocked, isFalse);
     expect(chat.controller.unlockError, isNull);
     expect(chat.opened[1]!.opens, 1);
-    chat.controller.dispose();
   });
 
   test('the permission set arrives with the channel list', () async {
-    final chat = FakeChat(
-      channels: const [
-        ChatChannel(
-          id: 1,
-          name: 'general',
-          isDefault: true,
-          permissions: memberSet,
-        ),
-        ChatChannel(
-          id: 2,
-          name: 'news',
-          permissions: {ChatPermission.readMessages},
-        ),
-      ],
+    final chat = await openChat(
+      select: 'general',
+      chat: FakeChat(
+        channels: const [
+          ChatChannel(
+            id: 1,
+            name: 'general',
+            isDefault: true,
+            permissions: memberSet,
+          ),
+          ChatChannel(
+            id: 2,
+            name: 'news',
+            permissions: {ChatPermission.readMessages},
+          ),
+        ],
+      ),
     );
-    chat.controller.select('general');
-    await chat.controller.refresh();
     expect(chat.controller.selectedPermissions, memberSet);
     expect(
       chat.controller.selectedPermissions.contains(ChatPermission.sendMessages),
@@ -438,13 +444,10 @@ void main() {
       chat.controller.selectedPermissions.contains(ChatPermission.sendMessages),
       isFalse,
     );
-    chat.controller.dispose();
   });
 
   test('a live downgrade disables sending in place', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general');
     expect(
       chat.controller.selectedPermissions.contains(ChatPermission.sendMessages),
       isTrue,
@@ -474,13 +477,10 @@ void main() {
       isFalse,
     );
     expect(chat.opened[1]!.disposed, isFalse);
-    chat.controller.dispose();
   });
 
   test('losing every permission on the open channel falls back', () async {
-    final chat = FakeChat();
-    chat.controller.select('2');
-    await chat.controller.refresh();
+    final chat = await openChat(select: '2');
     expect(chat.controller.selectedChannel?.name, 'random');
 
     chat.channels = chat.channels.take(1).toList();
@@ -495,27 +495,27 @@ void main() {
 
     expect(chat.controller.selectedChannel?.name, 'general');
     expect(chat.opened[2]!.disposed, isTrue);
-    chat.controller.dispose();
   });
 
   test('a manage-only set gets members, no timeline and no wait', () async {
-    final chat = FakeChat(
-      channels: const [
-        ChatChannel(
-          id: 1,
-          name: 'general',
-          isDefault: true,
-          permissions: memberSet,
-        ),
-        ChatChannel(
-          id: 3,
-          name: 'ops',
-          permissions: {ChatPermission.manageMembers},
-        ),
-      ],
-    )..waiting.add(3);
-    chat.controller.select('3');
-    await chat.controller.refresh();
+    final chat = await openChat(
+      select: '3',
+      chat: FakeChat(
+        channels: const [
+          ChatChannel(
+            id: 1,
+            name: 'general',
+            isDefault: true,
+            permissions: memberSet,
+          ),
+          ChatChannel(
+            id: 3,
+            name: 'ops',
+            permissions: {ChatPermission.manageMembers},
+          ),
+        ],
+      )..waiting.add(3),
+    );
 
     expect(chat.controller.selectedChannel?.name, 'ops');
     expect(chat.opened.containsKey(3), isFalse);
@@ -545,25 +545,19 @@ void main() {
     await pumpEventQueue();
     expect(chat.opened[3]!.opens, 1);
     expect(chat.controller.isWaitingForKey, isTrue);
-    chat.controller.dispose();
   });
 
   test('deletes a message in the open channel', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general');
 
     expect(await chat.controller.deleteMessage('12'), isNull);
     expect(await chat.controller.deleteMessage('pending_0'), isNull);
     expect(chat.opened[1]!.deleted, [12]);
     expect(chat.controller.currentUserKey, '7');
-    chat.controller.dispose();
   });
 
   test('maps the timeline newest first, with every state', () async {
-    final chat = FakeChat();
-    chat.controller.select('general');
-    await chat.controller.refresh();
+    final chat = await openChat(select: 'general');
     chat.opened[1]!.fakeEntries = [
       ChatTimelineSystem(
         event: event(ChatChannelEvent.keyCreated, {'version': 1}),
@@ -599,15 +593,12 @@ void main() {
     expect(items[3].body, 'one');
     expect(items[4].body, 'ada set up encryption for this channel');
     expect(items[4].id, 'event_3');
-    chat.controller.dispose();
   });
 
   test('system lines read as sentences', () {
     String name(int id) => {7: 'ada', 9: 'bob'}[id] ?? 'Former member';
-    String say(ChatChannelEvent e) => ChatController.systemSentence(e, name);
-
-    expect(
-      say(
+    for (final (e, expected) in <(ChatChannelEvent, String)>[
+      (
         event(ChatChannelEvent.memberSet, {
           'userId': 9,
           'name': 'bob',
@@ -622,64 +613,61 @@ void main() {
             'manage_members',
           ],
         }),
+        'ada gave bob Moderator',
       ),
-      'ada gave bob Moderator',
-    );
-    expect(
-      say(
+      (
         event(ChatChannelEvent.memberSet, {
           'userId': 9,
           'name': 'bob',
           'permissions': ['manage_members'],
         }),
+        'ada changed what bob can do',
       ),
-      'ada changed what bob can do',
-    );
-    expect(
-      say(
+      (
         event(ChatChannelEvent.memberRemoved, {
           'userId': 9,
           'name': 'bob',
         }, actor: 9),
+        'bob left the channel',
       ),
-      'bob left the channel',
-    );
-    expect(
-      say(
+      (
         event(ChatChannelEvent.memberRemoved, {'groupId': 4, 'name': 'family'}),
+        'ada removed family',
       ),
-      'ada removed family',
-    );
-    expect(
-      say(event(ChatChannelEvent.keyCreated, {'version': 2})),
-      'ada made a new key for this channel',
-    );
-    expect(
-      say(event(ChatChannelEvent.retentionSet, {'days': 30})),
-      'ada set messages to delete after 30 days',
-    );
-    expect(
-      say(event(ChatChannelEvent.retentionSet, {'days': 0})),
-      'ada turned off auto-delete, so messages are kept',
-    );
+      (
+        event(ChatChannelEvent.keyCreated, {'version': 2}),
+        'ada made a new key for this channel',
+      ),
+      (
+        event(ChatChannelEvent.retentionSet, {'days': 30}),
+        'ada set messages to delete after 30 days',
+      ),
+      (
+        event(ChatChannelEvent.retentionSet, {'days': 0}),
+        'ada turned off auto-delete, so messages are kept',
+      ),
+    ]) {
+      expect(ChatController.systemSentence(e, name), expected);
+    }
   });
 
   // #2563: deleting an account, or changing a profile picture, publishes
   // account_changed, which chat ignored, so the old picture stayed.
   test('account_changed reloads the members and channels', () async {
-    final chat = FakeChat(
-      members: [
-        ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
-        const ChatMember(
-          userId: 8,
-          name: 'bob',
-          permissions: memberSet,
-          avatarUpdatedAt: 5,
-        ),
-      ],
+    final chat = await openChat(
+      select: '2',
+      chat: FakeChat(
+        members: [
+          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+          const ChatMember(
+            userId: 8,
+            name: 'bob',
+            permissions: memberSet,
+            avatarUpdatedAt: 5,
+          ),
+        ],
+      ),
     );
-    chat.controller.select('2');
-    await chat.controller.refresh();
     expect(chat.controller.avatarVersionOf(8), 5);
     final loads = chat.memberLoads;
 
@@ -702,15 +690,12 @@ void main() {
     expect(chat.controller.avatarVersionOf(8), isNull);
     expect(chat.controller.nameOf(8), 'Former member');
     expect(chat.controller.selectedChannel?.name, 'renamed');
-    chat.controller.dispose();
   });
 
   // #2763: a resync means the socket dropped events, chat ones among them,
   // so the channels and the open channel's members are fetched again.
   test('resync reloads the members and channels', () async {
-    final chat = FakeChat();
-    chat.controller.select('2');
-    await chat.controller.refresh();
+    final chat = await openChat(select: '2');
     final loads = chat.memberLoads;
 
     chat.channels.removeWhere((c) => c.id == 2);
@@ -727,23 +712,23 @@ void main() {
 
     expect(chat.memberLoads, loads + 1);
     expect(chat.controller.selectedChannel?.name, 'renamed');
-    chat.controller.dispose();
   });
 
   test('members map to the list, groups with their accounts', () async {
-    final chat = FakeChat(
-      members: [
-        ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
-        const ChatMember(
-          groupId: 4,
-          name: 'family',
-          permissions: memberSet,
-          users: [ChatMemberUser(id: 9, username: 'bob', avatarUpdatedAt: 5)],
-        ),
-      ],
+    final chat = await openChat(
+      select: 'general',
+      chat: FakeChat(
+        members: [
+          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+          const ChatMember(
+            groupId: 4,
+            name: 'family',
+            permissions: memberSet,
+            users: [ChatMemberUser(id: 9, username: 'bob', avatarUpdatedAt: 5)],
+          ),
+        ],
+      ),
     );
-    chat.controller.select('general');
-    await chat.controller.refresh();
 
     final items = chat.controller.memberItems;
     expect(items[0].permissions, ownerSet);
@@ -756,14 +741,11 @@ void main() {
 
     chat.controller.toggleGroup('group_4');
     expect(chat.controller.expandedGroupIds, {'group_4'});
-    chat.controller.dispose();
   });
 
   group('channel management (#2422)', () {
     test('creating lists the channel and makes its first key', () async {
-      final chat = FakeChat();
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(select: 'general');
 
       final created = await chat.controller.createChannel('design', 'Mockups');
 
@@ -772,12 +754,10 @@ void main() {
       expect(chat.controller.channels.map((c) => c.name), contains('design'));
       expect(chat.controller.isSaving, isFalse);
       expect(chat.controller.saveError, isNull);
-      chat.controller.dispose();
     });
 
     test('a public channel gives everyone the Member set (#2501)', () async {
-      final chat = FakeChat();
-      await chat.controller.refresh();
+      final chat = await openChat(select: null);
 
       final created = await chat.controller.createChannel(
         'design',
@@ -794,12 +774,10 @@ void main() {
         'sign 43 user=null $memberSet',
       ]);
       expect(chat.controller.saveError, isNull);
-      chat.controller.dispose();
     });
 
     test('a noticeboard gives everyone read and react (#5638)', () async {
-      final chat = FakeChat();
-      await chat.controller.refresh();
+      final chat = await openChat(select: null);
 
       await chat.controller.createChannel(
         'notices',
@@ -809,12 +787,13 @@ void main() {
 
       expect(chat.calls, contains('set 12 user=null group=1 Read and react'));
       expect(chat.controller.saveError, isNull);
-      chat.controller.dispose();
     });
 
     test('a channel that could not open to everyone still opens', () async {
-      final chat = FakeChat()..setFailWith = const ApiException(500);
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: null,
+        chat: FakeChat()..setFailWith = const ApiException(500),
+      );
 
       final channel = await chat.controller.createChannel(
         'design',
@@ -824,12 +803,13 @@ void main() {
 
       expect(channel?.name, 'design', reason: 'it was created');
       expect(chat.controller.saveError, isA<ApiException>());
-      chat.controller.dispose();
     });
 
     test('a taken name reads as such', () async {
-      final chat = FakeChat()..failWith = const ApiException(409);
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: null,
+        chat: FakeChat()..failWith = const ApiException(409),
+      );
 
       expect(await chat.controller.createChannel('random', ''), isNull);
       expect(
@@ -840,25 +820,19 @@ void main() {
 
       chat.controller.clearSaveError();
       expect(chat.controller.saveError, isNull);
-      chat.controller.dispose();
     });
 
     test('renaming changes the open channel', () async {
-      final chat = FakeChat();
-      chat.controller.select('2');
-      await chat.controller.refresh();
+      final chat = await openChat(select: '2');
 
       expect(await chat.controller.updateChannel('ideas', 'Anything'), isTrue);
       expect(chat.calls, ['update 2 ideas "Anything"']);
       expect(chat.controller.selectedChannel?.name, 'ideas');
       expect(chat.controller.selectedChannel?.topic, 'Anything');
-      chat.controller.dispose();
     });
 
     test('setting slow mode sends it with the name and topic', () async {
-      final chat = FakeChat();
-      chat.controller.select('2');
-      await chat.controller.refresh();
+      final chat = await openChat(select: '2');
 
       expect(
         await chat.controller.updateChannel('random', '', slowModeSeconds: 60),
@@ -866,69 +840,60 @@ void main() {
       );
       expect(chat.calls, ['update 2 random "" slow 60']);
       expect(chat.controller.selectedChannel?.slowModeSeconds, 60);
-      chat.controller.dispose();
     });
 
     test('setting auto-delete signs the line it recorded', () async {
-      final chat = FakeChat();
-      chat.controller.select('2');
-      await chat.controller.refresh();
+      final chat = await openChat(select: '2');
       expect(chat.controller.canSetRetention, isTrue);
 
       expect(await chat.controller.setRetention(30), isTrue);
       expect(chat.calls, ['retention 2 30', 'sign event 44']);
       expect(chat.controller.selectedChannel?.retentionDays, 30);
-      chat.controller.dispose();
     });
 
     test(
       'an auto-delete line that says something else is not signed',
       () async {
-        final chat = FakeChat()
-          ..retentionEvent = ChatChannelEvent(
-            id: 45,
-            channelId: 2,
-            kind: ChatChannelEvent.retentionSet,
-            actorId: 7,
-            payload: '{"days":1}',
-            createdAt: DateTime.utc(2026, 9, 25),
-          );
-        chat.controller.select('2');
-        await chat.controller.refresh();
+        final chat = await openChat(
+          select: '2',
+          chat: FakeChat()
+            ..retentionEvent = ChatChannelEvent(
+              id: 45,
+              channelId: 2,
+              kind: ChatChannelEvent.retentionSet,
+              actorId: 7,
+              payload: '{"days":1}',
+              createdAt: DateTime.utc(2026, 9, 25),
+            ),
+        );
 
         expect(await chat.controller.setRetention(90), isTrue);
         expect(chat.calls, ['retention 2 90']);
-        chat.controller.dispose();
       },
     );
 
     test('a refused auto-delete change keeps the error', () async {
-      final chat = FakeChat()..failWith = const ApiException(403);
-      chat.controller.select('2');
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: '2',
+        chat: FakeChat()..failWith = const ApiException(403),
+      );
 
       expect(await chat.controller.setRetention(7), isFalse);
       expect(chat.controller.saveError, isA<ApiException>());
       expect(chat.controller.selectedChannel?.retentionDays, 0);
-      chat.controller.dispose();
     });
 
     test('deleting falls back to general', () async {
-      final chat = FakeChat();
-      chat.controller.select('2');
-      await chat.controller.refresh();
+      final chat = await openChat(select: '2');
 
       expect(await chat.controller.deleteChannel(), isTrue);
       expect(chat.calls, ['delete 2']);
       expect(chat.controller.selectedChannel?.id, 1);
       expect(chat.opened[2]!.disposed, isTrue);
-      chat.controller.dispose();
     });
 
     test('leaving removes your row, signs it, and falls back', () async {
-      final chat = FakeChat();
-      chat.controller.select('2');
-      await chat.controller.refresh();
+      final chat = await openChat(select: '2');
       expect(chat.controller.canLeaveSelected, isTrue);
 
       expect(await chat.controller.leaveChannel(), isTrue);
@@ -936,16 +901,16 @@ void main() {
       // rotate the key; the leaver signs the event from outside.
       expect(chat.calls, ['remove 2 user=7 group=null', 'sign 42 user=7 null']);
       expect(chat.controller.selectedChannel?.id, 1);
-      chat.controller.dispose();
     });
 
     test('a refused leave keeps the channel and its reason', () async {
-      final chat = FakeChat()
-        ..failWith = const MessageException(
-          'this would leave no one who can manage the channel',
-        );
-      chat.controller.select('2');
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: '2',
+        chat: FakeChat()
+          ..failWith = const MessageException(
+            'this would leave no one who can manage the channel',
+          ),
+      );
 
       expect(await chat.controller.leaveChannel(), isFalse);
       expect(
@@ -953,22 +918,22 @@ void main() {
         'This would leave no one who can manage the channel.',
       );
       expect(chat.controller.selectedChannel?.id, 2);
-      chat.controller.dispose();
     });
 
     test('general and group-only membership have no leave', () async {
-      final chat = FakeChat(
-        members: const [
-          ChatMember(
-            groupId: 1,
-            name: 'everyone',
-            permissions: memberSet,
-            builtin: true,
-          ),
-        ],
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(
+          members: const [
+            ChatMember(
+              groupId: 1,
+              name: 'everyone',
+              permissions: memberSet,
+              builtin: true,
+            ),
+          ],
+        ),
       );
-      chat.controller.select('general');
-      await chat.controller.refresh();
       expect(chat.controller.canLeaveSelected, isFalse);
 
       chat.controller.select('2');
@@ -978,22 +943,22 @@ void main() {
         isFalse,
         reason: 'no row of your own to remove',
       );
-      chat.controller.dispose();
     });
 
     test('manage_channel and manage_members gate settings apart', () async {
-      final chat = FakeChat(
-        channels: [
-          ...fakeChannels,
-          const ChatChannel(
-            id: 3,
-            name: 'ops',
-            permissions: {ChatPermission.manageMembers},
-          ),
-        ],
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(
+          channels: [
+            ...fakeChannels,
+            const ChatChannel(
+              id: 3,
+              name: 'ops',
+              permissions: {ChatPermission.manageMembers},
+            ),
+          ],
+        ),
       );
-      chat.controller.select('general');
-      await chat.controller.refresh();
       expect(chat.controller.canManageSelected, isFalse);
       expect(chat.controller.canManageMembers, isFalse);
 
@@ -1014,21 +979,21 @@ void main() {
       await admin.controller.refresh();
       expect(admin.controller.canManageSelected, isTrue);
       expect(admin.controller.managingPermissions, ownerSet);
-      chat.controller.dispose();
       admin.controller.dispose();
     });
 
     test(
       'an admin sees other channels apart, without their messages',
       () async {
-        final chat = FakeChat(
-          isAdmin: true,
-          otherChannels: const [
-            ChatChannel(id: 9, name: 'payroll', isPrivate: true),
-          ],
+        final chat = await openChat(
+          select: '9',
+          chat: FakeChat(
+            isAdmin: true,
+            otherChannels: const [
+              ChatChannel(id: 9, name: 'payroll', isPrivate: true),
+            ],
+          ),
         );
-        chat.controller.select('9');
-        await chat.controller.refresh();
 
         expect(chat.calls, ['list all']);
         expect(chat.controller.channelItems.map((c) => c.id), ['1', '2']);
@@ -1045,24 +1010,24 @@ void main() {
         expect(chat.controller.selectedPermissions, isEmpty);
         expect(chat.controller.canManageSelected, isTrue);
         expect(chat.controller.canLeaveSelected, isFalse);
-        chat.controller.dispose();
       },
     );
 
     test('removing a member signs the event and reloads', () async {
-      final chat = FakeChat(
-        members: [
-          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
-          const ChatMember(userId: 8, name: 'bob', permissions: memberSet),
-          const ChatMember(
-            groupId: 4,
-            name: 'ops',
-            permissions: {ChatPermission.manageMembers},
-          ),
-        ],
+      final chat = await openChat(
+        select: '2',
+        chat: FakeChat(
+          members: [
+            ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+            const ChatMember(userId: 8, name: 'bob', permissions: memberSet),
+            const ChatMember(
+              groupId: 4,
+              name: 'ops',
+              permissions: {ChatPermission.manageMembers},
+            ),
+          ],
+        ),
       );
-      chat.controller.select('2');
-      await chat.controller.refresh();
       chat.calls.clear();
 
       expect(chat.controller.memberReads('8'), isTrue);
@@ -1075,21 +1040,18 @@ void main() {
         'remove 2 user=null group=4',
         'sign 42 user=null null',
       ]);
-      chat.controller.dispose();
     });
   });
 
   group('message someone (#2497)', () {
     test('offers every other account, not groups or yourself', () async {
-      final chat = FakeChat();
-      await chat.controller.refresh();
+      final chat = await openChat(select: null);
 
       await chat.controller.loadPeople();
 
       expect(chat.controller.people.map((p) => p.name), ['bob', 'cy']);
       expect(chat.controller.peopleError, isNull);
       expect(chat.controller.isLoadingPeople, isFalse);
-      chat.controller.dispose();
     });
 
     test('people that will not load say why', () async {
@@ -1104,8 +1066,7 @@ void main() {
 
     // #2423: a direct message, opened by the Quark for the set of people.
     test('opens a direct message with them and sets up its key', () async {
-      final chat = FakeChat();
-      await chat.controller.refresh();
+      final chat = await openChat(select: null);
       chat.calls.clear();
 
       final channel = await chat.controller.startConversation({8, 9});
@@ -1120,27 +1081,23 @@ void main() {
         isNot(contains('${channel?.id}')),
         reason: 'a direct message is listed apart',
       );
-      chat.controller.dispose();
     });
 
     test('messages a member from the member list', () async {
-      final chat = FakeChat();
-      await chat.controller.refresh();
+      final chat = await openChat(select: null);
 
       final first = await chat.controller.messageMember('8');
       final again = await chat.controller.messageMember('8');
 
       expect(again?.id, first?.id);
       expect(await chat.controller.messageMember('group_1'), isNull);
-      chat.controller.dispose();
     });
 
     // #2423: adding someone opens a new conversation that says so.
     test(
       'adding people forks a new conversation that opens with a line',
       () async {
-        final chat = FakeChat();
-        await chat.controller.refresh();
+        final chat = await openChat(select: null);
         await chat.controller.loadPeople();
         final pair = await chat.controller.startConversation({8});
         chat.controller.select('${pair?.id}');
@@ -1180,13 +1137,11 @@ void main() {
           isNot(contains(ChatController.forkLineId)),
           reason: 'the conversation it came from has no line',
         );
-        chat.controller.dispose();
       },
     );
 
     test('an admin manages nothing in a direct message', () async {
-      final chat = FakeChat(isAdmin: true);
-      await chat.controller.refresh();
+      final chat = await openChat(select: null, chat: FakeChat(isAdmin: true));
       final dm = await chat.controller.startConversation({8});
       chat.controller.select('${dm?.id}');
       await chat.controller.refresh();
@@ -1195,7 +1150,6 @@ void main() {
       expect(chat.controller.canManageMembers, isFalse);
       expect(chat.controller.canLeaveSelected, isFalse);
       expect(chat.controller.titleOf(dm!), 'bob');
-      chat.controller.dispose();
     });
   });
 
@@ -1213,12 +1167,8 @@ void main() {
           isVerified: verified,
         );
 
-    Future<FakeChat> open(List<ChatTimelineEntry> entries) async {
-      final chat = FakeChat()..entries[1] = entries;
-      chat.controller.select('general');
-      await chat.controller.refresh();
-      return chat;
-    }
+    Future<FakeChat> open(List<ChatTimelineEntry> entries) =>
+        openChat(chat: FakeChat()..entries[1] = entries);
 
     test('a healthy channel has nothing to say', () async {
       final chat = await open([
@@ -1230,13 +1180,13 @@ void main() {
         ),
       ]);
       expect(chat.controller.encryptionStatus, isNull);
-      chat.controller.dispose();
     });
 
     test('an admin waiting for the key can regenerate it', () async {
-      final chat = FakeChat(isAdmin: true)..waiting.add(1);
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(isAdmin: true)..waiting.add(1),
+      );
       chat.calls.clear();
 
       expect(chat.controller.canRegenerateKey, isTrue);
@@ -1244,36 +1194,35 @@ void main() {
       expect(chat.calls, ['regenerate keys 1']);
       expect(chat.controller.isWaitingForKey, isFalse);
       expect(chat.controller.canRegenerateKey, isFalse);
-      chat.controller.dispose();
     });
 
     test('a member waiting for the key cannot regenerate it', () async {
-      final chat = FakeChat()..waiting.add(1);
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat()..waiting.add(1),
+      );
 
       expect(chat.controller.canRegenerateKey, isFalse);
       expect(await chat.controller.regenerateKey(), isNull);
       expect(chat.calls, isEmpty);
       expect(chat.controller.isWaitingForKey, isTrue);
-      chat.controller.dispose();
     });
 
     test(
       'regenerating reports a failure and leaves the channel waiting',
       () async {
-        final chat = FakeChat(isAdmin: true)
-          ..waiting.add(1)
-          ..failWith = Exception('no');
-        chat.controller.select('general');
-        await chat.controller.refresh();
+        final chat = await openChat(
+          select: 'general',
+          chat: FakeChat(isAdmin: true)
+            ..waiting.add(1)
+            ..failWith = Exception('no'),
+        );
         chat.calls.clear();
 
         final error = await chat.controller.regenerateKey();
         expect(error, isA<Exception>());
         expect(chat.controller.isWaitingForKey, isTrue);
         expect(chat.controller.isRegeneratingKey, isFalse);
-        chat.controller.dispose();
       },
     );
 
@@ -1287,7 +1236,6 @@ void main() {
         chat.controller.encryptionStatus,
         ChatEncryptionStatus.waitingForKey,
       );
-      chat.controller.dispose();
     });
 
     test(
@@ -1305,7 +1253,6 @@ void main() {
           key(3, id: 5),
         ];
         expect(chat.controller.encryptionStatus, isNull);
-        chat.controller.dispose();
       },
     );
 
@@ -1325,7 +1272,6 @@ void main() {
         chat.controller.encryptionStatus,
         ChatEncryptionStatus.unreadableHistory,
       );
-      chat.controller.dispose();
     });
 
     test('a manage-only channel never waits or warns', () async {
@@ -1344,7 +1290,6 @@ void main() {
       chat.controller.select('3');
       await chat.controller.refresh();
       expect(chat.controller.encryptionStatus, isNull);
-      chat.controller.dispose();
     });
 
     test('key lines are marked as encryption events', () async {
@@ -1357,13 +1302,13 @@ void main() {
       ]);
       final items = chat.controller.messageItems;
       expect(items.map((i) => i.isEncryptionEvent), [false, true]);
-      chat.controller.dispose();
     });
 
     test('check again asks for the key and reports while it runs', () async {
-      final chat = FakeChat()..waiting.add(1);
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat()..waiting.add(1),
+      );
       chat.calls.clear();
 
       final checking = chat.controller.checkKey();
@@ -1371,7 +1316,6 @@ void main() {
       await checking;
       expect(chat.controller.isCheckingKey, isFalse);
       expect(chat.calls, ['ensure keys 1']);
-      chat.controller.dispose();
     });
   });
 
@@ -1402,9 +1346,7 @@ void main() {
       );
       chat.entries[1] = [entry(11), entry(12)];
       chat.entries[2] = [entry(30)];
-      chat.controller.select('general');
-      await chat.controller.refresh();
-      return chat;
+      return openChat(chat: chat);
     }
 
     int unreadOf(FakeChat chat, String id) =>
@@ -1416,7 +1358,6 @@ void main() {
       expect(unreadOf(chat, '1'), 2);
       expect(unreadOf(chat, '2'), 5);
       expect(chat.marked, isEmpty, reason: 'nothing is in view yet');
-      chat.controller.dispose();
     });
 
     test('viewing the bottom sends the marker once and clears it', () async {
@@ -1438,7 +1379,6 @@ void main() {
       chat.controller.setAtBottom(true);
       await pumpEventQueue();
       expect(chat.marked, ['1 12']);
-      chat.controller.dispose();
     });
 
     test('a message arriving at the bottom moves the marker; one arriving '
@@ -1459,7 +1399,6 @@ void main() {
       chat.controller.setAtBottom(true);
       await pumpEventQueue();
       expect(chat.marked, ['1 12', '1 13', '1 14']);
-      chat.controller.dispose();
     });
 
     test('another channel starts unmarked until its list reports', () async {
@@ -1475,7 +1414,6 @@ void main() {
       await pumpEventQueue();
       expect(chat.marked, ['1 12', '2 30']);
       expect(unreadOf(chat, '2'), 0);
-      chat.controller.dispose();
     });
 
     test('nothing is marked while locked or searching', () async {
@@ -1495,7 +1433,6 @@ void main() {
         ..setAtBottom(true);
       await pumpEventQueue();
       expect(chat.marked, isEmpty);
-      chat.controller.dispose();
     });
   });
 
@@ -1584,9 +1521,7 @@ void main() {
 
   group('on-device search (#2429)', () {
     Future<FakeChat> openGeneral() async {
-      final chat = FakeChat();
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(select: 'general');
       chat.opened[1]!.fakeEntries = [
         ChatTimelineSystem(
           event: event(ChatChannelEvent.keyCreated, {'version': 1}),
@@ -1635,7 +1570,6 @@ void main() {
       expect(c.isSearching, isTrue);
       expect(c.searchMatchCount, 2);
       expect(c.messageItems.map((i) => i.id), ['5', '1']);
-      c.dispose();
     });
 
     test('searches only text it has decrypted, and no pending send', () async {
@@ -1660,7 +1594,6 @@ void main() {
       expect(c.messageItems.map((i) => i.id), ['6', '5']);
       sending.complete();
       await pumpEventQueue();
-      c.dispose();
     });
 
     test('a blank query shows the whole timeline and counts nothing', () async {
@@ -1679,7 +1612,6 @@ void main() {
       c.search('nothing says this');
       expect(c.searchMatchCount, 0);
       expect(c.messageItems, isEmpty);
-      c.dispose();
     });
 
     // cspell:words strasse straße straẞe résumé
@@ -1717,7 +1649,6 @@ void main() {
       expect(c.messageItems.map((i) => i.id), ['2']);
       c.search('résumé');
       expect(c.messageItems.map((i) => i.id), ['2']);
-      c.dispose();
     });
 
     test('matches the text a reader sees, not its Markdown (#4408)', () async {
@@ -1746,7 +1677,6 @@ void main() {
       expect(c.searchMatchCount, 0);
       c.search('example.com');
       expect(c.searchMatchCount, 0);
-      c.dispose();
     });
 
     test(
@@ -1770,7 +1700,6 @@ void main() {
 
         expect(c.isSearching, isTrue);
         expect(c.messageItems.map((i) => i.id), ['7']);
-        c.dispose();
       },
     );
 
@@ -1783,7 +1712,6 @@ void main() {
 
       expect(c.isSearching, isFalse);
       expect(c.searchMatchCount, isNull);
-      c.dispose();
     });
 
     test('switching channels drops the search and its query', () async {
@@ -1795,7 +1723,6 @@ void main() {
 
       expect(c.selectedChannel?.id, 2);
       expect(c.isSearching, isFalse);
-      c.dispose();
     });
 
     test('a channel you left is no longer searched', () async {
@@ -1845,7 +1772,6 @@ void main() {
       expect(chat.memberLoads, memberLoads);
       expect(chat.opened[1]!.opens, 1);
       expect(chat.opened[1]!.sent, isEmpty);
-      c.dispose();
     });
 
     test('locking drops the search and its query', () async {
@@ -1861,7 +1787,6 @@ void main() {
       expect(c.isSearching, isFalse);
       c.toggleSearch();
       expect(c.isSearching, isFalse);
-      c.dispose();
     });
 
     test('there is nothing to search while locked or without a timeline', () {
@@ -1905,7 +1830,6 @@ void main() {
       expect(c.messageItems.map((i) => i.id), ['5']);
       c.search('dinner');
       expect(c.messageItems.map((i) => i.id), ['1']);
-      c.dispose();
     });
 
     test('search matches attachment captions and does not match attachment '
@@ -1936,7 +1860,6 @@ void main() {
       c.search('secret-filename');
       expect(c.searchMatchCount, 0);
       expect(c.messageItems, isEmpty);
-      c.dispose();
     });
   });
 
@@ -2132,9 +2055,10 @@ void main() {
     });
 
     test('chat_presence_changed moves the dot without a fetch', () async {
-      final chat = FakeChat(channels: [...fakeChannels, dm], members: people);
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(channels: [...fakeChannels, dm], members: people),
+      );
       await pumpEventQueue();
       final c = chat.controller;
       final fetches = chat.presenceFetches;
@@ -2163,13 +2087,13 @@ void main() {
         fetches,
         reason: 'the event carries the change',
       );
-      c.dispose();
     });
 
     test('a reconnect and a channel change fetch presence again', () async {
-      final chat = FakeChat(members: people);
-      chat.controller.select('general');
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(members: people),
+      );
       await pumpEventQueue();
       expect(chat.controller.isOnline(11), isFalse);
 
@@ -2188,7 +2112,6 @@ void main() {
       );
       await pumpEventQueue();
       expect(chat.controller.isOnline(11), isFalse);
-      chat.controller.dispose();
     });
 
     test('an anonymous channel shows no one online', () async {
@@ -2227,9 +2150,10 @@ void main() {
     test('the channel list goes to the keys controller', () async {
       // It publishes this account's keys for every anonymous channel in it,
       // so a holder can grant the key before the channel is opened.
-      final chat = FakeChat(channels: [...fakeChannels, whispers]);
-
-      await chat.controller.refresh();
+      final chat = await openChat(
+        select: null,
+        chat: FakeChat(channels: [...fakeChannels, whispers]),
+      );
 
       expect(chat.remembered?.map((c) => c.id), [1, 2, 5]);
     });
@@ -2313,24 +2237,25 @@ void main() {
 ]}''')
               as Map<String, dynamic>;
       const self = -7719917998658680;
-      final chat = FakeChat(
-        channels: [
-          ...fakeChannels,
-          const ChatChannel(
-            id: 5,
-            name: 'whispers',
-            anonymous: true,
-            selfId: self,
-            permissions: memberSet,
-          ),
-        ],
-        members: [
-          for (final m in json['members'] as List)
-            ChatMember.fromJson(m as Map<String, dynamic>),
-        ],
+      final chat = await openChat(
+        select: '5',
+        chat: FakeChat(
+          channels: [
+            ...fakeChannels,
+            const ChatChannel(
+              id: 5,
+              name: 'whispers',
+              anonymous: true,
+              selfId: self,
+              permissions: memberSet,
+            ),
+          ],
+          members: [
+            for (final m in json['members'] as List)
+              ChatMember.fromJson(m as Map<String, dynamic>),
+          ],
+        ),
       );
-      chat.controller.select('5');
-      await chat.controller.refresh();
       final c = chat.controller;
 
       expect(
@@ -2362,42 +2287,42 @@ void main() {
       expect(c.currentUserKey, '$self', reason: 'the row the list offers');
       expect(await c.setAlias('$self', 'Wren'), isTrue);
       expect(chat.calls.last, 'alias 5 user=$self "Wren"');
-      c.dispose();
     });
 
     test('a manager sees who is who and renames an alias', () async {
-      final chat = FakeChat(
-        channels: [
-          ...fakeChannels,
-          ChatChannel(
-            id: 5,
-            name: 'whispers',
-            anonymous: true,
-            selfId: -70,
-            permissions: ownerSet,
-          ),
-        ],
-        members: [
-          ChatMember(
-            userId: 7,
-            name: 'ada',
-            pseudonymId: -70,
-            alias: 'Anonymous 1',
-            avatarUpdatedAt: 3,
-            permissions: ownerSet,
-          ),
-          const ChatMember(
-            userId: 8,
-            name: 'bob',
-            pseudonymId: -80,
-            alias: 'Fox',
-            avatarUpdatedAt: 5,
-            permissions: memberSet,
-          ),
-        ],
+      final chat = await openChat(
+        select: '5',
+        chat: FakeChat(
+          channels: [
+            ...fakeChannels,
+            ChatChannel(
+              id: 5,
+              name: 'whispers',
+              anonymous: true,
+              selfId: -70,
+              permissions: ownerSet,
+            ),
+          ],
+          members: [
+            ChatMember(
+              userId: 7,
+              name: 'ada',
+              pseudonymId: -70,
+              alias: 'Anonymous 1',
+              avatarUpdatedAt: 3,
+              permissions: ownerSet,
+            ),
+            const ChatMember(
+              userId: 8,
+              name: 'bob',
+              pseudonymId: -80,
+              alias: 'Fox',
+              avatarUpdatedAt: 5,
+              permissions: memberSet,
+            ),
+          ],
+        ),
       );
-      chat.controller.select('5');
-      await chat.controller.refresh();
       final c = chat.controller;
 
       expect(c.memberItems.map((i) => (i.id, i.name, i.accountName)), [
@@ -2427,12 +2352,10 @@ void main() {
         'remove 5 user=8 group=null',
         'sign 42 user=-80 null',
       ]);
-      c.dispose();
     });
 
     test('a new channel can be made anonymous', () async {
-      final chat = FakeChat();
-      await chat.controller.refresh();
+      final chat = await openChat(select: null);
 
       final created = await chat.controller.createChannel(
         'whispers',
@@ -2442,7 +2365,6 @@ void main() {
 
       expect(created?.anonymous, isTrue);
       expect(chat.calls, ['create whispers "" anonymous', 'ensure keys 12']);
-      chat.controller.dispose();
     });
   });
 
@@ -2901,19 +2823,20 @@ void main() {
     final now = DateTime(2026, 9, 25, 12);
 
     test('a post starts the wait', () async {
-      final chat = FakeChat(
-        channels: [
-          const ChatChannel(
-            id: 1,
-            name: 'general',
-            isDefault: true,
-            permissions: memberSet,
-            slowModeSeconds: 30,
-          ),
-        ],
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(
+          channels: [
+            const ChatChannel(
+              id: 1,
+              name: 'general',
+              isDefault: true,
+              permissions: memberSet,
+              slowModeSeconds: 30,
+            ),
+          ],
+        ),
       );
-      chat.controller.select('general');
-      await chat.controller.refresh();
       expect(chat.controller.slowModeUntil, isNull);
 
       await chat.controller.send('hi');
@@ -2921,60 +2844,59 @@ void main() {
         chat.controller.slowModeUntil,
         now.add(const Duration(seconds: 30)),
       );
-      chat.controller.dispose();
     });
 
     test("the Quark's next post time is kept from the list", () async {
       final next = now.add(const Duration(minutes: 2));
-      final chat = FakeChat(
-        channels: [
-          ChatChannel(
-            id: 1,
-            name: 'general',
-            isDefault: true,
-            permissions: memberSet,
-            slowModeSeconds: 300,
-            nextPostAt: next,
-          ),
-        ],
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(
+          channels: [
+            ChatChannel(
+              id: 1,
+              name: 'general',
+              isDefault: true,
+              permissions: memberSet,
+              slowModeSeconds: 300,
+              nextPostAt: next,
+            ),
+          ],
+        ),
       );
-      chat.controller.select('general');
-      await chat.controller.refresh();
 
       expect(chat.controller.slowModeUntil, next);
-      chat.controller.dispose();
     });
 
     test('an exempt account and a past time wait for nothing', () async {
-      final chat = FakeChat(
-        channels: [
-          ChatChannel(
-            id: 1,
-            name: 'general',
-            isDefault: true,
-            permissions: memberSet,
-            slowModeSeconds: 300,
-            slowModeExempt: true,
-            nextPostAt: now.add(const Duration(minutes: 2)),
-          ),
-          ChatChannel(
-            id: 2,
-            name: 'random',
-            permissions: memberSet,
-            slowModeSeconds: 300,
-            nextPostAt: now.subtract(const Duration(seconds: 1)),
-          ),
-        ],
+      final chat = await openChat(
+        select: 'general',
+        chat: FakeChat(
+          channels: [
+            ChatChannel(
+              id: 1,
+              name: 'general',
+              isDefault: true,
+              permissions: memberSet,
+              slowModeSeconds: 300,
+              slowModeExempt: true,
+              nextPostAt: now.add(const Duration(minutes: 2)),
+            ),
+            ChatChannel(
+              id: 2,
+              name: 'random',
+              permissions: memberSet,
+              slowModeSeconds: 300,
+              nextPostAt: now.subtract(const Duration(seconds: 1)),
+            ),
+          ],
+        ),
       );
-      chat.controller.select('general');
-      await chat.controller.refresh();
       await chat.controller.send('hi');
       expect(chat.controller.slowModeUntil, isNull);
 
       chat.controller.select('random');
       await chat.controller.refresh();
       expect(chat.controller.slowModeUntil, isNull);
-      chat.controller.dispose();
     });
   });
 

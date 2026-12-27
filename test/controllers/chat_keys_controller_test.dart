@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,8 +10,8 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/recovery_phrase.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/app_settings.dart';
 import '../support/secure_storage.dart';
 
 /// Argon2id's floor; the shipped cost is [KdfParams.standard].
@@ -124,14 +123,11 @@ void main() {
   setUp(() async {
     keystore.clear();
     quark = _FakeQuark();
-    SharedPreferences.setMockInitialValues({
-      'hosts': jsonEncode([
-        {'name': 'One', 'hostAddress': 'http://one.local'},
-      ]),
-      'activeHostIndex': 0,
-    });
-    await AppSettings.instance.load();
-    await AppSettings.instance.setSessionToken('session');
+    await useTestAppSettings(
+      hosts: [HostEntry(name: 'One', hostAddress: 'http://one.local')],
+      sessionToken: 'session',
+      mockStorage: false,
+    );
   });
 
   test('a first sign-in makes, wraps and uploads an identity', () async {

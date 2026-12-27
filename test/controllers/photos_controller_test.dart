@@ -14,54 +14,18 @@ import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
-import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
-import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/utils/listing_snapshot_store.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/fake_photos_quark.dart';
 import '../support/memory_listing_snapshot_store.dart';
-
-wire.PhotoItem _wirePhoto(
-  int i, {
-  String serial = 'sd1',
-  int mtime = 0,
-  int? takenAt,
-  bool isVideo = false,
-  String? stackId,
-  String? stackKind,
-}) => wire.PhotoItem(
-  relPath: isVideo ? 'camera/$i.mp4' : 'camera/$i.jpg',
-  fileName: isVideo ? '$i.mp4' : '$i.jpg',
-  size: 1,
-  mtime: mtime,
-  serial: serial,
-  hasLiveVideo: i == 0,
-  projection: i == 2 ? PanoramaKind.sphere : null,
-  takenAt: takenAt,
-  isVideo: isVideo,
-  duration: isVideo ? const Duration(seconds: 42) : null,
-  stackId: stackId,
-  stackKind: stackKind,
-);
-
-PhotoAlbum _album(int id, String name, {String? smartType, int count = 0}) =>
-    PhotoAlbum(
-      id: id,
-      name: name,
-      smartType: smartType,
-      createdAt: DateTime(2024),
-      updatedAt: DateTime(2024),
-      itemCount: count,
-    );
 
 /// A one-byte picked photo with no path on disk, so it uploads from bytes.
 final class _Picked extends PlatformFile {
@@ -103,550 +67,6 @@ final class _PickedAt extends _Picked {
   final String path;
 }
 
-StorageDevice _device(String serial, {bool enabled = true}) => StorageDevice(
-  name: serial,
-  devicePath: '/dev/$serial',
-  mountPoint: '/mnt/$serial',
-  fileSystem: 'ext4',
-  totalBytes: 1,
-  usedBytes: 0,
-  availableBytes: 1,
-  isInternal: false,
-  isEnabled: enabled,
-  serial: serial,
-);
-
-/// A Quark with [total] photos, served [PhotosController.pageSize] at a time,
-/// and one device photo. Every call is recorded in [calls].
-class _FakeQuark {
-  _FakeQuark({this.total = 3});
-
-  int total;
-  String? host = 'https://quark.local';
-
-  /// The location choice each download was given (#4496), and whether the
-  /// Quark answers that the location stayed.
-  final strips = <DownloadStrip?>[];
-  bool keepsLocation = false;
-
-  /// The storage devices the Quark lists.
-  List<StorageDevice> devices = [_device('a'), _device('b', enabled: false)];
-  Object? photosError;
-  Object? favoriteError;
-  Set<String> favorites = {};
-
-  /// The photos carrying each tag, by tag id (#3567).
-  Map<int, Set<int>> tagged = {};
-
-  /// Photos hidden by archive/private or deletion in tests.
-  final Set<String> hidden = {};
-
-  /// Whether [deleteFile] and [deleteFiles] hide deleted photos from listings.
-  bool removeOnDelete = false;
-
-  /// Whether photo i passes [filter]'s favorites and tags, as the Quark
-  /// decides it (#3567). Its `q` is the search's, matched separately.
-  bool keeps(int i, PhotoFilter filter) =>
-      !hidden.contains('${serialOf(i)}:camera/$i.jpg') &&
-      (!filter.favorites ||
-          favorites.contains('${serialOf(i)}:camera/$i.jpg')) &&
-      filter.tagIds.every((tag) => tagged[tag]?.contains(i) ?? false);
-
-  /// [filter]'s favorites and tags as a recorded call shows them.
-  static String filterLabel(PhotoFilter filter) => [
-    if (filter.favorites) ', favorite',
-    if (filter.tagIds.isNotEmpty) ', tags: ${filter.tagIds.join(',')}',
-  ].join();
-
-  /// Each album photo's caption, by path, which an album's search matches
-  /// as the Quark's does (#4176).
-  Map<String, String> captions = {};
-
-  /// Whether [path]'s file name or caption contains [q], ignoring case, the
-  /// way the Quark's search matches an album's items.
-  bool _matchesQuery(String path, String q) {
-    final query = q.trim().toLowerCase();
-    if (query.isEmpty) return true;
-    return path.split('/').last.toLowerCase().contains(query) ||
-        (captions[path]?.toLowerCase().contains(query) ?? false);
-  }
-
-  /// The filter the last listing, month count and album items were asked
-  /// with (#3567).
-  PhotoFilter? lastPhotosFilter;
-  PhotoFilter? lastTimelineFilter;
-  PhotoFilter? lastAlbumItemsFilter;
-  List<PhotoAlbum> albums = [
-    _album(1, 'Trips'),
-    _album(2, 'Inbox', smartType: 'inbox'),
-    _album(3, 'Favorites', smartType: 'favorites'),
-  ];
-  Map<int, List<String>> albumFiles = {
-    1: ['camera/1.jpg'],
-  };
-  Object? albumItemsError;
-
-  /// Whether the Quark refuses to save an album's order (#4194).
-  bool failReorder = false;
-
-  /// Whether each album's count is the number of its files, the way the
-  /// Quark counts, rather than what [albums] says.
-  bool countFiles = false;
-
-  /// The modified time, in seconds, the Quark reports for photo i.
-  int Function(int i) mtimeOf = (_) => 0;
-
-  /// The capture date, in seconds, the Quark reports for photo i, or null
-  /// when it has none (#2592).
-  int? Function(int i) takenOf = (_) => null;
-
-  /// What the Quark's month count throws instead of answering (#4494).
-  Object? timelineError;
-
-  /// Overrides the device assets returned by loadDeviceAssets.
-  List<AssetEntity> deviceAssets = [
-    AssetEntity(id: 'dev1', typeInt: 1, width: 1, height: 1),
-  ];
-
-  /// Optional override for how many photos getPhotos returns for [offset].
-  int? Function(int offset)? pageLengthOverride;
-
-  /// Optional override for the total getPhotos reports for [offset].
-  int? Function(int offset)? pageTotalOverride;
-
-  /// How many photos the Quark says it has still to date (#3356).
-  int pendingDates = 0;
-  bool folderFilter = false;
-
-  /// The storage device the Quark reports photo i on.
-  String Function(int i) serialOf = (_) => 'sd1';
-
-  /// Which listed items are videos (#3428).
-  bool Function(int i) videoOf = (_) => false;
-
-  /// The stack id and kind the Quark reports for photo i, null for none
-  /// (#4184).
-  (String, String)? Function(int i) stackOf = (_) => null;
-
-  /// Paths whose favorite, download, copy or album removal the Quark
-  /// refuses (#4154).
-  final Set<String> failing = {};
-
-  /// Devices whose trash request the Quark refuses.
-  final Set<String> failingDeletes = {};
-
-  /// Whether the Quark refuses a selection zip (#4195).
-  bool failZips = false;
-
-  /// Answers Apply preset with a refusal.
-  bool failApply = false;
-
-  /// The adjustments the last apply job carried.
-  PhotoAdjustments? applied;
-
-  /// The capture date the Quark reports for an album item's path.
-  DateTime? Function(String relPath) albumTakenOf = (_) => null;
-
-  /// The sort/order the last getPhotos and listAlbumItems calls were asked
-  /// for, so a test can check the controller passes them through (#2509).
-  PhotoSortField? lastPhotosSort;
-  PhotoSortOrder? lastPhotosOrder;
-  PhotoSortField? lastAlbumItemsSort;
-  PhotoSortOrder? lastAlbumItemsOrder;
-
-  /// Holds the album tree back until it completes, when set.
-  Future<void>? albumsGate;
-  Object? albumsError;
-  final Set<String> failingAdds = {};
-  final List<String> calls = [];
-
-  /// What a search throws instead of answering, when set (#2059).
-  Object? searchError;
-
-  /// Where the next upload says its files landed.
-  List<String> landedPaths = const [];
-
-  /// The signed-in account, and the folder each upload was sent to (#5140).
-  bool isAdmin = true;
-  String? username;
-  final uploadPaths = <String>[];
-
-  /// What a visit leaves for the next one, kept to this fake so no test sees
-  /// another's photos. [scope] stands for the Quark and account (#1778).
-  String scope = 'quark-a';
-
-  /// The disk a launch's caches write to and read from, when set (#1781).
-  ListingSnapshotStore? store;
-  late final PhotosListCache listCache = PhotosListCache(
-    scope: () => scope,
-    store: store,
-    diskScope: () => scope,
-  );
-  late final AlbumsCache albumsCache = AlbumsCache(
-    scope: () => scope,
-    store: store,
-    diskScope: () => scope,
-  );
-
-  PhotosController controller() => PhotosController(
-    isWeb: false,
-    isAdmin: () => isAdmin,
-    currentUsername: () => username,
-    listCache: listCache,
-    albumsCache: albumsCache,
-    activeHost: () => host,
-    searchDelay: Duration.zero,
-    pendingDatesDelay: Duration.zero,
-    getRecentPhotos:
-        ({
-          int offset = 0,
-          int limit = 50,
-          PhotoSortField sort = PhotoSortField.added,
-          PhotoSortOrder order = PhotoSortOrder.desc,
-          PhotoFilter filter = PhotoFilter.none,
-        }) async => wire.PaginatedPhotosResponse(
-          photos: const [],
-          total: 0,
-          offset: offset,
-          limit: limit,
-        ),
-    getPhotos:
-        ({
-          int offset = 0,
-          int limit = 50,
-          String? serial,
-          PhotoSortField sort = PhotoSortField.added,
-          PhotoSortOrder order = PhotoSortOrder.desc,
-          PhotoFilter filter = PhotoFilter.none,
-        }) async {
-          final query = filter.q.trim();
-          final narrowed = filterLabel(filter);
-          calls.add(
-            query.isEmpty
-                ? 'getPhotos($offset$narrowed)'
-                : 'getPhotos($offset, q: $query$narrowed)',
-          );
-          lastPhotosSort = sort;
-          lastPhotosOrder = order;
-          lastPhotosFilter = filter;
-          final error = query.isEmpty ? photosError : searchError;
-          if (error != null) throw error;
-          final ids = [
-            for (var i = 0; i < total; i++)
-              if (keeps(i, filter) &&
-                  (query.isEmpty ||
-                      '$i.jpg'.toLowerCase().contains(query.toLowerCase())))
-                i,
-          ];
-          if (query.isNotEmpty) {
-            final sign = order == PhotoSortOrder.asc ? 1 : -1;
-            ids.sort((a, b) {
-              final cmp = switch (sort) {
-                PhotoSortField.name => '$a.jpg'.toLowerCase().compareTo(
-                  '$b.jpg'.toLowerCase(),
-                ),
-                PhotoSortField.added => mtimeOf(a).compareTo(mtimeOf(b)),
-                PhotoSortField.taken => (takenOf(a) ?? mtimeOf(a)).compareTo(
-                  takenOf(b) ?? mtimeOf(b),
-                ),
-                // The library never sorts by an album's own order.
-                PhotoSortField.custom => 0,
-              };
-              return sign * cmp;
-            });
-          }
-          final start = offset.clamp(0, ids.length);
-          final defaultEnd = (start + limit).clamp(start, ids.length);
-          final overriddenLength = pageLengthOverride?.call(offset);
-          final end = overriddenLength == null
-              ? defaultEnd
-              : (start + overriddenLength).clamp(start, ids.length);
-          final reportedTotal = pageTotalOverride?.call(offset) ?? ids.length;
-          return wire.PaginatedPhotosResponse(
-            photos: [
-              for (final i in ids.sublist(start, end))
-                _wirePhoto(
-                  i,
-                  serial: serialOf(i),
-                  mtime: mtimeOf(i),
-                  takenAt: takenOf(i),
-                  isVideo: videoOf(i),
-                  stackId: stackOf(i)?.$1,
-                  stackKind: stackOf(i)?.$2,
-                ),
-            ],
-            total: reportedTotal,
-            offset: start,
-            limit: limit,
-            pendingDates: pendingDates,
-            folderFilter: folderFilter,
-          );
-        },
-    // The library's months, in listing order, as the Quark counts them
-    // (#4494): by the date the sort orders by, in local time.
-    getPhotoTimeline:
-        ({
-          PhotoSortField sort = PhotoSortField.added,
-          PhotoSortOrder order = PhotoSortOrder.desc,
-          PhotoFilter filter = PhotoFilter.none,
-        }) async {
-          calls.add('timeline');
-          lastTimelineFilter = filter;
-          final error = timelineError;
-          if (error != null) throw error;
-          final months = <({int year, int month, int count})>[];
-          var counted = 0;
-          for (var i = 0; i < total; i++) {
-            if (!keeps(i, filter)) continue;
-            counted++;
-            final seconds = sort == PhotoSortField.taken
-                ? takenOf(i) ?? mtimeOf(i)
-                : mtimeOf(i);
-            final date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
-            final last = months.lastOrNull;
-            if (last != null &&
-                last.year == date.year &&
-                last.month == date.month) {
-              months.last = (
-                year: last.year,
-                month: last.month,
-                count: last.count + 1,
-              );
-            } else {
-              months.add((year: date.year, month: date.month, count: 1));
-            }
-          }
-          return PhotoTimelineResponse(months: months, total: counted);
-        },
-    loadDeviceAssets: () async => deviceAssets,
-    listFavoriteKeys: () async => {...favorites},
-    toggleFavorite: ({required String relPath, String? serial}) async {
-      calls.add('toggle($relPath)');
-      final error = favoriteError;
-      if (error != null) throw error;
-      if (failing.contains(relPath)) throw const ApiException(500);
-      final key = '$serial:$relPath';
-      if (!favorites.remove(key)) favorites.add(key);
-      return favorites.contains(key);
-    },
-    downloadFileBytes: (path, {String? serial, String? fileName}) async {
-      calls.add('download($path)');
-      if (path.contains('404')) throw const ApiException(404);
-      return Uint8List.fromList([1, 2, 3]);
-    },
-    thumbnailUrl: (path, {String? serial, String? size}) =>
-        Uri.parse('https://quark.local/thumb/$serial/$path'),
-    listAlbums: ({bool tree = false}) async {
-      calls.add('listAlbums');
-      await albumsGate;
-      final error = albumsError;
-      if (error != null) throw error;
-      if (!countFiles) return albums;
-      return [
-        for (final a in albums)
-          _album(
-            a.id,
-            a.name,
-            smartType: a.smartType,
-            count: albumFiles[a.id]?.length ?? 0,
-          ),
-      ];
-    },
-    createAlbum: (name, {int? parentId}) async {
-      calls.add('create($name, $parentId)');
-      final album = _album(9, name);
-      albums = [...albums, album];
-      return album;
-    },
-    renameAlbum: (id, name) async => throw const ApiException(409),
-    deleteAlbum: (id) async => calls.add('delete($id)'),
-    createCollection: ({String? preset, String name = '', rules}) async {
-      calls.add('collection(${preset ?? name})');
-      final album = PhotoAlbum(
-        id: 20,
-        name: preset == null ? name : 'Screenshots',
-        smartType: preset,
-        rules: rules ?? const CollectionRules(namePatterns: ['Screenshot*']),
-        createdAt: DateTime(2024),
-        updatedAt: DateTime(2024),
-        itemCount: 0,
-      );
-      albums = [...albums, album];
-      return album;
-    },
-    setCollectionRules: (id, rules) async {
-      calls.add('rules($id, ${rules.toJson()})');
-      return albums.firstWhere((a) => a.id == id);
-    },
-    convertCollection: (id) async {
-      calls.add('convert($id)');
-      return albums.firstWhere((a) => a.id == id);
-    },
-    listCollectionExclusions: (id) async => [
-      const CollectionExclusion(deviceSerial: 'sd1', relPath: 'x.png'),
-    ],
-    restoreCollectionExclusion: (id, photo) async =>
-        calls.add('restore($id, ${photo.id})'),
-    setAutoAdd: (id, rule, {bool paused = false}) async {
-      calls.add('autoAdd($id, ${rule.toJson()}, paused: $paused)');
-      return albums.firstWhere((a) => a.id == id);
-    },
-    removeAutoAdd: (id) async {
-      calls.add('removeAutoAdd($id)');
-      return albums.firstWhere((a) => a.id == id);
-    },
-    addPhotoToAlbum:
-        (albumId, {required deviceSerial, required relPath}) async {
-          if (failingAdds.contains(relPath)) throw const ApiException(500);
-          calls.add('add($albumId, $relPath)');
-          // The Quark's add is idempotent, and says whether it added (#3361).
-          final files = albumFiles.putIfAbsent(albumId, () => []);
-          if (files.contains(relPath)) return false;
-          files.add(relPath);
-          return true;
-        },
-    removePhotoFromAlbum:
-        (albumId, {required deviceSerial, required relPath}) async {
-          calls.add('remove($albumId, $relPath)');
-          if (failing.contains(relPath)) throw const ApiException(500);
-          albumFiles[albumId]?.remove(relPath);
-        },
-    setAlbumCover: (albumId, {required deviceSerial, required relPath}) async {
-      calls.add('cover($albumId, $relPath)');
-      return albums.firstWhere((a) => a.id == albumId);
-    },
-    reorderAlbum: (albumId, itemIds) async {
-      calls.add('order($albumId, $itemIds)');
-      if (failReorder) throw const ApiException(500);
-      final files = albumFiles[albumId]!;
-      albumFiles[albumId] = [for (final id in itemIds) files[id]];
-    },
-    listAlbumItems:
-        (
-          albumId, {
-          PhotoSortField sort = PhotoSortField.added,
-          PhotoSortOrder order = PhotoSortOrder.desc,
-          PhotoFilter filter = PhotoFilter.none,
-        }) async {
-          calls.add('items($albumId${filterLabel(filter)})');
-          lastAlbumItemsSort = sort;
-          lastAlbumItemsOrder = order;
-          lastAlbumItemsFilter = filter;
-          final error = albumItemsError;
-          if (error != null) throw error;
-          // Favorites mirrors the stars, the way the Quark's does (#992).
-          final paths = albumId == 3
-              ? [for (final key in favorites) key.substring('sd1:'.length)]
-              : albumFiles[albumId] ?? const <String>[];
-          final filtered = filter.isEmpty
-              ? paths
-              : [
-                  for (final path in paths)
-                    if ((!filter.favorites ||
-                            favorites.contains('sd1:$path')) &&
-                        _matchesQuery(path, filter.q) &&
-                        filter.tagIds.every((tag) {
-                          final match = RegExp(
-                            r'^camera/(\d+)\.jpg$',
-                          ).firstMatch(path);
-                          final index = match == null
-                              ? null
-                              : int.tryParse(match.group(1)!);
-                          return index != null &&
-                              (tagged[tag]?.contains(index) ?? false);
-                        }))
-                      path,
-                ];
-          return [
-            for (final (i, path) in filtered.indexed)
-              PhotoAlbumItem(
-                id: i,
-                albumId: albumId,
-                deviceSerial: 'sd1',
-                relPath: path,
-                // A path under auto/ is one an auto-add rule put in (#3568).
-                autoAdded: path.startsWith('auto/'),
-                addedAt: DateTime(2024),
-                takenAt: albumTakenOf(path),
-              ),
-          ];
-        },
-    listDevices: () async => devices,
-    uploadFiles:
-        (
-          path,
-          files, {
-          String? serial,
-          bool overwrite = false,
-          bool keepBoth = false,
-        }) async {
-          calls.add('upload(${files.length}, $serial, keepBoth: $keepBoth)');
-          uploadPaths.add(path);
-          return landedPaths;
-        },
-    saveFile: (filePath, {serial, fileName, strip}) async {
-      calls.add('save($filePath, $serial, $fileName)');
-      strips.add(strip);
-      if (failing.contains(filePath)) throw const ApiException(500);
-      return (savedAt: '/saved/$fileName', locationKept: keepsLocation);
-    },
-    saveSelectionZip: (paths) async {
-      calls.add(
-        'zip(${paths.map((p) => '${p.serial}:${p.filePath}').join(',')})',
-      );
-      if (failZips) throw const ApiException(503);
-      return null;
-    },
-    copyPhoto: (relPath, {serial}) async {
-      calls.add('copy($relPath, $serial)');
-      if (failing.contains(relPath)) throw const ApiException(500);
-      return 'camera/1 (copy).jpg';
-    },
-    applyAdjustments:
-        (adjustments, photos, {asCopies = false, presetName}) async {
-          applied = adjustments;
-          calls.add(
-            'apply(${presetName ?? 'pasted'}, '
-            '${[for (final p in photos) '${p.serial}:${p.relPath}'].join(' ')}, '
-            '$asCopies)',
-          );
-          if (failApply) throw const ApiException(403);
-          return 7;
-        },
-    deleteFile: (rootDir, fileName, {deviceSerial}) async {
-      calls.add('delete($rootDir, $fileName, $deviceSerial)');
-      if (removeOnDelete) {
-        final relPath = rootDir.isEmpty ? fileName : '$rootDir/$fileName';
-        hidden.add('${deviceSerial ?? ''}:$relPath');
-      }
-    },
-    deleteFiles: (paths, {rootDir, deviceSerial}) async {
-      calls.add('deleteFiles(${paths.join(',')}, $deviceSerial)');
-      if (failingDeletes.contains(deviceSerial)) {
-        throw const ApiException(500);
-      }
-      if (removeOnDelete) {
-        for (final relPath in paths) {
-          hidden.add('${deviceSerial ?? ''}:$relPath');
-        }
-      }
-    },
-    markPhotos: (mark, {required marked, required photos}) async {
-      calls.add('mark(${mark.name}, ${photos.length})');
-      for (final photo in photos) {
-        final key = '${photo.serial}:${photo.relPath}';
-        if (marked) {
-          hidden.add(key);
-        } else {
-          hidden.remove(key);
-        }
-      }
-    },
-    purgePhotos: (_) async {},
-    bytesCache: PhotoBytesCache.instance,
-  );
-}
-
 void main() {
   setUp(() {
     PhotoBytesCache.instance.clear();
@@ -668,7 +88,7 @@ void main() {
     List<String> ids(PhotosController c) => [for (final p in c.photos) p.id];
 
     test('makes a photo the cover and reloads the tree', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -680,7 +100,7 @@ void main() {
     });
 
     test('only an ordinary album can be arranged', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
 
@@ -695,7 +115,7 @@ void main() {
     test(
       'Custom asks for the album in its order, with no month headers',
       () async {
-        final quark = _FakeQuark()
+        final quark = FakePhotosQuark()
           ..albumFiles = {
             1: ['camera/1.jpg', 'camera/2.jpg'],
           };
@@ -716,7 +136,7 @@ void main() {
     );
 
     test('another sort leaves Custom, and Custom comes back', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -735,8 +155,8 @@ void main() {
     });
 
     test('Custom is the album\'s alone', () async {
-      final quark = _FakeQuark()
-        ..albums = [_album(1, 'Trips'), _album(4, 'Beach')]
+      final quark = FakePhotosQuark()
+        ..albums = [fakePhotoAlbum(1, 'Trips'), fakePhotoAlbum(4, 'Beach')]
         ..albumFiles = {
           1: ['camera/1.jpg'],
           4: ['camera/2.jpg'],
@@ -755,7 +175,7 @@ void main() {
     });
 
     test('moving a photo shows at once and saves the order', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albumFiles = {
           1: ['camera/1.jpg', 'camera/2.jpg', 'camera/3.jpg'],
         };
@@ -776,7 +196,7 @@ void main() {
     });
 
     test('a move the Quark refuses goes back', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albumFiles = {
           1: ['camera/1.jpg', 'camera/2.jpg'],
         }
@@ -795,7 +215,7 @@ void main() {
     });
 
     test('outside Custom a move does nothing', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albumFiles = {
           1: ['camera/1.jpg', 'camera/2.jpg'],
         };
@@ -812,7 +232,8 @@ void main() {
 
   group('refresh', () {
     test('loads the first page, device photos, favorites and albums', () async {
-      final quark = _FakeQuark(total: 60)..favorites = {'sd1:camera/1.jpg'};
+      final quark = FakePhotosQuark(total: 60)
+        ..favorites = {'sd1:camera/1.jpg'};
       final controller = quark.controller();
       var notified = 0;
       controller.addListener(() => notified++);
@@ -840,7 +261,7 @@ void main() {
     });
 
     test('keeps the grid until the new lists arrive', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
 
@@ -851,7 +272,7 @@ void main() {
     });
 
     test('asks the Quark nothing when no host is chosen', () async {
-      final quark = _FakeQuark()..host = null;
+      final quark = FakePhotosQuark()..host = null;
       final controller = quark.controller();
 
       await controller.refresh();
@@ -862,7 +283,7 @@ void main() {
     });
 
     test('flags an unreachable Quark rather than an empty library', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..photosError = http.ClientException('connection refused');
       final controller = quark.controller();
 
@@ -873,7 +294,7 @@ void main() {
     });
 
     test('an answered failure is not "unreachable"', () async {
-      final quark = _FakeQuark()..photosError = const ApiException(500);
+      final quark = FakePhotosQuark()..photosError = const ApiException(500);
       final controller = quark.controller();
 
       await controller.refresh();
@@ -886,7 +307,7 @@ void main() {
     test('the grid, favorites and albums show from disk before the Quark '
         'answers, then refresh', () async {
       final disk = MemoryListingSnapshotStore();
-      final first = _FakeQuark(total: 60)
+      final first = FakePhotosQuark(total: 60)
         ..store = disk
         ..favorites = {'sd1:camera/1.jpg'};
       await first.controller().refresh();
@@ -895,7 +316,7 @@ void main() {
       // The next launch: fresh caches over the same disk, and a Quark that
       // has not answered yet.
       final gate = Completer<void>();
-      final relaunched = _FakeQuark(total: 61)
+      final relaunched = FakePhotosQuark(total: 61)
         ..store = disk
         ..albumsGate = gate.future;
       final controller = relaunched.controller();
@@ -919,11 +340,11 @@ void main() {
     test('a snapshot read after the Quark answered does not replace the '
         'answer', () async {
       final disk = MemoryListingSnapshotStore();
-      final first = _FakeQuark(total: 3)..store = disk;
+      final first = FakePhotosQuark(total: 3)..store = disk;
       await first.controller().refresh();
       await pumpEventQueue();
 
-      final relaunched = _FakeQuark(total: 2)..store = disk;
+      final relaunched = FakePhotosQuark(total: 2)..store = disk;
       final controller = relaunched.controller();
       await controller.refresh();
       await pumpEventQueue();
@@ -934,7 +355,8 @@ void main() {
 
   group('session cache (#1778)', () {
     test('a return visit shows the last first page before any fetch', () async {
-      final quark = _FakeQuark(total: 60)..favorites = {'sd1:camera/1.jpg'};
+      final quark = FakePhotosQuark(total: 60)
+        ..favorites = {'sd1:camera/1.jpg'};
       await quark.controller().refresh();
       quark.calls.clear();
 
@@ -954,7 +376,7 @@ void main() {
     });
 
     test('the refresh behind a return visit replaces what was kept', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       await quark.controller().refresh();
       quark.total = 2;
 
@@ -969,7 +391,7 @@ void main() {
     test(
       'a failed refresh keeps the photos on screen and in the cache',
       () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         quark.photosError = http.ClientException('connection refused');
@@ -983,7 +405,7 @@ void main() {
 
     test('a failed refresh into another sort does not keep the old '
         'order', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       quark.photosError = http.ClientException('connection refused');
@@ -995,7 +417,7 @@ void main() {
     });
 
     test('a toggled favorite is there on the return visit', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
 
@@ -1007,7 +429,7 @@ void main() {
     });
 
     test('a deleted photo is gone on the return visit', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       quark.total = 2;
@@ -1017,19 +439,8 @@ void main() {
       expect(quark.controller().photos, hasLength(2));
     });
 
-    test('an answer for the Quark that was left is not kept for the new '
-        'one', () async {
-      final quark = _FakeQuark();
-      final controller = quark.controller();
-      final pending = controller.refresh();
-      quark.scope = 'quark-b';
-      await pending;
-
-      expect(quark.controller().photos, isEmpty);
-    });
-
     test('reads photo and album caches under the current sort', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -1043,17 +454,28 @@ void main() {
       await showing;
     });
 
-    test('nothing is shown when no host is chosen', () async {
-      final quark = _FakeQuark();
-      await quark.controller().refresh();
-      quark.host = null;
-
-      expect(quark.controller().photos, isEmpty);
-    });
+    for (final (label, hide) in [
+      (
+        'an answer for the Quark that was left is not kept for the new one',
+        (FakePhotosQuark quark) => quark.scope = 'quark-b',
+      ),
+      (
+        'nothing is shown when no host is chosen',
+        (FakePhotosQuark quark) => quark.host = null,
+      ),
+    ]) {
+      test(label, () async {
+        final quark = FakePhotosQuark();
+        final pending = quark.controller().refresh();
+        hide(quark);
+        await pending;
+        expect(quark.controller().photos, isEmpty);
+      });
+    }
 
     test('Demo mode neither reads nor fills the shared cache', () async {
       PhotosListCache.instance.putPhotos(
-        [_wirePhoto(7)],
+        [fakeWirePhoto(7)],
         total: 1,
         sort: PhotoSortField.added,
         order: PhotoSortOrder.desc,
@@ -1078,7 +500,7 @@ void main() {
 
   group('album session cache (#1779)', () {
     test('a return visit shows the album tree before any fetch', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       await quark.controller().refresh();
       quark.calls.clear();
 
@@ -1095,7 +517,7 @@ void main() {
 
     test('a return visit to an album shows its items before any '
         'fetch', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final first = quark.controller();
       await first.refresh();
       await first.showAlbum(1);
@@ -1111,7 +533,7 @@ void main() {
     });
 
     test('reopening an album shows its items before the fetch', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -1125,13 +547,13 @@ void main() {
     });
 
     test('the fetch behind a kept album replaces what was kept', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
       await controller.showAlbum(null);
       quark.albumFiles[1] = ['camera/1.jpg', 'camera/2.jpg'];
-      quark.albums = [_album(1, 'Voyages'), ...quark.albums.skip(1)];
+      quark.albums = [fakePhotoAlbum(1, 'Voyages'), ...quark.albums.skip(1)];
 
       await controller.showAlbum(1);
       expect(controller.photos, hasLength(2));
@@ -1146,7 +568,7 @@ void main() {
     test(
       'a failed refresh keeps the album on screen and in the cache',
       () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         await controller.showAlbum(1);
@@ -1169,7 +591,7 @@ void main() {
 
     test('a failed refresh into another sort does not keep the old '
         'order', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -1183,9 +605,9 @@ void main() {
 
     test('a link the kept tree cannot name waits for the fresh '
         'tree', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       await quark.controller().refresh();
-      quark.albums = [...quark.albums, _album(4, 'Hikes')];
+      quark.albums = [...quark.albums, fakePhotoAlbum(4, 'Hikes')];
       quark.albumFiles[4] = ['camera/2.jpg'];
 
       final returning = quark.controller();
@@ -1202,7 +624,7 @@ void main() {
     });
 
     test('a toggled favorite forgets the Favorites album\'s items', () async {
-      final quark = _FakeQuark()..favorites = {'sd1:camera/0.jpg'};
+      final quark = FakePhotosQuark()..favorites = {'sd1:camera/0.jpg'};
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(3);
@@ -1224,27 +646,27 @@ void main() {
       );
     });
 
-    test('an answer for the Quark that was left is not kept for the new '
-        'one', () async {
-      final quark = _FakeQuark();
-      final controller = quark.controller();
-      final pending = controller.refresh();
-      quark.scope = 'quark-b';
-      await pending;
-
-      expect(quark.controller().albums, isEmpty);
-    });
-
-    test('no album tree is shown when no host is chosen', () async {
-      final quark = _FakeQuark();
-      await quark.controller().refresh();
-      quark.host = null;
-
-      expect(quark.controller().albums, isEmpty);
-    });
+    for (final (label, hide) in [
+      (
+        'an answer for the Quark that was left is not kept for the new one',
+        (FakePhotosQuark quark) => quark.scope = 'quark-b',
+      ),
+      (
+        'no album tree is shown when no host is chosen',
+        (FakePhotosQuark quark) => quark.host = null,
+      ),
+    ]) {
+      test(label, () async {
+        final quark = FakePhotosQuark();
+        final pending = quark.controller().refresh();
+        hide(quark);
+        await pending;
+        expect(quark.controller().albums, isEmpty);
+      });
+    }
 
     test('Demo mode neither reads nor fills the shared cache', () async {
-      AlbumsCache.instance.putAlbums([_album(77, 'Kept')]);
+      AlbumsCache.instance.putAlbums([fakePhotoAlbum(77, 'Kept')]);
       addTearDown(AlbumsCache.instance.clear);
 
       final demo = PhotosController.demo();
@@ -1257,14 +679,14 @@ void main() {
   });
 
   group('paging (#4494)', () {
-    Iterable<String> pages(_FakeQuark quark) =>
+    Iterable<String> pages(FakePhotosQuark quark) =>
         quark.calls.where((c) => c.startsWith('getPhotos'));
     int placeholders(PhotosController c) =>
         c.photos.where((p) => p.isPlaceholder).length;
 
     test('lays the library out whole and loads a page when one of its '
         'slots is shown', () async {
-      final quark = _FakeQuark(total: 70);
+      final quark = FakePhotosQuark(total: 70);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -1289,7 +711,7 @@ void main() {
 
     test('a jump loads only the page it lands on, not those between '
         '(#4494)', () async {
-      final quark = _FakeQuark(total: 20000);
+      final quark = FakePhotosQuark(total: 20000);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -1302,7 +724,7 @@ void main() {
     });
 
     test('a scrubber drag loads nothing until it lets go', () async {
-      final quark = _FakeQuark(total: 400);
+      final quark = FakePhotosQuark(total: 400);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -1319,7 +741,7 @@ void main() {
     });
 
     test('the viewer stepping onto a slot not loaded loads its page', () async {
-      final quark = _FakeQuark(total: 120);
+      final quark = FakePhotosQuark(total: 120);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -1330,7 +752,7 @@ void main() {
 
     // #3357: the viewer counted the page loaded, "41 / 50" of 364.
     test('the total counts pages not loaded yet, per view', () async {
-      final quark = _FakeQuark(total: 364);
+      final quark = FakePhotosQuark(total: 364);
       final controller = quark.controller();
       await controller.refresh();
       // Every slot is a tile, loaded or not (#4494).
@@ -1359,7 +781,7 @@ void main() {
 
     test('the total holds while the Quark organizes dates (#3356)', () async {
       AppSettings.instance.photoSortField.value = PhotoSortField.taken;
-      final quark = _FakeQuark(total: 364)..pendingDates = 364;
+      final quark = FakePhotosQuark(total: 364)..pendingDates = 364;
       final controller = quark.controller();
       addTearDown(controller.dispose);
       await controller.refresh();
@@ -1369,7 +791,7 @@ void main() {
     });
 
     test('waits for the first page before paging', () async {
-      final quark = _FakeQuark(total: 70);
+      final quark = FakePhotosQuark(total: 70);
       final controller = quark.controller();
 
       await controller.loadMoreQuarkPhotos();
@@ -1378,7 +800,7 @@ void main() {
     });
 
     test('drops a page that lands after a refresh', () async {
-      final quark = _FakeQuark(total: 70);
+      final quark = FakePhotosQuark(total: 70);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -1391,7 +813,7 @@ void main() {
 
     test('a refresh keeps the pages already scrolled through, so scrolling '
         'asks for each page once (#3365)', () async {
-      final quark = _FakeQuark(total: 364);
+      final quark = FakePhotosQuark(total: 364);
       final controller = quark.controller();
       await controller.refresh();
       controller.loadTile(60);
@@ -1413,7 +835,7 @@ void main() {
 
     test('a refresh past the most one listing returns asks in steps '
         '(#3365)', () async {
-      final quark = _FakeQuark(total: 364);
+      final quark = FakePhotosQuark(total: 364);
       final controller = quark.controller();
       await controller.refresh();
       for (var page = 1; page <= 4; page++) {
@@ -1436,8 +858,8 @@ void main() {
   });
 
   group('videos (#3428)', () {
-    Future<(_FakeQuark, PhotosController, int)> loaded() async {
-      final quark = _FakeQuark()..videoOf = (i) => i == 1;
+    Future<(FakePhotosQuark, PhotosController, int)> loaded() async {
+      final quark = FakePhotosQuark()..videoOf = (i) => i == 1;
       final controller = quark.controller();
       await controller.refresh();
       quark.calls.clear();
@@ -1480,7 +902,7 @@ void main() {
     // 0 alone, 1-3 a burst, 4 and 5 a RAW+JPEG pair, as the Quark sends
     // them: together, the pick first.
     Future<PhotosController> loaded() async {
-      final quark = _FakeQuark(total: 6)
+      final quark = FakePhotosQuark(total: 6)
         ..stackOf = (i) => switch (i) {
           1 || 2 || 3 => ('sd1:camera/1.jpg', 'burst'),
           4 || 5 => ('sd1:camera/4.jpg', 'raw'),
@@ -1583,8 +1005,8 @@ void main() {
   });
 
   group('one Quark photo (#2276)', () {
-    Future<(_FakeQuark, PhotosController)> loaded() async {
-      final quark = _FakeQuark();
+    Future<(FakePhotosQuark, PhotosController)> loaded() async {
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       quark.calls.clear();
@@ -1667,11 +1089,11 @@ void main() {
   });
 
   group('acting on a selection (#4154)', () {
-    Future<(_FakeQuark, PhotosController)> selecting({
+    Future<(FakePhotosQuark, PhotosController)> selecting({
       int total = 3,
       Set<String> favorites = const {},
     }) async {
-      final quark = _FakeQuark(total: total)..favorites = {...favorites};
+      final quark = FakePhotosQuark(total: total)..favorites = {...favorites};
       final controller = quark.controller();
       await controller.refresh();
       controller.enterSelectionMode();
@@ -1685,7 +1107,7 @@ void main() {
       }
     }
 
-    int count(_FakeQuark quark, String prefix) =>
+    int count(FakePhotosQuark quark, String prefix) =>
         quark.calls.where((call) => call.startsWith(prefix)).length;
 
     test('favorites all 50 and reloads once', () async {
@@ -1762,7 +1184,7 @@ void main() {
     });
 
     test('downloads the selection as one zip (#4195)', () async {
-      final quark = _FakeQuark(total: 3)
+      final quark = FakePhotosQuark(total: 3)
         ..serialOf = (i) => i == 1 ? 'usb2' : 'sd1';
       final controller = quark.controller();
       await controller.refresh();
@@ -1812,7 +1234,7 @@ void main() {
 
     test('trashes the selection in one request per device, then reloads '
         'once', () async {
-      final quark = _FakeQuark(total: 4)
+      final quark = FakePhotosQuark(total: 4)
         ..serialOf = (i) => i.isEven ? 'sd1' : 'usb2';
       final controller = quark.controller();
       await controller.refresh();
@@ -1835,7 +1257,7 @@ void main() {
     });
 
     test('a device the Quark refused keeps its photos selected', () async {
-      final quark = _FakeQuark(total: 4)
+      final quark = FakePhotosQuark(total: 4)
         ..serialOf = ((i) => i.isEven ? 'sd1' : 'usb2')
         ..failingDeletes.add('usb2');
       final controller = quark.controller();
@@ -1853,7 +1275,7 @@ void main() {
     });
 
     test('removes the selection from the album showing only', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albumFiles = {
           1: ['camera/0.jpg', 'camera/1.jpg', 'camera/2.jpg'],
           4: ['camera/0.jpg'],
@@ -1954,7 +1376,7 @@ void main() {
     });
 
     test('Apply preset skips videos in a mixed selection', () async {
-      final quark = _FakeQuark(total: 3)..videoOf = (i) => i == 1;
+      final quark = FakePhotosQuark(total: 3)..videoOf = (i) => i == 1;
       final controller = quark.controller();
       await controller.refresh();
       controller.enterSelectionMode();
@@ -1987,7 +1409,7 @@ void main() {
     });
 
     test('Apply preset does nothing when only videos are selected', () async {
-      final quark = _FakeQuark(total: 2)..videoOf = (_) => true;
+      final quark = FakePhotosQuark(total: 2)..videoOf = (_) => true;
       final controller = quark.controller();
       await controller.refresh();
       controller.enterSelectionMode();
@@ -2038,7 +1460,7 @@ void main() {
     String day(DateTime d) => '${CalendarLabels.dayTitle(d)}, ${d.year}';
 
     test('splits Quark photos into day runs under the date sort', () async {
-      final quark = _FakeQuark(total: 3)
+      final quark = FakePhotosQuark(total: 3)
         ..mtimeOf = (i) => secondsAt(
           i < 2 ? DateTime(2025, 3, 10, 12 - i) : DateTime(2025, 2, 20),
         );
@@ -2055,7 +1477,7 @@ void main() {
     test('heads a run of slots not loaded by the month the Quark puts it '
         'in (#4494)', () async {
       // 120 photos, a day apart, from March 31st back.
-      final quark = _FakeQuark(total: 120)
+      final quark = FakePhotosQuark(total: 120)
         ..mtimeOf = (i) =>
             secondsAt(DateTime(2025, 3, 31, 12).subtract(Duration(days: i)));
       final controller = quark.controller();
@@ -2083,7 +1505,7 @@ void main() {
     });
 
     test('the sections always cover every photo the grid shows', () async {
-      final quark = _FakeQuark(total: 60)
+      final quark = FakePhotosQuark(total: 60)
         ..mtimeOf = (i) => secondsAt(DateTime(2025, 1 + i % 3));
       final controller = quark.controller();
 
@@ -2098,7 +1520,7 @@ void main() {
     });
 
     test('a photo with no date lands under Unknown date', () async {
-      final controller = _FakeQuark(total: 1).controller();
+      final controller = FakePhotosQuark(total: 1).controller();
 
       await controller.refresh();
 
@@ -2106,7 +1528,7 @@ void main() {
     });
 
     test('an album groups by when each photo joined it', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.loadAlbums();
 
       await controller.showAlbum(1);
@@ -2119,7 +1541,7 @@ void main() {
       () async {
         AppSettings.instance.photoSortField.value = PhotoSortField.taken;
         final uploaded = secondsAt(DateTime(2026, 9, 29));
-        final quark = _FakeQuark(total: 2)
+        final quark = FakePhotosQuark(total: 2)
           ..mtimeOf = ((_) => uploaded)
           ..takenOf = (i) => i == 0 ? secondsAt(DateTime(2019, 3, 5)) : null;
         final controller = quark.controller();
@@ -2138,7 +1560,7 @@ void main() {
         're-sections once they land (#3356)', () async {
       AppSettings.instance.photoSortField.value = PhotoSortField.taken;
       final uploaded = secondsAt(DateTime(2026, 10, 1));
-      final quark = _FakeQuark(total: 3)
+      final quark = FakePhotosQuark(total: 3)
         ..mtimeOf = ((_) => uploaded)
         ..pendingDates = 3;
       final controller = quark.controller();
@@ -2174,7 +1596,7 @@ void main() {
     test(
       'says when the photo folders setting leaves folders out (#4172)',
       () async {
-        final quark = _FakeQuark(total: 1);
+        final quark = FakePhotosQuark(total: 1);
         final controller = quark.controller();
         addTearDown(controller.dispose);
 
@@ -2188,7 +1610,7 @@ void main() {
     );
 
     test('pending dates do not hold back the added sort', () async {
-      final quark = _FakeQuark(total: 1)
+      final quark = FakePhotosQuark(total: 1)
         ..mtimeOf = ((_) => secondsAt(DateTime(2026, 10, 1)))
         ..pendingDates = 1;
       final controller = quark.controller();
@@ -2202,7 +1624,7 @@ void main() {
 
     test('the added sort heads by date added, whatever was taken', () async {
       final uploaded = secondsAt(DateTime(2026, 9, 29));
-      final quark = _FakeQuark(total: 1)
+      final quark = FakePhotosQuark(total: 1)
         ..mtimeOf = ((_) => uploaded)
         ..takenOf = (_) => secondsAt(DateTime(2019, 3, 5));
       final controller = quark.controller();
@@ -2219,7 +1641,8 @@ void main() {
       'an album under the taken sort groups by when each was taken',
       () async {
         AppSettings.instance.photoSortField.value = PhotoSortField.taken;
-        final quark = _FakeQuark()..albumTakenOf = (_) => DateTime(2019, 3, 5);
+        final quark = FakePhotosQuark()
+          ..albumTakenOf = (_) => DateTime(2019, 3, 5);
         final controller = quark.controller();
         await controller.loadAlbums();
 
@@ -2233,7 +1656,8 @@ void main() {
     );
 
     test('the name sort draws no headers', () async {
-      final quark = _FakeQuark()..mtimeOf = (i) => secondsAt(DateTime(2025, 3));
+      final quark = FakePhotosQuark()
+        ..mtimeOf = (i) => secondsAt(DateTime(2025, 3));
       final controller = quark.controller();
       await controller.refresh();
 
@@ -2247,8 +1671,8 @@ void main() {
     int secondsAt(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
 
     // 100 photos, 10 per month from October 2025 back.
-    _FakeQuark library() =>
-        _FakeQuark(total: 100)
+    FakePhotosQuark library() =>
+        FakePhotosQuark(total: 100)
           ..mtimeOf = (i) => secondsAt(DateTime(2025, 10 - i ~/ 10, 15));
 
     test('counts the library per month from the Quark, and the device '
@@ -2275,7 +1699,7 @@ void main() {
     test(
       'a small library is counted from its own dates, without asking',
       () async {
-        final quark = _FakeQuark(total: 20)
+        final quark = FakePhotosQuark(total: 20)
           ..mtimeOf = (i) => secondsAt(DateTime(2025, 3 - i ~/ 10, 1));
         final controller = quark.controller();
         await controller.refresh();
@@ -2289,7 +1713,7 @@ void main() {
     );
 
     test('an album is counted from its own items', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.loadAlbums();
       await controller.showAlbum(1);
 
@@ -2329,7 +1753,7 @@ void main() {
     test(
       'a month or year row asks for the page its first photos are on',
       () async {
-        final quark = _FakeQuark(total: 400)
+        final quark = FakePhotosQuark(total: 400)
           ..mtimeOf = (i) => secondsAt(DateTime(2025, 12 - i ~/ 40, 15));
         final controller = quark.controller();
         await controller.refresh();
@@ -2351,7 +1775,7 @@ void main() {
     test(
       'setSort reloads with the new field and order and persists it',
       () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         final callsBefore = quark.calls
@@ -2376,7 +1800,7 @@ void main() {
     test(
       'setSort is a no-op for the field and order already showing',
       () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         final callsBefore = quark.calls
@@ -2517,7 +1941,7 @@ void main() {
     test(
       'undated-only view disables showsTimeline and falls back to Days (#4564)',
       () async {
-        final quark = _FakeQuark(total: 3);
+        final quark = FakePhotosQuark(total: 3);
         // Device asset with no date (createDateSecond == null).
         quark.deviceAssets = [
           AssetEntity(id: 'undated1', typeInt: 1, width: 1, height: 1),
@@ -2565,7 +1989,7 @@ void main() {
     test(
       'slideshowIndexOfTile maps sparse tile index after placeholders (#4564)',
       () async {
-        final quark = _FakeQuark(total: 150)
+        final quark = FakePhotosQuark(total: 150)
           ..mtimeOf = (i) => secondsAt(DateTime(2025, 10 - i ~/ 20, 15));
         final controller = quark.controller();
         await controller.refresh();
@@ -2609,7 +2033,7 @@ void main() {
     test(
       'All category with repeated month/year exposes distinct startIndex and occurrence (#4564)',
       () async {
-        final quark = _FakeQuark(total: 20)
+        final quark = FakePhotosQuark(total: 20)
           ..mtimeOf = ((i) => secondsAt(
             i < 10 ? DateTime(2025, 3, 15) : DateTime(2024, 12, 15),
           ))
@@ -2651,7 +2075,7 @@ void main() {
   });
 
   group('filter (#3567)', () {
-    Iterable<String> listings(_FakeQuark quark) =>
+    Iterable<String> listings(FakePhotosQuark quark) =>
         quark.calls.where((c) => c.startsWith('getPhotos'));
     List<String> ids(PhotosController c) => [
       for (final photo in c.photos)
@@ -2661,7 +2085,7 @@ void main() {
         c.categories.firstWhere((entry) => entry.id == category.name).count;
 
     test('a tag filter lists the library again, Quark photos only', () async {
-      final quark = _FakeQuark(total: 6)
+      final quark = FakePhotosQuark(total: 6)
         ..tagged = {
           7: {1, 4},
         };
@@ -2692,7 +2116,7 @@ void main() {
     });
 
     test('the Favorites tab pages through favorite=true', () async {
-      final quark = _FakeQuark(total: 200)
+      final quark = FakePhotosQuark(total: 200)
         ..favorites = {for (var i = 0; i < 200; i += 2) 'sd1:camera/$i.jpg'};
       final controller = quark.controller();
       await controller.refresh();
@@ -2725,7 +2149,7 @@ void main() {
     });
 
     test('un-starring on the Favorites tab lists it again', () async {
-      final quark = _FakeQuark(total: 4)
+      final quark = FakePhotosQuark(total: 4)
         ..favorites = {'sd1:camera/1.jpg', 'sd1:camera/3.jpg'};
       final controller = quark.controller();
       await controller.refresh();
@@ -2738,7 +2162,7 @@ void main() {
     });
 
     test('a filter change keeps the chosen sort', () async {
-      final quark = _FakeQuark(total: 6)
+      final quark = FakePhotosQuark(total: 6)
         ..tagged = {
           7: {1, 4},
         };
@@ -2756,7 +2180,7 @@ void main() {
     });
 
     test('a search and the open album list under the filter', () async {
-      final quark = _FakeQuark(total: 20)
+      final quark = FakePhotosQuark(total: 20)
         ..tagged = {
           7: {1, 11, 12},
         }
@@ -2785,7 +2209,7 @@ void main() {
     });
 
     test('a change of q alone searches without listing again', () async {
-      final quark = _FakeQuark(total: 20);
+      final quark = FakePhotosQuark(total: 20);
       final controller = quark.controller();
       await controller.refresh();
       quark.calls.clear();
@@ -2800,7 +2224,7 @@ void main() {
     test(
       'changing filter on the Favorites tab keeps Quark and All counts accurate',
       () async {
-        final quark = _FakeQuark(total: 10)
+        final quark = FakePhotosQuark(total: 10)
           ..favorites = {
             'sd1:camera/1.jpg',
             'sd1:camera/2.jpg',
@@ -2863,51 +2287,16 @@ void main() {
       'a failed library count on the Favorites tab does not break the listing',
       () async {
         var failLibraryCount = false;
-        final controller = PhotosController(
-          isWeb: false,
-          countDevices: false,
-          activeHost: () => 'https://quark.local',
-          listCache: PhotosListCache(scope: () => 'test'),
-          albumsCache: AlbumsCache(scope: () => 'test'),
-          listAlbums: ({bool tree = false}) async => const [],
-          listFavoriteKeys: () async => {'sd1:camera/1.jpg'},
-          loadDeviceAssets: () async => const [],
-          getRecentPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async => wire.PaginatedPhotosResponse(
-                photos: const [],
-                total: 0,
-                offset: offset,
-                limit: limit,
-              ),
-          getPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                String? serial,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async {
-                if (failLibraryCount && !filter.favorites) {
-                  throw const ApiException(500);
-                }
-                final photos = filter.favorites
-                    ? [_wirePhoto(1)]
-                    : [_wirePhoto(0), _wirePhoto(1), _wirePhoto(2)];
-                return wire.PaginatedPhotosResponse(
-                  photos: photos.take(limit).toList(),
-                  total: photos.length,
-                  offset: offset,
-                  limit: limit,
-                );
-              },
-        );
+        final quark = FakePhotosQuark(countDevices: false, albums: const [])
+          ..favorites = {'sd1:camera/1.jpg'}
+          ..tagged = {
+            7: {1},
+          }
+          ..deviceAssets = const []
+          ..photosErrorFor = ((filter) => failLibraryCount && !filter.favorites
+              ? const ApiException(500)
+              : null);
+        final controller = quark.controller();
         await controller.refresh();
         await controller.selectCategory(PhotoCategory.favorites);
 
@@ -2922,7 +2311,7 @@ void main() {
     test(
       'enterSelectionMode(addingTo:) loads unfiltered album members when filtered',
       () async {
-        final quark = _FakeQuark(total: 6)
+        final quark = FakePhotosQuark(total: 6)
           ..tagged = {
             7: {1},
           }
@@ -2965,7 +2354,7 @@ void main() {
     test(
       'marking or deleting on the Favorites tab keeps Quark and All counts accurate',
       () async {
-        final quark = _FakeQuark(total: 6)
+        final quark = FakePhotosQuark(total: 6)
           ..removeOnDelete = true
           ..favorites = {'sd1:camera/1.jpg', 'sd1:camera/3.jpg'};
         final controller = quark.controller();
@@ -2996,7 +2385,7 @@ void main() {
 
   group('categories', () {
     test('filters by source and favorites, and folds the picker', () async {
-      final quark = _FakeQuark()..favorites = {'sd1:camera/2.jpg'};
+      final quark = FakePhotosQuark()..favorites = {'sd1:camera/2.jpg'};
       final controller = quark.controller();
       await controller.refresh();
       controller.toggleCategoriesExpanded();
@@ -3031,7 +2420,7 @@ void main() {
 
   group('favorites', () {
     test('toggling updates the star and the favorites count', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
 
@@ -3046,12 +2435,12 @@ void main() {
     test(
       'toggling reloads the albums so the Favorites count follows',
       () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         quark.calls.clear();
         quark.albums = [
-          _album(3, 'Favorites', smartType: 'favorites', count: 1),
+          fakePhotoAlbum(3, 'Favorites', smartType: 'favorites', count: 1),
         ];
 
         await controller.toggleFavorite('sd1:camera/1.jpg');
@@ -3062,7 +2451,7 @@ void main() {
     );
 
     test('device photos cannot be favorited', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
 
@@ -3072,7 +2461,7 @@ void main() {
     });
 
     test('a failure propagates and leaves the star alone', () async {
-      final quark = _FakeQuark()..favoriteError = const ApiException(500);
+      final quark = FakePhotosQuark()..favoriteError = const ApiException(500);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -3086,7 +2475,7 @@ void main() {
 
   group('selection', () {
     test('a long press starts selecting with that photo selected', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
 
       controller.selectFromLongPress('sd1:camera/0.jpg');
@@ -3101,7 +2490,7 @@ void main() {
     test(
       'select all takes every photo on screen, and deselect all none',
       () async {
-        final controller = _FakeQuark().controller();
+        final controller = FakePhotosQuark().controller();
         await controller.refresh();
         controller.enterSelectionMode();
 
@@ -3120,7 +2509,7 @@ void main() {
     group('range and drag (#4171)', () {
       test('a shift-click selects every photo between it and the last one '
           'picked, in grid order, in one rebuild', () async {
-        final controller = _FakeQuark(total: 60).controller();
+        final controller = FakePhotosQuark(total: 60).controller();
         await controller.refresh();
         final ids = [for (final photo in controller.photos) photo.id];
         controller.selectFromLongPress(ids[2]);
@@ -3135,7 +2524,7 @@ void main() {
       });
 
       test('a range adds to what was selected and runs either way', () async {
-        final controller = _FakeQuark(total: 20).controller();
+        final controller = FakePhotosQuark(total: 20).controller();
         await controller.refresh();
         final ids = [for (final photo in controller.photos) photo.id];
         controller
@@ -3149,7 +2538,7 @@ void main() {
 
       test('a shift-click with nothing selected starts selecting at that '
           'photo', () async {
-        final controller = _FakeQuark(total: 10).controller();
+        final controller = FakePhotosQuark(total: 10).controller();
         await controller.refresh();
         final ids = [for (final photo in controller.photos) photo.id];
 
@@ -3164,7 +2553,7 @@ void main() {
 
       test('a drag adds what it covers to the selection, and gives back what '
           'it no longer covers', () async {
-        final controller = _FakeQuark(total: 10).controller();
+        final controller = FakePhotosQuark(total: 10).controller();
         await controller.refresh();
         final ids = [for (final photo in controller.photos) photo.id];
         controller.selectFromLongPress(ids[0]);
@@ -3193,7 +2582,7 @@ void main() {
       });
 
       test('a drag outside selection mode starts selecting', () async {
-        final controller = _FakeQuark(total: 10).controller();
+        final controller = FakePhotosQuark(total: 10).controller();
         await controller.refresh();
         final ids = [for (final photo in controller.photos) photo.id];
 
@@ -3207,7 +2596,7 @@ void main() {
 
       test('neither a range nor a drag picks a photo the album being added '
           'to holds (#3361)', () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         await controller.showAlbum(1);
@@ -3235,7 +2624,7 @@ void main() {
     });
 
     test('adding counts what was added, skipped and refused', () async {
-      final quark = _FakeQuark()..failingAdds.add('camera/2.jpg');
+      final quark = FakePhotosQuark()..failingAdds.add('camera/2.jpg');
       final controller = quark.controller();
       await controller.refresh();
       controller.enterSelectionMode(
@@ -3257,7 +2646,7 @@ void main() {
 
   group('albums', () {
     test('lists favorites, then other system albums, then the user', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
 
       await controller.loadAlbums();
 
@@ -3273,9 +2662,9 @@ void main() {
     test(
       'puts To-Do right after Favorites, marked as the inbox (#978)',
       () async {
-        final quark = _FakeQuark()
+        final quark = FakePhotosQuark()
           ..albums = [
-            _album(1, 'Trips'),
+            fakePhotoAlbum(1, 'Trips'),
             PhotoAlbum(
               id: 4,
               name: 'To-Do',
@@ -3285,7 +2674,7 @@ void main() {
               updatedAt: DateTime(2024),
               itemCount: 14,
             ),
-            _album(3, 'Favorites', smartType: 'favorites'),
+            fakePhotoAlbum(3, 'Favorites', smartType: 'favorites'),
           ];
         final controller = quark.controller();
 
@@ -3320,7 +2709,7 @@ void main() {
         children: children,
       );
 
-      _FakeQuark quark() => _FakeQuark()
+      FakePhotosQuark quark() => FakePhotosQuark()
         ..albums = [
           dated(1, 'trips', 2022),
           dated(2, 'Inbox', 2020, smartType: 'inbox'),
@@ -3436,7 +2825,7 @@ void main() {
     });
 
     test('the add-to-album picker leaves out system albums', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
 
       final picked = await controller.fetchAlbums();
 
@@ -3444,7 +2833,7 @@ void main() {
     });
 
     test('creating reloads the tree', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
 
       await controller.createAlbum('Iceland', parentId: 1);
@@ -3456,7 +2845,7 @@ void main() {
     group('collections (#3570)', () {
       test('making one reloads the tree, which lists it as a collection, '
           'kept out of the add-to-album picker', () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
 
         final id = await controller.createCollection(preset: 'screenshots');
@@ -3469,7 +2858,7 @@ void main() {
       });
 
       test('rules, converting and putting back each reload the tree', () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.createCollection(preset: 'screenshots');
         quark.calls.clear();
@@ -3496,7 +2885,7 @@ void main() {
 
     test('an auto-add rule is set, removed and read back as its log, each '
         'reloading the tree (#3568)', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.loadAlbums();
       quark.albumFiles[1] = ['camera/picked.jpg', 'auto/rose.jpg'];
@@ -3526,7 +2915,7 @@ void main() {
     });
 
     test('a failed rename propagates', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
 
       await expectLater(
         controller.renameAlbum(1, 'Trip'),
@@ -3535,7 +2924,7 @@ void main() {
     });
 
     test('a name clash leaves the tree alone and says why', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.loadAlbums();
       quark.calls.clear();
@@ -3557,17 +2946,17 @@ void main() {
     });
 
     test('a name is taken by a sibling, ignoring ASCII case only', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albums = [
-          ..._FakeQuark().albums,
-          _album(4, 'Äb'),
+          ...FakePhotosQuark().albums,
+          fakePhotoAlbum(4, 'Äb'),
           PhotoAlbum(
             id: 5,
             name: 'Places',
             createdAt: DateTime(2024),
             updatedAt: DateTime(2024),
             itemCount: 0,
-            children: [_album(6, 'Japan')],
+            children: [fakePhotoAlbum(6, 'Japan')],
           ),
         ];
       final controller = quark.controller();
@@ -3585,7 +2974,7 @@ void main() {
     });
 
     test('showing an album switches the grid to its items', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       controller.selectCategory(PhotoCategory.mobile);
@@ -3612,7 +3001,7 @@ void main() {
     });
 
     test('All photos brings back the category that was showing', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
       controller.selectCategory(PhotoCategory.mobile);
       await controller.showAlbum(1);
@@ -3627,7 +3016,7 @@ void main() {
 
     test('a link waiting for the tree resolves once albums load', () async {
       final gate = Completer<void>();
-      final quark = _FakeQuark()..albumsGate = gate.future;
+      final quark = FakePhotosQuark()..albumsGate = gate.future;
       final controller = quark.controller();
       final refreshing = controller.refresh();
 
@@ -3646,7 +3035,7 @@ void main() {
     });
 
     test('a failed tree load keeps the link for the next refresh', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albumsError = http.ClientException('Connection refused');
       final controller = quark.controller();
       await controller.showAlbumLink('Trips');
@@ -3672,7 +3061,7 @@ void main() {
     });
 
     test('a link by id exposes the album name', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
 
       await controller.showAlbumLink('3');
@@ -3683,12 +3072,12 @@ void main() {
     });
 
     test('renaming the showing album changes its link', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbumLink('Trips');
 
-      quark.albums = [_album(1, 'Voyages'), ...quark.albums.skip(1)];
+      quark.albums = [fakePhotoAlbum(1, 'Voyages'), ...quark.albums.skip(1)];
       await controller.loadAlbums();
 
       expect(controller.selectedAlbumId, 1);
@@ -3696,7 +3085,7 @@ void main() {
     });
 
     test('a link naming no album shows All photos', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
 
       await controller.showAlbumLink('Nowhere');
@@ -3707,7 +3096,7 @@ void main() {
     });
 
     test('an album missing from the tree falls back to All photos', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
 
       await controller.showAlbum(42);
@@ -3717,7 +3106,8 @@ void main() {
     });
 
     test('an album that cannot be loaded says why', () async {
-      final quark = _FakeQuark()..albumItemsError = const ApiException(500);
+      final quark = FakePhotosQuark()
+        ..albumItemsError = const ApiException(500);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -3730,7 +3120,7 @@ void main() {
     });
 
     test('un-starring in Favorites drops the photo from the grid', () async {
-      final quark = _FakeQuark()..favorites = {'sd1:camera/0.jpg'};
+      final quark = FakePhotosQuark()..favorites = {'sd1:camera/0.jpg'};
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(3);
@@ -3744,7 +3134,7 @@ void main() {
     test(
       'removing from the album drops the photo and reloads the tree',
       () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         await controller.showAlbum(1);
@@ -3758,7 +3148,7 @@ void main() {
     );
 
     test('adding photos from an album returns to that album', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -3781,7 +3171,7 @@ void main() {
 
     test('a photo already in the album is not counted as added, and still '
         'ends the add (#3361)', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       // Picked from the library, not from the album's own add mode.
@@ -3797,7 +3187,7 @@ void main() {
 
     test('adding to an album marks the photos already in it, which cannot '
         'be picked again (#3361)', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -3822,7 +3212,7 @@ void main() {
     test(
       'adding to an album not yet open asks the Quark for its members',
       () async {
-        final quark = _FakeQuark();
+        final quark = FakePhotosQuark();
         final controller = quark.controller();
         await controller.refresh();
         quark.calls.clear();
@@ -3839,7 +3229,7 @@ void main() {
 
     test('a real add reloads the tree, so the sidebar count is the album\'s '
         '(#3361)', () async {
-      final quark = _FakeQuark()..countFiles = true;
+      final quark = FakePhotosQuark()..countFiles = true;
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -3863,7 +3253,7 @@ void main() {
 
     test('a change made outside the controller reloads the tree when the '
         'page says so', () async {
-      final quark = _FakeQuark()..countFiles = true;
+      final quark = FakePhotosQuark()..countFiles = true;
       final controller = quark.controller();
       await controller.refresh();
       await controller.showAlbum(1);
@@ -3878,7 +3268,7 @@ void main() {
     });
 
     test('canceling the add returns to the album too', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
       await controller.showAlbum(1);
       controller.enterSelectionMode(
@@ -3893,7 +3283,7 @@ void main() {
     });
 
     test('adding nothing stays in adding mode to try again', () async {
-      final quark = _FakeQuark()..failingAdds.add('camera/2.jpg');
+      final quark = FakePhotosQuark()..failingAdds.add('camera/2.jpg');
       final controller = quark.controller();
       await controller.refresh();
       controller.enterSelectionMode(
@@ -3909,7 +3299,7 @@ void main() {
     });
 
     test('expansion toggles', () {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
 
       controller.toggleAlbumExpanded(4);
       expect(controller.expandedAlbumIds, {4});
@@ -3919,7 +3309,7 @@ void main() {
 
     test('folding the whole section keeps the selection, the sort, the open '
         'branches and the photos, and survives a refresh (#3112)', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
       controller.toggleAlbumExpanded(4);
       await controller.setAlbumSort(AlbumSort.nameDesc);
@@ -3945,7 +3335,7 @@ void main() {
   group('uploads', () {
     test('the destination is the device the picker answers', () async {
       final offered = <String>[];
-      final serial = await _FakeQuark().controller().uploadSerial(
+      final serial = await FakePhotosQuark().controller().uploadSerial(
         pick: (targets, initial, _) async {
           offered.addAll(targets.map((t) => t.serial));
           return initial;
@@ -3959,7 +3349,7 @@ void main() {
 
     // #3194: Upload offers a choice of device only when there is one.
     test('a choice of device follows the devices listed at refresh', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       expect(controller.canChooseUploadDevice, isFalse);
 
       await controller.refresh();
@@ -3971,7 +3361,8 @@ void main() {
     });
 
     test('one listed device offers no choice', () async {
-      final controller = (_FakeQuark()..devices = [_device('a')]).controller();
+      final controller = (FakePhotosQuark()..devices = [fakeStorageDevice('a')])
+          .controller();
 
       await controller.refresh();
       await pumpEventQueue();
@@ -3992,7 +3383,7 @@ void main() {
     });
 
     test('without an album, uploads and adds nothing', () async {
-      final quark = _FakeQuark()..landedPaths = ['a.jpg'];
+      final quark = FakePhotosQuark()..landedPaths = ['a.jpg'];
 
       final outcome = await quark.controller().uploadPhotos([_picked('a.jpg')]);
 
@@ -4004,10 +3395,10 @@ void main() {
     // #5140: only an admin may write the top of a drive, and a home is on
     // built-in storage alone.
     group('an account that is not an admin', () {
-      _FakeQuark member() => _FakeQuark()
+      FakePhotosQuark member() => FakePhotosQuark()
         ..isAdmin = false
         ..username = 'ada'
-        ..devices = [_device('a'), _device('b')];
+        ..devices = [fakeStorageDevice('a'), fakeStorageDevice('b')];
 
       test('is not asked which drive, and gets built-in storage', () async {
         final controller = member().controller();
@@ -4061,7 +3452,7 @@ void main() {
     });
 
     test('adds each photo to the album where it landed (#2240)', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..landedPaths = ['IMG_1.jpg', 'IMG_1_(1).jpg', 'b.jpg']
         ..failingAdds.add('b.jpg');
 
@@ -4081,7 +3472,7 @@ void main() {
     });
 
     test('a photo the Quark reported no path for counts as failed', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
 
       final outcome = await quark.controller().uploadPhotos([
         _picked('a.jpg'),
@@ -4276,7 +3667,7 @@ void main() {
 
   group('viewer', () {
     test('loads through the cache and prefetches Quark photos only', () async {
-      final quark = _FakeQuark();
+      final quark = FakePhotosQuark();
       final controller = quark.controller();
       await controller.refresh();
 
@@ -4292,50 +3683,11 @@ void main() {
     });
 
     test('a failed load reaches the caller unchanged', () async {
-      final controller = PhotosController(
+      final controller = (FakePhotosQuark(
+        total: 1,
         isWeb: true,
-        activeHost: () => 'h',
-        listAlbums: ({bool tree = false}) async => [],
-        listFavoriteKeys: () async => {},
-        getRecentPhotos:
-            ({
-              int offset = 0,
-              int limit = 50,
-              PhotoSortField sort = PhotoSortField.added,
-              PhotoSortOrder order = PhotoSortOrder.desc,
-              PhotoFilter filter = PhotoFilter.none,
-            }) async => wire.PaginatedPhotosResponse(
-              photos: const [],
-              total: 0,
-              offset: offset,
-              limit: limit,
-            ),
-        getPhotos:
-            ({
-              int offset = 0,
-              int limit = 50,
-              String? serial,
-              PhotoSortField sort = PhotoSortField.added,
-              PhotoSortOrder order = PhotoSortOrder.desc,
-              PhotoFilter filter = PhotoFilter.none,
-            }) async => wire.PaginatedPhotosResponse(
-              photos: [
-                if (filter.q.trim().isEmpty)
-                  const wire.PhotoItem(
-                    relPath: '404.jpg',
-                    fileName: '404.jpg',
-                    size: 1,
-                    mtime: 0,
-                    serial: '',
-                  ),
-              ],
-              total: 1,
-              offset: 0,
-              limit: 50,
-            ),
-        downloadFileBytes: (path, {String? serial, String? fileName}) async =>
-            throw const ApiException(404),
-      );
+        albums: const [],
+      )..downloadError = const ApiException(404)).controller();
       await controller.refresh();
 
       await expectLater(
@@ -4345,7 +3697,7 @@ void main() {
     });
 
     test('maps thumbnails to Quark photos and assets to device ones', () async {
-      final controller = _FakeQuark().controller();
+      final controller = FakePhotosQuark().controller();
       await controller.refresh();
 
       expect(
@@ -4364,7 +3716,7 @@ void main() {
     ];
 
     test('finds photos by name past the loaded page', () async {
-      final quark = _FakeQuark(total: 120);
+      final quark = FakePhotosQuark(total: 120);
       final controller = quark.controller()
         ..selectCategory(PhotoCategory.quark);
       await controller.refresh();
@@ -4390,7 +3742,7 @@ void main() {
     });
 
     test('clearing the query brings the library back', () async {
-      final quark = _FakeQuark(total: 120);
+      final quark = FakePhotosQuark(total: 120);
       final controller = quark.controller()
         ..selectCategory(PhotoCategory.quark);
       await controller.refresh();
@@ -4405,7 +3757,7 @@ void main() {
     });
 
     test('asks the Quark once for a burst of typing', () async {
-      final quark = _FakeQuark(total: 120);
+      final quark = FakePhotosQuark(total: 120);
       final controller = quark.controller();
       await controller.refresh();
 
@@ -4423,7 +3775,7 @@ void main() {
     test(
       'loads a second page when a search exceeds one page (#3523)',
       () async {
-        final quark = _FakeQuark(total: 70);
+        final quark = FakePhotosQuark(total: 70);
         final controller = quark.controller()
           ..selectCategory(PhotoCategory.quark);
         await controller.refresh();
@@ -4451,7 +3803,7 @@ void main() {
     );
 
     test('pages a 600-match search past 500 (#3523)', () async {
-      final quark = _FakeQuark(total: 600);
+      final quark = FakePhotosQuark(total: 600);
       final controller = quark.controller()
         ..selectCategory(PhotoCategory.quark);
       await controller.refresh();
@@ -4485,7 +3837,7 @@ void main() {
     });
 
     test('orders the matches by the chosen sort', () async {
-      final quark = _FakeQuark(total: 120)..mtimeOf = (i) => 1000 - i;
+      final quark = FakePhotosQuark(total: 120)..mtimeOf = (i) => 1000 - i;
       final controller = quark.controller()
         ..selectCategory(PhotoCategory.quark);
       await controller.setSort(PhotoSortField.added, PhotoSortOrder.asc);
@@ -4503,7 +3855,7 @@ void main() {
     });
 
     test('narrows favorites and device photos too', () async {
-      final quark = _FakeQuark(total: 120)
+      final quark = FakePhotosQuark(total: 120)
         ..favorites = {'sd1:camera/119.jpg', 'sd1:camera/2.jpg'};
       final controller = quark.controller();
       await controller.refresh();
@@ -4518,7 +3870,7 @@ void main() {
     });
 
     test('filters the album that is showing', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albumFiles = {
           1: ['camera/1.jpg', 'trips/Beach.JPG'],
         };
@@ -4533,7 +3885,7 @@ void main() {
     });
 
     test('an album search asks the Quark, which matches captions', () async {
-      final quark = _FakeQuark()
+      final quark = FakePhotosQuark()
         ..albumFiles = {
           1: ['camera/1.jpg', 'camera/2.jpg', 'trips/garden.jpg'],
         }
@@ -4560,7 +3912,7 @@ void main() {
     test(
       'a failed library search leaves an album and the device alone',
       () async {
-        final quark = _FakeQuark()
+        final quark = FakePhotosQuark()
           ..searchError = const ApiException(500)
           ..albumFiles = {
             1: ['camera/1.jpg'],
@@ -4583,7 +3935,7 @@ void main() {
     );
 
     test('reports a search the Quark could not answer', () async {
-      final quark = _FakeQuark(total: 120)
+      final quark = FakePhotosQuark(total: 120)
         ..searchError = const ApiException(500);
       final controller = quark.controller();
       await controller.refresh();
@@ -4600,7 +3952,7 @@ void main() {
     test(
       'a refresh searches again and keeps the matches if it fails',
       () async {
-        final quark = _FakeQuark(total: 120);
+        final quark = FakePhotosQuark(total: 120);
         final controller = quark.controller()
           ..selectCategory(PhotoCategory.quark);
         await controller.refresh();
@@ -4621,112 +3973,29 @@ void main() {
     test(
       'searches Recently added server-side with pagination when > 50 recent photos match',
       () async {
-        final quark = _FakeQuark(total: 200);
-        final recentPhotos = [
-          for (var i = 0; i < 120; i++)
-            i.isEven ? 'recent_beach_$i.jpg' : 'recent_other_$i.jpg',
-        ];
-        final recentCalls = <String>[];
-        final librarySearchCalls = <String>[];
-        final controller = PhotosController(
+        final quark = FakePhotosQuark(
           isWeb: true,
-          listCache: quark.listCache,
-          albumsCache: quark.albumsCache,
-          activeHost: () => quark.host,
-          searchDelay: Duration.zero,
-          listAlbums: ({bool tree = false}) async => const [],
-          listFavoriteKeys: () async => <String>{},
-          getPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                String? serial,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async {
-                final query = filter.q.trim();
-                if (query.isNotEmpty) {
-                  librarySearchCalls.add('getPhotos($offset, q: $query)');
-                }
-                final library = [
-                  for (var i = 0; i < 10; i++) 'old_beach_$i.jpg',
-                ];
-                final filtered = query.isEmpty
-                    ? library
-                    : [
-                        for (final name in library)
-                          if (name.contains(query)) name,
-                      ];
-                final start = offset.clamp(0, filtered.length);
-                final end = (start + limit).clamp(start, filtered.length);
-                return wire.PaginatedPhotosResponse(
-                  photos: [
-                    for (final name in filtered.sublist(start, end))
-                      wire.PhotoItem(
-                        relPath: 'camera/$name',
-                        fileName: name,
-                        size: 1,
-                        mtime: 0,
-                        serial: 'sd1',
-                      ),
-                  ],
-                  total: filtered.length,
-                  offset: start,
-                  limit: limit,
-                );
-              },
-          getRecentPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async {
-                final query = filter.q.trim();
-                recentCalls.add(
-                  query.isEmpty
-                      ? 'recent($offset)'
-                      : 'recent($offset, q: $query)',
-                );
-                final filtered = query.isEmpty
-                    ? recentPhotos
-                    : [
-                        for (final name in recentPhotos)
-                          if (name.contains(query)) name,
-                      ];
-                final start = offset.clamp(0, filtered.length);
-                final end = (start + limit).clamp(start, filtered.length);
-                return wire.PaginatedPhotosResponse(
-                  photos: [
-                    for (final name in filtered.sublist(start, end))
-                      wire.PhotoItem(
-                        relPath: 'recent/$name',
-                        fileName: name,
-                        size: 1,
-                        mtime: 0,
-                        serial: 'sd1',
-                      ),
-                  ],
-                  total: filtered.length,
-                  offset: start,
-                  limit: limit,
-                );
-              },
+          albums: const [],
+          libraryNames: [for (var i = 0; i < 10; i++) 'old_beach_$i.jpg'],
+          recentDir: 'recent',
+          recentPhotos: [
+            for (var i = 0; i < 120; i++)
+              i.isEven ? 'recent_beach_$i.jpg' : 'recent_other_$i.jpg',
+          ],
         );
+        final controller = quark.controller();
         await controller.refresh();
         controller.showSmartAlbum(SmartAlbum.recentlyAdded);
-        recentCalls.clear();
-        librarySearchCalls.clear();
+        quark.recentCalls.clear();
+        quark.calls.clear();
 
         // 60 recent photos match 'beach' (even indices 0..118), so page 1 has
         // 50 and page 2 has 10.
         controller.setSearchQuery('beach');
         await pumpEventQueue();
 
-        expect(librarySearchCalls, isEmpty);
-        expect(recentCalls, ['recent(0, q: beach)']);
+        expect(quark.calls.where((c) => c.startsWith('getPhotos(')), isEmpty);
+        expect(quark.recentCalls, ['recent(0, q: beach)']);
         expect(controller.photoCount, PhotosController.pageSize);
         expect(controller.photoTotal, 60);
         expect(controller.hasMore, isTrue);
@@ -4737,8 +4006,11 @@ void main() {
 
         await controller.loadMoreQuarkPhotos();
 
-        expect(librarySearchCalls, isEmpty);
-        expect(recentCalls, ['recent(0, q: beach)', 'recent(50, q: beach)']);
+        expect(quark.calls.where((c) => c.startsWith('getPhotos(')), isEmpty);
+        expect(quark.recentCalls, [
+          'recent(0, q: beach)',
+          'recent(50, q: beach)',
+        ]);
         expect(controller.photoCount, 60);
         expect(controller.photoTotal, 60);
         expect(controller.hasMore, isFalse);
@@ -4747,7 +4019,9 @@ void main() {
         // the Recently added search results.
         controller.showSmartAlbum(null);
         await pumpEventQueue();
-        expect(librarySearchCalls, ['getPhotos(0, q: beach)']);
+        expect(quark.calls.where((c) => c.startsWith('getPhotos(')), [
+          'getPhotos(0, q: beach)',
+        ]);
         expect(controller.photoCount, 10);
         expect(
           names(controller).every((name) => name.startsWith('old_beach_')),
@@ -4761,55 +4035,12 @@ void main() {
     test(
       'excludes Recently deleted from isFolderFiltered and loadMoreQuarkPhotos',
       () async {
-        final quark = _FakeQuark(total: 120);
-        final controller = PhotosController(
+        final quark = FakePhotosQuark(
           isWeb: true,
-          listCache: quark.listCache,
-          albumsCache: quark.albumsCache,
-          activeHost: () => quark.host,
-          searchDelay: Duration.zero,
-          listAlbums: ({bool tree = false}) async => const [],
-          listFavoriteKeys: () async => <String>{},
-          getPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                String? serial,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async {
-                quark.calls.add('getPhotos($offset)');
-                return wire.PaginatedPhotosResponse(
-                  photos: [
-                    for (var i = offset; i < offset + 50; i++) _wirePhoto(i),
-                  ],
-                  total: 120,
-                  offset: offset,
-                  limit: limit,
-                  folderFilter: true,
-                );
-              },
-          getPhotoTimeline:
-              ({
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async => const PhotoTimelineResponse(months: [], total: 120),
-          getRecentPhotos:
-              ({
-                int offset = 0,
-                int limit = 50,
-                PhotoSortField sort = PhotoSortField.added,
-                PhotoSortOrder order = PhotoSortOrder.desc,
-                PhotoFilter filter = PhotoFilter.none,
-              }) async => wire.PaginatedPhotosResponse(
-                photos: const [],
-                total: 0,
-                offset: offset,
-                limit: limit,
-              ),
-        );
+          albums: const [],
+          libraryNames: [for (var i = 0; i < 120; i++) 'p0_$i.jpg'],
+        )..folderFilter = true;
+        final controller = quark.controller();
         await controller.refresh();
         controller.setSearchQuery('0');
         await pumpEventQueue();

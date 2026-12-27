@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,12 +7,13 @@ import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/upload_batch.dart';
-import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/upload_session_record.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/fake_resumable_upload.dart';
 
 /// An upload must outlive the folder it was started from.
 void main() {
@@ -26,18 +26,70 @@ void main() {
     );
   }
 
+  UploadManager makeManager({
+    Future<void> Function(
+      String path,
+      List<http.MultipartFile> files,
+      String? serial,
+      UploadConflictChoice? conflict,
+    )?
+    onSend,
+    ThumbnailSender? thumbnailSender,
+    ResumableUploadClient? sessionClient,
+    UploadSessionStore? sessionStore,
+    int concurrency = 1,
+    int maxAttempts = kMaxUploadAttempts,
+    int maxChunkAttempts = 3,
+    int maxConsecutiveFailures = kMaxConsecutiveUploadFailures,
+    Duration attemptTimeout = kUploadAttemptTimeout,
+    int? chunkSizeBytes,
+    int? chunkedThresholdBytes,
+  }) => UploadManager.forTesting(
+    sender:
+        ({
+          required currentPath,
+          required selectedFiles,
+          serial,
+          conflict,
+        }) async {
+          await onSend?.call(currentPath, selectedFiles, serial, conflict);
+        },
+    thumbnailSender: thumbnailSender,
+    sessionClient: sessionClient,
+    sessionStore: sessionStore,
+    concurrency: concurrency,
+    maxAttempts: maxAttempts,
+    maxChunkAttempts: maxChunkAttempts,
+    maxConsecutiveFailures: maxConsecutiveFailures,
+    attemptTimeout: attemptTimeout,
+    chunkSizeBytes: chunkSizeBytes ?? 8,
+    chunkedThresholdBytes: chunkedThresholdBytes ?? 8,
+    chunkRetryBackoff: Duration.zero,
+  );
+
+  Future<UploadBatchResult> runBatch(
+    UploadManager manager,
+    List<PendingUpload> uploads, {
+    String uploadPath = '',
+    String? serial,
+    String? note,
+  }) async {
+    final done = manager.results.first;
+    manager.enqueue(
+      uploads: uploads,
+      uploadPath: uploadPath,
+      serial: serial,
+      note: note,
+    );
+    return done;
+  }
+
   test('sends every queued file to its own directory', () async {
     final sent = <String>[];
-    final manager = UploadManager.forTesting(
-      sender:
-          ({
-            required currentPath,
-            required selectedFiles,
-            serial,
-            conflict,
-          }) async {
-            sent.add('$currentPath/${selectedFiles.single.filename}');
-          },
+    final manager = makeManager(
+      onSend: (currentPath, selectedFiles, serial, conflict) async {
+        sent.add('$currentPath/${selectedFiles.single.filename}');
+      },
     );
 
     final done = manager.results.first;
@@ -58,13 +110,12 @@ void main() {
     // The navigation case: the page that started the upload is disposed and
     // stops listening. The upload is not the page's to cancel.
     final completers = <Completer<void>>[];
-    final manager = UploadManager.forTesting(
-      sender:
-          ({required currentPath, required selectedFiles, serial, conflict}) {
-            final completer = Completer<void>();
-            completers.add(completer);
-            return completer.future;
-          },
+    final manager = makeManager(
+      onSend: (currentPath, selectedFiles, serial, conflict) {
+        final completer = Completer<void>();
+        completers.add(completer);
+        return completer.future;
+      },
     );
 
     var notifications = 0;
@@ -109,14 +160,8 @@ void main() {
 
   test('reports progress as files complete', () async {
     final seen = <int>[];
-    final manager = UploadManager.forTesting(
-      sender:
-          ({
-            required currentPath,
-            required selectedFiles,
-            serial,
-            conflict,
-          }) async {},
+    final manager = makeManager(
+      onSend: (currentPath, selectedFiles, serial, conflict) async {},
     );
     manager.addListener(() {
       if (manager.isUploading) seen.add(manager.completed);
@@ -134,13 +179,12 @@ void main() {
 
   test('extends the run instead of starting a second one', () async {
     final completers = <Completer<void>>[];
-    final manager = UploadManager.forTesting(
-      sender:
-          ({required currentPath, required selectedFiles, serial, conflict}) {
-            final completer = Completer<void>();
-            completers.add(completer);
-            return completer.future;
-          },
+    final manager = makeManager(
+      onSend: (currentPath, selectedFiles, serial, conflict) {
+        final completer = Completer<void>();
+        completers.add(completer);
+        return completer.future;
+      },
     );
 
     final done = manager.results.first;
@@ -169,21 +213,15 @@ void main() {
     'a file that fails does not take the rest of the batch with it',
     () async {
       final sent = <String>[];
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         // One attempt each: retries are covered separately, and this is about
         // what happens to the other files when one is beyond saving.
         maxAttempts: 1,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              final name = selectedFiles.single.filename!;
-              if (name == 'a.txt') throw Exception('network down');
-              sent.add(name);
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          final name = selectedFiles.single.filename!;
+          if (name == 'a.txt') throw Exception('network down');
+          sent.add(name);
+        },
       );
 
       final done = manager.results.first;
@@ -200,14 +238,8 @@ void main() {
   );
 
   test('carries a cap note through to the end', () async {
-    final manager = UploadManager.forTesting(
-      sender:
-          ({
-            required currentPath,
-            required selectedFiles,
-            serial,
-            conflict,
-          }) async {},
+    final manager = makeManager(
+      onSend: (currentPath, selectedFiles, serial, conflict) async {},
     );
 
     final done = manager.results.first;
@@ -227,20 +259,14 @@ void main() {
       var inFlight = 0;
       var peak = 0;
       final gate = Completer<void>();
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 3,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              inFlight++;
-              peak = peak > inFlight ? peak : inFlight;
-              await gate.future;
-              inFlight--;
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          inFlight++;
+          peak = peak > inFlight ? peak : inFlight;
+          await gate.future;
+          inFlight--;
+        },
       );
 
       final done = manager.results.first;
@@ -262,22 +288,16 @@ void main() {
       var inFlight = 0;
       var peak = 0;
       final gates = <Completer<void>>[];
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 2,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              inFlight++;
-              peak = peak > inFlight ? peak : inFlight;
-              final gate = Completer<void>();
-              gates.add(gate);
-              await gate.future;
-              inFlight--;
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          inFlight++;
+          peak = peak > inFlight ? peak : inFlight;
+          final gate = Completer<void>();
+          gates.add(gate);
+          await gate.future;
+          inFlight--;
+        },
       );
 
       final done = manager.results.first;
@@ -306,21 +326,15 @@ void main() {
       // at the speed of its slowest member.
       final slow = Completer<void>();
       final finished = <String>[];
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 2,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              final name = selectedFiles.single.filename!;
-              if (name == 'slow.txt') {
-                await slow.future;
-              }
-              finished.add(name);
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          final name = selectedFiles.single.filename!;
+          if (name == 'slow.txt') {
+            await slow.future;
+          }
+          finished.add(name);
+        },
       );
 
       final done = manager.results.first;
@@ -348,19 +362,13 @@ void main() {
     });
 
     test('a failure in one worker does not stop the others', () async {
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 3,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              if (selectedFiles.single.filename == 'bad.txt') {
-                throw Exception('network down');
-              }
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          if (selectedFiles.single.filename == 'bad.txt') {
+            throw Exception('network down');
+          }
+        },
       );
 
       final done = manager.results.first;
@@ -384,18 +392,12 @@ void main() {
   group('failure path', () {
     test('retries a file before giving up on it', () async {
       var attempts = 0;
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 1,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              attempts++;
-              if (attempts < 3) throw Exception('server busy');
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          attempts++;
+          if (attempts < 3) throw Exception('server busy');
+        },
       );
 
       final done = manager.results.first;
@@ -412,17 +414,12 @@ void main() {
         // The Raspberry Pi case: the server accepts the request and then stops
         // answering. Nothing can abort the request, so the timeout is what frees
         // the worker — without it the batch never ends and the UI never unlocks.
-        final manager = UploadManager.forTesting(
+        final manager = makeManager(
           concurrency: 1,
           attemptTimeout: const Duration(milliseconds: 50),
           maxAttempts: 1,
-          sender:
-              ({
-                required currentPath,
-                required selectedFiles,
-                serial,
-                conflict,
-              }) => Completer<void>().future,
+          onSend: (currentPath, selectedFiles, serial, conflict) =>
+              Completer<void>().future,
         );
 
         final done = manager.results.first;
@@ -437,20 +434,14 @@ void main() {
 
     test('gives up on the batch after enough failures in a row', () async {
       var sent = 0;
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 1,
         maxAttempts: 1,
         maxConsecutiveFailures: 3,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              sent++;
-              throw Exception('disk full');
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          sent++;
+          throw Exception('disk full');
+        },
       );
 
       final done = manager.results.first;
@@ -471,21 +462,15 @@ void main() {
 
     test('a success resets the run of failures', () async {
       var sent = 0;
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 1,
         maxAttempts: 1,
         maxConsecutiveFailures: 3,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              sent++;
-              // Fail, fail, succeed, repeating: intermittent, not terminal.
-              if (sent % 3 != 0) throw Exception('flaky');
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          sent++;
+          // Fail, fail, succeed, repeating: intermittent, not terminal.
+          if (sent % 3 != 0) throw Exception('flaky');
+        },
       );
 
       final done = manager.results.first;
@@ -502,14 +487,13 @@ void main() {
 
     test('cancel stops the queue and unlocks', () async {
       final gates = <Completer<void>>[];
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         concurrency: 1,
-        sender:
-            ({required currentPath, required selectedFiles, serial, conflict}) {
-              final gate = Completer<void>();
-              gates.add(gate);
-              return gate.future;
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) {
+          final gate = Completer<void>();
+          gates.add(gate);
+          return gate.future;
+        },
       );
 
       final done = manager.results.first;
@@ -533,14 +517,8 @@ void main() {
     });
 
     test('cancel on an idle manager does nothing', () {
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {},
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {},
       );
 
       expect(manager.cancel, returnsNormally);
@@ -552,12 +530,12 @@ void main() {
   /// from zero on any interruption (#1629). Both are properties of what one
   /// worker does with one file; the pool above it is untouched.
   group('chunked uploads', () {
-    late _FakeUploadServer server;
+    late FakeResumableUploadClient server;
     late InMemoryUploadSessionStore store;
     late List<String> sentWhole;
 
     setUp(() {
-      server = _FakeUploadServer();
+      server = FakeResumableUploadClient();
       store = InMemoryUploadSessionStore();
       sentWhole = <String>[];
     });
@@ -570,29 +548,20 @@ void main() {
       int maxChunkAttempts = 3,
       int maxConsecutiveFailures = kMaxConsecutiveUploadFailures,
       Duration attemptTimeout = kUploadAttemptTimeout,
-    }) {
-      return UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              sentWhole.add(selectedFiles.single.filename!);
-            },
-        sessionClient: server,
-        sessionStore: store,
-        concurrency: concurrency,
-        maxAttempts: maxAttempts,
-        maxChunkAttempts: maxChunkAttempts,
-        maxConsecutiveFailures: maxConsecutiveFailures,
-        attemptTimeout: attemptTimeout,
-        chunkSizeBytes: chunkSizeBytes,
-        chunkedThresholdBytes: chunkedThresholdBytes,
-        chunkRetryBackoff: Duration.zero,
-      );
-    }
+    }) => makeManager(
+      onSend: (path, files, serial, conflict) async {
+        sentWhole.add(files.single.filename!);
+      },
+      sessionClient: server,
+      sessionStore: store,
+      concurrency: concurrency,
+      maxAttempts: maxAttempts,
+      maxChunkAttempts: maxChunkAttempts,
+      maxConsecutiveFailures: maxConsecutiveFailures,
+      attemptTimeout: attemptTimeout,
+      chunkSizeBytes: chunkSizeBytes,
+      chunkedThresholdBytes: chunkedThresholdBytes,
+    );
 
     final modified = DateTime.utc(2026, 2, 3);
 
@@ -603,7 +572,7 @@ void main() {
         build: () async =>
             http.MultipartFile.fromBytes('files', _bytes, filename: name),
         openChunkSource: () async =>
-            _FakeChunkSource(size, lastModified: modified),
+            FakeUploadChunkSource(size, lastModified: modified),
       );
     }
 
@@ -614,6 +583,45 @@ void main() {
         size: size,
         lastModified: modified,
       );
+    }
+
+    Future<UploadBatchResult> enqueueChunked(
+      UploadManager manager, {
+      String name = 'big.bin',
+      int size = 20,
+      String uploadPath = '',
+      String relativeDir = '',
+    }) => runBatch(manager, [
+      sized(name, size, relativeDir: relativeDir),
+    ], uploadPath: uploadPath);
+
+    String seedStoredSession({
+      String fileName = 'big.bin',
+      int size = 20,
+      int? serverSize,
+      String? serverName,
+      int offset = 8,
+      Duration age = Duration.zero,
+      String? sessionId,
+    }) {
+      final id =
+          sessionId ??
+          server.seed(
+            fileName: serverName ?? fileName,
+            totalSize: serverSize ?? size,
+            offset: offset,
+          );
+      store.write(
+        UploadSessionRecord(
+          fileKey: keyFor(fileName, size),
+          sessionId: id,
+          offset: offset,
+          totalSize: size,
+          fileName: fileName,
+          createdAt: DateTime.now().subtract(age),
+        ),
+      );
+      return id;
     }
 
     /// Every range the server was asked for, as `start-end` with an exclusive
@@ -638,9 +646,12 @@ void main() {
       // chunking it would only add a session round trip.
       final manager = managerFor(chunkedThresholdBytes: 16);
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('small.bin', 15)], uploadPath: '/docs');
-      final result = await done;
+      final result = await enqueueChunked(
+        manager,
+        name: 'small.bin',
+        size: 15,
+        uploadPath: '/docs',
+      );
 
       expect(sentWhole, ['small.bin']);
       expect(server.created, isEmpty);
@@ -680,9 +691,7 @@ void main() {
         // The last partial chunk is where off-by-one lives.
         final manager = managerFor();
 
-        final done = manager.results.first;
-        manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-        final result = await done;
+        final result = await enqueueChunked(manager);
 
         expect(server.ranges, ['0-8', '8-16', '16-20']);
         expectCovers(server.ranges, 20);
@@ -699,9 +708,7 @@ void main() {
     test('a file that is exactly one chunk is one request', () async {
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('exact.bin', 8)], uploadPath: '');
-      await done;
+      await enqueueChunked(manager, name: 'exact.bin', size: 8);
 
       expect(server.ranges, ['0-8']);
       expectCovers(server.ranges, 8);
@@ -718,9 +725,7 @@ void main() {
       };
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager);
 
       expect(server.ranges, ['0-8', '8-16', '8-16', '16-20']);
       expect(
@@ -744,9 +749,7 @@ void main() {
       };
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager);
 
       expect(server.ranges, ['0-8', '8-16', '16-20']);
       expect(server.created, hasLength(1), reason: 'resync, not restart');
@@ -754,27 +757,11 @@ void main() {
     });
 
     test('resumes a stored session from where the server got to', () async {
-      final sessionId = server.seed(
-        fileName: 'big.bin',
-        totalSize: 20,
-        offset: 8,
-      );
+      seedStoredSession();
       final key = keyFor('big.bin', 20);
-      store.write(
-        UploadSessionRecord(
-          fileKey: key,
-          sessionId: sessionId,
-          offset: 8,
-          totalSize: 20,
-          fileName: 'big.bin',
-          createdAt: DateTime.now(),
-        ),
-      );
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager);
 
       expect(server.created, isEmpty, reason: 'the stored session was reused');
       expect(server.ranges, ['8-16', '16-20']);
@@ -785,22 +772,11 @@ void main() {
     test(
       'a 404 on a resumed session discards the record and restarts',
       () async {
+        seedStoredSession(sessionId: 'ghost');
         final key = keyFor('big.bin', 20);
-        store.write(
-          UploadSessionRecord(
-            fileKey: key,
-            sessionId: 'ghost',
-            offset: 8,
-            totalSize: 20,
-            fileName: 'big.bin',
-            createdAt: DateTime.now(),
-          ),
-        );
         final manager = managerFor();
 
-        final done = manager.results.first;
-        manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-        final result = await done;
+        final result = await enqueueChunked(manager);
 
         expect(
           server.created,
@@ -818,27 +794,10 @@ void main() {
       // The identity is name, size and last-modified, which is weak on
       // purpose. This is the check that keeps the weakness from corrupting a
       // file: the server's own description of the session has to agree.
-      final sessionId = server.seed(
-        fileName: 'big.bin',
-        totalSize: 999,
-        offset: 8,
-      );
-      final key = keyFor('big.bin', 20);
-      store.write(
-        UploadSessionRecord(
-          fileKey: key,
-          sessionId: sessionId,
-          offset: 8,
-          totalSize: 20,
-          fileName: 'big.bin',
-          createdAt: DateTime.now(),
-        ),
-      );
+      final sessionId = seedStoredSession(serverSize: 999);
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager);
 
       expect(server.created, hasLength(1));
       expect(server.ranges, ['0-8', '8-16', '16-20']);
@@ -849,27 +808,10 @@ void main() {
     });
 
     test('a stored record whose name disagrees is discarded', () async {
-      final sessionId = server.seed(
-        fileName: 'other.bin',
-        totalSize: 20,
-        offset: 8,
-      );
-      final key = keyFor('big.bin', 20);
-      store.write(
-        UploadSessionRecord(
-          fileKey: key,
-          sessionId: sessionId,
-          offset: 8,
-          totalSize: 20,
-          fileName: 'big.bin',
-          createdAt: DateTime.now(),
-        ),
-      );
+      seedStoredSession(serverName: 'other.bin');
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      await done;
+      await enqueueChunked(manager);
 
       expect(server.created, hasLength(1));
       expect(server.ranges, ['0-8', '8-16', '16-20']);
@@ -878,28 +820,11 @@ void main() {
     test(
       'a session that cannot be checked is deleted before starting over',
       () async {
-        final sessionId = server.seed(
-          fileName: 'big.bin',
-          totalSize: 20,
-          offset: 8,
-        );
-        final key = keyFor('big.bin', 20);
-        store.write(
-          UploadSessionRecord(
-            fileKey: key,
-            sessionId: sessionId,
-            offset: 8,
-            totalSize: 20,
-            fileName: 'big.bin',
-            createdAt: DateTime.now(),
-          ),
-        );
+        final sessionId = seedStoredSession();
         server.getSessionError = Exception('connection reset');
         final manager = managerFor();
 
-        final done = manager.results.first;
-        manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-        final result = await done;
+        final result = await enqueueChunked(manager);
 
         expect(server.created, hasLength(1), reason: 'started over');
         expect(result.failed, 0);
@@ -910,27 +835,10 @@ void main() {
     );
 
     test('a stale record is pruned rather than resumed', () async {
-      final sessionId = server.seed(
-        fileName: 'big.bin',
-        totalSize: 20,
-        offset: 8,
-      );
-      final key = keyFor('big.bin', 20);
-      store.write(
-        UploadSessionRecord(
-          fileKey: key,
-          sessionId: sessionId,
-          offset: 8,
-          totalSize: 20,
-          fileName: 'big.bin',
-          createdAt: DateTime.now().subtract(const Duration(days: 3)),
-        ),
-      );
+      seedStoredSession(age: const Duration(days: 3));
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      await done;
+      await enqueueChunked(manager);
 
       expect(server.created, hasLength(1), reason: 'started over');
       expect(server.ranges, ['0-8', '8-16', '16-20']);
@@ -947,9 +855,7 @@ void main() {
       };
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager);
 
       expect(server.created, hasLength(2), reason: 'a second session');
       expect(server.ranges, ['0-8', '8-16', '0-8', '8-16', '16-20']);
@@ -970,9 +876,7 @@ void main() {
       };
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager);
 
       expect(server.created, hasLength(1), reason: 'no second session');
       expect(result.failed, 0, reason: 'a cancel is not a failure');
@@ -990,9 +894,7 @@ void main() {
       };
       manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 40)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager, size: 40);
 
       expect(server.ranges, ['0-8'], reason: 'it stopped at the boundary');
       expect(result.cancelled, isTrue);
@@ -1016,9 +918,7 @@ void main() {
       };
       final manager = managerFor(maxAttempts: 2);
 
-      final done = manager.results.first;
-      manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-      final result = await done;
+      final result = await enqueueChunked(manager);
 
       expect(result.failed, 1);
       expect(server.created, hasLength(1), reason: 'the retry resumed it');
@@ -1035,27 +935,11 @@ void main() {
       () async {
         // A commit that failed (a full disk, say) leaves the session complete
         // but unwritten. Only a commit response means the file is in place.
-        final sessionId = server.seed(
-          fileName: 'big.bin',
-          totalSize: 20,
-          offset: 20,
-        );
+        seedStoredSession(offset: 20);
         final key = keyFor('big.bin', 20);
-        store.write(
-          UploadSessionRecord(
-            fileKey: key,
-            sessionId: sessionId,
-            offset: 20,
-            totalSize: 20,
-            fileName: 'big.bin',
-            createdAt: DateTime.now(),
-          ),
-        );
         final manager = managerFor();
 
-        final done = manager.results.first;
-        manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-        final result = await done;
+        final result = await enqueueChunked(manager);
 
         expect(server.created, isEmpty);
         expect(server.ranges, ['12-20'], reason: 'the final chunk, replayed');
@@ -1068,29 +952,13 @@ void main() {
     test(
       'a replayed final chunk that still fails to commit is not a success',
       () async {
-        final sessionId = server.seed(
-          fileName: 'big.bin',
-          totalSize: 20,
-          offset: 20,
-        );
+        final sessionId = seedStoredSession(offset: 20);
         final key = keyFor('big.bin', 20);
-        store.write(
-          UploadSessionRecord(
-            fileKey: key,
-            sessionId: sessionId,
-            offset: 20,
-            totalSize: 20,
-            fileName: 'big.bin',
-            createdAt: DateTime.now(),
-          ),
-        );
         server.intercept = (attempt, start, end) async =>
             const ChunkRejected(statusCode: 500, message: 'disk full');
         final manager = managerFor(maxAttempts: 1);
 
-        final done = manager.results.first;
-        manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-        final result = await done;
+        final result = await enqueueChunked(manager);
 
         expect(server.ranges, ['12-20']);
         expect(result.failed, 1);
@@ -1153,9 +1021,7 @@ void main() {
           attemptTimeout: const Duration(milliseconds: 50),
         );
 
-        final done = manager.results.first;
-        manager.enqueue(uploads: [sized('big.bin', 20)], uploadPath: '');
-        final result = await done;
+        final result = await enqueueChunked(manager);
 
         expect(result.failed, 1);
         expect(result.firstError, quarkDisconnectedInline);
@@ -1164,47 +1030,31 @@ void main() {
     );
 
     test('releases the chunk source however the file ends', () async {
-      final sources = <_FakeChunkSource>[];
+      final sources = <FakeUploadChunkSource>[];
       server.intercept = (attempt, start, end) async =>
           const ChunkRejected(statusCode: 500, message: 'nope');
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {},
+      final manager = makeManager(
         sessionClient: server,
         sessionStore: store,
-        concurrency: 1,
         maxAttempts: 1,
-        chunkSizeBytes: 8,
-        chunkedThresholdBytes: 8,
-        chunkRetryBackoff: Duration.zero,
       );
 
-      final done = manager.results.first;
-      manager.enqueue(
-        uploads: [
-          PendingUpload(
-            relativeDir: '',
-            name: 'big.bin',
-            build: () async => http.MultipartFile.fromBytes(
-              'files',
-              _bytes,
-              filename: 'big.bin',
-            ),
-            openChunkSource: () async {
-              final source = _FakeChunkSource(20);
-              sources.add(source);
-              return source;
-            },
+      await runBatch(manager, [
+        PendingUpload(
+          relativeDir: '',
+          name: 'big.bin',
+          build: () async => http.MultipartFile.fromBytes(
+            'files',
+            _bytes,
+            filename: 'big.bin',
           ),
-        ],
-        uploadPath: '',
-      );
-      await done;
+          openChunkSource: () async {
+            final source = FakeUploadChunkSource(20);
+            sources.add(source);
+            return source;
+          },
+        ),
+      ]);
 
       expect(sources.single.released, isTrue);
     });
@@ -1212,12 +1062,12 @@ void main() {
     test('sends the session to the directory the file belongs in', () async {
       final manager = managerFor();
 
-      final done = manager.results.first;
-      manager.enqueue(
-        uploads: [sized('a.mp4', 20, relativeDir: 'photos/2024')],
+      await enqueueChunked(
+        manager,
+        name: 'a.mp4',
+        relativeDir: 'photos/2024',
         uploadPath: '/vacation',
       );
-      await done;
 
       // Structure travels in rootDir, never in the filename (#1603).
       expect(server.createdRootDirs, ['vacation/photos/2024']);
@@ -1228,20 +1078,14 @@ void main() {
     test('asks once and sends the answer with the file', () async {
       final conflicts = <UploadConflictChoice?>[];
       var refuse = true;
-      final manager = UploadManager.forTesting(
+      final manager = makeManager(
         maxAttempts: 2,
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              conflicts.add(conflict);
-              if (conflict == null && refuse) {
-                throw const ApiException(409, 'upload');
-              }
-            },
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          conflicts.add(conflict);
+          if (conflict == null && refuse) {
+            throw const ApiException(409, 'upload');
+          }
+        },
       );
       manager.conflictResolver = (fileName, {required offerApplyToAll}) async =>
           const UploadConflictAnswer(choice: UploadConflictChoice.keepBoth);
@@ -1256,16 +1100,10 @@ void main() {
     });
 
     test('a cancelled clash is not a failure', () async {
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              throw const ApiException(409, 'upload');
-            },
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          throw const ApiException(409, 'upload');
+        },
       );
       manager.conflictResolver = (fileName, {required offerApplyToAll}) async =>
           const UploadConflictAnswer(choice: null);
@@ -1282,19 +1120,13 @@ void main() {
       'an answer that stands is asked for once and used for the rest',
       () async {
         var asked = 0;
-        final manager = UploadManager.forTesting(
+        final manager = makeManager(
           concurrency: 1,
-          sender:
-              ({
-                required currentPath,
-                required selectedFiles,
-                serial,
-                conflict,
-              }) async {
-                if (conflict == null) {
-                  throw const ApiException(409, 'upload');
-                }
-              },
+          onSend: (currentPath, selectedFiles, serial, conflict) async {
+            if (conflict == null) {
+              throw const ApiException(409, 'upload');
+            }
+          },
         );
         manager.conflictResolver =
             (fileName, {required offerApplyToAll}) async {
@@ -1318,16 +1150,10 @@ void main() {
     );
 
     test('with nobody to ask, the file is reported as failed', () async {
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              throw const ApiException(409, 'upload');
-            },
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          throw const ApiException(409, 'upload');
+        },
       );
 
       manager.enqueue(uploads: [upload('a.txt')], uploadPath: '');
@@ -1338,42 +1164,26 @@ void main() {
     });
 
     test('a chunked upload asks too, and reopens its session', () async {
-      final server = _FakeUploadServer()..refuseUntilAnswered = true;
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {},
+      final server = FakeResumableUploadClient()..refuseUntilAnswered = true;
+      final manager = makeManager(
         sessionClient: server,
         sessionStore: InMemoryUploadSessionStore(),
-        concurrency: 1,
-        chunkSizeBytes: 8,
-        chunkedThresholdBytes: 8,
-        chunkRetryBackoff: Duration.zero,
       );
       manager.conflictResolver = (fileName, {required offerApplyToAll}) async =>
           const UploadConflictAnswer(choice: UploadConflictChoice.keepBoth);
 
-      final done = manager.results.first;
-      manager.enqueue(
-        uploads: [
-          PendingUpload(
-            relativeDir: '',
-            name: 'big.bin',
-            build: () async => http.MultipartFile.fromBytes(
-              'files',
-              _bytes,
-              filename: 'big.bin',
-            ),
-            openChunkSource: () async => _FakeChunkSource(20),
+      final result = await runBatch(manager, [
+        PendingUpload(
+          relativeDir: '',
+          name: 'big.bin',
+          build: () async => http.MultipartFile.fromBytes(
+            'files',
+            _bytes,
+            filename: 'big.bin',
           ),
-        ],
-        uploadPath: '',
-      );
-      final result = await done;
+          openChunkSource: () async => FakeUploadChunkSource(20),
+        ),
+      ]);
 
       expect(server.createdConflicts, [null, UploadConflictChoice.keepBoth]);
       expect(result.succeeded, 1);
@@ -1396,7 +1206,7 @@ void main() {
             http.MultipartFile.fromBytes('files', _bytes, filename: name),
         openChunkSource: size == null
             ? null
-            : () async => _FakeChunkSource(size),
+            : () async => FakeUploadChunkSource(size),
         renderThumbnail: render,
         renderPreview: renderPreview,
       );
@@ -1404,18 +1214,10 @@ void main() {
 
     test('a whole upload carries the thumbnail after its file', () async {
       final sent = <List<String>>[];
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              sent.add([
-                for (final f in selectedFiles) '${f.field}:${f.filename}',
-              ]);
-            },
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          sent.add([for (final f in selectedFiles) '${f.field}:${f.filename}']);
+        },
       );
 
       final done = manager.results.first;
@@ -1432,18 +1234,10 @@ void main() {
 
     test('a whole upload carries the preview after its thumbnail', () async {
       final sent = <List<String>>[];
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              sent.add([
-                for (final f in selectedFiles) '${f.field}:${f.filename}',
-              ]);
-            },
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          sent.add([for (final f in selectedFiles) '${f.field}:${f.filename}']);
+        },
       );
 
       final done = manager.results.first;
@@ -1476,19 +1270,13 @@ void main() {
       'a file that landed before its thumbnail broke is not sent again',
       () async {
         final sent = <List<String>>[];
-        final manager = UploadManager.forTesting(
-          sender:
-              ({
-                required currentPath,
-                required selectedFiles,
-                serial,
-                conflict,
-              }) async {
-                sent.add([
-                  for (final f in selectedFiles) '${f.field}:${f.filename}',
-                ]);
-                throw const UploadBatchFailure(400, ['clip.mov']);
-              },
+        final manager = makeManager(
+          onSend: (currentPath, selectedFiles, serial, conflict) async {
+            sent.add([
+              for (final f in selectedFiles) '${f.field}:${f.filename}',
+            ]);
+            throw const UploadBatchFailure(400, ['clip.mov']);
+          },
         );
 
         final done = manager.results.first;
@@ -1508,16 +1296,10 @@ void main() {
     test('renders once however many attempts the file takes', () async {
       var renders = 0;
       var attempts = 0;
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              if (++attempts == 1) throw Exception('connection reset');
-            },
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          if (++attempts == 1) throw Exception('connection reset');
+        },
       );
 
       final done = manager.results.first;
@@ -1542,16 +1324,10 @@ void main() {
 
     test('a render that fails sends the file alone', () async {
       final sent = <List<String>>[];
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {
-              sent.add([for (final f in selectedFiles) f.field]);
-            },
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          sent.add([for (final f in selectedFiles) f.field]);
+        },
       );
 
       final done = manager.results.first;
@@ -1572,29 +1348,19 @@ void main() {
     });
 
     test('a chunked upload attaches them where the file landed', () async {
-      final server = _FakeUploadServer();
+      final server = FakeResumableUploadClient();
       final attached = <String>[];
-      final manager = UploadManager.forTesting(
-        sender:
-            ({
-              required currentPath,
-              required selectedFiles,
-              serial,
-              conflict,
-            }) async {},
+      final manager = makeManager(
         sessionClient: server,
         sessionStore: InMemoryUploadSessionStore(),
-        chunkSizeBytes: 8,
-        chunkedThresholdBytes: 8,
-        chunkRetryBackoff: Duration.zero,
         thumbnailSender: ({required path, serial, thumbnail, preview}) async {
           attached.add('$serial:$path:${thumbnail?.length}:${preview?.length}');
         },
       );
 
-      final done = manager.results.first;
-      manager.enqueue(
-        uploads: [
+      final result = await runBatch(
+        manager,
+        [
           rendered(
             'big.mov',
             size: 20,
@@ -1605,29 +1371,22 @@ void main() {
         uploadPath: '/clips',
         serial: 'usb',
       );
-      final result = await done;
 
       expect(result.failed, 0);
       expect(attached, ['usb:clips/big.mov:2:5']);
     });
 
     test('a chunked file still counts as sent when attaching fails', () async {
-      final manager = UploadManager.forTesting(
-        sessionClient: _FakeUploadServer(),
+      final manager = makeManager(
+        sessionClient: FakeResumableUploadClient(),
         sessionStore: InMemoryUploadSessionStore(),
-        chunkSizeBytes: 8,
-        chunkedThresholdBytes: 8,
-        chunkRetryBackoff: Duration.zero,
         thumbnailSender: ({required path, serial, thumbnail, preview}) async =>
             throw const ApiException(500, 'upload the thumbnail'),
       );
 
-      final done = manager.results.first;
-      manager.enqueue(
-        uploads: [rendered('big.mov', size: 20, render: () async => thumbnail)],
-        uploadPath: '',
-      );
-      final result = await done;
+      final result = await runBatch(manager, [
+        rendered('big.mov', size: 20, render: () async => thumbnail),
+      ]);
 
       expect(result.failed, 0);
       expect(result.succeeded, 1);
@@ -1636,199 +1395,3 @@ void main() {
 }
 
 final _bytes = Uint8List.fromList([1, 2, 3]);
-
-/// A chunk source that knows its size and nothing else.
-///
-/// The fake session client below never asks it for bytes: what these tests are
-/// about is the loop over ranges and the retry accounting, and neither needs
-/// real bytes to be wrong in an interesting way.
-class _FakeChunkSource implements UploadChunkSource {
-  _FakeChunkSource(this.size, {this.lastModified});
-
-  @override
-  final int size;
-
-  @override
-  final DateTime? lastModified;
-
-  bool released = false;
-
-  @override
-  Future<http.Response> putRange({
-    required Uri uri,
-    required Map<String, String> headers,
-    required int start,
-    required int end,
-  }) {
-    throw UnsupportedError('the fake session client never sends bytes');
-  }
-
-  @override
-  void release() => released = true;
-}
-
-class _FakeSession {
-  _FakeSession({
-    required this.rootDir,
-    required this.fileName,
-    required this.totalSize,
-    this.offset = 0,
-  });
-
-  final String rootDir;
-  final String fileName;
-  final int totalSize;
-  int offset;
-}
-
-/// The session half of the contract, in memory.
-///
-/// It enforces what the real server enforces — a chunk starts at the committed
-/// offset, a replay below it is accepted and written nowhere, an unknown
-/// session is gone — so a test that passes here is testing the protocol rather
-/// than a mock's habits.
-class _FakeUploadServer implements ResumableUploadClient {
-  final Map<String, _FakeSession> sessions = {};
-  final List<String> created = [];
-  final List<String> createdRootDirs = [];
-  final List<String> createdFileNames = [];
-  final List<UploadConflictChoice?> createdConflicts = [];
-
-  /// Stands in for a Quark whose name is taken: a session opened without a
-  /// conflict choice is refused with a 409.
-  bool refuseUntilAnswered = false;
-  final List<String> deleted = [];
-  final List<String> ranges = [];
-
-  /// Sessions canceled from the Jobs page, here or on another device.
-  final Set<String> canceled = {};
-
-  int puts = 0;
-  int _counter = 0;
-
-  /// Steps in before the server sees a chunk. Returning an outcome forces it;
-  /// throwing stands in for a connection that dropped mid-request.
-  Future<ChunkUploadOutcome?> Function(int attempt, int start, int end)?
-  intercept;
-
-  /// A session that already exists, as one left behind by an earlier page.
-  String seed({
-    required String fileName,
-    required int totalSize,
-    String rootDir = '',
-    int offset = 0,
-  }) {
-    final sessionId = 'seeded-${++_counter}';
-    sessions[sessionId] = _FakeSession(
-      rootDir: rootDir,
-      fileName: fileName,
-      totalSize: totalSize,
-      offset: offset,
-    );
-    return sessionId;
-  }
-
-  @override
-  Future<bool> wasCanceled(String sessionId) async =>
-      canceled.contains(sessionId);
-
-  @override
-  Future<UploadSession> createSession({
-    required String rootDir,
-    required String fileName,
-    required int totalSize,
-    String? serial,
-    UploadConflictChoice? conflict,
-    String? sha256,
-    String? baseSha256,
-    String? group,
-    List<String>? groupNames,
-  }) async {
-    createdConflicts.add(conflict);
-    final refusal = refuseUntilAnswered && conflict == null
-        ? const ApiException(409, 'open an upload session')
-        : null;
-    if (refusal != null) {
-      throw refusal;
-    }
-    final sessionId = 'session-${++_counter}';
-    sessions[sessionId] = _FakeSession(
-      rootDir: rootDir,
-      fileName: fileName,
-      totalSize: totalSize,
-    );
-    created.add(sessionId);
-    createdRootDirs.add(rootDir);
-    createdFileNames.add(fileName);
-    return UploadSession(sessionId: sessionId, offset: 0);
-  }
-
-  @override
-  Future<ChunkUploadOutcome> putChunk({
-    required String sessionId,
-    required UploadChunkSource source,
-    required int start,
-    required int end,
-    required int totalSize,
-  }) async {
-    puts++;
-    ranges.add('$start-$end');
-    final forced = await intercept?.call(puts, start, end);
-    if (forced != null) {
-      return forced;
-    }
-
-    final session = sessions[sessionId];
-    if (session == null) {
-      return const ChunkSessionGone();
-    }
-    if (end <= session.offset && session.offset < session.totalSize) {
-      // Idempotent replay: a retry after a response lost in flight.
-      return ChunkAccepted(offset: session.offset, complete: false);
-    }
-    // A replayed final chunk is written nowhere but reaches the commit again,
-    // as on the real server.
-    if (start != session.offset && end > session.offset) {
-      return ChunkOffsetMismatch(offset: session.offset);
-    }
-
-    session.offset = math.max(session.offset, end);
-    final complete = session.offset >= session.totalSize;
-    if (complete) {
-      sessions.remove(sessionId);
-    }
-    return ChunkAccepted(
-      offset: session.offset,
-      complete: complete,
-      path: complete ? '${session.rootDir}/${session.fileName}' : null,
-    );
-  }
-
-  /// Thrown from [getSession] when set, as a status check that never landed.
-  Object? getSessionError;
-
-  @override
-  Future<UploadSessionStatus?> getSession(String sessionId) async {
-    final error = getSessionError;
-    if (error != null) {
-      throw error;
-    }
-    final session = sessions[sessionId];
-    if (session == null) {
-      return null;
-    }
-    return UploadSessionStatus(
-      sessionId: sessionId,
-      offset: session.offset,
-      totalSize: session.totalSize,
-      fileName: session.fileName,
-      rootDir: session.rootDir,
-    );
-  }
-
-  @override
-  Future<void> deleteSession(String sessionId) async {
-    deleted.add(sessionId);
-    sessions.remove(sessionId);
-  }
-}

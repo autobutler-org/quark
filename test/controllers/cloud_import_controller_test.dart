@@ -7,98 +7,14 @@ import 'package:quark/controllers/cloud_import_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/job.dart';
 import 'package:quark/models/takeout_import.dart';
-import 'package:quark/models/upload_conflict.dart';
-import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/events_service.dart';
-import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-class _FakeChunkSource implements UploadChunkSource {
-  _FakeChunkSource(this.size);
-
-  @override
-  final int size;
-
-  @override
-  DateTime? get lastModified => DateTime.utc(2026, 12, 17);
-
-  bool released = false;
-
-  @override
-  Future<http.Response> putRange({
-    required Uri uri,
-    required Map<String, String> headers,
-    required int start,
-    required int end,
-  }) async => http.Response('{}', 200);
-
-  @override
-  void release() {
-    released = true;
-  }
-}
-
-class _FakeResumableClient implements ResumableUploadClient {
-  final List<(int start, int end)> chunks = [];
-  final List<String> deletedSessions = [];
-  String lastRootDir = '';
-  String lastFileName = '';
-  String? lastSerial;
-  Future<void> Function(int start)? onBeforeChunk;
-
-  @override
-  Future<UploadSession> createSession({
-    required String rootDir,
-    required String fileName,
-    required int totalSize,
-    String? serial,
-    UploadConflictChoice? conflict,
-    String? sha256,
-    String? baseSha256,
-    String? group,
-    List<String>? groupNames,
-  }) async {
-    lastRootDir = rootDir;
-    lastFileName = fileName;
-    lastSerial = serial;
-    return const UploadSession(sessionId: 'sess-1', offset: 0);
-  }
-
-  @override
-  Future<ChunkUploadOutcome> putChunk({
-    required String sessionId,
-    required UploadChunkSource source,
-    required int start,
-    required int end,
-    required int totalSize,
-  }) async {
-    if (onBeforeChunk != null) {
-      await onBeforeChunk!(start);
-    }
-    chunks.add((start, end));
-    final complete = end >= totalSize;
-    return ChunkAccepted(
-      offset: end,
-      complete: complete,
-      path: complete ? '$lastRootDir/$lastFileName' : null,
-    );
-  }
-
-  @override
-  Future<UploadSessionStatus?> getSession(String sessionId) async => null;
-
-  @override
-  Future<void> deleteSession(String sessionId) async {
-    deletedSessions.add(sessionId);
-  }
-
-  @override
-  Future<bool> wasCanceled(String sessionId) async => false;
-}
+import '../support/fake_resumable_upload.dart';
 
 PendingUpload _fakeZip(
   String name, {
@@ -624,8 +540,11 @@ void main() {
     test(
       'streams large archives via ResumableUploadClient with byte progress',
       () async {
-        final resumable = _FakeResumableClient();
-        final chunkSource = _FakeChunkSource(250);
+        final resumable = FakeResumableUploadClient(sessionIdPrefix: 'sess');
+        final chunkSource = FakeUploadChunkSource(
+          250,
+          lastModified: DateTime.utc(2026, 12, 17),
+        );
         final observedBytes = <int>[];
         final extracted = <String>[];
 
@@ -667,8 +586,11 @@ void main() {
     );
 
     test('canceling during chunked upload drops the session cleanly', () async {
-      final resumable = _FakeResumableClient();
-      final chunkSource = _FakeChunkSource(300);
+      final resumable = FakeResumableUploadClient(sessionIdPrefix: 'sess');
+      final chunkSource = FakeUploadChunkSource(
+        300,
+        lastModified: DateTime.utc(2026, 12, 17),
+      );
 
       late final CloudImportController controller;
       resumable.onBeforeChunk = (start) async {
@@ -695,7 +617,7 @@ void main() {
 
       await controller.startImport();
 
-      expect(resumable.deletedSessions, ['sess-1']);
+      expect(resumable.deleted, ['sess-1']);
       expect(controller.progress.phase, CloudImportPhase.failed);
       expect(controller.progress.error, Errors.cloudImportCanceled);
     });

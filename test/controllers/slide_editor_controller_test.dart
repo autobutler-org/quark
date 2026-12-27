@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_slides/quark_slides.dart';
@@ -20,27 +21,53 @@ void main() {
 
   SlideEditorController controllerFor(
     Presentation presentation, {
+    String filePath = 'talks/deck.qslide',
+    String deviceSerial = 'usb1',
+    bool internalStorage = false,
+    int startIndex = 0,
     Completer<void>? saveGate,
     bool disposeAtEnd = true,
+    LoadPresentationFn? loadPresentation,
+    SavePresentationFn? savePresentation,
+    ExportPresentationFn? exportPresentation,
+    PickImageFileFn? pickImageFile,
+    UploadImageFn? uploadImage,
+    ReadImageSizeFn? readImageSize,
+    MediaUrlFn? mediaUrl,
+    String Function()? newId,
+    bool defaultId = false,
     SlideClipboard? clipboard,
     bool readOnly = false,
   }) {
     var next = 0;
+    final effectiveSerial = internalStorage ? '' : deviceSerial;
+    final expectedLoadSerial = effectiveSerial.isEmpty ? null : effectiveSerial;
     final controller = SlideEditorController(
-      filePath: 'talks/deck.qslide',
-      deviceSerial: 'usb1',
-      loadPresentation: (path, {serial}) async {
-        expect(path, 'talks/deck.qslide');
-        expect(serial, 'usb1');
-        return presentation;
-      },
-      savePresentation: (path, p, {serial}) async {
-        if (saveGate != null) await saveGate.future;
-        final failure = saveFailure;
-        if (failure != null) throw failure;
-        saved.add(p);
-      },
-      newId: () => 'n${next++}',
+      filePath: filePath,
+      deviceSerial: effectiveSerial,
+      startIndex: startIndex,
+      mediaUrl: mediaUrl ?? FilesService.constructMediaUrl,
+      loadPresentation:
+          loadPresentation ??
+          ((path, {serial}) async {
+            expect(path, filePath);
+            expect(serial, expectedLoadSerial);
+            return presentation;
+          }),
+      savePresentation:
+          savePresentation ??
+          ((path, p, {serial}) async {
+            if (saveGate != null) await saveGate.future;
+            final failure = saveFailure;
+            if (failure != null) throw failure;
+            saved.add(p);
+          }),
+      exportPresentation:
+          exportPresentation ?? FilesService.savePresentationAsPptx,
+      pickImageFile: pickImageFile ?? SlidesService.pickImageFile,
+      uploadImage: uploadImage ?? SlidesService.uploadImage,
+      readImageSize: readImageSize ?? SlidesService.readImageSize,
+      newId: defaultId ? null : (newId ?? (() => 'n${next++}')),
       clipboard: clipboard,
       readOnly: readOnly,
     );
@@ -70,12 +97,11 @@ void main() {
 
   test('loads at the start slide, clamped to the deck (#2900)', () async {
     for (final (start, selected) in [(2, 's3'), (9, 's3'), (-1, 's1')]) {
-      final c = SlideEditorController(
-        filePath: 'talks/deck.qslide',
+      final c = controllerFor(
+        deck(3),
+        internalStorage: true,
         startIndex: start,
-        loadPresentation: (path, {serial}) async => deck(3),
       );
-      addTearDown(c.dispose);
       await c.load();
       expect(c.selectedSlideId, selected, reason: 'start $start');
     }
@@ -84,11 +110,7 @@ void main() {
   group('version history (#4714)', () {
     test('only the Quark\'s own storage keeps a history', () {
       expect(controllerFor(deck(1)).hasVersionHistory, isFalse);
-      final internal = SlideEditorController(
-        filePath: 'talks/deck.qslide',
-        loadPresentation: (path, {serial}) async => deck(1),
-      );
-      addTearDown(internal.dispose);
+      final internal = controllerFor(deck(1), internalStorage: true);
       expect(internal.hasVersionHistory, isTrue);
     });
 
@@ -109,12 +131,13 @@ void main() {
       'a reload after a restore keeps the slide and starts undo afresh',
       () async {
         var current = deck(3);
-        final c = SlideEditorController(
-          filePath: 'talks/deck.qslide',
+        final c = controllerFor(
+          current,
+          internalStorage: true,
+          defaultId: true,
           loadPresentation: (path, {serial}) async => current,
           savePresentation: (path, p, {serial}) async {},
         );
-        addTearDown(c.dispose);
         await c.load();
         c.selectSlide('s3');
         c.addSlide();
@@ -140,9 +163,12 @@ void main() {
 
   test('a failed load is kept as the thrown object', () async {
     final failure = Exception('boom');
-    final c = SlideEditorController(
+    final c = controllerFor(
+      deck(1),
       filePath: 'x.qslide',
+      internalStorage: true,
       loadPresentation: (_, {serial}) async => throw failure,
+      disposeAtEnd: false,
     );
     await c.load();
     expect(c.isLoading, isFalse);
@@ -450,15 +476,13 @@ void main() {
 
   test('an image source is fetched from the presentation\'s device', () {
     final calls = <(String, String?)>[];
-    final c = SlideEditorController(
-      filePath: 'talks/deck.qslide',
-      deviceSerial: 'usb1',
+    final c = controllerFor(
+      deck(1),
       mediaUrl: (path, {serial}) {
         calls.add((path, serial));
         return Uri.parse('https://quark.test/$path');
       },
     );
-    addTearDown(c.dispose);
     expect(
       c.imageUrl('/photos/a.png'),
       Uri.parse('https://quark.test/photos/a.png'),
@@ -735,11 +759,8 @@ void main() {
     }) {
       uploadedTo = [];
       progress = [];
-      final c = SlideEditorController(
-        filePath: 'talks/deck.qslide',
-        deviceSerial: 'usb1',
-        loadPresentation: (_, {serial}) async => deck(2),
-        savePresentation: (_, p, {serial}) async => saved.add(p),
+      final c = controllerFor(
+        deck(2),
         newId: () => 'img',
         pickImageFile: () async => pick,
         uploadImage:
@@ -766,7 +787,6 @@ void main() {
         final p = c.imageUpload?.progress;
         if (p != null) progress.add(p);
       });
-      addTearDown(c.dispose);
       return c;
     }
 
@@ -864,11 +884,9 @@ void main() {
     late Object? exportFailure;
 
     SlideEditorController exportController() {
-      var next = 0;
-      final controller = SlideEditorController(
+      return controllerFor(
+        deck(2),
         filePath: 'talks/Quarterly review.qslide',
-        deviceSerial: 'usb1',
-        loadPresentation: (_, {serial}) async => deck(2),
         savePresentation: (path, p, {serial}) async {
           final failure = saveFailure;
           if (failure != null) throw failure;
@@ -880,10 +898,7 @@ void main() {
           events.add('export $path $serial $fileName');
           return '/downloads/$fileName';
         },
-        newId: () => 'n${next++}',
       );
-      addTearDown(controller.dispose);
-      return controller;
     }
 
     setUp(() {
@@ -943,15 +958,14 @@ void main() {
     test('a second tap while one is running does nothing', () async {
       final gate = Completer<String?>();
       var calls = 0;
-      final c = SlideEditorController(
-        filePath: 'talks/deck.qslide',
-        loadPresentation: (_, {serial}) async => deck(1),
+      final c = controllerFor(
+        deck(1),
+        internalStorage: true,
         exportPresentation: (path, {serial, required fileName}) {
           calls++;
           return gate.future;
         },
       );
-      addTearDown(c.dispose);
       await c.load();
       final first = c.exportPptx();
       await Future<void>.delayed(Duration.zero);

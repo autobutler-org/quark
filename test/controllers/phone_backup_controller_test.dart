@@ -15,13 +15,15 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/device_pairing_store.dart';
 import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
-import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/upload_session_record.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/fake_phone_backup_background.dart';
+import '../support/fake_resumable_upload.dart';
 
 void main() {
   late _Phone phone;
@@ -75,11 +77,7 @@ void main() {
       isCharging: () async => phone.charging,
       askNotifications: () async => phone.notificationRequests++,
       // Tests run as Android, where the real channel would now answer.
-      background:
-          background ??
-          (_Background()
-            ..isAvailable = false
-            ..canHandOff = false),
+      background: background ?? FakePhoneBackupBackground.unavailable(),
       client: quark,
       knownHashes: quark.knownHashes,
       setModifiedTime: quark.setModifiedTime,
@@ -132,9 +130,9 @@ void main() {
       'users/ada/Phone backup/Pixel 8/2024/03/IMG_0001.HEIC': 'sha-a',
       'users/ada/Phone backup/Pixel 8/2025/11/VID_0002.MP4': 'sha-b',
     });
-    expect(quark.created.map((s) => s.sha256), ['sha-a', 'sha-b']);
+    expect(quark.createdSessions.map((s) => s.sha256), ['sha-a', 'sha-b']);
     expect(
-      quark.created.map((s) => s.conflict),
+      quark.createdSessions.map((s) => s.conflict),
       everyElement(UploadConflictChoice.keepBoth),
     );
     final entry = ledger.entry('a', PhoneBackupFile.mainPart)!;
@@ -180,7 +178,7 @@ void main() {
 
       await controller.run();
 
-      expect(quark.created.map((s) => s.sha256), ['sha-b']);
+      expect(quark.createdSessions.map((s) => s.sha256), ['sha-b']);
       final entry = ledger.entry('a', PhoneBackupFile.mainPart)!;
       expect(entry.sha256, 'sha-a');
       expect(entry.path, isEmpty);
@@ -474,7 +472,7 @@ void main() {
       await controller.run();
 
       expect(quark.created, hasLength(2));
-      for (final session in quark.created) {
+      for (final session in quark.createdSessions) {
         expect(session.group, 'live:a');
         expect(session.groupNames, ['IMG_0001.HEIC', 'IMG_0001.MOV']);
         expect(session.conflict, UploadConflictChoice.keepBoth);
@@ -495,8 +493,11 @@ void main() {
 
     await controller.run();
 
-    expect(quark.created.single.group, isNull);
-    expect(quark.created.single.conflict, UploadConflictChoice.keepBoth);
+    expect(quark.createdSessions.single.group, isNull);
+    expect(
+      quark.createdSessions.single.conflict,
+      UploadConflictChoice.keepBoth,
+    );
   });
 
   test('a file the Quark already holds under its name is not sent', () async {
@@ -866,7 +867,7 @@ void main() {
     quark.devices = [_device(serial: 'USB1', name: 'Backup drive')];
     await controller.run();
 
-    expect(quark.created.single.serial, 'USB1');
+    expect(quark.createdSessions.single.serial, 'USB1');
     expect(controller.deviceName, 'Backup drive');
   });
 
@@ -1245,19 +1246,43 @@ void main() {
       },
     );
 
-    test('a wake respects Wi-Fi only', () async {
-      phone.add('a');
-      phone.onWifi = false;
-      final controller = listening();
+    for (final (what, wake, setup, check) in [
+      (
+        'Wi-Fi only',
+        PhoneBackupWake.processing,
+        () => phone.onWifi = false,
+        (PhoneBackupController c) =>
+            expect(c.status.phase, PhoneBackupPhase.waitingForWifi),
+      ),
+      (
+        'battery with Only while charging',
+        PhoneBackupWake.refresh,
+        () {
+          phone.charging = false;
+          settings = settings.copyWith(chargingOnly: true);
+        },
+        (PhoneBackupController c) {},
+      ),
+      (
+        'backup off',
+        PhoneBackupWake.processing,
+        () => settings = settings.copyWith(enabled: false),
+        (PhoneBackupController c) {},
+      ),
+    ]) {
+      test('a wake does nothing for $what', () async {
+        phone.add('a');
+        setup();
+        final controller = listening();
 
-      await background.wake(PhoneBackupWake.processing);
+        expect(await background.wake(wake), isTrue);
+        expect(phone.listed, 0);
+        expect(quark.created, isEmpty);
+        check(controller);
+      });
+    }
 
-      expect(phone.listed, 0);
-      expect(quark.created, isEmpty);
-      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
-    });
-
-    test('a wake on battery does nothing with Only while charging', () async {
+    test('a wake on battery resumes once plugged in or when off', () async {
       phone.add('a');
       phone.charging = false;
       settings = settings.copyWith(chargingOnly: true);
@@ -1269,25 +1294,12 @@ void main() {
       phone.charging = true;
       await background.wake(PhoneBackupWake.refresh);
       expect(quark.landed.values, ['sha-a']);
-    });
 
-    test('a wake on battery runs with Only while charging off', () async {
-      phone.add('a');
+      phone.add('b');
       phone.charging = false;
-      listening();
-
+      settings = settings.copyWith(chargingOnly: false);
       await background.wake(PhoneBackupWake.processing);
-
-      expect(quark.landed.values, ['sha-a']);
-    });
-
-    test('a wake does nothing while backup is off', () async {
-      phone.add('a');
-      settings = settings.copyWith(enabled: false);
-      listening();
-
-      expect(await background.wake(PhoneBackupWake.processing), isTrue);
-      expect(phone.listed, 0);
+      expect(quark.landed.values, unorderedEquals(['sha-a', 'sha-b']));
     });
 
     test('a wake during a run joins it rather than starting another', () async {
@@ -1699,7 +1711,7 @@ void main() {
       expect(handOff.total, _bigFile);
       expect(handOff.wifiOnly, isTrue);
       expect(handOff.tag['sha256'], 'sha-v');
-      expect(quark.created.map((s) => s.sha256), ['sha-v', 'sha-a']);
+      expect(quark.createdSessions.map((s) => s.sha256), ['sha-v', 'sha-a']);
       expect(quark.landed.values, ['sha-a'], reason: 'the app sends no chunk');
       expect(ledger.entry('v', PhoneBackupFile.mainPart), isNull);
       expect(sessions.read(handOff.id), isNotNull);
@@ -2444,30 +2456,33 @@ void main() {
       expect(controller.pending, isEmpty);
     });
 
-    test('a failed item carries its reason', () async {
-      phone.add('a');
-      quark.mismatches = 2;
-      final controller = build();
-
-      await controller.run();
-
-      final item = controller.pending!.single;
-      expect(item.state, PhoneBackupItemState.failed);
-      expect(item.failure!.reason, PhoneBackupFailureReason.mismatch);
-    });
-
-    test('an original only in iCloud is waiting on iCloud', () async {
-      phone.add('a');
-      phone.inICloud.add('a');
-      final controller = build();
-
-      await controller.run();
-
-      expect(
-        controller.pending!.single.state,
+    for (final (what, setup, expectedState, checkExtra) in [
+      (
+        'a failed item carries its reason',
+        () => quark.mismatches = 2,
+        PhoneBackupItemState.failed,
+        (PhoneBackupPending item) =>
+            expect(item.failure!.reason, PhoneBackupFailureReason.mismatch),
+      ),
+      (
+        'an original only in iCloud is waiting on iCloud',
+        () => phone.inICloud.add('a'),
         PhoneBackupItemState.waitingOnICloud,
-      );
-    });
+        (PhoneBackupPending _) {},
+      ),
+    ]) {
+      test(what, () async {
+        phone.add('a');
+        setup();
+        final controller = build();
+
+        await controller.run();
+
+        final item = controller.pending!.single;
+        expect(item.state, expectedState);
+        checkExtra(item);
+      });
+    }
 
     test('an item being sent is uploading, the others waiting', () async {
       phone.add('a', created: DateTime(2026, 1, 1));
@@ -2899,9 +2914,10 @@ void main() {
         );
 
         quark.created.clear();
+        quark.createdSessions.clear();
         await controller.backUpPending();
-        expect(quark.created.map((s) => s.sha256), ['sha-live-live']);
-        expect(quark.created.single.fileName, 'IMG_0001.MOV');
+        expect(quark.createdSessions.map((s) => s.sha256), ['sha-live-live']);
+        expect(quark.createdSessions.single.fileName, 'IMG_0001.MOV');
         expect(controller.status.backedUp, 1);
         expect(controller.pending, isEmpty);
       },
@@ -3018,7 +3034,7 @@ void main() {
       await controller.run();
 
       expect(quark.landed.keys, ['$shared/2024/03/IMG_0001.HEIC']);
-      expect(quark.created.single.serial, isNull);
+      expect(quark.createdSessions.single.serial, isNull);
       expect(quark.dated.keys, ['$shared/2024/03/IMG_0001.HEIC']);
       expect(quark.datedSerials, [null]);
       expect(ledger.entry('a', PhoneBackupFile.mainPart)!.serial, '');
@@ -3132,7 +3148,7 @@ void main() {
       await controller.run();
 
       expect(background.handedOff, hasLength(2));
-      expect(quark.created.last.rootDir, home);
+      expect(quark.createdSessions.last.rootDir, home);
     });
 
     test('a file sent there is dated by a later run to a drive', () async {
@@ -3842,7 +3858,7 @@ class _Phone {
         PhoneBackupFile(
           part: file.part,
           name: file.name,
-          source: _Source(file.sha, file.size),
+          source: FakeUploadChunkSource(file.size, sha: file.sha),
           hash: () async {
             hashed++;
             return file.sha;
@@ -3862,66 +3878,12 @@ class _File {
   final int size;
 }
 
-/// [size] bytes, ten unless a test asks for more, whose content is stood in
-/// for by [sha], which the fake Quark reads back as the hash of whatever it
-/// was sent.
-class _Source extends UploadChunkSource {
-  _Source(this.sha, this.size);
-
-  final String sha;
-
-  @override
-  final int size;
-
-  @override
-  DateTime? get lastModified => null;
-
-  @override
-  Future<http.Response> putRange({
-    required Uri uri,
-    required Map<String, String> headers,
-    required int start,
-    required int end,
-  }) => throw UnimplementedError('the fake Quark never sends bytes');
-}
-
-class _Session {
-  _Session({
-    required this.rootDir,
-    required this.fileName,
-    required this.totalSize,
-    required this.serial,
-    required this.conflict,
-    required this.sha256,
-    this.group,
-    this.groupNames,
-  });
-
-  final String rootDir;
-  final String fileName;
-  final String? group;
-  final List<String>? groupNames;
-  final int totalSize;
-  final String? serial;
-  final UploadConflictChoice? conflict;
-  final String? sha256;
-  int offset = 0;
-}
-
 /// The Quark: the upload session API and known-hashes, in memory.
-class _Quark implements ResumableUploadClient {
-  final Map<String, _Session> _sessions = {};
-
-  /// Every session opened, in order.
-  final List<_Session> created = [];
-
+class _Quark extends FakeResumableUploadClient {
   /// The household's shared library as this account sees it (#4181).
   SharedLibrary sharedLibrary = const SharedLibrary.off();
   Object? sharedLibraryError;
   int sharedLibraryAsked = 0;
-
-  /// The ids of the sessions the phone gave up.
-  final List<String> deleted = [];
 
   /// Every file in place: path to the hash it was verified against.
   final Map<String, String> landed = {};
@@ -3934,9 +3896,6 @@ class _Quark implements ResumableUploadClient {
 
   /// Each known-hashes request.
   final List<List<String>> asked = [];
-
-  /// Where each chunk received started.
-  final List<int> chunkStarts = [];
 
   /// How many finished uploads still answer 422.
   int mismatches = 0;
@@ -4019,18 +3978,18 @@ class _Quark implements ResumableUploadClient {
     List<String>? groupNames,
   }) async {
     beforeCreateSession?.call();
-    final id = 'session-${created.length + 1}';
-    final session = _Session(
+    final session = FakeUploadSession(
       rootDir: rootDir,
       fileName: fileName,
       totalSize: totalSize,
       serial: serial,
       conflict: conflict,
       sha256: sha256,
+      baseSha256: baseSha256,
       group: group,
       groupNames: groupNames,
     );
-    created.add(session);
+    createdSessions.add(session);
     // The same bytes under the name are the file already there (#4212).
     final there = '$rootDir/$fileName';
     if (sha256 != null && landed[there] == sha256) {
@@ -4046,7 +4005,9 @@ class _Quark implements ResumableUploadClient {
     if (group != null && groupNames != null) {
       groupNumbers[group] ??= _freeNumber(rootDir, groupNames);
     }
-    _sessions[id] = session;
+    final id = nextSessionId();
+    sessions[id] = session;
+    created.add(id);
     return UploadSession(sessionId: id, offset: 0);
   }
 
@@ -4072,9 +4033,9 @@ class _Quark implements ResumableUploadClient {
       }
       if (forgetSessionsOnce) {
         forgetSessionsOnce = false;
-        _sessions.clear();
+        sessions.clear();
       }
-      final session = _sessions[sessionId];
+      final session = sessions[sessionId];
       if (session == null) return const ChunkSessionGone();
       if (start != session.offset) {
         return ChunkOffsetMismatch(offset: session.offset);
@@ -4085,7 +4046,7 @@ class _Quark implements ResumableUploadClient {
       if (end < totalSize) {
         return ChunkAccepted(offset: end, complete: false);
       }
-      _sessions.remove(sessionId);
+      sessions.remove(sessionId);
       if (mismatches > 0) {
         mismatches--;
         return const ChunkRejected(statusCode: 422, message: 'mismatch');
@@ -4094,7 +4055,7 @@ class _Quark implements ResumableUploadClient {
       final path = group == null
           ? _freePath(session.rootDir, session.fileName)
           : '${session.rootDir}/${_numbered(session.fileName, groupNumbers[group]!)}';
-      final sha = (source as _Source).sha;
+      final sha = (source as FakeUploadChunkSource).sha!;
       landed[path] = sha;
       known.add(sha);
       knowEverythingBut?.remove(sha);
@@ -4130,34 +4091,12 @@ class _Quark implements ResumableUploadClient {
     final dot = name.lastIndexOf('.');
     return '${name.substring(0, dot)} ($n)${name.substring(dot)}';
   }
-
-  @override
-  Future<UploadSessionStatus?> getSession(String sessionId) async {
-    final session = _sessions[sessionId];
-    if (session == null) return null;
-    return UploadSessionStatus(
-      sessionId: sessionId,
-      offset: session.offset,
-      totalSize: session.totalSize,
-      fileName: session.fileName,
-      rootDir: session.rootDir,
-    );
-  }
-
-  @override
-  Future<void> deleteSession(String sessionId) async {
-    _sessions.remove(sessionId);
-    deleted.add(sessionId);
-  }
-
-  @override
-  Future<bool> wasCanceled(String sessionId) async => false;
 }
 
 /// A file large enough to go to the background uploader in these tests.
 const _bigFile = 20;
 
-class _GatedHandOffBackground extends _Background {
+class _GatedHandOffBackground extends FakePhoneBackupBackground {
   _GatedHandOffBackground(this._started, this._result);
 
   final Completer<void> _started;
@@ -4179,36 +4118,16 @@ class _GatedHandOffBackground extends _Background {
   }
 }
 
-/// The phone's background work: the trigger a test fires, and an uploader
-/// that holds what it is handed until a test finishes it.
-class _Background implements PhoneBackupBackground {
-  Future<bool> Function(PhoneBackupWake wake)? _onWake;
-  VoidCallback? _onStop;
-  final List<({bool enabled, bool chargingOnly, bool wifiOnly})> schedules = [];
-  final List<({String title, String text, bool foreground})> reports = [];
-  final List<
-    ({
-      String id,
-      String path,
-      int offset,
-      int total,
-      bool wifiOnly,
-      int minFreeBytes,
-      Map<String, dynamic> tag,
-    })
-  >
-  handedOff = [];
-  final Set<String> _inFlight = {};
-  final List<PhoneBackupHandOffResult> _finished = [];
-
-  /// Whether the uploader takes what it is handed.
-  bool accept = true;
-
+/// Extends [FakePhoneBackupBackground] with hand-off callbacks, peak
+/// concurrency tracking, and a [land] helper for tests in this file.
+class _Background extends FakePhoneBackupBackground {
   /// Called with each id handed over.
   void Function(String id)? onHandOff;
 
   /// The most files held at once.
   int mostAtOnce = 0;
+
+  int _activeCount = 0;
 
   /// The uploader sent [id], and [quark] confirmed its hash.
   void land(String id, _Quark quark) {
@@ -4217,60 +4136,11 @@ class _Background implements PhoneBackupBackground {
     finish(id, 200, '{"complete":true,"path":"backup/$sha","sha256":"$sha"}');
   }
 
-  bool get listening => _onWake != null;
-
-  /// The phone wakes the app.
-  Future<bool> wake(PhoneBackupWake wake) => _onWake!(wake);
-
-  /// The phone takes the time back.
-  void stop() => _onStop!();
-
-  /// The uploader is done with [id], and the Quark answered [status].
+  @override
   void finish(String id, int status, String body) {
-    _inFlight.remove(id);
-    final tag = handedOff.lastWhere((h) => h.id == id).tag;
-    _finished.add(
-      PhoneBackupHandOffResult(
-        id: id,
-        tag: tag,
-        statusCode: status,
-        body: body,
-      ),
-    );
+    if (_activeCount > 0) _activeCount--;
+    super.finish(id, status, body);
   }
-
-  @override
-  bool isAvailable = true;
-
-  @override
-  bool canHandOff = true;
-
-  @override
-  void listen({
-    required Future<bool> Function(PhoneBackupWake wake) onWake,
-    required VoidCallback onStop,
-  }) {
-    _onWake = onWake;
-    _onStop = onStop;
-  }
-
-  @override
-  Future<void> schedule({
-    required bool enabled,
-    required bool chargingOnly,
-    required bool wifiOnly,
-  }) async => schedules.add((
-    enabled: enabled,
-    chargingOnly: chargingOnly,
-    wifiOnly: wifiOnly,
-  ));
-
-  @override
-  Future<void> progress({
-    required String title,
-    required String text,
-    required bool foreground,
-  }) async => reports.add((title: title, text: text, foreground: foreground));
 
   @override
   Future<bool> handOff({
@@ -4283,27 +4153,21 @@ class _Background implements PhoneBackupBackground {
     required int minFreeBytes,
     required Map<String, dynamic> tag,
   }) async {
-    if (!accept) return false;
-    handedOff.add((
+    final accepted = await super.handOff(
       id: id,
+      sessionId: sessionId,
       path: path,
       offset: offset,
       total: total,
       wifiOnly: wifiOnly,
       minFreeBytes: minFreeBytes,
       tag: tag,
-    ));
-    _inFlight.add(id);
-    mostAtOnce = math.max(mostAtOnce, _inFlight.length);
-    onHandOff?.call(id);
-    return true;
-  }
-
-  @override
-  Future<({Set<String> inFlight, List<PhoneBackupHandOffResult> finished})>
-  takeHandOffs() async {
-    final finished = [..._finished];
-    _finished.clear();
-    return (inFlight: {..._inFlight}, finished: finished);
+    );
+    if (accepted) {
+      _activeCount++;
+      mostAtOnce = math.max(mostAtOnce, _activeCount);
+      onHandOff?.call(id);
+    }
+    return accepted;
   }
 }

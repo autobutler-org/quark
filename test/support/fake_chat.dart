@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
@@ -21,6 +23,7 @@ import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_poll.dart';
 import 'package:quark/models/chat_system_notice.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/models/photo_album.dart';
@@ -31,6 +34,7 @@ import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:sodium/sodium_sumo.dart';
 
 import 'fake_chat_nicknames.dart';
 
@@ -1106,4 +1110,783 @@ class FakeChat {
 
   /// The newest side conversation made for each root.
   final Map<int, FakeChatMessages> branches = {};
+
+  /// Seeds [channelId] with a timeline message and returns `this` for chaining.
+  FakeChat withMessage(int channelId, ChatTimelineMessage entry) {
+    (entries[channelId] ??= []).add(entry);
+    return this;
+  }
+
+  /// Creates and appends a [ChatTimelineMessage] in [channelId].
+  ChatTimelineMessage addMessage(
+    int channelId, {
+    required int id,
+    int authorId = 7,
+    int keyVersion = 1,
+    ChatMessageState state = ChatMessageState.ready,
+    String? text,
+    Uint8List? ciphertext,
+    DateTime? createdAt,
+  }) {
+    final entry = ChatTimelineMessage(
+      message: ChatMessage(
+        id: id,
+        channelId: channelId,
+        authorId: authorId,
+        keyVersion: keyVersion,
+        ciphertext: ciphertext,
+        createdAt: createdAt ?? DateTime.utc(2026, 9, 25, 10, id),
+      ),
+      state: state,
+      text: text,
+    );
+    (entries[channelId] ??= []).add(entry);
+    return entry;
+  }
+}
+
+/// Copies a channel [key]'s raw bytes into a fresh [SecureKey] for a second
+/// simulated device or member.
+SecureKey cloneChannelKey(ChatCrypto crypto, SecureKey key) =>
+    crypto.channelKeyFromBytes(key.extractBytes());
+
+/// An in-memory [ChatChannelKeysController] holding explicit channel/version
+/// keys for tests.
+class FakeChatChannelKeysController extends ChatChannelKeysController {
+  /// Creates an empty key holder scoped to [defaultChannelId].
+  FakeChatChannelKeysController({
+    this.defaultChannelId = 7,
+    this.onVerifyEvent,
+    this.current = 1,
+  });
+
+  /// Creates a key holder holding version 1 [key] for [channelId] (or all
+  /// channels when [channelId] is null).
+  FakeChatChannelKeysController.single(
+    SecureKey key, {
+    int? channelId,
+    bool verifyEvents = false,
+  }) : defaultChannelId = channelId,
+       current = 1,
+       onVerifyEvent = verifyEvents ? ((_) => true) : null {
+    held[1] = key;
+    if (channelId != null) {
+      byChannel[channelId] = {1: key};
+    } else {
+      anyChannel = true;
+    }
+  }
+
+  /// Creates a key holder holding version 1 keys for multiple channels.
+  FakeChatChannelKeysController.channels(
+    Map<int, SecureKey> keys, {
+    bool verifyEvents = false,
+  }) : defaultChannelId = null,
+       current = 1,
+       onVerifyEvent = verifyEvents ? ((_) => true) : null {
+    for (final MapEntry(:key, :value) in keys.entries) {
+      byChannel[key] = {1: value};
+    }
+  }
+
+  /// Default channel for [grant] and [held] lookups; null matches all.
+  final int? defaultChannelId;
+
+  /// Whether [single] matches any channel id.
+  bool anyChannel = false;
+
+  /// Keys held for [defaultChannelId], keyed by version.
+  final Map<int, SecureKey> held = {};
+
+  /// Keys held per channel id and version.
+  final Map<int, Map<int, SecureKey>> byChannel = {};
+
+  /// Current key version reported for channels without an explicit override.
+  int current;
+
+  /// Optional per-channel current version overrides.
+  final Map<int, int> currentByChannel = {};
+
+  /// Optional event signature verification hook; defaults to
+  /// `event.signature != null`.
+  bool Function(ChatChannelEvent event)? onVerifyEvent;
+
+  /// Makes [version] available, notifying listeners as a grant landing would.
+  void grant(int version, SecureKey key, {int? channelId}) {
+    final target = channelId ?? defaultChannelId;
+    if (target == null) {
+      anyChannel = true;
+      held[version] = key;
+    } else {
+      (byChannel[target] ??= {})[version] = key;
+      if (target == defaultChannelId) {
+        held[version] = key;
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Forgets every held key, notifying listeners as locking chat would.
+  void forgetAll() {
+    held.clear();
+    byChannel.clear();
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> ensureKeys(int channelId) async {
+    final version = currentVersion(channelId);
+    if (anyChannel) return held[version] == null;
+    if (byChannel.isNotEmpty) return byChannel[channelId]?[version] == null;
+    return defaultChannelId == channelId ? held[version] == null : true;
+  }
+
+  @override
+  SecureKey? keyFor(int channelId, int version) {
+    if (anyChannel) return held[version];
+    if (byChannel.containsKey(channelId)) {
+      return byChannel[channelId]?[version];
+    }
+    return defaultChannelId == channelId ? held[version] : null;
+  }
+
+  @override
+  int currentVersion(int channelId) => currentByChannel[channelId] ?? current;
+
+  @override
+  bool verifyEvent(ChatChannelEvent event) =>
+      onVerifyEvent?.call(event) ?? event.signature != null;
+}
+
+/// An in-memory Quark chat backend supporting messages, attachments across
+/// channels, reactions, polls, side conversations, saved messages, offline
+/// outages, and event broadcasting.
+class FakeChatMessagesQuark {
+  /// Creates a fake chat backend using [defaultChannelId] and [epoch].
+  FakeChatMessagesQuark({
+    this.defaultChannelId = 7,
+    DateTime? epoch,
+    this.crypto,
+    this.key,
+    this.multiChannelStrict = false,
+  }) : epoch = epoch ?? DateTime.utc(2026, 9, 1);
+
+  /// Channel id used by default helpers such as [post] and [attachmentBodies].
+  final int defaultChannelId;
+
+  /// Base timestamp for generated messages, edits, and deletions.
+  final DateTime epoch;
+
+  /// Optional crypto instance used by [postSealed] and [seal].
+  final ChatCrypto? crypto;
+
+  /// Optional default channel key used by [postSealed] and [seal].
+  final SecureKey? key;
+
+  /// When true, uses minimal multi-channel post/attachment semantics suitable
+  /// for cross-channel forwarding tests.
+  final bool multiChannelStrict;
+
+  /// All stored messages across channels.
+  final List<ChatMessage> messages = [];
+
+  /// All stored channel events.
+  final List<ChatChannelEvent> events = [];
+
+  /// Reactions keyed by message id.
+  final Map<int, List<ChatReaction>> reactions = {};
+
+  /// Polls keyed by message id.
+  final Map<int, ChatPoll> polls = {};
+
+  /// Poll answers keyed by message id then author user id.
+  final Map<int, Map<int, ChatPollResponse>> answers = {};
+
+  /// Who hears an event on [live]; everyone when unset.
+  final audience = Expando<Set<int>>();
+
+  /// Broadcast stream simulating the events socket.
+  final live = StreamController<FileEvent>.broadcast();
+
+  /// Broadcast stream simulating socket reconnect notices.
+  final reconnects = StreamController<void>.broadcast();
+
+  /// When true, suppresses live event broadcasts.
+  bool drop = false;
+
+  /// When true, network fetches throw `http.ClientException('no route')`.
+  bool offline = false;
+
+  /// Pages requested via `fetchMessages`, formatted as `newest`, `before=N`,
+  /// or `after=N`.
+  final List<String> pages = [];
+
+  /// Stores the next post and then throws, simulating a lost response (#3531).
+  bool loseResponse = false;
+
+  /// What each client message id was stored as (#3531).
+  final Map<String, ChatMessage> byClientId = {};
+
+  /// Attachment ids uploaded via `putAttachment`, in order.
+  final List<String> uploadedAttachmentIds = [];
+
+  /// Attachment ids included on the most recent post.
+  List<String>? lastAttachmentIds;
+
+  /// How many times an attachment body was downloaded.
+  var attachmentDownloads = 0;
+
+  /// Ciphertext uploaded for an attachment id, keyed by `(channelId, id)`.
+  final Map<(int, String), List<int>> attachments = {};
+
+  /// View of uploaded attachment bodies keyed by attachment id for
+  /// [defaultChannelId].
+  Map<String, List<int>> get attachmentBodies => {
+    for (final MapEntry(key: (ch, id), :value) in attachments.entries)
+      if (ch == defaultChannelId) id: value,
+  };
+
+  /// One-shot error thrown on the next `putAttachment` call.
+  Object? failNextUpload;
+
+  /// When true, the next `getAttachment` returns a truncated stream.
+  bool truncateNextDownload = false;
+
+  /// How many times a client sent typing status.
+  var typings = 0;
+
+  /// Each account's saved message ids (#3562).
+  final Map<int, Set<int>> savedBy = {};
+
+  /// One-shot error thrown on the next `setSaved` call.
+  Object? failNextSave;
+
+  /// How many times a client read side-conversation replies.
+  var replyFetches = 0;
+
+  int _nextId = 1;
+
+  /// Returns messages stored in [channelId].
+  List<ChatMessage> inChannel(int channelId) => [
+    for (final m in messages)
+      if (m.channelId == channelId) m,
+  ];
+
+  /// Encrypts [text] under [key] and [crypto] for [channelId] (defaulting to
+  /// [defaultChannelId]).
+  Uint8List seal(String text, {int? channelId}) {
+    final c = crypto!;
+    final k = key!;
+    return c.encrypt(
+      utf8.encode(text),
+      k,
+      additionalData: c.messageAad(
+        channelId: channelId ?? defaultChannelId,
+        keyVersion: 1,
+      ),
+    );
+  }
+
+  /// Stores [count] encrypted messages reading `m<id>` in [defaultChannelId].
+  void postSealed(int count, {DateTime? at, int authorId = 3}) {
+    for (var i = 0; i < count; i++) {
+      final id = _nextId++;
+      messages.add(
+        ChatMessage(
+          id: id,
+          channelId: defaultChannelId,
+          authorId: authorId,
+          keyVersion: 1,
+          ciphertext: seal('m$id'),
+          createdAt: at ?? epoch.add(Duration(seconds: id)),
+        ),
+      );
+    }
+  }
+
+  /// Replaces message [id]'s ciphertext with sealed [text].
+  void editSealed(int id, String text) {
+    final i = messages.indexWhere((m) => m.id == id);
+    final m = messages[i];
+    messages[i] = ChatMessage(
+      id: m.id,
+      channelId: m.channelId,
+      authorId: m.authorId,
+      keyVersion: 1,
+      ciphertext: seal(text, channelId: m.channelId),
+      createdAt: m.createdAt,
+      editedAt: epoch.add(const Duration(days: 1)),
+    );
+  }
+
+  /// Replaces message [id] with a tombstone.
+  void deleteSealed(int id) {
+    final i = messages.indexWhere((m) => m.id == id);
+    messages[i] = messages[i].tombstone(epoch.add(const Duration(days: 1)));
+  }
+
+  /// Builds a [ChatMessagesController] wired to this fake Quark.
+  ChatMessagesController client(
+    ChatChannelKeysController keys,
+    ChatCrypto crypto, {
+    int? channelId,
+    int userId = 2,
+    bool selfFromKeys = false,
+    int? rootId,
+    ChatReadCacheController? readCache,
+    bool Function()? isLocked,
+    SaveChatAttachmentFn? saveAttachmentFile,
+    UploadChatAttachmentFn? uploadAttachmentFile,
+    Future<Uint8List?> Function(String name, Uint8List bytes)?
+    renderVideoThumbnail,
+    Object? fetchMessagesError,
+    bool autoDispose = true,
+  }) {
+    final ch = channelId ?? defaultChannelId;
+    final controller = ChatMessagesController(
+      channelId: ch,
+      rootId: rootId,
+      keys: keys,
+      crypto: () => (isLocked?.call() ?? false) ? null : crypto,
+      readCache: readCache,
+      fetchMessages: (cid, {before, after, limit}) async {
+        if (fetchMessagesError != null) throw fetchMessagesError;
+        if (offline) throw http.ClientException('no route');
+        final n = limit ?? 50;
+        if (multiChannelStrict) {
+          return [
+            for (final m in inChannel(cid))
+              if (after == null || m.id > after) m,
+          ];
+        }
+        final inCh = messages.where(
+          (m) => m.channelId == cid && m.rootId == null,
+        );
+        ChatMessage withMeta(ChatMessage m) => m.copyWith(
+          reactions: reactions[m.id] ?? const [],
+          poll: polls[m.id]?.copyWith(answers: visibleAnswers(m.id, userId)),
+          saved: savedBy[userId]?.contains(m.id) ?? false,
+        );
+        if (after != null) {
+          pages.add('after=$after');
+          return inCh.where((m) => m.id > after).take(n).map(withMeta).toList();
+        }
+        pages.add(before == null ? 'newest' : 'before=$before');
+        final older = inCh
+            .where((m) => before == null || m.id < before)
+            .map(withMeta)
+            .toList();
+        return older.sublist(older.length > n ? older.length - n : 0);
+      },
+      fetchReplies: (rid, {before, after, limit}) async {
+        replyFetches++;
+        final replies = messages.where((m) => m.rootId == rid);
+        return [
+          for (final m in replies)
+            if ((after == null || m.id > after) &&
+                (before == null || m.id < before))
+              m,
+        ];
+      },
+      fetchBranches: (cid, {before}) async {
+        final newest = <int, ChatMessage>{};
+        for (final m in messages) {
+          final root = m.rootId;
+          if (root == null || m.isDeleted) continue;
+          if ((newest[root]?.id ?? 0) < m.id) newest[root] = m;
+        }
+        final order =
+            newest.entries
+                .where((e) => before == null || e.value.id < before)
+                .toList()
+              ..sort((a, b) => b.value.id.compareTo(a.value.id));
+        final page = order.take(2).toList();
+        return (
+          messages: [
+            for (final e in page)
+              messages
+                  .firstWhere((m) => m.id == e.key)
+                  .copyWith(
+                    branch: ChatBranch(
+                      replyCount: messages
+                          .where((m) => m.rootId == e.key && !m.isDeleted)
+                          .length,
+                      lastReplyAt: e.value.createdAt,
+                    ),
+                  ),
+          ],
+          nextBefore: page.length == 2 ? page.last.value.id : null,
+        );
+      },
+      postMessage:
+          (
+            cid,
+            keyVersion,
+            ciphertext, {
+            clientMessageId,
+            attachmentIds,
+            poll,
+            rootId,
+          }) async {
+            if (multiChannelStrict) {
+              final message = ChatMessage(
+                id: _nextId++,
+                channelId: cid,
+                authorId: userId,
+                keyVersion: keyVersion,
+                ciphertext: ciphertext,
+                createdAt: epoch,
+              );
+              messages.add(message);
+              return message;
+            }
+            lastAttachmentIds = attachmentIds;
+            final stored = byClientId[clientMessageId];
+            if (stored != null) return stored;
+            final message = post(
+              cid,
+              keyVersion,
+              ciphertext,
+              poll: poll,
+              rootId: rootId,
+            );
+            if (clientMessageId != null) byClientId[clientMessageId] = message;
+            if (loseResponse) {
+              loseResponse = false;
+              throw Exception('timed out');
+            }
+            return message;
+          },
+      sendTyping: (cid) async {
+        typings++;
+        _emit('chat_typing', {
+          'channelId': cid,
+          'userId': userId,
+        }, hears: {2, 3}..remove(userId));
+      },
+      editMessage: (id, keyVersion, ciphertext) async => multiChannelStrict
+          ? _editQuiet(id, keyVersion, ciphertext)
+          : edit(id, keyVersion, ciphertext),
+      setSaved: (id, {required saved}) async {
+        final error = failNextSave;
+        if (error != null) {
+          failNextSave = null;
+          throw error;
+        }
+        final mine = savedBy.putIfAbsent(userId, () => {});
+        if (saved ? mine.add(id) : mine.remove(id)) {
+          _emit(
+            'chat_saved_changed',
+            {'messageId': id, 'saved': saved},
+            hears: {userId},
+          );
+        }
+      },
+      deleteMessage: (id) async {
+        final i = messages.indexWhere((m) => m.id == id);
+        messages[i] = messages[i].tombstone(epoch);
+        reactions.remove(id);
+        return messages[i];
+      },
+      addReaction: (messageId, keyVersion, ciphertext) async =>
+          react(messageId, userId, keyVersion, ciphertext),
+      deleteReaction: (id) async => removeReaction(id),
+      answerPoll: (messageId, keyVersion, ciphertext) async =>
+          answer(messageId, userId, keyVersion, ciphertext),
+      fetchPollAnswers: (messageId) async => visibleAnswers(messageId, userId),
+      closePoll: (messageId) async => close(messageId),
+      putAttachment: (cid, id, body) async {
+        final uploadError = failNextUpload;
+        if (uploadError != null) {
+          failNextUpload = null;
+          throw uploadError;
+        }
+        uploadedAttachmentIds.add(id);
+        final bytes = <int>[
+          if (body is Stream<List<int>>)
+            for (final part in await body.toList()) ...part
+          else
+            ...body as List<int>,
+        ];
+        attachments[(cid, id)] = bytes;
+        return bytes.length;
+      },
+      getAttachment: (cid, id, {sink}) async {
+        attachmentDownloads++;
+        final stored = attachments[(cid, id)];
+        if (stored == null) {
+          if (multiChannelStrict) throw const MessageException('not found');
+          return Stream<List<int>>.value(const []);
+        }
+        if (truncateNextDownload) {
+          truncateNextDownload = false;
+          return Stream<List<int>>.value(
+            stored.sublist(0, stored.length > 8 ? 8 : 0),
+          );
+        }
+        return Stream<List<int>>.value(stored);
+      },
+      currentUserId: selfFromKeys ? null : () => userId,
+      fetchEvents: (cid, {after = 0}) async {
+        if (offline) throw http.ClientException('no route');
+        return events.where((e) => e.id > after).toList();
+      },
+      events: multiChannelStrict
+          ? live.stream
+          : live.stream.where((e) => audience[e]?.contains(userId) ?? true),
+      reconnects: multiChannelStrict ? const Stream.empty() : reconnects.stream,
+      saveAttachmentFile: saveAttachmentFile,
+      uploadAttachmentFile: uploadAttachmentFile,
+      renderVideoThumbnail: renderVideoThumbnail,
+    );
+    if (autoDispose) addTearDown(controller.dispose);
+    return controller;
+  }
+
+  ChatMessage _editQuiet(int id, int keyVersion, Uint8List ciphertext) {
+    final i = messages.indexWhere((m) => m.id == id);
+    final old = messages[i];
+    return messages[i] = ChatMessage(
+      id: id,
+      channelId: old.channelId,
+      authorId: old.authorId,
+      keyVersion: keyVersion,
+      ciphertext: ciphertext,
+      createdAt: old.createdAt,
+      editedAt: epoch,
+    );
+  }
+
+  /// Adds a reaction and broadcasts `chat_reaction_changed`.
+  ChatReaction react(
+    int messageId,
+    int userId,
+    int keyVersion,
+    Uint8List ciphertext,
+  ) {
+    final reaction = ChatReaction(
+      id: _nextId++,
+      messageId: messageId,
+      userId: userId,
+      keyVersion: keyVersion,
+      ciphertext: ciphertext,
+      createdAt: epoch,
+    );
+    (reactions[messageId] ??= []).add(reaction);
+    _reactionChanged(reaction.messageId, reaction.id, {
+      'id': reaction.id,
+      'messageId': messageId,
+      'userId': userId,
+      'keyVersion': keyVersion,
+      'ciphertext': base64Encode(ciphertext),
+      'createdAt': epoch.toIso8601String(),
+    });
+    return reaction;
+  }
+
+  /// Removes reaction [id] and broadcasts `chat_reaction_changed`.
+  void removeReaction(int id) {
+    for (final MapEntry(key: messageId, value: list) in reactions.entries) {
+      if (list.any((r) => r.id == id)) {
+        list.removeWhere((r) => r.id == id);
+        _reactionChanged(messageId, id, null);
+        return;
+      }
+    }
+  }
+
+  void _reactionChanged(int messageId, int id, Map<String, Object>? row) {
+    if (drop) return;
+    live.add(
+      FileEvent(
+        kind: 'chat_reaction_changed',
+        path: '',
+        data: jsonDecode(
+          jsonEncode({
+            'channelId': defaultChannelId,
+            'messageId': messageId,
+            'reactionId': id,
+            'reaction': ?row,
+          }),
+        ),
+      ),
+    );
+  }
+
+  /// [row] as account [viewer] is served it.
+  ChatPollResponse served(ChatPollResponse row, int viewer) => ChatPollResponse(
+    id: row.id,
+    messageId: row.messageId,
+    keyVersion: row.keyVersion,
+    ciphertext: row.ciphertext,
+    userId: polls[row.messageId]!.anonymous ? null : row.userId,
+    mine: row.userId == viewer,
+  );
+
+  /// Answers to poll [messageId] visible to [viewer].
+  List<ChatPollResponse> visibleAnswers(int messageId, int viewer) {
+    final poll = polls[messageId]!;
+    final ownOnly = poll.resultsAfterClose && !poll.closed && viewer != 2;
+    return [
+      for (final row in answers[messageId]?.values ?? <ChatPollResponse>[])
+        if (!ownOnly || row.userId == viewer) served(row, viewer),
+    ];
+  }
+
+  /// Records a poll answer, asserting padded ciphertext length 4136.
+  ChatPollResponse answer(
+    int messageId,
+    int userId,
+    int keyVersion,
+    Uint8List ciphertext,
+  ) {
+    final poll = polls[messageId];
+    if (poll == null) throw const ApiException(404);
+    expect(ciphertext, hasLength(4136));
+    final held = answers[messageId]?[userId];
+    if (poll.closed || (held != null && !poll.allowChange)) {
+      throw const ApiException(409);
+    }
+    final row = ChatPollResponse(
+      id: held?.id ?? _nextId++,
+      messageId: messageId,
+      userId: userId,
+      keyVersion: keyVersion,
+      ciphertext: ciphertext,
+    );
+    (answers[messageId] ??= {})[userId] = row;
+    if (poll.anonymous) {
+      _emit('chat_poll_answers_changed', {
+        'channelId': defaultChannelId,
+        'messageId': messageId,
+      }, hears: poll.resultsAfterClose ? {2, userId} : null);
+      return served(row, userId);
+    }
+    final event = served(row, 0);
+    _emit('chat_poll_answer_changed', {
+      'channelId': defaultChannelId,
+      'messageId': messageId,
+      'answer': {
+        'id': event.id,
+        'messageId': messageId,
+        'userId': ?event.userId,
+        'mine': false,
+        'keyVersion': keyVersion,
+        'ciphertext': base64Encode(ciphertext),
+      },
+    }, hears: poll.resultsAfterClose ? {2, userId} : null);
+    return served(row, userId);
+  }
+
+  /// Closes poll [messageId] and broadcasts `chat_poll_closed`.
+  ChatPoll close(int messageId) {
+    final poll = polls[messageId] = polls[messageId]!.copyWith(closed: true);
+    _emit('chat_poll_closed', {
+      'channelId': defaultChannelId,
+      'messageId': messageId,
+    });
+    return poll;
+  }
+
+  void _emit(String kind, Map<String, Object> data, {Set<int>? hears}) {
+    if (drop) return;
+    final event = FileEvent(
+      kind: kind,
+      path: '',
+      data: jsonDecode(jsonEncode(data)),
+    );
+    audience[event] = hears;
+    live.add(event);
+  }
+
+  /// Replaces message [id]'s ciphertext and broadcasts `chat_message_edited`.
+  ChatMessage edit(int id, int keyVersion, Uint8List ciphertext) {
+    final i = messages.indexWhere((m) => m.id == id);
+    final old = messages[i];
+    final edited = messages[i] = ChatMessage(
+      id: id,
+      channelId: old.channelId,
+      authorId: old.authorId,
+      keyVersion: keyVersion,
+      ciphertext: ciphertext,
+      createdAt: old.createdAt,
+      editedAt: epoch.add(const Duration(days: 1)),
+      rootId: old.rootId,
+    );
+    _emit('chat_message_edited', {
+      'channelId': old.channelId,
+      'messageId': id,
+      'message': {
+        'id': id,
+        'channelId': old.channelId,
+        'authorId': old.authorId,
+        'keyVersion': keyVersion,
+        'ciphertext': base64Encode(ciphertext),
+        'createdAt': old.createdAt.toIso8601String(),
+        'editedAt': edited.editedAt!.toIso8601String(),
+        'rootId': ?old.rootId,
+      },
+    });
+    return edited;
+  }
+
+  /// Stores a message and broadcasts `chat_message_created` (and
+  /// `chat_branch_changed` for replies).
+  ChatMessage post(
+    int channelId,
+    int keyVersion,
+    Uint8List ciphertext, {
+    ChatPoll? poll,
+    int? rootId,
+    int authorId = 2,
+  }) {
+    final id = _nextId++;
+    final message = ChatMessage(
+      id: id,
+      channelId: channelId,
+      authorId: authorId,
+      keyVersion: keyVersion,
+      ciphertext: ciphertext,
+      createdAt: epoch.add(Duration(minutes: id * 2)),
+      poll: poll,
+      rootId: rootId,
+    );
+    if (poll != null) polls[id] = poll;
+    messages.add(message);
+    if (!drop) {
+      live.add(
+        FileEvent(
+          kind: 'chat_message_created',
+          path: '',
+          data: jsonDecode(
+            jsonEncode({
+              'channelId': channelId,
+              'messageId': id,
+              'rootId': ?rootId,
+              'message': {
+                'id': id,
+                'channelId': channelId,
+                'authorId': authorId,
+                'rootId': ?rootId,
+                'keyVersion': keyVersion,
+                'ciphertext': base64Encode(ciphertext),
+                'createdAt': message.createdAt.toIso8601String(),
+                'poll': ?poll?.settingsJson(),
+              },
+            }),
+          ),
+        ),
+      );
+    }
+    if (rootId != null) {
+      final replies = messages.where((m) => m.rootId == rootId && !m.isDeleted);
+      _emit('chat_branch_changed', {
+        'channelId': channelId,
+        'messageId': rootId,
+        'replyCount': replies.length,
+        'lastReplyAt': message.createdAt.toIso8601String(),
+      });
+    }
+    return message;
+  }
 }

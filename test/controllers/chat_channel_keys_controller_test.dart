@@ -233,6 +233,29 @@ void main() {
   /// anonymous channel only the keys its client publishes count.
   void enroll(int user) => quark.members[user] = crypto.generateIdentity();
 
+  /// Publishes [users] and creates an initialized client for the first user
+  /// (usually Alice) after calling `ensureKeys(_channel)`.
+  Future<ChatChannelKeysController> startChannel({
+    List<int> users = const [1, 2],
+    int owner = 1,
+  }) async {
+    for (final user in users) {
+      publish(user);
+    }
+    final client = quark.client(owner);
+    await client.ensureKeys(_channel);
+    return client;
+  }
+
+  /// Builds an in-memory [ChatIdentityTrustStore] scoped to `fake.local` for
+  /// [selfUserId].
+  ChatIdentityTrustStore trustStoreFor(int selfUserId) =>
+      ChatIdentityTrustStore(
+        persist: false,
+        activeHost: () => 'fake.local',
+        selfUserId: () => selfUserId,
+      );
+
   test('a version refused for missing keys republishes them and retries '
       'once', () async {
     publish(1);
@@ -317,10 +340,7 @@ void main() {
   });
 
   test('a forged or misaddressed grant is rejected', () async {
-    publish(1);
-    publish(2);
-    final alice = quark.client(1);
-    await alice.ensureKeys(_channel);
+    final alice = await startChannel();
     final real = quark.grants[(1, 2)]!;
     final mallory = crypto.generateIdentity();
     // The Quark swaps in a key of its own, signed by a key that isn't
@@ -362,11 +382,7 @@ void main() {
   });
 
   test('a signed grant that won\'t open is handed back and refilled', () async {
-    publish(1);
-    publish(2);
-    publish(3);
-    final alice = quark.client(1);
-    await alice.ensureKeys(_channel);
+    final alice = await startChannel(users: const [1, 2, 3]);
     // carol, a member, squats bob's grant first: signed by her, but sealed
     // to nobody's key.
     final garbage = crypto.seal(
@@ -400,10 +416,7 @@ void main() {
   });
 
   test('rotation creates the next version for the remaining members', () async {
-    publish(1);
-    publish(2);
-    final alice = quark.client(1);
-    await alice.ensureKeys(_channel);
+    final alice = await startChannel();
     quark.rotationNeeded = true;
 
     expect(await alice.ensureKeys(_channel), isFalse);
@@ -417,10 +430,9 @@ void main() {
   });
 
   test('chat_key_needed has a holder share the key unprompted', () async {
-    publish(1);
-    final alice = quark.client(1);
-    await alice.ensureKeys(_channel);
+    final alice = await startChannel(users: const [1]);
     final events = StreamController<FileEvent>();
+    addTearDown(events.close);
     alice.start(events: events.stream, lockSignal: ChangeNotifier());
     publish(3);
 
@@ -438,7 +450,6 @@ void main() {
     final carol = quark.client(3);
     expect(await carol.ensureKeys(_channel), isFalse);
     sameKey(alice, carol, 1);
-    await events.close();
   });
 
   /// The member_set or member_removed event alice's change of account
@@ -875,11 +886,7 @@ void main() {
 
   group('identity key pinning and substitution defense (#2748)', () {
     ChatIdentityTrustStore memoryTrustStore(int selfId) =>
-        ChatIdentityTrustStore(
-          persist: false,
-          activeHost: () => 'fake.local',
-          selfUserId: () => selfId,
-        );
+        trustStoreFor(selfId);
 
     test(
       'refuses to seal or upload a grant when the Quark substitutes a '
