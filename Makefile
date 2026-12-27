@@ -1989,6 +1989,10 @@ check/frontend: check/format/flutter check/lint/flutter check/frontend/test-shar
 check/ci-image: ## Check CI image Ubuntu release matches linux/AppImageBuilder.yml
 	./scripts/check-ci-image-ubuntu.bash
 
+.PHONY: check/headscale-recipe
+check/headscale-recipe: check/docker/compose ## Check the self-hosted connection server in deploy/headscale (starts it in Docker)
+	./scripts/check-headscale-recipe.bash
+
 .PHONY: check/spelling
 check/spelling: node_modules ## Check spelling in code and docs
 	npm run check:spelling

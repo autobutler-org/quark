@@ -273,8 +273,8 @@ public DERP map (`derpmap.tailscale.com`). True independence means being able to
 This is Option 3 from #4451 and the highest-trust step per hour of work. Publish a plain-English **Continuity &
 Wind-Down Commitment** in the repository (`docs/remote-access-continuity.md`) and on `quark.autobutler.org`:
 
-1. **Advance notice:** Autobutler commits to giving at least **6 months' notice** (exact window pending owner
-   sign-off) before turning off `quark.ts.autobutler.org`, delivered via the website, GitHub releases, and an in-app
+1. **Advance notice:** Autobutler commits to giving at least **6 months' notice** (approved in #1810,
+   published in [`remote-access-continuity.md`](../remote-access-continuity.md)) before turning off `quark.ts.autobutler.org`, delivered via the website, GitHub releases, and an in-app
    banner inside Quark.
 2. **Open server recipe — published now, not later:** Publish the sanitized Headscale configuration (including an
    optional embedded DERP + STUN profile on UDP `3478` with `verify_clients: true`), the `cmd/provisioning` source,

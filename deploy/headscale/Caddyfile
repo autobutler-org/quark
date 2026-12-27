@@ -1,0 +1,13 @@
+# Caddy gets and renews the certificate by itself. Replace connect.example.org with your own name.
+connect.example.org {
+	# The provisioning service limits requests per address, which it reads from X-Real-IP.
+	handle /provision {
+		reverse_proxy 127.0.0.1:8081 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
+}

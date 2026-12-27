@@ -1,0 +1,54 @@
+# A self-hosted connection server for Quark. README.md is the guide.
+#
+# Everything uses the host's network. The relay's STUN answer is the caller's own address, and the
+# provisioning service trusts X-Real-IP only from loopback, so neither may sit behind Docker's NAT.
+name: quark-connect
+
+services:
+  headscale:
+    build: .
+    image: quark-connect-headscale
+    command: serve
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./config.yaml:/etc/headscale/config.yaml:ro
+      - ./policy.hujson:/etc/headscale/policy.hujson:ro
+      - headscale-data:/var/lib/headscale
+      - headscale-socket:/var/run/headscale
+    healthcheck:
+      test: ["CMD", "headscale", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  provisioning:
+    image: quark-connect-headscale
+    pull_policy: never
+    entrypoint: ["/ko-app/provisioning"]
+    network_mode: host
+    restart: unless-stopped
+    env_file: provisioning.env
+    environment:
+      PROVISIONING_LISTEN_ADDR: 127.0.0.1:8081
+    volumes:
+      - ./config.yaml:/etc/headscale/config.yaml:ro
+      - headscale-socket:/var/run/headscale
+    depends_on:
+      headscale:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  headscale-data:
+  headscale-socket:
+  caddy-data:
+  caddy-config:

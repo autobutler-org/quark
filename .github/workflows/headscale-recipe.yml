@@ -1,0 +1,33 @@
+name: Headscale recipe
+
+# Starts the self-hosted connection server in deploy/headscale and enrolls devices through it
+# (#5654). It pulls images from Docker Hub, so it runs only when the recipe changes, and it is not
+# a required check: a required one with a paths filter would stay pending and block the merge.
+on:
+  pull_request:
+    paths: &paths
+      - deploy/headscale/**
+      - scripts/check-headscale-recipe.bash
+      - .github/workflows/headscale-recipe.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check-headscale-recipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the recipe
+        run: |
+          make check/headscale-recipe
