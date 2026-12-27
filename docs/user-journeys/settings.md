@@ -527,7 +527,9 @@ The password travels in the request body, never the URL, and attempts share the 
   unchecked, and reads back what the reset erases and keeps. Nothing can be sent without a password and at least
   one box.
 - A wrong password shows "That password isn't right. Nothing was deleted."
-- The right one erases what was chosen and returns the Quark to first-boot setup.
+- The right one erases what was chosen and returns the Quark to first-boot setup. **Stored files** takes the trash and
+  the cached thumbnails with it. **Accounts and settings** takes profile pictures, chat files and emoji, and any
+  Google Drive sign-in with it.
 - Every instance of the Quark serving this install then restarts within a few seconds, the one that handled the
   request included, so requests can fail briefly after the reset goes through. Nothing the old install left in
   memory (caches) survives the restart, and the file index is walked again from the disk.

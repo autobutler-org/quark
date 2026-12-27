@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -739,5 +740,50 @@ func TestDeleteAccount_DatabaseResetRemovesEverySettingsRow(t *testing.T) {
 	}
 	if n := userSettingsRows(t, sqlDB, 0); n != 0 {
 		t.Errorf("%d settings rows outlived the reset", n)
+	}
+}
+
+// TestDeleteAccount_WhatEachAspectTakesFromTheDisk: a reset leaves nothing of
+// what was chosen beside the files directory (#5636), nor touches what was not.
+func TestDeleteAccount_WhatEachAspectTakesFromTheDisk(t *testing.T) {
+	const backupKey = "restic.key"
+	fileTraces := []string{"trash/20260101-photo.jpg", "cache/thumbnails/entry", "state/cache/comics/entry"}
+	databaseTraces := []string{"gdrive-tokens/tok-1.json", "chat-attachments/1/file"}
+
+	for _, tc := range []struct {
+		query string
+		gone  [][]string
+	}{
+		{query: "account=true"},
+		{query: "files=true", gone: [][]string{fileTraces}},
+		{query: "database=true", gone: [][]string{databaseTraces}},
+		{query: "database=true&files=true", gone: [][]string{fileTraces, databaseTraces}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			engine, _, filesDir := newDeleteAccountEngine(t)
+			dataDir := filepath.Dir(filesDir)
+			t.Setenv(storageutil.StateDirEnvVar, filepath.Join(dataDir, "state"))
+			all := slices.Concat(fileTraces, databaseTraces, []string{backupKey})
+			for _, name := range all {
+				p := filepath.Join(dataDir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("private"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if w := deleteAccountRequest(engine, tc.query); w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+			}
+			gone := slices.Concat(tc.gone...)
+			for _, name := range all {
+				_, err := os.Stat(filepath.Join(dataDir, filepath.FromSlash(name)))
+				if want := slices.Contains(gone, name); os.IsNotExist(err) != want {
+					t.Errorf("%s: removed = %v, want %v", name, os.IsNotExist(err), want)
+				}
+			}
+		})
 	}
 }

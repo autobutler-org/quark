@@ -244,7 +244,9 @@ class _ResetQuarkDialogState extends State<ResetQuarkDialog> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             title: const Text('Stored files'),
-            subtitle: const Text('Photos and documents on this Quark.'),
+            subtitle: const Text(
+              'Photos and documents on this Quark, and its trash.',
+            ),
           ),
           CheckboxListTile(
             key: const ValueKey('reset_quark_devices'),

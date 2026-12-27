@@ -46,7 +46,7 @@ type lyricsLookupCache struct {
 func (c *lyricsLookupCache) path(serial, relPath string) (string, error) {
 	dir := c.dir
 	if dir == "" {
-		dir = filepath.Join(storageutil.GetStateDir(), "cache", "lyrics-lookup")
+		dir = filepath.Join(storageutil.GetStateDir(), storageutil.CacheDirName, "lyrics-lookup")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err

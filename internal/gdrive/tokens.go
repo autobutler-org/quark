@@ -145,6 +145,15 @@ func (s *TokenStore) Exists(tokenID string) bool {
 	return err == nil
 }
 
+// DeleteAll removes every token file, for a Quark whose database is reset:
+// each is a sign-in to someone's Google account.
+func (s *TokenStore) DeleteAll() error {
+	if err := os.RemoveAll(s.baseDir()); err != nil {
+		return fmt.Errorf("remove the token directory: %w", err)
+	}
+	return nil
+}
+
 // Delete removes the token file for tokenID if present.
 func (s *TokenStore) Delete(tokenID string) error {
 	target, err := s.pathFor(tokenID)

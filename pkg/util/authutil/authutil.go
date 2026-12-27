@@ -13,6 +13,7 @@
 package authutil
 
 import (
+	"cmp"
 	"context"
 	"crypto/hkdf"
 	"crypto/rand"
@@ -27,6 +28,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -1922,6 +1924,9 @@ type DeleteAccountParams struct {
 	// DataDir is the appliance's own data directory. Production passes
 	// storageutil.GetDataDir(); tests pass a temporary directory.
 	DataDir string
+	// StateDir is where the derived caches are, storageutil.GetStateDir() in
+	// production. Empty means DataDir.
+	StateDir string
 	// DeviceDataDirs are the quark data directories on attached external
 	// devices — each one a <mount>/quark/data. Only the quark-owned subtree
 	// belongs here, never a whole mount point: a factory reset erases what
@@ -1974,8 +1979,9 @@ type DeleteAccountResult struct {
 //   - DeleteDatabase: the appliance's database, quark.db, every account's
 //     vault with it.
 //
-//   - DeleteFiles: the file trees the appliance owns, <dataDir>/files and the
-//     mount-point scaffolding under <dataDir>/mounts.
+//   - DeleteFiles: the file trees the appliance owns, <dataDir>/files and
+//     <dataDir>/trash, the caches made from them, and the mount-point
+//     scaffolding under <dataDir>/mounts.
 //
 //   - DeleteDevices: the quark data directory on each attached external
 //     device.
@@ -2054,8 +2060,18 @@ func DeleteAccount(ctx context.Context, params DeleteAccountParams) (DeleteAccou
 	}
 
 	if params.DeleteFiles {
-		if err := os.RemoveAll(storageutil.ConstructFilesDir(params.DataDir)); err != nil {
-			return result, fmt.Errorf("failed to delete files: %w", err)
+		// The trash holds whole files, and the caches pictures of them (#5636).
+		// An older Quark's caches are in the data directory even when the
+		// state directory is elsewhere.
+		for _, dir := range []string{
+			storageutil.ConstructFilesDir(params.DataDir),
+			filepath.Join(params.DataDir, storageutil.TrashDir),
+			filepath.Join(params.DataDir, storageutil.CacheDirName),
+			filepath.Join(cmp.Or(params.StateDir, params.DataDir), storageutil.CacheDirName),
+		} {
+			if err := os.RemoveAll(dir); err != nil {
+				return result, fmt.Errorf("failed to delete files: %w", err)
+			}
 		}
 		if err := pruneMountPoints(params.DataDir); err != nil {
 			return result, err
