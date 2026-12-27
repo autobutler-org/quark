@@ -31,12 +31,11 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// [baseUrl] is what `apiBaseUrl` reads, so every request the app makes
 /// follows the switch. [mode] feeds the app bar's [ConnectionIndicator].
 ///
-/// On iOS, Android, Linux, and Windows (#1881, #4097, #5677), the remote
-/// address is the on-device proxy in front of the Quark's tailnet URL.
-/// [embeddedProxy] returns that proxy. Where this build has no on-device node
-/// (macOS and web), the Quark's private tailnet address is not probed: those
-/// hosts cannot reach it (#2877, #3779). A proxy the node returns is still
-/// probed.
+/// On every native platform (#1881, #4097, #5676, #5677), the remote address
+/// is the on-device proxy in front of the Quark's tailnet URL. [embeddedProxy]
+/// returns that proxy. Where this build has no on-device node (web), the
+/// Quark's private tailnet address is not probed: a browser cannot reach it
+/// (#2877, #3779). A proxy the node returns is still probed.
 /// While a home check succeeds and this device has no saved pairing, it asks
 /// the Quark for a key, [enroll] starts the node, and only then is the pairing
 /// stored, so the proxy is up before the device leaves home (#2876). Coming
@@ -194,9 +193,9 @@ class ConnectionController extends ChangeNotifier {
   /// Replaces a tailnet URL with the on-device proxy in front of it.
   final Future<String?> Function(String upstream, {String host}) _embeddedProxy;
 
-  /// Whether this platform runs an on-device node. False on macOS and
-  /// web, and in tests on hosts without one unless one opts in (#3779). A proxy
-  /// from [_embeddedProxy] is probed either way.
+  /// Whether this platform runs an on-device node. False on web (#3779),
+  /// and in a test that says so. A proxy from [_embeddedProxy] is probed either
+  /// way.
   final bool _hasOnDeviceNode;
 
   /// Starts the on-device node, or stops it when the upstream is empty.

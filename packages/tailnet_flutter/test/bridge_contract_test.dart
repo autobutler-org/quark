@@ -10,11 +10,11 @@ Set<String> _matches(String path, String pattern) => RegExp(
   multiLine: true,
 ).allMatches(File(path).readAsStringSync()).map((m) => m[1]!).toSet();
 
-/// The names the Go bridge, the C stub, and the Dart bindings share. Nothing
+/// The names the Go bridge and the Dart bindings share. Nothing
 /// at compile time ties them together: a mismatch only shows up as a failed
 /// symbol lookup or a 403 on a device (#3637).
 void main() {
-  test('Dart binds every symbol the Go bridge and the stub export', () {
+  test('Dart binds every symbol the Go bridge exports', () {
     final exported = _matches('cmd/tsnetbridge/export.go', r'^//export (\w+)$');
     expect(exported, isNotEmpty);
     expect(exported, everyElement(startsWith('tailnet_')));
@@ -25,10 +25,9 @@ void main() {
       ),
       exported,
     );
-    expect(_matches('hook/stub.c', r'^(?:int|void|char) \*?(\w+)\('), exported);
   });
 
-  test('every start takes the same arguments in Dart, Go and the stub', () {
+  test('every start takes the same arguments in Dart and Go', () {
     // C has no arity check at link time: a missing argument reads garbage.
     List<String> names(String path, String pattern) => [
       for (final match in RegExp(
@@ -53,10 +52,6 @@ void main() {
         'cmd/tsnetbridge/export.go',
         r'func tailnet_start(?:_background)?\(([^)]*)\)',
       ),
-      [expected, expected],
-    );
-    expect(
-      names('hook/stub.c', r'int tailnet_start(?:_background)?\(([^)]*)\)'),
       [expected, expected],
     );
   });

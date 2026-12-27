@@ -5,10 +5,14 @@ import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:quark/services/computer_background.dart';
+import 'package:quark/services/computer_background_macos.dart';
 
-/// The Linux app's. Other platforms offer nothing (#5580).
-ComputerBackground computerBackground() =>
-    Platform.isLinux ? LinuxComputerBackground() : const ComputerBackground();
+/// The Linux or macOS app's. Other platforms offer nothing (#5580).
+ComputerBackground computerBackground() => Platform.isLinux
+    ? LinuxComputerBackground()
+    : Platform.isMacOS
+    ? MacComputerBackground()
+    : const ComputerBackground();
 
 /// Keeps Quark running on a Linux desktop (#5578): an entry in the desktop's
 /// autostart folder, the runner's window (`linux/runner/my_application.cc`),
@@ -87,7 +91,10 @@ class LinuxComputerBackground extends ComputerBackground {
       });
 
   @override
-  Future<void> hideWindow() => _window.invokeMethod<void>('hide');
+  Future<bool> hideWindow() async {
+    await _window.invokeMethod<void>('hide');
+    return true;
+  }
 
   @override
   Future<void> showWindow() => _window.invokeMethod<void>('show');

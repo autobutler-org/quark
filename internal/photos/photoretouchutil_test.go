@@ -840,17 +840,29 @@ func TestSaveAbortsOnCanceledContext(t *testing.T) {
 	}
 }
 
-// cloneStrokesBudget bounds each render in
-// TestCloneManyOverlappingStrokesStayLinearAndBounded at ten seconds, which a
-// render that rereads its sources once per stroke overshoots by far. Under
-// -race the budget is dropped, since the detector alone brings a loaded runner
-// near it (#4652); the op count and buffer caps are still checked there, and
-// the budget itself runs without -race.
+// cloneStrokesBudget stops a render in
+// TestCloneManyOverlappingStrokesStayLinearAndBounded that hangs. The op counts
+// prove the work stays bounded, so two minutes is only a stop, far above the
+// seconds a render takes on a busy runner (#5685). Under -race the budget is
+// dropped, since the detector alone slows a render about tenfold (#4652).
 func cloneStrokesBudget() (context.Context, context.CancelFunc) {
 	if raceEnabled {
 		return context.WithCancel(context.Background())
 	}
-	return context.WithTimeout(context.Background(), 10*time.Second)
+	return context.WithTimeout(context.Background(), 2*time.Minute)
+}
+
+// countOps wraps every op of rt and returns the running total of applies.
+func countOps(rt *retoucher) *int {
+	calls := new(int)
+	for i := range rt.ops {
+		orig := rt.ops[i].apply
+		rt.ops[i].apply = func(c context.Context, buf *image.RGBA, target image.Rectangle, scratch *[]byte) {
+			*calls++
+			orig(c, buf, target, scratch)
+		}
+	}
+	return calls
 }
 
 func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
@@ -887,14 +899,7 @@ func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
 
 		out := prepare(ctx, photo, r)
 		rt := out.Renderer.(*retoucher)
-		calls := 0
-		for i := range rt.ops {
-			orig := rt.ops[i].apply
-			rt.ops[i].apply = func(c context.Context, buf *image.RGBA, target image.Rectangle, scratch *[]byte) {
-				calls++
-				orig(c, buf, target, scratch)
-			}
-		}
+		calls := countOps(rt)
 
 		got := image.NewRGBA(whole.Rect)
 		const bandH = 16
@@ -908,8 +913,8 @@ func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
 		if !bytes.Equal(got.Pix, whole.Pix) {
 			t.Fatal("banded overlapping clones differ from whole retouchRender")
 		}
-		if calls != len(rt.ops) {
-			t.Fatalf("overlapping clones ran ops %d times across bands, want %d (once each)", calls, len(rt.ops))
+		if *calls != len(rt.ops) {
+			t.Fatalf("overlapping clones ran ops %d times across bands, want %d (once each)", *calls, len(rt.ops))
 		}
 		if rt.sources != nil {
 			t.Fatal("rt.sources was not released after populating rt.cached")
@@ -931,6 +936,7 @@ func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
 
 		out := prepare(ctx, photo, r)
 		rt := out.Renderer.(*retoucher)
+		calls := countOps(rt)
 		got := image.NewRGBA(image.Rect(0, 0, w, h))
 		const bandH = 16
 		for y := 0; y < h; y += bandH {
@@ -939,6 +945,13 @@ func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
 		}
 		if err := ctx.Err(); err != nil {
 			t.Fatalf("capped overlapping clones did not finish in time: %v", err)
+		}
+		// Each band applies an op at most once, and an op's uncached source
+		// applies the ops before it at most once more. Sources that recursed
+		// into each other would multiply past this.
+		n, bands := len(rt.ops), (h+bandH-1)/bandH
+		if limit := bands * (n + n*(n-1)/2); *calls > limit {
+			t.Fatalf("capped overlapping clones ran ops %d times, want <= %d", *calls, limit)
 		}
 		limitBytes := int(4 * maxWorkingPixels)
 		if cap(rt.buf) > limitBytes {

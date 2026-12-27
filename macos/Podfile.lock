@@ -29,6 +29,6 @@ SPEC CHECKSUMS:
   media_kit_libs_macos_audio: 06f3cf88d6d89c7c3c87eae57689d1c6adb335b2
   media_kit_video: 28227709ba2335ef6d5ee0f25e4814e87bf06866
 
-PODFILE CHECKSUM: 1e95c36afbfd1cb6423ceca4de7a8e1b256fb6ac
+PODFILE CHECKSUM: 89c84cf5c2351c1e554c6dea18d31a879fc3a19e
 
 COCOAPODS: 1.17.0

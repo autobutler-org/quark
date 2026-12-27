@@ -34,8 +34,10 @@ class ComputerBackground {
   /// has no window, to exit.
   void listen(void Function() onMakeRoom) {}
 
-  /// Hides the window. The app goes on.
-  Future<void> hideWindow() async {}
+  /// Hides the window, and the app goes on. False, with nothing hidden, when
+  /// the person asked to quit rather than to close the window, as with Quit in
+  /// a Mac's menu.
+  Future<bool> hideWindow() async => false;
 
   /// Shows the window again.
   Future<void> showWindow() async {}

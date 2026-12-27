@@ -71,7 +71,7 @@ import 'package:quark/probe_bootstrap.dart';
 
 /// Runs the app with every uncaught error recorded in the app log on this device's own disk (#1822).
 ///
-/// The Linux app is given [ComputerBackground.argument] when it starts at login
+/// The Linux and macOS apps are given [ComputerBackground.argument] when they start at login
 /// to back up folders without a window (#5578).
 void main(List<String> args) => AppLog.instance.guard(
   () => _run(isHidden: args.contains(ComputerBackground.argument)),
@@ -226,7 +226,7 @@ Future<void> _startServices() async {
   // (#5571). Does nothing off iOS and Android.
   PhoneBackupOfferController.instance.start();
   // Backs up the folders chosen on this computer as they change (#5575). Does
-  // nothing off Linux, or with backup off.
+  // nothing off Linux and macOS, or with backup off.
   ComputerBackupScheduler.instance.start();
   // Tracks OS notification permission once for every phone alert controller
   // (#5469). Does nothing off iOS and Android.

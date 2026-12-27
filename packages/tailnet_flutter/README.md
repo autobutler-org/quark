@@ -13,8 +13,8 @@ This package is not affiliated with or endorsed by Tailscale Inc.
 | Android        | yes  |                                                             |
 | iOS            | yes  | Runs while the app does; there is no Network Extension.     |
 | Linux          | yes  | x64 and arm64.                                              |
+| macOS          | yes  | macOS 13 or newer; arm64 and x64.                           |
 | Windows        | yes  | x64.                                                        |
-| macOS          | no   | A stub links, so the app builds. `isSupported` is false.    |
 | Web            | no   | A browser cannot run a node.                                |
 
 Where there is no node, `proxyUrl` returns null and the other calls do nothing.
@@ -27,13 +27,15 @@ The build hook compiles the Go library in `cmd/tsnetbridge` during
 
 - Go, at the version in `go.mod` or newer, on `PATH`
 - for Android, the NDK that Flutter installs with the Android SDK
-- for iOS, Xcode with its command line tools
+- for iOS and macOS, Xcode with its command line tools
 - for Linux, clang or gcc
 - for Windows, a MinGW-w64 `gcc` on `PATH`; cgo cannot use Microsoft's compiler
 
 The first build downloads and compiles the Go modules and is slow.
 
 An Android app also needs `android.permission.INTERNET` in its main manifest.
+A sandboxed macOS app needs the `com.apple.security.network.client` and
+`com.apple.security.network.server` entitlements.
 
 ## Use
 

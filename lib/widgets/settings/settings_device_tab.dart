@@ -11,7 +11,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// **Connection** (backend hosts and this device's remote access), **Photos on
 /// this device** (phone photo backup, local photo cache, and kept albums),
 /// **Files on this computer** or, on any other device, **Files on your
-/// computers** (folder backup, #5574, in the Linux app, and
+/// computers** (folder backup, #5574, in the Linux and macOS apps, and
 /// how the account's other computers are doing, #5579), and
 /// **App** (auto-refresh interval and demo mode).
 ///
@@ -71,11 +71,10 @@ class SettingsDeviceTab extends StatelessWidget {
 
   /// This device's own remote access switch and diagnostics (#4152). Null
   /// leaves the section out, as when no Quark is set. Where
-  /// [EmbeddedTunnel.runsOnDeviceNode] is false (macOS and web) the switch
-  /// is left out: macOS says
-  /// [desktopRemoteAccessUnavailable] once instead, and web says nothing
-  /// (#3779, #4097). A Quark on the household's own network brings the switch
-  /// back on macOS, which reaches it without a node (#5660).
+  /// [EmbeddedTunnel.runsOnDeviceNode] is false the switch is left
+  /// out: a native build says [desktopRemoteAccessUnavailable] once instead, and
+  /// web says nothing (#3779, #4097). A Quark on the household's own network brings the switch
+  /// back, because the device reaches it without a node (#5660).
   final Widget? thisPhone;
 
   /// Shown above the section's content and scrolled with it, such as the

@@ -23,6 +23,8 @@ void main() {
 
   const sandbox = {
     'com.apple.security.app-sandbox',
+    // Keeps the folders chosen for backup open after a restart (#5683).
+    'com.apple.security.files.bookmarks.app-scope',
     'com.apple.security.files.user-selected.read-write',
     'com.apple.security.network.client',
     'com.apple.security.network.server',
@@ -48,6 +50,23 @@ void main() {
     expect(
       string(read('Info.plist'), 'CFBundleDisplayName'),
       'Quark by AutoButler',
+    );
+  });
+
+  test('the app asks for the macOS version its Go library needs', () {
+    // Go 1.27 dropped macOS 12, and the remote-access library is Go (#5676).
+    final project = File(
+      'macos/Runner.xcodeproj/project.pbxproj',
+    ).readAsStringSync();
+    expect(
+      RegExp(
+        r'MACOSX_DEPLOYMENT_TARGET = ([^;]+);',
+      ).allMatches(project).map((match) => match[1]).toSet(),
+      {'13.0'},
+    );
+    expect(
+      File('macos/Podfile').readAsStringSync(),
+      contains("platform :osx, '13.0'"),
     );
   });
 

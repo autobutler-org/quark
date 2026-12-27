@@ -559,6 +559,14 @@ uninstall/frontend/linux: ## Remove the Linux desktop app installed by install/f
 build/frontend/macos: FLUTTER_BUILD_MODE = release
 build/frontend/macos: check/frontend/macos generate/frontend/sbom ## Build the macOS desktop app (build/macos/Build/Products/<Mode>/quark.app)
 	flutter build macos --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+	mode="$(FLUTTER_BUILD_MODE)"
+	./scripts/check-macos-app.bash "build/macos/Build/Products/$$(tr '[:lower:]' '[:upper:]' <<<"$${mode:0:1}")$${mode:1}/quark.app"
+
+# The rest of the suite runs on Linux, where these skip what only macOS can answer.
+.PHONY: test/unit/frontend/macos
+test/unit/frontend/macos: check/frontend/macos ## Run the folder backup tests that need macOS (FSEvents, file flags)
+	flutter test test/services/computer_folder_watcher_test.dart test/services/computer_folder_access_test.dart \
+		test/services/computer_backup_files_test.dart test/utils/cloud_only_file_test.dart
 
 .PHONY: check/frontend/macos
 check/frontend/macos: ## Check that this machine can build the macOS desktop app
@@ -1068,7 +1076,7 @@ check/frontend/windows/bundle: ## Check that the Windows bundle holds the real r
 		echo "Error: no $$dll. Run 'make build/frontend/windows' first."
 		exit 1
 	fi
-	# Only a Go build carries this record; the stand-in has none.
+	# Only a Go build carries this record.
 	info="$$(go version -m "$$dll")" || { echo "Error: $$dll is not the Go library."; exit 1; }
 	for want in GOOS=windows GOARCH=amd64 -buildmode=c-shared -tags=ts_omit_logtail; do
 		grep -qF -- "$$want" <<<"$$info" || { echo "Error: $$dll was not built with $$want."; exit 1; }

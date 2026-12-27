@@ -672,18 +672,12 @@ The Quark has at least one feature still in beta.
 
 **Notes:**
 
-- On iOS, Android, and Linux desktop (#4097), the app embeds its own userspace remote-access node (no root, TUN device,
-  or system install required). Signing in at home pairs the device automatically and heals itself when needed; signing
+- On iOS, Android, Linux, macOS, and Windows (#4097, #5676, #5677), the app embeds its own userspace remote-access node
+  (no root, TUN device, or system install required). Signing in at home pairs the device automatically and heals itself when needed; signing
   out stops the node and forgets the pairing (#3785). Both the connection sheet and **This device** on Settings › This
   device offer a switch that pauses or resumes remote access on this device only (worded **Remote access on this
-  phone** on mobile and **Remote access on this computer** on Linux and
-  Windows) alongside **Details for support**. A member
-  reaches it there too.
-- The macOS desktop app shows the same connection indicator, with no switch for remote access on this
-  computer and no pause banner. **This device** on Settings › This device says, once: remote access isn't available in
-  the desktop app yet, and at home Quark works as usual (#3779). Away from home it does not try the Quark's
-  private remote address. The macOS node is tracked in #5676. The exception is a Quark on the
-  household's own network (JN-ST-058): the computer reaches it through that network, so the switch is there.
+  phone** on mobile and **Remote access on this computer** on Linux, macOS and
+  Windows) alongside **Details for support**. A member reaches it there too.
 
 ---
 
@@ -1328,7 +1322,7 @@ home and away, on every platform; a member can run it.
 
 **Notes:** The download is `GET /api/v1/settings/remote-access/measure`, random bytes the app counts and throws away,
 stopped after 20 seconds on a slow connection. The route and the round trips inside remote access come from the device's
-own node, so a browser and the macOS app report the speed and the answer time only. This is the in-app form
+own node, so a browser reports the speed and the answer time only. This is the in-app form
 of the measurement in [remote-access-path.md](../remote-access-path.md) (#4469).
 
 ---
@@ -1375,7 +1369,7 @@ drive is named by its serial.
 
 ### JN-ST-055: Back up folders from a computer
 
-**Preconditions:** Logged in (JN-AUTH-002) in the Linux app, on Settings › This device. A folder with a few files in it,
+**Preconditions:** Logged in (JN-AUTH-002) in the Linux or macOS app, on Settings › This device. A folder with a few files in it,
 such as Documents.
 
 **Steps:**
@@ -1422,6 +1416,10 @@ such as Documents.
 - The whole home folder, a system or hidden folder, a folder that overlaps one already added, a Quark's own data and a
   network drive are refused, each with a sentence saying why.
 - A folder that is missing or can't be opened says so on its row, and the other folders are still backed up.
+- On a Mac the added folders are still backed up after Quark is started again. One that macOS no longer lets Quark open
+  offers **Choose this folder again** (`computer_backup_choose_again_<path>`). Choosing the same folder carries on with
+  it, and choosing another one says that it is a different folder.
+- On a Mac, files that are only in iCloud are not downloaded and not copied. The status card counts them.
 - The run stops when the Quark's drive has less than 10 GiB or a tenth of its space free, whichever is less. It asks
   first when the Quark already has a backup under this computer's name, and when this computer's whole backup is gone.
 - Renaming the computer renames its folder on the Quark and sends nothing again. A name another backup has is refused.
@@ -1434,7 +1432,8 @@ such as Documents.
 **Notes:** Backed by `ComputerBackupController`, `ComputerBackupFiles`, `ComputerBackupLedger`, `VerifiedUploader`,
 `ComputerBackupSection`, and the `quark_widgets` components `ComputerBackupPanel` and `ComputerBackupSkippedDialog`
 (#5574). `ComputerBackupScheduler`, `ComputerFolderWatcher` and `ComputerConditions` run it by itself while the app is
-open (#5575). The record of what was sent is on the computer, one file per Quark and account. At most 100,000 files are
+open (#5575). On a Mac, `MacComputerBackupFiles` and `ComputerFolderAccess` keep access to the folders, and
+`ComputerBackupChannel.swift` answers for macOS (#5683). The record of what was sent is on the computer, one file per Quark and account. At most 100,000 files are
 backed up from one computer.
 
 ### JN-ST-056: See whether a computer's folders are backed up
@@ -1483,7 +1482,8 @@ The id is the one phone backup uses for the install.
 
 ### JN-ST-057: Keep backing up with the window closed
 
-**Preconditions:** The Linux app backs up at least one folder (JN-ST-055), on a desktop other than the quark-de session.
+**Preconditions:** The Linux app backs up at least one folder (JN-ST-055), on a desktop other than the quark-de session, or
+the macOS app does, on macOS 13 or later.
 
 **Steps:**
 
@@ -1511,10 +1511,12 @@ The id is the one phone backup uses for the install.
 - An AppImage that was moved or updated starts at login again once Quark has been opened from its new place. Opening a
   new version while the old one runs without a window makes the old one exit.
 - In the quark-de session the switch is not shown and closing the window behaves as before.
+- On a Mac there is no notice. The Dock icon stays, a click on it shows the window, and **Quit** there or in the menu ends
+  Quark. macOS lists Quark under its login items, and one turned off there stays off. On macOS 12 the switch is not shown.
 
 **Notes:** Backed by `ComputerBackgroundController`, `ComputerBackground` and the Linux runner's `my_application.cc`
 (#5578). The start-at-login entry is `org.autobutler.quark.desktop` in `$XDG_CONFIG_HOME/autostart`, or
-`~/.config/autostart`.
+`~/.config/autostart`. On a Mac it is an `SMAppService` login item (#5683).
 
 ### JN-ST-058: Switch the connection service
 

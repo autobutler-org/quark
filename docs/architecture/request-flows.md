@@ -79,7 +79,7 @@ cut off mid-file is resumed by the next run from the offset `GET /files/upload-s
 waits for `ConnectionController.whenSettled`, and one that ended out of reach or waiting for Wi-Fi starts again when
 the connection turns to home or remote, or Wi-Fi returns, while the app is on screen (#5564).
 
-The Linux app sends the folders a person chooses the same way (#5574). `ComputerBackupController` runs when
+The Linux and macOS apps send the folders a person chooses the same way (#5574). `ComputerBackupController` runs when
 **Back up now** is pressed, and when `ComputerBackupScheduler` says so (#5575): at start, after waking, every 6 hours,
 and for the paths `ComputerFolderWatcher` reports, once they have been left alone. A run lists the folders or just those
 paths, skips what its ledger on the computer holds with the same size and time, and hashes the rest. It asks

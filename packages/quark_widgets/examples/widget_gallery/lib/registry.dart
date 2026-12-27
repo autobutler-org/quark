@@ -10433,8 +10433,19 @@ final List<GalleryEntry> registry = [
                 "This folder can't be found. If it is on a drive, plug the "
                 'drive in. The copies on your Quark are safe.',
           ),
+          ComputerBackupFolderItem(
+            id: '/Users/ada/Downloads',
+            name: 'Downloads',
+            path: '/Users/ada/Downloads',
+            note:
+                "Quark isn't allowed to open this folder. The copies on your "
+                'Quark are safe.',
+            canChooseAgain: true,
+          ),
         ],
         onRemoveFolder: (id) => log('ComputerBackupPanel.onRemoveFolder($id)'),
+        onChooseFolderAgain: (id) =>
+            log('ComputerBackupPanel.onChooseFolderAgain($id)'),
         shortcuts: const {'downloads': 'Downloads'},
         onAddFolder: (id) => log('ComputerBackupPanel.onAddFolder($id)'),
         computerName: 'Ada-Laptop',

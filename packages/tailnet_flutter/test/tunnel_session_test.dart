@@ -151,16 +151,6 @@ void main() {
     );
   }
 
-  test('names a computer for its system in the device list', () {
-    final prefix = Platform.isLinux || Platform.isWindows
-        ? Platform.operatingSystem
-        : 'phone';
-    expect(
-      TunnelSessionManager.defaultHostname(),
-      matches('^$prefix-[0-9a-f]{8}\$'),
-    );
-  });
-
   test(
     'isolates stateDir and tunnel.json per Quark and stops prior node',
     () async {
@@ -514,6 +504,18 @@ void main() {
       );
     },
   );
+
+  test('names a new node after the kind of device it is on', () {
+    final prefix = Platform.isMacOS
+        ? 'mac'
+        : Platform.isLinux || Platform.isWindows
+        ? Platform.operatingSystem
+        : 'phone';
+    expect(
+      TunnelSessionManager.defaultHostname(),
+      matches(RegExp('^$prefix-[0-9a-f]{8}\$')),
+    );
+  });
 
   test(
     'enforces 0700 directory and 0600 tunnel.json permissions on POSIX',
