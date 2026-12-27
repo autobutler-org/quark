@@ -697,4 +697,38 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testLargeText('the time and counts stay inside their row', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      QuarkChannelList(
+        serverName: 'Home',
+        channels: [
+          ChatChannelItem(
+            id: 'family',
+            name: 'family',
+            unreadCount: 12,
+            mentionCount: 2,
+            lastActivity: DateTime.now(),
+          ),
+        ],
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    final row = tester.getRect(
+      find.byKey(const ValueKey('channel_tile_family')),
+    );
+    for (final part in ['time', 'unread', 'mention']) {
+      final rect = tester.getRect(
+        find.byKey(ValueKey('channel_${part}_family')),
+      );
+      expect(rect.top, greaterThanOrEqualTo(row.top), reason: part);
+      expect(rect.bottom, lessThanOrEqualTo(row.bottom), reason: part);
+    }
+  });
 }

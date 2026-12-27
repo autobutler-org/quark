@@ -42,15 +42,21 @@ class TrashedPhotoTile extends StatelessWidget {
   /// Deletes the photo for good. Null disables the button.
   final VoidCallback? onDeleteForever;
 
-  /// How tall the labels under the thumbnail are, which a grid adds to the
-  /// cell's width to size the cell.
-  static const double labelsHeight = 40;
+  static const double _labelSize = 11;
+
+  /// How tall the labels under the thumbnail are at the text size in
+  /// [context], which a grid adds to the cell's width to size the cell.
+  static double labelsHeight(BuildContext context) =>
+      40 * MediaQuery.textScalerOf(context).scale(_labelSize) / _labelSize;
 
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-    final muted = TextStyle(fontSize: 11, color: tokens.mutedForeground);
+    final muted = TextStyle(
+      fontSize: _labelSize,
+      color: tokens.mutedForeground,
+    );
     final daysLeft = photo.daysLeftLabel;
     // The buttons sit on the photo, so a scrim keeps them readable over a
     // bright one.
@@ -106,7 +112,7 @@ class TrashedPhotoTile extends StatelessWidget {
           ),
         ),
         SizedBox(
-          height: labelsHeight,
+          height: labelsHeight(context),
           child: Padding(
             padding: EdgeInsets.only(top: tokens.spacingXs),
             child: Column(

@@ -37,43 +37,66 @@ class PendingRequestRow extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = QuarkTokens.of(context);
 
-    return ListTile(
+    return ConstrainedBox(
       key: ValueKey('request_row_$username'),
-      contentPadding: EdgeInsets.zero,
-      minTileHeight: kMinInteractiveDimension,
-      minVerticalPadding: tokens.spacingSm,
-      horizontalTitleGap: tokens.spacingSm,
-      titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
-        fontWeight: FontWeight.w500,
-      ),
-      leading: const Icon(QuarkIcons.person_outline),
-      title: Text(username, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        'Waiting for approval',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: tokens.mutedForeground,
-        ),
-      ),
-      trailing: isBusy
-          ? const QuarkLoader(size: 24)
-          : Row(
+      constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: tokens.spacingSm),
+        // The buttons drop under the name when both don't fit, so an admin
+        // always reads who they are letting in.
+        child: OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          spacing: tokens.spacingSm,
+          overflowSpacing: tokens.spacingXs,
+          children: [
+            Row(
               mainAxisSize: MainAxisSize.min,
+              spacing: tokens.spacingSm,
               children: [
-                TextButton(
-                  key: ValueKey('request_deny_$username'),
-                  onPressed: onDeny,
-                  child: const Text('Deny'),
-                ),
-                SizedBox(width: tokens.spacingXs),
-                FilledButton(
-                  key: ValueKey('request_approve_$username'),
-                  onPressed: onApprove,
-                  child: const Text('Approve'),
+                const Icon(QuarkIcons.person_outline),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        username,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        'Waiting for approval',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.mutedForeground,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
+            if (isBusy)
+              const QuarkLoader(size: 24)
+            else
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: tokens.spacingXs,
+                children: [
+                  TextButton(
+                    key: ValueKey('request_deny_$username'),
+                    onPressed: onDeny,
+                    child: const Text('Deny'),
+                  ),
+                  FilledButton(
+                    key: ValueKey('request_approve_$username'),
+                    onPressed: onApprove,
+                    child: const Text('Approve'),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

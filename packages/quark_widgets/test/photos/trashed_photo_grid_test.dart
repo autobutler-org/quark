@@ -120,4 +120,13 @@ void main() {
       findsNothing,
     );
   });
+
+  testLargeText('the days under each photo are not cut off', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(tester, grid(), size: size);
+
+    expect(tester.takeException(), isNull);
+  });
 }
