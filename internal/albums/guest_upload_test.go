@@ -236,7 +236,8 @@ func TestGuestUpload_CreateUploadAttributeAndSummarize(t *testing.T) {
 	if !strings.Contains(body, "Add photos to Grandma&#39;s birthday") {
 		t.Errorf("page missing album title heading: %s", body)
 	}
-	if strings.Contains(body, "users/bob") || strings.Contains(body, "bob") {
+	// The page holds its own random token, which can spell "bob" by chance.
+	if strings.Contains(strings.ReplaceAll(body, token, ""), "bob") {
 		t.Errorf("page leaked owner path or username")
 	}
 	if got := pageW.Header().Get("Cache-Control"); got != "no-store" {
