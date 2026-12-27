@@ -75,12 +75,13 @@ commands. `make help` lists everything; these are the ones that matter day to da
 | `make watch/backend/secure`     | backend with hot reload, HTTPS on `:443`, self-signed                        |
 | `make serve/frontend`           | Flutter web dev server                                                       |
 
-`test/unit/frontend` takes three optional variables, all empty by default: `FLUTTER_TEST_CONCURRENCY=<n>` for
-every suite, and `TOTAL_SHARDS=<n> SHARD_INDEX=<i>` to run one slice of the app and `quark_widgets` suites. A
-fourth, `FRONTEND_SUITE_JOBS=<n>` (default 1), sets how many suites run at once: each suite already uses every
-core, so running them all together mostly costs RAM (#2931). Its halves are also targets of their own:
-`test/unit/frontend/app` and `test/unit/frontend/packages`, and so is each package:
-`test/unit/frontend/packages/<pkg>`.
+`test/unit/frontend` takes optional variables: `FLUTTER_TEST_CONCURRENCY=<n>` for every suite, and
+`TOTAL_SHARDS=<n> SHARD_INDEX=<i>` to run one slice of the app and `quark_widgets` suites.
+`FRONTEND_TEST_PARTS=<n>` (default 1) splits each of those two over that many `flutter test` processes side by
+side, each with its own one-core compiler (#5653). `FRONTEND_SUITE_JOBS=<n>` (default 1) sets how many suites run
+at once. Both cost RAM (#2931), and both take `auto`, which fits the count to the machine; CI uses it. Its
+halves are also targets of their own: `test/unit/frontend/app` and `test/unit/frontend/packages`, and so is each
+package: `test/unit/frontend/packages/<pkg>`.
 
 GNU make is required. On macOS the system `make` is BSD make and cannot read this Makefile — use `gmake`, which
 is what `git/hooks/pre-commit` does.

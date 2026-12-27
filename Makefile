@@ -1642,37 +1642,46 @@ check/backend/race-shards: ## Check every backend package is in a race shard (TO
 #   FRONTEND_SUITE_JOBS      suites run side by side by test/unit/frontend (default 1).
 #                            One at a time peaked at 3.4 GB against 5.5 GB for all
 #                            six together, for 11% more wall time (#2931).
+#                            test/unit/frontend/packages/unsplit defaults to auto.
+#   FRONTEND_TEST_PARTS      `flutter test` processes the app and quark_widgets suites
+#                            are each split over (default 1). Each has a compiler of
+#                            its own, which is one core's work (#5653).
 #   FLUTTER_TEST_CONCURRENCY test files per suite run in parallel (default 2; set it
 #                            empty, FLUTTER_TEST_CONCURRENCY=, for the runner's own
-#                            default of one per core).
+#                            default, from the core count).
+# The first two take "auto", which fits the count to the machine's CPUs and memory.
 # TOTAL_SHARDS and SHARD_INDEX (0-based) split the app and quark_widgets suites, by file.
-FRONTEND_SUITE_JOBS ?= 1
+FRONTEND_SUITE_JOBS ?=
+FRONTEND_TEST_PARTS ?= 1
 FLUTTER_TEST_CONCURRENCY ?= 2
 TOTAL_SHARDS ?=
 SHARD_INDEX ?=
+FRONTEND_SHARD := ./scripts/frontend-test-shard.bash
+# $(call FRONTEND_SPLIT_TEST,<suite>) runs a suite, or its shard, in FRONTEND_TEST_PARTS parts.
+FRONTEND_SPLIT_TEST = $(FRONTEND_SHARD) run $(1) "$(or $(TOTAL_SHARDS),1)" "$(or $(SHARD_INDEX),0)" "$(FRONTEND_TEST_PARTS)" \
+	$(if $(FLUTTER_TEST_CONCURRENCY),--concurrency=$(FLUTTER_TEST_CONCURRENCY))
 # Every package with a test/ directory, so a new package is picked up on its own.
 FRONTEND_PACKAGE_TESTS := $(patsubst packages/%/test,test/unit/frontend/packages/%,$(wildcard packages/*/test))
 
 .PHONY: test/unit/frontend
-test/unit/frontend: generate/frontend ## Run unit tests for frontend (optional FRONTEND_SUITE_JOBS=<n> FLUTTER_TEST_CONCURRENCY=<n>)
+test/unit/frontend: generate/frontend ## Run unit tests for frontend (optional FRONTEND_SUITE_JOBS=<n> FRONTEND_TEST_PARTS=<n> FLUTTER_TEST_CONCURRENCY=<n>)
 	# generate/frontend finishes first; the suites then run FRONTEND_SUITE_JOBS at a
 	# time whatever -j the caller passed. --output-sync keeps each suite's output in
 	# one block.
-	$(MAKE) -j$(FRONTEND_SUITE_JOBS) --output-sync=target test/unit/frontend/app test/unit/frontend/packages
+	jobs="$$($(FRONTEND_SHARD) jobs "$(or $(FRONTEND_SUITE_JOBS),1)")"
+	$(MAKE) -j"$$jobs" --output-sync=target test/unit/frontend/app test/unit/frontend/packages
 
 .PHONY: test/unit/frontend/app
-test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i>)
+test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i> FRONTEND_TEST_PARTS=<n>)
 	echo "Testing Quark frontend..."
 	# A shard is a slice of the test files. `flutter test --total-shards` slices the
 	# tests inside each file, so every shard still compiled and loaded all of them (#3075).
-	$(if $(TOTAL_SHARDS),shard_files="$$(./scripts/frontend-test-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
-	flutter test \
-		$(if $(FLUTTER_TEST_CONCURRENCY),--concurrency=$(FLUTTER_TEST_CONCURRENCY)) \
-		$${shard_files:-}
+	$(call FRONTEND_SPLIT_TEST,app)
 
 .PHONY: check/frontend/test-shards
 check/frontend/test-shards: ## Check CI's frontend test legs cover every test file and package exactly once
-	MAKE="$(MAKE)" ./scripts/frontend-test-shard.bash check
+	./scripts/frontend-test-shard-test.bash
+	MAKE="$(MAKE)" $(FRONTEND_SHARD) check
 
 .PHONY: check/frontend/web/offline
 check/frontend/web/offline: ## Check the embedded web build loads nothing from Google (CanvasKit, fonts)
@@ -1688,14 +1697,24 @@ test/unit/frontend/packages: $(FRONTEND_PACKAGE_TESTS) ## Run unit tests for eve
 
 # quark_widgets takes most of the packages' time, so CI splits it over legs of its
 # own and runs the rest in this one (#5394).
+FRONTEND_UNSPLIT_PACKAGE_TESTS := $(filter-out %/quark_widgets,$(FRONTEND_PACKAGE_TESTS))
+
 .PHONY: test/unit/frontend/packages/unsplit
-test/unit/frontend/packages/unsplit: $(filter-out %/quark_widgets,$(FRONTEND_PACKAGE_TESTS)) ## Run unit tests for every package but quark_widgets
+test/unit/frontend/packages/unsplit: ## Run unit tests for every package but quark_widgets, side by side (optional FRONTEND_SUITE_JOBS=<n>)
+	# --keep-going so one package's failure does not hide another's.
+	jobs="$$($(FRONTEND_SHARD) jobs "$(or $(FRONTEND_SUITE_JOBS),auto)")"
+	$(MAKE) -j"$$jobs" --output-sync=target --keep-going $(FRONTEND_UNSPLIT_PACKAGE_TESTS)
 
 .PHONY: $(FRONTEND_PACKAGE_TESTS)
-$(FRONTEND_PACKAGE_TESTS): test/unit/frontend/packages/%:
+$(FRONTEND_UNSPLIT_PACKAGE_TESTS): test/unit/frontend/packages/%:
 	echo "Testing packages/$*..."
-	$(if $(and $(TOTAL_SHARDS),$(filter quark_widgets,$*)),shard_files="$$(./scripts/frontend-test-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)" "$*")")
-	$(MAKE) -C packages/$* test/unit FLUTTER_TEST_CONCURRENCY=$(FLUTTER_TEST_CONCURRENCY) TEST_FILES="$${shard_files//$$'\n'/ }"
+	$(MAKE) -C packages/$* test/unit FLUTTER_TEST_CONCURRENCY=$(FLUTTER_TEST_CONCURRENCY)
+
+# No recursive make in this recipe: make would run it even under -n, which is how
+# check/frontend/test-shards reads what a leg runs.
+test/unit/frontend/packages/quark_widgets:
+	echo "Testing packages/quark_widgets..."
+	$(call FRONTEND_SPLIT_TEST,quark_widgets)
 
 .PHONY: test/chaos
 test/chaos: ## Run API stress/chaos suite against a running backend (QUARK_BASE_URL)
