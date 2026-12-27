@@ -1,8 +1,9 @@
+import 'package:data_table/data_sheet.dart';
+import 'package:data_table/data_table.dart';
 import 'package:data_table/src/data_sheet/cell/heading/heading_cells.dart';
-import 'package:data_table/src/data_sheet/cell_range.dart';
-import 'package:data_table/src/data_sheet/data_sheet_controller.dart';
-import 'package:data_table/src/models/data_cell.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide DataCell, DataRow, DataTable;
 
 import '../support/sheet.dart';
 
@@ -11,12 +12,21 @@ List<List<String>> _values(DataSheetController c) => [
     [for (var col = 0; col < c.colCount; col++) c.cellAt(r, col).value],
 ];
 
+DataSheetController _make(List<List<String>> values) {
+  final c = sheetOf(values);
+  addTearDown(c.dispose);
+  return c;
+}
+
 /// A 3x3 sheet of `a`..`i`, row by row.
 DataSheetController _grid() => sheetOf([
   ['a', 'b', 'c'],
   ['d', 'e', 'f'],
   ['g', 'h', 'i'],
 ]);
+
+CellRange _range(int top, int left, int bottom, int right) =>
+    CellRange(top: top, left: left, bottom: bottom, right: right);
 
 void main() {
   group('DataSheetController', () {
@@ -591,5 +601,542 @@ void main() {
         c.dispose();
       });
     });
+  });
+
+  group('TSV', () {
+    test('rangeToTsv joins cells with tabs and rows with newlines', () {
+      final c = _make([
+        ['a', 'b', 'c'],
+        ['d', 'e', 'f'],
+      ]);
+      expect(c.rangeToTsv(_range(0, 1, 1, 2)), 'b\tc\ne\tf');
+    });
+
+    test('rangeToTsv defaults to the selected range', () {
+      final c = _make([
+        ['a', 'b'],
+        ['c', 'd'],
+      ]);
+      c.selection.selectRange(1, 0, 1, 1);
+      expect(c.rangeToTsv(), 'c\td');
+    });
+
+    test('rangeToTsv quotes tabs, newlines and quotes the way Sheets does', () {
+      final c = _make([
+        ['tab\there', 'line\nbreak', 'say "hi"', 'plain'],
+      ]);
+      expect(
+        c.rangeToTsv(_range(0, 0, 0, 3)),
+        '"tab\there"\t"line\nbreak"\t"say ""hi"""\tplain',
+      );
+    });
+
+    test('formulas copy as their text, not their value', () {
+      final c = _make([
+        ['1', '=A1+1'],
+      ]);
+      expect(c.displayValueAt(0, 1), '2');
+      expect(c.rangeToTsv(_range(0, 0, 0, 1)), '1\t=A1+1');
+    });
+
+    test('parseTsv reads quoted fields, CRLF and a trailing newline', () {
+      expect(
+        DataSheetController.parseTsv(
+          '"tab\there"\t"line\r\nbreak"\t"say ""hi"""\r\nx\t\ty\r\n',
+        ),
+        [
+          ['tab\there', 'line\r\nbreak', 'say "hi"'],
+          ['x', '', 'y'],
+        ],
+      );
+    });
+
+    test('parseTsv keeps a quote inside an unquoted field literally', () {
+      expect(DataSheetController.parseTsv('5" pipe\tok'), [
+        ['5" pipe', 'ok'],
+      ]);
+    });
+
+    test('parseTsv pads ragged rows to the widest', () {
+      expect(DataSheetController.parseTsv('a\tb\tc\nd'), [
+        ['a', 'b', 'c'],
+        ['d', '', ''],
+      ]);
+    });
+
+    test('copy then paste round-trips awkward values', () {
+      final values = [
+        ['tab\there', 'line\nbreak'],
+        ['say "hi"', '"quoted"'],
+        ['', '=SUM(A1:B1)'],
+      ];
+      final src = _make(values);
+      final tsv = src.rangeToTsv(_range(0, 0, 2, 1));
+      expect(DataSheetController.parseTsv(tsv), values);
+
+      final dst = _make([
+        ['', ''],
+        ['', ''],
+        ['', ''],
+      ]);
+      dst.pasteTsv(tsv, _range(0, 0, 0, 0));
+      expect(_values(dst), values);
+    });
+  });
+
+  group('pasteTsv', () {
+    test('a block larger than the selection expands from its top-left', () {
+      final c = _make([
+        ['', '', ''],
+        ['', '', ''],
+        ['', '', ''],
+      ]);
+      c.pasteTsv('1\t2\n3\t4', _range(1, 1, 1, 1));
+      expect(_values(c), [
+        ['', '', ''],
+        ['', '1', '2'],
+        ['', '3', '4'],
+      ]);
+      expect(c.selection.range, _range(1, 1, 2, 2));
+    });
+
+    test('grows the sheet when the block runs past its edge', () {
+      final c = _make([
+        ['x', 'y'],
+        ['z', 'w'],
+      ]);
+      c.pasteTsv('1\t2\t3\n4\t5\t6', _range(1, 1, 1, 1));
+      expect(c.rowCount, 3);
+      expect(c.colCount, 4);
+      expect(c.columnWidths.length, 4);
+      expect(c.rowHeights.length, 3);
+      expect(_values(c), [
+        ['x', 'y', '', ''],
+        ['z', '1', '2', '3'],
+        ['', '4', '5', '6'],
+      ]);
+    });
+
+    test('a single value fills the whole selected range', () {
+      final c = _make([
+        ['a', 'b', 'c'],
+        ['d', 'e', 'f'],
+      ]);
+      c.pasteTsv('z', _range(0, 0, 1, 1));
+      expect(_values(c), [
+        ['z', 'z', 'c'],
+        ['z', 'z', 'f'],
+      ]);
+      expect(c.selection.range, _range(0, 0, 1, 1));
+    });
+
+    test('a block tiles a range that is a multiple of its size', () {
+      final c = _make([
+        ['', '', '', ''],
+        ['', '', '', ''],
+      ]);
+      c.pasteTsv('1\t2', _range(0, 0, 1, 3));
+      expect(_values(c), [
+        ['1', '2', '1', '2'],
+        ['1', '2', '1', '2'],
+      ]);
+    });
+
+    test('a block that does not divide the range pastes once', () {
+      final c = _make([
+        ['', '', ''],
+        ['', '', ''],
+      ]);
+      c.pasteTsv('1\t2', _range(0, 0, 1, 2));
+      expect(_values(c), [
+        ['1', '2', ''],
+        ['', '', ''],
+      ]);
+    });
+
+    test('pasted formulas evaluate', () {
+      final c = _make([
+        ['2', ''],
+      ]);
+      c.pasteTsv('=A1*3', _range(0, 1, 0, 1));
+      expect(c.displayValueAt(0, 1), '6');
+    });
+
+    test('is one undo step, including growth', () {
+      final c = _make([
+        ['a'],
+      ]);
+      c.pasteTsv('1\t2\n3\t4', _range(0, 0, 0, 0));
+      expect(c.rowCount, 2);
+      c.undo();
+      expect(_values(c), [
+        ['a'],
+      ]);
+      expect(c.canUndo, false);
+      c.redo();
+      expect(_values(c), [
+        ['1', '2'],
+        ['3', '4'],
+      ]);
+    });
+
+    test('empty text and no selection are no-ops', () {
+      final c = _make([
+        ['a'],
+      ]);
+      c.pasteTsv('', _range(0, 0, 0, 0));
+      c.pasteTsv('x');
+      expect(_values(c), [
+        ['a'],
+      ]);
+      expect(c.canUndo, false);
+    });
+  });
+
+  group('clearRange', () {
+    test('empties every cell in the range as one undo step', () {
+      final c = _make([
+        ['a', 'b', 'c'],
+        ['d', 'e', 'f'],
+      ]);
+      c.clearRange(_range(0, 1, 1, 2));
+      expect(_values(c), [
+        ['a', '', ''],
+        ['d', '', ''],
+      ]);
+      c.undo();
+      expect(_values(c), [
+        ['a', 'b', 'c'],
+        ['d', 'e', 'f'],
+      ]);
+      expect(c.canUndo, false);
+    });
+  });
+
+  group('fill across a range', () {
+    test('fill down copies the top row through the range', () {
+      final c = _make([
+        ['1', '=A1', 'x'],
+        ['', '', 'y'],
+        ['', '', 'z'],
+        ['k', 'k', 'k'],
+      ]);
+      c.fillDownRange(_range(0, 0, 2, 1));
+      expect(_values(c), [
+        ['1', '=A1', 'x'],
+        ['1', '=A1', 'y'],
+        ['1', '=A1', 'z'],
+        ['k', 'k', 'k'],
+      ]);
+      c.undo();
+      expect(c.cellAt(1, 0).value, '');
+      expect(c.canUndo, false);
+    });
+
+    test('fill right copies the left column through the range', () {
+      final c = _make([
+        ['a', '', '', 'k'],
+        ['b', '', '', 'k'],
+      ]);
+      c.fillRightRange(_range(0, 0, 1, 2));
+      expect(_values(c), [
+        ['a', 'a', 'a', 'k'],
+        ['b', 'b', 'b', 'k'],
+      ]);
+    });
+
+    test('a one-row range fills each column to the bottom of the sheet', () {
+      final c = _make([
+        ['a', 'b', 'c'],
+        ['', '', ''],
+        ['', '', ''],
+      ]);
+      c.fillDownRange(_range(0, 0, 0, 1));
+      expect(_values(c), [
+        ['a', 'b', 'c'],
+        ['a', 'b', ''],
+        ['a', 'b', ''],
+      ]);
+    });
+  });
+
+  group('deleting a range inside the frozen band', () {
+    test('rows shrink the band by how many frozen rows went', () {
+      final c = DataSheetController.fromTable(
+        DataTable(List.generate(6, (r) => DataRow([DataCell('$r')]))),
+        frozenRows: 3,
+      );
+      addTearDown(c.dispose);
+      c.deleteRowAt(2, count: 3);
+      expect(c.frozenRows, 2);
+      c.deleteRowAt(0, count: 1);
+      expect(c.frozenRows, 1);
+    });
+
+    test('columns shrink the band by how many frozen columns went', () {
+      final c = DataSheetController.fromTable(
+        DataTable([DataRow(List.generate(6, (i) => DataCell('$i')))]),
+        frozenColumns: 2,
+      );
+      addTearDown(c.dispose);
+      c.deleteColumnAt(0, count: 4);
+      expect(c.frozenColumns, 0);
+      expect(c.colCount, 2);
+    });
+  });
+
+  // Read-only mode on [DataSheet] (#3272): selection, keyboard navigation, and
+  // copy continue to work while every cell edit, mutating shortcut, and
+  // formula-bar edit is blocked and invokes no change callbacks.
+  group('read-only mode', () {
+    Future<
+      ({
+        DataTable table,
+        DataSheetController controller,
+        List<String> copied,
+        List<String> callbacks,
+      })
+    >
+    pumpReadOnlySheet(
+      WidgetTester tester, {
+      List<List<String>>? values,
+      bool showFormulaBar = true,
+      bool phoneLayout = false,
+      String clipboardReadValue = 'PASTED',
+      Size size = wide,
+    }) async {
+      setSheetSize(tester, size);
+      final table = tableOf(
+        values ??
+            const [
+              ['Name', 'Amount', 'Notes'],
+              ['Rent', '1200', 'Monthly'],
+              ['Food', '450', 'Groceries'],
+            ],
+      );
+      final controller = DataSheetController.fromTable(table);
+      addTearDown(controller.dispose);
+      final copied = <String>[];
+      final callbacks = <String>[];
+      final clipboard = DataSheetClipboard(
+        read: () async => clipboardReadValue,
+        write: (text) async => copied.add(text),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DataSheet(
+              table: table,
+              controller: controller,
+              readOnly: true,
+              showFormulaBar: showFormulaBar,
+              phoneLayout: phoneLayout,
+              clipboard: clipboard,
+              beforeCellValueChanged: (value, r, c) {
+                callbacks.add('before:$r,$c=$value');
+                return true;
+              },
+              afterCellValueChanged: (value, r, c, accepted) {
+                callbacks.add('after:$r,$c=$value:$accepted');
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (
+        table: table,
+        controller: controller,
+        copied: copied,
+        callbacks: callbacks,
+      );
+    }
+
+    test('DataSheet.unnamed accepts readOnly and defaults to false', () {
+      expect(DataSheet.unnamed().readOnly, isFalse);
+      expect(DataSheet.unnamed(readOnly: true).readOnly, isTrue);
+    });
+
+    testWidgets('tapping a cell selects it; tapping again does not edit', (
+      tester,
+    ) async {
+      final s = await pumpReadOnlySheet(tester);
+
+      await tester.tap(cellAt(1, 0));
+      await tester.pump();
+      expect(s.controller.selection.highlightedRow, 1);
+      expect(s.controller.selection.highlightedCol, 0);
+      expect(s.controller.selection.hasActiveCell, isFalse);
+
+      // Second tap on the highlighted cell would enter edit mode in an editable
+      // sheet; in read-only mode it stays highlighted without opening an editor.
+      await tester.tap(cellAt(1, 0));
+      await tester.pump();
+      expect(s.controller.selection.highlightedRow, 1);
+      expect(s.controller.selection.highlightedCol, 0);
+      expect(s.controller.selection.hasActiveCell, isFalse);
+      expect(s.callbacks, isEmpty);
+    });
+
+    testWidgets(
+      'typing, Enter, F2, and Delete do not edit or invoke change callbacks',
+      (tester) async {
+        final s = await pumpReadOnlySheet(tester);
+
+        await tester.tap(cellAt(1, 0));
+        await tester.pump();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.pump();
+
+        expect(s.controller.selection.hasActiveCell, isFalse);
+        expect(s.controller.cellAt(1, 0).value, 'Rent');
+        expect(s.callbacks, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'paste, cut, fill, undo/redo, and row/column shortcuts do nothing',
+      (tester) async {
+        final s = await pumpReadOnlySheet(tester);
+
+        await tester.tap(cellAt(1, 0));
+        await tester.pump();
+        // Extend selection to (2, 1) so fill down/right and clear have a range.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+
+        Future<void> ctrl(LogicalKeyboardKey key) async {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(key);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await tester.pump();
+        }
+
+        await ctrl(LogicalKeyboardKey.keyV); // paste
+        await ctrl(LogicalKeyboardKey.keyX); // cut
+        await ctrl(LogicalKeyboardKey.keyD); // fill down
+        await ctrl(LogicalKeyboardKey.keyR); // fill right
+        await ctrl(LogicalKeyboardKey.keyZ); // undo
+        await ctrl(LogicalKeyboardKey.keyY); // redo
+
+        // Insert / delete row & column (Ctrl+Shift+Plus / Minus / Alt variants).
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+        await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+
+        expect(s.controller.rowCount, 3);
+        expect(s.controller.colCount, 3);
+        expect(s.controller.cellAt(1, 0).value, 'Rent');
+        expect(s.controller.cellAt(1, 1).value, '1200');
+        expect(s.controller.cellAt(2, 0).value, 'Food');
+        expect(s.controller.cellAt(2, 1).value, '450');
+        expect(s.copied, isEmpty);
+        expect(s.callbacks, isEmpty);
+      },
+    );
+
+    testWidgets('selection, navigation, and copy work in read-only mode', (
+      tester,
+    ) async {
+      final s = await pumpReadOnlySheet(tester);
+
+      await tester.tap(cellAt(1, 0));
+      await tester.pump();
+
+      // Arrow navigation.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(s.controller.selection.highlightedRow, 1);
+      expect(s.controller.selection.highlightedCol, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(s.controller.selection.highlightedRow, 2);
+      expect(s.controller.selection.highlightedCol, 1);
+
+      // Tab / Shift+Tab navigation.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(s.controller.selection.highlightedCol, 2);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(s.controller.selection.highlightedCol, 1);
+
+      // Extend selection and copy (Ctrl+C).
+      await tester.tap(cellAt(1, 0));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      expect(s.copied, ['Rent\t1200']);
+      expect(s.callbacks, isEmpty);
+
+      // Escape clears selection.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(s.controller.selection.hasHighlight, isFalse);
+    });
+
+    testWidgets(
+      'formula bar shows selected cell value read-only without accepting input',
+      (tester) async {
+        final s = await pumpReadOnlySheet(tester, showFormulaBar: true);
+
+        await tester.tap(cellAt(1, 1));
+        await tester.pump();
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('data_sheet_name_box')))
+              .data,
+          'B2',
+        );
+        final fieldFinder = find.byKey(
+          const ValueKey('data_sheet_formula_field'),
+        );
+        final field = tester.widget<TextField>(fieldFinder);
+        expect(field.readOnly, isTrue);
+        expect(field.controller?.text, '1200');
+
+        // Focusing or tapping the formula bar must not enter edit mode or
+        // mutate the cell when unfocused.
+        await tester.tap(fieldFinder);
+        await tester.pump();
+        expect(s.controller.selection.hasActiveCell, isFalse);
+
+        await tester.enterText(fieldFinder, '9999');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+
+        // Move to another cell — formula bar updates and B2 is untouched.
+        await tester.tap(cellAt(2, 0));
+        await tester.pump();
+        expect(s.controller.cellAt(1, 1).value, '1200');
+        expect(tester.widget<TextField>(fieldFinder).controller?.text, 'Food');
+        expect(s.callbacks, isEmpty);
+      },
+    );
   });
 }
