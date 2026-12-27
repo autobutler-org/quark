@@ -292,6 +292,7 @@ func TestRemoteAccess_MultiInstance(t *testing.T) {
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodPost, "/api/v1/settings/remote-access", `{}`},
 		{http.MethodDelete, "/api/v1/settings/remote-access", ``},
+		{http.MethodPut, "/api/v1/settings/remote-access/config", `{"mode":"autobutler"}`},
 		{http.MethodPost, "/api/v1/settings/remote-access/devices", ``},
 		{http.MethodGet, "/api/v1/settings/remote-access/paths", ``},
 	} {

@@ -2148,6 +2148,9 @@ type Querier interface {
 	// how many words that phrase had, as the client said, 0 when it did not (#3183).
 	SetRecoveryKey(ctx context.Context, arg SetRecoveryKeyParams) error
 	SetSetting(ctx context.Context, arg SetSettingParams) error
+	// Writes several settings in one statement, so a reader never sees half of a
+	// change. entries is a JSON object of setting key to the setting's JSON text.
+	SetSettings(ctx context.Context, entries string) error
 	// SetUploadSessionState toggles an active session between uploading and
 	// committing.
 	SetUploadSessionState(ctx context.Context, arg SetUploadSessionStateParams) error

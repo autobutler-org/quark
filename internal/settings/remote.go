@@ -35,6 +35,10 @@ const errKeyRejected = "the tailnet rejected the auth key, or it expired"
 type Manager struct {
 	settings *settingsutil.Store
 
+	// switchMu makes turning remote access on, off or over to another
+	// connection service one step at a time. It is taken before mu.
+	switchMu sync.Mutex
+
 	mu sync.Mutex
 	// socketPath overrides QUARK_TAILSCALE_SOCKET and defaultTailscaleSocket
 	// when non-empty.
@@ -127,23 +131,44 @@ func DeriveAccessState(enabled, enrolled bool) AccessState {
 	return AccessState{On: true}
 }
 
-// Enrolled reports whether setup stored a household credential. That
-// credential is what enrollment writes, and what a Quark enabled before
-// households, or with a key an admin supplied, does not have.
+// Enrolled reports whether an admin's setup joined this Quark to a tailnet:
+// it stored a household credential, or it signed in with an admin's own key or
+// login, whose credential tailscaled keeps (#5656).
 func (m *Manager) Enrolled() bool {
 	if m == nil {
 		return false
 	}
-	household, token := m.settings.GetHousehold()
-	return household != "" && token != ""
+	if m.settings.GetRemoteAccessConfig().AuthMode == settingsutil.RemoteAccessAuthManual {
+		return true
+	}
+	household, _ := m.household()
+	return household != ""
+}
+
+// household is the credential of the household the node is in, or two empty
+// strings when it has none: before enrollment, and when it signed in with an
+// admin's own key, which could belong to any household.
+func (m *Manager) household() (household, token string) {
+	if m.settings.GetRemoteAccessConfig().AuthMode == settingsutil.RemoteAccessAuthManual {
+		return "", ""
+	}
+	household, token = m.settings.GetHousehold()
+	if household == "" || token == "" {
+		return "", ""
+	}
+	return household, token
 }
 
 // CanPairDevices reports whether a phone could be given a key to join: the
-// Quark enrolled into a household on our coordination service, rather than a
-// tailnet the user runs (#1810), where it cannot mint keys. It says nothing
-// about whether the node is connected right now.
+// Quark enrolled into a household on a connection service that provisions
+// keys, rather than a tailnet the user runs (#1810), where it cannot mint
+// them. It says nothing about whether the node is connected right now.
 func (m *Manager) CanPairDevices() bool {
-	return m.Enrolled() && controlURL() == defaultControlURL
+	if m == nil {
+		return false
+	}
+	household, _ := m.household()
+	return household != "" && m.config().provisioningURL != ""
 }
 
 // SupportIdentity names this Quark on the tailnet, so a user asking for help
@@ -162,7 +187,7 @@ func (m *Manager) Identity() SupportIdentity {
 	if !m.Enrolled() {
 		return SupportIdentity{}
 	}
-	household, _ := m.settings.GetHousehold()
+	household, _ := m.household()
 	return SupportIdentity{Household: household, NodeName: nodeHostname(DeviceID())}
 }
 
@@ -196,15 +221,15 @@ type PairDeviceResult struct {
 // has spent its budget. Only a request that reaches the provisioning service
 // spends from the budget.
 func (m *Manager) PairDevice(params PairDeviceParams) (PairDeviceResult, error) {
-	control := controlURL()
-	if control != defaultControlURL {
+	cfg := m.config()
+	if cfg.provisioningURL == "" {
 		return PairDeviceResult{}, ErrCustomTailnet
 	}
 	if m == nil || !m.settings.GetRemoteAccess() {
 		return PairDeviceResult{}, ErrRemoteAccessOff
 	}
-	household, token := m.settings.GetHousehold()
-	if household == "" || token == "" {
+	household, token := m.household()
+	if household == "" {
 		return PairDeviceResult{}, ErrNoHousehold
 	}
 	status := m.Status()
@@ -219,6 +244,8 @@ func (m *Manager) PairDevice(params PairDeviceParams) (PairDeviceResult, error) 
 		return PairDeviceResult{}, err
 	}
 	key, err := ProvisionAuthKey(ProvisionAuthKeyParams{
+		URL:            cfg.provisioningURL,
+		PublicOnly:     cfg.publicOnly,
 		DeviceID:       deviceID,
 		Household:      household,
 		HouseholdToken: token,
@@ -228,7 +255,7 @@ func (m *Manager) PairDevice(params PairDeviceParams) (PairDeviceResult, error) 
 	}
 	return PairDeviceResult{
 		AuthKey:      key.AuthKey,
-		ControlURL:   control,
+		ControlURL:   cfg.controlURL,
 		QuarkAddress: status.RemoteURL,
 	}, nil
 }
@@ -258,6 +285,10 @@ type StatusResult struct {
 	DNSName string
 	// Error is the last start or connection failure, or "" if there was none.
 	Error string
+	// AuthURL is where an admin signs the node in, set while a connection
+	// service without a provisioning service waits for that (#5656). Whoever
+	// opens it decides whose tailnet the Quark joins, so only admins see it.
+	AuthURL string
 	// State is the node's state in our own words (#3613).
 	State NodeState
 	// Problem names Error's kind, one of the Problem constants, or "" when
@@ -360,9 +391,25 @@ func (m *Manager) failLocked(err error) {
 // Start configures tailscaled's control URL and hostname, brings the node up
 // with authKey (empty reuses persisted state), and starts path logging.
 func (m *Manager) Start(authKey string) error {
+	return m.start(startParams{authKey: authKey, login: authKey != ""})
+}
+
+// startParams is how startLocked brings the node up.
+type startParams struct {
+	// authKey joins with this pre-auth key.
+	authKey string
+	// login registers the node anew instead of reusing its saved node key.
+	login bool
+	// controlURL is the control server, filled in by start.
+	controlURL string
+}
+
+func (m *Manager) start(params startParams) error {
+	// Read before taking mu: settingsutil does database I/O.
+	params.controlURL = m.config().controlURL
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.startLocked(authKey)
+	return m.startLocked(params)
 }
 
 // Stop stops Quark's background path and login watchers without logging
@@ -394,6 +441,7 @@ func (m *Manager) Status() StatusResult {
 	if m == nil {
 		return StatusResult{State: NodeStopped}
 	}
+	humanLogin := m.config().provisioningURL == ""
 	m.mu.Lock()
 	if m.testStatus != nil {
 		defer m.mu.Unlock()
@@ -422,7 +470,13 @@ func (m *Manager) Status() StatusResult {
 		backend = st.BackendState
 		conn := connectionFromStatus(st)
 		result.Connected, result.RemoteURL, result.DNSName = conn.Connected, conn.RemoteURL, conn.DNSName
-		if result.Error == "" && conn.Error != "" {
+		if humanLogin && needsInteractiveLogin(st) {
+			// Nobody but an admin can sign this node in, so waiting for them
+			// is not a failure.
+			if running {
+				result.AuthURL = st.AuthURL
+			}
+		} else if result.Error == "" && conn.Error != "" {
 			result.Error = conn.Error
 			result.Problem = ProblemKeyRejected
 			failingNow = true
@@ -492,8 +546,11 @@ func (m *Manager) StartProxy(_ int, _ bool) error {
 // and watches the login in the background. If control rejects the persisted
 // state and asks for an interactive login, the node re-enrolls once with a
 // fresh key; if it still needs a login, it is stopped and Status reports why
-// (#2466).
+// (#2466). On a connection service that cannot provision keys, the node stays
+// up for an admin to sign it in instead (#5656).
 func (m *Manager) EnsureStarted(_ int, _ bool, provisionFn func() (string, error)) error {
+	m.switchMu.Lock()
+	defer m.switchMu.Unlock()
 	// A stored flag from before setup is not consent to connect. Enrollment
 	// is what an admin's setup writes; without it, do not provision a key
 	// and do not start the node (#3611).
@@ -926,16 +983,19 @@ func (m *Manager) localClientLocked() *localAPIClient {
 }
 
 // startLocked is Start's body. m.mu must be held.
-func (m *Manager) startLocked(authKey string) error {
+func (m *Manager) startLocked(params startParams) error {
 	if m.running {
 		return nil
+	}
+	if strings.HasPrefix(params.controlURL, "http://") {
+		log.Printf("[remote] WARNING: Headscale control URL is using HTTP (%s). Auth keys will be sent in plaintext. Use HTTPS in production.", params.controlURL)
 	}
 	client := m.localClientLocked()
 	ctx, cancel := context.WithTimeout(context.Background(), localAPITimeout)
 	defer cancel()
 
 	patch := localPrefsPatch{
-		ControlURL:     controlURL(),
+		ControlURL:     params.controlURL,
 		ControlURLSet:  true,
 		Hostname:       nodeHostname(DeviceID()),
 		HostnameSet:    true,
@@ -948,9 +1008,15 @@ func (m *Manager) startLocked(authKey string) error {
 		m.failLocked(fmt.Errorf("%w: %w", errConfigureNode, err))
 		return m.lastErr
 	}
-	if err := client.Start(ctx, authKey); err != nil {
+	if err := client.Start(ctx, params.authKey); err != nil {
 		m.failLocked(fmt.Errorf("%w: %w", errStartNode, err))
 		return m.lastErr
+	}
+	if params.login {
+		if err := client.LoginInteractive(ctx); err != nil {
+			m.failLocked(fmt.Errorf("%w: %w", errStartNode, err))
+			return m.lastErr
+		}
 	}
 	ch := make(chan struct{})
 	m.stopCh = ch
@@ -981,6 +1047,7 @@ func (m *Manager) restartIfUnchanged(gen uint64, key string, keyErr error) (bool
 	// manager before the setting is written, so stops is what closes the
 	// window; the setting is a second guard.
 	remoteOn := m.settings.GetRemoteAccess()
+	controlURL := m.config().controlURL
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !remoteOn || m.stops != gen || m.running {
@@ -990,7 +1057,7 @@ func (m *Manager) restartIfUnchanged(gen uint64, key string, keyErr error) (bool
 		m.failLocked(fmt.Errorf("%w: %w", errProvision, keyErr))
 		return true, m.lastErr
 	}
-	if err := m.startLocked(key); err != nil {
+	if err := m.startLocked(startParams{authKey: key, login: true, controlURL: controlURL}); err != nil {
 		return true, err
 	}
 	return true, nil
@@ -1036,10 +1103,14 @@ func (m *Manager) ensureStarted(freshKey bool, provisionFn func() (string, error
 		authKey = key
 	}
 
-	if err := m.Start(authKey); err != nil {
+	if err := m.start(startParams{authKey: authKey, login: !fromState}); err != nil {
 		return err
 	}
-	go m.superviseLogin(fromState, provisionFn)
+	// Without a provisioning service there is no fresh key to fall back on: a
+	// login prompt is for an admin, and stopping the node would withdraw it.
+	if m.config().provisioningURL != "" {
+		go m.superviseLogin(fromState, provisionFn)
+	}
 	return nil
 }
 
@@ -1243,15 +1314,4 @@ func tailscaleSocketPath(override string) string {
 func statSocketPath(path string) error {
 	_, err := os.Stat(path)
 	return err
-}
-
-func controlURL() string {
-	u := os.Getenv("QUARK_HEADSCALE_URL")
-	if u == "" {
-		u = defaultControlURL
-	}
-	if strings.HasPrefix(u, "http://") {
-		log.Printf("[remote] WARNING: Headscale control URL is using HTTP (%s). Auth keys will be sent in plaintext. Use HTTPS in production.", u)
-	}
-	return u
 }

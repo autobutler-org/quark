@@ -23,6 +23,9 @@ type ProvisionAuthKeyParams struct {
 	// URL is the provisioning endpoint. Empty means QUARK_PROVISIONING_URL,
 	// or the production endpoint when that is unset.
 	URL string
+	// PublicOnly refuses to connect to a private address. Set for a URL an
+	// admin stored.
+	PublicOnly bool
 	// DeviceID identifies the device the key is for to the service's rate
 	// limiter. Empty means this Quark's DeviceID.
 	DeviceID string
@@ -60,14 +63,31 @@ func DeviceID() string {
 // Enroll asks for a key for this Quark's own node. It presents the household
 // credential stored in settings when there is one, so a Quark re-enabled
 // after Disable rejoins its own household; otherwise the service creates a
-// household, and its credential is stored for next time (#2358).
+// household, and its credential is stored for next time (#2358). A connection
+// service with no provisioning service gives an empty key and no error: the
+// node then signs in with its saved key or a login an admin completes.
 func Enroll(settings *settingsutil.Store) (EnrollResult, error) {
+	stored := settings.GetRemoteAccessConfig()
+	cfg := resolveRemoteConfig(stored)
+	if cfg.provisioningURL == "" {
+		return EnrollResult{}, nil
+	}
 	household, token := settings.GetHousehold()
-	result, err := ProvisionAuthKey(ProvisionAuthKeyParams{Household: household, HouseholdToken: token})
+	result, err := ProvisionAuthKey(ProvisionAuthKeyParams{
+		URL:            cfg.provisioningURL,
+		PublicOnly:     cfg.publicOnly,
+		Household:      household,
+		HouseholdToken: token,
+	})
 	if err != nil {
 		return EnrollResult{}, err
 	}
-	if result.Household != household || result.HouseholdToken != token {
+	// The credential belongs to the service that was asked. An admin who
+	// switched services meanwhile must not have it stored for the new one.
+	if settings.GetRemoteAccessConfig() != stored {
+		return EnrollResult{}, errConfigChanged
+	}
+	if result.Household != household || result.HouseholdToken != token || cfg.authMode == settingsutil.RemoteAccessAuthManual {
 		if err := settings.SetHousehold(result.Household, result.HouseholdToken); err != nil {
 			return EnrollResult{}, fmt.Errorf("store household credential: %w", err)
 		}
@@ -80,7 +100,7 @@ func Enroll(settings *settingsutil.Store) (EnrollResult, error) {
 func ProvisionAuthKey(params ProvisionAuthKeyParams) (ProvisionAuthKeyResult, error) {
 	url := params.URL
 	if url == "" {
-		url = provisioningURL()
+		url = resolveRemoteConfig(settingsutil.RemoteAccessConfig{}).provisioningURL
 	}
 	deviceID := params.DeviceID
 	if deviceID == "" {
@@ -102,6 +122,9 @@ func ProvisionAuthKey(params ProvisionAuthKeyParams) (ProvisionAuthKeyResult, er
 	req.Header.Set("Content-Type", "application/json")
 
 	client := &http.Client{Timeout: requestTimeout}
+	if params.PublicOnly {
+		client = publicOnlyClient()
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return ProvisionAuthKeyResult{}, fmt.Errorf("provision request: %w", err)
@@ -146,14 +169,6 @@ type provisionResponse struct {
 	AuthKey        string `json:"auth_key"`
 	Household      string `json:"household"`
 	HouseholdToken string `json:"household_token"`
-}
-
-// provisioningURL is QUARK_PROVISIONING_URL, or the production endpoint.
-func provisioningURL() string {
-	if u := os.Getenv("QUARK_PROVISIONING_URL"); u != "" {
-		return u
-	}
-	return defaultProvisioningURL
 }
 
 // defaultDeviceID is the sha256 of the hostname and machine-id. It is stable

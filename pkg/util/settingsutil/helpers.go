@@ -41,6 +41,31 @@ func (s *Store) set(key string, value any) error {
 	return nil
 }
 
+// setAll stores several settings as their JSON in one statement, so either all
+// of them change or none do.
+func (s *Store) setAll(values map[string]any) error {
+	queries, err := s.bound()
+	if err != nil {
+		return err
+	}
+	entries := make(map[string]string, len(values))
+	for key, value := range values {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return fmt.Errorf("failed to marshal setting %s: %w", key, err)
+		}
+		entries[key] = string(encoded)
+	}
+	encoded, err := json.Marshal(entries)
+	if err != nil {
+		return fmt.Errorf("failed to marshal settings: %w", err)
+	}
+	if err := queries.SetSettings(context.Background(), string(encoded)); err != nil {
+		return fmt.Errorf("failed to write settings: %w", err)
+	}
+	return nil
+}
+
 // decodeRaw fills s from the settings rows keyed by setting name.
 func decodeRaw(raw map[string]json.RawMessage, s *Settings) error {
 	data, err := json.Marshal(raw)

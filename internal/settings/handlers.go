@@ -28,10 +28,7 @@ func (r *adminRouter) disableRemoteAccess(c *gin.Context) *serverutil.Response {
 	if r.deps.MultiInstance {
 		return serverutil.Conflict(ErrMultiInstanceRemoteAccess)
 	}
-	if err := r.deps.Remote.Disable(); err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	if err := r.deps.Settings.SetRemoteAccess(false); err != nil {
+	if err := r.deps.Remote.Disconnect(); err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, false, r.deps.Settings.GetCustomDomain()))
@@ -50,20 +47,31 @@ func (r *adminRouter) enableRemoteAccess(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		return serverutil.BadRequest(err)
 	}
-	provision := r.provisionAuthKey
-	if req.AuthKey != "" {
-		provision = func() (string, error) { return req.AuthKey, nil }
-	}
-	if err := r.deps.Remote.Enable(
-		serverutil.ServingPort(),
-		serverutil.ServingTLS(),
-		provision,
-	); err != nil {
+	if err := r.deps.Remote.Connect(req.AuthKey); err != nil {
 		log.Printf("[remote] failed to enable: %v", err)
 		return serverutil.InternalServerError(errRemoteAccessStart)
 	}
-	if err := r.deps.Settings.SetRemoteAccess(true); err != nil {
-		return serverutil.InternalServerError(err)
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, true, r.deps.Settings.GetCustomDomain()))
+}
+
+func (r *adminRouter) updateRemoteAccessConfig(c *gin.Context) *serverutil.Response {
+	if r.deps.MultiInstance {
+		return serverutil.Conflict(ErrMultiInstanceRemoteAccess)
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes)
+	var req RemoteAccessConfigRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	err := r.deps.Remote.Configure(c.Request.Context(), ConfigureParams(req))
+	switch {
+	case errors.Is(err, ErrInvalidRemoteConfig):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, ErrControlURLManaged):
+		return serverutil.Conflict(err)
+	case err != nil:
+		log.Printf("[remote] failed to switch connection service: %v", err)
+		return serverutil.InternalServerError(errRemoteAccessStart)
 	}
 	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, true, r.deps.Settings.GetCustomDomain()))
 }
@@ -173,11 +181,15 @@ func (r *router) getRemoteAccess(c *gin.Context) *serverutil.Response {
 			Reason:    remoteAccessUnavailableReasonMultiInstance,
 		})
 	}
-	return serverutil.Ok().WithData(remoteAccessResponse(
+	response := remoteAccessResponse(
 		r.deps.Remote,
 		r.deps.Settings.GetRemoteAccess(),
 		r.deps.Settings.GetCustomDomain(),
-	))
+	)
+	if principal, _ := apiutil.Principal(c); !principal.IsAdmin {
+		response.AuthURL = ""
+	}
+	return serverutil.Ok().WithData(response)
 }
 
 func (r *adminRouter) getRemoteAccessPaths(c *gin.Context) *serverutil.Response {

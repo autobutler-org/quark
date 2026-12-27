@@ -189,18 +189,28 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /settings/remote-access": {
 		Summary:     "Get remote access status",
-		Description: "Returns whether remote access is available (false with reason multi_instance in multi-instance mode), whether remote access is on (which requires that setup enrolled this Quark), whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned.",
+		Description: "Returns whether remote access is available (false with reason multi_instance in multi-instance mode), whether remote access is on (which requires that setup enrolled this Quark), whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. mode (autobutler, custom_headscale or custom_tailnet) and controlUrl are the connection service in effect. authUrl, for admins only, is where to sign the Quark in when its service cannot provision keys. The household token and auth keys are never returned.",
 		Tags:        []string{"settings"},
 		Response:    RemoteAccessResponse{},
 	},
 	"POST /settings/remote-access": {
 		Summary:     "Enable remote access via Tailscale",
-		Description: "Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Refused with 409 in multi-instance mode. Admin only.",
+		Description: "Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. A connection service with no provisioning service and no authKey waits for an admin to sign in at the authUrl GET reports. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Refused with 409 in multi-instance mode. Admin only.",
 		Tags:        []string{"settings"},
 		Request:     RemoteAccessRequest{},
 		RequestDesc: "Optional pre-auth key override",
 		Response:    RemoteAccessResponse{},
 		Errors:      []int{400, 403, 409, 500},
+	},
+	"PUT /settings/remote-access/config": {
+		Summary:         "Switch the remote access connection service",
+		Description:     "Chooses whose connection service the Quark joins (#5656), logs it out of the current one, and turns remote access on at the new one. mode is autobutler (the default service, which takes no URLs), custom_headscale (controlUrl required; provisioningUrl is its key service, if it runs one, and is what lets devices pair) or custom_tailnet (the user's own tailnet; controlUrl is Tailscale's when left out). URLs must be https, and provisioningUrl must lead to a public address. authKey joins with that key and is never stored; without it the Quark asks the provisioning service for one, and where there is none GET /settings/remote-access gives an admin an authUrl to sign the Quark in at. The choice survives a restart. Changing service forgets the household, so devices pair again. 409 in multi-instance mode, or when QUARK_HEADSCALE_URL sets the service. On a 500 the choice is stored but the Quark could not join; POST /settings/remote-access retries. Admin only.",
+		Tags:            []string{"settings"},
+		Request:         RemoteAccessConfigRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The connection service",
+		Response:        RemoteAccessResponse{},
+		Errors:          []int{400, 401, 403, 409, 500},
 	},
 	"POST /settings/remote-access/devices": {
 		Summary:     "Pair a device for remote access",
@@ -266,6 +276,19 @@ type RemoteAccessRequest struct {
 	AuthKey string `json:"authKey,omitempty"`
 }
 
+// RemoteAccessConfigRequest is the connection service the Quark should join
+// (#5656). Its fields are ConfigureParams'.
+type RemoteAccessConfigRequest struct {
+	// Mode is autobutler, custom_headscale or custom_tailnet.
+	Mode settingsutil.RemoteAccessMode `json:"mode" binding:"required"`
+	// ControlURL is the control server's HTTPS URL.
+	ControlURL string `json:"controlUrl,omitempty"`
+	// ProvisioningURL is the custom Headscale server's key service.
+	ProvisioningURL string `json:"provisioningUrl,omitempty"`
+	// AuthKey is a pre-auth key to join with. It is never stored.
+	AuthKey string `json:"authKey,omitempty"`
+}
+
 type RemoteAccessResponse struct {
 	// Available is whether remote access can be managed on this Quark. False
 	// in multi-instance mode, where external traffic enters through a load
@@ -299,6 +322,13 @@ type RemoteAccessResponse struct {
 	Household string `json:"household,omitempty"`
 	// NodeName is this Quark's node on the tailnet, set alongside Household.
 	NodeName string `json:"nodeName,omitempty"`
+	// Mode and ControlURL are the connection service in effect (#5656). Left
+	// out only when remote access is unavailable.
+	Mode       settingsutil.RemoteAccessMode `json:"mode,omitempty"`
+	ControlURL string                        `json:"controlUrl,omitempty"`
+	// AuthURL is where to sign the Quark in, while it waits for that. Only an
+	// admin is told: whoever opens it picks the tailnet the Quark joins.
+	AuthURL string `json:"authUrl,omitempty"`
 }
 
 // PairDeviceResponse is what a device needs to join the Quark's household
@@ -369,6 +399,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/settings/remote-access", r.enableRemoteAccess),
 		serverutil.ApiRoute("DELETE", "/settings/remote-access", r.disableRemoteAccess),
+		serverutil.ApiRoute("PUT", "/settings/remote-access/config", r.updateRemoteAccessConfig),
 		serverutil.ApiRoute("GET", "/settings/remote-access/paths", r.getRemoteAccessPaths),
 		serverutil.ApiRoute("GET", "/settings/remote-access/diagnostics", r.getRemoteAccessDiagnostics),
 		serverutil.ApiRoute("PUT", "/settings/access-requests", r.updateAccessRequests),
@@ -437,12 +468,15 @@ type photoMapDefaultsSetting struct {
 func remoteAccessResponse(remote *Manager, enabled bool, customDomain string) RemoteAccessResponse {
 	view := DeriveAccessState(enabled, remote.Enrolled())
 	identity := remote.Identity()
+	cfg := remote.config()
 	response := RemoteAccessResponse{
 		Available:    true,
 		NeedsSetup:   view.NeedsSetup,
 		CustomDomain: customDomain,
 		Household:    identity.Household,
 		NodeName:     identity.NodeName,
+		Mode:         cfg.mode,
+		ControlURL:   cfg.controlURL,
 	}
 	if view.On {
 		status := remote.Status()
@@ -451,13 +485,7 @@ func remoteAccessResponse(remote *Manager, enabled bool, customDomain string) Re
 		response.RemoteURL = status.RemoteURL
 		response.DNSName = status.DNSName
 		response.Error = status.Error
+		response.AuthURL = status.AuthURL
 	}
 	return response
-}
-
-// provisionAuthKey is remoteutil.Manager.Enable's provisionFn: a fresh key from
-// the provisioning service, in the Quark's own household.
-func (r *adminRouter) provisionAuthKey() (string, error) {
-	result, err := Enroll(r.deps.Settings)
-	return result.AuthKey, err
 }

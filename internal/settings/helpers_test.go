@@ -28,6 +28,8 @@ type mockTailscaled struct {
 	prefsPatch  []localPrefsPatch
 	startOpts   []localStartOptions
 	logoutCalls int
+	loginCalls  int
+	onLogin     func()
 	restunCalls int
 	hosts       []string
 	secHeaders  []string
@@ -141,6 +143,20 @@ func (m *mockTailscaled) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if cb != nil {
 			cb(opts)
+		}
+		w.WriteHeader(http.StatusNoContent)
+
+	case "/localapi/v0/login-interactive":
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		m.mu.Lock()
+		m.loginCalls++
+		cb := m.onLogin
+		m.mu.Unlock()
+		if cb != nil {
+			cb()
 		}
 		w.WriteHeader(http.StatusNoContent)
 
