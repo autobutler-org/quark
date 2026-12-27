@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"image"
 	"image/jpeg"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
@@ -41,16 +38,6 @@ func flacWithCover(picture []byte) []byte {
 	return append(out, make([]byte, 64)...)
 }
 
-// coverJPEG is a 200x200 JPEG.
-func coverJPEG(t *testing.T) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 200, 200)), nil); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
 // writeTracks writes each track into the internal drive and indexes it into
 // the music library.
 func (h thumbnailHarness) writeTracks(t *testing.T, tracks map[string][]byte) {
@@ -60,13 +47,7 @@ func (h thumbnailHarness) writeTracks(t *testing.T, tracks map[string][]byte) {
 		t.Fatal(err)
 	}
 	for rel, data := range tracks {
-		full := filepath.Join(h.filesDir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		testkit.WriteFile(t, h.filesDir, rel, data)
 		if _, err := music.IndexTrack(music.IndexTrackParams{
 			Ctx: context.Background(), DB: h.database.Db, FS: fsys, RelPath: rel,
 		}); err != nil {
@@ -81,12 +62,11 @@ func (h thumbnailHarness) writeTracks(t *testing.T, tracks map[string][]byte) {
 func TestGetThumbnail_TrackCover(t *testing.T) {
 	h := newThumbnailHarness(t)
 	h.writeTracks(t, map[string][]byte{
-		"Album/01.flac":   flacWithCover(coverJPEG(t)),
+		"Album/01.flac":   flacWithCover(testkit.SolidJPEG(t, 200, 200, nil)),
 		"Album/bare.flac": flacWithCover(nil),
 	})
 
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/thumbnails/Album/01.flac?size=sm", nil))
+	w := testkit.DoGet(h.engine, "/api/v1/thumbnails/Album/01.flac?size=sm")
 	if w.Code != http.StatusOK {
 		t.Fatalf("cover: got %d: %s", w.Code, w.Body.String())
 	}
@@ -114,7 +94,7 @@ func TestGetThumbnail_TrackCover(t *testing.T) {
 // shared cache entry leaks nothing because access is checked on the track.
 func TestThumbnailAccess_SharedCover(t *testing.T) {
 	h := newThumbnailHarness(t)
-	art := coverJPEG(t)
+	art := testkit.SolidJPEG(t, 200, 200, nil)
 	h.writeTracks(t, map[string][]byte{
 		"Shared/01.flac":  flacWithCover(art),
 		"Private/02.flac": flacWithCover(art),
@@ -140,7 +120,7 @@ func TestThumbnailAccess_SharedCover(t *testing.T) {
 // for a trashed track or one the account cannot read.
 func TestThumbnailDisplay_TrackCovers(t *testing.T) {
 	h := newThumbnailHarness(t)
-	art := coverJPEG(t)
+	art := testkit.SolidJPEG(t, 200, 200, nil)
 	h.writeTracks(t, map[string][]byte{
 		"Album/01.flac":   flacWithCover(art),
 		"Album/02.flac":   flacWithCover(art),

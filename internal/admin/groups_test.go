@@ -11,15 +11,12 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/admin"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
 
 func (h adminHarness) doJSON(method, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, method, path, body)
 }
 
 // drainKinds lists the kinds of the events published so far.
@@ -37,11 +34,7 @@ func (h adminHarness) drainKinds() []eventbus.EventKind {
 
 func decodeGroup(t *testing.T, w *httptest.ResponseRecorder) admin.Group {
 	t.Helper()
-	var group admin.Group
-	if err := json.Unmarshal(w.Body.Bytes(), &group); err != nil {
-		t.Fatalf("decode %q: %v", w.Body.String(), err)
-	}
-	return group
+	return testkit.DecodeJSON[admin.Group](t, w)
 }
 
 // TestGroups_Endpoints drives create, list, rename and delete: each success

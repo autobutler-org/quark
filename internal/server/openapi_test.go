@@ -3,27 +3,24 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/gin-gonic/gin"
 )
 
 // TestOpenAPICoverageAndSecurity verifies that the runtime Huma OpenAPI 3.1
 // specification covers every mounted /api/v1 route with summary, tags, and
 // security matching RoutePolicies.
 func TestOpenAPICoverageAndSecurity(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
+	engine := testkit.NewTestEngine()
 	policies := serverutil.NewRoutePolicies()
 	setupRouters(engine, nil, NewDeps(), policies)
 	setupDocsRedirects(engine)
 
 	// Fetch the live runtime OpenAPI 3.1 document from /openapi.json.
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
+	w := testkit.DoGet(engine, "/openapi.json")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /openapi.json status = %d, want 200", w.Code)
 	}
@@ -131,8 +128,7 @@ func TestOpenAPICoverageAndSecurity(t *testing.T) {
 		{"/swagger/index.html", http.StatusFound, "/docs"},
 		{"/swagger/doc.json", http.StatusFound, "/openapi.json"},
 	} {
-		rec := httptest.NewRecorder()
-		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		rec := testkit.DoGet(engine, tc.path)
 		if rec.Code != tc.wantCode {
 			t.Errorf("GET %s status = %d, want %d", tc.path, rec.Code, tc.wantCode)
 		}

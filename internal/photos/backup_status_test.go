@@ -8,9 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"image"
 	"image/color"
-	"image/jpeg"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -58,12 +56,8 @@ func TestCheckBackupHashes_OfflineDriveKeptAsUnavailable(t *testing.T) {
 		}
 	}
 
-	internalFS := vfstest.NewMemVFS("files")
+	reg, internalFS := testkit.NewMemRegistry(t)
 	if err := internalFS.Write(ctx, "photos/online.jpg", bytes.NewReader([]byte("ok")), vfs.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	reg := vfs.NewRegistry()
-	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internalFS); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,11 +123,7 @@ func TestCheckBackupHashes_OfflineDriveKeptAsUnavailable(t *testing.T) {
 func TestCheckBackupHashes_DetectsOutOfBandOverwriteAndHonorsOriginalHash(t *testing.T) {
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
-	fsys := vfstest.NewMemVFS("files")
-	reg := vfs.NewRegistry()
-	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
-		t.Fatal(err)
-	}
+	reg, fsys := testkit.NewMemRegistry(t)
 
 	// 1. Out-of-band size overwrite invalidates the cached hash.
 	tamperedHash := contentHash("original-bytes")
@@ -434,21 +424,6 @@ func TestBackupDevicesEndpoint_PerPhoneStatusAndRemoteDeletion(t *testing.T) {
 	}
 }
 
-func solidJPEG(t *testing.T, c color.RGBA) []byte {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	for y := range 8 {
-		for x := range 8 {
-			img.Set(x, y, c)
-		}
-	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, nil); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
 func sha256Bytes(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -505,7 +480,7 @@ func TestBackupStatus_EditAndRevertPreserveOriginalHashAndBumpEpoch(t *testing.T
 	}
 
 	// First replace edit: preserves original_content_hash, updates content_hash, bumps epoch.
-	edit1Bytes := solidJPEG(t, color.RGBA{R: 220, G: 40, B: 40, A: 255})
+	edit1Bytes := testkit.SolidJPEG(t, 8, 8, color.RGBA{R: 220, G: 40, B: 40, A: 255})
 	edit1Hash := sha256Bytes(edit1Bytes)
 	if w, _ := h.saveEdit("shared/a.jpg", "replace", "", edit1Bytes); w.Code != http.StatusOK {
 		t.Fatalf("first edit = %d: %s", w.Code, w.Body.String())
@@ -519,7 +494,7 @@ func TestBackupStatus_EditAndRevertPreserveOriginalHashAndBumpEpoch(t *testing.T
 	}
 
 	// Second replace edit: keeps the FIRST original_content_hash intact.
-	edit2Bytes := solidJPEG(t, color.RGBA{R: 40, G: 200, B: 60, A: 255})
+	edit2Bytes := testkit.SolidJPEG(t, 8, 8, color.RGBA{R: 40, G: 200, B: 60, A: 255})
 	edit2Hash := sha256Bytes(edit2Bytes)
 	if w, _ := h.saveEdit("shared/a.jpg", "replace", "", edit2Bytes); w.Code != http.StatusOK {
 		t.Fatalf("second edit = %d: %s", w.Code, w.Body.String())
@@ -685,9 +660,7 @@ func TestBackupStatus_MoveAndDuplicateMergePreserveStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(h.filesDir, "shared", "dup.jpg"), raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, h.filesDir, "shared/dup.jpg", raw)
 	if err := photos.StoreContentHash(photos.StoreContentHashParams{
 		Ctx:         ctx,
 		Queries:     h.database.Queries,
@@ -784,13 +757,7 @@ func TestBackupStatus_PerLibrarySummaryPersonalSharedLibraryAndSharedAlbum(t *te
 		{h.userID, "bob", accessutil.Write},
 		{carol.ID, "carol", accessutil.Write},
 	} {
-		if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-			UserID:  sql.NullInt64{Int64: grant.userID, Valid: true},
-			RelPath: grant.path,
-			Level:   grant.level.String(),
-		}); err != nil {
-			t.Fatal(err)
-		}
+		testkit.GrantPathAccess(t, h.database, grant.userID, grant.path, grant.level)
 	}
 
 	// Bob creates a shared album "Vacation" with one public photo and one private photo, shared with Alice.
@@ -896,25 +863,13 @@ func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) 
 		{bob.ID, "bob_probe", accessutil.Write},
 		{bob.ID, "shared", accessutil.Read},
 	} {
-		if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-			UserID:  sql.NullInt64{Int64: grant.userID, Valid: true},
-			RelPath: grant.path,
-			Level:   grant.level.String(),
-		}); err != nil {
-			t.Fatal(err)
-		}
+		testkit.GrantPathAccess(t, h.database, grant.userID, grant.path, grant.level)
 	}
 
 	// 1. Alice's private photo on built-in storage (distinct bytes).
 	writeDistinctJPEG := func(rel string, c color.RGBA) string {
-		full := filepath.Join(h.filesDir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		data := solidJPEG(t, c)
-		if err := os.WriteFile(full, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		data := testkit.SolidJPEG(t, 8, 8, c)
+		testkit.WriteFile(t, h.filesDir, rel, data)
 		return sha256Bytes(data)
 	}
 	aliceSecretHash := writeDistinctJPEG("alice/secret.jpg", color.RGBA{R: 200, G: 10, B: 10, A: 255})
@@ -932,7 +887,7 @@ func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) 
 		t.Fatal(err)
 	}
 	*h.principal = accessutil.Principal{UserID: alice.ID}
-	editedBytes := solidJPEG(t, color.RGBA{R: 10, G: 20, B: 220, A: 255})
+	editedBytes := testkit.SolidJPEG(t, 8, 8, color.RGBA{R: 10, G: 20, B: 220, A: 255})
 	aliceEditedHash := sha256Bytes(editedBytes)
 	if w, _ := h.saveEdit("alice/edited.jpg", "replace", "", editedBytes); w.Code != http.StatusOK {
 		t.Fatalf("alice edit = %d: %s", w.Code, w.Body.String())

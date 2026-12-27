@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -32,44 +31,25 @@ func (systemDevice) DetectDevices() ([]storageutil.Device, error) {
 // real files directory and a migrated database, while an admin sees every book
 // (#1904).
 func TestListBooks_Access(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	filesDir, err := storageutil.GetFilesDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
 	for _, rel := range []string{"shared/a.pdf", "private/b.epub"} {
-		full := filepath.Join(filesDir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("book"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		testkit.WriteFile(t, store.FilesPath, rel, []byte("book"))
 	}
 	database := dbtest.NewDB(t)
-	ctx := context.Background()
-	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := storageutil.NewStorageService(systemDevice{})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
 	principal := accessutil.System
 	engine := testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
 		testkit.WithRouter(books.NewRouter(books.Deps{
 			Database:    database,
-			Storage:     svc,
-			VFSRegistry: registry,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
 		})),
 	)
 
 	list := func() []string {
 		t.Helper()
-		w := doGet(engine, "/api/v1/books")
+		w := testkit.DoGet(engine, "/api/v1/books")
 		var books []books.BookJSON
 		if err := json.Unmarshal(w.Body.Bytes(), &books); w.Code != http.StatusOK || err != nil {
 			t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)
@@ -90,13 +70,7 @@ func TestListBooks_Access(t *testing.T) {
 	if got := list(); len(got) != 0 {
 		t.Errorf("books with no rows = %v, want none", got)
 	}
-	if err := database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: "shared",
-		UserID:  sql.NullInt64{Int64: user.ID, Valid: true},
-		Level:   accessutil.Read.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.GrantPathAccess(t, database, user.ID, "shared", accessutil.Read)
 	if got := list(); !slices.Equal(got, []string{"shared/a.pdf"}) {
 		t.Errorf("books with a read share = %v, want [shared/a.pdf]", got)
 	}
@@ -120,19 +94,9 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeBook := func(dir, rel string) {
-		t.Helper()
-		full := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("book"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeBook(internalFiles, "shared/a.pdf")
-	writeBook(usbFiles, "shared/a.pdf")
-	writeBook(usbFiles, "library/novel.epub")
+	testkit.WriteFile(t, internalFiles, "shared/a.pdf", []byte("book"))
+	testkit.WriteFile(t, usbFiles, "shared/a.pdf", []byte("book"))
+	testkit.WriteFile(t, usbFiles, "library/novel.epub", []byte("book"))
 
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
@@ -144,10 +108,7 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
-	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
 	grant := func(drive, rel string) {
 		t.Helper()
 		if err := database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
@@ -171,7 +132,7 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 		})),
 	)
 
-	w := doGet(engine, "/api/v1/books")
+	w := testkit.DoGet(engine, "/api/v1/books")
 	var books []books.BookJSON
 	if err := json.Unmarshal(w.Body.Bytes(), &books); w.Code != http.StatusOK || err != nil {
 		t.Fatalf("list = %d %s: %v", w.Code, w.Body.String(), err)
@@ -222,15 +183,8 @@ func TestListBooks_IndexedAccess(t *testing.T) {
 	}
 	l.backfill()
 	upsert()
-	user, err := l.database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := l.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: "shared", UserID: sql.NullInt64{Int64: user.ID, Valid: true}, Level: accessutil.Read.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, l.database, "bob")
+	testkit.GrantPathAccess(t, l.database, user.ID, "shared", accessutil.Read)
 
 	groups := func(path string) string {
 		t.Helper()
@@ -268,10 +222,7 @@ func TestListBooks_IndexedAccess(t *testing.T) {
 	}
 
 	// No grant at all: nothing listed, nothing counted.
-	other, err := l.database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "eve", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := testkit.CreateUser(t, l.database, "eve")
 	l.principal = accessutil.Principal{UserID: other.ID}
 	if got := l.titles("/api/v1/books"); len(got) != 0 {
 		t.Errorf("no grant books = %v", got)

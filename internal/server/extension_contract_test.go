@@ -13,12 +13,10 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
-	"github.com/gin-gonic/gin"
 )
 
 // TestExtensionContract pins the request and response shapes the browser
@@ -43,22 +41,9 @@ func testExtensionContract(t *testing.T, prefix string) {
 	ctx := context.Background()
 
 	database := dbtest.NewDB(t)
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret}); err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
+	testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	for _, account := range []struct{ name, status string }{{"pending", authutil.StatusPending}, {"member", authutil.StatusActive}} {
-		hash, err := authutil.HashKey(dbtest.AuthKey(account.name + "-password"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: account.name, AuthKeyHash: hash}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
-			Database: database, Username: account.name, Apps: authutil.AllApps(),
-		}); err != nil {
-			t.Fatal(err)
-		}
+		testkit.CreateUserWithAuthKey(t, database, account.name, account.name+"-password")
 		if account.status == authutil.StatusActive {
 			continue
 		}
@@ -70,15 +55,12 @@ func testExtensionContract(t *testing.T, prefix string) {
 	deps := NewDeps()
 	deps.Database = database
 	deps.Settings = settingsutil.NewStore(database.Queries)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
-	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	// Requests leave connected-device records running; NewAuthEngine drains
+	// them before the database closes (#2772).
+	engine := testkit.NewAuthEngine(t, deps.MiddlewareConfig(policies))
 	setupRouters(engine, nil, deps, policies)
 	handler := legacyAPI(engine)
-	// Requests leave connected-device records running; they land before the
-	// database closes (#2772).
-	t.Cleanup(deps.Background.Wait)
 
 	do := func(method, path, token string, body any) (int, any) {
 		t.Helper()

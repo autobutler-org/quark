@@ -9,16 +9,11 @@ import (
 	"database/sql"
 	"encoding/xml"
 	"fmt"
-	"image"
 	"image/color"
-	"image/jpeg"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -105,17 +100,7 @@ func buildMinimalEPUB(t *testing.T, title, author, series string, seriesIndex fl
 	if withCover {
 		coverMeta = `<meta name="cover" content="cover-img"/>`
 		coverManifest = `<item id="cover-img" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>`
-		img := image.NewRGBA(image.Rect(0, 0, 120, 180))
-		for y := range 180 {
-			for x := range 120 {
-				img.Set(x, y, color.RGBA{R: 40, G: 90, B: 160, A: 255})
-			}
-		}
-		var jpgBuf bytes.Buffer
-		if err := jpeg.Encode(&jpgBuf, img, &jpeg.Options{Quality: 80}); err != nil {
-			t.Fatalf("encode jpeg: %v", err)
-		}
-		writePart("OEBPS/cover.jpg", jpgBuf.Bytes())
+		writePart("OEBPS/cover.jpg", testkit.SolidJPEG(t, 120, 180, color.RGBA{R: 40, G: 90, B: 160, A: 255}))
 	}
 
 	opf := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -204,23 +189,13 @@ func newOPDSFixture(t *testing.T) *opdsFixture {
 		t.Fatalf("bob login: %v", err)
 	}
 
-	writeFile := func(relPath string, data []byte) {
-		full := filepath.Join(storage.FilesPath, filepath.FromSlash(relPath))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", full, err)
-		}
-		if err := os.WriteFile(full, data, 0o644); err != nil {
-			t.Fatalf("write %s: %v", full, err)
-		}
-	}
-
 	aliceBookBytes := buildMinimalEPUB(t, "Alice Secret Novel", "Ursula K. Le Guin", "Earthsea", 2, "A private book for Alice.", true)
-	writeFile("users/alice/Books/alice-secret.epub", aliceBookBytes)
-	writeFile("users/alice/Books/earthsea-1.epub", buildMinimalEPUB(t, "Wizard of Earthsea", "Ursula K. Le Guin", "Earthsea", 1, "First book.", false))
-	writeFile("groups/everyone/shared.epub", buildMinimalEPUB(t, "Shared Classic", "Octavia Butler", "", 0, "Shared with the household.", false))
-	writeFile("users/bob/Books/bob-novel.epub", buildMinimalEPUB(t, "Bob Adventure", "Jules Verne", "Voyages", 1, "Bob's private book.", true))
-	writeFile("users/alice/Books/guide.pdf", []byte("%PDF-1.4\n%%EOF\n"))
-	writeFile("users/alice/Books/narration.m4b", []byte("not-real-m4b-bytes"))
+	testkit.WriteFile(t, storage.FilesPath, "users/alice/Books/alice-secret.epub", aliceBookBytes)
+	testkit.WriteFile(t, storage.FilesPath, "users/alice/Books/earthsea-1.epub", buildMinimalEPUB(t, "Wizard of Earthsea", "Ursula K. Le Guin", "Earthsea", 1, "First book.", false))
+	testkit.WriteFile(t, storage.FilesPath, "groups/everyone/shared.epub", buildMinimalEPUB(t, "Shared Classic", "Octavia Butler", "", 0, "Shared with the household.", false))
+	testkit.WriteFile(t, storage.FilesPath, "users/bob/Books/bob-novel.epub", buildMinimalEPUB(t, "Bob Adventure", "Jules Verne", "Voyages", 1, "Bob's private book.", true))
+	testkit.WriteFile(t, storage.FilesPath, "users/alice/Books/guide.pdf", []byte("%PDF-1.4\n%%EOF\n"))
+	testkit.WriteFile(t, storage.FilesPath, "users/alice/Books/narration.m4b", []byte("not-real-m4b-bytes"))
 
 	if _, err := books.BackfillDevice(ctx, database.Db, storage.Files, ""); err != nil {
 		t.Fatalf("BackfillDevice: %v", err)
@@ -331,23 +306,13 @@ func newOPDSFixture(t *testing.T) *opdsFixture {
 		SearchLimiter: ratelimitutil.NewWithRate(1000, 1000),
 	}
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
-	var bg sync.WaitGroup
-	mwCfg := middleware.Config{
+	engine := testkit.NewAuthEngine(t, middleware.Config{
 		Database:        database,
 		AuthRateLimiter: ratelimitutil.NewWithRate(1000, 1000),
 		LoginGuard:      loginGuard,
-		Background:      &bg,
 		Policies:        policies,
-	}
-	middleware.Use(engine, mwCfg)
-	t.Cleanup(bg.Wait)
-
-	opds.Register(engine, opdsDeps)
-	group := engine.Group("/api/v1")
-	policies.RegisterRouter(group, auth.NewRouter(auth.Deps{
+	}, auth.NewRouter(auth.Deps{
 		AuthRateLimiter: ratelimitutil.NewWithRate(1000, 1000),
 		Database:        database,
 		LoginGuard:      loginGuard,
@@ -355,7 +320,8 @@ func newOPDSFixture(t *testing.T) *opdsFixture {
 		Storage:         storage.Service,
 		VFSRegistry:     storage.Registry,
 	}))
-	booksGroup := group.Group("", middleware.RequireApp(database, authutil.AppBooks))
+	opds.Register(engine, opdsDeps)
+	booksGroup := engine.Group("/api/v1", middleware.RequireApp(database, authutil.AppBooks))
 	policies.RegisterRouter(booksGroup, opds.NewRouter(opdsDeps))
 
 	return &opdsFixture{
@@ -818,10 +784,7 @@ func TestOPDS_PaginationForLargeLibraries(t *testing.T) {
 	var collectionRefs []books.BookRef
 	for i := 1; i <= extraAlice; i++ {
 		relPath := fmt.Sprintf("users/alice/Books/paged-%03d.epub", i)
-		full := filepath.Join(f.storage.FilesPath, filepath.FromSlash(relPath))
-		if err := os.WriteFile(full, []byte("epub-placeholder"), 0o644); err != nil {
-			t.Fatalf("write %s: %v", relPath, err)
-		}
+		testkit.WriteFile(t, f.storage.FilesPath, relPath, []byte("epub-placeholder"))
 		title := fmt.Sprintf("Paged Volume %03d", i)
 		author := fmt.Sprintf("Paged Author %03d", i)
 		series := fmt.Sprintf("Paged Series %03d", i)

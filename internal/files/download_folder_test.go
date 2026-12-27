@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -23,16 +22,9 @@ import (
 func TestDownloadFolder_ZipFileName(t *testing.T) {
 	engine, vfsRoot := newVFSTestEngine(t)
 
-	dir := filepath.Join(vfsRoot, "my photos")
-	if err := os.Mkdir(dir, 0755); err != nil {
-		t.Fatalf("Mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	testkit.WriteFile(t, vfsRoot, "my photos/a.txt", []byte("a"))
 
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=my%20photos", nil))
+	w := testkit.DoGet(engine, "/api/v1/files/download?filePath=my%20photos")
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200", w.Code)
@@ -53,18 +45,11 @@ func TestDownloadFolder_ZipFileName(t *testing.T) {
 func TestDownloadFolder_IgnoresRange(t *testing.T) {
 	engine, vfsRoot := newVFSTestEngine(t)
 
-	dir := filepath.Join(vfsRoot, "album")
-	if err := os.Mkdir(dir, 0755); err != nil {
-		t.Fatalf("Mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	testkit.WriteFile(t, vfsRoot, "album/a.txt", []byte("a"))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=album", nil)
 	req.Header.Set("Range", "bytes=10-")
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
+	w := testkit.Serve(engine, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200", w.Code)
@@ -94,18 +79,12 @@ func (w *failingWriter) Write(p []byte) (int, error) {
 // completes leaves no mark.
 func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
 	deps, filesDir := newStorageVFSDeps(t)
-	dir := filepath.Join(filesDir, "big")
-	if err := os.Mkdir(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
 	// Two incompressible entries larger than the zip writer's buffer, so the
 	// archive is written in more than one piece.
 	for _, name := range []string{"a.bin", "b.bin"} {
 		content := make([]byte, 64<<10)
 		_, _ = rand.Read(content)
-		if err := os.WriteFile(filepath.Join(dir, name), content, 0644); err != nil {
-			t.Fatal(err)
-		}
+		testkit.WriteFile(t, filesDir, "big/"+name, content)
 	}
 
 	var interrupted bool
@@ -117,12 +96,9 @@ func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
 		}),
 		testkit.WithRouter(files.NewRouter(deps)),
 	)
-	request := func() *http.Request {
-		return httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=big", nil)
-	}
 
 	w := &failingWriter{ResponseRecorder: httptest.NewRecorder()}
-	engine.ServeHTTP(w, request())
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=big", nil))
 	if !interrupted {
 		t.Error("interrupted zip: downloadInterrupted not set")
 	}
@@ -130,7 +106,7 @@ func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
 		t.Errorf("interrupted zip: status %d, want the 200 already sent", w.Code)
 	}
 
-	engine.ServeHTTP(httptest.NewRecorder(), request())
+	testkit.DoGet(engine, "/api/v1/files/download?filePath=big")
 	if interrupted {
 		t.Error("complete zip: downloadInterrupted set")
 	}

@@ -13,10 +13,10 @@ import (
 	"testing"
 
 	filespkg "github.com/autobutler-org/quark/internal/files"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 
 	"github.com/autobutler-org/quark/internal/photos"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
@@ -39,13 +39,10 @@ func stripEngine(t *testing.T, viaToken bool) (*gin.Engine, string) {
 	if err := reg.Register(vfs.Namespace{ID: "files"}, localVFS); err != nil {
 		t.Fatal(err)
 	}
-	mountPoint := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(mountPoint, "quark", "data", "files"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewTempStorage(t)
 	deps := filespkg.Deps{
 		EventBus:    eventbus.New(),
-		Storage:     storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint}),
+		Storage:     store.Service,
 		VFSRegistry: reg,
 	}
 
@@ -85,9 +82,7 @@ func get(engine *gin.Engine, target string, header ...string) *httptest.Response
 	for i := 0; i+1 < len(header); i += 2 {
 		req.Header.Set(header[i], header[i+1])
 	}
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.Serve(engine, req)
 }
 
 // assertStoredUnchanged fails when a download wrote to the stored fixture.

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"testing"
@@ -18,7 +17,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/gin-gonic/gin"
 )
 
 func TestInvitations_AdminLifecycle(t *testing.T) {
@@ -41,10 +39,8 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 		QuarkName:    func(context.Context) string { return "kitchen" },
 	})
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	policies := serverutil.NewRoutePolicies()
-	middleware.Use(engine, middleware.Config{Database: database, Policies: policies})
+	engine := testkit.NewAuthEngine(t, middleware.Config{Database: database, Policies: policies})
 	adminGroup := engine.Group("/api/v1", middleware.RequireAdmin(database))
 	policies.RegisterRouter(adminGroup, router)
 
@@ -55,7 +51,7 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create invitation = %d: %s", w.Code, w.Body.String())
 	}
-	var created struct {
+	created := testkit.DecodeJSON[struct {
 		ID                int64    `json:"id"`
 		Username          string   `json:"username"`
 		Code              string   `json:"code"`
@@ -63,10 +59,7 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 		CertificateSHA256 string   `json:"certificateSha256"`
 		QuarkName         string   `json:"quarkName"`
 		ExpiresAt         string   `json:"expiresAt"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
-		t.Fatal(err)
-	}
+	}](t, w)
 	if created.ID == 0 || created.Username != "grandma" || created.Code == "" || created.QuarkName != "kitchen" {
 		t.Fatalf("created = %+v", created)
 	}
@@ -91,10 +84,7 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("list invitations = %d: %s", w.Code, w.Body.String())
 	}
-	var listed []map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &listed); err != nil {
-		t.Fatal(err)
-	}
+	listed := testkit.DecodeJSON[[]map[string]any](t, w)
 	if len(listed) != 1 || listed[0]["username"] != "grandma" {
 		t.Fatalf("listed = %v", listed)
 	}
@@ -113,15 +103,7 @@ func TestInvitations_AdminLifecycle(t *testing.T) {
 	}
 
 	// Non-admin is refused with 403.
-	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{
-		Database:   database,
-		Username:   "bob",
-		AuthKey:    dbtest.AuthKey("bob-password"),
-		SaltSecret: dbtest.SaltSecret,
-		Files:      files,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.CreateUserWithAuthKey(t, database, "bob", "bob-password")
 	login, err := authutil.Login(ctx, database.Queries, authutil.LoginParams{
 		Username: "bob",
 		AuthKey:  dbtest.AuthKey("bob-password"),

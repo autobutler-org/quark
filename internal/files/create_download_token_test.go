@@ -1,12 +1,8 @@
 package files_test
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/files"
@@ -39,18 +35,14 @@ func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
 	deps := files.Deps{DownloadTokens: tokens}
 	engine := newDownloadTokenEngine(deps, "alice", false)
 
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost,
-		"/api/v1/files/download-token?filePath=users/video.mp4&serial=disk-1", nil))
+	w := testkit.DoRequest(engine, http.MethodPost,
+		"/api/v1/files/download-token?filePath=users/video.mp4&serial=disk-1", nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("got %d, want 200: %s", w.Code, w.Body.String())
 	}
-	var body struct {
+	body := testkit.DecodeJSON[struct {
 		Token string `json:"token"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	}](t, w)
 
 	consumed, err := tokens.ConsumeToken(downloadutil.ConsumeTokenParams{
 		Token: body.Token, FilePath: "users/video.mp4", Serial: "disk-1",
@@ -66,9 +58,8 @@ func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
 func TestCreateDownloadToken_NeedsACaller(t *testing.T) {
 	engine := newDownloadTokenEngine(files.Deps{}, "", false)
 
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost,
-		"/api/v1/files/download-token?filePath=users/video.mp4", nil))
+	w := testkit.DoRequest(engine, http.MethodPost,
+		"/api/v1/files/download-token?filePath=users/video.mp4", nil, "")
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("got %d, want 401", w.Code)
 	}
@@ -80,14 +71,8 @@ func TestCreateDownloadToken_NeedsACaller(t *testing.T) {
 // the video player relies on inline (#2226).
 func TestDownload_TokenMakesAnAttachment(t *testing.T) {
 	deps, filesDir := newStorageVFSDeps(t)
-	for _, name := range []string{"video.mp4", "café.mp4", filepath.Join("album", "a.jpg")} {
-		full := filepath.Join(filesDir, name)
-		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("content"), 0644); err != nil {
-			t.Fatal(err)
-		}
+	for _, name := range []string{"video.mp4", "café.mp4", "album/a.jpg"} {
+		testkit.WriteFile(t, filesDir, name, []byte("content"))
 	}
 
 	for _, tc := range []struct {
@@ -103,9 +88,7 @@ func TestDownload_TokenMakesAnAttachment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			engine := newDownloadTokenEngine(deps, "alice", tc.viaToken)
-			w := httptest.NewRecorder()
-			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
-				"/api/v1/files/download?filePath="+url.QueryEscape(tc.filePath), nil))
+			w := testkit.DoGet(engine, "/api/v1/files/download?filePath="+url.QueryEscape(tc.filePath))
 			if w.Code != http.StatusOK {
 				t.Fatalf("got %d, want 200: %s", w.Code, w.Body.String())
 			}

@@ -2,7 +2,6 @@ package storage_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -108,12 +108,7 @@ func snapshot(t *testing.T, source *db.DatabaseSqlc, driveDir string) {
 
 // restoreChatBody restores the chat from the request body as the admin.
 func restoreChatBody(engine restoreEngine, body string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-chat",
-		strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine.Engine, http.MethodPost, "/api/v1/storage/devices/snapshot-backup/restore-chat", body)
 }
 
 // restoreChat restores the chat from serial's drive as the admin, re-confirmed.
@@ -165,10 +160,7 @@ func TestRestoreSnapshotChat_RoundTrip(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore = %d %s, want 200", w.Code, w.Body.String())
 	}
-	var result backup.ChatImportResult
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	result := testkit.DecodeJSON[backup.ChatImportResult](t, w)
 	if result.Channels != 2 || result.Messages != 2 || len(result.UnmatchedUsers) != 0 || result.Run == "" {
 		t.Errorf("result = %+v, want 2 channels, 2 messages, nobody unmatched, and the run", result)
 	}

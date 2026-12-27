@@ -151,17 +151,7 @@ func (h *guestHarness) advance(d time.Duration) {
 }
 
 func (h *guestHarness) doJSON(method, path string, body any) *httptest.ResponseRecorder {
-	var r io.Reader
-	if body != nil {
-		b, _ := json.Marshal(body)
-		r = bytes.NewReader(b)
-	}
-	req := httptest.NewRequest(method, path, r)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, method, path, body)
 }
 
 func (h *guestHarness) createLink(t *testing.T, payload map[string]any) albums.GuestUploadLinkJSON {
@@ -173,11 +163,7 @@ func (h *guestHarness) createLink(t *testing.T, payload map[string]any) albums.G
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create guest upload link = %d: %s", w.Code, w.Body.String())
 	}
-	var out albums.GuestUploadLinkJSON
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-		t.Fatalf("decode created link: %v", err)
-	}
-	return out
+	return testkit.DecodeJSON[albums.GuestUploadLinkJSON](t, w)
 }
 
 func (h *guestHarness) uploadFile(t *testing.T, token, fileName, guestName string, data []byte, accept string) *httptest.ResponseRecorder {
@@ -204,9 +190,7 @@ func (h *guestHarness) uploadFile(t *testing.T, token, fileName, guestName strin
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.Serve(h.engine, req)
 }
 
 func itoa(v int64) string {
@@ -244,9 +228,7 @@ func TestGuestUpload_CreateUploadAttributeAndSummarize(t *testing.T) {
 	token := tokenOf(link.Path)
 
 	// Guest opens plain HTML page with no account / sign-in.
-	pageReq := httptest.NewRequest(http.MethodGet, "/u/"+token, nil)
-	pageW := httptest.NewRecorder()
-	h.engine.ServeHTTP(pageW, pageReq)
+	pageW := testkit.DoGet(h.engine, "/u/"+token)
 	if pageW.Code != http.StatusOK {
 		t.Fatalf("GET /u/:token = %d: %s", pageW.Code, pageW.Body.String())
 	}
@@ -291,10 +273,7 @@ func TestGuestUpload_CreateUploadAttributeAndSummarize(t *testing.T) {
 	if itemsW.Code != http.StatusOK {
 		t.Fatalf("list album items = %d: %s", itemsW.Code, itemsW.Body.String())
 	}
-	var items []albums.AlbumItemJSON
-	if err := json.Unmarshal(itemsW.Body.Bytes(), &items); err != nil {
-		t.Fatalf("decode album items: %v", err)
-	}
+	items := testkit.DecodeJSON[[]albums.AlbumItemJSON](t, itemsW)
 	if len(items) != 3 {
 		t.Fatalf("len(items) = %d, want 3", len(items))
 	}
@@ -317,10 +296,7 @@ func TestGuestUpload_CreateUploadAttributeAndSummarize(t *testing.T) {
 	if listW.Code != http.StatusOK {
 		t.Fatalf("list links = %d: %s", listW.Code, listW.Body.String())
 	}
-	var listed albums.GuestUploadLinksResponse
-	if err := json.Unmarshal(listW.Body.Bytes(), &listed); err != nil {
-		t.Fatalf("decode listed links: %v", err)
-	}
+	listed := testkit.DecodeJSON[albums.GuestUploadLinksResponse](t, listW)
 	if len(listed.Items) != 1 {
 		t.Fatalf("len(listed.Items) = %d, want 1", len(listed.Items))
 	}
@@ -339,8 +315,7 @@ func TestGuestUpload_CreateUploadAttributeAndSummarize(t *testing.T) {
 	}
 
 	// Verify GET /u/:token NEVER exposes any uploaded filenames or guest names.
-	pageW2 := httptest.NewRecorder()
-	h.engine.ServeHTTP(pageW2, httptest.NewRequest(http.MethodGet, "/u/"+token, nil))
+	pageW2 := testkit.DoGet(h.engine, "/u/"+token)
 	body2 := pageW2.Body.String()
 	for _, secret := range []string{"cake.jpg", "singing.mp4", "candles.jpg", "Cousin Margaret", "users/bob"} {
 		if strings.Contains(body2, secret) {
@@ -375,10 +350,7 @@ func TestGuestUpload_SecurityCannotReadOrDeleteOrCrossUseTokens(t *testing.T) {
 	// Place a pre-existing private photo in the album folder and add it to the album.
 	link := h.createLink(t, map[string]any{})
 	token := tokenOf(link.Path)
-	secretPath := filepath.Join(h.filesDir, filepath.FromSlash(link.RelPath), "existing_secret.jpg")
-	if err := os.WriteFile(secretPath, validJPEGBytes, 0o600); err != nil {
-		t.Fatalf("write secret file: %v", err)
-	}
+	secretPath := testkit.WriteFile(t, h.filesDir, link.RelPath+"/existing_secret.jpg", validJPEGBytes)
 	if _, err := h.database.Queries.AddPhotoToAlbum(context.Background(), db.AddPhotoToAlbumParams{
 		AlbumID:      h.albumID,
 		DeviceSerial: "",
@@ -388,8 +360,7 @@ func TestGuestUpload_SecurityCannotReadOrDeleteOrCrossUseTokens(t *testing.T) {
 	}
 
 	// 1. Guest token on /s/:token (download share route) MUST return 404.
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/s/"+token, nil))
+	w := testkit.DoGet(h.engine, "/s/"+token)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("GET /s/<guest-token> = %d, want 404", w.Code)
 	}
@@ -407,8 +378,7 @@ func TestGuestUpload_SecurityCannotReadOrDeleteOrCrossUseTokens(t *testing.T) {
 		{http.MethodGet, "/u/" + token + "/existing_secret.jpg"},
 		{http.MethodDelete, "/u/" + token + "/existing_secret.jpg"},
 	} {
-		rec := httptest.NewRecorder()
-		h.engine.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		rec := testkit.DoRequest(h.engine, tc.method, tc.path, nil, "")
 		if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s %s = %d, want 404 or 405", tc.method, tc.path, rec.Code)
 		}
@@ -427,10 +397,7 @@ func TestGuestUpload_SecurityCannotReadOrDeleteOrCrossUseTokens(t *testing.T) {
 	if shareW.Code != http.StatusCreated {
 		t.Fatalf("create download share link = %d: %s", shareW.Code, shareW.Body.String())
 	}
-	var dlLink shares.ShareLink
-	if err := json.Unmarshal(shareW.Body.Bytes(), &dlLink); err != nil {
-		t.Fatalf("decode download share link: %v", err)
-	}
+	dlLink := testkit.DecodeJSON[shares.ShareLink](t, shareW)
 	dlToken := strings.TrimPrefix(dlLink.Path, shares.PublicPrefix)
 
 	upWithDl := h.uploadFile(t, dlToken, "hack.jpg", "Mallory", validJPEGBytes, "application/json")
@@ -464,10 +431,7 @@ func TestGuestUpload_SecurityCannotWriteOutsideAlbumOrOverwrite(t *testing.T) {
 	// Pre-populate cake.jpg to verify guests can never overwrite an existing file.
 	existingContent := append([]byte(nil), validJPEGBytes...)
 	existingContent = append(existingContent, []byte("ORIGINAL")...)
-	existingPath := filepath.Join(h.filesDir, filepath.FromSlash(link.RelPath), "cake.jpg")
-	if err := os.WriteFile(existingPath, existingContent, 0o600); err != nil {
-		t.Fatalf("write existing cake.jpg: %v", err)
-	}
+	existingPath := testkit.WriteFile(t, h.filesDir, link.RelPath+"/cake.jpg", existingContent)
 
 	// Attempt path traversal filenames and collision.
 	for _, name := range []string{"../../escape.jpg", "../sibling.jpg", "/etc/escape2.jpg", "cake.jpg"} {
@@ -572,10 +536,7 @@ func TestGuestUpload_ExpiryRenewRevokeAndPurge(t *testing.T) {
 	// Expire the link.
 	h.advance(2 * time.Hour)
 
-	if w := httptest.NewRecorder(); func() int {
-		h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/u/"+token, nil))
-		return w.Code
-	}() != http.StatusGone {
+	if w := testkit.DoGet(h.engine, "/u/"+token); w.Code != http.StatusGone {
 		t.Errorf("GET expired link = %d, want 410", w.Code)
 	}
 	if w := h.uploadFile(t, token, "after.jpg", "Sam", validJPEGBytes, "application/json"); w.Code != http.StatusGone {
@@ -735,8 +696,7 @@ func TestGuestUpload_LargeUploadStreamsWithoutBuffering(t *testing.T) {
 	})
 	token := tokenOf(link.Path)
 
-	srv := httptest.NewServer(h.engine)
-	defer srv.Close()
+	srv := testkit.NewServer(t, h.engine)
 
 	// Stream a 32 MiB synthetic JPEG over a real HTTP pipe so neither client nor
 	// server holds the 32 MiB body in memory.
@@ -819,8 +779,7 @@ func TestGuestUpload_LargeUploadStreamsWithoutBuffering(t *testing.T) {
 		d.MaxGuestFileBytes = abortLimit
 	})
 	link2 := h2.createLink(t, map[string]any{})
-	srv2 := httptest.NewServer(h2.engine)
-	defer srv2.Close()
+	srv2 := testkit.NewServer(t, h2.engine)
 
 	pr2, pw2 := io.Pipe()
 	mw2 := multipart.NewWriter(pw2)

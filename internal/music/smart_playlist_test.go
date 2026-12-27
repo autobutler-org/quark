@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -195,9 +195,7 @@ func TestSmartPlaylistRoutes_CRUDPreviewSnapshotExportRatingAndIsolation(t *test
 		{"nsp", `"lastPlayed"`},
 		{"m3u8", "#EXTM3U\n"},
 	} {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/music/playlists/"+url.PathEscape("Recent Favorites")+"/export?format="+tc.format, nil)
-		h.engine.ServeHTTP(w, req)
+		w := testkit.DoGet(h.engine, "/api/v1/music/playlists/"+url.PathEscape("Recent Favorites")+"/export?format="+tc.format)
 		if w.Code != http.StatusOK {
 			t.Fatalf("export format=%s status=%d", tc.format, w.Code)
 		}

@@ -3,9 +3,9 @@ package files_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
+
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 // TestDownload_CacheControlNoCache verifies that downloads forbid a browser
@@ -18,13 +18,9 @@ import (
 func TestDownload_CacheControlNoCache(t *testing.T) {
 	engine, vfsRoot := newVFSTestEngine(t)
 
-	if err := os.WriteFile(filepath.Join(vfsRoot, "sheet.qsheet"), []byte("v1"), 0644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	testkit.WriteFile(t, vfsRoot, "sheet.qsheet", []byte("v1"))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=sheet.qsheet", nil)
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
+	w := testkit.DoGet(engine, "/api/v1/files/download?filePath=sheet.qsheet")
 
 	if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
 		t.Errorf("Cache-Control: got %q, want %q", cc, "no-cache")
@@ -40,12 +36,9 @@ func TestDownload_CacheControlNoCache(t *testing.T) {
 func TestDownload_RevalidatesTo304(t *testing.T) {
 	engine, vfsRoot := newVFSTestEngine(t)
 
-	if err := os.WriteFile(filepath.Join(vfsRoot, "sheet.qsheet"), []byte("v1"), 0644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	testkit.WriteFile(t, vfsRoot, "sheet.qsheet", []byte("v1"))
 
-	first := httptest.NewRecorder()
-	engine.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=sheet.qsheet", nil))
+	first := testkit.DoGet(engine, "/api/v1/files/download?filePath=sheet.qsheet")
 	lastModified := first.Header().Get("Last-Modified")
 	if lastModified == "" {
 		t.Fatal("Last-Modified missing from the first response")
@@ -53,8 +46,7 @@ func TestDownload_RevalidatesTo304(t *testing.T) {
 
 	conditional := httptest.NewRequest(http.MethodGet, "/api/v1/files/download?filePath=sheet.qsheet", nil)
 	conditional.Header.Set("If-Modified-Since", lastModified)
-	second := httptest.NewRecorder()
-	engine.ServeHTTP(second, conditional)
+	second := testkit.Serve(engine, conditional)
 
 	if second.Code != http.StatusNotModified {
 		t.Errorf("unchanged file: got %d, want 304", second.Code)

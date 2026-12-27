@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -39,11 +39,10 @@ func (h deviceUploadHarness) nextEvent(t *testing.T) eventbus.Event {
 
 // moveBetween moves oldPath on oldSerial to newPath on newSerial.
 func (h deviceUploadHarness) moveBetween(oldSerial, oldPath, newSerial, newPath string) (int, string) {
-	body, _ := json.Marshal(map[string]string{
+	w := testkit.DoJSON(h.engine, http.MethodPut, "/api/v1/files", map[string]string{
 		"oldFilePath": oldPath, "newFilePath": newPath,
 		"oldDeviceSerial": oldSerial, "newDeviceSerial": newSerial,
 	})
-	w := doRequest(h.engine, http.MethodPut, "/api/v1/files", bytes.NewReader(body), "application/json")
 	return w.Code, w.Body.String()
 }
 
@@ -55,11 +54,11 @@ func TestDevice_StatReadsTheNamedDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := doRequest(h.engine, http.MethodGet, "/api/v1/files/stat?filePath=usb-only.qdoc&serial="+testUsbSerial, nil, "")
+	w := testkit.DoGet(h.engine, "/api/v1/files/stat?filePath=usb-only.qdoc&serial="+testUsbSerial)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"fileType":"qdoc"`) {
 		t.Errorf("stat on the device = %d %s, want 200 qdoc", w.Code, w.Body.String())
 	}
-	w = doRequest(h.engine, http.MethodGet, "/api/v1/files/stat?filePath=album.jpg&serial="+testUsbSerial, nil, "")
+	w = testkit.DoGet(h.engine, "/api/v1/files/stat?filePath=album.jpg&serial="+testUsbSerial)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"fileType":"folder"`) {
 		t.Errorf("stat of a device folder named like an image = %d %s, want 200 folder", w.Code, w.Body.String())
 	}
@@ -67,7 +66,7 @@ func TestDevice_StatReadsTheNamedDevice(t *testing.T) {
 		"/api/v1/files/stat?filePath=usb-only.qdoc",
 		"/api/v1/files/stat?filePath=usb-only.qdoc&serial=NOPE",
 	} {
-		if w := doRequest(h.engine, http.MethodGet, url, nil, ""); w.Code != http.StatusNotFound {
+		if w := testkit.DoGet(h.engine, url); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", url, w.Code)
 		}
 	}
@@ -78,12 +77,10 @@ func TestDevice_StatReadsTheNamedDevice(t *testing.T) {
 func TestDevice_DownloadServesRanges(t *testing.T) {
 	h := newDeviceUploadHarness(t)
 	const content = "0123456789abcdef"
-	if err := os.WriteFile(filepath.Join(h.usbDir, "clip.mp4"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, h.usbDir, "clip.mp4", []byte(content))
 	url := "/api/v1/files/download?filePath=clip.mp4&serial=" + testUsbSerial
 
-	w := doRequest(h.engine, http.MethodGet, url, nil, "")
+	w := testkit.DoGet(h.engine, url)
 	if w.Code != http.StatusOK || w.Body.String() != content {
 		t.Fatalf("download = %d %q, want 200 %q", w.Code, w.Body.String(), content)
 	}
@@ -93,8 +90,7 @@ func TestDevice_DownloadServesRanges(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, url, nil)
 	req.Header.Set("Range", "bytes=4-7")
-	rec := httptest.NewRecorder()
-	h.engine.ServeHTTP(rec, req)
+	rec := testkit.Serve(h.engine, req)
 	if rec.Code != http.StatusPartialContent || rec.Body.String() != "4567" {
 		t.Errorf("range = %d %q, want 206 %q", rec.Code, rec.Body.String(), "4567")
 	}
@@ -227,7 +223,7 @@ func TestDevice_MoveFolderThatFailsPartwayKeepsTheSource(t *testing.T) {
 // A new folder on a device is made there and announced with its serial.
 func TestDevice_NewFolderPublishesTheSerial(t *testing.T) {
 	h := newDeviceUploadHarness(t)
-	w := doRequest(h.engine, http.MethodPost, "/api/v1/files/folder/?serial="+testUsbSerial,
+	w := testkit.DoRequest(h.engine, http.MethodPost, "/api/v1/files/folder/?serial="+testUsbSerial,
 		strings.NewReader("folderName=Projects"), "application/x-www-form-urlencoded")
 	if w.Code/100 != 2 {
 		t.Fatalf("new folder = %d %s", w.Code, w.Body.String())
