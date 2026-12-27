@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -11,15 +11,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// #3358: on a phone the viewer ignored a normal thumb swipe, a double-tap
 /// toggled the info sheet instead of zooming, and a swipe down did nothing.
 void main() {
-  // 64x64 solid PNG — the photo needs a real box for a gesture to land on.
-  final bytes = Uint8List.fromList(
-    base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3P'
-      'QQkAAAgEsIttCIMZywi+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'
-      'BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgvWNcGlSbHPawAAAABJRU5ErkJg'
-      'gg==',
-    ),
-  );
+  // The size of a phone photo, so double-tap reaches past the screen's sides.
+  late Uint8List bytes;
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(Colors.teal, BlendMode.src);
+    final image = await recorder.endRecording().toImage(600, 1200);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    bytes = png!.buffer.asUint8List();
+  });
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 

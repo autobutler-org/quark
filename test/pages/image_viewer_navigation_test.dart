@@ -635,6 +635,7 @@ void main() {
             onPrefetchImage: (index) async {
               prefetched.add(index);
               if (prefetchError != null) throw prefetchError;
+              return null;
             },
           ),
           brightness: Brightness.light,

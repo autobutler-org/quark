@@ -24,8 +24,6 @@ void main() {
               rotation: const AlwaysStoppedAnimation(0),
               zoomController: zoom,
               zoomedIn: false,
-              onDoubleTapDown: (_) {},
-              onDoubleTap: () {},
             ),
           ),
         ),

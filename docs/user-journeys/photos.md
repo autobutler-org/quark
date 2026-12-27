@@ -52,7 +52,7 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 **Expected result:**
 
 - Full-resolution image opens in the image viewer.
-- User can pan and zoom.
+- User can pan and zoom. Taps, swipes and pinches on a phone work as in JN-FB-015.
 - Navigating back returns to the photos grid.
 - A Live Photo shows a LIVE badge. Pressing and holding the photo, or resting a mouse on the badge, plays its
   motion once with sound, faded in over the still in the same place and orientation, then settles back on the

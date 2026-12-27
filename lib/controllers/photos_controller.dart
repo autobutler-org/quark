@@ -4300,12 +4300,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   /// Downloads the photo at [index] into the cache so the viewer's next step
   /// is instant (#1710). Device photos come off disk and are skipped, and so
-  /// are videos, which stream rather than download (#3428).
-  Future<void> prefetchPhotoAt(int index) async {
+  /// are videos, which stream rather than download (#3428). Returns the bytes,
+  /// for the viewer to show while the photo is dragged in (#5723), or null for
+  /// a photo it skipped.
+  Future<Uint8List?> prefetchPhotoAt(int index) async {
     final photo = await _loadedTileAt(index);
-    if (photo == null) return;
-    if (photo.relPath == null || photo.isVideo) return;
-    await _cachedBytes(photo);
+    if (photo == null) return null;
+    if (photo.relPath == null || photo.isVideo) return null;
+    return _cachedBytes(photo);
   }
 
   /// The photo the grid's tile at [index] shows, its page fetched first when

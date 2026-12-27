@@ -55,8 +55,6 @@ void main() {
               zoomController: TransformationController(),
               zoomedIn: false,
               live: live,
-              onDoubleTapDown: (_) {},
-              onDoubleTap: () {},
             ),
           ),
         ),

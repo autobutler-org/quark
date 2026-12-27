@@ -33,9 +33,8 @@ abstract final class ImageViewerConfig {
   /// decode has to give way to the full-resolution one before anything looks
   /// soft.
   ///
-  /// Just above 1.0 rather than exactly 1.0, because `InteractiveViewer` is
-  /// given no snap-back — a pinch that ends near 1x settles wherever the
-  /// fingers left it, which is rarely 1.0 to the last bit. On exactly 1.0 a
+  /// Just above 1.0 rather than exactly 1.0, because a scale worked out from
+  /// two fingers is rarely 1.0 to the last bit. On exactly 1.0 a
   /// residual 1.0000001 would read as magnified forever, pinning the page
   /// physics and killing the swipe the viewer just gained (#1707). The 1%
   /// band this trades away is magnification no one can see.
@@ -56,14 +55,70 @@ abstract final class ImageViewerConfig {
   static const double dismissDragDistance = 120;
 
   /// Downward speed, in logical pixels a second, that closes the viewer
-  /// whatever the distance: a flick down.
+  /// whatever the distance: a flick down. The same speed upward opens the
+  /// photo's info.
   static const double dismissFlingVelocity = 700;
 
-  /// The magnification a double-tap zooms to, around the point tapped.
-  ///
-  /// Comfortably inside the `InteractiveViewer`'s default 2.5x ceiling, so a
-  /// pinch can still go further from there.
+  /// How far a flick has to move the photo before its speed counts, so the
+  /// twitch of a tap closes nothing.
+  static const double flingMinDistance = 24;
+
+  /// Upward speed, in logical pixels a second, that calls a close off however
+  /// far down the photo was pulled: the finger was putting it back (#5723).
+  static const double dismissCancelVelocity = 200;
+
+  /// How far down the photo has to be pulled for the backdrop and the bars to
+  /// have faded all the way (#5723). Well past [dismissDragDistance], so the
+  /// fade still moves at the point where letting go closes.
+  static const double dismissFadeDistance = 300;
+
+  /// How small the photo gets at [dismissFadeDistance].
+  static const double dismissMinScale = 0.75;
+
+  /// How long the photo takes to slide on and fade out once the viewer has
+  /// been asked to close. Shorter than any route transition, so the photo is
+  /// gone before the page is.
+  static const Duration dismissLeaveDuration = Duration(milliseconds: 200);
+
+  /// How far the photo slides on as it leaves, at the least; a flick carries
+  /// it further.
+  static const double dismissLeaveDistance = 120;
+
+  /// The stiffness of the critically damped spring that brings the photo back
+  /// after a swipe let go early: home in about a quarter of a second, with no
+  /// wobble.
+  static const double springBackStiffness = 500;
+
+  /// How far a swipe on the photo has to go, up to open its info or down to
+  /// close the open info, once the finger rests.
+  static const double infoDragDistance = 60;
+
+  /// How much of an upward swipe the photo follows. Less than all of it: the
+  /// photo is not leaving that way, the info is coming in.
+  static const double swipeUpFollow = 0.3;
+
+  /// How long the bars take to hide and show on a tap, and the info drawer to
+  /// slide in and out.
+  static const Duration chromeFadeDuration = Duration(milliseconds: 180);
+
+  /// The least a double-tap magnifies, around the point tapped. A photo that
+  /// needs more to fill the screen gets it, up to [doubleTapMaxScale].
   static const double doubleTapZoomScale = 2;
+
+  /// The most a double-tap magnifies, so a long panorama or a tiny icon does
+  /// not leap at the user.
+  static const double doubleTapMaxScale = 4;
+
+  /// The most a pinch magnifies. Enough to read small print in a phone photo,
+  /// which is decoded at full resolution once zoomed.
+  static const double maxZoomScale = 8;
+
+  /// A pinch that ends below this settles back to 1x (#5723). Left at 1.05x a
+  /// photo looks its usual size, but every swipe pans it and none turns the page.
+  static const double zoomSettleScale = 1.1;
+
+  /// How long a double-tap's zoom, or the settle back to 1x, takes.
+  static const Duration zoomDuration = Duration(milliseconds: 220);
 
   /// How long a Live Photo's motion takes to fade in over its still, and out
   /// again when it ends or the finger lifts (#4158).
