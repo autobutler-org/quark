@@ -159,10 +159,10 @@ void linuxBrowseTests() {
       throw Exception('org.freedesktop.Avahi was not provided');
 
   test('the app browses on every platform bonsoir is set up for', () {
-    for (final os in ['ios', 'android', 'linux', 'macos']) {
+    for (final os in ['ios', 'android', 'linux', 'macos', 'windows']) {
       expect(canBrowseForQuarks(os), isTrue, reason: os);
     }
-    expect(canBrowseForQuarks('windows'), isFalse);
+    expect(canBrowseForQuarks('fuchsia'), isFalse);
   });
 
   group('browseQuarks', () {

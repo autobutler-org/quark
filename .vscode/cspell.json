@@ -36,6 +36,7 @@
     "packages/quark_widgets/lib/src/chat/chat_emoji_catalog.dart",
     "dist",
     "flake.lock",
+    "windows/**",
     "**/go.mod",
     "**/go.sum",
     "internal/server/public",

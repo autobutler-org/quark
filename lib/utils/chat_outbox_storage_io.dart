@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -330,13 +332,15 @@ class IoChatOutboxStorage implements ChatOutboxStorage {
     return code == 28 || code == 112;
   }
 
-  /// Queries available free bytes on the filesystem containing [path] using
-  /// POSIX `df -kP` on platforms where `Process.run` is permitted (Linux,
-  /// macOS, Android). Returns null gracefully where unavailable (for example
-  /// iOS sandboxes), in which case writes still detect out-of-space errors.
+  /// Queries available free bytes on the filesystem containing [path], from
+  /// the Win32 API on Windows and POSIX `df -kP` on the other platforms where
+  /// `Process.run` is permitted (Linux, macOS, Android). Returns null
+  /// gracefully where unavailable (for example iOS sandboxes), in which case
+  /// writes still detect out-of-space errors.
   static Future<int?> _defaultQueryFreeSpace(String path) async {
-    if (Platform.isIOS || Platform.isWindows) return null;
+    if (Platform.isIOS) return null;
     try {
+      if (Platform.isWindows) return _windowsFreeSpace(path);
       final result = await Process.run('df', ['-kP', path]);
       if (result.exitCode != 0) return null;
       return parseDfAvailableBytes(result.stdout.toString());
@@ -344,6 +348,34 @@ class IoChatOutboxStorage implements ChatOutboxStorage {
       return null;
     }
   }
+
+  /// The bytes this account may still write to the volume holding the existing
+  /// directory [path], or null when Windows will not say.
+  static int? _windowsFreeSpace(String path) => using((arena) {
+    final getDiskFreeSpaceEx = DynamicLibrary.open('kernel32.dll')
+        .lookupFunction<
+          Int32 Function(
+            Pointer<Utf16>,
+            Pointer<Uint64>,
+            Pointer<Uint64>,
+            Pointer<Uint64>,
+          ),
+          int Function(
+            Pointer<Utf16>,
+            Pointer<Uint64>,
+            Pointer<Uint64>,
+            Pointer<Uint64>,
+          )
+        >('GetDiskFreeSpaceExW');
+    final available = arena<Uint64>();
+    final succeeded = getDiskFreeSpaceEx(
+      path.toNativeUtf16(allocator: arena),
+      available,
+      nullptr,
+      nullptr,
+    );
+    return succeeded == 0 ? null : available.value;
+  });
 
   /// Parses the `Available` 1024-byte block count from POSIX `df -kP` output.
   @visibleForTesting

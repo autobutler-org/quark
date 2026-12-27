@@ -77,6 +77,11 @@ linux:
   - go.mod
   # linux/AppImageBuilder.yml runs this as its after_runtime check.
   - scripts/appimage-check-appdir.bash
+windows:
+  - *flutter
+  - windows/**
+  # build-windows runs this one test on Windows.
+  - test/utils/chat_outbox_storage_io_test.dart
 ios:
   - *flutter
   - ios/**

@@ -1,4 +1,4 @@
-// cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv macosx mios mmacosx miphoneos ndk rpath SDKROOT sysroot trimpath tsnetbridge
+// cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv macosx mios mmacosx miphoneos ndk nologo rpath SDKROOT sysroot trimpath tsnetbridge
 
 /// Compiles the embedded tailnet library the iOS, Android, and Linux app loads
 /// (#1881, #4097).
@@ -6,7 +6,8 @@
 /// Android and Linux build a Go c-shared library. iOS is a Go c-archive
 /// relinked into a dynamic library, which is what Flutter bundles. Every other
 /// target gets [stub.c] so macOS and Windows builds can link without pulling
-/// in the tailnet (#2877).
+/// in the tailnet (#2877). On Windows the stub is built with the MSVC compiler
+/// Flutter hands the hook (#5670).
 library;
 
 import 'dart:io';
@@ -146,14 +147,37 @@ Future<void> _buildGo(HookInput input, CodeConfig code, Uri out) async {
 
 /// A desktop stand-in. It does not join a tailnet.
 Future<void> _buildStub(HookInput input, CodeConfig code, Uri out) async {
+  final source = _file(input, 'hook/stub.c').toFilePath();
+  final toolchain = code.cCompiler;
+  final prompt = code.targetOS == OS.windows
+      ? toolchain?.windows.developerCommandPrompt
+      : null;
+  if (toolchain != null && prompt != null) {
+    await _run(
+      'cmd.exe',
+      msvcStubArgs(
+        environmentScript: prompt.script.toFilePath(),
+        environmentArgs: prompt.arguments,
+        compiler: toolchain.compiler.toFilePath(),
+        source: source,
+        out: out.toFilePath(),
+      ),
+      // cl writes stub.obj and the import library to the working directory.
+      workingDirectory: input.outputDirectory.toFilePath(),
+    );
+    return;
+  }
   final compiler =
-      code.cCompiler?.compiler.toFilePath() ??
+      toolchain?.compiler.toFilePath() ??
       _findOnPath('cc') ??
       _findOnPath('clang') ??
       _findOnPath('gcc');
   if (compiler == null) {
     throw StateError(
-      'No C compiler for the desktop tailnet stub. Install gcc or clang.',
+      code.targetOS == OS.windows
+          ? 'No C compiler for the desktop tailnet stub. Install Visual Studio '
+                'with the "Desktop development with C++" workload.'
+          : 'No C compiler for the desktop tailnet stub. Install gcc or clang.',
     );
   }
   // Xcode's toolchain clang has no default SDK, and the hook runner drops
@@ -171,14 +195,33 @@ Future<void> _buildStub(HookInput input, CodeConfig code, Uri out) async {
           '@rpath/${code.targetOS.dylibFileName(_name)}',
           '-Wl,-headerpad_max_install_names',
         ]
-      : const ['-shared', '-fPIC'];
-  await _run(compiler, [
-    ...shared,
-    '-o',
-    out.toFilePath(),
-    _file(input, 'hook/stub.c').toFilePath(),
-  ]);
+      : ['-shared', if (code.targetOS != OS.windows) '-fPIC'];
+  await _run(compiler, [...shared, '-o', out.toFilePath(), source]);
 }
+
+/// The `cmd.exe` arguments that build the stub at [source] into [out] with
+/// MSVC. `cl` finds its headers and libraries only in the environment that
+/// Visual Studio's [environmentScript] sets, so both run in one shell.
+List<String> msvcStubArgs({
+  required String environmentScript,
+  required List<String> environmentArgs,
+  required String compiler,
+  required String source,
+  required String out,
+}) => [
+  '/d',
+  '/c',
+  'call',
+  environmentScript,
+  ...environmentArgs,
+  '>nul',
+  '&&',
+  compiler,
+  '/nologo',
+  '/LD',
+  source,
+  '/Fe:$out',
+];
 
 String _requireGo() {
   final found =
@@ -311,12 +354,22 @@ Uri _file(HookInput input, String relative) {
 
 String _rootPath(HookInput input) => _file(input, '').toFilePath();
 
-String? _findOnPath(String name) {
-  final path = Platform.environment['PATH'];
-  if (path == null || path.isEmpty) return null;
-  for (final dir in path.split(':')) {
+String? _findOnPath(String name) => findOnPath(
+  name,
+  path: Platform.environment['PATH'] ?? '',
+  isWindows: Platform.isWindows,
+);
+
+/// The first executable called [name] in the directories [path] lists, or
+/// null. Windows separates them with `;` and names the file `<name>.exe`.
+String? findOnPath(
+  String name, {
+  required String path,
+  required bool isWindows,
+}) {
+  for (final dir in path.split(isWindows ? ';' : ':')) {
     if (dir.isEmpty) continue;
-    final candidate = '$dir/$name';
+    final candidate = '$dir/$name${isWindows ? '.exe' : ''}';
     if (File(candidate).existsSync()) return candidate;
   }
   return null;
