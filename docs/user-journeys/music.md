@@ -827,3 +827,41 @@ lyrics file on the internal drive is kept in version history first. `DELETE /api
 `music_lyrics_editor_dialog`, `music_lyrics_editor_text`, `music_lyrics_editor_save`, `music_lyrics_editor_cancel`,
 `music_lyrics_editor_remove`, `music_lyrics_editor_error`, `music_lyrics_remove_confirm` and
 `music_lyrics_remove_cancel`.
+
+---
+
+### JN-MU-030: Play music on a photo frame during the slideshow
+
+**Preconditions:** A screen showing `/frame` and signed in (JN-PH-026), playing an album. The account showing has
+music with albums, artists and at least one playlist.
+
+**Steps:**
+
+1. On the screen, tap the picture, then **Play music**.
+2. Tap an album.
+3. On the strip at the bottom, tap pause, play, next and previous.
+4. Tap the song's title on the strip, then **−** and **+**.
+5. Tap **Artists**, pick one, then **Play everything by** that artist. Open the player again, tap **Playlists**, and
+   pick one.
+6. On a screen several people share (JN-PH-082), tap the picture, then **Someone else**.
+
+**Expected result:**
+
+- Step 1 opens a list over the photos with **Albums**, **Artists**, **Playlists** and **Shuffle**. It needs no phone,
+  because the slideshow goes on underneath.
+- After step 2 the list closes, the first song plays from the screen itself, and a strip shows its cover, title and
+  artist. The photos keep changing. The clock and a due reminder move up so the strip hides neither.
+- Step 3 acts on this screen only. The phone's player, and **Now playing** (JN-PH-084), do not change.
+- Step 4 opens the player in full, with the volume in steps of 10%. The screen remembers the volume and **Shuffle**.
+- **Stop music** ends the music and the strip goes away, as it does after the last song.
+- Step 6 stops the music at once, and nothing of the last person's songs or lists is left on the screen. Signing out,
+  or a sign-in that ends, does the same.
+- At night the photos go dark and the strip hides, but the music plays on. A tap wakes the screen and the strip.
+- A song the browser cannot play, such as a WMA file, is passed over. If none of them play, the screen says so.
+- If the Quark can't be reached, the screen says so and tries again every 30 seconds from the same place in the song.
+
+**Notes:** #5675, design in [`docs/design/frame-bluetooth-audio.md`](../design/frame-bluetooth-audio.md). The player,
+`player.js` and `player.css`, loads only when someone taps **Play music**. A Bluetooth speaker is paired in the
+screen's own settings. A song whose tags say it is louder than the rest is turned down. The queue is kept in memory
+only, so a reload stops the music. Element ids: `menu-player`, `player-strip`, `player-open`, `player`,
+`player-albums`, `player-artists`, `player-playlists`, `player-shuffle`, `player-stop` and `player-close`.

@@ -1,0 +1,31 @@
+/*
+ * Quark Frame's own music player (#5675), loaded by player.js. The colors, sizes and radii are frame.css's. While a
+ * track is open the body is .playing, and what sits at the bottom of the screen moves up over the strip.
+ */
+#player-strip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; box-sizing: border-box; height: 88px; padding: 0 var(--space-md); background: rgba(7, 13, 25, 0.85); border-top: 1px solid var(--border); }
+#player-strip button { flex: none; min-width: 64px; min-height: 64px; padding: var(--space-xs); background: none; color: var(--foreground); }
+#player-strip #player-open { flex: 1; display: flex; align-items: center; min-width: 0; text-align: left; }
+#show #player-strip img, #show #player img { position: static; flex: none; width: 64px; height: 64px; margin-right: var(--space-md); border-radius: var(--radius-md); object-fit: cover; opacity: 1; transition: none; }
+#player svg, #player-strip svg { display: block; width: 40px; height: 40px; margin: 0 auto; fill: currentColor; }
+.track { display: block; min-width: 0; }
+.track b, .track span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.track span { color: var(--secondary-foreground); font-size: 18px; font-weight: 400; }
+
+#player { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: var(--space-lg); background: rgba(7, 13, 25, 0.95); }
+#player button { background: var(--card); border-color: var(--border); color: var(--foreground); font-weight: 400; }
+#player button.chosen { border-color: var(--primary); }
+#player-now { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: var(--space-md); }
+#show #player img { width: 120px; height: 120px; }
+#player-now .track { flex: 1 1 200px; font-size: 28px; }
+.keys, #player-tabs { display: flex; flex-wrap: wrap; align-items: center; margin: 0 calc(-1 * var(--space-xs)); }
+.keys button, #player-tabs button { min-width: 72px; min-height: 64px; margin: var(--space-xs); }
+#player-level { min-width: 72px; text-align: center; }
+#player-close { margin-left: auto !important; }
+#player-list { margin-top: var(--space-md); }
+#player-hint, #player-note { margin: var(--space-sm) 0; color: var(--secondary-foreground); font-size: 20px; }
+
+.playing #clock { bottom: 112px; }
+.playing #reminders, .playing #show ~ #status, .playing #agenda, .playing #music { bottom: 88px; }
+/* At night the music goes on, but only the dim clock and reminders show. A tap wakes the screen and the strip. */
+#show.night #player, #show.night #player-strip { display: none; }
+.playing #show.night #reminders { bottom: 0; }

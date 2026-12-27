@@ -19,6 +19,7 @@
  * Calendar shows the clock and the person's events instead (#4719), from agenda.js, loaded only then.
  * Now playing shows what the person showing is playing in Quark on their phone instead (#4720), from now-playing.js,
  * with play/pause and next that their phone acts on (#4730).
+ * Play music (#5675) plays the person's music on this screen, from player.js, while the photos go on.
  * In every mode, a due reminder of the person showing runs across the bottom until the event starts (#4855).
  *
  * Address options: /frame?album=<id>[,<id>...]&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
@@ -294,12 +295,14 @@
 
   // Forgets the person showing and goes on with whoever is left.
   function signedOut(message) {
+    hush();
     write({ people: others(people(), read().who), who: null });
     return people().length ? begin() : showSignin(message);
   }
 
   function showPeople() {
     stop();
+    hush();
     var list = el('people');
     list.innerHTML = '';
     people().forEach(function (p) {
@@ -518,6 +521,7 @@
   // Signs out the person showing. Anyone else on a shared screen stays.
   function signOut() {
     stop();
+    hush();
     function done() {
       remember('album', null);
       remember('mode', null);
@@ -935,6 +939,27 @@
     showMusic();
   }
 
+  // ---- Music on this screen (#5675) ----
+
+  function openPlayer() {
+    var who = read().who;
+    loadScript('/frame/player.js', 'QuarkPlayer').then(function (player) {
+      if (read().who === who && !el('show').hidden) {
+        player.show({ api: api, current: current, read: read, write: write, say: say, signedOut: signedOut,
+          shuffled: shuffled, thumbnailUrl: thumbnailUrl });
+      }
+    }, function () {
+      say("Can't load the music player. Try again soon.", true);
+    });
+  }
+
+  // The music is the person's who was showing, so it stops with them (#3438).
+  function hush() {
+    if (root.QuarkPlayer) {
+      root.QuarkPlayer.clear();
+    }
+  }
+
   // ---- Reminders (#4855) ----
 
   // Asks for the next week of the person's events now and every 15 minutes. agenda.js, which works out what is
@@ -1095,6 +1120,7 @@
     onMenu('menu-close', function () { menu(false); });
     onMenu('menu-fullscreen', function () { fullscreen(isFull()); menu(false); });
     onMenu('menu-signout', function () { menu(false); guard(signOut); });
+    onMenu('menu-player', function () { menu(false); openPlayer(); });
     onMenu('menu-help', function () {
       menu(false);
       stop();

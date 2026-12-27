@@ -787,7 +787,7 @@ photo frame or a tablet, on the same network as the Quark.
 - After step 2 the page lists your own albums with their photo counts, and nobody else's. With the phone, the
   screen notices within a few seconds of the tap, and the phone says the screen is signed in.
 - A screen signed in from a phone can show photos, your own calendar events (JN-PH-083) and what you are playing,
-  and play, pause or skip that music (JN-PH-084), and nothing else: it
+  play, pause or skip that music (JN-PH-084), and play your music library itself (JN-MU-030), and nothing else: it
   cannot open documents, change or delete anything, or sign in another screen. It is listed with your other sign-ins in Settings, where you can sign it
   out, and turning your account off or changing your password signs it out too.
 - The square on the screen works once and for five minutes; the screen puts up a new one when it runs out. A photo
