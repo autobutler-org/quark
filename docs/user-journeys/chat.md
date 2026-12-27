@@ -653,7 +653,7 @@ channel open.
 
 **Notes:**
 
-- A file that is not an image is listed by its name and size. A video has a play control.
+- A file that is not an image is listed by its name and size. A video has a play control. Swiping down on the open video closes it.
 - An image larger than 20 MiB can be sent and saved. Opening that image in the viewer is refused, because the viewer reads it into memory. Saving does not use that cap.
 
 ---

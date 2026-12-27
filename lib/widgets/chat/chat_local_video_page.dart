@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/layout/pull_to_dismiss.dart';
 import 'package:quark/widgets/video_viewer/fullscreen_video_page.dart';
 import 'package:quark/widgets/video_viewer/inline_video_player.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -10,7 +11,7 @@ import 'package:video_player/video_player.dart';
 /// Uses the same surface as the file browser's video viewer. The caller
 /// creates the controller, from a temporary file or a blob URL, and releases
 /// that source after this route pops. This page initializes, plays, and
-/// disposes the controller.
+/// disposes the controller. A swipe down closes it, playing or not (#5745).
 class ChatLocalVideoPage extends StatefulWidget {
   /// Creates a player titled [name] for the controller [open] returns.
   const ChatLocalVideoPage({required this.open, required this.name, super.key});
@@ -53,6 +54,8 @@ class _ChatLocalVideoPageState extends State<ChatLocalVideoPage> {
     setState(() => _controller = controller);
   }
 
+  void _close() => Navigator.of(context).pop();
+
   @override
   void dispose() {
     _controller?.dispose();
@@ -64,18 +67,28 @@ class _ChatLocalVideoPageState extends State<ChatLocalVideoPage> {
     final controller = _controller;
     return Scaffold(
       appBar: AppBar(title: Text(widget.name)),
-      body: _error != null
-          ? Center(
-              child: Padding(
-                padding: EdgeInsets.all(QuarkTokens.of(context).spacingMd),
-                child: Text(_error!, textAlign: TextAlign.center),
+      body: controller == null
+          ? PullToDismiss(
+              onSwipeDown: _close,
+              child: ColoredBox(
+                // Something to take hold of beside the loader or the error.
+                color: Colors.transparent,
+                child: Center(
+                  child: _error == null
+                      ? const QuarkLoader()
+                      : Padding(
+                          padding: EdgeInsets.all(
+                            QuarkTokens.of(context).spacingMd,
+                          ),
+                          child: Text(_error!, textAlign: TextAlign.center),
+                        ),
+                ),
               ),
             )
-          : controller == null
-          ? const Center(child: QuarkLoader())
           : Center(
               child: InlineVideoPlayer(
                 controller: controller,
+                onSwipeDown: _close,
                 onToggleFullscreen: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
