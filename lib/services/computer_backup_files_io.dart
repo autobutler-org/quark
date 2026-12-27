@@ -1,17 +1,22 @@
+// cspell:ignore USERPROFILE
+
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:quark/models/computer_backup.dart';
 import 'package:quark/services/computer_backup_files.dart';
 import 'package:quark/services/computer_backup_files_macos.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/services/upload_chunk_source_io.dart';
+import 'package:quark/services/windows_files_io.dart';
 import 'package:quark/utils/cloud_only_file.dart';
 import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/utils/computer_backup_rules.dart';
 import 'package:quark/utils/reading_device_name.dart';
+import 'package:quark/utils/windows_paths.dart';
 
 /// The desktop app's [ComputerBackupFiles].
 ComputerBackupFiles computerBackupFiles() => Platform.isMacOS
@@ -22,6 +27,9 @@ ComputerBackupFiles computerBackupFiles() => Platform.isMacOS
 ///
 /// Listing folders and hashing large files happen away from the screen's own
 /// thread, so the app stays usable while a hundred thousand files are read.
+///
+/// On Windows a path has `/` between names here too, and [WindowsFiles] lists
+/// the folders (#5684).
 class LocalComputerBackupFiles implements ComputerBackupFiles {
   /// Creates a reader. A test passes its own [home], [mounts], the text of
   /// `/proc/self/mounts`, and [isCloudOnly], which says whether reading a file
@@ -29,7 +37,7 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
   const LocalComputerBackupFiles({
     String? home,
     Future<String> Function() mounts = readMounts,
-    bool Function(String path) isCloudOnly = isCloudOnlyFile,
+    bool Function(String path) isCloudOnly = _isOnlyInCloud,
   }) : _home = home,
        _mounts = mounts,
        _isCloudOnly = isCloudOnly;
@@ -51,15 +59,23 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
     }
   }
 
+  /// [path] as this system takes it, however long it is.
+  static String _native(String path) =>
+      Platform.isWindows ? toWindowsPath(path) : path;
+
   String get _homePath {
-    final home = _home ?? Platform.environment['HOME'] ?? '';
+    final home =
+        _home ??
+        Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'] ??
+        '';
     return home.isEmpty ? '' : _real(home) ?? home;
   }
 
   /// [path] with its links resolved, null when it is not there.
   static String? _real(String path) {
     try {
-      return Directory(path).resolveSymbolicLinksSync();
+      final real = Directory(path).resolveSymbolicLinksSync();
+      return Platform.isWindows ? fromWindowsPath(real) : real;
     } on FileSystemException {
       return null;
     }
@@ -69,13 +85,34 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
   Future<String> computerName() => readingDeviceName();
 
   @override
-  Future<Map<ComputerFolderShortcut, String>> shortcuts() async => {
-    for (final (shortcut, name) in const [
-      (ComputerFolderShortcut.downloads, 'DOWNLOAD'),
-      (ComputerFolderShortcut.documents, 'DOCUMENTS'),
-    ])
-      shortcut: ?await _userFolder(name),
-  };
+  Future<Map<ComputerFolderShortcut, String>> shortcuts() async =>
+      Platform.isWindows
+      ? {
+          ComputerFolderShortcut.downloads: ?await _knownFolder(
+            getDownloadsDirectory,
+          ),
+          ComputerFolderShortcut.documents: ?await _knownFolder(
+            getApplicationDocumentsDirectory,
+          ),
+        }
+      : {
+          for (final (shortcut, name) in const [
+            (ComputerFolderShortcut.downloads, 'DOWNLOAD'),
+            (ComputerFolderShortcut.documents, 'DOCUMENTS'),
+          ])
+            shortcut: ?await _userFolder(name),
+        };
+
+  /// Where Windows keeps the folder [get] asks for, which may be moved to
+  /// another drive or into OneDrive.
+  static Future<String?> _knownFolder(Future<Directory?> Function() get) async {
+    try {
+      final folder = await get();
+      return folder == null ? null : _real(folder.path);
+    } on MissingPlatformDirectoryException {
+      return null;
+    }
+  }
 
   /// Where the desktop keeps the folder [name], which can be moved and is
   /// named in the person's own language. Null when it is not set up, which
@@ -95,7 +132,8 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
   Future<String?> chooseFolder({String? startIn}) =>
       FilePicker.getDirectoryPath(
         dialogTitle: 'Choose a folder to back up',
-        initialDirectory: startIn,
+        // The Windows chooser takes no `/`.
+        initialDirectory: startIn == null ? null : shownPath(startIn),
       );
 
   @override
@@ -121,17 +159,21 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
     // A Quark that runs on this computer keeps its files in the home of the
     // person who started it. One the system starts is under /var.
     final quarkData = '$home/quark/data';
-    if (networkMounts.any((mount) => isWithin(path, mount))) {
+    // Windows resolves a drive letter that stands for a network drive.
+    if (path.startsWith('//') ||
+        networkMounts.any((mount) => isWithin(path, mount))) {
       return ComputerFolderRefusal.networkDrive;
     }
     if (home.isNotEmpty && isWithin(home, path)) {
-      return path == '/'
+      return path == '/' || path.endsWith(':')
           ? ComputerFolderRefusal.system
           : ComputerFolderRefusal.home;
     }
-    if (!inHome && isSystemFolder(path)) return ComputerFolderRefusal.system;
-    final visible = inHome ? path.substring(home.length) : path;
-    if (visible.split('/').any(isHiddenName)) {
+    if (!inHome &&
+        (isSystemFolder(path) || path == Platform.environment['SystemDrive'])) {
+      return ComputerFolderRefusal.system;
+    }
+    if (_isInHidden(path, inHome ? home : '')) {
       return ComputerFolderRefusal.hidden;
     }
     if (isWithin(path, quarkData) ||
@@ -142,6 +184,22 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
       return ComputerFolderRefusal.overlaps;
     }
     return null;
+  }
+
+  /// Whether [path], or a folder it is in, is hidden. The ones that hold
+  /// [home] don't count.
+  static bool _isInHidden(String path, String home) {
+    for (
+      var at = path;
+      at != home && at.contains('/');
+      at = at.substring(0, at.lastIndexOf('/'))
+    ) {
+      if (isHiddenName(at.substring(at.lastIndexOf('/') + 1)) ||
+          (Platform.isWindows && (WindowsFiles.find(at)?.isHidden ?? false))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @override
@@ -166,15 +224,15 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
     final names = <String, Set<String>?>{};
     Set<String>? list(String folder) => names.putIfAbsent(
       folder,
-      () => _Scan.list(folder)?.map((entity) => entity.path).toSet(),
+      () => _Scan.list(folder)?.map((entry) => entry.name).toSet(),
     );
     bool isGone(ComputerFile file) {
       var path = file.folder;
       for (final name in file.relativePath.split('/')) {
         final inside = list(path);
         if (inside == null) return false;
+        if (!inside.contains(name)) return true;
         path = '$path/$name';
-        if (!inside.contains(path)) return true;
       }
       return false;
     }
@@ -197,11 +255,22 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
   }
 
   static Future<String> _hash(String path) async =>
-      (await sha256.bind(File(path).openRead()).first).toString();
+      (await sha256.bind(readFileBytes(_native(path))).first).toString();
+
+  /// Whether reading the file at [path] would download it, on this system.
+  static bool _isOnlyInCloud(String path) => Platform.isWindows
+      ? WindowsFiles.find(path)?.isCloudOnly ?? false
+      : isCloudOnlyFile(path);
 
   @override
   Future<ComputerFile?> look(ComputerFile file) async {
-    final stat = await FileStat.stat(file.path);
+    // A file whose name changed only by case is no longer the one asked for,
+    // though Windows would find it.
+    if (Platform.isWindows &&
+        WindowsFiles.findIn(file.folder, file.relativePath) == null) {
+      return null;
+    }
+    final stat = await FileStat.stat(_native(file.path));
     return stat.type == FileSystemEntityType.file
         ? ComputerFile(
             folder: file.folder,
@@ -214,7 +283,21 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
 
   @override
   Future<UploadChunkSource?> open(String path) async =>
-      _isCloudOnly(path) ? null : FileUploadChunkSource.open(path);
+      _isCloudOnly(path) ? null : FileUploadChunkSource.open(_native(path));
+}
+
+/// One thing in a folder. On Windows, [details] has all there is to know
+/// about it.
+class _Entry {
+  const _Entry(this.name, this.type, [this.details]);
+
+  _Entry.windows(WindowsEntry entry) : this(entry.name, entry.type, entry);
+
+  final String name;
+  final FileSystemEntityType type;
+  final WindowsEntry? details;
+
+  bool get isHidden => isHiddenName(name) || (details?.isHidden ?? false);
 }
 
 /// One pass over the added folders. It runs in its own isolate, so it reads
@@ -254,7 +337,8 @@ class _Scan {
     final entries = list(folder);
     final state = entries != null
         ? ComputerFolderState.read
-        : FileSystemEntity.typeSync(folder) == FileSystemEntityType.notFound
+        : FileSystemEntity.typeSync(LocalComputerBackupFiles._native(folder)) ==
+              FileSystemEntityType.notFound
         ? ComputerFolderState.missing
         : ComputerFolderState.unreadable;
     if (entries != null) {
@@ -274,13 +358,40 @@ class _Scan {
 
   /// What is in the folder at [path], by name so that every scan goes in the
   /// same order. Null when it cannot be opened.
-  static List<FileSystemEntity>? list(String path) {
-    try {
-      return Directory(path).listSync(followLinks: false)
-        ..sort((a, b) => a.path.compareTo(b.path));
-    } on FileSystemException {
-      return null;
+  static List<_Entry>? list(String path) {
+    final List<_Entry>? entries;
+    if (Platform.isWindows) {
+      entries = WindowsFiles.list(path)?.map(_Entry.windows).toList();
+    } else {
+      try {
+        entries = [
+          for (final entity in Directory(path).listSync(followLinks: false))
+            _Entry(
+              entity.path.substring(entity.path.lastIndexOf('/') + 1),
+              switch (entity) {
+                Link() => FileSystemEntityType.link,
+                Directory() => FileSystemEntityType.directory,
+                _ => FileSystemEntityType.file,
+              },
+            ),
+        ];
+      } on FileSystemException {
+        return null;
+      }
     }
+    return entries?..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  /// What is at [path], null when nothing is.
+  static _Entry? _find(String path) {
+    if (Platform.isWindows) {
+      final entry = WindowsFiles.find(path);
+      return entry == null ? null : _Entry.windows(entry);
+    }
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    return type == FileSystemEntityType.notFound
+        ? null
+        : _Entry(path.substring(path.lastIndexOf('/') + 1), type);
   }
 
   /// Takes in what is at each of [paths] in [folder], if a scan of the whole
@@ -291,11 +402,15 @@ class _Scan {
     bool enters(String inside) => entered.putIfAbsent(inside, () {
       final (parent, name) = _split(inside);
       final path = '$folder/$inside';
-      return enters(parent) &&
-          !isHiddenName(name) &&
-          !networkDrives.contains(path) &&
-          FileSystemEntity.typeSync(path, followLinks: false) ==
-              FileSystemEntityType.directory &&
+      if (!enters(parent) ||
+          isHiddenName(name) ||
+          networkDrives.contains(path)) {
+        return false;
+      }
+      final entry = _find(path);
+      return entry != null &&
+          !entry.isHidden &&
+          entry.type == FileSystemEntityType.directory &&
           !isRebuildableFolder(name, (f) => File('$path/$f').existsSync());
     });
 
@@ -304,16 +419,8 @@ class _Scan {
       // Read with the folder it is in.
       if (_ancestors(inside).any(paths.contains)) continue;
       if (isHiddenName(name) || !enters(parent)) continue;
-      final path = '$folder/$inside';
-      final type = FileSystemEntity.typeSync(path, followLinks: false);
-      if (type == FileSystemEntityType.notFound) continue;
-      if (type == FileSystemEntityType.link) {
-        _skip(path, ComputerBackupSkip.link);
-      } else if (type == FileSystemEntityType.directory) {
-        _readFolder(folder, inside, name, path);
-      } else {
-        _readFile(folder, inside, name, path);
-      }
+      final entry = _find('$folder/$inside');
+      if (entry != null) _take(folder, inside, entry);
     }
   }
 
@@ -335,35 +442,44 @@ class _Scan {
   }
 
   /// Takes in [entries], what is in the folder at [inside] of [folder].
-  void _read(String folder, String inside, List<FileSystemEntity> entries) {
-    for (final entity in entries) {
-      final name = entity.path.substring(entity.path.lastIndexOf('/') + 1);
-      if (isCloudPlaceholder(name)) {
-        _skip(entity.path, ComputerBackupSkip.cloudOnly);
-      }
-      if (isHiddenName(name)) continue;
-      final relativePath = inside.isEmpty ? name : '$inside/$name';
-      switch (entity) {
-        case Link():
-          _skip(entity.path, ComputerBackupSkip.link);
-        case Directory():
-          _readFolder(folder, relativePath, name, entity.path);
-        case _:
-          _readFile(folder, relativePath, name, entity.path);
-      }
+  void _read(String folder, String inside, List<_Entry> entries) {
+    for (final entry in entries) {
+      _take(
+        folder,
+        inside.isEmpty ? entry.name : '$inside/${entry.name}',
+        entry,
+      );
+    }
+  }
+
+  /// Takes in [entry], which is at [relativePath] of [folder].
+  void _take(String folder, String relativePath, _Entry entry) {
+    final path = '$folder/$relativePath';
+    if (isCloudPlaceholder(entry.name)) {
+      _skip(path, ComputerBackupSkip.cloudOnly);
+    }
+    if (entry.isHidden) return;
+    switch (entry.type) {
+      case FileSystemEntityType.link:
+        _skip(path, ComputerBackupSkip.link);
+      case FileSystemEntityType.directory:
+        _readFolder(folder, relativePath, entry, path);
+      default:
+        _readFile(folder, relativePath, entry, path);
     }
   }
 
   void _readFolder(
     String folder,
     String relativePath,
-    String name,
+    _Entry entry,
     String path,
   ) {
     if (networkDrives.contains(path)) {
       return _skip(path, ComputerBackupSkip.networkDrive);
     }
-    if (isCloudOnly(path)) {
+    // On Windows a folder is always listed, and each file in it says for itself.
+    if (entry.details == null && isCloudOnly(path)) {
       // Listing it would fetch the list, so it counts as one and says nothing
       // about the files in it.
       unreadable.add(relativePath);
@@ -374,30 +490,46 @@ class _Scan {
       unreadable.add(relativePath);
       return _skip(path, ComputerBackupSkip.unreadable);
     }
-    if (isRebuildableFolder(name, (f) => File('$path/$f').existsSync())) {
+    if (isRebuildableFolder(entry.name, (f) => File('$path/$f').existsSync())) {
       return _skip(path, ComputerBackupSkip.rebuildable);
     }
     _read(folder, relativePath, entries);
   }
 
-  void _readFile(String folder, String relativePath, String name, String path) {
-    if (isTemporaryName(name)) return;
-    final stat = FileStat.statSync(path);
-    switch (stat.type) {
-      case FileSystemEntityType.file:
-        break;
-      case FileSystemEntityType.notFound:
-        // The folder lists it, but its details can't be read.
-        unreadable.add(relativePath);
-        return _skip(path, ComputerBackupSkip.unreadable);
-      default:
-        // A pipe, a socket or a device holds nothing to copy, and opening
-        // one can wait forever.
-        return;
+  void _readFile(
+    String folder,
+    String relativePath,
+    _Entry entry,
+    String path,
+  ) {
+    if (isTemporaryName(entry.name)) return;
+    final int size;
+    final int modified;
+    if (entry.details case final details?) {
+      (size, modified) = (details.size, details.modified);
+    } else {
+      final stat = FileStat.statSync(path);
+      switch (stat.type) {
+        case FileSystemEntityType.file:
+          break;
+        case FileSystemEntityType.notFound:
+          // The folder lists it, but its details can't be read.
+          unreadable.add(relativePath);
+          return _skip(path, ComputerBackupSkip.unreadable);
+        default:
+          // A pipe, a socket or a device holds nothing to copy, and opening
+          // one can wait forever.
+          return;
+      }
+      (size, modified) = (stat.size, stat.modified.microsecondsSinceEpoch);
     }
-    if (stat.size == 0) return _skip(path, ComputerBackupSkip.empty);
-    if (isCloudOnly(path)) return _skip(path, ComputerBackupSkip.cloudOnly);
-    if (stat.size > ComputerBackupConfig.maxFileBytes) {
+    if (size == 0) return _skip(path, ComputerBackupSkip.empty);
+    if (entry.details?.isCloudOnly ?? isCloudOnly(path)) {
+      // It is there, so its copy on the Quark is no renamed file's.
+      unreadable.add(relativePath);
+      return _skip(path, ComputerBackupSkip.cloudOnly);
+    }
+    if (size > ComputerBackupConfig.maxFileBytes) {
       return _skip(path, ComputerBackupSkip.tooLarge);
     }
     if (files.length >= maxFiles) {
@@ -408,8 +540,8 @@ class _Scan {
       ComputerFile(
         folder: folder,
         relativePath: relativePath,
-        size: stat.size,
-        modified: stat.modified.microsecondsSinceEpoch,
+        size: size,
+        modified: modified,
       ),
     );
   }

@@ -53,6 +53,13 @@ void main() {
     );
   });
 
+  test('the app names the category the Mac App Store requires', () {
+    expect(
+      string(read('Info.plist'), 'LSApplicationCategoryType'),
+      'public.app-category.productivity',
+    );
+  });
+
   test('the app asks for the macOS version its Go library needs', () {
     // Go 1.27 dropped macOS 12, and the remote-access library is Go (#5676).
     final project = File(

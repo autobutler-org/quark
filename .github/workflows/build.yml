@@ -288,7 +288,10 @@ jobs:
       # different path on Windows. The tailnet_flutter suite also loads the real library.
       - name: Test [windows]
         run: |
-          flutter test test/utils/chat_outbox_storage_io_test.dart
+          flutter test test/utils/chat_outbox_storage_io_test.dart \
+            test/services/computer_backup_files_test.dart \
+            test/services/computer_folder_watcher_test.dart \
+            test/services/windows_conditions_test.dart
           cd packages/tailnet_flutter
           go test ./...
           flutter test
@@ -430,6 +433,10 @@ jobs:
       - name: Build [macos]
         run: |
           make build/frontend/macos
+      # The packaging release-macos.yml does, without its certificates.
+      - name: Package [macos]
+        run: |
+          make build/frontend/macos/dmg MACOS_SKIP_BUILD=1 MACOS_UNSIGNED=1
       - name: Test [macos]
         run: |
           make test/unit/frontend/macos

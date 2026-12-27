@@ -13,6 +13,7 @@ import 'package:quark/utils/computer_backup_verdict.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
+import 'package:quark/utils/windows_paths.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -23,7 +24,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// turned off or a folder is removed, opens the **Upload to device** sheet,
 /// the rename dialog and the lists of files that were not copied and of those
 /// deleted on the Quark, and words
-/// a failure with [Errors]. Shown in the Linux and macOS apps only.
+/// a failure with [Errors]. Shown in the desktop apps only.
 ///
 /// Keys: the panel's, `computer_backup_off_confirm` and
 /// `computer_backup_off_cancel` on the question before backup is turned off,
@@ -234,7 +235,7 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
       items: [
         for (final item in run.listed)
           ComputerBackupSkippedItem(
-            path: item.path,
+            path: shownPath(item.path),
             reason: Errors.computerBackupSkip(item.reason),
           ),
       ],
@@ -272,13 +273,16 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
           items: [
             for (final path in paths.take(ComputerBackupConfig.maxListedSkips))
               ComputerBackupSkippedItem(
-                path: path,
+                path: shownPath(path),
                 reason: ComputerBackupText.deletedReason,
               ),
           ],
           total: paths.length,
           retryItemLabel: 'Back up again',
-          onRetryItem: (path) => backUp([path]),
+          onRetryItem: (shown) => backUp([
+            for (final path in paths)
+              if (shownPath(path) == shown) path,
+          ]),
           retryLabel: 'Back up all again',
           onRetry: paths.length < 2 ? null : () => backUp(paths),
           onClose: close,
@@ -332,7 +336,7 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
               ComputerBackupFolderItem(
                 id: folder.path,
                 name: folder.name,
-                path: folder.path,
+                path: shownPath(folder.path),
                 note: switch (_controller.scanOf(folder.path)) {
                   final scan? => ComputerBackupText.folderNote(
                     scan.state,

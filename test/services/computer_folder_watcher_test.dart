@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/computer_folder_watcher_io.dart';
+import 'package:quark/utils/windows_paths.dart';
 
 /// Hearing about changes in a real folder (#5575).
 void main() {
@@ -12,7 +13,7 @@ void main() {
 
   setUp(() async {
     final made = await Directory.systemTemp.createTemp('folder_watcher');
-    docs = Directory(made.resolveSymbolicLinksSync());
+    docs = Directory(fromWindowsPath(made.resolveSymbolicLinksSync()));
     watcher = LocalComputerFolderWatcher(
       batchEvery: const Duration(milliseconds: 20),
       lookForMissingEvery: const Duration(milliseconds: 50),
@@ -31,8 +32,9 @@ void main() {
       onChanged: heard.addAll,
       onLimit: () => limits++,
     );
-    if (!Platform.isMacOS) return;
-    // macOS also tells of what happened just before.
+    if (Platform.isLinux) return;
+    // Windows starts to watch a moment after it was asked, and macOS also
+    // tells of what happened just before.
     await Future<void>.delayed(const Duration(milliseconds: 500));
     heard.clear();
   }
@@ -65,7 +67,7 @@ void main() {
     File('${docs.path}/taxes/2025/form.pdf').deleteSync();
 
     await hears(['a.txt', 'taxes/2025/new.pdf', 'taxes/2025/form.pdf']);
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('a folder made later, and what is put in it afterwards', () async {
     await watch();
@@ -74,7 +76,7 @@ void main() {
     heard.clear();
     write('new/deep/b.txt');
     await hears(['new/deep/b.txt']);
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('a download once it has its real name', () async {
     await watch();
@@ -83,7 +85,7 @@ void main() {
     part.renameSync('${docs.path}/film.mkv');
     await hears(['film.mkv']);
     expect(heard, {'${docs.path}/film.mkv'});
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('a renamed folder under its new name only', () async {
     write('old/deep/a.txt');
@@ -94,7 +96,7 @@ void main() {
     write('new/deep/a.txt', 'changed');
     await hears(['new/deep/a.txt']);
     expect(heard.where((path) => path.contains('/old')), isEmpty);
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('nothing hidden or rebuildable', () async {
     write('app/package.json');
@@ -105,17 +107,20 @@ void main() {
     write('.cache/x', 'changed');
     write('.hidden');
     await hearsNothing();
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('a folder that is missing, once it is there', () async {
     await watch([docs.path, '${docs.path}/drive']);
     await watch(['${docs.path}/drive']);
     write('drive/a.txt');
     await hears(['drive']);
+    if (Platform.isWindows) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
     heard.clear();
     write('drive/b.txt');
     await hears(['drive/b.txt']);
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('a folder that has to be opened first', () async {
     final opened = <String>[];
@@ -131,7 +136,7 @@ void main() {
     write('b.txt');
     await hears(['b.txt']);
     expect(heard, isNot(contains('${docs.path}/Quark/a.txt')));
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('nothing when stopped while it was starting', () async {
     final starting = watch();
@@ -139,7 +144,7 @@ void main() {
     await starting;
     write('a.txt');
     await hearsNothing();
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 
   test('nothing more once stopped', () async {
     await watch();
@@ -147,5 +152,5 @@ void main() {
     write('a.txt');
     await hearsNothing();
     expect(limits, 0);
-  }, testOn: 'linux || mac-os');
+  }, testOn: 'linux || mac-os || windows');
 }

@@ -82,8 +82,11 @@ windows:
   - windows/**
   # setup-go in build-windows reads the Go version from go.mod.
   - go.mod
-  # build-windows runs this one test on Windows.
+  # build-windows runs these tests on Windows.
   - test/utils/chat_outbox_storage_io_test.dart
+  - test/services/computer_backup_files_test.dart
+  - test/services/computer_folder_watcher_test.dart
+  - test/services/windows_conditions_test.dart
 ios:
   - *flutter
   - ios/**
@@ -95,6 +98,8 @@ macos:
   - go.mod
   # build/frontend/macos ends with this check.
   - scripts/check-macos-app.bash
+  - scripts/check-macos-package.bash
+  - scripts/macos-package.bash
 frontend:
   - *flutter
   # test/macos_project_test.dart reads the macOS app's Info.plist and entitlements.

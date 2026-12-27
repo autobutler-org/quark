@@ -554,11 +554,12 @@ uninstall/frontend/linux: ## Remove the Linux desktop app installed by install/f
 	gtk-update-icon-cache -q -f -t "$(LINUX_ICONS_DIR)" 2>/dev/null || true
 
 # Release by default, like the Linux target, and universal (arm64 and x86_64). Signed to run
-# locally only: distribution signing comes with the App Store release (#5680).
+# locally only: build/frontend/macos/pkg and build/frontend/macos/dmg sign a copy to ship.
 .PHONY: build/frontend/macos
 build/frontend/macos: FLUTTER_BUILD_MODE = release
 build/frontend/macos: check/frontend/macos generate/frontend/sbom ## Build the macOS desktop app (build/macos/Build/Products/<Mode>/quark.app)
-	flutter build macos --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+	flutter build macos --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),) \
+		$(if $(MACOS_BUILD_NUMBER),--build-number=$(MACOS_BUILD_NUMBER),)
 	mode="$(FLUTTER_BUILD_MODE)"
 	./scripts/check-macos-app.bash "build/macos/Build/Products/$$(tr '[:lower:]' '[:upper:]' <<<"$${mode:0:1}")$${mode:1}/quark.app"
 
@@ -586,6 +587,69 @@ check/frontend/macos: ## Check that this machine can build the macOS desktop app
 		echo "  Fix: make setup/cocoapods"
 		exit 1
 	fi
+
+# The macOS release, named like the iOS one. Two packages come out of one build: a .pkg for
+# the Mac App Store and a notarized .dmg for testers. Set MACOS_SKIP_BUILD=1 to package the
+# app already built. The build number comes from App Store Connect, as for iOS, whose app
+# record the Mac app shares; set MACOS_BUILD_NUMBER=N to skip the query.
+MACOS_DIST_DIR ?= build/macos-release
+MACOS_APP := build/macos/Build/Products/Release/quark.app
+MACOS_PKG ?= $(MACOS_DIST_DIR)/quark-v$(BUILD_NAME)-macos.pkg
+MACOS_DMG ?= $(MACOS_DIST_DIR)/quark-v$(BUILD_NAME)-macos$(if $(MACOS_UNSIGNED),-unsigned,).dmg
+
+.PHONY: build/frontend/macos/pkg
+build/frontend/macos/pkg: check/frontend/macos/release check/build-name ## Build a signed macOS package for the Mac App Store
+	if [ -z "$(MACOS_SKIP_BUILD)" ]; then
+		build_number="$(MACOS_BUILD_NUMBER)"
+		if [ -z "$$build_number" ]; then
+			# Diagnostics go to stderr, so this captures just the number.
+			build_number="$$(scripts/ios-next-build-number.bash --version "$(BUILD_NAME)")"
+		fi
+		$(MAKE) build/frontend/macos MACOS_BUILD_NUMBER="$$build_number"
+	fi
+	./scripts/macos-package.bash pkg "$(MACOS_APP)" "$(MACOS_PKG)"
+	echo "Next: make publish/frontend/macos"
+
+.PHONY: build/frontend/macos/dmg
+build/frontend/macos/dmg: check/build-name ## Build a notarized macOS disk image for testers (MACOS_UNSIGNED=1 needs no certificate)
+	if [ -z "$(MACOS_UNSIGNED)" ]; then
+		./scripts/macos-package.bash check dmg
+	fi
+	if [ -z "$(MACOS_SKIP_BUILD)" ]; then
+		$(MAKE) build/frontend/macos
+	fi
+	./scripts/macos-package.bash dmg $(if $(MACOS_UNSIGNED),--unsigned,) "$(MACOS_APP)" "$(MACOS_DMG)"
+
+.PHONY: check/frontend/macos/release
+check/frontend/macos/release: check/frontend/macos ## Check Mac App Store release prerequisites
+	./scripts/macos-package.bash check pkg
+
+.PHONY: check/frontend/macos/pkg
+check/frontend/macos/pkg: ## Verify a macOS package is a signed release build (MACOS_PKG=path)
+	./scripts/check-macos-package.bash "$(MACOS_PKG)"
+
+.PHONY: check/frontend/macos/dmg
+check/frontend/macos/dmg: ## Verify a macOS disk image is a notarized release build (MACOS_DMG=path)
+	./scripts/check-macos-package.bash $(if $(MACOS_UNSIGNED),--unsigned,) "$(MACOS_DMG)"
+
+.PHONY: publish/frontend/macos
+publish/frontend/macos: check/frontend/macos/pkg ## Upload the macOS package to App Store Connect
+	if [ -z "$$APP_STORE_CONNECT_KEY_ID" ] || [ -z "$$APP_STORE_CONNECT_ISSUER_ID" ]; then
+		echo "Error: APP_STORE_CONNECT_KEY_ID and APP_STORE_CONNECT_ISSUER_ID must be set."
+		echo "  Fix: export both, or add them to .env. See docs/macos-release.md."
+		exit 1
+	fi
+	xcrun altool --upload-app \
+		--type macos \
+		--file "$(MACOS_PKG)" \
+		--apiKey "$$APP_STORE_CONNECT_KEY_ID" \
+		--apiIssuer "$$APP_STORE_CONNECT_ISSUER_ID"
+	echo "Uploaded $(MACOS_PKG) to App Store Connect."
+	echo "Next: the build appears under TestFlight after processing (usually 5-30 minutes)."
+
+.PHONY: test/frontend/macos/distribution
+test/frontend/macos/distribution: ## Test the macOS signing and packaging scripts against stubbed Apple tools
+	./scripts/test-macos-distribution.bash
 
 # Release by default, like the Linux bundle. Flutter names the output directory after the
 # mode with a capital: Release, Debug or Profile.

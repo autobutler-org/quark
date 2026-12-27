@@ -24,6 +24,20 @@ void main() {
     expect(read.toJson(), settings.toJson());
   });
 
+  test('a file is gone only when nothing on the way was left unread', () {
+    const scan = ComputerFolderScan(
+      path: '/docs',
+      state: ComputerFolderState.read,
+      unreadable: {'private', 'taxes/cloud.pdf'},
+    );
+    for (final path in ['private', 'private/a/b.txt', 'taxes/cloud.pdf']) {
+      expect(scan.provesGone(path), isFalse, reason: path);
+    }
+    for (final path in ['private.txt', 'taxes/a.pdf', 'a/private']) {
+      expect(scan.provesGone(path), isTrue, reason: path);
+    }
+  });
+
   test('a backup is off when nothing, or nonsense, is stored', () {
     for (final json in [
       <String, dynamic>{},

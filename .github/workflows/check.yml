@@ -118,6 +118,9 @@ jobs:
       - name: Android distribution script and workflow tests
         run: |
           make test/frontend/android/distribution
+      - name: macOS distribution script tests
+        run: |
+          make test/frontend/macos/distribution
       - name: Mobile latency benchmark smoke tests
         run: |
           make test/perf/mobile/gate

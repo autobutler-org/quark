@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -7,9 +8,33 @@ import 'package:http/http.dart' as http;
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 
+/// The bytes of the file at [path] from [start] up to [end], or to its end.
+///
+/// [File.openRead] never finishes when the file opens but can't be read, as one
+/// that another Windows app has locked: it keeps the file open, and whoever
+/// waits for it waits for good. This one closes the file and fails (#5684).
+Stream<Uint8List> readFileBytes(String path, {int start = 0, int? end}) async* {
+  final file = await File(path).open();
+  try {
+    if (start > 0) await file.setPosition(start);
+    for (var at = start; end == null || at < end;) {
+      final block = await file.read(
+        end == null ? _blockBytes : min(_blockBytes, end - at),
+      );
+      if (block.isEmpty) return;
+      at += block.length;
+      yield block;
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+const int _blockBytes = 256 * 1024;
+
 /// A file on disk, read one range at a time.
 ///
-/// [File.openRead] takes the range, so a chunk costs a seek and a read of that
+/// [readFileBytes] takes the range, so a chunk costs a seek and a read of that
 /// many bytes — the rest of the file is never touched. Native uploads were
 /// already streaming (`MultipartFile.fromPath`), and this keeps that true for
 /// the chunked path (#1629).
@@ -47,7 +72,7 @@ class FileUploadChunkSource implements UploadChunkSource {
     required int start,
     required int end,
   }) async {
-    // Bounded by the chunk size, not the file size: openRead's range is the
+    // Bounded by the chunk size, not the file size: the range is the
     // whole point of this class.
     final bytes = await _readRange(start, end);
     return sharedHttpClient.put(uri, headers: headers, body: bytes);
@@ -55,7 +80,11 @@ class FileUploadChunkSource implements UploadChunkSource {
 
   Future<Uint8List> _readRange(int start, int end) async {
     final builder = BytesBuilder(copy: false);
-    await for (final part in _file.openRead(start, end)) {
+    await for (final part in readFileBytes(
+      _file.path,
+      start: start,
+      end: end,
+    )) {
       builder.add(part);
     }
     return builder.takeBytes();

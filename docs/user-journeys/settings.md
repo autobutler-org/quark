@@ -1369,8 +1369,8 @@ drive is named by its serial.
 
 ### JN-ST-055: Back up folders from a computer
 
-**Preconditions:** Logged in (JN-AUTH-002) in the Linux or macOS app, on Settings › This device. A folder with a few files in it,
-such as Documents.
+**Preconditions:** Logged in (JN-AUTH-002) in the Linux, macOS or Windows app, on Settings › This device. A folder with a
+few files in it, such as Documents.
 
 **Steps:**
 
@@ -1413,6 +1413,10 @@ such as Documents.
 - Hidden files, unfinished downloads and temporary files are left out. Links, empty files and folders that apps can make
   again are counted on the status card. Files over 4 GiB and files that could not be read are listed with the reason under **Show files
   that were not copied** (`computer_backup_show_skipped`).
+- On Windows, files that are only in OneDrive are not downloaded and not copied. The status card counts them as **only in
+  the cloud, not on the computer**. A file another app has locked is listed as one that could not be opened and is tried
+  again on the next run. Files with a path over 260 characters are copied like any other, and a file whose name changed
+  only by case is moved on the Quark.
 - The whole home folder, a system or hidden folder, a folder that overlaps one already added, a Quark's own data and a
   network drive are refused, each with a sentence saying why.
 - A folder that is missing or can't be opened says so on its row, and the other folders are still backed up.
@@ -1433,7 +1437,8 @@ such as Documents.
 `ComputerBackupSection`, and the `quark_widgets` components `ComputerBackupPanel` and `ComputerBackupSkippedDialog`
 (#5574). `ComputerBackupScheduler`, `ComputerFolderWatcher` and `ComputerConditions` run it by itself while the app is
 open (#5575). On a Mac, `MacComputerBackupFiles` and `ComputerFolderAccess` keep access to the folders, and
-`ComputerBackupChannel.swift` answers for macOS (#5683). The record of what was sent is on the computer, one file per Quark and account. At most 100,000 files are
+`ComputerBackupChannel.swift` answers for macOS (#5683). `WindowsFiles` and `WindowsComputerConditions` are the Windows
+half (#5684). The record of what was sent is on the computer, one file per Quark and account. At most 100,000 files are
 backed up from one computer.
 
 ### JN-ST-056: See whether a computer's folders are backed up
