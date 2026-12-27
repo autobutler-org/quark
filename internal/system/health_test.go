@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/testkit"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -54,7 +55,7 @@ func TestGetHealth_ResponseShape(t *testing.T) {
 		"healthy", "alerts", "cpuPercent", "cpuCorePercents",
 		"cpuCoreCount", "memPercent", "memUsedBytes", "memTotalBytes",
 		"diskPercent", "diskUsedBytes", "diskTotalBytes",
-		"temperatureCelsius", "hostname",
+		"temperatureCelsius", "hostname", "instanceId",
 	}
 	for _, field := range requiredFields {
 		if _, ok := raw[field]; !ok {
@@ -67,9 +68,13 @@ func TestGetHealth_ResponseShape(t *testing.T) {
 		CPUCorePercents []float64 `json:"cpuCorePercents"`
 		CPUCoreCount    int       `json:"cpuCoreCount"`
 		Hostname        string    `json:"hostname"`
+		InstanceID      string    `json:"instanceId"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("failed to decode typed body: %v", err)
+	}
+	if want := storageutil.InstanceID(); body.InstanceID != want {
+		t.Errorf("instanceId = %q, want %q", body.InstanceID, want)
 	}
 	if body.Alerts == nil {
 		t.Error("alerts must be a JSON array (not null) — Flutter client expects []")

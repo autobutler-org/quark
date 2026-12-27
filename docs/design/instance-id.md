@@ -1,6 +1,6 @@
 # An instance id, and a data root split into shared and instance-local
 
-**Status: slices 1 and 2 built, 3, 4 and 6 decided and ticketed, 5 dropped** (#3088, parent #2964). The pull request that adds this document also
+**Status: slices 1, 2 and 6 built, 3 and 4 decided and ticketed, 5 dropped** (#3088, parent #2964). The pull request that adds this document also
 builds the first slice, [one instance id](#slice-1-one-instance-id-built). The root split is not built: it needs
 answers to the [open questions](#open-questions) first.
 
@@ -65,7 +65,7 @@ that holds it, and the suffix says which start.
 - **It does not catch two processes given the same `QUARK_INSTANCE_ID`.** That is already unsafe today:
   `ClearTmpDir` removes `tmp/<own id>/` at startup, so the second process would delete the first one's live upload
   staging. Slice 2 closes this.
-- **It does not label `/health`** (audit row S15) or prefix every log line. The startup line is enough to map a log
+- **It does not label `/health`** (audit row S15, slice 6) or prefix every log line. The startup line is enough to map a log
   stream to an owner value.
 
 ## The root split (proposed)
@@ -120,7 +120,7 @@ Each is one reviewable pull request, in this order.
    caches rebuild on demand, which is what the audit says they may do.
 5. **Persist the id in the state dir** when `QUARK_INSTANCE_ID` is unset and the state dir is not the data dir.
    Only then is the id stable with no configuration.
-6. **Label `/health` with the instance id** (S15).
+6. **Label `/health` with the instance id** (S15). Built in #5628, as `instanceId`.
 
 Slices 3 and 4 touch every domain that stores something, so they get the multi-instance harness
 (`make test/multiinstance`) extended to run two instances with separate state dirs over one data dir.

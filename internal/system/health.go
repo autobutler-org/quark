@@ -39,6 +39,9 @@ type HealthJSON struct {
 	// Hostname is the OS hostname of the quark device.
 	// Clients can use this to display the device's LAN name (e.g. quark.local).
 	Hostname string `json:"hostname"`
+	// InstanceID names the process that answered, as it does in its log and
+	// its job rows, so behind a load balancer the answer traces to one of them.
+	InstanceID string `json:"instanceId"`
 }
 
 func (r *healthRouter) getHealth(ctx context.Context, _ *struct{}) (*healthOutput, error) {
@@ -69,6 +72,7 @@ func (r *healthRouter) getHealth(ctx context.Context, _ *struct{}) (*healthOutpu
 			DiskTotalBytes:     status.DiskTotalBytes,
 			TemperatureCelsius: status.TemperatureCelsius,
 			Hostname:           status.Hostname,
+			InstanceID:         storageutil.InstanceID(),
 		},
 	}, nil
 }
