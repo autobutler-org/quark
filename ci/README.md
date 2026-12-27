@@ -36,6 +36,24 @@ and in the merge queue so the required `ci-image` check reports (and gates
 `factory-worker` changes), and `make check/ci-image` verifies each image's
 Dockerfile stays on the Ubuntu release `linux/AppImageBuilder.yml` bundles from.
 
+A manual run on a branch pushes each image as `<commit>-amd64` and `<commit>-arm64` and
+leaves `latest` alone, so a change can be tried on a runner before it merges.
+
+## Layers
+
+A new Errand machine pulls the whole image before its first job starts, so the layers are
+laid out for that pull:
+
+- **One layer per part.** containerd downloads several layers at once, and it unpacks one
+  layer on about one core. Keep big parts apart: the NDK, the rest of the Android SDK,
+  Flutter, and Flutter's Android files each have a layer.
+- **What changes least comes first.** A changed layer rebuilds every layer after it. Each
+  `ARG` sits right above the `RUN` that reads it, for the same reason. A change to
+  `common.sh` rebuilds everything.
+- **No `chown` or `chmod` of an earlier layer's files.** The layer would hold a second copy
+  of each one. `create_runner_user` runs first, and `own` hands over only what a layer wrote.
+- **zstd, with unchanged layers reused.** `ci-image.yml` sets both.
+
 ## The factory worker
 
 `factory-worker.Dockerfile` is not a runner. It is the image the

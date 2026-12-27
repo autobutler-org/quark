@@ -14,22 +14,55 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ANDROID_HOME=/opt/android-sdk \
     ANDROID_SDK_ROOT=/opt/android-sdk
 
-COPY apt-packages.txt /tmp/apt-packages.txt
-COPY common.sh install-frontend.sh /tmp/
+SHELL ["/bin/bash", "-c"]
 ARG TARGETARCH
-# Frontend tool versions
-ARG NODE_VERSION=24.22.2
-ARG FLUTTER_VERSION=3.47.8
-ARG YQ_VERSION
+
+# One layer per part, from what changes least to what changes most: a changed layer
+# rebuilds every layer after it. Each ARG sits right above the RUN that reads it, because
+# a changed ARG rebuilds every RUN below it. ci/README.md (Layers) has the rest.
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; base_packages; create_runner_user
+
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    --mount=type=bind,source=apt-packages.txt,target=/tmp/apt-packages.txt \
+    source /tmp/common.sh; install_desktop_packages
+
 # Android SDK, no defaults: ci-image.yml passes compileSdk and buildToolsVersion from
-# android/app/build.gradle.kts and the command-line tools from the Makefile.
+# android/app/build.gradle.kts, the command-line tools from the Makefile, and the NDK
+# from the Flutter release.
 ARG ANDROID_PLATFORM
 ARG ANDROID_BUILD_TOOLS_VERSION
 ARG ANDROID_CMDLINE_TOOLS_VERSION
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_android_sdk
+
+ARG ANDROID_NDK_VERSION
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_android_ndk
+
+ARG NODE_VERSION=24.22.2
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_node
+
+ARG YQ_VERSION
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_yq
+
+ARG FLUTTER_VERSION=3.47.8
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_runner_flutter
+
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_flutter_android
+
 ARG DOCKER_VERSION
 ARG RUNNER_VERSION
-RUN /tmp/install-frontend.sh && rm -f /tmp/common.sh /tmp/install-frontend.sh
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_runner
 
 WORKDIR /home/runner
 USER runner
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    export HOME=/tmp/check; mkdir "$HOME"; source /tmp/common.sh; check_frontend; check_runner; rm -rf "$HOME"
+
 CMD ["/home/runner/run.sh"]

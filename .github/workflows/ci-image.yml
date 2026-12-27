@@ -1,4 +1,4 @@
-# cspell:words imagetools buildx
+# cspell:words imagetools buildx mediatypes
 name: CI image
 
 permissions:
@@ -133,20 +133,32 @@ jobs:
           DOCKER_VERSION=$(sed -n 's/^DOCKER_VERSION := //p' Makefile)
           RUNNER_VERSION=$(sed -n 's/^RUNNER_VERSION := //p' Makefile)
           YQ_VERSION=$(sed -n 's/^YQ_VERSION := //p' Makefile)
-          for name in GO_VERSION FLUTTER_VERSION NODE_VERSION GOLANGCI_LINT_VERSION GOVULNCHECK_VERSION SQLC_VERSION SWAG_VERSION ANDROID_PLATFORM ANDROID_BUILD_TOOLS_VERSION ANDROID_CMDLINE_TOOLS_VERSION DOCKER_VERSION RUNNER_VERSION YQ_VERSION; do
+          # Flutter pins the NDK in its own source, so read it from the release.
+          ANDROID_NDK_VERSION=$(curl -fsSL "https://raw.githubusercontent.com/flutter/flutter/${FLUTTER_VERSION}/packages/flutter_tools/lib/src/android/gradle_utils.dart" \
+            | sed -n "s/.*const ndkVersion = '\([^']*\)'.*/\1/p")
+          for name in GO_VERSION FLUTTER_VERSION NODE_VERSION GOLANGCI_LINT_VERSION GOVULNCHECK_VERSION SQLC_VERSION SWAG_VERSION ANDROID_PLATFORM ANDROID_BUILD_TOOLS_VERSION ANDROID_CMDLINE_TOOLS_VERSION ANDROID_NDK_VERSION DOCKER_VERSION RUNNER_VERSION YQ_VERSION; do
             value="${!name}"
             if [ -z "${value}" ]; then
-              echo "${name} is empty. Check go.mod, pubspec.yaml, .nvmrc, the Makefile, and android/app/build.gradle.kts."
+              echo "${name} is empty. Check go.mod, pubspec.yaml, .nvmrc, the Makefile, android/app/build.gradle.kts, and the Flutter release."
               exit 1
             fi
             echo "${name}=${value}" | tee -a "$GITHUB_ENV"
           done
 
-      - name: Build
+      # The layers are zstd, which unpacks several times faster than gzip. cache-from and
+      # cache-to reuse the layers of the last published image, so the ones that did not
+      # change keep their digests and a runner that has them does not pull them again.
+      # Both need a builder of their own: the default one cannot do either.
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ env.REGISTRY }}/${{ matrix.name }}
         run: |
           set -euo pipefail
+          echo "${GH_TOKEN}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+          docker buildx create --use
           cp linux/apt-packages.txt ci/apt-packages.txt
-          docker build \
+          docker buildx build \
             --file "${{ matrix.dockerfile }}" \
             --build-arg "GO_VERSION=${GO_VERSION}" \
             --build-arg "FLUTTER_VERSION=${FLUTTER_VERSION}" \
@@ -158,20 +170,14 @@ jobs:
             --build-arg "ANDROID_PLATFORM=${ANDROID_PLATFORM}" \
             --build-arg "ANDROID_BUILD_TOOLS_VERSION=${ANDROID_BUILD_TOOLS_VERSION}" \
             --build-arg "ANDROID_CMDLINE_TOOLS_VERSION=${ANDROID_CMDLINE_TOOLS_VERSION}" \
+            --build-arg "ANDROID_NDK_VERSION=${ANDROID_NDK_VERSION}" \
             --build-arg "DOCKER_VERSION=${DOCKER_VERSION}" \
             --build-arg "RUNNER_VERSION=${RUNNER_VERSION}" \
             --build-arg "YQ_VERSION=${YQ_VERSION}" \
-            --tag "${REGISTRY}/${{ matrix.name }}:${GITHUB_SHA}-${{ matrix.arch }}" \
+            --cache-from "type=registry,ref=${IMAGE}:latest" \
+            --cache-to type=inline \
+            --output "type=image,name=${IMAGE}:${GITHUB_SHA}-${{ matrix.arch }},push=true,oci-mediatypes=true,compression=zstd,force-compression=true" \
             ci
-
-      - name: Push
-        if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          echo "${GH_TOKEN}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
-          docker push "${REGISTRY}/${{ matrix.name }}:${GITHUB_SHA}-${{ matrix.arch }}"
 
   # The ruleset requires a check named ci-image. A matrix leg skipped by `if:`
   # reports under its unexpanded name, so the per-leg names would never arrive on a
@@ -240,7 +246,7 @@ jobs:
   factory-worker-publish:
     name: publish factory-worker
     needs: factory-worker
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       packages: write
@@ -261,8 +267,9 @@ jobs:
   publish:
     name: publish latest
     needs: build
-    # Manual only, matching build above (#5549).
-    if: github.event_name == 'workflow_dispatch' && needs.build.result == 'success'
+    # Manual only, matching build above (#5549). A run on a branch pushes the images under
+    # its commit for a trial and leaves latest alone.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       packages: write
