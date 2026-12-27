@@ -200,6 +200,17 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Samantha (Enhanced)'), findsOneWidget);
+      // The handle sits on the sheet's own color, not a strip of another.
+      final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+      expect(sheet.showDragHandle, isTrue);
+      expect(
+        sheet.backgroundColor,
+        tester
+            .widget<Material>(
+              find.byKey(const ValueKey('book_read_aloud_voice_sheet')),
+            )
+            .color,
+      );
 
       await tester.tap(
         find.byKey(const ValueKey('book_read_aloud_voice_close')),

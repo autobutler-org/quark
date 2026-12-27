@@ -98,32 +98,35 @@ class _PhotoCleanupPageState extends State<PhotoCleanupPage>
         return Scaffold(
           key: const ValueKey('photo_cleanup_page'),
           appBar: const ChromeAppBar(title: Text('Clean up')),
-          body: CleanupReviewList(
-            bursts: _controller.bursts,
-            burstTotal: _controller.burstTotal,
-            screenshots: _controller.screenshots,
-            screenshotTotal: _controller.screenshotTotal,
-            largeVideos: _controller.largeVideos,
-            largeVideoTotal: _controller.largeVideoTotal,
-            selectedIds: _controller.selectedIds,
-            selectedBytes: _controller.selectedBytes,
-            isLoading: _controller.isLoading,
-            isDeleting: _controller.isDeleting,
-            error: error == null
-                ? null
-                : Errors.message(error, 'load the cleanup review'),
-            thumbnailBuilder: (context, id) {
-              final source = _controller.itemFor(id);
-              return PhotoThumbnail(
-                url: _controller.thumbnailUrl(id),
-                path: source?.relPath,
-                serial: source?.serial,
-              );
-            },
-            onOpen: _open,
-            onToggle: _controller.toggle,
-            onDeleteSelected: _deleteSelected,
-            onClearSelection: _controller.clearSelection,
+          body: RefreshIndicator(
+            onRefresh: manualRefresh,
+            child: CleanupReviewList(
+              bursts: _controller.bursts,
+              burstTotal: _controller.burstTotal,
+              screenshots: _controller.screenshots,
+              screenshotTotal: _controller.screenshotTotal,
+              largeVideos: _controller.largeVideos,
+              largeVideoTotal: _controller.largeVideoTotal,
+              selectedIds: _controller.selectedIds,
+              selectedBytes: _controller.selectedBytes,
+              isLoading: _controller.isLoading,
+              isDeleting: _controller.isDeleting,
+              error: error == null
+                  ? null
+                  : Errors.message(error, 'load the cleanup review'),
+              thumbnailBuilder: (context, id) {
+                final source = _controller.itemFor(id);
+                return PhotoThumbnail(
+                  url: _controller.thumbnailUrl(id),
+                  path: source?.relPath,
+                  serial: source?.serial,
+                );
+              },
+              onOpen: _open,
+              onToggle: _controller.toggle,
+              onDeleteSelected: _deleteSelected,
+              onClearSelection: _controller.clearSelection,
+            ),
           ),
         );
       },

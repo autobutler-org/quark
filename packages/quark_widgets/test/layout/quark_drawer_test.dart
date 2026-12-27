@@ -869,6 +869,34 @@ void main() {
       ]);
     });
 
+    // #5731: a phone has no right-click, and holding a row that can be dragged
+    // lifts it.
+    testWidgets('a long press offers it on a row that cannot be dragged', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        QuarkDrawer(
+          activeSection: QuarkDrawerSection.files,
+          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+          moreApps: const [QuarkDrawerSection.chat],
+          moreAppsExpanded: true,
+          onMoreAppsChanged: (_) {},
+          onAppsReordered: (_) {},
+          onPinChanged: (_, _) {},
+          onSelect: (_) {},
+        ),
+      );
+
+      await tester.longPress(find.byKey(const ValueKey('drawer_photos')));
+      await tester.pumpAndSettle();
+      expect(find.text(QuarkDrawer.pinLabel), findsNothing);
+
+      await tester.longPress(find.byKey(const ValueKey('drawer_chat')));
+      await tester.pumpAndSettle();
+      expect(find.text(QuarkDrawer.pinLabel), findsOneWidget);
+    });
+
     testWidgets('non-pinnable and manage rows ignore right-click', (
       tester,
     ) async {

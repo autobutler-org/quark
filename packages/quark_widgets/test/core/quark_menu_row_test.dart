@@ -201,4 +201,15 @@ void main() {
     expect(height, lessThan(64));
     await expectTapTargetGuidelines(tester);
   });
+
+  // #5731: a phone has no right-click.
+  testWidgets('a long press opens the menu', (tester) async {
+    await pumpAt(
+      tester,
+      QuarkMenuRow(key: rowKey, title: 'Alpha', entries: entriesFor([])),
+    );
+    await tester.longPress(find.text('Alpha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsOneWidget);
+  });
 }

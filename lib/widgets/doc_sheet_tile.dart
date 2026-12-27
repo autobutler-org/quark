@@ -121,15 +121,17 @@ class DocSheetTile extends StatelessWidget {
           onSelected: onDelete,
         ),
     ];
-    // A right-click on the row opens the same menu as its button (#2276).
+    void openMenu(Offset position) =>
+        showQuarkMenu(context, position: position, entries: entries);
+    // A right-click (#2276) or a long press (#5731) on the row opens the same
+    // menu as its button.
     return GestureDetector(
+      onLongPressStart: entries.isEmpty
+          ? null
+          : (details) => openMenu(details.globalPosition),
       onSecondaryTapUp: entries.isEmpty
           ? null
-          : (details) => showQuarkMenu(
-              context,
-              position: details.globalPosition,
-              entries: entries,
-            ),
+          : (details) => openMenu(details.globalPosition),
       child: ListTile(
         leading: Container(
           width: 36,

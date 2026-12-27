@@ -93,6 +93,7 @@ class _SlideshowPageState extends State<SlideshowPage> {
   Future<void> _pickMusic() async {
     final picked = await showModalBottomSheet<({String? id})>(
       context: context,
+      showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: ListenableBuilder(
           listenable: _controller,

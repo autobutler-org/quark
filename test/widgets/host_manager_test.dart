@@ -62,6 +62,14 @@ void main() {
       findsOneWidget,
       reason: 'the menu is for the row that was clicked',
     );
+
+    // #5731: a phone has no right-click.
+    await tester.tapAt(const Offset(5, 590));
+    await tester.pumpAndSettle();
+    expect(entries(tester), isEmpty);
+    await tester.longPress(find.text('Cabin'));
+    await tester.pumpAndSettle();
+    expect(entries(tester), fromButton);
   });
   // #4543: a Quark whose support ID is cached offers it from its menu, read
   // from the device, and one without a cache does not.

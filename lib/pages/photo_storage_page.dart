@@ -96,38 +96,41 @@ class _PhotoStoragePageState extends State<PhotoStoragePage>
         return Scaffold(
           key: const ValueKey('photo_storage_page'),
           appBar: const ChromeAppBar(title: Text('Storage')),
-          body: LargeMediaList(
-            header: PhotoStorageSummary(
-              drives: _controller.drives,
-              accounts: _controller.accounts,
-              trashBytes: _controller.trashBytes,
-              onOpenTrash: AppSettings.instance.hasApp(AppId.files)
-                  ? () => context.go(AppRoutes.trash)
-                  : null,
-              onOpenDuplicates: () => context.go(AppRoutes.photoDuplicates),
-              onOpenCleanup: () => context.go(AppRoutes.photoCleanup),
+          body: RefreshIndicator(
+            onRefresh: manualRefresh,
+            child: LargeMediaList(
+              header: PhotoStorageSummary(
+                drives: _controller.drives,
+                accounts: _controller.accounts,
+                trashBytes: _controller.trashBytes,
+                onOpenTrash: AppSettings.instance.hasApp(AppId.files)
+                    ? () => context.go(AppRoutes.trash)
+                    : null,
+                onOpenDuplicates: () => context.go(AppRoutes.photoDuplicates),
+                onOpenCleanup: () => context.go(AppRoutes.photoCleanup),
+              ),
+              items: _controller.items,
+              selectedIds: _controller.selectedIds,
+              isLoading: _controller.isLoading,
+              isLoadingMore: _controller.isLoadingMore,
+              isDeleting: _controller.isDeleting,
+              error: error == null
+                  ? null
+                  : Errors.message(error, 'load your photo storage'),
+              thumbnailBuilder: (context, item) {
+                final source = _controller.itemFor(item.id);
+                return PhotoThumbnail(
+                  url: _controller.thumbnailUrl(item.id),
+                  path: source?.relPath,
+                  serial: source?.serial,
+                );
+              },
+              onOpen: _open,
+              onToggle: _controller.toggle,
+              onDeleteSelected: _deleteSelected,
+              onClearSelection: _controller.clearSelection,
+              onLoadMore: _controller.hasMore ? _controller.loadMore : null,
             ),
-            items: _controller.items,
-            selectedIds: _controller.selectedIds,
-            isLoading: _controller.isLoading,
-            isLoadingMore: _controller.isLoadingMore,
-            isDeleting: _controller.isDeleting,
-            error: error == null
-                ? null
-                : Errors.message(error, 'load your photo storage'),
-            thumbnailBuilder: (context, item) {
-              final source = _controller.itemFor(item.id);
-              return PhotoThumbnail(
-                url: _controller.thumbnailUrl(item.id),
-                path: source?.relPath,
-                serial: source?.serial,
-              );
-            },
-            onOpen: _open,
-            onToggle: _controller.toggle,
-            onDeleteSelected: _deleteSelected,
-            onClearSelection: _controller.clearSelection,
-            onLoadMore: _controller.hasMore ? _controller.loadMore : null,
           ),
         );
       },

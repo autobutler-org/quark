@@ -130,26 +130,34 @@ class CleanupReviewList extends StatelessWidget {
     if (isLoading && empty) {
       return const Center(child: QuarkLoader());
     }
-    if (error != null) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.all(tokens.spacingLg),
-          child: Text(
-            error,
-            key: const ValueKey('cleanup_review_error'),
-            textAlign: TextAlign.center,
+    if (error != null || empty) {
+      // Scrolls even when it fits, so a caller's pull to refresh works on it.
+      return CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: error != null
+                ? Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spacingLg),
+                      child: Text(
+                        error,
+                        key: const ValueKey('cleanup_review_error'),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : const EmptyStateWidget(
+                    key: ValueKey('cleanup_review_empty'),
+                    icon: QuarkIcons.photo_library,
+                    headline: 'Nothing to clean up',
+                    subtext:
+                        'Bursts, screenshots and very large videos show up '
+                        'here once Photos has looked through your library.',
+                  ),
           ),
-        ),
-      );
-    }
-    if (empty) {
-      return const EmptyStateWidget(
-        key: ValueKey('cleanup_review_empty'),
-        icon: QuarkIcons.photo_library,
-        headline: 'Nothing to clean up',
-        subtext:
-            'Bursts, screenshots and very large videos show up here once '
-            'Photos has looked through your library.',
+        ],
       );
     }
 
@@ -208,6 +216,7 @@ class CleanupReviewList extends StatelessWidget {
       children: [
         Expanded(
           child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.all(tokens.spacingMd),
             itemCount: entries.length,
             itemBuilder: (context, index) => entries[index](),

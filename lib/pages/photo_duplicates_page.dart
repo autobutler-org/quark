@@ -102,25 +102,28 @@ class _PhotoDuplicatesPageState extends State<PhotoDuplicatesPage>
             children: [
               PhotoIndexStatusSection(controller: widget.indexController),
               Expanded(
-                child: DuplicateGroupList(
-                  groups: _controller.groups,
-                  selectedIds: _controller.selectedIds,
-                  isLoading: _controller.isLoading,
-                  isDeleting: _controller.isDeleting,
-                  error: error == null
-                      ? null
-                      : Errors.message(error, 'find duplicate photos'),
-                  thumbnailBuilder: (context, photo) => PhotoThumbnail(
-                    url: _controller.thumbnailUrl(photo.id),
-                    path: _controller.thumbnailSource(photo.id)?.path,
-                    serial: _controller.thumbnailSource(photo.id)?.serial,
+                child: RefreshIndicator(
+                  onRefresh: manualRefresh,
+                  child: DuplicateGroupList(
+                    groups: _controller.groups,
+                    selectedIds: _controller.selectedIds,
+                    isLoading: _controller.isLoading,
+                    isDeleting: _controller.isDeleting,
+                    error: error == null
+                        ? null
+                        : Errors.message(error, 'find duplicate photos'),
+                    thumbnailBuilder: (context, photo) => PhotoThumbnail(
+                      url: _controller.thumbnailUrl(photo.id),
+                      path: _controller.thumbnailSource(photo.id)?.path,
+                      serial: _controller.thumbnailSource(photo.id)?.serial,
+                    ),
+                    onToggle: _controller.toggle,
+                    onDeleteSelected: _deleteSelected,
+                    onSelectSuggested: _controller.hasSuggestions
+                        ? _controller.selectSuggested
+                        : null,
+                    onClearSelection: _controller.clearSelection,
                   ),
-                  onToggle: _controller.toggle,
-                  onDeleteSelected: _deleteSelected,
-                  onSelectSuggested: _controller.hasSuggestions
-                      ? _controller.selectSuggested
-                      : null,
-                  onClearSelection: _controller.clearSelection,
                 ),
               ),
             ],
