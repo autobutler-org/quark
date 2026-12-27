@@ -24,6 +24,7 @@ import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/shared_library_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
+import 'package:quark/utils/app_log.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -156,6 +157,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Future<SharedLibrary> Function() getSharedLibrary =
         SharedLibraryService.get,
     PhoneBackupAccount? Function() account = signedInAccount,
+    bool Function()? signInUnreadable,
     bool Function()? isAdmin,
     Listenable? connectionChanges,
     ConnectionMode? Function()? connectionMode,
@@ -199,6 +201,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _saveSettings = saveSettings,
        _getSharedLibrary = getSharedLibrary,
        _account = account,
+       _signInUnreadable =
+           signInUnreadable ?? (() => AppSettings.instance.sessionUnreadable),
        _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
        _connectionChanges = connectionChanges ?? ConnectionController.instance,
        _connectionMode =
@@ -283,6 +287,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   _saveSettings;
   final Future<SharedLibrary> Function() _getSharedLibrary;
   final PhoneBackupAccount? Function() _account;
+  final bool Function() _signInUnreadable;
 
   /// Whether the signed-in account is an admin, which decides which storage
   /// devices a backup may go to (#5140).
@@ -745,9 +750,17 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   ///
   /// Does nothing with backup off, or with Only while charging on and the
   /// phone on battery. Completes with false when the phone took the time
-  /// back before the run was done.
+  /// back before the run was done, or would not let the saved sign-in be read
+  /// (#5602).
   Future<bool> wake(PhoneBackupWake wake) async {
     final account = _account();
+    if (account == null && _signInUnreadable()) {
+      AppLog.instance.info(
+        'Phone backup did not run: the phone would not let the saved sign-in '
+        'be read',
+      );
+      return false;
+    }
     if (account == null || !_isSupported()) return true;
     final settings = await _loadSettings(account.key);
     if (!settings.enabled) return true;

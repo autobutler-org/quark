@@ -165,6 +165,10 @@ Future<void> _run() async {
       },
     ),
   );
+  await trace.step(
+    'sign-in storage',
+    AppSettings.instance.keepSignInReadableWhileLocked,
+  );
   await trace.step('services', _startServices);
   deferFirstFrameUntilRouted(
     binding,

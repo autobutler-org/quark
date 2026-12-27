@@ -58,6 +58,7 @@ void main() {
     })?
     downloadAsset,
     Duration chunkRetryBackoff = Duration.zero,
+    bool signInUnreadable = false,
     bool isAdmin = true,
     _Connection? connection,
     Future<void> Function()? connectForWake,
@@ -105,6 +106,7 @@ void main() {
         return quark.sharedLibrary;
       },
       account: account ?? () => (key: 'quark-ada', home: '/users/ada'),
+      signInUnreadable: () => signInUnreadable,
       isAdmin: () => isAdmin,
       isSupported: () => true,
       now: () => now,
@@ -1126,6 +1128,21 @@ void main() {
       expect(background.listening, isTrue);
       return controller;
     }
+
+    test('a wake tells an unreadable sign-in from a signed-out one', () async {
+      phone.add('a');
+      build(
+        background: background,
+        account: () => null,
+        signInUnreadable: true,
+      ).listenForWakes();
+      expect(await background.wake(PhoneBackupWake.processing), isFalse);
+
+      final signedOut = _Background();
+      build(background: signedOut, account: () => null).listenForWakes();
+      expect(await signedOut.wake(PhoneBackupWake.processing), isTrue);
+      expect(quark.landed, isEmpty);
+    });
 
     test('a wake runs the same backup as the foreground', () async {
       phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));

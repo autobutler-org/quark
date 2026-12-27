@@ -5,30 +5,30 @@
 /// [Errors.keyringUnavailable], the same way a sign-in is.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:quark/utils/error_text.dart';
-
-const FlutterSecureStorage _storage = FlutterSecureStorage();
+import 'package:quark/utils/sign_in_storage.dart';
 
 /// The value stored at [key], or null when it is missing or the store cannot
 /// be read.
 Future<String?> readValue(String key) async {
   try {
-    return await _storage.read(key: key);
-  } on PlatformException {
+    return await signInStorage.read(key: key);
+  } on PlatformException catch (e) {
+    debugPrint('[device_pairing_store_io.dart] Secure storage unreadable: $e');
     return null;
   }
 }
 
 /// The value stored at [key], or null when it is missing. Throws when the store
 /// cannot be read.
-Future<String?> requireValue(String key) => _storage.read(key: key);
+Future<String?> requireValue(String key) => signInStorage.read(key: key);
 
 /// Saves [value] at [key].
 Future<void> writeValue(String key, String value) async {
   try {
-    await _storage.write(key: key, value: value);
+    await signInStorage.write(key: key, value: value);
   } on PlatformException {
     throw const MessageException(Errors.keyringUnavailable);
   }
@@ -37,7 +37,7 @@ Future<void> writeValue(String key, String value) async {
 /// Removes [key]. A store that cannot be reached leaves the value in place.
 Future<void> deleteValue(String key) async {
   try {
-    await _storage.delete(key: key);
+    await signInStorage.delete(key: key);
   } on PlatformException {
     // The next read still sees the old value, and the next write retries.
   }

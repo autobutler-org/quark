@@ -307,6 +307,21 @@ void main() {
     controller.dispose();
   });
 
+  test('a sign-in the phone will not let be read is not a sign-out', () async {
+    final bridge = _FakeBridge();
+    final controller = BackgroundNotificationsController(
+      bridge: bridge,
+      session: () => ValueNotifier<String?>(null),
+      activeHost: () => ValueNotifier<String?>('https://home.local'),
+      signInUnreadable: () => true,
+    );
+
+    expect(await controller.runOnce(), isFalse);
+    await controller.start();
+
+    expect(bridge.scheduled, isEmpty);
+  });
+
   test('audit log notices alert once per change and name the count', () {
     const one = AppNotification(
       type: NotificationType.accountActivity,

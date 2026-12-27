@@ -17,6 +17,7 @@ import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/notifications_service.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/activity_text.dart';
+import 'package:quark/utils/app_log.dart';
 
 /// Coordinates lightweight periodic background sync on Android (WorkManager
 /// every 15 minutes) and iOS (`BGAppRefreshTask`) (#5524).
@@ -59,6 +60,7 @@ class BackgroundNotificationsController {
         BackgroundNotificationsPrefs.save,
     Future<void> Function() clearState = BackgroundNotificationsPrefs.clear,
     bool Function()? skipChatFallback,
+    bool Function()? signInUnreadable,
     DateTime Function() clock = DateTime.now,
   }) : _bridge = bridge ?? const BackgroundNotificationsChannel(),
        _session = session,
@@ -80,6 +82,8 @@ class BackgroundNotificationsController {
        _skipChatFallback =
            skipChatFallback ??
            (() => InstantChatServiceController.instance.enabled),
+       _signInUnreadable =
+           signInUnreadable ?? (() => AppSettings.instance.sessionUnreadable),
        _clock = clock;
 
   /// The app's singleton controller.
@@ -110,6 +114,7 @@ class BackgroundNotificationsController {
   final Future<void> Function(BackgroundNotificationsState state) _saveState;
   final Future<void> Function() _clearState;
   final bool Function() _skipChatFallback;
+  final bool Function() _signInUnreadable;
   final DateTime Function() _clock;
 
   ValueListenable<String?>? _sessionToken;
@@ -158,15 +163,26 @@ class BackgroundNotificationsController {
 
   Future<void> _updateSchedule() async {
     final signedIn = (_sessionToken ?? _session()).value != null;
+    if (!signedIn && _signInUnreadable()) return;
     await _bridge.schedule(enabled: signedIn);
   }
 
   /// Runs one background notification sync pass. Returns true when the pass
   /// completed cleanly (or had nothing to do). Never throws.
+  ///
+  /// When the phone would not let the saved sign-in be read, it returns false
+  /// and stays scheduled, since that is not a sign-out (#5602).
   Future<bool> runOnce() async {
     _stopped = false;
     final token = (_sessionToken ?? _session()).value;
     if (token == null || token.isEmpty) {
+      if (_signInUnreadable()) {
+        AppLog.instance.info(
+          'Notification sync did not run: the phone would not let the saved '
+          'sign-in be read',
+        );
+        return false;
+      }
       await _bridge.schedule(enabled: false);
       return true;
     }
