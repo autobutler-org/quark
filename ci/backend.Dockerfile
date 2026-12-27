@@ -12,19 +12,41 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     GOBIN=/usr/local/bin
 
-COPY common.sh install-backend.sh /tmp/
+SHELL ["/bin/bash", "-c"]
 ARG TARGETARCH
-# Backend tool versions
-ARG GO_VERSION=1.27.5
+
+# One layer per part, from what changes least to what changes most: a changed layer
+# rebuilds every layer after it. Each ARG sits right above the RUN that reads it, because
+# a changed ARG rebuilds every RUN below it. ci/README.md (Layers) has the rest.
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; base_packages; create_runner_user
+
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_backend_packages
+
 ARG NODE_VERSION=24.22.2
-ARG DOCKER_VERSION
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_node
+
+ARG GO_VERSION=1.27.5
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_go
+
 ARG GOLANGCI_LINT_VERSION=v2.15.0
 ARG GOVULNCHECK_VERSION=v1.9.0
 ARG SQLC_VERSION=v1.31.1
 ARG SWAG_VERSION=v1.16.6
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_go_tools
+
+ARG DOCKER_VERSION
 ARG RUNNER_VERSION
-RUN /tmp/install-backend.sh && rm -f /tmp/common.sh /tmp/install-backend.sh
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_runner
 
 WORKDIR /home/runner
 USER runner
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    export HOME=/tmp/check; mkdir "$HOME"; source /tmp/common.sh; check_backend; check_runner; rm -rf "$HOME"
+
 CMD ["/home/runner/run.sh"]
