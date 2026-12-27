@@ -115,6 +115,9 @@ jobs:
           ./scripts/check-ci-image-ubuntu-test.bash
           ./scripts/ci-image-base-test.bash
           ./scripts/ci-image-tag-test.bash
+      - name: Android distribution script and workflow tests
+        run: |
+          make test/frontend/android/distribution
       - name: Mobile latency benchmark smoke tests
         run: |
           make test/perf/mobile/gate

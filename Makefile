@@ -1692,6 +1692,10 @@ check/frontend/android/foss: ## Check Android build has no Firebase or Google Pl
 	echo "==> check/frontend/android/foss"
 	./scripts/check-android-foss.bash
 
+.PHONY: test/frontend/android/distribution
+test/frontend/android/distribution: ## Test the Android publish, Play APK download, and release asset scripts (needs a JDK)
+	./scripts/test-android-distribution.bash
+
 .PHONY: test/unit/frontend/packages
 test/unit/frontend/packages: $(FRONTEND_PACKAGE_TESTS) ## Run unit tests for every package under packages/
 

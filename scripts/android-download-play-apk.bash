@@ -28,6 +28,7 @@ Downloads Google Play's generated universal APK for a versionCode, verifies its
 signing certificate fingerprint, and writes:
   <out-dir>/quark-v<version>-universal.apk
   <out-dir>/quark-v<version>-universal.apk.sha256
+  <out-dir>/SHA256SUMS         (the same checksum line)
 
 Options:
   --version VER                Release version (e.g. 0.36.0 or v0.36.0).
@@ -292,6 +293,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     echo "Would write:" >&2
     echo "  ${OUT_DIR}/${APK_FILENAME}" >&2
     echo "  ${OUT_DIR}/${SHA_FILENAME}" >&2
+    echo "  ${OUT_DIR}/SHA256SUMS" >&2
     exit 0
 fi
 
@@ -322,7 +324,7 @@ DIGEST="$(compute_sha256 "${TMP_APK}")"
 
 mkdir -p "${OUT_DIR}"
 mv "${TMP_APK}" "${OUT_DIR}/${APK_FILENAME}"
-printf '%s  %s\n' "${DIGEST}" "${APK_FILENAME}" > "${OUT_DIR}/${SHA_FILENAME}"
+printf '%s  %s\n' "${DIGEST}" "${APK_FILENAME}" | tee "${OUT_DIR}/${SHA_FILENAME}" > "${OUT_DIR}/SHA256SUMS"
 
 echo "Wrote ${OUT_DIR}/${APK_FILENAME}" >&2
-echo "Wrote ${OUT_DIR}/${SHA_FILENAME} (${DIGEST})" >&2
+echo "Wrote ${OUT_DIR}/${SHA_FILENAME} and ${OUT_DIR}/SHA256SUMS (${DIGEST})" >&2
