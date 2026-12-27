@@ -13,6 +13,7 @@ import 'package:quark/utils/auto_save_scheduler.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
 import 'package:quark/utils/sheet_tab_names.dart';
@@ -68,28 +69,13 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
   String get _displayName =>
       fileNameWithoutExtension(widget.filePath, '.qsheet');
 
-  /// The editor's own way out when nothing was pushed underneath it.
-  ///
-  /// [AppBar] implies a back button only when the navigator can pop. The
-  /// sheets list, a search hit and the file browser all open a sheet at its own
-  /// URL (#2078), so nothing is underneath it and this is the button every
-  /// entry point gets.
-  Widget? _backButton() =>
-      Navigator.of(context).canPop() ? null : BackButton(onPressed: _leave);
-
   /// Closes a sheet that has no history behind it, landing on the page it was
   /// opened from (#2403). A sheet reached by a link has none, and lands in the
   /// folder that holds it rather than the home folder (#1749). Unsaved edits
   /// are asked about first.
   Future<void> _leave() async {
     if (!await _mayLeave() || !mounted) return;
-    context.go(
-      AppRoutes.leaveFile(
-        context,
-        widget.filePath,
-        serial: widget.deviceSerial,
-      ),
-    );
+    leaveFilePage(context, widget.filePath, serial: widget.deviceSerial);
   }
 
   /// Asks before leaving unsaved edits, with auto-save held while the
@@ -348,7 +334,8 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
       );
       if (renamed == null || !mounted) return;
       _autoSave.cancel();
-      context.go(
+      replaceFilePage(
+        GoRouter.of(context),
         AppRoutes.sheetFile(
           renamed,
           serial: widget.deviceSerial.isEmpty ? null : widget.deviceSerial,
@@ -432,12 +419,18 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
 
     if (_loading) {
       page = Scaffold(
-        appBar: ChromeAppBar(leading: _backButton(), title: title),
+        appBar: ChromeAppBar(
+          leading: BackButton(onPressed: _leave),
+          title: title,
+        ),
         body: const Center(child: QuarkLoader()),
       );
     } else if (error != null) {
       page = Scaffold(
-        appBar: ChromeAppBar(leading: _backButton(), title: title),
+        appBar: ChromeAppBar(
+          leading: BackButton(onPressed: _leave),
+          title: title,
+        ),
         body: isQuarkUnreachableError(error)
             ? QuarkDisconnectedView(
                 hostAddress: AppSettings.instance.activeHost,
@@ -449,7 +442,7 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
       final tab = _tabs[_selected];
       page = Scaffold(
         appBar: ChromeAppBar(
-          leading: _backButton(),
+          leading: BackButton(onPressed: _leave),
           title: QuarkBarTitle(
             key: const ValueKey('sheet_rename_title'),
             title: _displayName,

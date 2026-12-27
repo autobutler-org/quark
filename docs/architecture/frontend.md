@@ -116,6 +116,8 @@ flowchart LR
 
 Top-level pages switch with `context.go` and share the drawer; drill-downs use `context.push`, which does not
 update the address bar.
+A file's page is the exception: `openFilePage` lays it over the page it was opened from and gives it its own URL, and
+`leaveFilePage` closes it (#5724).
 
 ## Widget package
 

@@ -280,8 +280,7 @@ void main() {
       ),
     ];
 
-    String location(GoRouter router) =>
-        router.routeInformationProvider.value.uri.toString();
+    String location(GoRouter router) => router.state.uri.toString();
 
     testWidgets('the create FAB comes back after a routed qdoc open', (
       tester,

@@ -754,6 +754,11 @@ Every page's top bar looks like Files' (#2311): bordered, filled buttons at one 
 - `context.push` does **not** update the browser address bar: `optionURLReflectsImperativeAPIs` is off, so a
   pushed route renders without changing the URL. Anything that must be reflected in the URL (deep links,
   reload, sharing) uses `context.go`.
+- **Open a file's page with `openFilePage` and close it with `leaveFilePage`** (`lib/utils/file_page_navigation.dart`,
+  #5724). `openFilePage` keeps the page it was opened from alive underneath and still gives the file its own URL.
+  `leaveFilePage` is the one way out for an X, a back arrow, a system back or a gesture: it uncovers that page, or
+  goes to `?from=` or the file's folder when there is none, and always animates as going back. A bare `context.go`
+  to leave a page animates forward. Use `replaceFilePage` to show another file in the open one's place.
 - Before fixing a navigation bug, confirm whether the broken path is a declarative go_router route (including
   nested routes) or an imperative `Navigator.push`, and fix the one the report describes.
 - Do NOT use `Navigator.pushReplacement` or `Navigator.of(context).push` for top-level page changes — use `context.go`.

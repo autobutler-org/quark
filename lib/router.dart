@@ -620,39 +620,72 @@ class AppRoutes {
   /// Build a URL for a source, config or log file in the code viewer.
   /// e.g. codeViewerPath('app/main.go') → '/code/app/main.go'
   /// Device serial is passed as a query param when non-empty.
-  static String codeViewerPath(String path, {String? serial}) =>
-      _withSerial('$codeViewer/${encodeFilePath(path)}', serial);
+  static String codeViewerPath(String path, {String? serial, String? from}) =>
+      _editorUrl(
+        '$codeViewer/${encodeFilePath(path)}',
+        serial: serial,
+        from: from,
+      );
 
   /// Build a URL for a Markdown file in the rendered viewer.
   /// e.g. markdownViewerPath('notes/readme.md') → '/markdown/notes/readme.md'
   /// Device serial is passed as a query param when non-empty.
-  static String markdownViewerPath(String path, {String? serial}) =>
-      _withSerial('$markdownViewer/${encodeFilePath(path)}', serial);
+  static String markdownViewerPath(
+    String path, {
+    String? serial,
+    String? from,
+  }) => _editorUrl(
+    '$markdownViewer/${encodeFilePath(path)}',
+    serial: serial,
+    from: from,
+  );
 
   /// Build a URL for an STL, OBJ, PLY, glTF or 3MF file in the 3D model
   /// viewer.
   /// e.g. modelViewerPath('prints/part.stl') → '/model/prints/part.stl'
   /// Device serial is passed as a query param when non-empty.
-  static String modelViewerPath(String path, {String? serial}) =>
-      _withSerial('$modelViewer/${encodeFilePath(path)}', serial);
+  static String modelViewerPath(String path, {String? serial, String? from}) =>
+      _editorUrl(
+        '$modelViewer/${encodeFilePath(path)}',
+        serial: serial,
+        from: from,
+      );
 
   /// Build a URL for a G-code file in the toolpath viewer.
   /// e.g. gcodeViewerPath('prints/part.gcode') → '/gcode/prints/part.gcode'
   /// Device serial is passed as a query param when non-empty.
-  static String gcodeViewerPath(String path, {String? serial}) =>
-      _withSerial('$gcodeViewer/${encodeFilePath(path)}', serial);
+  static String gcodeViewerPath(String path, {String? serial, String? from}) =>
+      _editorUrl(
+        '$gcodeViewer/${encodeFilePath(path)}',
+        serial: serial,
+        from: from,
+      );
 
   /// Build a URL for the read-only document viewer.
   /// e.g. documentViewerPath('papers/cv.docx') → '/document/papers/cv.docx'
   /// Device serial is passed as a query param when non-empty.
-  static String documentViewerPath(String path, {String? serial}) =>
-      _withSerial('$documentViewer/${encodeFilePath(path)}', serial);
+  static String documentViewerPath(
+    String path, {
+    String? serial,
+    String? from,
+  }) => _editorUrl(
+    '$documentViewer/${encodeFilePath(path)}',
+    serial: serial,
+    from: from,
+  );
 
   /// Build a URL for the read-only workbook viewer.
   /// e.g. workbookViewerPath('finances/budget.xlsx') → '/workbook/finances/budget.xlsx'
   /// Device serial is passed as a query param when non-empty.
-  static String workbookViewerPath(String path, {String? serial}) =>
-      _withSerial('$workbookViewer/${encodeFilePath(path)}', serial);
+  static String workbookViewerPath(
+    String path, {
+    String? serial,
+    String? from,
+  }) => _editorUrl(
+    '$workbookViewer/${encodeFilePath(path)}',
+    serial: serial,
+    from: from,
+  );
 
   /// Build a URL for the read-only presentation viewer (#3268), open at the
   /// [slide]th slide counting from 1 when given.
@@ -662,10 +695,12 @@ class AppRoutes {
     String path, {
     String? serial,
     int? slide,
+    String? from,
   }) => _editorUrl(
     '$presentationViewer/${encodeFilePath(path)}',
     serial: serial,
     slide: slide,
+    from: from,
   );
 
   /// Build a URL for an EPUB in the book reader.
@@ -843,9 +878,9 @@ class AppRoutes {
   static const notebookParam = 'notebook';
 
   /// The query parameter on an editor's URL carrying the location it was
-  /// opened from (#2403). Every entry point opens an editor with `go`, at its
-  /// own URL (#2078), so nothing sits underneath it to pop back to; this is
-  /// how its back button still knows where the user came from.
+  /// opened from (#2403). An editor opened with `go`, a link or a reload has
+  /// nothing underneath it to pop back to; this is how its back button still
+  /// knows where the user came from.
   static const editorFromParam = 'from';
 
   /// Where the editor showing under [context] was opened from: the
@@ -1220,6 +1255,8 @@ final router = GoRouter(
         from: state.uri.queryParameters[AppRoutes.editorFromParam],
       ),
       builder: (context, state) => FileViewerPage(
+        // Keyed by file, so going from one file to another opens the other.
+        key: ValueKey(state.uri.toString()),
         filePath: state.pathParameters['path'] ?? '',
         serial: state.uri.queryParameters['serial'] ?? '',
         openNotebook: state.uri.queryParameters.containsKey(
@@ -1804,8 +1841,7 @@ String? viewFileRedirect(
 /// viewer, EPUBs in the book reader (#4842), and docs, sheets and
 /// presentations in their editors when the account holds that app in
 /// [grantedApps] (defaulting to [AppSettings.effectiveApps]) (#4119). [from]
-/// is where a book or a presentation is opened from, for
-/// [AppRoutes.editorOrigin].
+/// is where the file is opened from, for [AppRoutes.editorOrigin].
 String? viewerRouteFor(
   String path, {
   String? serial,
@@ -1815,25 +1851,25 @@ String? viewerRouteFor(
   final apps = grantedApps ?? AppSettings.instance.effectiveApps;
   final name = path.substring(path.lastIndexOf('/') + 1);
   if (opensInCodeViewer(name)) {
-    return AppRoutes.codeViewerPath(path, serial: serial);
+    return AppRoutes.codeViewerPath(path, serial: serial, from: from);
   }
   if (opensInMarkdownViewer(name)) {
-    return AppRoutes.markdownViewerPath(path, serial: serial);
+    return AppRoutes.markdownViewerPath(path, serial: serial, from: from);
   }
   if (opensInModelViewer(name)) {
-    return AppRoutes.modelViewerPath(path, serial: serial);
+    return AppRoutes.modelViewerPath(path, serial: serial, from: from);
   }
   if (opensInGcodeViewer(name)) {
-    return AppRoutes.gcodeViewerPath(path, serial: serial);
+    return AppRoutes.gcodeViewerPath(path, serial: serial, from: from);
   }
   if (opensInDocumentViewer(name)) {
-    return AppRoutes.documentViewerPath(path, serial: serial);
+    return AppRoutes.documentViewerPath(path, serial: serial, from: from);
   }
   if (opensInWorkbookViewer(name)) {
-    return AppRoutes.workbookViewerPath(path, serial: serial);
+    return AppRoutes.workbookViewerPath(path, serial: serial, from: from);
   }
   if (opensInPresentationViewer(name)) {
-    return AppRoutes.presentationViewerPath(path, serial: serial);
+    return AppRoutes.presentationViewerPath(path, serial: serial, from: from);
   }
   if (name.toLowerCase().endsWith('.m4b')) {
     return AppRoutes.audiobookPath(path, serial: serial, from: from);
@@ -1844,10 +1880,12 @@ String? viewerRouteFor(
     FileKind.qdoc when apps.contains(AppId.docs) => AppRoutes.docFile(
       path,
       serial: serial,
+      from: from,
     ),
     FileKind.qsheet when apps.contains(AppId.sheets) => AppRoutes.sheetFile(
       path,
       serial: serial,
+      from: from,
     ),
     FileKind.qslide when apps.contains(AppId.slides) => AppRoutes.slideFile(
       path,

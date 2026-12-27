@@ -56,6 +56,7 @@ import 'package:quark/services/local_trust_overrides_stub.dart'
 import 'package:quark/services/video_playback_backend.dart';
 import 'package:quark/utils/app_log.dart';
 import 'package:quark/utils/document_draft_store.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/first_frame_gate.dart';
 import 'package:quark/utils/startup.dart';
 import 'package:quark/utils/startup_config.dart';
@@ -157,6 +158,7 @@ Future<void> _run({bool isHidden = false}) async {
   // went, and each step is a Timeline task in a profile trace (#2066).
   unawaited(trace.finish(binding.waitUntilFirstFrameRasterized));
   if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
+  if (kIsWeb) binding.addObserver(FilePageHistory(router));
   // Desktop plays video through libmpv (#3151, #5678).
   installVideoPlaybackBackend();
   await trace.step('probe agent', maybeStartProbeAgent);
@@ -391,14 +393,11 @@ class QuarkApp extends StatelessWidget {
                           child: MusicPlayerBarHost(
                             player: MusicPlayerController.instance,
                             onOpen: (track) {
-                              final from = router
-                                  .routerDelegate
-                                  .currentConfiguration
-                                  .uri
-                                  .toString();
+                              final from = router.state.uri.toString();
                               final book =
                                   MusicPlayerController.instance.audiobook;
-                              router.go(
+                              openFilePage(
+                                router,
                                 book != null
                                     ? AppRoutes.audiobookPath(
                                         book.relPath,
