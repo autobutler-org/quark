@@ -2,6 +2,10 @@
 # cspell:words TARGETARCH nodearch dockerarch goarch runnerarch installdependencies patchelf GOBIN sdkmanager cmdline githubcli
 # Shared install steps for the CI job images. The image files pass versions
 # as build args, which become environment variables for these scripts.
+#
+# The image files run one or two of these per RUN, so each part is a layer of its own.
+# A function that writes to a directory runner owns hands over what it wrote before it
+# returns: a chown in a later layer stores every file a second time.
 
 set -euo pipefail
 
@@ -31,6 +35,21 @@ install_packages() {
 
 cleanup_packages() {
 	rm -rf /var/lib/apt/lists/*
+}
+
+# Gives runner what is under $1 and is not its already. A plain chown -R would copy the
+# files of earlier layers into this one.
+own() {
+	find "$1" ! -user runner -exec chown -h runner:runner {} +
+}
+
+# In the first layer, so later ones can hand files to it.
+create_runner_user() {
+	groupadd --gid 123 docker
+	groupadd --gid 1001 runner
+	useradd --create-home --uid 1001 --gid 1001 --groups docker,sudo --shell /bin/bash runner
+	echo '%sudo ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
+	chmod 440 /etc/sudoers.d/runner
 }
 
 base_packages() {
@@ -84,17 +103,29 @@ install_flutter() {
 	/opt/flutter/bin/flutter precache --linux
 }
 
+# The two Flutter functions are separate layers, so a runner downloads them side by side.
+install_runner_flutter() {
+	install_flutter
+	own /opt/flutter
+}
+
+install_flutter_android() {
+	if [ "${TARGETARCH}" != amd64 ]; then
+		return
+	fi
+	/opt/flutter/bin/flutter precache --android
+	own /opt/flutter
+}
+
 # Google publishes the Android build tools and NDK for x86_64 Linux only, so the
-# SDK goes into the amd64 images. The NDK is the version Flutter pins.
-install_android() {
+# SDK goes into the amd64 images. Gradle installs any SDK component the build asks for
+# and the image lacks, so runner owns the SDK.
+install_android_sdk() {
 	if [ "${TARGETARCH}" != amd64 ]; then
 		return
 	fi
 	install_packages openjdk-21-jdk-headless
 	cleanup_packages
-	local ndk
-	ndk="$(sed -n "s/.*const ndkVersion = '\\([^']*\\)'.*/\\1/p" \
-		/opt/flutter/packages/flutter_tools/lib/src/android/gradle_utils.dart)"
 	curl -fsSL -o /tmp/cmdline-tools.zip \
 		"https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip"
 	mkdir -p "${ANDROID_HOME}/cmdline-tools"
@@ -106,34 +137,32 @@ install_android() {
 	"${sdkmanager}" --install \
 		platform-tools \
 		"platforms;android-${ANDROID_PLATFORM}" \
-		"build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
-		"ndk;${ndk}"
-	/opt/flutter/bin/flutter precache --android
+		"build-tools;${ANDROID_BUILD_TOOLS_VERSION}"
+	own "${ANDROID_HOME}"
+}
+
+# The NDK is the version Flutter pins. It is a build arg, not read from /opt/flutter, so
+# this layer survives a Flutter upgrade that keeps the NDK.
+install_android_ndk() {
+	if [ "${TARGETARCH}" != amd64 ]; then
+		return
+	fi
+	"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${ANDROID_NDK_VERSION}"
+	own "${ANDROID_HOME}"
 }
 
 # Every image is a runner, and the runner's hooks log in to the registry with
 # docker, so the client comes with the runner.
 install_runner() {
 	install_docker
-	docker --version
-	groupadd --gid 123 docker
-	groupadd --gid 1001 runner
-	useradd --create-home --uid 1001 --gid 1001 --groups docker,sudo --shell /bin/bash runner
-	echo '%sudo ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
-	chmod 440 /etc/sudoers.d/runner
 	curl -fsSL -o /tmp/runner.tar.gz \
 		"https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${runnerarch}-${RUNNER_VERSION}.tar.gz"
 	tar -xzf /tmp/runner.tar.gz -C /home/runner
 	rm /tmp/runner.tar.gz
 	/home/runner/bin/installdependencies.sh
+	cleanup_packages
 	mkdir -p /home/runner/.pub-cache /home/runner/go /home/runner/.cache
-	chown -R runner:runner /home/runner
-	# Gradle installs any SDK component the build asks for and the image lacks.
-	for dir in /opt/flutter /opt/android-sdk; do
-		if [ -d "${dir}" ]; then
-			chown -R runner:runner "${dir}"
-		fi
-	done
+	own /home/runner
 }
 
 install_go_tools() {
@@ -153,14 +182,22 @@ install_yq() {
 	chmod +x /usr/local/bin/yq
 }
 
-# Each component installs its own packages and tools, so the full image is
-# install_backend and install_frontend together.
-install_backend() {
+install_backend_packages() {
 	install_packages wrk
 	cleanup_packages
-	install_go
-	install_node
-	install_go_tools
+}
+
+install_desktop_packages() {
+	local linux_packages
+	mapfile -t linux_packages < /tmp/apt-packages.txt
+	install_packages libglu1-mesa "${linux_packages[@]}"
+	cleanup_packages
+}
+
+# The checks run as runner, as jobs do.
+check_runner() {
+	docker --version
+	test -x /home/runner/run.sh
 }
 
 check_backend() {
@@ -179,22 +216,12 @@ check_backend() {
 	command -v wrk
 }
 
-install_frontend() {
-	local linux_packages
-	mapfile -t linux_packages < /tmp/apt-packages.txt
-	install_packages libglu1-mesa "${linux_packages[@]}"
-	cleanup_packages
-	install_node
-	install_flutter
-	install_android
-	install_yq
-}
-
 check_frontend() {
 	command -v cmake
 	cmake --version
 	command -v flutter
 	flutter --version
+	test -z "$(find /opt/flutter ! -user runner -print -quit)"
 	command -v node
 	node --version
 	command -v patchelf
@@ -204,5 +231,7 @@ check_frontend() {
 	if [ "${TARGETARCH}" = amd64 ]; then
 		java -version
 		test -f "${ANDROID_HOME}/platforms/android-${ANDROID_PLATFORM}/android.jar"
+		test -d "${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
+		test -z "$(find "${ANDROID_HOME}" ! -user runner -print -quit)"
 	fi
 }
