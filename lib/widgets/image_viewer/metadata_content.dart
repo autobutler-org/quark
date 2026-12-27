@@ -120,6 +120,7 @@ class MetadataContent {
               ),
             if (onEditDate != null)
               InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: const ValueKey('photo_info_edit_date'),
                 onTap: onEditDate,
                 child: const InfoRow(
@@ -186,6 +187,7 @@ class MetadataContent {
                   ),
                 ),
               InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: const ValueKey('photo_info_open_in_maps'),
                 onTap: () => launchUrl(
                   photoMapUri(exif.latitude!, exif.longitude!),
@@ -204,6 +206,7 @@ class MetadataContent {
               ),
             if (onEditLocation != null)
               InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: const ValueKey('photo_info_edit_location'),
                 onTap: onEditLocation,
                 child: InfoRow(
@@ -289,6 +292,7 @@ class MetadataContent {
                   children: metadata.albums
                       .map(
                         (a) => InkWell(
+                          mouseCursor: WidgetStateMouseCursor.clickable,
                           onTap: () => onAlbumTap(a),
                           child: InfoRow(
                             icon: QuarkIcons.photo_album_outlined,

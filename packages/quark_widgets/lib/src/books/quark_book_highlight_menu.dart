@@ -207,6 +207,7 @@ class _HighlightColorSwatch extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('book_highlight_color_${color.name}'),
             onTap: onTap,
             customBorder: const CircleBorder(),

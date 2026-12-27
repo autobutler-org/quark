@@ -178,36 +178,41 @@ class GuestUploadLinkRow extends StatelessWidget {
                         ),
                       ),
                   ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: kMinInteractiveDimension,
-                      minHeight: kMinInteractiveDimension,
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: tokens.spacingSm,
+                  child: MouseRegion(
+                    cursor: onExtend != null
+                        ? SystemMouseCursors.click
+                        : MouseCursor.defer,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: kMinInteractiveDimension,
+                        minHeight: kMinInteractiveDimension,
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            QuarkIcons.schedule_rounded,
-                            size: 18,
-                            color: onExtend == null
-                                ? tokens.mutedForeground
-                                : theme.colorScheme.primary,
-                          ),
-                          SizedBox(width: tokens.spacingXs),
-                          Text(
-                            link.isExpired ? 'Renew' : 'Extend',
-                            style: theme.textTheme.labelLarge?.copyWith(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.spacingSm,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              QuarkIcons.schedule_rounded,
+                              size: 18,
                               color: onExtend == null
                                   ? tokens.mutedForeground
                                   : theme.colorScheme.primary,
                             ),
-                          ),
-                        ],
+                            SizedBox(width: tokens.spacingXs),
+                            Text(
+                              link.isExpired ? 'Renew' : 'Extend',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: onExtend == null
+                                    ? tokens.mutedForeground
+                                    : theme.colorScheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

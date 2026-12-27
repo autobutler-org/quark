@@ -170,6 +170,7 @@ class QuarkBookFooter extends StatelessWidget {
               label: label.isEmpty ? 'Progress hidden' : null,
               hint: 'Switch progress display',
               child: InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: const ValueKey('book_footer'),
                 onTap: onTap,
                 child: SizedBox(width: double.infinity, child: content),

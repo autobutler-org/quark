@@ -77,6 +77,7 @@ class CollectionDimensionsFields extends StatelessWidget {
           runSpacing: tokens.spacingXs,
           children: [
             ChoiceChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('collection_dimensions_shape_any'),
               label: const Text('Any shape'),
               selected: value.aspect == null,
@@ -84,6 +85,7 @@ class CollectionDimensionsFields extends StatelessWidget {
             ),
             for (final shape in CollectionShape.presets)
               ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('collection_dimensions_shape_${shape.slug}'),
                 label: Text(shape.label),
                 selected: shape == preset,
@@ -91,6 +93,7 @@ class CollectionDimensionsFields extends StatelessWidget {
               ),
             if (value.aspect != null && preset == null)
               const ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('collection_dimensions_shape_custom'),
                 label: Text('Custom shape'),
                 selected: true,

@@ -68,6 +68,7 @@ class ContinueWatchingCard extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('${keyPrefix}_${item.id}'),
             onTap: onTap,
             child: ConstrainedBox(

@@ -100,6 +100,7 @@ class CalendarEventChip extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('calendar_event_${item.key}'),
           onTap: onTap,
           borderRadius: radius,

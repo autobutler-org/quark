@@ -139,6 +139,7 @@ class SheetTab extends StatelessWidget {
         selected: isSelected,
         onLongPressHint: hasMenu ? 'Sheet options' : null,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('sheet_tab_$index'),
           customBorder: shape,
           onTap: onSelect,
@@ -165,6 +166,7 @@ class SheetTab extends StatelessWidget {
       button: true,
       selected: isSelected,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('sheet_tab_$index'),
         onTap: hasMenu && isSelected ? () => _openMenu(context) : onSelect,
         onLongPress: hasMenu ? () => _openMenu(context) : null,

@@ -127,6 +127,7 @@ class CalendarPeriodHeader extends StatelessWidget {
               : Tooltip(
                   message: titleTooltip,
                   child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: const ValueKey('calendar_jump_to_date'),
                     onTap: onTitleTap,
                     borderRadius: BorderRadius.circular(tokens.radiusMd),

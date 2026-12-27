@@ -84,6 +84,7 @@ class MonthDayList extends StatelessWidget {
         Semantics(
           button: onOpen != null,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('calendar_month_day_heading'),
             onTap: onOpen,
             child: ConstrainedBox(

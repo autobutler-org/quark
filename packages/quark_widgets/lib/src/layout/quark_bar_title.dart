@@ -75,6 +75,7 @@ class QuarkBarTitle extends StatelessWidget {
     if (onTap != null) {
       // A 48dp target at least, however short the name (#2605).
       label = InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         borderRadius: BorderRadius.circular(tokens.radiusSm),
         child: ConstrainedBox(

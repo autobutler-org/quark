@@ -32,6 +32,7 @@ class ReminderChoiceChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     return ChoiceChip(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('event_remind_${minutes ?? 'off'}'),
       label: Text(label),
       selected: selected,

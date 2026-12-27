@@ -33,6 +33,7 @@ class EventColorAutomaticChoice extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         borderRadius: BorderRadius.circular(tokens.radiusLg),
         child: ConstrainedBox(

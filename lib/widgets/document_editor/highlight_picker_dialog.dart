@@ -26,15 +26,18 @@ class HighlightPickerDialog extends StatelessWidget {
         spacing: 10,
         runSpacing: 10,
         children: _colors.map((c) {
-          return GestureDetector(
-            onTap: () => Navigator.of(context).pop(c),
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: c,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.black26, width: 1.5),
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () => Navigator.of(context).pop(c),
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: c,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.black26, width: 1.5),
+                ),
               ),
             ),
           );

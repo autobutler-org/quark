@@ -116,6 +116,7 @@ class BookLookupSheetHeader extends StatelessWidget {
                   children: [
                     for (final option in languages)
                       ChoiceChip(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         key: ValueKey('book_lookup_lang_${option.code}'),
                         label: Text(option.label),
                         selected: option.code == activeLanguageCode,

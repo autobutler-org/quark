@@ -69,16 +69,20 @@ class PhotoFilterBar extends StatelessWidget {
             key: ValueKey('photo_filter_${filter.id}'),
             avatar: Icon(filter.icon, size: 16),
             label: Text(filter.label, overflow: TextOverflow.ellipsis),
-            deleteIcon: Icon(
-              QuarkIcons.close,
-              key: ValueKey('photo_filter_clear_${filter.id}'),
-              size: 16,
+            deleteIcon: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Icon(
+                QuarkIcons.close,
+                key: ValueKey('photo_filter_clear_${filter.id}'),
+                size: 16,
+              ),
             ),
             deleteButtonTooltipMessage: 'Clear filter',
             onDeleted: () => onClear(filter.id),
           ),
         if (filters.length > 1)
           ActionChip(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('photo_filter_clear_all'),
             avatar: const Icon(QuarkIcons.clear_filters, size: 16),
             label: const Text('Clear all'),

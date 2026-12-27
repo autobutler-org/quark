@@ -122,25 +122,30 @@ class GrantRow extends StatelessWidget {
                           ),
                         ),
                   ],
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: tokens.spacingSm,
-                      vertical: tokens.spacingXs,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          grant.level.label,
-                          style: setLevel == null ? muted : null,
-                        ),
-                        Icon(
-                          QuarkIcons.arrow_drop_down,
-                          color: setLevel == null
-                              ? tokens.mutedForeground
-                              : null,
-                        ),
-                      ],
+                  child: MouseRegion(
+                    cursor: setLevel != null
+                        ? SystemMouseCursors.click
+                        : MouseCursor.defer,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spacingSm,
+                        vertical: tokens.spacingXs,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            grant.level.label,
+                            style: setLevel == null ? muted : null,
+                          ),
+                          Icon(
+                            QuarkIcons.arrow_drop_down,
+                            color: setLevel == null
+                                ? tokens.mutedForeground
+                                : null,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

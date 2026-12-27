@@ -54,6 +54,7 @@ class LargeMediaRow extends StatelessWidget {
       context,
     ).formatMediumDate(item.modified);
     return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('large_media_${item.id}'),
       onTap: onOpen,
       borderRadius: BorderRadius.circular(tokens.radiusMd),

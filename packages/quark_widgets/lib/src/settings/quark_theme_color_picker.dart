@@ -138,6 +138,7 @@ class _QuarkThemeColorPickerState extends State<QuarkThemeColorPicker> {
           Padding(
             padding: EdgeInsets.only(top: tokens.spacingXs),
             child: ChoiceChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('theme_color_use_default'),
               label: const Text("Use this Quark's default"),
               selected: widget.usingDefault,

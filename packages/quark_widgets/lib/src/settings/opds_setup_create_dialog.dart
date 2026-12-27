@@ -152,6 +152,7 @@ class _OpdsSetupCreateDialogState extends State<OpdsSetupCreateDialog> {
                   children: [
                     for (final option in widget.accessOptions)
                       ChoiceChip(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         key: ValueKey('${prefix}_access_${option.id}'),
                         label: Text(option.label),
                         selected: option.id == widget.selectedAccess,

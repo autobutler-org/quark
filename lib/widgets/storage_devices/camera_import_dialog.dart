@@ -103,6 +103,8 @@ class _CameraImportDialogState extends State<CameraImportDialog> {
               const SizedBox(height: 4),
               if (widget.drives.length > 1)
                 DropdownButton<CameraImportDrive>(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
+                  dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
                   key: const ValueKey('camera_import_drive'),
                   value: drive,
                   isExpanded: true,

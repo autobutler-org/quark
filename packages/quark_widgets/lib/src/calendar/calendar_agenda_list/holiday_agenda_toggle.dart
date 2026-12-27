@@ -35,6 +35,7 @@ class HolidayAgendaToggle extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: const ValueKey('calendar_agenda_show_holidays'),
           onTap: () => onChanged(!showHolidays),
           child: Padding(

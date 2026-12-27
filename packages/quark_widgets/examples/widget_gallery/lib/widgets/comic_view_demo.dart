@@ -35,11 +35,13 @@ class _ComicViewDemoState extends State<ComicViewDemo> {
           children: [
             for (final mode in ComicLayoutMode.values)
               ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 label: Text(mode.label),
                 selected: _layout == mode,
                 onSelected: (_) => setState(() => _layout = mode),
               ),
             FilterChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               label: const Text('Right to left'),
               selected: _rtl,
               onSelected: (v) => setState(() => _rtl = v),

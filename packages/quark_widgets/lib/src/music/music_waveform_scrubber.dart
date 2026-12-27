@@ -126,31 +126,34 @@ class _MusicWaveformScrubberState extends State<MusicWaveformScrubber> {
               : null,
           onIncrease: _seekable ? () => _stepBy(widget.step) : null,
           onDecrease: _seekable ? () => _stepBy(-widget.step) : null,
-          child: GestureDetector(
-            key: const ValueKey('music_waveform'),
-            behavior: HitTestBehavior.opaque,
-            // The Semantics above speaks for it, step by step.
-            excludeFromSemantics: true,
-            onTapUp: (details) {
-              _seekToX(details.localPosition.dx, constraints.maxWidth);
-              setState(() => _drag = null);
-            },
-            onHorizontalDragStart: (details) =>
-                _seekToX(details.localPosition.dx, constraints.maxWidth),
-            onHorizontalDragUpdate: (details) =>
-                _seekToX(details.localPosition.dx, constraints.maxWidth),
-            onHorizontalDragEnd: (_) => setState(() => _drag = null),
-            onHorizontalDragCancel: () => setState(() => _drag = null),
-            child: SizedBox(
-              height: MusicWaveformScrubber.height,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: WaveformPainter(
-                  peaks: widget.peaks,
-                  value: shown,
-                  playedColor: tokens.primary,
-                  restColor: tokens.border,
-                  focusColor: _focused ? tokens.focus : null,
+          child: MouseRegion(
+            cursor: _seekable ? SystemMouseCursors.click : MouseCursor.defer,
+            child: GestureDetector(
+              key: const ValueKey('music_waveform'),
+              behavior: HitTestBehavior.opaque,
+              // The Semantics above speaks for it, step by step.
+              excludeFromSemantics: true,
+              onTapUp: (details) {
+                _seekToX(details.localPosition.dx, constraints.maxWidth);
+                setState(() => _drag = null);
+              },
+              onHorizontalDragStart: (details) =>
+                  _seekToX(details.localPosition.dx, constraints.maxWidth),
+              onHorizontalDragUpdate: (details) =>
+                  _seekToX(details.localPosition.dx, constraints.maxWidth),
+              onHorizontalDragEnd: (_) => setState(() => _drag = null),
+              onHorizontalDragCancel: () => setState(() => _drag = null),
+              child: SizedBox(
+                height: MusicWaveformScrubber.height,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: WaveformPainter(
+                    peaks: widget.peaks,
+                    value: shown,
+                    playedColor: tokens.primary,
+                    restColor: tokens.border,
+                    focusColor: _focused ? tokens.focus : null,
+                  ),
                 ),
               ),
             ),

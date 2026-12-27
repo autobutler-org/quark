@@ -68,6 +68,7 @@ class EventColorPicker extends StatelessWidget {
             // carries its own, or a screen reader cannot press it (#2603).
             onTap: () => onChanged(index),
             child: InkResponse(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('event_color_$index'),
               onTap: () => onChanged(index),
               radius: 20,

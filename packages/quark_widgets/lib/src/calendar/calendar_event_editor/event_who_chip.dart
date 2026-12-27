@@ -37,6 +37,7 @@ class EventWhoChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     return FilterChip(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('event_who_$id'),
       avatar: avatar,
       label: Text(label),

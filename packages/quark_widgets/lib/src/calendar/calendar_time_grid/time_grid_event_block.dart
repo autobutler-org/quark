@@ -117,6 +117,7 @@ class TimeGridEventBlock extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         elevation: preview ? 4 : 0,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey(
             preview ? 'calendar_drag_preview' : 'calendar_event_${item.key}',
           ),

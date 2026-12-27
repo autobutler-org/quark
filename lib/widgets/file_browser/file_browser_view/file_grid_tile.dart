@@ -67,6 +67,7 @@ class FileGridTile extends StatelessWidget {
             ? (details) => menu.showAt(context, details.globalPosition)
             : null,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           child: Stack(
             children: [

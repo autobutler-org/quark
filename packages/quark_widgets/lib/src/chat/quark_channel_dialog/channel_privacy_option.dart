@@ -42,6 +42,7 @@ class ChannelPrivacyOption extends StatelessWidget {
       selected: isSelected,
       inMutuallyExclusiveGroup: true,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         borderRadius: BorderRadius.circular(tokens.radiusMd),
         child: Container(

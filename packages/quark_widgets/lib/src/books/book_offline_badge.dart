@@ -180,6 +180,7 @@ class BookOfflineBadge extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(tokens.radiusSm),
         onTap: onTap,
         child: ConstrainedBox(

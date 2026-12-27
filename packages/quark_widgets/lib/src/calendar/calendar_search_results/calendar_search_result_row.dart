@@ -61,6 +61,7 @@ class CalendarSearchResultRow extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('calendar_search_result_${item.key}'),
         onTap: onTap,
         child: ConstrainedBox(

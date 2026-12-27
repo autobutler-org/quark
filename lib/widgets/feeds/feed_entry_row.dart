@@ -54,6 +54,7 @@ class FeedEntryRow extends StatelessWidget {
           ? tokens.primary.withValues(alpha: 0.1)
           : tokens.background,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('feed_entry_${entry.id}'),
         onTap: onTap,
         child: Padding(

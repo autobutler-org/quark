@@ -46,6 +46,7 @@ class LookBackTile extends StatelessWidget {
             child: Material(
               color: tokens.card,
               child: InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('look_back_photo_${photo.id}'),
                 onTap: onOpen,
                 child: Semantics(
@@ -65,6 +66,7 @@ class LookBackTile extends StatelessWidget {
               child: Tooltip(
                 message: 'Hide from Looking back',
                 child: InkResponse(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('look_back_dismiss_${photo.id}'),
                   onTap: dismiss,
                   radius: 24,

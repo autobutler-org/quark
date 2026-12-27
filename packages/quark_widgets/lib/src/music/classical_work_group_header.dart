@@ -69,6 +69,7 @@ class ClassicalWorkGroupHeader extends StatelessWidget {
           children: [
             Expanded(
               child: InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: onOpenWork != null
                     ? ValueKey('classical_work_header_open_$workKey')
                     : null,

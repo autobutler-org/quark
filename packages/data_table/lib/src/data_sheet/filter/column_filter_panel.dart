@@ -123,6 +123,8 @@ class _ColumnFilterPanelState extends State<ColumnFilterPanel> {
             children: [
               Expanded(
                 child: DropdownButton<FilterConditionKind?>(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
+                  dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
                   key: const ValueKey('column_filter_condition'),
                   isExpanded: true,
                   isDense: true,

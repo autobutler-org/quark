@@ -59,6 +59,7 @@ class ReaderColorChoices extends StatelessWidget {
                 excludeSemantics: true,
                 onTap: () => onChanged(choice.color),
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('${keyPrefix}_$index'),
                   customBorder: const CircleBorder(),
                   onTap: () => onChanged(choice.color),

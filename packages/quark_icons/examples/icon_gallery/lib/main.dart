@@ -276,6 +276,7 @@ class _IconTileState extends State<_IconTile> {
     return Tooltip(
       message: 'Tap to copy: QuarkIcons.${widget.entry.name}',
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: _copy,
         borderRadius: BorderRadius.circular(12),
         child: Container(

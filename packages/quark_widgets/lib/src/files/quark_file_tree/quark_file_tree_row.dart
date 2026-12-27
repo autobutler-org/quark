@@ -93,6 +93,7 @@ class QuarkFileTreeRow extends StatelessWidget {
                   expanded: node.isFolder ? node.isExpanded : null,
                   focused: isFocused,
                   child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     canRequestFocus: false,
                     onTap: onTap,
                     child: Padding(

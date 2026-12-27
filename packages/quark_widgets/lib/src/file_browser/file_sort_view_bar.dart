@@ -69,6 +69,7 @@ class FileSortViewBar extends StatelessWidget {
               excludeSemantics: true,
               onTap: onPressed,
               child: ActionChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: const ValueKey('file_sort_view_chip'),
                 tooltip: 'Sort and view',
                 avatar: Icon(

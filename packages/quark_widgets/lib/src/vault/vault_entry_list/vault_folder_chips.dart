@@ -49,6 +49,7 @@ class VaultFolderChips extends StatelessWidget {
               spacing: tokens.spacingSm,
               children: [
                 ChoiceChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: const ValueKey('vault_folder_all'),
                   label: const Text('All'),
                   selected: selectedId == null,
@@ -56,6 +57,7 @@ class VaultFolderChips extends StatelessWidget {
                 ),
                 for (final folder in folders)
                   ChoiceChip(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     key: ValueKey('vault_folder_${folder.id}'),
                     label: Text(folder.name),
                     selected: selectedId == folder.id,

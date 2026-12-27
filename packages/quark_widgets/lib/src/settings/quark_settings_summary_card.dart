@@ -101,6 +101,7 @@ class QuarkSettingsSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('settings_summary_profile'),
             onTap: onTapProfile,
             child: ConstrainedBox(
@@ -150,6 +151,7 @@ class QuarkSettingsSummaryCard extends StatelessWidget {
           ),
           Divider(height: 1, color: tokens.border),
           InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: const ValueKey('settings_summary_health'),
             onTap: onTapHealth,
             child: ConstrainedBox(

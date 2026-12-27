@@ -71,6 +71,7 @@ class BookSearchStepperBar extends StatelessWidget {
             children: [
               Expanded(
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: const ValueKey('book_search_reopen'),
                   borderRadius: BorderRadius.circular(tokens.radiusMd),
                   onTap: onReopen,

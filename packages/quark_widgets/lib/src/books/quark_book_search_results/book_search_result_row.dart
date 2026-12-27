@@ -50,6 +50,7 @@ class BookSearchResultRow extends StatelessWidget {
         border: Border(bottom: BorderSide(color: tokens.border)),
       ),
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: minHeight),

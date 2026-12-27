@@ -60,6 +60,7 @@ class QuarkBookSeriesCard extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('book_series_${series.id}'),
           onTap: () => onOpen(series),
           child: Padding(

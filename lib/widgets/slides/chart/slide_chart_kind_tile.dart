@@ -54,6 +54,7 @@ class SlideChartKindTile extends StatelessWidget {
           ),
         ),
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('slide_chart_pick_${kind.name}'),
           borderRadius: BorderRadius.circular(tokens.radiusMd),
           onTap: onTap,

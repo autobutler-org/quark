@@ -117,6 +117,7 @@ class AlbumTreeTile extends StatelessWidget {
               ? null
               : (details) => openMenu(details.globalPosition),
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('album_tile_${album.id}'),
             onTap: () => onSelected(album),
             onSecondaryTapUp: openMenu == null

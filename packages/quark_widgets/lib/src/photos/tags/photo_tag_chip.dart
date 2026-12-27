@@ -42,10 +42,13 @@ class PhotoTagChip extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
       deleteIcon: removable
-          ? Icon(
-              QuarkIcons.close,
-              key: ValueKey('photo_tag_chip_remove_${tag.id}'),
-              size: 16,
+          ? MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Icon(
+                QuarkIcons.close,
+                key: ValueKey('photo_tag_chip_remove_${tag.id}'),
+                size: 16,
+              ),
             )
           : null,
       deleteButtonTooltipMessage: 'Remove tag',

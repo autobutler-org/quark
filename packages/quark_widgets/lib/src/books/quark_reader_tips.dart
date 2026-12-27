@@ -364,76 +364,79 @@ class _QuarkReaderTipsState extends State<QuarkReaderTips>
         label: 'Reading tips',
         hint: widget.dismissHint,
         onTap: widget.onDismiss,
-        child: GestureDetector(
-          key: const ValueKey('reader_tips_overlay'),
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onDismiss,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.background.withValues(alpha: 0.92),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.showAppearanceCallout)
-                  Align(
-                    alignment: AlignmentDirectional.topEnd,
-                    child: ReaderTipsAppearanceCallout(
-                      key: const ValueKey('reader_tips_appearance'),
-                      label: widget.appearanceCalloutLabel,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            key: const ValueKey('reader_tips_overlay'),
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onDismiss,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.background.withValues(alpha: 0.92),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.showAppearanceCallout)
+                    Align(
+                      alignment: AlignmentDirectional.topEnd,
+                      child: ReaderTipsAppearanceCallout(
+                        key: const ValueKey('reader_tips_appearance'),
+                        label: widget.appearanceCalloutLabel,
+                      ),
                     ),
-                  ),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < resolvedAreas.length; i++) ...[
-                        if (i > 0) const ReaderTipsDivider(),
-                        Expanded(
-                          flex: resolvedAreas[i].flex,
-                          child: ReaderTipsAreaColumn(
-                            key: ValueKey(
-                              'reader_tips_area_${resolvedAreas[i].id}',
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < resolvedAreas.length; i++) ...[
+                          if (i > 0) const ReaderTipsDivider(),
+                          Expanded(
+                            flex: resolvedAreas[i].flex,
+                            child: ReaderTipsAreaColumn(
+                              key: ValueKey(
+                                'reader_tips_area_${resolvedAreas[i].id}',
+                              ),
+                              area: resolvedAreas[i],
                             ),
-                            area: resolvedAreas[i],
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.spacingMd,
-                    tokens.spacingSm,
-                    tokens.spacingMd,
-                    tokens.spacingLg,
-                  ),
-                  child: Center(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: tokens.card,
-                        border: Border.all(color: tokens.border),
-                        borderRadius: BorderRadius.circular(tokens.radiusLg),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: tokens.spacingMd,
-                          vertical: tokens.spacingSm,
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      tokens.spacingMd,
+                      tokens.spacingSm,
+                      tokens.spacingMd,
+                      tokens.spacingLg,
+                    ),
+                    child: Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.card,
+                          border: Border.all(color: tokens.border),
+                          borderRadius: BorderRadius.circular(tokens.radiusLg),
                         ),
-                        child: Text(
-                          widget.dismissHint,
-                          key: const ValueKey('reader_tips_dismiss_hint'),
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: tokens.secondaryForeground,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spacingMd,
+                            vertical: tokens.spacingSm,
+                          ),
+                          child: Text(
+                            widget.dismissHint,
+                            key: const ValueKey('reader_tips_dismiss_hint'),
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: tokens.secondaryForeground,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

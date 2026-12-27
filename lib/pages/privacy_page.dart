@@ -128,6 +128,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                 children: [
                   for (final anchor in PrivacySectionAnchor.values) ...[
                     ChoiceChip(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
                       key: ValueKey('privacy_jump_${anchor.slug}'),
                       label: Text(anchor.label),
                       selected: _activeSection == anchor,

@@ -197,6 +197,7 @@ class CollectionRulesForm extends StatelessWidget {
             children: [
               for (final tag in ownTags)
                 FilterChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('collection_tag_${tag.id}'),
                   avatar: const Icon(QuarkIcons.photo_tag, size: 16),
                   label: Text(tag.name, overflow: TextOverflow.ellipsis),

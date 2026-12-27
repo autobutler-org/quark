@@ -196,6 +196,7 @@ class TimeGridAllDayRow extends StatelessWidget {
                                     ? null
                                     : () => onMoreTap!(day),
                                 child: InkWell(
+                                  mouseCursor: WidgetStateMouseCursor.clickable,
                                   key: ValueKey(
                                     'calendar_all_day_more_${CalendarDates.key(day)}',
                                   ),

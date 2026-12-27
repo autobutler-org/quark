@@ -47,6 +47,7 @@ class EditorPickerButton extends StatelessWidget {
               : BorderSide(color: tokens.border),
         ),
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onPressed,
           borderRadius: radius,
           child: SizedBox(

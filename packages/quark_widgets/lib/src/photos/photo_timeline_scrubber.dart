@@ -259,71 +259,74 @@ class _PhotoTimelineScrubberState extends State<PhotoTimelineScrubber> {
               }
             }
 
-            return GestureDetector(
-              key: const ValueKey('photo_timeline_scrubber'),
-              behavior: HitTestBehavior.opaque,
-              // The slider's own increase and decrease are its semantics;
-              // a drag offered as scrolling would read as a list.
-              excludeFromSemantics: true,
-              onVerticalDragStart: (details) {
-                _focus.requestFocus();
-                widget.onChangeStart?.call();
-                _drag(details.localPosition.dy, height);
-              },
-              onVerticalDragUpdate: (details) =>
-                  _drag(details.localPosition.dy, height),
-              onVerticalDragEnd: (_) => _endDrag(),
-              onVerticalDragCancel: () {
-                if (dragging) _endDrag();
-              },
-              child: SizedBox(
-                width: PhotoTimelineScrubber.width,
-                height: height,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      top: _thumbHeight / 2,
-                      bottom: _thumbHeight / 2,
-                      right: _trackInset - 1,
-                      child: Container(width: 2, color: tokens.border),
-                    ),
-                    ...marks,
-                    Positioned(
-                      top: thumbCenter - _thumbHeight / 2,
-                      right: trackRight,
-                      child: Container(
-                        key: const ValueKey('photo_timeline_scrubber_thumb'),
-                        width: _thumbWidth,
-                        height: _thumbHeight,
-                        decoration: BoxDecoration(
-                          color: tokens.primary,
-                          borderRadius: BorderRadius.circular(_thumbWidth),
-                          border: _focused
-                              ? Border.all(
-                                  color: tokens.focus,
-                                  width: tokens.focusRingWidth,
-                                  strokeAlign: BorderSide.strokeAlignOutside,
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                    if (dragging)
+            return MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                key: const ValueKey('photo_timeline_scrubber'),
+                behavior: HitTestBehavior.opaque,
+                // The slider's own increase and decrease are its semantics;
+                // a drag offered as scrolling would read as a list.
+                excludeFromSemantics: true,
+                onVerticalDragStart: (details) {
+                  _focus.requestFocus();
+                  widget.onChangeStart?.call();
+                  _drag(details.localPosition.dy, height);
+                },
+                onVerticalDragUpdate: (details) =>
+                    _drag(details.localPosition.dy, height),
+                onVerticalDragEnd: (_) => _endDrag(),
+                onVerticalDragCancel: () {
+                  if (dragging) _endDrag();
+                },
+                child: SizedBox(
+                  width: PhotoTimelineScrubber.width,
+                  height: height,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
                       Positioned(
-                        top: thumbCenter,
-                        right: _trackInset + _thumbWidth + tokens.spacingSm,
-                        child: FractionalTranslation(
-                          translation: const Offset(0, -0.5),
-                          child: PhotoTimelineScrubberLabel(
-                            key: const ValueKey(
-                              'photo_timeline_scrubber_label',
-                            ),
-                            text: months[month].label,
+                        top: _thumbHeight / 2,
+                        bottom: _thumbHeight / 2,
+                        right: _trackInset - 1,
+                        child: Container(width: 2, color: tokens.border),
+                      ),
+                      ...marks,
+                      Positioned(
+                        top: thumbCenter - _thumbHeight / 2,
+                        right: trackRight,
+                        child: Container(
+                          key: const ValueKey('photo_timeline_scrubber_thumb'),
+                          width: _thumbWidth,
+                          height: _thumbHeight,
+                          decoration: BoxDecoration(
+                            color: tokens.primary,
+                            borderRadius: BorderRadius.circular(_thumbWidth),
+                            border: _focused
+                                ? Border.all(
+                                    color: tokens.focus,
+                                    width: tokens.focusRingWidth,
+                                    strokeAlign: BorderSide.strokeAlignOutside,
+                                  )
+                                : null,
                           ),
                         ),
                       ),
-                  ],
+                      if (dragging)
+                        Positioned(
+                          top: thumbCenter,
+                          right: _trackInset + _thumbWidth + tokens.spacingSm,
+                          child: FractionalTranslation(
+                            translation: const Offset(0, -0.5),
+                            child: PhotoTimelineScrubberLabel(
+                              key: const ValueKey(
+                                'photo_timeline_scrubber_label',
+                              ),
+                              text: months[month].label,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             );

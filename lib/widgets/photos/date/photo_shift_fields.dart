@@ -57,6 +57,8 @@ class PhotoShiftFields extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<bool>(
+          mouseCursor: WidgetStateMouseCursor.clickable,
+          dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
           key: const ValueKey('adjust_dates_direction'),
           initialValue: later,
           isExpanded: true,
@@ -84,6 +86,8 @@ class PhotoShiftFields extends StatelessWidget {
             SizedBox(width: tokens.spacingMd),
             Expanded(
               child: DropdownButtonFormField<PhotoShiftUnit>(
+                mouseCursor: WidgetStateMouseCursor.clickable,
+                dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
                 key: const ValueKey('adjust_dates_unit'),
                 initialValue: unit,
                 isExpanded: true,

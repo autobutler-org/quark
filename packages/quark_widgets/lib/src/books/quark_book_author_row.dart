@@ -62,6 +62,7 @@ class QuarkBookAuthorRow extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('book_author_${author.id}'),
           onTap: () => onOpen(author),
           child: ConstrainedBox(

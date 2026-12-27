@@ -37,6 +37,7 @@ class TimeGridDayHeader extends StatelessWidget {
       // carries its own, or a screen reader cannot press it (#2603).
       onTap: onTap,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         borderRadius: BorderRadius.circular(tokens.radiusMd),
         child: Padding(

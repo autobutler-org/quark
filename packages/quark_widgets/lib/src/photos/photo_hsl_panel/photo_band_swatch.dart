@@ -50,6 +50,7 @@ class PhotoBandSwatch extends StatelessWidget {
       child: Tooltip(
         message: band.label,
         child: InkResponse(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('photo_hsl_band_${band.jsonKey}'),
           onTap: onTap,
           radius: target / 2,

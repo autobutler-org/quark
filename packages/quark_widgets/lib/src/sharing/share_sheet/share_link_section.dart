@@ -116,6 +116,7 @@ class _ShareLinkSectionState extends State<ShareLinkSection> {
           children: [
             for (final expiry in ShareLinkExpiry.values)
               ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('share_link_expiry_${expiry.name}'),
                 label: Text(expiry.label),
                 selected: _selectedExpiry == expiry,

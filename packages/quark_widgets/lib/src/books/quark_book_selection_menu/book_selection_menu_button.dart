@@ -32,6 +32,7 @@ class BookSelectionMenuButton extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         key: ValueKey('$keyPrefix${action.id}'),
         onTap: action.onPressed,
         borderRadius: radius,

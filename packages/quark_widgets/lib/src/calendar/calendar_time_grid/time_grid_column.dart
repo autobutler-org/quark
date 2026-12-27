@@ -282,6 +282,7 @@ class TimeGridColumn extends StatelessWidget {
                     child: Material(
                       type: MaterialType.transparency,
                       child: InkWell(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         key: ValueKey(
                           'calendar_crowd_${CalendarDates.key(day)}_$start',
                         ),

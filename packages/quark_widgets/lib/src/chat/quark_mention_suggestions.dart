@@ -80,6 +80,7 @@ class QuarkMentionSuggestions extends StatelessWidget {
           children: [
             for (final name in names)
               InkWell(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('mention_suggestion_$name'),
                 onTap: () => onSelect(name),
                 child: Container(

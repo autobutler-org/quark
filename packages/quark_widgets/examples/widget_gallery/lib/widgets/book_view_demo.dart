@@ -89,6 +89,7 @@ class _BookViewDemoState extends State<BookViewDemo> {
                   setState(() => _style = _style.copyWith(paragraphIndent: v)),
             ),
             FilterChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               label: const Text('Paged'),
               selected: _mode == BookReadingMode.paged,
               onSelected: (on) => setState(
@@ -98,11 +99,13 @@ class _BookViewDemoState extends State<BookViewDemo> {
               ),
             ),
             FilterChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               label: const Text('Page buttons'),
               selected: _showControls,
               onSelected: (on) => setState(() => _showControls = on),
             ),
             FilterChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               label: const Text('Justify'),
               selected: _style.textAlign == BookTextAlign.justify,
               onSelected: (on) => setState(
@@ -112,6 +115,7 @@ class _BookViewDemoState extends State<BookViewDemo> {
               ),
             ),
             FilterChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               label: const Text('Sepia'),
               selected: _sepia,
               onSelected: (on) => setState(() => _sepia = on),

@@ -71,11 +71,12 @@ class _QuarkTappableState extends State<QuarkTappable> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final enabled = widget.onTap != null;
+    final cursor =
+        widget.mouseCursor ??
+        (enabled ? SystemMouseCursors.click : MouseCursor.defer);
     return FocusableActionDetector(
       enabled: enabled,
-      mouseCursor:
-          widget.mouseCursor ??
-          (enabled ? SystemMouseCursors.click : MouseCursor.defer),
+      mouseCursor: cursor,
       // Enter is an ActivateIntent on most platforms and a
       // ButtonActivateIntent on the web; a button answers both.
       actions: <Type, Action<Intent>>{
@@ -101,7 +102,13 @@ class _QuarkTappableState extends State<QuarkTappable> {
                   borderRadius: widget.borderRadius,
                 )
               : const BoxDecoration(),
-          child: widget.child,
+          // Selectable text shows its own cursor, and takes this one instead.
+          child: enabled
+              ? DefaultSelectionStyle.merge(
+                  mouseCursor: cursor,
+                  child: widget.child,
+                )
+              : widget.child,
         ),
       ),
     );

@@ -202,6 +202,7 @@ class _GuestUploadSheetState extends State<GuestUploadSheet> {
             children: [
               for (final expiry in ShareLinkExpiry.values)
                 ChoiceChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('guest_upload_expiry_${expiry.name}'),
                   label: Text(expiry.label),
                   selected: _selectedExpiry == expiry,
@@ -225,6 +226,7 @@ class _GuestUploadSheetState extends State<GuestUploadSheet> {
             children: [
               for (final limit in GuestUploadLimit.values)
                 ChoiceChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('guest_upload_limit_${limit.name}'),
                   label: Text(limit.label),
                   selected: _selectedLimit == limit,

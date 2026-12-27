@@ -53,6 +53,7 @@ class SlideEnumChips<T extends Enum> extends StatelessWidget {
       children: [
         for (final value in values)
           ChoiceChip(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('${keyPrefix}_${value.name}'),
             label: Text(label(value)),
             selected: value == selected,

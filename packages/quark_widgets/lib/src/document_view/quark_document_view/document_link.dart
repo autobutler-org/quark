@@ -40,7 +40,11 @@ class DocumentLink extends StatelessWidget {
     if (onTap == null) return child;
     final tappable = MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(onTap: () => onTap(href), child: child),
+      // Selectable text shows its own cursor, and takes this one instead.
+      child: DefaultSelectionStyle.merge(
+        mouseCursor: SystemMouseCursors.click,
+        child: GestureDetector(onTap: () => onTap(href), child: child),
+      ),
     );
     if (semanticLabel != null) {
       return Semantics(

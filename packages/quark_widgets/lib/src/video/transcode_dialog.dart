@@ -152,6 +152,7 @@ class _TranscodeDialogState extends State<TranscodeDialog> {
                 children: [
                   for (final option in widget.formats)
                     ChoiceChip(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
                       key: ValueKey('transcode_format_${option.format}'),
                       label: Text(option.label),
                       selected: chosen == option.format,

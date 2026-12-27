@@ -83,6 +83,7 @@ class ChatReactionBar extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: toggle(reaction),
         child: Padding(
           padding: EdgeInsets.symmetric(
@@ -136,10 +137,15 @@ class ChatReactionBar extends StatelessWidget {
             touchTargets
                 ? announced(
                     reaction,
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: toggle(reaction),
-                      child: square(chip(reaction)),
+                    MouseRegion(
+                      cursor: onToggle != null
+                          ? SystemMouseCursors.click
+                          : MouseCursor.defer,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: toggle(reaction),
+                        child: square(chip(reaction)),
+                      ),
                     ),
                   )
                 : square(announced(reaction, chip(reaction))),

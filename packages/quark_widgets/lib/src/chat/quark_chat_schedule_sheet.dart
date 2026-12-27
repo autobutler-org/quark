@@ -301,6 +301,7 @@ class _QuarkChatScheduleSheetState extends State<QuarkChatScheduleSheet> {
         ],
         for (final preset in widget.presets)
           InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('chat_schedule_preset_${preset.id}'),
             borderRadius: BorderRadius.circular(tokens.radiusMd),
             onTap: () => _selectTime(preset.at),
@@ -351,6 +352,7 @@ class _QuarkChatScheduleSheetState extends State<QuarkChatScheduleSheet> {
           child: Divider(height: 1, color: tokens.border),
         ),
         InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: const ValueKey('chat_schedule_custom_toggle'),
           borderRadius: BorderRadius.circular(tokens.radiusMd),
           onTap: () => setState(() {

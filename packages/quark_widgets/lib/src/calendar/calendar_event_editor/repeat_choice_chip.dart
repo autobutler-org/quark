@@ -33,6 +33,7 @@ class RepeatChoiceChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     return ChoiceChip(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: chipKey,
       label: Text(label),
       selected: selected,

@@ -36,6 +36,7 @@ class FormulaSuggestionTile extends StatelessWidget {
         child: Material(
           color: selected ? cs.primaryContainer : Colors.transparent,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey('formula_suggestion_${function.name}'),
             canRequestFocus: false,
             onTap: onTap,

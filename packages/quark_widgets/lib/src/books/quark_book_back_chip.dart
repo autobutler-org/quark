@@ -62,6 +62,7 @@ class QuarkBookBackChip extends StatelessWidget {
               child: Semantics(
                 button: true,
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: const ValueKey('book_back'),
                   onTap: onBack,
                   child: ConstrainedBox(

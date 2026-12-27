@@ -151,6 +151,7 @@ class AutoAddRuleForm extends StatelessWidget {
             children: [
               for (final tag in shown)
                 FilterChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('auto_add_tag_$tag'),
                   avatar: const Icon(QuarkIcons.photo_tag, size: 16),
                   label: Text(tag, overflow: TextOverflow.ellipsis),

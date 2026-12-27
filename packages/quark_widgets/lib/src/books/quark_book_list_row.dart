@@ -158,6 +158,7 @@ class QuarkBookListRow extends StatelessWidget {
       child: Semantics(
         selected: selected,
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('book_tile_${book.id}'),
           onTap: () => onOpen(book),
           onLongPress: hasMenu

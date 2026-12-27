@@ -178,6 +178,7 @@ class _FeedEditDialogState extends State<FeedEditDialog> {
                   children: [
                     for (final folder in widget.existingFolders)
                       ActionChip(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         materialTapTargetSize: MaterialTapTargetSize.padded,
                         label: Text(folder),
                         onPressed: _saving

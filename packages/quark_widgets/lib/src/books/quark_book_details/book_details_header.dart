@@ -89,6 +89,7 @@ class BookDetailsHeader extends StatelessWidget {
                           : Padding(
                               padding: const EdgeInsetsDirectional.only(end: 8),
                               child: InkWell(
+                                mouseCursor: WidgetStateMouseCursor.clickable,
                                 key: ValueKey('book_details_author_$i'),
                                 onTap: () => onAuthor(author),
                                 child: ConstrainedBox(
@@ -112,6 +113,7 @@ class BookDetailsHeader extends StatelessWidget {
                         style: muted,
                       )
                     : InkWell(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         key: const ValueKey('book_details_series'),
                         onTap: onSeries,
                         child: ConstrainedBox(

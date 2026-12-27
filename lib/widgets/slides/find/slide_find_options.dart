@@ -55,6 +55,7 @@ class SlideFindOptions extends StatelessWidget {
       children: [
         for (final (key, label, selected, toggle) in chips)
           FilterChip(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             key: ValueKey(key),
             label: Text(label),
             selected: selected,

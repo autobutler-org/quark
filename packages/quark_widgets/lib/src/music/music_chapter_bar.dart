@@ -80,6 +80,7 @@ class MusicChapterBar extends StatelessWidget {
             button: onOpenList != null,
             label: 'Chapters',
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('music_chapter_bar_title'),
               borderRadius: BorderRadius.circular(tokens.radiusSm),
               onTap: onOpenList,

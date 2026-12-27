@@ -61,6 +61,7 @@ class DuplicatePhotoTile extends StatelessWidget {
             selected: isSelected,
             label: isSelected ? 'Delete ${photo.name}' : 'Keep ${photo.name}',
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('duplicate_photo_${photo.id}'),
               onTap: onTap,
               borderRadius: radius,

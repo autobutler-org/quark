@@ -53,6 +53,7 @@ class ChatSystemNoticeBanner extends StatelessWidget {
         children: [
           Expanded(
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: const ValueKey('chat_system_notice_banner'),
               onTap: onOpen,
               child: ConstrainedBox(

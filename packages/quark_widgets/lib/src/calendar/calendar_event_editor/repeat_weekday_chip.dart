@@ -40,6 +40,7 @@ class RepeatWeekdayChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     return FilterChip(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       key: ValueKey('event_repeat_weekday_${_keySuffix[weekday - 1]}'),
       label: Semantics(
         label: CalendarLabels.weekday(weekday),

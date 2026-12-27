@@ -45,6 +45,7 @@ class VideoCropPanel extends StatelessWidget {
             children: [
               for (final preset in VideoCropAspect.values)
                 ChoiceChip(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('video_edit_crop_preset_${preset.name}'),
                   label: Text(preset.label),
                   selected: aspect == preset,

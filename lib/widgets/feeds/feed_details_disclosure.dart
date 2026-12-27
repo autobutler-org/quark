@@ -42,6 +42,7 @@ class _FeedDetailsDisclosureState extends State<FeedDetailsDisclosure> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             onTap: () => setState(() => _expanded = !_expanded),
             borderRadius: BorderRadius.circular(tokens.radiusMd),
             child: ConstrainedBox(

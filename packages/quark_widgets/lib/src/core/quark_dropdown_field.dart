@@ -56,6 +56,8 @@ class QuarkDropdownField<T> extends StatelessWidget {
     return Semantics(
       enabled: onChanged != null,
       child: DropdownButtonFormField<T>(
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
         initialValue: initialValue,
         isExpanded: true,
         itemHeight: null,

@@ -49,6 +49,7 @@ class SubAlbumCard extends StatelessWidget {
           side: BorderSide(color: tokens.border),
         ),
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           key: ValueKey('sub_album_${album.id}'),
           borderRadius: radius,
           onTap: onTap,

@@ -108,6 +108,7 @@ class _QuarkChatPermissionPickerState extends State<QuarkChatPermissionPicker> {
           children: [
             for (final option in ChatPermissionPreset.values)
               ChoiceChip(
+                mouseCursor: WidgetStateMouseCursor.clickable,
                 key: ValueKey('${prefix}_preset_${option.name}'),
                 label: Text(option.label),
                 selected: option == preset,
@@ -117,6 +118,7 @@ class _QuarkChatPermissionPickerState extends State<QuarkChatPermissionPicker> {
                     : (_) => onChanged(option.permissions),
               ),
             ChoiceChip(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               key: ValueKey('${prefix}_preset_custom'),
               label: const Text(ChatPermissionPreset.customLabel),
               selected: preset == null,

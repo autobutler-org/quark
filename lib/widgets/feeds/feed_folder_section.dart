@@ -108,6 +108,7 @@ class FeedFolderSection extends StatelessWidget {
               ),
               Expanded(
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   key: ValueKey('feed_folder_${folder.name}'),
                   onTap: onSelectFolder,
                   borderRadius: BorderRadius.circular(tokens.radiusMd),
