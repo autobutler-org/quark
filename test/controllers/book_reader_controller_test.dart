@@ -14,6 +14,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/reading_time_tracker.dart';
 import 'package:material_ui/material_ui.dart' show Color, FontWeight, TimeOfDay;
 import 'package:quark/models/book.dart';
@@ -91,45 +92,96 @@ void main() {
   });
 
   BookReaderController controller({
+    String path = 'books/treasure-island.epub',
     BookManifest book = manifest,
     Duration saveDelay = BookReaderConfig.saveDelay,
     Duration retryBase = BookReaderConfig.saveRetryBase,
     Duration retryCap = BookReaderConfig.saveRetryCap,
-  }) => BookReaderController(
-    path: 'books/treasure-island.epub',
-    saveDelay: saveDelay,
-    retryBase: retryBase,
-    retryCap: retryCap,
-    now: () => clock,
-    onReachable: reachable.stream,
-    loadDeviceName: () async => thisDeviceName,
-    loadDeviceId: () async => 'device-pixel-8',
-    loadLocalPlace: (relPath, {serial}) async => localPlace,
-    saveLocalPlace: (relPath, place, {serial}) async => localPlace = place,
-    deleteLocalPlace: (relPath, {serial}) async {
-      localPlace = null;
-      localDeleted = true;
-    },
-    loadManifest: (path, {serial}) async {
-      if (manifestError case final error?) throw error;
-      return book;
-    },
-    loadChapter: (path, index, {serial}) async {
-      fetched.add(index);
-      return _blocks(10);
-    },
-    loadReadingState: (relPath, {serial}) async {
-      if (stateError case final error?) throw error;
-      return state;
-    },
-    saveReadingState:
-        (
+    Duration searchDebounce = BookReaderConfig.searchDebounce,
+    Duration annotationRetryDelay = BookReaderConfig.annotationRetryDelay,
+    int annotationRetryAttempts = BookReaderConfig.annotationRetryAttempts,
+    DateTime Function()? now,
+    DateTime Function()? clockOverride,
+    Stream<void>? onReachable,
+    LoadDeviceNameFn? loadDeviceName,
+    LoadDeviceIdFn? loadDeviceId,
+    LoadLocalReadingPlaceFn? loadLocalPlace,
+    SaveLocalReadingPlaceFn? saveLocalPlace,
+    DeleteLocalReadingPlaceFn? deleteLocalPlace,
+    LoadBookManifestFn? loadManifest,
+    LoadBookChapterFn? loadChapter,
+    LoadReadingStateFn? loadReadingState,
+    SaveReadingStateFn? saveReadingState,
+    ListBooksFn? listBooks,
+    ListBookExportFilesFn? listFiles,
+    LoadBookFontFn? loadFont,
+    SetBookFinishedFn? setFinished,
+    LoadReaderSettingsFn? loadReaderSettings,
+    SaveReaderSettingsFn? saveReaderSettings,
+    LoadReaderTipsSeenFn? loadReaderTipsSeen,
+    SaveReaderTipsSeenFn? saveReaderTipsSeen,
+    SearchBookFn? searchBook,
+    ListAnnotationsFn? listAnnotations,
+    SaveAnnotationFn? saveAnnotation,
+    DeleteAnnotationFn? deleteAnnotation,
+    GenerateAnnotationIdFn? generateId,
+    UploadBookNotesFn? uploadBytes,
+    ReadingPaceEstimator? paceEstimator,
+    ReadingTimeTracker? readingTime,
+    KeepScreenOnFn? keepScreenOn,
+    bool? hasVolumeKeys,
+    bool? canLockRotation,
+    SetOrientationsFn? setOrientations,
+    QuarkBookViewController? view,
+    bool defaultLocalPlace = false,
+    bool defaultFont = false,
+    bool autoDispose = true,
+  }) {
+    final resolvedNow = now ?? (() => clock);
+    final resolvedClock = clockOverride ?? DateTime.now;
+    final resolvedOnReachable = onReachable ?? reachable.stream;
+    final resolvedLoadDeviceName =
+        loadDeviceName ?? (() async => thisDeviceName);
+    final resolvedLoadDeviceId = loadDeviceId ?? (() async => 'device-pixel-8');
+    final resolvedLoadLocalPlace =
+        loadLocalPlace ?? ((relPath, {serial}) async => localPlace);
+    final resolvedSaveLocalPlace =
+        saveLocalPlace ??
+        ((relPath, place, {serial}) async => localPlace = place);
+    final resolvedDeleteLocalPlace =
+        deleteLocalPlace ??
+        ((relPath, {serial}) async {
+          localPlace = null;
+          localDeleted = true;
+        });
+    final resolvedLoadManifest =
+        loadManifest ??
+        ((path, {serial}) async {
+          if (manifestError case final error?) throw error;
+          return book;
+        });
+    final resolvedLoadChapter =
+        loadChapter ??
+        ((path, index, {serial}) async {
+          fetched.add(index);
+          return _blocks(10);
+        });
+    final resolvedLoadReadingState =
+        loadReadingState ??
+        ((relPath, {serial}) async {
+          if (stateError case final error?) throw error;
+          return state;
+        });
+    final resolvedSaveReadingState =
+        saveReadingState ??
+        ((
           relPath, {
           serial,
           required locator,
           required progress,
           deviceName,
         }) async {
+          if (defaultLocalPlace) return const ReadingState();
           if (saveError case final error?) throw error;
           saved.add((
             locator: locator,
@@ -142,18 +194,175 @@ void main() {
             deviceName: deviceName ?? '',
             updatedAt: clock,
           );
-        },
-    listBooks: (sort, filters) async {
-      listed++;
-      return library;
-    },
-    loadFont: (font, {regularOnly = false}) async =>
-        fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'),
-    setFinished: (book, {required finished}) async {
-      if (finishError case final error?) throw error;
-      finishedCalls.add((book: book, finished: finished));
-    },
-  );
+        });
+    final resolvedListBooks =
+        listBooks ??
+        ((sort, filters) async {
+          listed++;
+          return library;
+        });
+    final resolvedLoadFont =
+        loadFont ??
+        ((font, {regularOnly = false}) async =>
+            fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'));
+    final resolvedSetFinished =
+        setFinished ??
+        ((book, {required finished}) async {
+          if (finishError case final error?) throw error;
+          finishedCalls.add((book: book, finished: finished));
+        });
+
+    final BookReaderController reader;
+    if (defaultLocalPlace) {
+      reader = BookReaderController(
+        path: path,
+        saveDelay: saveDelay,
+        retryBase: retryBase,
+        retryCap: retryCap,
+        now: resolvedNow,
+        clock: resolvedClock,
+        loadManifest: resolvedLoadManifest,
+        loadChapter: resolvedLoadChapter,
+        loadReadingState: resolvedLoadReadingState,
+        saveReadingState: resolvedSaveReadingState,
+        listBooks: resolvedListBooks,
+        loadFont: resolvedLoadFont,
+        setFinished: resolvedSetFinished,
+        loadReaderSettings: loadReaderSettings ?? (() => null),
+        saveReaderSettings: saveReaderSettings ?? ((_) async {}),
+        paceEstimator: paceEstimator,
+        readingTime: readingTime,
+        hasVolumeKeys: hasVolumeKeys,
+        canLockRotation: canLockRotation,
+        view: view,
+      );
+    } else if (defaultFont) {
+      reader = BookReaderController(
+        path: path,
+        saveDelay: saveDelay,
+        retryBase: retryBase,
+        retryCap: retryCap,
+        now: resolvedNow,
+        clock: resolvedClock,
+        onReachable: resolvedOnReachable,
+        loadDeviceName: resolvedLoadDeviceName,
+        loadDeviceId: resolvedLoadDeviceId,
+        loadLocalPlace: resolvedLoadLocalPlace,
+        saveLocalPlace: resolvedSaveLocalPlace,
+        loadManifest: resolvedLoadManifest,
+        loadChapter: resolvedLoadChapter,
+        loadReadingState: resolvedLoadReadingState,
+        saveReadingState: resolvedSaveReadingState,
+        listBooks: resolvedListBooks,
+        setFinished: resolvedSetFinished,
+        paceEstimator: paceEstimator,
+        readingTime: readingTime,
+        hasVolumeKeys: hasVolumeKeys,
+        canLockRotation: canLockRotation,
+        view: view,
+      );
+    } else if (loadReaderSettings == null &&
+        saveReaderSettings == null &&
+        loadReaderTipsSeen == null &&
+        saveReaderTipsSeen == null &&
+        searchBook == null &&
+        listAnnotations == null &&
+        saveAnnotation == null &&
+        deleteAnnotation == null &&
+        generateId == null &&
+        listFiles == null &&
+        uploadBytes == null &&
+        keepScreenOn == null &&
+        setOrientations == null) {
+      reader = BookReaderController(
+        path: path,
+        saveDelay: saveDelay,
+        retryBase: retryBase,
+        retryCap: retryCap,
+        searchDebounce: searchDebounce,
+        annotationRetryDelay: annotationRetryDelay,
+        annotationRetryAttempts: annotationRetryAttempts,
+        now: resolvedNow,
+        clock: resolvedClock,
+        onReachable: resolvedOnReachable,
+        loadDeviceName: resolvedLoadDeviceName,
+        loadDeviceId: resolvedLoadDeviceId,
+        loadLocalPlace: resolvedLoadLocalPlace,
+        saveLocalPlace: resolvedSaveLocalPlace,
+        deleteLocalPlace: resolvedDeleteLocalPlace,
+        loadManifest: resolvedLoadManifest,
+        loadChapter: resolvedLoadChapter,
+        loadReadingState: resolvedLoadReadingState,
+        saveReadingState: resolvedSaveReadingState,
+        listBooks: resolvedListBooks,
+        loadFont: resolvedLoadFont,
+        setFinished: resolvedSetFinished,
+        paceEstimator: paceEstimator,
+        readingTime: readingTime,
+        hasVolumeKeys: hasVolumeKeys,
+        canLockRotation: canLockRotation,
+        view: view,
+      );
+    } else {
+      reader = BookReaderController(
+        path: path,
+        saveDelay: saveDelay,
+        retryBase: retryBase,
+        retryCap: retryCap,
+        searchDebounce: searchDebounce,
+        annotationRetryDelay: annotationRetryDelay,
+        annotationRetryAttempts: annotationRetryAttempts,
+        now: resolvedNow,
+        clock: resolvedClock,
+        onReachable: resolvedOnReachable,
+        loadDeviceName: resolvedLoadDeviceName,
+        loadDeviceId: resolvedLoadDeviceId,
+        loadLocalPlace: resolvedLoadLocalPlace,
+        saveLocalPlace: resolvedSaveLocalPlace,
+        deleteLocalPlace: resolvedDeleteLocalPlace,
+        loadManifest: resolvedLoadManifest,
+        loadChapter: resolvedLoadChapter,
+        loadReadingState: resolvedLoadReadingState,
+        saveReadingState: resolvedSaveReadingState,
+        listBooks: resolvedListBooks,
+        loadFont: resolvedLoadFont,
+        setFinished: resolvedSetFinished,
+        loadReaderSettings: loadReaderSettings ?? (() => null),
+        saveReaderSettings: saveReaderSettings ?? ((_) async {}),
+        loadReaderTipsSeen: loadReaderTipsSeen ?? (() => false),
+        saveReaderTipsSeen: saveReaderTipsSeen ?? ((_) async {}),
+        searchBook:
+            searchBook ??
+            ((path, query, {serial, cursor}) async =>
+                const BookSearchPage(hits: [])),
+        listAnnotations:
+            listAnnotations ?? ((relPath, {serial}) async => const []),
+        saveAnnotation: saveAnnotation ?? ((annotation) async => annotation),
+        deleteAnnotation: deleteAnnotation ?? ((id) async {}),
+        generateId: generateId ?? (() => 'ann-1'),
+        listFiles: listFiles ?? ((path) async => const []),
+        uploadBytes:
+            uploadBytes ??
+            ((
+              folder,
+              name,
+              bytes, {
+              serial,
+              overwrite = false,
+              keepBoth = false,
+            }) async => ['$folder/$name']),
+        paceEstimator: paceEstimator,
+        readingTime: readingTime,
+        keepScreenOn: keepScreenOn ?? ((_) {}),
+        hasVolumeKeys: hasVolumeKeys,
+        canLockRotation: canLockRotation,
+        setOrientations: setOrientations ?? ((_) async {}),
+        view: view,
+      );
+    }
+    if (autoDispose) addTearDown(reader.dispose);
+    return reader;
+  }
 
   test('opens at the saved place, with the book\'s title', () async {
     state = ReadingState(
@@ -162,7 +371,6 @@ void main() {
       ),
     );
     final reader = controller();
-    addTearDown(reader.dispose);
     await reader.load();
 
     expect(reader.isLoading, isFalse);
@@ -181,7 +389,7 @@ void main() {
     for (final locator in ['', 'page=4', '{"chapter":99}', '{"chapter":-1}']) {
       localPlace = null;
       state = ReadingState(locator: locator);
-      final reader = controller();
+      final reader = controller(autoDispose: false);
       await reader.load();
       expect(reader.startLocator, isNull, reason: locator);
       expect(reader.error, isNull, reason: locator);
@@ -191,7 +399,6 @@ void main() {
     localPlace = null;
     stateError = const ApiException(500);
     final reader = controller();
-    addTearDown(reader.dispose);
     await reader.load();
     expect(reader.error, isNull, reason: 'the book still opens');
     expect(reader.startLocator, isNull);
@@ -200,7 +407,6 @@ void main() {
   test('a failed open holds the error, and load retries', () async {
     manifestError = const ApiException(500);
     final reader = controller();
-    addTearDown(reader.dispose);
     await reader.load();
     expect(reader.error, isA<ApiException>());
     expect(reader.isLoading, isFalse);
@@ -219,7 +425,6 @@ void main() {
         unreadable: BookRefusalCode.protected,
       ),
     );
-    addTearDown(reader.dispose);
     await reader.load();
     expect(reader.refusal, BookRefusalCode.protected);
     expect(reader.title, 'treasure-island', reason: 'the file name stands in');
@@ -228,7 +433,6 @@ void main() {
   test('a book the Quark will not open at all is a refusal too', () async {
     manifestError = const BookRefusal(BookRefusalCode.malformed);
     final reader = controller();
-    addTearDown(reader.dispose);
     await reader.load();
     expect(reader.refusal, BookRefusalCode.malformed);
   });
@@ -236,7 +440,6 @@ void main() {
   test('fetches the chapters the view needs once each, and releases the '
       'least recently needed past the cache', () async {
     final reader = controller();
-    addTearDown(reader.dispose);
     await reader.load();
 
     reader.keepChapters(0, 1);
@@ -261,21 +464,14 @@ void main() {
 
   test('a chapter that fails holds its error until retried', () async {
     var fail = true;
-    final reader = BookReaderController(
+    final reader = controller(
       path: 'b.epub',
-      onReachable: reachable.stream,
-      loadLocalPlace: (relPath, {serial}) async => null,
-      saveLocalPlace: (relPath, place, {serial}) async {},
-      loadDeviceName: () async => 'Pixel 8',
-      loadDeviceId: () async => 'dev-1',
-      loadManifest: (path, {serial}) async => manifest,
+      defaultFont: true,
       loadChapter: (path, index, {serial}) async {
         if (fail) throw const ApiException(500);
         return _blocks(2);
       },
-      loadReadingState: (relPath, {serial}) async => const ReadingState(),
     );
-    addTearDown(reader.dispose);
     await reader.load();
     reader.keepChapters(0, 0);
     await pumpEventQueue();
@@ -294,7 +490,6 @@ void main() {
 
   test('progress is measured in chapter sizes', () async {
     final reader = controller();
-    addTearDown(reader.dispose);
     await reader.load();
     reader.keepChapters(1, 1);
     await pumpEventQueue();
@@ -308,7 +503,6 @@ void main() {
     tester,
   ) async {
     final reader = controller();
-    addTearDown(reader.dispose);
     await reader.load();
 
     reader.savePosition(const BookLocator(chapter: 1, block: 1));
@@ -338,7 +532,7 @@ void main() {
       'opened on is not saved again', () async {
     const start = BookLocator(chapter: 2, block: 5);
     state = ReadingState(locator: ReadingState.encodeBookLocator(start));
-    final reader = controller();
+    final reader = controller(autoDispose: false);
     await reader.load();
 
     reader.savePosition(start);
@@ -357,7 +551,6 @@ void main() {
       'moving to the background flushes a pending save without duplicating',
       () async {
         final reader = controller();
-        addTearDown(reader.dispose);
         await reader.load();
 
         reader.savePosition(const BookLocator(chapter: 1, block: 4));
@@ -387,7 +580,6 @@ void main() {
       (tester) async {
         saveError = const ApiException(503);
         final reader = controller();
-        addTearDown(reader.dispose);
         await reader.load();
 
         reader.savePosition(const BookLocator(chapter: 2, block: 3));
@@ -423,7 +615,6 @@ void main() {
       (tester) async {
         saveError = const ApiException(503);
         final reader = controller();
-        addTearDown(reader.dispose);
         await reader.load();
 
         reader.savePosition(const BookLocator(chapter: 2, block: 7));
@@ -458,7 +649,6 @@ void main() {
         );
 
         final reader = controller();
-        addTearDown(reader.dispose);
         await reader.load();
 
         expect(reader.error, isNull);
@@ -500,7 +690,6 @@ void main() {
       );
 
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
       await pumpEventQueue();
 
@@ -535,7 +724,6 @@ void main() {
       );
 
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
 
       expect(reader.startLocator, remoteLoc);
@@ -577,7 +765,6 @@ void main() {
       );
 
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
 
       const resolved = BookLocator(chapter: 2, block: 5);
@@ -605,7 +792,6 @@ void main() {
       );
 
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
 
       // 0.39 is the end of the second chapter; the hint says the third.
@@ -641,7 +827,6 @@ void main() {
       );
 
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
 
       expect(reader.startLocator, localLoc);
@@ -668,7 +853,6 @@ void main() {
       );
 
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
 
       expect(
@@ -703,7 +887,6 @@ void main() {
         );
 
         final sameDeviceReader = controller();
-        addTearDown(sameDeviceReader.dispose);
         await sameDeviceReader.load();
         expect(sameDeviceReader.startLocator, newerLoc);
         expect(sameDeviceReader.resumeNotice, isNull);
@@ -724,7 +907,6 @@ void main() {
         );
 
         final samePlaceReader = controller();
-        addTearDown(samePlaceReader.dispose);
         await samePlaceReader.load();
         expect(samePlaceReader.startLocator, newerLoc);
         expect(samePlaceReader.resumeNotice, isNull);
@@ -746,7 +928,6 @@ void main() {
       state = const ReadingState();
 
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
       await pumpEventQueue();
 
@@ -766,30 +947,12 @@ void main() {
     });
 
     BookReaderController open() {
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
-        onReachable: reachable.stream,
-        loadLocalPlace: (relPath, {serial}) async => null,
-        saveLocalPlace: (relPath, place, {serial}) async {},
-        loadDeviceName: () async => 'Pixel 8',
-        loadDeviceId: () async => 'dev-1',
-        loadManifest: (path, {serial}) async => manifest,
-        loadChapter: (path, index, {serial}) async => _blocks(10),
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
+      final reader = controller(
         loadReaderSettings: () => stored,
         saveReaderSettings: (settings) async => kept.add(settings),
         loadFont: (font, {regularOnly = false}) async =>
             fontLoads.add('${font.name}${regularOnly ? ' regular' : ''}'),
       );
-      addTearDown(reader.dispose);
       return reader;
     }
 
@@ -894,25 +1057,11 @@ void main() {
     });
 
     test('a font that will not load still opens the book', () async {
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
-        loadManifest: (path, {serial}) async => manifest,
-        loadChapter: (path, index, {serial}) async => _blocks(10),
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
+      final reader = controller(
         loadReaderSettings: () => stored,
-        saveReaderSettings: (settings) async {},
         loadFont: (font, {regularOnly = false}) async =>
             throw Exception('no font'),
       );
-      addTearDown(reader.dispose);
       await reader.load();
       expect(reader.isLoading, isFalse);
       expect(reader.manifest, manifest);
@@ -1017,7 +1166,6 @@ void main() {
         entry('books/other.epub', 2, series: 'Other'),
       ];
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
 
       reader.keepChapters(0, 1);
@@ -1040,7 +1188,6 @@ void main() {
         entry('books/two.epub', 2, series: ''),
       ];
       final reader = controller();
-      addTearDown(reader.dispose);
       await reader.load();
       reader.keepChapters(10, 11);
       await pumpEventQueue();
@@ -1079,29 +1226,19 @@ void main() {
 
     Future<BookReaderController> open({BookManifest manifest = book}) async {
       view = _FakeView();
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
-        loadManifest: (path, {serial}) async => manifest,
+      final reader = controller(
+        book: manifest,
+        defaultLocalPlace: true,
         loadChapter: (path, index, {serial}) async {
           fetched.add(index);
           return chapterBlocks(index);
         },
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
         loadReaderSettings: () => null,
-        saveReaderSettings: (settings) async {},
+        saveReaderSettings: (_) async {},
         loadFont: (font, {regularOnly = false}) async {},
         listBooks: (sort, filters) async => const [],
         view: view,
       );
-      addTearDown(reader.dispose);
       await reader.load();
       return reader;
     }
@@ -1273,7 +1410,7 @@ void main() {
     Future<BookReaderController> open() async {
       view = _FakeView();
       failNotesChapter = false;
-      final reader = BookReaderController(
+      final reader = controller(
         path: 'books/moby-dick.epub',
         loadManifest: (path, {serial}) async => book,
         loadChapter: (path, index, {serial}) async {
@@ -1313,22 +1450,11 @@ void main() {
             _ => _blocks(3),
           };
         },
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
         loadReaderSettings: () => null,
-        saveReaderSettings: (settings) async {},
         loadFont: (font, {regularOnly = false}) async {},
         listBooks: (sort, filters) async => const [],
         view: view,
       );
-      addTearDown(reader.dispose);
       await reader.load();
       return reader;
     }
@@ -1494,8 +1620,7 @@ void main() {
 
     test('pages through results via nextCursor until the last page', () async {
       final calls = <(String query, String? cursor)>[];
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
+      final reader = controller(
         loadManifest: (_, {serial}) async => book,
         loadChapter: (_, index, {serial}) async => _blocks(10),
         loadReadingState: (_, {serial}) async => const ReadingState(),
@@ -1520,7 +1645,6 @@ void main() {
           );
         },
       );
-      addTearDown(reader.dispose);
       await reader.load();
 
       await reader.submitSearch('treasure');
@@ -1544,8 +1668,7 @@ void main() {
     test('a new query cancels an older in-flight search', () async {
       final first = Completer<BookSearchPage>();
       final second = Completer<BookSearchPage>();
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
+      final reader = controller(
         loadManifest: (_, {serial}) async => book,
         loadChapter: (_, index, {serial}) async => _blocks(10),
         loadReadingState: (_, {serial}) async => const ReadingState(),
@@ -1555,7 +1678,6 @@ void main() {
           return second.future;
         },
       );
-      addTearDown(reader.dispose);
       await reader.load();
 
       final pendingFirst = reader.submitSearch('first');
@@ -1586,8 +1708,7 @@ void main() {
       () async {
         final view = _FakeView();
         final savedSettings = <ReaderSettings?>[];
-        final reader = BookReaderController(
-          path: 'books/treasure-island.epub',
+        final reader = controller(
           view: view,
           loadManifest: (_, {serial}) async => book,
           loadChapter: (_, index, {serial}) async => [
@@ -1615,7 +1736,6 @@ void main() {
             ],
           ),
         );
-        addTearDown(reader.dispose);
         await reader.load();
 
         reader.openSearch();
@@ -1683,8 +1803,7 @@ void main() {
       'searchForSelection opens search panel, normalizes whitespace, and runs immediately',
       () async {
         final queries = <String>[];
-        final reader = BookReaderController(
-          path: 'books/treasure-island.epub',
+        final reader = controller(
           loadManifest: (_, {serial}) async => book,
           loadChapter: (_, index, {serial}) async => _blocks(4),
           loadReadingState: (_, {serial}) async => const ReadingState(),
@@ -1694,7 +1813,6 @@ void main() {
             return BookSearchPage(hits: [hit(chapter: 1, title: 'Sea')]);
           },
         );
-        addTearDown(reader.dispose);
         await reader.load();
 
         await reader.searchForSelection('  buried\n  treasure  ');
@@ -1709,8 +1827,7 @@ void main() {
       'debounced setSearchQuery skips short queries and cancels prior results',
       () async {
         final queries = <String>[];
-        final reader = BookReaderController(
-          path: 'books/treasure-island.epub',
+        final reader = controller(
           searchDebounce: const Duration(milliseconds: 20),
           loadManifest: (_, {serial}) async => book,
           loadChapter: (_, index, {serial}) async => _blocks(4),
@@ -1721,7 +1838,6 @@ void main() {
             return BookSearchPage(hits: [hit(chapter: 1, title: 'Sea')]);
           },
         );
-        addTearDown(reader.dispose);
         await reader.load();
 
         reader.setSearchQuery('t');
@@ -1795,8 +1911,7 @@ void main() {
       int retryAttempts = 2,
       _FakeView? view,
     }) {
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
+      final reader = controller(
         view: view,
         loadManifest: (path, {serial}) async => const BookManifest(
           title: 'Treasure Island',
@@ -1804,15 +1919,6 @@ void main() {
         ),
         loadChapter: (path, index, {serial}) async =>
             (chapterLoader ?? proseChapter)(index),
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
         loadReaderSettings: () => storedSettings,
         saveReaderSettings: (settings) async => keptSettings.add(settings),
         loadFont: (font, {regularOnly = false}) async {},
@@ -1836,7 +1942,6 @@ void main() {
         annotationRetryDelay: Duration.zero,
         annotationRetryAttempts: retryAttempts,
       );
-      addTearDown(reader.dispose);
       return reader;
     }
 
@@ -2311,20 +2416,10 @@ void main() {
           color: BookHighlightColor.blue,
         );
 
-        final reader = BookReaderController(
-          path: 'books/treasure-island.epub',
+        final reader = controller(
           view: view,
           loadManifest: (path, {serial}) async => richManifest,
           loadChapter: (path, index, {serial}) async => _blocks(2),
-          loadReadingState: (relPath, {serial}) async => const ReadingState(),
-          saveReadingState:
-              (
-                relPath, {
-                serial,
-                required locator,
-                required progress,
-                deviceName,
-              }) async => const ReadingState(),
           loadReaderSettings: () => null,
           saveReaderSettings: (_) async {},
           listBooks: (sort, filters) async => const [],
@@ -2338,7 +2433,6 @@ void main() {
           deleteAnnotation: (_) async {},
           annotationRetryDelay: Duration.zero,
         );
-        addTearDown(reader.dispose);
 
         await reader.load();
         reader.keepChapters(0, 0);
@@ -2376,19 +2470,9 @@ void main() {
       'records annotation load error without failing book open and reloads on retry',
       () async {
         var shouldFail = true;
-        final reader = BookReaderController(
-          path: 'books/treasure-island.epub',
+        final reader = controller(
           loadManifest: (path, {serial}) async => richManifest,
           loadChapter: (path, index, {serial}) async => _blocks(1),
-          loadReadingState: (relPath, {serial}) async => const ReadingState(),
-          saveReadingState:
-              (
-                relPath, {
-                serial,
-                required locator,
-                required progress,
-                deviceName,
-              }) async => const ReadingState(),
           loadReaderSettings: () => null,
           saveReaderSettings: (_) async {},
           listBooks: (sort, filters) async => const [],
@@ -2412,7 +2496,6 @@ void main() {
           deleteAnnotation: (_) async {},
           annotationRetryDelay: Duration.zero,
         );
-        addTearDown(reader.dispose);
 
         await reader.load();
         expect(reader.error, isNull);
@@ -2442,19 +2525,9 @@ void main() {
           progress: 0.1,
           excerpt: 'Opening line',
         );
-        final reader = BookReaderController(
-          path: 'books/treasure-island.epub',
+        final reader = controller(
           loadManifest: (path, {serial}) async => richManifest,
           loadChapter: (path, index, {serial}) async => _blocks(1),
-          loadReadingState: (relPath, {serial}) async => const ReadingState(),
-          saveReadingState:
-              (
-                relPath, {
-                serial,
-                required locator,
-                required progress,
-                deviceName,
-              }) async => const ReadingState(),
           loadReaderSettings: () => null,
           saveReaderSettings: (_) async {},
           listBooks: (sort, filters) async => const [],
@@ -2485,7 +2558,6 @@ void main() {
               },
           annotationRetryDelay: Duration.zero,
         );
-        addTearDown(reader.dispose);
 
         await reader.load();
         await reader.updateAnnotationNote('bm-1', 'Bookmark note');
@@ -2507,31 +2579,15 @@ void main() {
   group('progress footer (#4851)', () {
     test('cycles and persists progressDisplay locally on device', () async {
       final kept = <ReaderSettings?>[];
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
-        onReachable: const Stream<void>.empty(),
-        loadLocalPlace: (relPath, {serial}) async => null,
-        saveLocalPlace: (relPath, place, {serial}) async {},
+      final reader = controller(
         deleteLocalPlace: (relPath, {serial}) async {},
         loadDeviceName: () async => 'Test Device',
         loadDeviceId: () async => 'device-test',
-        loadManifest: (path, {serial}) async => manifest,
-        loadChapter: (path, index, {serial}) async => _blocks(10),
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
         loadReaderSettings: () => null,
         saveReaderSettings: (settings) async => kept.add(settings),
         listBooks: (sort, filters) async => const [],
         loadFont: (font, {regularOnly = false}) async {},
       );
-      addTearDown(reader.dispose);
       expect(
         reader.readerSettings.progressDisplay,
         ReaderConfig.defaultProgressDisplay,
@@ -2565,7 +2621,6 @@ void main() {
           chapterSizes: [10000, 10000, 10000],
         );
         final reader = controller(book: threeChapters);
-        addTearDown(reader.dispose);
         await reader.load();
 
         // Chapter 0 paginated into 10 pages -> chapters 1 and 2 estimate 10 each.
@@ -2612,13 +2667,10 @@ void main() {
         title: 'Long Scroll',
         chapterSizes: [15000, 15000, 15000],
       );
-      final reader = BookReaderController(
+      final reader = controller(
         path: 'books/long-scroll.epub',
         loadReaderSettings: () =>
             const ReaderSettings(readingMode: BookReadingMode.scrolling),
-        onReachable: const Stream<void>.empty(),
-        loadLocalPlace: (relPath, {serial}) async => null,
-        saveLocalPlace: (relPath, place, {serial}) async {},
         deleteLocalPlace: (relPath, {serial}) async {},
         loadDeviceName: () async => 'Test Device',
         loadDeviceId: () async => 'device-test',
@@ -2630,20 +2682,9 @@ void main() {
               characters: 500 + index * 300,
             ),
         ],
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
-        saveReaderSettings: (settings) async {},
         listBooks: (sort, filters) async => const [],
         loadFont: (font, {regularOnly = false}) async {},
       );
-      addTearDown(reader.dispose);
       await reader.load();
 
       const expectedTotal = 45000 ~/ BookReaderConfig.charactersPerScrollPage;
@@ -2673,12 +2714,9 @@ void main() {
           title: 'Pace Test',
           chapterSizes: [6000, 6000],
         );
-        final reader = BookReaderController(
+        final reader = controller(
           path: 'books/pace.epub',
-          clock: () => now,
-          onReachable: const Stream<void>.empty(),
-          loadLocalPlace: (relPath, {serial}) async => null,
-          saveLocalPlace: (relPath, place, {serial}) async {},
+          clockOverride: () => now,
           deleteLocalPlace: (relPath, {serial}) async {},
           loadDeviceName: () async => 'Test Device',
           loadDeviceId: () async => 'device-test',
@@ -2690,21 +2728,10 @@ void main() {
                 characters: 1000,
               ),
           ],
-          loadReadingState: (relPath, {serial}) async => const ReadingState(),
-          saveReadingState:
-              (
-                relPath, {
-                serial,
-                required locator,
-                required progress,
-                deviceName,
-              }) async => const ReadingState(),
           loadReaderSettings: () => null,
-          saveReaderSettings: (settings) async {},
           listBooks: (sort, filters) async => const [],
           loadFont: (font, {regularOnly = false}) async {},
         );
-        addTearDown(reader.dispose);
         await reader.load();
         reader.keepChapters(0, 1);
         await pumpEventQueue();
@@ -2737,33 +2764,18 @@ void main() {
       tester,
     ) async {
       var now = DateTime(2026, 12, 17, 21, 42, 40);
-      final reader = BookReaderController(
+      final reader = controller(
         path: 'books/clock.epub',
-        clock: () => now,
-        onReachable: const Stream<void>.empty(),
-        loadLocalPlace: (relPath, {serial}) async => null,
-        saveLocalPlace: (relPath, place, {serial}) async {},
+        clockOverride: () => now,
         deleteLocalPlace: (relPath, {serial}) async {},
         loadDeviceName: () async => 'Test Device',
         loadDeviceId: () async => 'device-test',
-        loadManifest: (path, {serial}) async => manifest,
         loadChapter: (path, index, {serial}) async => _blocks(4),
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
         loadReaderSettings: () =>
             const ReaderSettings(progressDisplay: BookProgressDisplay.clock),
-        saveReaderSettings: (settings) async {},
         listBooks: (sort, filters) async => const [],
         loadFont: (font, {regularOnly = false}) async {},
       );
-      addTearDown(reader.dispose);
       await reader.load();
 
       var notifications = 0;
@@ -2793,13 +2805,11 @@ void main() {
       ReaderSettings? storedSettings,
       List<ReaderSettings?>? keptSettings,
       ReadingPaceEstimator? paceEstimator,
-    }) => BookReaderController(
-      path: 'books/treasure-island.epub',
+      bool autoDispose = true,
+    }) => controller(
+      autoDispose: autoDispose,
       view: fakeView,
-      clock: clock,
-      onReachable: const Stream<void>.empty(),
-      loadLocalPlace: (relPath, {serial}) async => null,
-      saveLocalPlace: (relPath, place, {serial}) async {},
+      clockOverride: clock,
       deleteLocalPlace: (relPath, {serial}) async {},
       loadDeviceName: () async => 'Test Device',
       loadDeviceId: () async => 'device-test',
@@ -2807,15 +2817,6 @@ void main() {
       paceEstimator: paceEstimator,
       loadManifest: (path, {serial}) async => twoChapterBook,
       loadChapter: (path, index, {serial}) async => _blocks(4),
-      loadReadingState: (relPath, {serial}) async => const ReadingState(),
-      saveReadingState:
-          (
-            relPath, {
-            serial,
-            required locator,
-            required progress,
-            deviceName,
-          }) async => const ReadingState(),
       // Only hands-free reading holds the screen in these tests.
       loadReaderSettings: () =>
           (storedSettings ?? const ReaderSettings(keepScreenOn: false))
@@ -2877,7 +2878,6 @@ void main() {
         wakelockEvents: wakelock,
         fakeView: fakeView,
       );
-      addTearDown(withoutPace.dispose);
       await withoutPace.load();
       expect(
         withoutPace.autoAdvanceWpm,
@@ -2898,7 +2898,6 @@ void main() {
         fakeView: fakeView,
         paceEstimator: estimator,
       );
-      addTearDown(withPace.dispose);
       await withPace.load();
       withPace.startAutoAdvance();
       expect(withPace.autoAdvanceWpm, 300);
@@ -2929,7 +2928,6 @@ void main() {
         wakelockEvents: wakelock,
         fakeView: fakeView,
       );
-      addTearDown(reader.dispose);
       await reader.load();
 
       // Page 0 has 125 words; at 250 WPM -> 30 seconds.
@@ -2988,8 +2986,8 @@ void main() {
         clock: () => now,
         wakelockEvents: wakelock,
         fakeView: fakeView,
+        autoDispose: false,
       );
-      addTearDown(reader.dispose);
       await reader.load();
       reader.updatePageMetrics(
         const BookPageMetrics(
@@ -3051,7 +3049,6 @@ void main() {
         fakeView: fakeView,
         keptSettings: kept,
       );
-      addTearDown(reader.dispose);
       await reader.load();
 
       // Enable stopAtChapterEnd and sit on the last page of chapter 0.
@@ -3112,7 +3109,6 @@ void main() {
         fakeView: fakeView,
         mode: BookReadingMode.scrolling,
       );
-      addTearDown(reader.dispose);
       await reader.load();
 
       // Normal motion: smooth continuous scroll deltas.
@@ -3176,6 +3172,7 @@ void main() {
         clock: () => now,
         wakelockEvents: wakelock,
         fakeView: fakeView,
+        autoDispose: false,
       );
       await reader.load();
 
@@ -3198,12 +3195,11 @@ void main() {
       _FakeView? view,
       bool canLockRotation = true,
       bool hasVolumeKeys = true,
-    }) => BookReaderController(
+      bool autoDispose = true,
+    }) => controller(
+      autoDispose: autoDispose,
       path: 'books/kidnapped.epub',
       view: view ?? _FakeView(),
-      onReachable: const Stream<void>.empty(),
-      loadLocalPlace: (relPath, {serial}) async => null,
-      saveLocalPlace: (relPath, place, {serial}) async {},
       deleteLocalPlace: (relPath, {serial}) async {},
       loadDeviceName: () async => 'Test Device',
       loadDeviceId: () async => 'device-test',
@@ -3213,15 +3209,6 @@ void main() {
       hasVolumeKeys: hasVolumeKeys,
       loadManifest: (path, {serial}) async => book,
       loadChapter: (path, index, {serial}) async => _blocks(4),
-      loadReadingState: (relPath, {serial}) async => const ReadingState(),
-      saveReadingState:
-          (
-            relPath, {
-            serial,
-            required locator,
-            required progress,
-            deviceName,
-          }) async => const ReadingState(),
       loadReaderSettings: () => stored,
       saveReaderSettings: (settings) async => kept?.add(settings),
       listBooks: (sort, filters) async => const [],
@@ -3233,7 +3220,7 @@ void main() {
       tester,
     ) async {
       final wakelock = <bool>[];
-      final reader = makeReader(wakelock: wakelock);
+      final reader = makeReader(wakelock: wakelock, autoDispose: false);
       expect(wakelock, isEmpty, reason: 'nothing until the book is open');
       await reader.load();
       expect(wakelock, [true]);
@@ -3269,7 +3256,6 @@ void main() {
         wakelock: wakelock,
         stored: const ReaderSettings(keepScreenOn: false),
       );
-      addTearDown(reader.dispose);
       await reader.load();
       reader.savePosition(const BookLocator(chapter: 0, block: 2));
       expect(wakelock, isEmpty);
@@ -3284,7 +3270,6 @@ void main() {
         'reading', () async {
       final kept = <ReaderSettings?>[];
       final reader = makeReader(kept: kept);
-      addTearDown(reader.dispose);
       await reader.load();
       reader.startAutoAdvance();
       expect(reader.autoAdvanceActive, isTrue);
@@ -3318,7 +3303,6 @@ void main() {
       test('leave the volume alone until turned on', () async {
         final view = _FakeView();
         final reader = makeReader(view: view);
-        addTearDown(reader.dispose);
         await reader.load();
         expect(reader.handleVolumeKey(down), isFalse);
         expect(view.nextPages, 0);
@@ -3331,7 +3315,6 @@ void main() {
           view: view,
           stored: const ReaderSettings(volumeKeysTurnPages: true),
         );
-        addTearDown(reader.dispose);
         await reader.load();
 
         expect(reader.handleVolumeKey(down), isTrue);
@@ -3376,7 +3359,6 @@ void main() {
             readingMode: BookReadingMode.scrolling,
           ),
         );
-        addTearDown(scrolling.dispose);
         await scrolling.load();
         expect(scrolling.handleVolumeKey(down), isFalse);
 
@@ -3385,7 +3367,6 @@ void main() {
           hasVolumeKeys: false,
           stored: const ReaderSettings(volumeKeysTurnPages: true),
         );
-        addTearDown(noKeys.dispose);
         await noKeys.load();
         expect(noKeys.handleVolumeKey(down), isFalse);
         expect(view.nextPages, 0);
@@ -3397,6 +3378,7 @@ void main() {
       final reader = makeReader(
         orientations: orientations,
         stored: const ReaderSettings(rotationLock: ReaderRotationLock.portrait),
+        autoDispose: false,
       );
       await reader.load();
       expect(orientations, [
@@ -3420,6 +3402,7 @@ void main() {
         orientations: orientations,
         canLockRotation: false,
         stored: const ReaderSettings(rotationLock: ReaderRotationLock.portrait),
+        autoDispose: false,
       );
       await reader.load();
       reader.dispose();
@@ -3437,32 +3420,19 @@ void main() {
         color: ReadingRulerColor.blue,
         strength: ReadingRulerStrength.strong,
       );
-      final restored = BookReaderController(
+      final restored = controller(
         path: 'books/test.epub',
-        onReachable: const Stream<void>.empty(),
-        loadLocalPlace: (relPath, {serial}) async => null,
-        saveLocalPlace: (relPath, place, {serial}) async {},
         deleteLocalPlace: (relPath, {serial}) async {},
         loadDeviceName: () async => 'Test Device',
         loadDeviceId: () async => 'device-test',
         loadManifest: (path, {serial}) async =>
             const BookManifest(title: 'Test', chapterSizes: [100]),
         loadChapter: (path, index, {serial}) async => const [],
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
         loadReaderSettings: () =>
             const ReaderSettings(readingRuler: storedRuler),
         saveReaderSettings: (settings) async => saved.add(settings),
         loadFont: (font, {regularOnly = false}) async {},
       );
-      addTearDown(restored.dispose);
       expect(restored.readerSettings.readingRuler, storedRuler);
 
       const updated = ReadingRulerSettings(
@@ -3487,25 +3457,10 @@ void main() {
         'open, and reopens from the panel', () async {
       var storedSeen = false;
       final savedSeen = <bool>[];
-      BookReaderController open() => BookReaderController(
-        path: 'books/treasure-island.epub',
-        onReachable: const Stream<void>.empty(),
-        loadLocalPlace: (relPath, {serial}) async => null,
-        saveLocalPlace: (relPath, place, {serial}) async {},
+      BookReaderController open() => controller(
         deleteLocalPlace: (relPath, {serial}) async {},
         loadDeviceName: () async => 'Test Device',
         loadDeviceId: () async => 'device-test',
-        loadManifest: (path, {serial}) async => manifest,
-        loadChapter: (path, index, {serial}) async => _blocks(10),
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
         loadReaderTipsSeen: () => storedSeen,
         saveReaderTipsSeen: (seen) async {
           storedSeen = seen;
@@ -3515,7 +3470,6 @@ void main() {
       );
 
       final first = open();
-      addTearDown(first.dispose);
       expect(first.tipsVisible, isFalse);
 
       await first.load();
@@ -3527,7 +3481,6 @@ void main() {
 
       // Opening again does not show tips automatically.
       final second = open();
-      addTearDown(second.dispose);
       await second.load();
       expect(second.tipsVisible, isFalse);
 
@@ -3542,38 +3495,22 @@ void main() {
     test(
       'does not show tips when loading fails or the book is refused',
       () async {
-        final failed = BookReaderController(
+        final failed = controller(
           path: 'books/broken.epub',
-          onReachable: const Stream<void>.empty(),
-          loadLocalPlace: (relPath, {serial}) async => null,
-          saveLocalPlace: (relPath, place, {serial}) async {},
           deleteLocalPlace: (relPath, {serial}) async {},
           loadDeviceName: () async => 'Test Device',
           loadDeviceId: () async => 'device-test',
           loadManifest: (path, {serial}) async => throw const ApiException(500),
           loadChapter: (path, index, {serial}) async => const [],
-          loadReadingState: (relPath, {serial}) async => const ReadingState(),
-          saveReadingState:
-              (
-                relPath, {
-                serial,
-                required locator,
-                required progress,
-                deviceName,
-              }) async => const ReadingState(),
           loadReaderTipsSeen: () => false,
           saveReaderTipsSeen: (_) async {},
           loadFont: (font, {regularOnly = false}) async {},
         );
-        addTearDown(failed.dispose);
         await failed.load();
         expect(failed.tipsVisible, isFalse);
 
-        final refused = BookReaderController(
+        final refused = controller(
           path: 'books/locked.epub',
-          onReachable: const Stream<void>.empty(),
-          loadLocalPlace: (relPath, {serial}) async => null,
-          saveLocalPlace: (relPath, place, {serial}) async {},
           deleteLocalPlace: (relPath, {serial}) async {},
           loadDeviceName: () async => 'Test Device',
           loadDeviceId: () async => 'device-test',
@@ -3583,20 +3520,10 @@ void main() {
             unreadable: BookRefusalCode.protected,
           ),
           loadChapter: (path, index, {serial}) async => const [],
-          loadReadingState: (relPath, {serial}) async => const ReadingState(),
-          saveReadingState:
-              (
-                relPath, {
-                serial,
-                required locator,
-                required progress,
-                deviceName,
-              }) async => const ReadingState(),
           loadReaderTipsSeen: () => false,
           saveReaderTipsSeen: (_) async {},
           loadFont: (font, {regularOnly = false}) async {},
         );
-        addTearDown(refused.dispose);
         await refused.load();
         expect(refused.tipsVisible, isFalse);
       },
@@ -3612,7 +3539,6 @@ void main() {
     test('reaching the last block of the last chapter computes and saves '
         'progress 1.0 and marks finished', () async {
       final reader = controller(book: threeChapters);
-      addTearDown(reader.dispose);
       await reader.load();
       reader.keepChapters(2, 2);
       await pumpEventQueue();
@@ -3636,7 +3562,6 @@ void main() {
       'reachEnd queues and saves progress 1.0 from the last chapter',
       () async {
         final reader = controller(book: threeChapters);
-        addTearDown(reader.dispose);
         await reader.load();
         reader.keepChapters(2, 2);
         await pumpEventQueue();
@@ -3660,7 +3585,6 @@ void main() {
       () async {
         state = const ReadingState(finished: true, progress: 1.0);
         final reader = controller(book: threeChapters);
-        addTearDown(reader.dispose);
         await reader.load();
 
         expect(reader.finished, isTrue);
@@ -3670,7 +3594,6 @@ void main() {
     test('markFinished calls setFinished(book, finished: true) and marks '
         'finished', () async {
       final reader = controller(book: threeChapters);
-      addTearDown(reader.dispose);
       await reader.load();
       expect(reader.finished, isFalse);
 
@@ -3691,7 +3614,6 @@ void main() {
     test('markFinished rethrows on failure and keeps finished false', () async {
       finishError = const ApiException(500);
       final reader = controller(book: threeChapters);
-      addTearDown(reader.dispose);
       await reader.load();
 
       await expectLater(reader.markFinished(), throwsA(isA<ApiException>()));
@@ -3731,26 +3653,13 @@ void main() {
               );
             },
       );
-      final reader = BookReaderController(
-        path: 'books/treasure-island.epub',
-        loadManifest: (path, {serial}) async => manifest,
+      final reader = controller(
         loadChapter: (path, index, {serial}) async => _blocks(2),
-        loadReadingState: (relPath, {serial}) async => const ReadingState(),
-        saveReadingState:
-            (
-              relPath, {
-              serial,
-              required locator,
-              required progress,
-              deviceName,
-            }) async => const ReadingState(),
-        loadLocalPlace: (relPath, {serial}) async => null,
-        saveLocalPlace: (relPath, place, {serial}) async {},
         deleteLocalPlace: (relPath, {serial}) async {},
         loadDeviceName: () async => 'Test tablet',
         loadDeviceId: () async => 'device-test',
-        onReachable: reachable.stream,
         readingTime: tracker,
+        autoDispose: false,
       );
 
       await reader.load();

@@ -8,8 +8,9 @@ import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
-import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/utils/error_text.dart';
+
+import '../support/fake_resumable_upload.dart';
 
 /// How a chunk response becomes something the upload manager can act on
 /// (#1629).
@@ -21,13 +22,13 @@ import 'package:quark/utils/error_text.dart';
 void main() {
   final service = ResumableUploadService.instance;
 
-  Future<(ChunkUploadOutcome, _FakeChunkSource)> put(
+  Future<(ChunkUploadOutcome, FakeUploadChunkSource)> put(
     http.Response response, {
     int start = 0,
     int end = 8,
     int totalSize = 20,
   }) async {
-    final source = _FakeChunkSource(response);
+    final source = FakeUploadChunkSource(20, response: response);
     final outcome = await service.putChunk(
       sessionId: 'abc',
       source: source,
@@ -238,38 +239,4 @@ void main() {
       expect(status.rootDir, 'photos/2024');
     });
   });
-}
-
-class _FakeChunkSource implements UploadChunkSource {
-  _FakeChunkSource(this._response);
-
-  final http.Response _response;
-
-  late Uri uri;
-  Map<String, String>? headers;
-  int? start;
-  int? end;
-
-  @override
-  int get size => 20;
-
-  @override
-  DateTime? get lastModified => null;
-
-  @override
-  Future<http.Response> putRange({
-    required Uri uri,
-    required Map<String, String> headers,
-    required int start,
-    required int end,
-  }) async {
-    this.uri = uri;
-    this.headers = headers;
-    this.start = start;
-    this.end = end;
-    return _response;
-  }
-
-  @override
-  void release() {}
 }

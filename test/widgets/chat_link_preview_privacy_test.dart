@@ -4,35 +4,17 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:sodium/sodium_sumo.dart';
 
 import '../support/fake_chat.dart';
+import '../support/pump.dart';
 
 const _channel = 1;
-
-/// One key, version 1, for channel [_channel].
-class _Keys extends ChatChannelKeysController {
-  _Keys(this.key);
-
-  final SecureKey key;
-
-  @override
-  Future<bool> ensureKeys(int channelId) async => false;
-
-  @override
-  SecureKey? keyFor(int channelId, int version) =>
-      channelId == _channel && version == 1 ? key : null;
-
-  @override
-  int currentVersion(int channelId) => 1;
-}
 
 /// Counts every HTTP client anything opens while messages are drawn, and
 /// refuses it: the Quark is reached only through the fakes here.
@@ -101,7 +83,7 @@ void main() {
       // The reader's timeline, decrypting what the Quark stored.
       final timeline = ChatMessagesController(
         channelId: _channel,
-        keys: _Keys(key),
+        keys: FakeChatChannelKeysController.single(key, channelId: _channel),
         crypto: () => crypto,
         fetchMessages: (channelId, {before, after, limit}) async {
           quarkCalls.add('messages');
@@ -114,6 +96,7 @@ void main() {
         events: const Stream.empty(),
         reconnects: const Stream.empty(),
       );
+      addTearDown(timeline.dispose);
       await tester.runAsync(timeline.open);
       expect(timeline.error, isNull);
 
@@ -124,6 +107,7 @@ void main() {
           return null;
         },
       );
+      addTearDown(chat.controller.dispose);
       chat.entries[_channel] = timeline.entries;
       chat.controller.select('general');
       await chat.controller.refresh();
@@ -134,21 +118,17 @@ void main() {
       expect(byId['2']?.body, 'bare https://bare.example.org/x');
       expect(byId['2']?.linkPreview, isNull);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(extensions: [QuarkTokens.light]),
-          home: Scaffold(
-            body: QuarkMessageList(messages: items, onOpenLink: opened.add),
-          ),
-        ),
+      await pumpApp(
+        tester,
+        QuarkMessageList(messages: items, onOpenLink: opened.add),
+        brightness: Brightness.light,
+        scaffold: true,
+        settle: true,
       );
-      await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('link_preview_1')), findsOneWidget);
       expect(find.text('Example News · news.example.com'), findsOneWidget);
       expect(find.byType(Image), findsOneWidget);
-      chat.controller.dispose();
-      timeline.dispose();
     }, network);
 
     expect(network.attempts, isEmpty);
