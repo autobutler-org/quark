@@ -11,6 +11,7 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [Backend](backend.md)                 | layers, startup, dependency graph, middleware, background work |
 | [Request flows](request-flows.md)     | auth, streaming upload, live events, background jobs           |
 | [Data](data.md)                       | the PostgreSQL database, schema, VFS, the vault                |
+| [Encryption keys](keys.md)            | the account and device key trees, what each opens, and the rules a new encrypted feature follows |
 | [Network drive (WebDAV)](webdav.md)   | `/dav/` mount architecture, `dav:*` device passwords, locks, quota, Avahi `_webdavs._tcp`, OS clients, and `litmus` runbook |
 | [Vault passkeys](vault-passkeys.md)   | WebAuthn passkey plaintext schema, E2EE rationale, and ETag/If-Match concurrency |
 | [Native password autofill](native-autofill.md) | iOS AutoFill extension and Android `AutofillService`, biometric keystore, shared encrypted cache, test vectors, and trust boundaries |
