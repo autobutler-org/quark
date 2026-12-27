@@ -103,7 +103,7 @@ final class PhoneBackupBackground: NSObject {
     case "handOff":
       PhoneBackupUploads.shared.handOff(args) { result($0) }
     case "takeHandOffs":
-      result(PhoneBackupUploads.shared.take())
+      PhoneBackupUploads.shared.take { result($0) }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -205,13 +205,18 @@ final class PhoneBackupBackground: NSObject {
   }
 }
 
-/// The background upload session phone backup hands large files to (#4164).
+/// The background upload session phone backup hands files to: large ones
+/// (#4164), and ordinary photos while Quark is open (#5568).
 ///
 /// Each file is one PUT of every byte the Quark does not hold yet, sent from
 /// a copy in the app's own container, so it carries on while the app is
 /// suspended and even after iOS ends it. What the Quark answers is kept on
 /// disk until Dart takes it, so the ledger records a file only once the Quark
 /// has confirmed its checksum. Nothing here touches the photo library.
+///
+/// A copy is a hard link where the phone allows it, but it still keeps the
+/// file's bytes on the phone until they are sent. Dart bounds how many there
+/// are, and `minFreeBytes` how full they may leave the phone.
 final class PhoneBackupUploads: NSObject, URLSessionDataDelegate {
   static let shared = PhoneBackupUploads()
   static let sessionIdentifier = "org.autobutler.quark.phone-backup.uploads"
@@ -258,6 +263,9 @@ final class PhoneBackupUploads: NSObject, URLSessionDataDelegate {
     return decoded
   }()
 
+  /// The records whose upload iOS no longer knew at the last `take`.
+  private var missing: Set<String> = []
+
   private func save() {
     guard let data = try? JSONEncoder().encode(records) else { return }
     try? data.write(to: recordsURL, options: .atomic)
@@ -282,20 +290,22 @@ final class PhoneBackupUploads: NSObject, URLSessionDataDelegate {
       return
     }
     let wifiOnly = args["wifiOnly"] as? Bool ?? true
+    let minFreeBytes = (args["minFreeBytes"] as? NSNumber)?.int64Value ?? 0
     let pin = args["pin"] as? String
     queue.async {
       let started = self.start(
         id: id, url: url, headers: headers, path: path, offset: offset,
-        wifiOnly: wifiOnly, pin: pin, tag: tag)
+        wifiOnly: wifiOnly, minFreeBytes: minFreeBytes, pin: pin, tag: tag)
       DispatchQueue.main.async { done(started) }
     }
   }
 
   private func start(
     id: String, url: URL, headers: [String: String], path: String, offset: Int64,
-    wifiOnly: Bool, pin: String?, tag: String
+    wifiOnly: Bool, minFreeBytes: Int64, pin: String?, tag: String
   ) -> Bool {
     if let existing = records[id], !existing.done { return true }
+    guard hasSpace(leaving: minFreeBytes) else { return false }
     let copy = directory.appendingPathComponent(UUID().uuidString)
     do {
       try copyBytes(from: URL(fileURLWithPath: path), offset: offset, to: copy)
@@ -315,6 +325,17 @@ final class PhoneBackupUploads: NSObject, URLSessionDataDelegate {
     save()
     task.resume()
     return true
+  }
+
+  /// Whether the phone has [bytes] free, or none are asked for. A phone that
+  /// does not say counts as having them.
+  private func hasSpace(leaving bytes: Int64) -> Bool {
+    if bytes <= 0 { return true }
+    // A URL keeps the values it has read, so ask a new one each time.
+    let values = try? URL(fileURLWithPath: directory.path).resourceValues(
+      forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+    guard let free = values?.volumeAvailableCapacityForImportantUsage else { return true }
+    return free >= bytes
   }
 
   /// Puts the bytes of [source] from [offset] at [destination]: a hard link
@@ -347,24 +368,53 @@ final class PhoneBackupUploads: NSObject, URLSessionDataDelegate {
   }
 
   /// The ids still uploading, and those finished since the last call, which
-  /// are then forgotten.
-  func take() -> [String: Any] {
-    queue.sync {
-      var inFlight: [String] = []
-      var finished: [[String: Any]] = []
-      for (id, record) in records {
-        if record.done {
-          finished.append([
-            "id": id, "tag": record.tag, "status": record.status ?? 0, "body": record.body,
-          ])
-        } else {
-          inFlight.append(id)
+  /// are then forgotten. Answers on the main queue.
+  ///
+  /// iOS can lose an upload without a word, for example when the phone dies
+  /// between the record and the start. A record without one at two calls in a
+  /// row is given back as an upload that got no answer, so its photo is not
+  /// skipped forever. Dart asks the Quark for the hash before it sends again.
+  func take(done: @escaping ([String: Any]) -> Void) {
+    queue.async {
+      // Read before the uploads are listed: each of these had one by now.
+      let waiting = Set(self.records.filter { !$0.value.done }.keys)
+      self.session.getAllTasks { tasks in
+        let known = Set(tasks.compactMap { $0.taskDescription })
+        self.queue.async {
+          let gone = waiting.subtracting(known)
+          for id in gone.intersection(self.missing) {
+            guard var record = self.records[id], !record.done else { continue }
+            try? FileManager.default.removeItem(atPath: record.file)
+            record.status = 0
+            record.done = true
+            self.records[id] = record
+          }
+          self.missing = gone
+          let answer = self.takeRecords()
+          DispatchQueue.main.async { done(answer) }
         }
       }
+    }
+  }
+
+  /// [take]'s answer. Runs on [queue].
+  private func takeRecords() -> [String: Any] {
+    var inFlight: [String] = []
+    var finished: [[String: Any]] = []
+    for (id, record) in records {
+      if record.done {
+        finished.append([
+          "id": id, "tag": record.tag, "status": record.status ?? 0, "body": record.body,
+        ])
+      } else {
+        inFlight.append(id)
+      }
+    }
+    if !finished.isEmpty {
       records = records.filter { !$0.value.done }
       save()
-      return ["inFlight": inFlight, "finished": finished]
     }
+    return ["inFlight": inFlight, "finished": finished]
   }
 
   // MARK: URLSessionDataDelegate

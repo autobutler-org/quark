@@ -1235,6 +1235,8 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
 4. Take a long video, open Quark until the Photos line shows the run has started, then leave it.
 5. With remote access set up on this phone (JN-ST-011), repeat step 2 away from home, on somebody else's Wi-Fi.
 6. Pause remote access on this phone and repeat step 5.
+7. At home, take or save 50 ordinary photos (with Live Photo off, or screenshots), open Quark until the Photos line
+   shows the run has started, then leave it. Open Quark again a minute later.
 
 **Expected result:**
 
@@ -1251,6 +1253,9 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
 - Step 5: the longer run looks for the Quark at home first, then connects over remote access, backs up, and
   disconnects when it ends or iPhone takes the time back. The short wakes of step 1 only look at home.
 - Step 6: nothing is sent until the phone is home again or remote access is turned back on.
+- Step 7: up to 12 photos at a time are with the phone's own uploader, which finishes them after Quark leaves the
+  screen. Opening Quark again records each one once the Quark has confirmed its checksum, sends none of them a second
+  time, and carries on with the rest.
 
 **Notes:**
 
@@ -1258,8 +1263,10 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   its next file.
 - Opening Quark while a background run is connected over remote access closes the run's connection and starts the
   app's own. The phone never holds two at once.
-- A large video goes on uploading only over the Quark's home address. Over remote access it waits for Quark to be
-  open.
+- Photos and videos go on uploading by themselves only over the Quark's home address. Over remote access they wait
+  for Quark to be open, and so do those already with the phone's uploader when the phone leaves home.
+- Live Photos and files under 512 KiB are always sent by Quark itself, and so is everything else once the phone's
+  uploader holds 12 files, four of them large, or the phone has less than 512 MiB free.
 
 ### JN-PH-038: See what this phone has backed up and retry what failed
 

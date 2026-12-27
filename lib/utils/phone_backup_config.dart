@@ -58,9 +58,38 @@ abstract final class PhoneBackupConfig {
   /// would not finish before iOS suspends the app.
   static const int handOffMinBytes = 32 * 1024 * 1024;
 
-  /// How many files may be with the background uploader at once. Each holds
-  /// an upload session open on the Quark, which allows 32 per account.
-  static const int maxHandOffs = 4;
+  /// [handOffMinBytes] for a run with the app open (#5568), so ordinary
+  /// photos go on uploading once the person leaves the app. Anything smaller
+  /// the app sends in a moment by itself, and handing it over would take a
+  /// place a real photo needs.
+  ///
+  /// A background wake keeps to [handOffMinBytes]: iOS may put off what is
+  /// handed over while the app is not on screen, and the wake can send an
+  /// ordinary photo at once.
+  static const int openHandOffMinBytes = 512 * 1024;
+
+  /// How many files may be with the background uploader at once, whichever
+  /// run handed them over. Each holds an upload session open on the Quark,
+  /// which allows 32 per account: two iPhones on one account take 24, which
+  /// leaves room for what the apps send themselves.
+  static const int maxHandOffs = 12;
+
+  /// How many of [maxHandOffs] may be [handOffMinBytes] or more. The phone
+  /// keeps each file until it is sent, so this is what bounds the space:
+  /// the other eight come to less than 256 MiB.
+  static const int maxLargeHandOffs = 4;
+
+  /// The free space an ordinary photo handed over must leave on the phone.
+  /// With less, the app sends it from the original instead.
+  static const int handOffMinFreeBytes = 512 * 1024 * 1024;
+
+  /// How often a run looks at what the background uploader has finished,
+  /// while it wants a free place or waits for its own files at the end.
+  static const Duration handOffCheckEvery = Duration(seconds: 2);
+
+  /// How many looks in a row at the end of a run may find nothing finished
+  /// before it stops waiting. The next run records what lands after that.
+  static const int maxIdleHandOffChecks = 10;
 
   /// How many originals are fetched from iCloud at once (#5570). Each is a
   /// temporary copy on the phone until the Quark has it.

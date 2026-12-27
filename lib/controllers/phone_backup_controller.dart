@@ -75,9 +75,10 @@ typedef PhoneBackupMobileDataAsker = Future<bool?> Function();
 /// of Wi-Fi, starts again once that is back while the app is on screen
 /// (#5564). On iOS the phone also wakes the app for it while it is closed
 /// (#4164): [wake] answers those with the same run, and a large file goes to
-/// the phone's background uploader. A long wake reaches a Quark away from home
-/// over a remote connection that ends with it (#5566, #5567). Every platform and
-/// service call is a constructor parameter, so a test passes fakes.
+/// the phone's background uploader, as ordinary photos do while the app is
+/// open (#5568). A long wake reaches a Quark away from home over a remote
+/// connection that ends with it (#5566, #5567). Every platform and service
+/// call is a constructor parameter, so a test passes fakes.
 ///
 /// Originals that are only in iCloud come last (#5570). Unless it is a short
 /// background wake, a run downloads them a few at a time once everything
@@ -166,6 +167,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
     Duration chunkRetryBackoff = UploadConfig.chunkRetryBackoff,
     int handOffMinBytes = PhoneBackupConfig.handOffMinBytes,
+    int openHandOffMinBytes = PhoneBackupConfig.openHandOffMinBytes,
+    Duration handOffCheckEvery = PhoneBackupConfig.handOffCheckEvery,
     Duration iCloudCheckEvery = PhoneBackupConfig.iCloudCheckEvery,
   }) : _client = client ?? ResumableUploadService.instance,
        _knownHashesStatus =
@@ -211,6 +214,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _chunkSizeBytes = chunkSizeBytes,
        _chunkRetryBackoff = chunkRetryBackoff,
        _handOffMinBytes = handOffMinBytes,
+       _openHandOffMinBytes = openHandOffMinBytes,
+       _handOffCheckEvery = handOffCheckEvery,
        _iCloudCheckEvery = iCloudCheckEvery;
 
   /// The app's one controller, which `main` starts.
@@ -300,6 +305,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final int _chunkSizeBytes;
   final Duration _chunkRetryBackoff;
   final int _handOffMinBytes;
+  final int _openHandOffMinBytes;
+  final Duration _handOffCheckEvery;
   final Duration _iCloudCheckEvery;
 
   PhoneBackupSettings _settings = const PhoneBackupSettings();
@@ -338,9 +345,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether the run going now has reached the originals only in iCloud.
   bool _isGettingFromICloud = false;
 
-  /// Set when a run was asked for while [_isGettingFromICloud]. Those
-  /// downloads can take hours, so they give way to another run, which starts
-  /// with whatever is new on the phone.
+  /// Whether the run going now has nothing left but its hand-offs.
+  bool _isAwaitingHandOffs = false;
+
+  /// Set when a run was asked for while [_isGettingFromICloud] or
+  /// [_isAwaitingHandOffs]. Those can take long, so they give way to another
+  /// run, which starts with whatever is new on the phone.
   bool _runAgain = false;
 
   /// The connection as [_onConnectionChanged] last saw it.
@@ -1160,7 +1170,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Set<String>? only,
     bool fromWake = false,
   }) {
-    if (_isGettingFromICloud) _runAgain = true;
+    if (_isGettingFromICloud || _isAwaitingHandOffs) _runAgain = true;
     return _current ??= _runUntilSettled(
       maxFiles,
       only,
@@ -1208,6 +1218,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         settled,
         maxFiles: maxFiles,
         only: only,
+        fromWake: fromWake,
         onListing: () => attemptedList = true,
       );
     } catch (e) {
@@ -1268,6 +1279,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     PhoneBackupAccount account, {
     int? maxFiles,
     Set<String>? only,
+    required bool fromWake,
     required VoidCallback onListing,
   }) async {
     final settings = await _loadSettings(account.key);
@@ -1332,12 +1344,15 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       ledger: ledger,
       sessions: sessions..pruneStale(now: _now()),
       partial: partial,
+      handOffMinBytes: fromWake ? _handOffMinBytes : _openHandOffMinBytes,
       // A short wake downloads nothing, so it has nothing new to say.
       isLowOnSpace: maxFiles != null && _status.isLowOnSpace,
     );
 
-    final handedOff = await _collectHandOffs(run);
+    await _collectHandOffs(run);
+    await _cancelSharedHandOffs(run);
     if (!_isCurrentAccount(account.key)) return;
+    final handedOff = {for (final id in run.inFlight.keys) _assetOf(id)};
     _handedOff
       ..clear()
       ..addAll(handedOff);
@@ -1411,6 +1426,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     if (!_shouldStop(run)) await _settle(run, batch);
+    await _awaitHandOffs(run);
     if (!_shouldStop(run)) await _backfillDates(run, assets);
     if (!_shouldStop(run) && maxFiles == null) await _getFromICloud(run);
     if (!_isCurrentAccount(account.key)) return;
@@ -1471,17 +1487,26 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  /// Records what the phone's background uploader finished since the last
-  /// run, and answers the ids of the assets it is still sending, which this
-  /// run leaves alone.
+  /// Records what the phone's background uploader has finished, and keeps
+  /// [_Run.inFlight] to what it is still sending, which the run leaves
+  /// alone.
   ///
   /// A file enters the ledger only when the Quark's answer says it landed
   /// with the hash the phone read (#4160). Anything else is backed up again
   /// by a later run: from the offset the Quark holds when the request never
   /// got an answer, from the start when the Quark ended the session.
-  Future<Set<String>> _collectHandOffs(_Run run) async {
-    if (!_background.canHandOff) return const {};
+  Future<void> _collectHandOffs(_Run run) async {
+    if (!_background.canHandOff) return;
+    // What is handed over while the phone answers is not in its answer.
+    final before = {...run.inFlight.keys};
     final handOffs = await _background.takeHandOffs();
+    run.inFlight.removeWhere(
+      (id, _) => before.contains(id) && !handOffs.inFlight.contains(id),
+    );
+    for (final id in handOffs.inFlight) {
+      // Sessions this phone no longer knows count as large, to be safe.
+      run.inFlight[id] ??= run.sessions.read(id)?.totalSize ?? _handOffMinBytes;
+    }
     for (final result in handOffs.finished) {
       final entry = PhoneBackupLedgerEntry.fromJson(result.tag);
       // Another account's: its own runs find the file through known-hashes.
@@ -1511,23 +1536,90 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
               created: entry.created,
             ),
           );
+          if (run.ownHandOffs.contains(result.id)) {
+            run.settled[entry.sha256] = path;
+            _progress(run, backedUp: 1);
+          }
         case 404 || 422:
           // The Quark ended the session.
           run.sessions.remove(result.id);
       }
     }
-    if (!run.settings.toSharedLibrary) {
-      // The phone is still sending these to the shared library, and this
-      // account has said since that its photos don't go there. With its
-      // session gone the upload can't land, and a later run sends it home.
-      for (final id in handOffs.inFlight.where(
-        (id) => id.contains(_toShared),
-      )) {
-        final session = run.sessions.read(id);
-        if (session != null) await _client.deleteSession(session.sessionId);
-      }
+  }
+
+  /// Ends what the phone is still sending to the shared library, once this
+  /// account has said that its photos don't go there. With its session gone
+  /// the upload can't land, and a later run sends it home.
+  Future<void> _cancelSharedHandOffs(_Run run) async {
+    if (run.settings.toSharedLibrary) return;
+    for (final id in run.inFlight.keys.where((id) => id.contains(_toShared))) {
+      final session = run.sessions.read(id);
+      if (session != null) await _client.deleteSession(session.sessionId);
     }
-    return {for (final id in handOffs.inFlight) id.split('|').first};
+  }
+
+  /// The asset the file handed over as [id] belongs to, and its hash: [id] is
+  /// the key [_uploadAsset] gives the file's session.
+  static String _assetOf(String id) => id.split('|').first;
+
+  static String? _hashOf(String id) => id.split('|').elementAtOrNull(3);
+
+  /// Takes a place with the background uploader for a file of [size] bytes
+  /// under [id], and answers whether there was one. A full uploader is asked
+  /// first what it has finished, at most every [_handOffCheckEvery].
+  Future<bool> _reserveHandOff(_Run run, String id, int size) async {
+    bool hasRoom() =>
+        run.inFlight.length < PhoneBackupConfig.maxHandOffs &&
+        (size < _handOffMinBytes ||
+            run.inFlight.values.where((s) => s >= _handOffMinBytes).length <
+                PhoneBackupConfig.maxLargeHandOffs);
+    if (!hasRoom()) {
+      final last = run.lastHandOffCheck;
+      if (last == null || last.elapsed >= _handOffCheckEvery) {
+        run.lastHandOffCheck = Stopwatch()..start();
+        await _collectHandOffs(run);
+      }
+      if (!hasRoom()) return false;
+    }
+    run.inFlight[id] = size;
+    return true;
+  }
+
+  /// With the app open, waits for the ordinary photos this run handed over,
+  /// so they show as backed up without another run (#5568). Gives up once
+  /// nothing has finished for a while, and for a new run asked for meanwhile.
+  /// Large files are left to the next run, as they can take hours.
+  ///
+  /// A copy of a photo that was being sent is settled here too: once those
+  /// bytes landed it is recorded, and if they did not it is sent.
+  Future<void> _awaitHandOffs(_Run run) async {
+    bool isWaiting() => run.ownHandOffs.any(
+      (id) => (run.inFlight[id] ?? _handOffMinBytes) < _handOffMinBytes,
+    );
+    if (!isWaiting() && run.copies.isEmpty) return;
+    _isAwaitingHandOffs = true;
+    try {
+      var idle = 0;
+      while (isWaiting() &&
+          !_shouldStop(run) &&
+          !_runAgain &&
+          idle < PhoneBackupConfig.maxIdleHandOffChecks) {
+        await Future<void>.delayed(_handOffCheckEvery);
+        final before = run.inFlight.length;
+        await _collectHandOffs(run);
+        idle = run.inFlight.length < before ? 0 : idle + 1;
+      }
+      if (!_isCurrentAccount(run.account.key)) return;
+      _handedOff.removeWhere(
+        (id) => !run.inFlight.keys.any((key) => _assetOf(key) == id),
+      );
+      for (final copy in run.copies) {
+        if (_shouldStop(run) || _runAgain) break;
+        await _uploadAsset(run, copy);
+      }
+    } finally {
+      _isAwaitingHandOffs = false;
+    }
   }
 
   /// Marks the key of a session that lands in the shared library (#4181), so
@@ -1906,6 +1998,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         }
         var path = run.settled[expected.sha256];
         if (path == null) {
+          // The phone's uploader is sending these same bytes for another
+          // copy, handed over by this run or an earlier one.
+          if (run.inFlight.keys.any((id) => _hashOf(id) == expected.sha256)) {
+            throw const _CopyInFlight();
+          }
           // Edited between the hash and now: the next run hashes it again.
           if (file.source.size != expected.size) {
             throw const _FileFailed(
@@ -1918,7 +2015,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           try {
             path = await _uploadFile(
               run,
-              handOff: _canHandOff(asset, file) ? (asset, file) : null,
+              handOff: _canHandOff(run, asset, file) ? (asset, file) : null,
               source: file.source,
               fileName: switch (file.part) {
                 PhoneBackupFile.livePart when group != null => group.names.last,
@@ -1961,6 +2058,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       // The phone's uploader has it now; a later run records where it landed.
       run.consecutiveUnreachable = 0;
       if (_isCurrentAccount(run.account.key)) _handedOff.add(asset.id);
+    } on _CopyInFlight {
+      // Settled once the other copy has landed, at the latest by a later run.
+      run.consecutiveUnreachable = 0;
+      if (!run.copies.contains(hashed) && hashed.downloaded == null) {
+        run.copies.add(hashed);
+      }
     } on _Unreachable catch (e) {
       debugPrint('[phone_backup_controller.dart] ${asset.id} left: $e');
       run.unreachable = true;
@@ -2067,14 +2170,14 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Whether [file] goes to the phone's background uploader rather than
-  /// through the app (#4164): a large file the app holds a copy of, on a
-  /// phone that has one. Never a Live Photo's, whose video has to take the
-  /// name its still landed under.
-  bool _canHandOff(PhoneBackupAsset asset, PhoneBackupFile file) =>
+  /// through the app (#4164, #5568): one the app holds a copy of, large
+  /// enough for [run], on a phone that has one. Never a Live Photo's, whose
+  /// video has to take the name its still landed under.
+  bool _canHandOff(_Run run, PhoneBackupAsset asset, PhoneBackupFile file) =>
       _background.canHandOff &&
       !asset.isLivePhoto &&
       file.path != null &&
-      file.source.size >= _handOffMinBytes;
+      file.source.size >= run.handOffMinBytes;
 
   /// `<home>/Phone backup/<phone name>/<YYYY>/<MM>`, from when the photo
   /// was taken. The shared library takes the home's place in a run that
@@ -2215,28 +2318,33 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
       run.sessions.write(record);
-      if (handOff != null &&
-          run.handOffs < PhoneBackupConfig.maxHandOffs &&
-          await _background.handOff(
-            id: fileKey,
-            sessionId: record.sessionId,
-            path: handOff.$2.path!,
-            offset: record.offset,
-            total: total,
-            wifiOnly: _settings.wifiOnly,
-            tag: {
-              ..._entry(
-                handOff.$1,
-                handOff.$2.part,
-                expected,
-                path: '',
-                serial: run.serial,
-              ).toJson(),
-              'account': run.account.key,
-            },
-          )) {
-        run.handOffs++;
-        throw const _HandedOff();
+      if (handOff != null && await _reserveHandOff(run, fileKey, total)) {
+        final isTaken = await _background.handOff(
+          id: fileKey,
+          sessionId: record.sessionId,
+          path: handOff.$2.path!,
+          offset: record.offset,
+          total: total,
+          wifiOnly: _settings.wifiOnly,
+          minFreeBytes: total < _handOffMinBytes
+              ? PhoneBackupConfig.handOffMinFreeBytes
+              : 0,
+          tag: {
+            ..._entry(
+              handOff.$1,
+              handOff.$2.part,
+              expected,
+              path: '',
+              serial: run.serial,
+            ).toJson(),
+            'account': run.account.key,
+          },
+        );
+        if (isTaken) {
+          run.ownHandOffs.add(fileKey);
+          throw const _HandedOff();
+        }
+        run.inFlight.remove(fileKey);
       }
       final accepted = await _sendChunks(run, record, source);
       run.sessions.remove(fileKey);
@@ -2442,6 +2550,7 @@ class _Run {
     required this.ledger,
     required this.sessions,
     required this.partial,
+    required this.handOffMinBytes,
     required this.isLowOnSpace,
   });
 
@@ -2497,8 +2606,21 @@ class _Run {
   /// Set once the run should take no more work.
   bool stopped = false;
 
-  /// How many files this run gave the phone's background uploader.
-  int handOffs = 0;
+  /// The smallest file this run gives the phone's background uploader.
+  final int handOffMinBytes;
+
+  /// The size of each file with the background uploader, by the id it was
+  /// handed over under, whichever run did.
+  final Map<String, int> inFlight = {};
+
+  /// The ids this run handed over.
+  final Set<String> ownHandOffs = {};
+
+  /// Assets whose bytes the background uploader is sending for another copy.
+  final List<_Hashed> copies = [];
+
+  /// Since this run last asked a full uploader what it had finished.
+  Stopwatch? lastHandOffCheck;
 
   /// Set once the Quark showed it cannot date files now, so the run asks it
   /// to date nothing more.
@@ -2532,6 +2654,12 @@ class _FileFailed implements Exception {
 
   @override
   String toString() => detail;
+}
+
+/// The phone's background uploader is already sending the same bytes for
+/// another copy of the photo.
+class _CopyInFlight implements Exception {
+  const _CopyInFlight();
 }
 
 /// The file went to the phone's background uploader (#4164).
