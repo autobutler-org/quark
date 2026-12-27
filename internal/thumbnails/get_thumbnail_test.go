@@ -1,4 +1,5 @@
 // cspell:words prores
+// cspell:words thumbversionutil
 
 package thumbnails_test
 
@@ -9,9 +10,11 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -21,12 +24,16 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/thumbnails"
+	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
 )
 
 // newThumbnailEngine builds the thumbnails router over a temp HOME, so the
@@ -426,5 +433,447 @@ func TestGetThumbnail_ClientRenderReason(t *testing.T) {
 		if body.Reason != reason {
 			t.Errorf("%s: reason = %q, want %q (%s)", name, body.Reason, reason, body.Error)
 		}
+	}
+}
+
+// orientedJPEG is a w x h JPEG, red on its left half and blue on its right,
+// tagged with EXIF orientation 6: displayed upright it is h x w, red on top.
+func orientedJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			c := color.RGBA{B: 255, A: 255}
+			if x < w/2 {
+				c = color.RGBA{R: 255, A: 255}
+			}
+			img.Set(x, y, c)
+		}
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	// A little-endian TIFF header whose one IFD0 entry is Orientation = 6.
+	var tiff bytes.Buffer
+	tiff.WriteString("II")
+	for _, v := range []any{uint16(42), uint32(8), uint16(1), uint16(0x0112), uint16(3), uint32(1), uint16(6), uint16(0), uint32(0)} {
+		_ = binary.Write(&tiff, binary.LittleEndian, v)
+	}
+	payload := append([]byte("Exif\x00\x00"), tiff.Bytes()...)
+	app1 := binary.BigEndian.AppendUint16([]byte{0xFF, 0xE1}, uint16(len(payload)+2))
+	body := encoded.Bytes()
+	out := append([]byte{}, body[:2]...)
+	out = append(out, append(app1, payload...)...)
+	return append(out, body[2:]...)
+}
+
+// TestGetThumbnail_Preview: size=preview is the whole photo, uncropped and
+// upright, its long edge scaled down to 2048, served as a JPEG; a photo
+// already smaller is not scaled up, and a PNG's preview is a JPEG too. The
+// user's rotation is left to the viewer, as it is for the original, and a
+// versioned preview URL is immutable like the grid tiers (#4220).
+func TestGetThumbnail_Preview(t *testing.T) {
+	engine, dir, database := newThumbnailEngine(t, true)
+	if err := database.Queries.UpsertPhotoRotation(context.Background(), db.UpsertPhotoRotationParams{
+		RelPath: "big.jpg", RotationQuarters: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	big := filepath.Join(dir, "big.jpg")
+	if err := os.WriteFile(big, orientedJPEG(t, 3000, 1000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "red.png"), pngBytes(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	decode := func(path string) image.Image {
+		t.Helper()
+		w := get(engine, path)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: got %d: %s", path, w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+			t.Errorf("GET %s: Content-Type = %q, want image/jpeg", path, ct)
+		}
+		img, err := jpeg.Decode(w.Body)
+		if err != nil {
+			t.Fatalf("GET %s: body is not a JPEG: %v", path, err)
+		}
+		return img
+	}
+
+	preview := decode("/api/v1/thumbnails/big.jpg?size=preview")
+	b := preview.Bounds()
+	if b.Dy() != 2048 || b.Dx() < 682 || b.Dx() > 683 {
+		t.Fatalf("preview of an EXIF-rotated 3000x1000 photo the user turned a quarter is %dx%d, want about 683x2048: EXIF applied, the user's rotation not", b.Dx(), b.Dy())
+	}
+	red := func(x, y int) bool { r, _, bl, _ := preview.At(x, y).RGBA(); return r > bl }
+	if !red(b.Dx()/2, b.Dy()/8) || red(b.Dx()/2, b.Dy()*7/8) {
+		t.Error("preview is not upright: want red on top and blue below")
+	}
+
+	if small := decode("/api/v1/thumbnails/red.png?size=preview").Bounds(); small.Dx() != 32 || small.Dy() != 32 {
+		t.Errorf("preview of a 32x32 PNG is %dx%d, want it left at 32x32", small.Dx(), small.Dy())
+	}
+
+	// The grid tier of the same photo is still its cropped square.
+	if sq := decode("/api/v1/thumbnails/big.jpg?size=lg").Bounds(); sq.Dx() != 400 || sq.Dy() != 400 {
+		t.Errorf("lg tier is %dx%d, want 400x400", sq.Dx(), sq.Dy())
+	}
+
+	info, err := os.Stat(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := get(engine, fmt.Sprintf("/api/v1/thumbnails/big.jpg?size=preview&v=%d.1", info.ModTime().Unix()))
+	if got := w.Header().Get("Cache-Control"); got != photos.Immutable {
+		t.Errorf("versioned preview: Cache-Control = %q, want %q", got, photos.Immutable)
+	}
+}
+
+// TestGetThumbnail_VersionedIsImmutable: a thumbnail URL whose v names the
+// photo's current version, <mtime>.<rotation>, is cacheable as immutable and
+// private; one without v, or with a stale v, is answered exactly as before:
+// no-cache, revalidated by ETag (#4217).
+func TestGetThumbnail_VersionedIsImmutable(t *testing.T) {
+	engine, dir, database := newThumbnailEngine(t, true)
+	path := filepath.Join(dir, "red.png")
+	if err := os.WriteFile(path, pngBytes(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mtime := info.ModTime().Unix()
+	url := func(v string) string {
+		if v == "" {
+			return "/api/v1/thumbnails/red.png?size=sm"
+		}
+		return "/api/v1/thumbnails/red.png?size=sm&v=" + v
+	}
+
+	cases := []struct {
+		name, v, want string
+	}{
+		{"unversioned", "", "no-cache"},
+		{"current", fmt.Sprintf("%d.0", mtime), photos.Immutable},
+		{"stale mtime", fmt.Sprintf("%d.0", mtime-60), "no-cache"},
+		{"stale rotation", fmt.Sprintf("%d.1", mtime), "no-cache"},
+	}
+	for _, tc := range cases {
+		w := get(engine, url(tc.v))
+		expectSmallPNG(t, w)
+		if got := w.Header().Get("Cache-Control"); got != tc.want {
+			t.Errorf("%s: Cache-Control = %q, want %q", tc.name, got, tc.want)
+		}
+		if w.Header().Get("ETag") == "" {
+			t.Errorf("%s: no ETag", tc.name)
+		}
+	}
+	if photos.Immutable != "private, max-age=31536000, immutable" {
+		t.Errorf("Immutable = %q: a shared cache must never store a thumbnail", photos.Immutable)
+	}
+
+	// An unversioned revalidation still gets its 304.
+	first := get(engine, url(""))
+	req := httptest.NewRequest(http.MethodGet, url(""), nil)
+	req.Header.Set("If-None-Match", first.Header().Get("ETag"))
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+	if w.Code != http.StatusNotModified || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("revalidation = %d %q, want 304 no-cache", w.Code, w.Header().Get("Cache-Control"))
+	}
+
+	// A rotation moves the version: the old v goes stale, the new one is current.
+	if err := database.Queries.UpsertPhotoRotation(context.Background(), db.UpsertPhotoRotationParams{
+		RelPath: "red.png", RotationQuarters: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(engine, url(fmt.Sprintf("%d.0", mtime))).Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("pre-rotation v after rotating: Cache-Control = %q, want no-cache", got)
+	}
+	if got := get(engine, url(fmt.Sprintf("%d.1", mtime))).Header().Get("Cache-Control"); got != photos.Immutable {
+		t.Errorf("rotated v: Cache-Control = %q, want immutable", got)
+	}
+}
+
+// TestGetThumbnail_ArchiveEntryNeverImmutable: an archive entry has no version
+// a client could name, so even a v gets no-cache.
+func TestGetThumbnail_ArchiveEntryNeverImmutable(t *testing.T) {
+	engine, dir, _ := newThumbnailEngine(t, true)
+	writeZipWithPNG(t, dir)
+	w := get(engine, "/api/v1/thumbnails/photos.zip/pics/red.png?size=sm&v=0.0")
+	expectSmallPNG(t, w)
+	if got := w.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", got)
+	}
+}
+
+// solidJPEG is a w×h JPEG of one color.
+func solidJPEG(t *testing.T, w, h int, c color.Color) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// centerIsRed decodes a served JPEG and reports whether its middle pixel is
+// red rather than the still's white.
+func centerIsRed(t *testing.T, body []byte) bool {
+	t.Helper()
+	img, err := jpeg.Decode(bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("not a JPEG: %v", err)
+	}
+	b := img.Bounds()
+	r, g, _, _ := img.At(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2).RGBA()
+	return r > 0xc000 && g < 0x4000
+}
+
+// TestGetThumbnail_KeyFrame: a Live Photo given a key photo shows that frame
+// in every size, the preview included, and its version names the choice, so
+// a thumbnail cached as immutable before the choice is revalidated (#4159).
+func TestGetThumbnail_KeyFrame(t *testing.T) {
+	engine, dir, database := newThumbnailEngine(t, true)
+	path := filepath.Join(dir, "IMG_1.jpg")
+	if err := os.WriteFile(path, solidJPEG(t, 64, 48, color.White), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mtime := info.ModTime().Unix()
+	url := func(size, v string) string {
+		return fmt.Sprintf("/api/v1/thumbnails/IMG_1.jpg?size=%s&v=%s", size, v)
+	}
+	still := fmt.Sprintf("%d.0", mtime)
+
+	w := get(engine, url("sm", still))
+	if w.Code != 200 || centerIsRed(t, w.Body.Bytes()) {
+		t.Fatalf("before a key photo: %d, want the white still", w.Code)
+	}
+
+	owner, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: "owner", PasswordHash: "h", RecoveryPhraseHash: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := photos.SaveKeyFrame(photos.SaveKeyFrameParams{
+		Ctx: context.Background(), DB: database.Db, UserID: owner.ID, RelPath: "IMG_1.jpg",
+		OffsetMs: 800, Shared: true, Image: bytes.NewReader(solidJPEG(t, 64, 48, color.RGBA{R: 255, A: 255})),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyed := photos.Version(info.ModTime(), 0, saved.Version)
+
+	for _, size := range []string{"sm", "lg", "preview"} {
+		w := get(engine, url(size, keyed))
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", size, w.Code, w.Body.String())
+		}
+		if !centerIsRed(t, w.Body.Bytes()) {
+			t.Errorf("%s: shows the still, want the key photo", size)
+		}
+		if got := w.Header().Get("Cache-Control"); got != photos.Immutable {
+			t.Errorf("%s with the key photo's version: Cache-Control = %q, want immutable", size, got)
+		}
+	}
+	if got := get(engine, url("sm", still)).Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("the still's version after a key photo: Cache-Control = %q, want no-cache", got)
+	}
+
+	// Reset to original puts the still back.
+	if err := photos.ResetKeyFrame(photos.ResetKeyFrameParams{
+		Ctx: context.Background(), DB: database.Db, UserID: owner.ID, RelPath: "IMG_1.jpg", Shared: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w = get(engine, url("sm", still))
+	if centerIsRed(t, w.Body.Bytes()) {
+		t.Error("after a reset: shows the key photo, want the still")
+	}
+	if got := w.Header().Get("Cache-Control"); got != photos.Immutable {
+		t.Errorf("the still's version after a reset: Cache-Control = %q, want immutable", got)
+	}
+}
+
+// rawWithPreview is a TIFF-shaped camera RAW whose IFD0 carries orientation
+// and points at jpg, the way a CR2 or NEF keeps its preview.
+func rawWithPreview(jpg []byte, orientation uint16) []byte {
+	le := binary.LittleEndian
+	b := []byte("II*\x00\x08\x00\x00\x00")
+	b = le.AppendUint16(b, 3)
+	jpegAt := uint32(len(b) + 3*12 + 4)
+	for _, e := range [][3]uint32{{0x0112, 3, uint32(orientation)}, {0x0201, 4, jpegAt}, {0x0202, 4, uint32(len(jpg))}} {
+		b = le.AppendUint16(b, uint16(e[0]))
+		b = le.AppendUint16(b, uint16(e[1]))
+		b = le.AppendUint32(b, 1)
+		b = le.AppendUint32(b, e[2])
+	}
+	b = le.AppendUint32(b, 0)
+	return append(b, jpg...)
+}
+
+// With nothing on PATH, a camera RAW gets its thumbnail from the preview it
+// carries (#4198), and one with no preview still gets none.
+func TestGetThumbnail_RawWithoutTools(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	engine, dir, _ := newThumbnailEngine(t, true)
+	for name, data := range map[string][]byte{
+		"photo.cr2": rawWithPreview(jpegOf(t, 160, 120), 6),
+		"bare.nef":  []byte("a RAW with no preview in it at all"),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expectJPEG(t, get(engine, "/api/v1/thumbnails/photo.cr2?size=sm"), 96, 96)
+	if w := get(engine, "/api/v1/thumbnails/bare.nef?size=sm"); w.Code == http.StatusOK {
+		t.Errorf("bare.nef: got 200, want no thumbnail")
+	}
+}
+
+// TestGetThumbnail_RetryContract pins the response a client uses to decide
+// whether to retry: only a temporarily busy thumbnail carries Retry-After.
+func TestGetThumbnail_RetryContract(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		source     []byte
+		status     int
+		retryAfter string
+		busy       bool
+	}{
+		{name: "missing", status: http.StatusNotFound},
+		{name: "corrupt", source: []byte("not a PNG"), status: http.StatusInternalServerError},
+		{name: "busy", source: pngBytes(t), status: http.StatusServiceUnavailable, retryAfter: "5", busy: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			registry, fsys := testkit.NewMemRegistry(t)
+			if tt.source != nil {
+				if err := fsys.Write(context.Background(), "photo.png", bytes.NewReader(tt.source), vfs.WriteOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			deps := thumbnails.Deps{
+				Database:    dbtest.NewDB(t),
+				VFSRegistry: registry,
+			}
+			if tt.busy {
+				sem := iosemutil.NewWithConcurrency(1)
+				if !sem.AcquireDefault(context.Background()) {
+					t.Fatal("failed to occupy IO semaphore")
+				}
+				t.Cleanup(sem.Release)
+				deps.IOSemaphore = sem
+			}
+
+			engine := testkit.NewTestEngine(
+				testkit.WithSystemPrincipal(),
+				testkit.WithRouter(thumbnails.NewRouter(deps)),
+			)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/thumbnails/photo.png", nil)
+			if tt.busy {
+				ctx, cancel := context.WithCancel(req.Context())
+				cancel()
+				req = req.WithContext(ctx)
+			}
+			w := httptest.NewRecorder()
+			engine.ServeHTTP(w, req)
+			if w.Code != tt.status {
+				t.Fatalf("status = %d, want %d: %s", w.Code, tt.status, w.Body.String())
+			}
+			if got := w.Header().Get("Retry-After"); got != tt.retryAfter {
+				t.Errorf("Retry-After = %q, want %q", got, tt.retryAfter)
+			}
+		})
+	}
+}
+
+// TestGetThumbnail_PathEscapingFilesDir asks for an image that sits next to the
+// files directory rather than inside it. The fallback path must refuse it with
+// 404 instead of generating a thumbnail from outside the files directory.
+func TestGetThumbnail_PathEscapingFilesDir(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	filesDir, err := storageutil.GetFilesDir()
+	if err != nil {
+		t.Fatalf("failed to resolve files dir: %v", err)
+	}
+	for _, name := range []string{"secret.jpg", "secret.mp4"} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(filesDir), name), []byte("not in files"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	svc := storageutil.NewStorageService(testkit.StaticDetector{})
+	registry := vfs.NewRegistry()
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
+		t.Fatal(err)
+	}
+	engine := testkit.NewTestEngine(
+		testkit.WithMiddleware(gin.Recovery()),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(thumbnails.NewRouter(thumbnails.Deps{
+			Storage:     svc,
+			VFSRegistry: registry,
+		})),
+	)
+
+	for _, path := range []string{
+		"/api/v1/thumbnails/../secret.jpg",
+		"/api/v1/thumbnails/../secret.jpg?serial=unknown",
+		"/api/v1/thumbnails/../secret.mp4",
+		"/api/v1/thumbnails/%2e%2e/secret.jpg",
+	} {
+		t.Run(path, func(t *testing.T) {
+			w := testkit.DoGet(engine, path)
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("GET %s = %d, want 404: %s", path, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+// A TIFF and a BMP each get a thumbnail, now that Files asks for one (#4199).
+func TestGetThumbnail_TIFFAndBMP(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 40, 30))
+	src.Set(5, 5, color.RGBA{G: 255, A: 255})
+	encoders := map[string]func(*bytes.Buffer) error{
+		"scan.tif":  func(b *bytes.Buffer) error { return tiff.Encode(b, src, &tiff.Options{Compression: tiff.Deflate}) },
+		"scan.tiff": func(b *bytes.Buffer) error { return tiff.Encode(b, src, nil) },
+		"paint.bmp": func(b *bytes.Buffer) error { return bmp.Encode(b, src) },
+	}
+	for name, encode := range encoders {
+		t.Run(name, func(t *testing.T) {
+			engine, dir, _ := newThumbnailEngine(t, true)
+			var buf bytes.Buffer
+			if err := encode(&buf); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w := get(engine, "/api/v1/thumbnails/"+name+"?size=sm")
+			if w.Code != 200 {
+				t.Fatalf("got %d: %s", w.Code, w.Body.String())
+			}
+			if _, _, err := image.Decode(w.Body); err != nil {
+				t.Errorf("body is not an image: %v", err)
+			}
+		})
 	}
 }

@@ -1,5 +1,7 @@
 package server
 
+// cspell:ignore OEBPS rootfile rootfiles moby unindexed
+
 import (
 	"archive/zip"
 	"bytes"
@@ -16,7 +18,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
@@ -653,4 +657,204 @@ func minimalDocxBytes(t *testing.T) []byte {
 			strings.Repeat("Hello Quark ", 2) +
 			`</w:t></w:r></w:p></w:body></w:document>`),
 	})
+}
+
+// coverEPUB is an EPUB whose package names cover.jpg, holding cover, as its
+// cover image.
+func coverEPUB(t *testing.T, cover []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, part := range [][2]string{
+		{"mimetype", "application/epub+zip"},
+		{"META-INF/container.xml", `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`},
+		{"OEBPS/content.opf", `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Moby-Dick</dc:title></metadata><manifest><item id="cov" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/></manifest><spine/></package>`},
+		{"OEBPS/cover.jpg", string(cover)},
+	} {
+		w, err := zw.Create(part[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(part[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// TestAppGrants_BookCovers: an account granted only Books gets the covers of
+// the books it can read (#4888, #4121), uploads a PDF's first page, and is
+// refused every other kind of thumbnail; an account granted only Photos is
+// refused a book's cover.
+func TestAppGrants_BookCovers(t *testing.T) {
+	h := newAppGrantHarness(t)
+	booksOnly := h.account(t, "books-user", false, []string{authutil.AppBooks})
+	photosOnly := h.account(t, "photos-user", false, []string{authutil.AppPhotos})
+
+	writeFixtureFile(t, filepath.Join(h.filesDir, "shared", "moby.epub"), coverEPUB(t, tinyJPEGBytes(t)))
+	writeFixtureFile(t, filepath.Join(h.filesDir, "shared", "paper.pdf"), []byte("%PDF-1.7 not much of one"))
+	writeFixtureFile(t, filepath.Join(h.filesDir, "private", "secret.epub"), coverEPUB(t, tinyJPEGBytes(t)))
+	for _, rel := range []string{"shared/moby.epub", "shared/paper.pdf", "private/secret.epub"} {
+		if _, err := books.IndexBook(context.Background(), h.database.Db, h.filesVFS, "", rel); err != nil {
+			t.Fatalf("index %s: %v", rel, err)
+		}
+	}
+
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/moby.epub?size=sm", booksOnly.token, nil); w.Code != http.StatusOK {
+		t.Errorf("books GET EPUB cover = %d, want 200; body = %s", w.Code, w.Body.String())
+	}
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/private/secret.epub?size=sm", booksOnly.token, nil); w.Code != http.StatusNotFound {
+		t.Errorf("books GET unreadable EPUB cover = %d, want 404", w.Code)
+	}
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/paper.pdf?size=sm", booksOnly.token, nil); w.Code != http.StatusNotFound {
+		t.Errorf("books GET unrendered PDF cover = %d, want 404", w.Code)
+	}
+	if w := h.doMultipart(http.MethodPut, "/api/v1/thumbnails/shared/paper.pdf", booksOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)); w.Code != http.StatusNoContent {
+		t.Fatalf("books PUT PDF cover = %d, want 204; body = %s", w.Code, w.Body.String())
+	}
+	if w := h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/paper.pdf?size=sm", booksOnly.token, nil); w.Code != http.StatusOK {
+		t.Errorf("books GET rendered PDF cover = %d, want 200; body = %s", w.Code, w.Body.String())
+	}
+
+	assertAppRefused(t, "books GET photo thumbnail", h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/photo.jpg?size=sm", booksOnly.token, nil))
+	assertAppRefused(t, "photos GET EPUB cover", h.doJSON(http.MethodGet, "/api/v1/thumbnails/shared/moby.epub?size=sm", photosOnly.token, nil))
+	assertAppRefused(t, "photos PUT PDF cover", h.doMultipart(http.MethodPut, "/api/v1/thumbnails/shared/paper.pdf", photosOnly.token, "thumbnail", "thumb.jpg", tinyJPEGBytes(t)))
+}
+
+// TestAppGrants_MusicVideosFeeds pins what each of the three opens on its own
+// (#5325): Music and Videos play their files without Files and reach nothing
+// else, and only Feeds opens the Feeds API.
+func TestAppGrants_MusicVideosFeeds(t *testing.T) {
+	h := newAppGrantHarness(t)
+	writeFixtureFile(t, filepath.Join(h.filesDir, "shared", "clip.mp4"), []byte("not-a-video"))
+
+	const (
+		song       = "/api/v1/files/download?filePath=shared/song.mp3"
+		clip       = "/api/v1/files/download?filePath=shared/clip.mp4"
+		note       = "/api/v1/files/download?filePath=shared/note.docx"
+		listing    = "/api/v1/files"
+		archive    = "/api/v1/files/download-archive-file?filePath=shared/bundle.zip&entryPath=entry.jpg"
+		tracks     = "/api/v1/music/tracks"
+		songCover  = "/api/v1/thumbnails/shared/song.mp3"
+		clipCover  = "/api/v1/thumbnails/shared/clip.mp4"
+		photoCover = "/api/v1/thumbnails/shared/photo.jpg"
+		formats    = "/api/v1/videos/transcode/formats"
+		theater    = "/api/v1/playback/theater"
+		feedList   = "/api/v1/feeds"
+	)
+	all := []string{song, clip, note, listing, archive, tracks, songCover, clipCover, photoCover, formats, theater, feedList}
+	for _, tc := range []struct {
+		app   string
+		opens []string
+	}{
+		{authutil.AppMusic, []string{song, tracks, songCover, theater}},
+		{authutil.AppVideos, []string{clip, clipCover, formats, theater}},
+		{authutil.AppFeeds, []string{feedList}},
+		{authutil.AppFiles, []string{song, clip, note, listing, archive, tracks, songCover, clipCover, photoCover, formats, theater}},
+		{authutil.AppChat, nil},
+	} {
+		t.Run(tc.app, func(t *testing.T) {
+			account := h.account(t, "only-"+tc.app, false, []string{tc.app})
+			opens := make(map[string]bool, len(tc.opens))
+			for _, target := range tc.opens {
+				opens[target] = true
+			}
+			for _, target := range all {
+				w := h.doJSON(http.MethodGet, target, account.token, nil)
+				if !opens[target] {
+					assertAppRefused(t, "GET "+target, w)
+				} else if w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized {
+					t.Errorf("GET %s = %d, want past the app gate; body = %s", target, w.Code, w.Body.String())
+				}
+			}
+			assertAppRefusedUnlessFiles(t, h, tc.app, account)
+		})
+	}
+}
+
+// assertAppRefusedUnlessFiles checks that playing media never lets an account
+// change it: deleting a file needs Files.
+func assertAppRefusedUnlessFiles(t *testing.T, h *appGrantHarness, app string, account appGrantAccount) {
+	t.Helper()
+	if app == authutil.AppFiles {
+		return
+	}
+	assertAppRefused(t, "upload", h.doMultipart(http.MethodPost, "/api/v1/files/upload/shared", account.token, "files", "new.mp3", []byte("hi")))
+}
+
+// TestNotifications_FeedEntriesNeedTheFeedsApp keeps the bell from linking to
+// an app the account cannot open (#5325).
+func TestNotifications_FeedEntriesNeedTheFeedsApp(t *testing.T) {
+	h := newAppGrantHarness(t)
+	for app, want := range map[string]bool{authutil.AppFeeds: true, authutil.AppChat: false} {
+		account := h.account(t, "notified-"+app, false, []string{app})
+		if _, err := h.database.Queries.CreateFeedNotificationBatch(context.Background(), db.CreateFeedNotificationBatchParams{
+			UserID: account.id, Mode: "all", EntryCount: 2, FeedCount: 1, CreatedAt: time.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		w := h.doJSON(http.MethodGet, "/api/v1/notifications", account.token, nil)
+		if got := strings.Contains(w.Body.String(), "feed_new_entries"); w.Code != http.StatusOK || got != want {
+			t.Errorf("%s: GET /notifications = %d, has feed_new_entries %v, want %v; body = %s", app, w.Code, got, want, w.Body.String())
+		}
+	}
+}
+
+// TestDisplaySession_MusicIsReadOnly: a photo frame's display session browses
+// its account's music library, streams the tracks and fetches their covers
+// (#5463), but still cannot read documents, SVGs or the trash, nor change the
+// library.
+func TestDisplaySession_MusicIsReadOnly(t *testing.T) {
+	h := newAppGrantHarness(t)
+	writeFixtureFile(t, filepath.Join(h.filesDir, "shared", "drawing.svg"), []byte("<svg/>"))
+	owner := h.account(t, "frame-owner", false, []string{authutil.AppMusic, authutil.AppPhotos})
+	display, err := authutil.NewDisplaySession(context.Background(), h.database.Queries, owner.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{
+		"/api/v1/music/tracks",
+		"/api/v1/music/albums",
+		"/api/v1/music/artists",
+		"/api/v1/music/playlists",
+		"/api/v1/files/download?filePath=shared/song.mp3",
+	} {
+		if w := h.doJSON(http.MethodGet, target, display, nil); w.Code != http.StatusOK {
+			t.Errorf("display GET %s = %d, want 200; body = %s", target, w.Code, w.Body.String())
+		}
+	}
+	// These answer for the file or playlist named, so only the gate is pinned.
+	for _, target := range []string{
+		"/api/v1/music/playlists/missing",
+		"/api/v1/music/gain?relPath=shared/song.mp3",
+		"/api/v1/thumbnails/shared/song.mp3",
+	} {
+		if w := h.doJSON(http.MethodGet, target, display, nil); w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized {
+			t.Errorf("display GET %s = %d, want past the display gate; body = %s", target, w.Code, w.Body.String())
+		}
+	}
+
+	refused := []struct{ method, target string }{
+		{http.MethodGet, "/api/v1/files/download?filePath=shared/note.docx"},
+		{http.MethodGet, "/api/v1/files/download?filePath=shared/drawing.svg"},
+		{http.MethodGet, "/api/v1/files/download?filePath=.trash/song.mp3/song.mp3"},
+		{http.MethodGet, "/api/v1/thumbnails/shared/note.docx"},
+		{http.MethodGet, "/api/v1/thumbnails/shared/drawing.svg"},
+		{http.MethodGet, "/api/v1/thumbnails/.trash/song.mp3/song.mp3"},
+		{http.MethodPost, "/api/v1/music/playlists"},
+		{http.MethodPut, "/api/v1/music/playlists/mix"},
+		{http.MethodDelete, "/api/v1/music/playlists/mix"},
+		{http.MethodPatch, "/api/v1/music/tags"},
+		{http.MethodPost, "/api/v1/music/rescan"},
+		{http.MethodPut, "/api/v1/music/now-playing"},
+	}
+	for _, r := range refused {
+		if w := h.doJSON(r.method, r.target, display, nil); w.Code != http.StatusForbidden {
+			t.Errorf("display %s %s = %d, want 403; body = %s", r.method, r.target, w.Code, w.Body.String())
+		}
+	}
 }
