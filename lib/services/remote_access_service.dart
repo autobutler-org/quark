@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/utils/connection_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show CustomDomainVerificationStatus;
@@ -51,6 +53,17 @@ class RemoteAccessStatus {
   /// The Quark's node on the tailnet, set alongside [household].
   final String? nodeName;
 
+  /// Whose connection service the Quark joins (#5656), or null from a Quark
+  /// too old to say.
+  final RemoteAccessMode? mode;
+
+  /// The connection service's address, or null from a Quark too old to say.
+  final String? controlUrl;
+
+  /// Where an admin signs the Quark in to a network of their own, while it
+  /// waits for that. Only an admin is told.
+  final String? authUrl;
+
   const RemoteAccessStatus({
     required this.enabled,
     this.available = true,
@@ -63,6 +76,9 @@ class RemoteAccessStatus {
     this.error,
     this.household,
     this.nodeName,
+    this.mode,
+    this.controlUrl,
+    this.authUrl,
   });
 
   factory RemoteAccessStatus.fromJson(Map<String, dynamic> json) =>
@@ -78,7 +94,36 @@ class RemoteAccessStatus {
         error: json['error'] as String?,
         household: json['household'] as String?,
         nodeName: json['nodeName'] as String?,
+        mode: RemoteAccessMode.parse(json['mode'] as String?),
+        controlUrl: _nonEmpty(json['controlUrl']),
+        authUrl: _nonEmpty(json['authUrl']),
       );
+
+  static String? _nonEmpty(Object? value) =>
+      value is String && value.isNotEmpty ? value : null;
+}
+
+/// Whose connection service a Quark joins for remote access (#5656), as
+/// `GET` and `PUT /api/v1/settings/remote-access` name it.
+enum RemoteAccessMode {
+  /// Autobutler's, the default.
+  autobutler('autobutler'),
+
+  /// A server someone else runs, which adds phones the way Autobutler's does.
+  customHeadscale('custom_headscale'),
+
+  /// A network the household already has. Its devices are added there, never
+  /// by the Quark.
+  customTailnet('custom_tailnet');
+
+  const RemoteAccessMode(this.wire);
+
+  /// The name in the API.
+  final String wire;
+
+  /// The mode the API calls [name], or null for a name this app does not know.
+  static RemoteAccessMode? parse(String? name) =>
+      values.where((mode) => mode.wire == name).firstOrNull;
 }
 
 /// What the Quark's remote-access node is doing, as
@@ -392,6 +437,61 @@ class RemoteAccessService with AuthenticatedService {
     throwUnlessOk(response, 'Failed to enable remote access');
     final json = jsonDecode(response.body) as Map<String, dynamic>;
     return RemoteAccessStatus.fromJson(json);
+  }
+
+  /// Moves the Quark to another connection service and turns remote access on
+  /// there (#5656). Every phone pairs again. Admin only.
+  ///
+  /// [authKey] joins with a key the service's owner made; the Quark hands it
+  /// on and never stores it. The error text is a diagnostic, so it stays in
+  /// the log: `Errors.connectionService` words the status.
+  ///
+  /// api: PUT /api/v1/settings/remote-access/config
+  static Future<RemoteAccessStatus> configure({
+    required RemoteAccessMode mode,
+    String? controlUrl,
+    String? provisioningUrl,
+    String? authKey,
+  }) async {
+    final uri = apiBaseUri.resolve(
+      '$apiBasePath/settings/remote-access/config',
+    );
+    final response = await instance.authenticatedPut(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(<String, dynamic>{
+        'mode': mode.wire,
+        'controlUrl': ?controlUrl,
+        'provisioningUrl': ?provisioningUrl,
+        'authKey': ?authKey,
+      }),
+    );
+    throwUnlessOk(
+      response,
+      'Failed to switch the connection service',
+      serverText: false,
+    );
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return RemoteAccessStatus.fromJson(json);
+  }
+
+  /// Whether the connection service at [controlUrl] answers this device at
+  /// all, so the app can tell a service that is gone from a Quark that is
+  /// switched off (#5660). Sends nothing about the user or the Quark. A
+  /// gateway error means whatever is in front of the service is all that is
+  /// left of it.
+  ///
+  /// api: none
+  static Future<bool> isServiceReachable(String controlUrl) async {
+    final base = controlUrl.replaceFirst(RegExp(r'/+$'), '');
+    try {
+      final response = await http
+          .get(Uri.parse('$base/health'))
+          .timeout(ConnectionConfig.remoteProbeTimeout);
+      return response.statusCode < 500;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// api: DELETE /api/v1/settings/remote-access

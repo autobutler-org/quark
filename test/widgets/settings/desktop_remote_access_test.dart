@@ -352,4 +352,36 @@ void main() {
 
 void _ignore(Object? _) {}
 
-void _nothing() {}
+void _nothing() {
+  // #5660: a desktop reaches such a Quark over its own network, node or not.
+  testWidgets('keeps the switch for a Quark on the household\'s own network', (
+    tester,
+  ) async {
+    await AppSettings.instance.addHost(
+      HostEntry(
+        name: 'Home',
+        hostAddress: 'https://quark.local',
+        ownTailnet: true,
+      ),
+    );
+    setViewport(tester, const Size(1280, 2400));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SettingsDeviceTab(
+            refreshIntervalSeconds: 15,
+            onRefreshIntervalChanged: _ignore,
+            demoMode: false,
+            onDemoModeChanged: _ignore,
+            onHostsChanged: _nothing,
+            runsOnDeviceNode: false,
+            thisPhone: Text('the switch'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('the switch'), findsOneWidget);
+    expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
+  });
+}

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/local_trust_pin_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,5 +112,65 @@ void main() {
       AppSettings.instance.pendingCertificateFor(home),
       certificateSha256(forged),
     );
+  });
+
+  group('a Quark on the household\'s own network (#5660)', () {
+    const direct = 'https://100.64.0.7:443';
+    final genuine = _FakeCertificate('genuine');
+    final forged = _FakeCertificate('forged');
+    final settings = AppSettings.instance;
+
+    setUp(() async {
+      await settings.setOwnTailnet(home, true);
+      await settings.setRemoteAddress(home, direct);
+    });
+
+    test('is never trusted on first use', () {
+      expect(settings.isOwnTailnetAddress(direct), isTrue);
+      expect(acceptsPinnedCertificate(genuine, direct), isFalse);
+      expect(
+        acceptsReportedPinnedCertificate(genuine, '100.64.0.7', 443),
+        isFalse,
+      );
+      expect(settings.pinnedCertificateFor(direct), isNull);
+    });
+
+    test('must present the certificate pinned at home', () async {
+      expect(acceptsPinnedCertificate(genuine, home), isTrue);
+      expect(
+        acceptsPinnedCertificate(genuine, 'wss://100.64.0.7/api/v1/events'),
+        isTrue,
+      );
+      expect(acceptsPinnedCertificate(forged, direct), isFalse);
+      expect(
+        acceptsReportedPinnedCertificate(forged, '100.64.0.7', 443),
+        isFalse,
+      );
+      expect(
+        settings.pinnedCertificateFor('$direct/upload'),
+        certificateSha256(genuine),
+      );
+      // Forgetting it at home does not leave the address unchecked.
+      await settings.forgetCertificate(home);
+      expect(acceptsPinnedCertificate(genuine, direct), isTrue);
+      expect(acceptsPinnedCertificate(forged, direct), isFalse);
+    });
+
+    test('is no such address once it leaves that network', () async {
+      expect(mediaNeedsLocalProxy(Uri.parse(direct)), isTrue);
+      await settings.setOwnTailnet(home, false);
+      expect(settings.isOwnTailnetAddress(direct), isFalse);
+      expect(mediaNeedsLocalProxy(Uri.parse(direct)), isFalse);
+      expect(settings.isOwnTailnetAddress('https://100.64.0.8'), isFalse);
+    });
+
+    test('survives a restart and a rename', () async {
+      final entry = settings.hosts.single;
+      expect(HostEntry.fromJson(entry.toJson()).ownTailnet, isTrue);
+      expect(
+        HostEntry(name: 'Home', hostAddress: home).toJson(),
+        isNot(contains('ownTailnet')),
+      );
+    });
   });
 }

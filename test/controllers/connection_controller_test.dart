@@ -40,6 +40,8 @@ void main() {
   late DateTime Function() clock;
   late List<String> backgroundStarts;
   late int backgroundStops;
+  late Set<String> silentServices;
+  late List<String> serviceProbes;
 
   const paired = PairedDevice(
     authKey: 'key',
@@ -92,10 +94,23 @@ void main() {
             name: current.name,
             hostAddress: h,
             remoteAddress: r,
+            ownTailnet: current.ownTailnet,
             household: current.household,
             nodeName: current.nodeName,
           );
         }
+      },
+      saveOwnTailnet: (h, ownTailnet) async {
+        host = HostEntry(
+          name: host!.name,
+          hostAddress: h,
+          remoteAddress: host!.remoteAddress,
+          ownTailnet: ownTailnet,
+        );
+      },
+      isServiceReachable: (controlUrl) async {
+        serviceProbes.add(controlUrl);
+        return !silentServices.contains(controlUrl);
       },
       saveSupportInfo: (h, household, nodeName) async {
         supportSaved.add((h, household, nodeName));
@@ -188,6 +203,8 @@ void main() {
     clock = DateTime.now;
     backgroundStarts = [];
     backgroundStops = 0;
+    silentServices = {};
+    serviceProbes = [];
   });
 
   void connectedAtHome() {
@@ -1680,6 +1697,235 @@ void main() {
       expect(backgroundStarts, isEmpty);
       expect(backgroundStops, 0);
       expect(c.mode, ConnectionMode.remote);
+    });
+  });
+
+  group('connection service (#5660)', () {
+    const oldService = 'https://old.example';
+    const newService = 'https://control.example';
+    const direct = 'https://100.64.0.7:443';
+
+    const oldPairing = StoredPairing(
+      authKey: 'old',
+      controlUrl: oldService,
+      quarkAddress: _remote,
+    );
+    const moved = RemoteAccessStatus(
+      enabled: true,
+      connected: true,
+      remoteUrl: _remote,
+      mode: RemoteAccessMode.customHeadscale,
+      controlUrl: newService,
+    );
+    const ownNetwork = RemoteAccessStatus(
+      enabled: true,
+      connected: true,
+      remoteUrl: direct,
+      mode: RemoteAccessMode.customTailnet,
+      controlUrl: 'https://controlplane.example',
+    );
+    HostEntry onOwnNetwork([String remote = direct]) => HostEntry(
+      name: 'Home',
+      hostAddress: _lan,
+      remoteAddress: remote,
+      ownTailnet: true,
+    );
+
+    test('at home a new one pairs again on the same address', () async {
+      answering = {_lan};
+      status = moved;
+      pairings[_lan] = oldPairing;
+      final c = build();
+      await c.check();
+      expect(enrolled.single.controlUrl, newService);
+      expect(pairings[_lan]!.controlUrl, newService);
+      expect(c.phoneRemoteAccess, PhoneRemoteAccess.ready);
+    });
+
+    test(
+      'the same one, or a Quark too old to say, keeps the pairing',
+      () async {
+        answering = {_lan};
+        pairings[_lan] = oldPairing;
+        final c = build();
+        for (final controlUrl in [oldService, null]) {
+          status = RemoteAccessStatus(
+            enabled: true,
+            connected: true,
+            remoteUrl: _remote,
+            controlUrl: controlUrl,
+          );
+          await c.check();
+        }
+        expect(pairCalls, 0);
+        expect(pairings[_lan], oldPairing);
+      },
+    );
+
+    test(
+      'away it is only offered, then pairs over the old connection',
+      () async {
+        answering = {_remote};
+        status = moved;
+        pairings[_lan] = oldPairing;
+        final c = build();
+        await c.check();
+        expect(c.mode, ConnectionMode.remote);
+        expect(c.remoteAccessUpdateReady, isTrue);
+        expect(pairCalls, 0);
+
+        expect(await c.updateRemoteAccess(), isNull);
+        expect(pairings[_lan]!.controlUrl, newService);
+        expect(c.remoteAccessUpdateReady, isFalse);
+        expect(c.mode, ConnectionMode.remote);
+      },
+    );
+
+    test('away nothing is offered while the service is the same', () async {
+      answering = {_remote};
+      status = moved;
+      pairings[_lan] = const StoredPairing(
+        authKey: 'key',
+        controlUrl: newService,
+        quarkAddress: _remote,
+      );
+      final c = build();
+      await c.check();
+      expect(c.remoteAccessUpdateReady, isFalse);
+      expect(await c.updateRemoteAccess(), isNull);
+      expect(pairCalls, 0);
+    });
+
+    test('an update that fails keeps the old pairing and says why', () async {
+      answering = {_remote};
+      status = moved;
+      pairings[_lan] = oldPairing;
+      enrollFailure = StateError('no');
+      final c = build();
+      await c.check();
+      expect(
+        await c.updateRemoteAccess(),
+        Errors.deviceRemoteAccessDidNotStart(),
+      );
+      expect(pairings[_lan], oldPairing);
+      expect(c.phoneRemoteAccess, PhoneRemoteAccess.ready);
+      expect(c.mode, ConnectionMode.remote);
+      expect(c.remoteAccessUpdateReady, isTrue);
+    });
+
+    test('a check during an update does not cancel it', () async {
+      answering = {_remote};
+      status = moved;
+      pairings[_lan] = oldPairing;
+      pairGate = Completer<void>();
+      final c = build();
+      await c.check();
+      final update = c.updateRemoteAccess();
+      await pumpEventQueue();
+      await c.check();
+      expect(c.isUpdatingRemoteAccess, isTrue);
+      pairGate!.complete();
+      expect(await update, isNull);
+      expect(pairings[_lan]!.controlUrl, newService);
+    });
+
+    test('a service silent for several checks is reported, once', () async {
+      pairings[_lan] = oldPairing;
+      silentServices = {oldService};
+      final c = build();
+      for (var i = 1; i <= ConnectionConfig.serviceUnreachableChecks; i++) {
+        expect(c.connectionServiceUnreachable, isFalse);
+        await c.check();
+        await pumpEventQueue();
+      }
+      expect(c.connectionServiceUnreachable, isTrue);
+
+      silentServices = {};
+      await c.check();
+      await pumpEventQueue();
+      expect(c.connectionServiceUnreachable, isFalse);
+    });
+
+    test('a service that answers is not blamed for a silent Quark', () async {
+      pairings[_lan] = oldPairing;
+      final c = build();
+      for (var i = 0; i <= ConnectionConfig.serviceUnreachableChecks; i++) {
+        await c.check();
+        await pumpEventQueue();
+      }
+      expect(serviceProbes, isNotEmpty);
+      expect(c.connectionServiceUnreachable, isFalse);
+    });
+
+    test('at home on an own network no phone is paired', () async {
+      answering = {_lan, direct};
+      status = ownNetwork;
+      pairings[_lan] = oldPairing;
+      final c = build();
+      await c.check();
+      expect(host!.ownTailnet, isTrue);
+      expect(host!.remoteAddress, direct);
+      expect(pairCalls, 0);
+      expect(pairings, isEmpty);
+      expect(forgotten, 1);
+      expect(c.phoneRemoteAccess, PhoneRemoteAccess.ready);
+      expect(c.phoneRemoteAccessDetail, isNull);
+
+      answering = {_lan};
+      await c.check();
+      expect(c.phoneRemoteAccessDetail, Errors.ownNetworkNeeded());
+    });
+
+    test('an own network still connecting drops the old address', () async {
+      answering = {_lan};
+      status = const RemoteAccessStatus(
+        enabled: true,
+        mode: RemoteAccessMode.customTailnet,
+      );
+      final c = build();
+      await c.check();
+      expect(host!.ownTailnet, isTrue);
+      expect(host!.remoteAddress, isNull);
+    });
+
+    test('an own network is reached directly, with no node', () async {
+      host = onOwnNetwork();
+      answering = {direct};
+      var proxied = 0;
+      final c = build(
+        hasOnDeviceNode: false,
+        embeddedProxy: (_, {String host = ''}) async {
+          proxied++;
+          return null;
+        },
+      );
+      await c.check();
+      expect(c.mode, ConnectionMode.remote);
+      expect(c.baseUrl, direct);
+      expect(proxied, 0);
+      expect((await c.testConnection()).remote, isTrue);
+    });
+
+    test('an own network is never used over plain http', () async {
+      const plain = 'http://100.64.0.7:80';
+      host = onOwnNetwork(plain);
+      answering = {plain};
+      final c = build();
+      await c.check();
+      expect(c.mode, ConnectionMode.offline);
+      expect(probed, [_lan]);
+      expect(c.offlineReason, Errors.ownNetworkNeeded());
+    });
+
+    test('a background run uses an own network without a node', () async {
+      host = onOwnNetwork();
+      answering = {direct};
+      final c = build();
+      await c.connectForRun();
+      expect(c.baseUrl, direct);
+      expect(backgroundStarts, isEmpty);
+      await c.endRun();
+      expect(backgroundStops, 0);
     });
   });
 }

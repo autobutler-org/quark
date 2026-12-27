@@ -56,4 +56,20 @@ void main() {
       expect(status.connected, isFalse);
     });
   });
+
+  test('reads the connection service, and an older Quark without one', () {
+    final status = RemoteAccessStatus.fromJson({
+      'enabled': true,
+      'mode': 'custom_tailnet',
+      'controlUrl': 'https://connect.example.org',
+      'authUrl': '',
+    });
+    expect(status.mode, RemoteAccessMode.customTailnet);
+    expect(status.controlUrl, 'https://connect.example.org');
+    expect(status.authUrl, isNull);
+
+    final older = RemoteAccessStatus.fromJson({'enabled': true});
+    expect(older.mode, isNull);
+    expect(older.controlUrl, isNull);
+  });
 }

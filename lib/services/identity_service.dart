@@ -378,6 +378,7 @@ class IdentityService with AuthenticatedService {
           name: preferredName,
           hostAddress: existing.hostAddress,
           remoteAddress: existing.remoteAddress,
+          ownTailnet: existing.ownTailnet,
           household: existing.household,
           nodeName: existing.nodeName,
           identityPublicKey: identity.publicKey,

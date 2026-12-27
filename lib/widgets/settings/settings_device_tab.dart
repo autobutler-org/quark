@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/host_manager.dart';
 import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -73,7 +74,8 @@ class SettingsDeviceTab extends StatelessWidget {
   /// [EmbeddedTunnel.runsOnDeviceNode] is false (macOS, Windows, and web) the
   /// switch is left out: macOS and Windows say
   /// [desktopRemoteAccessUnavailable] once instead, and web says nothing
-  /// (#3779, #4097).
+  /// (#3779, #4097). A Quark on the household's own network brings the switch
+  /// back on macOS and Windows, which reach it without a node (#5660).
   final Widget? thisPhone;
 
   /// Shown above the section's content and scrolled with it, such as the
@@ -89,7 +91,9 @@ class SettingsDeviceTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final theme = Theme.of(context);
-    final onDevice = runsOnDeviceNode ?? EmbeddedTunnel.runsOnDeviceNode;
+    final onDevice =
+        (runsOnDeviceNode ?? EmbeddedTunnel.runsOnDeviceNode) ||
+        (AppSettings.instance.activeHostEntry?.ownTailnet ?? false);
     final thisPhone = onDevice
         ? this.thisPhone
         : this.thisPhone != null && !kIsWeb

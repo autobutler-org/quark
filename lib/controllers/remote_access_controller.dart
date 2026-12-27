@@ -25,15 +25,31 @@ class RemoteAccessController extends ChangeNotifier with SafeNotifier {
         RemoteAccessService.getStatus,
     Future<RemoteAccessStatus> Function() enable = RemoteAccessService.enable,
     Future<RemoteAccessStatus> Function() disable = RemoteAccessService.disable,
+    Future<RemoteAccessStatus> Function({
+          required RemoteAccessMode mode,
+          String? controlUrl,
+          String? provisioningUrl,
+          String? authKey,
+        })
+        configure =
+        RemoteAccessService.configure,
     Duration pollInterval = RemoteAccessConfig.statusPollInterval,
   }) : _getStatus = getStatus,
        _enable = enable,
        _disable = disable,
+       _configure = configure,
        _pollInterval = pollInterval;
 
   final Future<RemoteAccessStatus> Function() _getStatus;
   final Future<RemoteAccessStatus> Function() _enable;
   final Future<RemoteAccessStatus> Function() _disable;
+  final Future<RemoteAccessStatus> Function({
+    required RemoteAccessMode mode,
+    String? controlUrl,
+    String? provisioningUrl,
+    String? authKey,
+  })
+  _configure;
   final Duration _pollInterval;
 
   RemoteAccessStatus? _status;
@@ -134,10 +150,55 @@ class RemoteAccessController extends ChangeNotifier with SafeNotifier {
   /// tell the user.
   Future<String?> disable() => _change(_disable, 'turn off remote access');
 
+  /// Moves the Quark to the connection service at [address] (#5660). Null on
+  /// success, else what to tell the user.
+  ///
+  /// Without a [key] the service has to hand keys out itself, at `/provision`
+  /// as Autobutler's and the published recipe (`deploy/headscale`) do. That
+  /// is also what lets phones pair with it on their own.
+  Future<String?> useService(String address, {String? key}) => _switch(
+    () => _configure(
+      mode: RemoteAccessMode.customHeadscale,
+      controlUrl: address,
+      provisioningUrl: key == null ? '$address/provision' : null,
+      authKey: key,
+    ),
+  );
+
+  /// Moves the Quark to a network the household already has, on the server at
+  /// [address] or Tailscale's own when null. Without a [key] an admin signs
+  /// the Quark in at [RemoteAccessStatus.authUrl]. Null on success, else what
+  /// to tell the user.
+  Future<String?> useOwnNetwork({String? address, String? key}) => _switch(
+    () => _configure(
+      mode: RemoteAccessMode.customTailnet,
+      controlUrl: address,
+      authKey: key,
+    ),
+  );
+
+  /// Moves the Quark back to Autobutler's service. Null on success, else what
+  /// to tell the user.
+  Future<String?> useStandardService() =>
+      _switch(() => _configure(mode: RemoteAccessMode.autobutler));
+
+  /// Runs [call]. The Quark keeps the new choice even when it could not join,
+  /// so a failure reads the status again to show what it is on now.
+  Future<String?> _switch(Future<RemoteAccessStatus> Function() call) async {
+    final failure = await _change(
+      call,
+      'switch the connection service',
+      describe: Errors.connectionService,
+    );
+    if (failure != null && !isDisposed) await _pollOnce();
+    return failure;
+  }
+
   Future<String?> _change(
     Future<RemoteAccessStatus> Function() call,
-    String action,
-  ) async {
+    String action, {
+    String Function(Object error)? describe,
+  }) async {
     _isWorking = true;
     notifyListeners();
     try {
@@ -145,7 +206,7 @@ class RemoteAccessController extends ChangeNotifier with SafeNotifier {
       return null;
     } catch (error) {
       debugPrint('[remote_access_controller.dart] $action failed: $error');
-      return Errors.message(error, action);
+      return describe?.call(error) ?? Errors.message(error, action);
     } finally {
       _isWorking = false;
       notifyListeners();

@@ -382,6 +382,8 @@ lib/widgets/
                                 JobsController and a NotificationsBell fed by
                                 NotificationsController, and an
                                 AppAccountButton for a phone's bar
+    remote_access_banner.dart   the pause banner's neighbors for the connection
+                                service (#5660), over ConnectionController
     app_drawer.dart             AppDrawer, QuarkDrawer wired to the router
     chrome_app_bar.dart         ChromeAppBar, a drill-down page's AppBar under
                                 QuarkChrome; not coupled, a candidate for the
@@ -1034,6 +1036,9 @@ Settings is split into sections (#2350, #5166, #5170), one widget each under `se
 Maintenance sections (#4152, #5166), which load their data in `system/`, with the Network
 tab's `remote_access_card.dart` (which
 maps the Quark's status onto the package `RemoteAccessPanel`),
+`connection_service_card.dart` and `connection_service_switch_dialog.dart` (which
+do the same for the package `ConnectionServicePanel` and
+`ConnectionServiceDialog`, #5660),
 `custom_domain_card.dart` (which maps `CustomDomainController` onto the package
 `QuarkCustomDomainCard`, #1558),
 `remote_access_setup_sheet.dart` (the package `RemoteAccessSetupView` moved

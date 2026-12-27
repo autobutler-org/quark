@@ -11,6 +11,8 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/remote_access_config.dart';
 import 'package:quark/widgets/system/network_tab.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show ConnectionServiceDialog, ConnectionServicePanel;
 
 import '../../support/tap_target_guidelines.dart' show setViewport;
 import '../../support/unreachable_quark.dart';
@@ -65,6 +67,7 @@ void main() {
     WidgetTester tester,
     Map<String, dynamic> status, {
     bool isAdmin = true,
+    String? connectionService,
   }) async {
     statusReads = 0;
     changes.clear();
@@ -97,7 +100,9 @@ void main() {
     setViewport(tester, const Size(1200, 2400));
 
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: NetworkTab())),
+      MaterialApp(
+        home: Scaffold(body: NetworkTab(connectionService: connectionService)),
+      ),
     );
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 200));
@@ -402,4 +407,45 @@ void main() {
       expect(changes, isEmpty);
     },
   );
+
+  group('connection service (#5660)', () {
+    Map<String, dynamic> custom() => {
+      'enabled': true,
+      'connected': true,
+      'mode': 'custom_headscale',
+      'controlUrl': 'https://connect.example.org',
+    };
+
+    testWidgets('an admin sees which one is in use', (tester) async {
+      await pumpWithStatus(tester, custom());
+      expect(find.text('connect.example.org'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('connection_service_switch')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a member sees nothing', (tester) async {
+      await pumpWithStatus(tester, custom(), isAdmin: false);
+      expect(find.byType(ConnectionServicePanel), findsNothing);
+    });
+
+    testWidgets('an older Quark that names none shows nothing', (tester) async {
+      await pumpWithStatus(tester, custom()..remove('mode'));
+      expect(find.byType(ConnectionServicePanel), findsNothing);
+    });
+
+    testWidgets('a scanned code fills the dialog in and changes nothing', (
+      tester,
+    ) async {
+      await pumpWithStatus(
+        tester,
+        custom(),
+        connectionService: 'https://new.example.org',
+      );
+      expect(find.byType(ConnectionServiceDialog), findsOneWidget);
+      expect(find.text('https://new.example.org'), findsOneWidget);
+      expect(changes, isEmpty);
+    });
+  });
 }

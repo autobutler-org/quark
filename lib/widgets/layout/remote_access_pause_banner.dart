@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/services/device_pairing_store.dart';
 import 'package:quark/utils/error_text.dart' show isPhonePlatform;
+import 'package:quark/widgets/layout/remote_access_notice.dart';
 import 'package:quark_icons/quark_icons.dart';
-import 'package:quark_widgets/quark_widgets.dart';
 
 /// The switch that pauses remote access on this phone only (#2876).
 const String remoteAccessOnThisPhone = 'Remote access on this phone';
@@ -104,24 +104,14 @@ class RemoteAccessPauseBanner extends StatelessWidget {
       builder: (context, _) {
         final choice = connection.pauseChoice;
         if (choice == null) return const SizedBox.shrink();
-        final tokens = QuarkTokens.of(context);
-        return Material(
+        return RemoteAccessNotice(
           key: const ValueKey('remote_access_pause_banner'),
-          color: tokens.warning.withValues(alpha: 0.15),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
-            child: Row(
-              children: [
-                Icon(QuarkIcons.pause, size: 18, color: tokens.warning),
-                SizedBox(width: tokens.spacingSm),
-                Expanded(child: Text(devicePauseBanner(choice))),
-                TextButton(
-                  key: const ValueKey('remote_access_pause_turn_on'),
-                  onPressed: () => unawaited(connection.resumeRemoteAccess()),
-                  child: const Text('Turn on'),
-                ),
-              ],
-            ),
+          icon: QuarkIcons.pause,
+          message: devicePauseBanner(choice),
+          action: TextButton(
+            key: const ValueKey('remote_access_pause_turn_on'),
+            onPressed: () => unawaited(connection.resumeRemoteAccess()),
+            child: const Text('Turn on'),
           ),
         );
       },

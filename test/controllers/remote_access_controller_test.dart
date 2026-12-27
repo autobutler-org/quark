@@ -181,4 +181,83 @@ void main() {
       expect(controller.error, isNull);
     },
   );
+
+  group('connection service (#5660)', () {
+    final sent = <Map<String, Object?>>[];
+    Object? failure;
+    var reads = 0;
+
+    RemoteAccessController build() {
+      sent.clear();
+      failure = null;
+      reads = 0;
+      final controller = RemoteAccessController(
+        getStatus: () async {
+          reads++;
+          return off;
+        },
+        configure:
+            ({
+              required RemoteAccessMode mode,
+              String? controlUrl,
+              String? provisioningUrl,
+              String? authKey,
+            }) async {
+              sent.add({
+                'mode': mode,
+                'controlUrl': ?controlUrl,
+                'provisioningUrl': ?provisioningUrl,
+                'authKey': ?authKey,
+              });
+              if (failure case final failure?) throw failure;
+              return on;
+            },
+      );
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    test('sends what each choice needs', () async {
+      const url = 'https://connect.example.org';
+      final controller = build();
+      expect(await controller.useService(url), isNull);
+      expect(await controller.useService(url, key: 'k'), isNull);
+      expect(await controller.useOwnNetwork(), isNull);
+      expect(await controller.useOwnNetwork(address: url, key: 'k'), isNull);
+      expect(await controller.useStandardService(), isNull);
+      expect(sent, [
+        {
+          'mode': RemoteAccessMode.customHeadscale,
+          'controlUrl': url,
+          'provisioningUrl': '$url/provision',
+        },
+        {
+          'mode': RemoteAccessMode.customHeadscale,
+          'controlUrl': url,
+          'authKey': 'k',
+        },
+        {'mode': RemoteAccessMode.customTailnet},
+        {
+          'mode': RemoteAccessMode.customTailnet,
+          'controlUrl': url,
+          'authKey': 'k',
+        },
+        {'mode': RemoteAccessMode.autobutler},
+      ]);
+      expect(controller.state, RemoteAccessState.on);
+    });
+
+    test('a failure is worded and shows where the Quark is now', () async {
+      final controller = build();
+      for (final status in [400, 409, 500]) {
+        failure = ApiException(status, 'switch');
+        expect(
+          await controller.useStandardService(),
+          Errors.connectionService(failure),
+        );
+      }
+      expect(reads, 3);
+      expect(controller.isWorking, isFalse);
+    });
+  });
 }

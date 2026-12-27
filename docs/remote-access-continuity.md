@@ -57,18 +57,15 @@ You have three choices:
 2. **Run your own.** [`deploy/headscale`](../deploy/headscale/README.md) has the configuration and the steps for Docker
    Compose or systemd. It needs a domain name, a small public server and some comfort with a command line. It carries
    its own relay, so it does not use Tailscale Inc.'s servers either.
-3. **Use a Tailscale or Headscale network you already have.** This is planned
-   ([#5656](https://github.com/autobutler-org/quark/issues/5656)).
+3. **Use a Tailscale or Headscale network you already have.** Your phones and computers reach the Quark through that
+   network's own app.
 
-**What works today:** switching is not yet something a household can do from Settings. A Quark that has never turned
-on remote access can be pointed at another server through its environment variables, and phones then join with the
-official Tailscale app. A Quark that already uses Autobutler's server cannot move yet, and the Quark app cannot pair a
-phone with another server yet.
+To switch, an admin opens Settings › Network on the home Wi-Fi, taps **Switch connection service** and enters the new
+server's address, or scans its QR code with the phone's camera. For the third choice, tap **Use my own Tailscale
+network** instead. Family phones update themselves the next time they open Quark at home.
 
-**What is being built:** an admin will open Settings › Network on the home Wi-Fi, enter the new server's address or
-scan its code, and wait for it to connect. Family phones will then update themselves the next time they open Quark at
-home ([#5656](https://github.com/autobutler-org/quark/issues/5656),
-[#5660](https://github.com/autobutler-org/quark/issues/5660)). This page will change when that ships.
+A Quark uses one server at a time. A phone that is away from home when you switch will usually lose its connection until
+it is back on the home Wi-Fi, so switch while everyone is home if you can.
 
 The full design, with the alternatives we considered, is in
 [Remote access that keeps working without Autobutler's server](./design/remote-access-independence.md).
