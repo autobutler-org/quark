@@ -83,7 +83,8 @@ func NewHumaAPI(engine *gin.Engine, cfg HumaConfig) huma.API {
 		humaCfg.SchemasPath = ""
 	} else {
 		humaCfg.OpenAPIPath = "/openapi"
-		humaCfg.DocsPath = "/docs"
+		// Not huma's own /docs: that is the app's Docs page (#5739).
+		humaCfg.DocsPath = "/swagger"
 		humaCfg.SchemasPath = "/schemas"
 		humaCfg.DocsRenderer = huma.DocsRendererScalar
 	}

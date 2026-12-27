@@ -3,6 +3,9 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -116,16 +119,15 @@ func TestOpenAPICoverageAndSecurity(t *testing.T) {
 		}
 	}
 
-	// Verify /docs and legacy /swagger redirects work.
+	// Verify the API reference and the legacy redirects under it work.
 	for _, tc := range []struct {
 		path     string
 		wantCode int
 		wantLoc  string
 	}{
-		{"/docs", http.StatusOK, ""},
-		{"/swagger", http.StatusFound, "/docs"},
-		{"/swagger/", http.StatusFound, "/docs"},
-		{"/swagger/index.html", http.StatusFound, "/docs"},
+		{"/swagger", http.StatusOK, ""},
+		{"/swagger/", http.StatusFound, "/swagger"},
+		{"/swagger/index.html", http.StatusFound, "/swagger"},
 		{"/swagger/doc.json", http.StatusFound, "/openapi.json"},
 	} {
 		rec := testkit.DoGet(engine, tc.path)
@@ -134,6 +136,38 @@ func TestOpenAPICoverageAndSecurity(t *testing.T) {
 		}
 		if tc.wantLoc != "" && rec.Header().Get("Location") != tc.wantLoc {
 			t.Errorf("GET %s Location = %q, want %q", tc.path, rec.Header().Get("Location"), tc.wantLoc)
+		}
+	}
+}
+
+// TestServerLeavesAppAddressesToTheApp fails when the server mounts a page at an
+// address the app uses: the server's route wins, so a reload there would show
+// its page in place of the app (#5739).
+func TestServerLeavesAppAddressesToTheApp(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "lib", "router.dart"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := regexp.MustCompile(`static const \w+ = '(/[^'$]*)'`).FindAllStringSubmatch(string(source), -1)
+	if len(paths) < 20 {
+		t.Fatalf("found %d addresses in AppRoutes, want the app's whole list", len(paths))
+	}
+
+	engine := testkit.NewTestEngine()
+	setupRouters(engine, nil, NewDeps(), serverutil.NewRoutePolicies())
+	setupDocsRedirects(engine)
+	if err := setupStaticRoutes(engine); err != nil {
+		t.Fatal(err)
+	}
+	mounted := map[string]bool{}
+	for _, route := range engine.Routes() {
+		if route.Method == http.MethodGet {
+			mounted[route.Path] = true
+		}
+	}
+	for _, path := range paths {
+		if mounted[path[1]] {
+			t.Errorf("the server answers GET %s, which is a page in the app", path[1])
 		}
 	}
 }
