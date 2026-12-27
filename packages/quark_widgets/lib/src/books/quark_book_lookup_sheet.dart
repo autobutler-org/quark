@@ -4,6 +4,7 @@ import '../layout/quark_app_bar.dart';
 import '../models/book_lookup_item.dart';
 import '../models/book_reader_style.dart';
 import '../theme/quark_tokens.dart';
+import 'quark_reader_panel.dart';
 import 'quark_book_lookup_sheet/book_lookup_sheet_body.dart';
 import 'quark_book_lookup_sheet/book_lookup_sheet_footer.dart';
 import 'quark_book_lookup_sheet/book_lookup_sheet_header.dart';
@@ -228,7 +229,10 @@ class QuarkBookLookupSheet extends StatelessWidget {
         !notFound &&
         error == null &&
         entries.isNotEmpty;
-    final activeFactor = expanded ? expandedMaxHeightFactor : maxHeightFactor;
+    final activeFactor = QuarkReaderPanel.heightFactorOf(
+      context,
+      expanded ? expandedMaxHeightFactor : maxHeightFactor,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {

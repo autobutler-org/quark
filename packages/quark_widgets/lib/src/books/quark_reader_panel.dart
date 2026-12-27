@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../layout/quark_app_bar.dart';
@@ -49,6 +51,21 @@ class QuarkReaderPanel extends StatelessWidget {
   /// says otherwise.
   static const double defaultMaxHeightFactor = 0.5;
 
+  /// The most of the height a sheet takes however large the text is, so part
+  /// of the page always shows.
+  static const double largeTextHeightFactor = 0.9;
+
+  /// [factor] of the height, raised with the reader's text size up to
+  /// [largeTextHeightFactor]: at large text a sheet's title and buttons would
+  /// otherwise leave no room for what it holds.
+  static double heightFactorOf(BuildContext context, double factor) {
+    final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    return (factor * textScale).clamp(
+      factor,
+      math.max(factor, largeTextHeightFactor),
+    );
+  }
+
   /// The panel's width on a wide screen.
   static const double sideWidth = 360;
 
@@ -70,7 +87,8 @@ class QuarkReaderPanel extends StatelessWidget {
   /// The start of the panel's keys.
   final String keyPrefix;
 
-  /// The most of the height the panel takes on a phone, from 0 to 1.
+  /// The most of the height the panel takes on a phone, from 0 to 1. Large
+  /// text raises it ([heightFactorOf]).
   final double maxHeightFactor;
 
   @override
@@ -113,7 +131,9 @@ class QuarkReaderPanel extends StatelessWidget {
             if (isOpen && compact)
               ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: constraints.maxHeight * maxHeightFactor,
+                  maxHeight:
+                      constraints.maxHeight *
+                      heightFactorOf(context, maxHeightFactor),
                 ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(

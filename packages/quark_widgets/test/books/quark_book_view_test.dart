@@ -442,6 +442,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testLargeText('a chapter that failed to load scrolls when it is tall', (
+    tester,
+    size,
+  ) async {
+    await _pumpBook(
+      tester,
+      size,
+      chapterCount: 1,
+      chapterBuilder: (_) => BookChapterFailed("Couldn't load this. " * 30),
+      onRetryChapter: (_) {},
+    );
+    expect(tester.takeException(), isNull);
+    final retry = find.byKey(const ValueKey('book_chapter_retry_0'));
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    expect(retry.hitTestable(), findsOneWidget);
+  });
+
   testBothViewports('shows the book loading, failed, and empty', (
     tester,
     size,

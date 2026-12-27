@@ -53,6 +53,20 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testLargeText('grows with the text and still leaves some page', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, panel(), size: size);
+      expect(tester.takeException(), isNull);
+      final height = tester.getSize(sheet).height;
+      if (size == narrowViewport) {
+        expect(height, greaterThan(size.height * 0.5));
+      }
+      expect(tester.getSize(page).longestSide, greaterThan(0));
+      expect(tester.getSize(page).height, greaterThan(0));
+    });
+
     testBothViewports('shows only the page while closed', (tester, size) async {
       await pumpAt(tester, panel(isOpen: false), size: size);
       expect(sheet, findsNothing);
@@ -534,6 +548,12 @@ void main() {
         expect(announcements.single.textDirection, TextDirection.ltr);
       },
     );
+
+    testLargeText('fits every label', (tester, size) async {
+      await pumpAt(tester, QuarkReaderTips(onDismiss: () {}), size: size);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
 
     testBothViewports('meets the tap target guidelines', (tester, size) async {
       await pumpAt(tester, QuarkReaderTips(onDismiss: () {}), size: size);

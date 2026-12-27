@@ -23,33 +23,36 @@ class ReaderTipsAreaColumn extends StatelessWidget {
         horizontal: tokens.spacingSm,
         vertical: tokens.spacingMd,
       ),
+      // Scrolls when large text makes a narrow zone taller than the page.
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: tokens.spacingSm,
-          children: [
-            if (icon != null)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.card,
-                  border: Border.all(color: tokens.outline),
-                  shape: BoxShape.circle,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: tokens.spacingSm,
+            children: [
+              if (icon != null)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.card,
+                    border: Border.all(color: tokens.outline),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spacingSm),
+                    child: Icon(icon, size: 22, color: tokens.cardForeground),
+                  ),
                 ),
-                child: Padding(
-                  padding: EdgeInsets.all(tokens.spacingSm),
-                  child: Icon(icon, size: 22, color: tokens.cardForeground),
+              Text(
+                area.label,
+                textAlign: TextAlign.center,
+                softWrap: true,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: tokens.foreground,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-            Text(
-              area.label,
-              textAlign: TextAlign.center,
-              softWrap: true,
-              style: textTheme.bodyMedium?.copyWith(
-                color: tokens.foreground,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

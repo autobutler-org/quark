@@ -795,6 +795,20 @@ void main() {
       expect(events, ['retry']);
     });
 
+    for (final (name, query, searched) in [
+      ('no matches', 'telegraph', true),
+      ('a query that is too short', 't', false),
+    ]) {
+      testLargeText('fits $name in a short window', (tester, size) async {
+        await pumpAt(
+          tester,
+          panel(query: query, results: const [], hasSearched: searched),
+          size: Size(size.width, 240),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testBothViewports('shows the no-matches state cleanly', (
       tester,
       size,
