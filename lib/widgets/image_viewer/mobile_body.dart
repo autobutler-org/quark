@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/utils/image_viewer_config.dart';
 import 'package:quark/widgets/image_viewer/metadata_drawer.dart';
 import 'package:quark_widgets/quark_widgets.dart' show reduceMotionOf;
 
@@ -9,8 +12,9 @@ import 'package:quark_widgets/quark_widgets.dart' show reduceMotionOf;
 /// The page keeps [sidebarOpen] false until the Info action asks for the
 /// details, so the photo opens with nothing over it (#4235). The drawer then
 /// peeks at the date and place and opens, by its handle or its rows, far
-/// enough to reach every section (#3359).
-class MobileBody extends StatelessWidget {
+/// enough to reach every section (#3359). It slides in and out, and dragged
+/// down past its peek it asks to close through [onDismissInfo] (#5723).
+class MobileBody extends StatefulWidget {
   static const _minSize = 0.08;
   static const _peekSize = 0.28;
   static const _maxSize = 0.85;
@@ -22,6 +26,9 @@ class MobileBody extends StatelessWidget {
 
   final Widget photoArea;
   final bool sidebarOpen;
+
+  /// Called when the drawer is dragged down to its smallest and let go.
+  final VoidCallback? onDismissInfo;
   final DraggableScrollableController drawerController;
   final String name;
 
@@ -52,6 +59,7 @@ class MobileBody extends StatelessWidget {
     super.key,
     required this.photoArea,
     required this.sidebarOpen,
+    this.onDismissInfo,
     required this.drawerController,
     required this.name,
     this.fileSize,
@@ -65,31 +73,115 @@ class MobileBody extends StatelessWidget {
   });
 
   @override
+  State<MobileBody> createState() => _MobileBodyState();
+}
+
+class _MobileBodyState extends State<MobileBody>
+    with SingleTickerProviderStateMixin {
+  /// How far in the drawer has slid.
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: ImageViewerConfig.chromeFadeDuration,
+    value: widget.sidebarOpen ? 1 : 0,
+  )..addStatusListener(_onSlideStatus);
+
+  /// Whether the drawer is built: while open, and until it has slid out.
+  late bool _shown = widget.sidebarOpen;
+
+  /// Fingers on the drawer. It never closes under one, which may yet drag it
+  /// back up.
+  int _touches = 0;
+
+  @override
+  void didUpdateWidget(MobileBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sidebarOpen == widget.sidebarOpen) return;
+    if (widget.sidebarOpen) _shown = true;
+    if (reduceMotionOf(context)) {
+      _slide.value = widget.sidebarOpen ? 1 : 0;
+      _shown = widget.sidebarOpen;
+    } else {
+      widget.sidebarOpen ? _slide.forward() : _slide.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _slide.dispose();
+    super.dispose();
+  }
+
+  void _onSlideStatus(AnimationStatus status) {
+    if (status.isDismissed && _shown && !widget.sidebarOpen) {
+      setState(() => _shown = false);
+    }
+  }
+
+  void _dismissAtSmallest() {
+    final drawer = widget.drawerController;
+    if (_touches > 0 || !widget.sidebarOpen || !drawer.isAttached) return;
+    if (drawer.size <= MobileBody._minSize + 0.005) {
+      widget.onDismissInfo?.call();
+    }
+  }
+
+  void _onLift(PointerEvent _) {
+    _touches = math.max(0, _touches - 1);
+    _dismissAtSmallest();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        photoArea,
-        if (sidebarOpen)
-          DraggableScrollableSheet(
-            controller: drawerController,
-            initialChildSize: _peekSize,
-            minChildSize: _minSize,
-            maxChildSize: _maxSize,
-            snap: true,
-            snapSizes: _snapSizes,
-            builder: (context, scrollController) => MetadataDrawer(
-              scrollController: scrollController,
-              name: name,
-              fileSize: fileSize,
-              metadata: metadata,
-              loading: loading,
-              onAlbumTap: onAlbumTap,
-              caption: caption,
-              tags: tags,
-              onEditLocation: onEditLocation,
-              onEditDate: onEditDate,
-              onHandleDrag: _dragBy,
-              onHandleDragEnd: (velocity) => _settle(context, velocity),
+        widget.photoArea,
+        if (_shown)
+          AnimatedBuilder(
+            animation: _slide,
+            // Down by the drawer's own height: the sheet's box is the whole
+            // body, however little of it shows.
+            builder: (_, child) => FractionalTranslation(
+              translation: Offset(
+                0,
+                (1 - Curves.easeOutCubic.transform(_slide.value)) *
+                    (widget.drawerController.isAttached
+                        ? widget.drawerController.size
+                        : MobileBody._peekSize),
+              ),
+              child: child,
+            ),
+            child: Listener(
+              onPointerDown: (_) => _touches++,
+              onPointerUp: _onLift,
+              onPointerCancel: _onLift,
+              child: NotificationListener<DraggableScrollableNotification>(
+                onNotification: (_) {
+                  _dismissAtSmallest();
+                  return false;
+                },
+                child: DraggableScrollableSheet(
+                  controller: widget.drawerController,
+                  initialChildSize: MobileBody._peekSize,
+                  minChildSize: MobileBody._minSize,
+                  maxChildSize: MobileBody._maxSize,
+                  snap: true,
+                  snapSizes: MobileBody._snapSizes,
+                  builder: (context, scrollController) => MetadataDrawer(
+                    scrollController: scrollController,
+                    name: widget.name,
+                    fileSize: widget.fileSize,
+                    metadata: widget.metadata,
+                    loading: widget.loading,
+                    onAlbumTap: widget.onAlbumTap,
+                    caption: widget.caption,
+                    tags: widget.tags,
+                    onEditLocation: widget.onEditLocation,
+                    onEditDate: widget.onEditDate,
+                    onHandleDrag: _dragBy,
+                    onHandleDragEnd: (velocity) => _settle(context, velocity),
+                  ),
+                ),
+              ),
             ),
           ),
       ],
@@ -97,32 +189,41 @@ class MobileBody extends StatelessWidget {
   }
 
   void _dragBy(double dy) {
-    if (!drawerController.isAttached) return;
-    final size = drawerController.size - drawerController.pixelsToSize(dy);
-    drawerController.jumpTo(size.clamp(_minSize, _maxSize));
+    if (!widget.drawerController.isAttached) return;
+    final size =
+        widget.drawerController.size - widget.drawerController.pixelsToSize(dy);
+    widget.drawerController.jumpTo(
+      size.clamp(MobileBody._minSize, MobileBody._maxSize),
+    );
   }
 
   /// Snaps the sheet after a handle drag: to the next snap in the fling's
   /// direction, or to the nearest one when the handle was let go at rest. Under
   /// reduced motion it jumps there.
   void _settle(BuildContext context, double velocity) {
-    if (!drawerController.isAttached) return;
-    final size = drawerController.size;
+    if (!widget.drawerController.isAttached) return;
+    final size = widget.drawerController.size;
     final double target;
-    if (velocity <= -_flingVelocity) {
-      target = _snapSizes.firstWhere((s) => s > size, orElse: () => _maxSize);
-    } else if (velocity >= _flingVelocity) {
-      target = _snapSizes.lastWhere((s) => s < size, orElse: () => _minSize);
+    if (velocity <= -MobileBody._flingVelocity) {
+      target = MobileBody._snapSizes.firstWhere(
+        (s) => s > size,
+        orElse: () => MobileBody._maxSize,
+      );
+    } else if (velocity >= MobileBody._flingVelocity) {
+      target = MobileBody._snapSizes.lastWhere(
+        (s) => s < size,
+        orElse: () => MobileBody._minSize,
+      );
     } else {
-      target = _snapSizes.reduce(
+      target = MobileBody._snapSizes.reduce(
         (a, b) => (a - size).abs() <= (b - size).abs() ? a : b,
       );
     }
     if (reduceMotionOf(context)) {
-      drawerController.jumpTo(target);
+      widget.drawerController.jumpTo(target);
       return;
     }
-    drawerController.animateTo(
+    widget.drawerController.animateTo(
       target,
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOut,

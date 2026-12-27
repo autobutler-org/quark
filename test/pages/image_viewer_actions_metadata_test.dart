@@ -416,7 +416,8 @@ void main() {
           expect(find.byType(MetadataDrawer), findsOneWidget);
 
           final handle = find.byKey(const ValueKey('photo_info_handle'));
-          for (final dy in [size.height, -size.height]) {
+          // Up first: let go at the bottom, the sheet closes (#5723).
+          for (final dy in [-size.height, size.height]) {
             final gesture = await tester.startGesture(tester.getCenter(handle));
             for (var i = 0; i < 20; i++) {
               await gesture.moveBy(Offset(0, dy / 20));

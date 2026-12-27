@@ -328,7 +328,19 @@ JN-FB-013).
   Delete sit in a row under the image. **Edit** opens the photo editor, its tools as tabs (Adjust, Straighten,
   Retouch, Markup, and Develop for a camera RAW photo), and **Info** opens the details sheet: the file name, size
   and date, even for an image with no metadata. More options lists what is left under Save, Organize, Edit and
-  View headings. A swipe down closes the viewer.
+  View headings.
+- On a phone a tap on the image hides the bars, and another shows them; the image does not move. With a screen
+  reader on, the bars stay (#5723).
+- A swipe down takes the image with the finger, shrinking it a little while the bars and the backdrop fade. Let go
+  early, or flicked back up, it springs home; let go further down, or flicked down, it closes the viewer, as the
+  close button does. A swipe up opens the details sheet, as **Info** does. While the sheet is open, a swipe down on
+  the image, or dragging the sheet down, closes the sheet and not the viewer. A mouse drag does none of this.
+- A double-tap zooms in around the point tapped until the image fills the screen, at least 2x and at most 4x, and
+  another zooms back out. A pinch goes up to 8x. A zoomed image pans only to its own edges, and neither pages nor
+  closes; a pinch that ends just above 1x settles back.
+- The next image shows as a swipe drags it in once it has been downloaded ahead; before that its page is black, with
+  a loader once the swipe lands.
+- With reduced motion on, the image still follows the finger, and everything else lands at once.
 - User can navigate back to the file browser.
 
 **Notes:** An archive preview (JN-FB-020) and the versions sheet (JN-FB-046) stay a single image.

@@ -51,7 +51,11 @@ import 'package:quark/widgets/image_viewer/live_motion_copy.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_app_bar.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_more_menu.dart';
 import 'package:quark/widgets/image_viewer/mobile_body.dart';
+import 'package:quark/widgets/image_viewer/neighbor_photo.dart';
 import 'package:quark/widgets/image_viewer/photo_area.dart';
+import 'package:quark/widgets/image_viewer/photo_pull.dart';
+import 'package:quark/widgets/image_viewer/viewer_backdrop.dart';
+import 'package:quark/widgets/image_viewer/viewer_chrome.dart';
 import 'package:quark/widgets/image_viewer/photo_caption_section.dart';
 import 'package:quark/widgets/image_viewer/photo_tags_section.dart';
 import 'package:quark/widgets/image_viewer/projected_photo.dart';
@@ -108,7 +112,9 @@ const _kPageAnimDuration = Duration(milliseconds: 250);
 /// route is in, whatever it was opened from (#3360).
 ///
 /// Touch: a swipe sideways turns the page, a double-tap zooms in around the
-/// tap and back out, and a swipe down closes the viewer (#3358).
+/// tap and back out, and a swipe down closes the viewer (#3358). On a phone a
+/// tap hides and shows the bars, and a swipe up opens the info, which a swipe
+/// down then closes before the viewer (#5723).
 ///
 /// Videos: a caller whose list holds videos beside its photos (Photos, #3428)
 /// passes [videoAt]. A step onto a video loads no bytes: its page is a play
@@ -138,7 +144,11 @@ class ImageViewerPage extends StatefulWidget {
   /// may not show the user anything, and it may not react to a failure the way
   /// a navigation does (a 404 on a photo the user never asked for is not a
   /// reason to refetch the grid behind them).
-  final Future<void> Function(int index)? onPrefetchImage;
+  ///
+  /// The bytes it returns, the ones [onLoadImage] will, are shown while a
+  /// swipe drags the photo in (#5723); null leaves that page black until the
+  /// photo loads.
+  final Future<Uint8List?> Function(int index)? onPrefetchImage;
 
   /// Downloads the photo a viewer opened without [bytes] shows first. Null
   /// downloads the original with `FilesService.downloadFileBytes`.
@@ -301,6 +311,11 @@ class ImageViewerPage extends StatefulWidget {
 class _ImageViewerPageState extends State<ImageViewerPage>
     with SingleTickerProviderStateMixin {
   late int _currentIndex;
+
+  // The photos either side of the one on screen, by index, for a swipe to
+  // drag in (#5723).
+  final Map<int, Uint8List> _neighborBytes = {};
+
   // Null until the viewer's own download of [ImageViewerPage.relPath] lands.
   Uint8List? _currentBytes;
   // Whether [_currentBytes] are the photo's original rather than a preview
@@ -333,6 +348,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   bool _embeddedSidebarInitialized = false;
   // The phone's details drawer, closed on every open until Info asks (#4235).
   bool _infoOpen = false;
+  // Whether a tap has hidden the phone's bars, until the next one (#5723).
+  bool _barsHidden = false;
+  // How far a swipe has pulled the photo down, for what fades with it.
+  final _pull = ValueNotifier<PhotoPull>(photoAtRest);
   // Whether an HDR photo shows in HDR, where the screen can; the badge
   // switches it for the rest of this viewer's photos (#4193).
   bool _hdrOn = true;
@@ -397,9 +416,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   // The next page of the caller's list, while it loads.
   Future<void>? _loadingMore;
-
-  // Where the second tap of a double-tap went down, in the zoom's viewport.
-  Offset _doubleTapAt = Offset.zero;
 
   // Zoom/pan state of the photo. Swipe-to-navigate only applies while the
   // photo sits at 1x; once zoomed, a horizontal drag pans the photo, and the
@@ -494,6 +510,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       return;
     }
     _liveImageCount = widget.imageCount;
+    _neighborBytes.clear();
     final index = widget.initialIndex;
     if (_currentIndex != oldWidget.initialIndex ||
         _targetIndex != _currentIndex ||
@@ -562,6 +579,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _zoomController.removeListener(_onZoomChanged);
     _zoomController.dispose();
     _pageController.dispose();
+    _pull.dispose();
     super.dispose();
   }
 
@@ -701,9 +719,39 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     for (var delta = 1; delta <= ImageViewerConfig.prefetchWindow; delta++) {
       for (final index in [_currentIndex - delta, _currentIndex + delta]) {
         if (index < 0 || index >= _liveImageCount) continue;
-        unawaited(prefetch(index).catchError((Object _) {}));
+        unawaited(_prefetch(prefetch, index));
       }
     }
+  }
+
+  /// Fetches the photo at [index] and keeps it to be dragged in, unless the
+  /// viewer has moved on or the photo is a video, whose page is a play card.
+  Future<void> _prefetch(
+    Future<Uint8List?> Function(int index) prefetch,
+    int index,
+  ) async {
+    try {
+      final bytes = await prefetch(index);
+      if (!mounted || bytes == null || index == _currentIndex) return;
+      if (!_isNeighbor(index) || widget.videoAt?.call(index) != null) return;
+      if (identical(_neighborBytes[index], bytes)) return;
+      setState(() => _neighborBytes[index] = bytes);
+    } catch (_) {
+      // Nobody asked for this photo yet.
+    }
+  }
+
+  bool _isNeighbor(int index) =>
+      (index - _currentIndex).abs() <= ImageViewerConfig.prefetchWindow;
+
+  /// Moves the viewer to [index], keeping the photo it leaves to show while
+  /// that slides away, and dropping the ones out of reach.
+  void _setCurrentIndex(int index) {
+    if (_currentBytes case final leaving?) {
+      _neighborBytes[_currentIndex] = leaving;
+    }
+    _currentIndex = index;
+    _neighborBytes.removeWhere((index, _) => !_isNeighbor(index));
   }
 
   /// Loads the caller's next page of the list, when it has one, and reads the
@@ -783,7 +831,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       // will apply server-persisted values once metadata arrives.
       _steppedTo = true;
       setState(() {
-        _currentIndex = newIndex;
+        _setCurrentIndex(newIndex);
         _currentVideo = null;
         _currentBytes = bytes;
         _showingOriginal = widget.loadOriginal == null;
@@ -821,7 +869,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _live.clear();
     _zoomController.value = Matrix4.identity();
     setState(() {
-      _currentIndex = index;
+      _setCurrentIndex(index);
       _currentVideo = video;
       _currentBytes = null;
       _hdrOriginalBytes = null;
@@ -1267,7 +1315,24 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   /// drawer on a phone.
   void _toggleInfo() => _isDesktop
       ? _setSidebarOpen(!_sidebarOpen)
-      : setState(() => _infoOpen = !_infoOpen);
+      : setState(() {
+          _infoOpen = !_infoOpen;
+          // The Info button closes the drawer, so it has to be there.
+          if (_infoOpen) _barsHidden = false;
+        });
+
+  void _closeInfo() => setState(() => _infoOpen = false);
+
+  /// A tap on the photo, on a phone: closes the info when it is open, and
+  /// otherwise hides or shows the bars. With a screen reader on, the bars
+  /// stay: hidden, their buttons could not be found.
+  void _onPhotoTap() {
+    if (_infoOpen) {
+      _closeInfo();
+    } else if (_barsHidden || !MediaQuery.accessibleNavigationOf(context)) {
+      setState(() => _barsHidden = !_barsHidden);
+    }
+  }
 
   void _setSidebarOpen(bool open) {
     setState(() => _sidebarOpen = open);
@@ -1810,22 +1875,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     Navigator.of(context).pop(_listChanged);
   }
 
-  /// Zooms to [ImageViewerConfig.doubleTapZoomScale] around the double-tap,
-  /// keeping the point under the finger where it is, or back out to 1x.
-  void _toggleZoom() {
-    if (_zoomedIn) {
-      _zoomController.value = Matrix4.identity();
-      return;
-    }
-    const scale = ImageViewerConfig.doubleTapZoomScale;
-    final at = _doubleTapAt;
-    _zoomController.value = Matrix4.translationValues(
-      -at.dx * (scale - 1),
-      -at.dy * (scale - 1),
-      0,
-    )..multiply(Matrix4.diagonal3Values(scale, scale, 1));
-  }
-
   KeyEventResult _handleKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     // Keys typed into a field, the caption's (#4176), are text, not
@@ -1997,6 +2046,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           ? null
           : () => _moveToShared(add: !inSharedLibrary),
     );
+    // Neither swipe nor pull while a drag means something else: panning a
+    // zoomed photo, or looking around in a panorama.
+    final swipes = embedded == null && !_zoomedIn && !lookingAround;
+    final infoOpen = isDesktop ? _sidebarOpen : _infoOpen;
     final photoArea = PhotoArea(
       currentPhoto: video != null
           ? VideoPageCard(
@@ -2025,8 +2078,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   (_isCurrentHeic
                       ? _hdrOriginalBytes != null
                       : _showingOriginal),
-              onDoubleTapDown: (at) => _doubleTapAt = at,
-              onDoubleTap: _toggleZoom,
             )
           : Padding(
               padding: const EdgeInsets.all(24),
@@ -2043,6 +2094,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                 ],
               ),
             ),
+      neighborPhoto: (index) => switch (_neighborBytes[index]) {
+        final bytes? => NeighborPhoto(bytes: bytes),
+        null => null,
+      },
       pageController: _pageController,
       currentIndex: _currentIndex,
       imageCount: _pageCount,
@@ -2066,12 +2121,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       isHdr: metadata?.hdr ?? false,
       hdrOn: canShowHdr && _hdrOn,
       onToggleHdr: canShowHdr ? _toggleHdr : null,
-      onTapDismissSidebar: !isDesktop && _infoOpen
-          ? () => setState(() => _infoOpen = false)
-          : null,
-      onSwipeDown: embedded != null || _zoomedIn || lookingAround
-          ? null
-          : _close,
+      onTap: isDesktop ? null : _onPhotoTap,
+      onDismissInfo: swipes && !isDesktop && _infoOpen ? _closeInfo : null,
+      onSwipeUp: swipes && !infoOpen ? _toggleInfo : null,
+      onSwipeDown: swipes ? _close : null,
+      pull: _pull,
       panoramaKind: projection == null
           ? null
           : projection.isSphere
@@ -2194,6 +2248,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       );
     }
 
+    // A phone turned wide has no way to bring the bars back, so it shows them.
+    final barsHidden = _barsHidden && !isDesktop;
+
     // `canPop: false` reports `RoutePopDisposition.doNotPop`, which is what
     // turns off the iOS left-edge back-swipe on this route. Without it that
     // edge gesture beats the photo page view near the bezel and drops the
@@ -2211,57 +2268,73 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         focusNode: _focusNode,
         autofocus: true,
         onKeyEvent: _handleKey,
-        child: Scaffold(
-          backgroundColor: Colors.black,
-          appBar: ImageViewerAppBar(
-            isDesktop: isDesktop,
-            name: _currentName,
-            date: (metadata?.exif?.dateTaken ?? metadata?.mtime)?.toLocal(),
-            currentIndex: _currentIndex,
-            imageCount: _pageCount,
-            hasPrev: _hasPrev,
-            hasNext: _hasNext,
-            onPrevious: () => _goToPage(-1),
-            onNext: () => _goToPage(1),
-            isFavorite: _isFavorite,
-            sidebarOpen: _sidebarOpen,
-            relPath: _currentRelPath,
-            onClose: _close,
-            onToggleFavorite: _toggleFavorite,
-            onRotate: _rotate,
-            onDownload: _download,
-            onEdit: canEdit ? _edit : null,
-            onToggleSidebar: _toggleInfo,
-            onShowShortcuts: () => _showShortcutsDialog(context),
-            moreMenu: moreMenu,
-          ),
-          bottomNavigationBar: isDesktop
-              ? null
-              : PhotoViewerActionBar(
-                  isFavorite: _isFavorite,
-                  infoOpen: _infoOpen,
-                  onShare: _isQuarkPhoto ? _share : null,
-                  onFavorite: _isQuarkPhoto ? _toggleFavorite : null,
-                  onEdit: canEdit ? _edit : null,
-                  onInfo: _toggleInfo,
-                  onDelete: _isQuarkPhoto ? _confirmDelete : null,
-                ),
-          body: isDesktop
-              ? desktopBody
-              : MobileBody(
-                  photoArea: clickablePhoto,
-                  sidebarOpen: _infoOpen,
-                  drawerController: _drawerController,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ViewerBackdrop(pull: _pull),
+            Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: ViewerChrome(
+                hidden: barsHidden,
+                pull: _pull,
+                child: ImageViewerAppBar(
+                  isDesktop: isDesktop,
                   name: _currentName,
-                  fileSize: fileSize,
-                  metadata: metadata,
-                  loading: _metadataLoading,
-                  onAlbumTap: _navigateToAlbum,
-                  caption: caption,
-                  tags: tags,
-                  onEditLocation: canEditLocation ? _editLocation : null,
-                  onEditDate: editDate,
+                  date: (metadata?.exif?.dateTaken ?? metadata?.mtime)
+                      ?.toLocal(),
+                  currentIndex: _currentIndex,
+                  imageCount: _pageCount,
+                  hasPrev: _hasPrev,
+                  hasNext: _hasNext,
+                  onPrevious: () => _goToPage(-1),
+                  onNext: () => _goToPage(1),
+                  isFavorite: _isFavorite,
+                  sidebarOpen: _sidebarOpen,
+                  relPath: _currentRelPath,
+                  onClose: _close,
+                  onToggleFavorite: _toggleFavorite,
+                  onRotate: _rotate,
+                  onDownload: _download,
+                  onEdit: canEdit ? _edit : null,
+                  onToggleSidebar: _toggleInfo,
+                  onShowShortcuts: () => _showShortcutsDialog(context),
+                  moreMenu: moreMenu,
                 ),
+              ),
+              bottomNavigationBar: isDesktop
+                  ? null
+                  : ViewerChrome(
+                      hidden: barsHidden,
+                      pull: _pull,
+                      child: PhotoViewerActionBar(
+                        isFavorite: _isFavorite,
+                        infoOpen: _infoOpen,
+                        onShare: _isQuarkPhoto ? _share : null,
+                        onFavorite: _isQuarkPhoto ? _toggleFavorite : null,
+                        onEdit: canEdit ? _edit : null,
+                        onInfo: _toggleInfo,
+                        onDelete: _isQuarkPhoto ? _confirmDelete : null,
+                      ),
+                    ),
+              body: isDesktop
+                  ? desktopBody
+                  : MobileBody(
+                      photoArea: clickablePhoto,
+                      sidebarOpen: _infoOpen,
+                      onDismissInfo: _closeInfo,
+                      drawerController: _drawerController,
+                      name: _currentName,
+                      fileSize: fileSize,
+                      metadata: metadata,
+                      loading: _metadataLoading,
+                      onAlbumTap: _navigateToAlbum,
+                      caption: caption,
+                      tags: tags,
+                      onEditLocation: canEditLocation ? _editLocation : null,
+                      onEditDate: editDate,
+                    ),
+            ),
+          ],
         ),
       ),
     );
