@@ -678,6 +678,8 @@ The Quark has at least one feature still in beta.
   device offer a switch that pauses or resumes remote access on this device only (worded **Remote access on this
   phone** on mobile and **Remote access on this computer** on Linux and macOS) alongside **Details for support**. A member
   reaches it there too.
+- On a computer, the connection is checked again within a few seconds of it waking from sleep, also with the window
+  left open (#5679). A laptop closed at home and opened somewhere else finds its Quark over remote access.
 - The Windows desktop app shows the same connection indicator, with no switch for remote access on this
   computer and no pause banner. **This device** on Settings › This device says, once: remote access isn't available in
   the desktop app yet, and at home Quark works as usual (#3779). Away from home that build does not try the Quark's
