@@ -8,8 +8,9 @@ import 'package:quark/utils/equalizer_audio.dart';
 import 'package:quark_widgets/quark_widgets.dart' show EqualizerSettings;
 
 /// The [MusicEngine] of native builds (#4766): one libmpv player through
-/// `media_kit`, which every track is loaded into. `media_kit_libs_audio`
-/// supplies libmpv on Android and iOS; Linux links the system's.
+/// `media_kit`, which every track is loaded into. Android and iOS bundle an
+/// audio-only libmpv, macOS and Windows the one that also plays the app's
+/// videos (#5678), and Linux links the system's.
 ///
 /// libmpv keeps playing with the app in the background: on iOS it puts the
 /// audio session in the playback category itself, and the app declares the

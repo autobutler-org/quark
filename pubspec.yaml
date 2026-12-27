@@ -116,18 +116,25 @@ dependencies:
   # The in-app PDF viewer (#1184), built on PDFium. Its web WASM ships in the
   # app bundle, so the viewer works with no internet connection.
   pdfrx: ^3.0.0
-  # video_player has no Linux implementation (#3151). video_player_media_kit
-  # plays through libmpv instead, and media_kit_libs_linux links the system
-  # libmpv into the Linux runner. Registered for Linux only, by
-  # lib/services/video_playback_backend.dart, so Android, iOS and web keep
-  # their own video_player backends.
+  # The desktop apps play video through libmpv (#3151, #5678): video_player has no
+  # Linux or Windows implementation, and libmpv plays formats AVFoundation cannot,
+  # such as Matroska. Registered by lib/services/video_playback_backend.dart, so
+  # Android, iOS and web keep their own video_player backends.
   video_player_media_kit: ^2.0.0
-  media_kit_libs_linux: ^1.2.1
-  # Reads a video's frame for its upload thumbnail on Linux (#3421).
+  # Reads a video's frame for its upload thumbnail on desktop (#3421).
   media_kit: ^1.2.6
-  # The music player's engine on every native build (#4766): libmpv for
-  # Android and iOS, audio only. Linux uses the system libmpv above.
-  media_kit_libs_audio: ^1.0.7
+  # Scales and turns that frame and writes its JPEG (#5678): not every libmpv has the
+  # filters to. Already in the resolution through media_kit.
+  image: ^4.0.0
+  # libmpv itself, which is also the music player's engine on every native build
+  # (#4766). Linux links the system's, macOS and Windows bundle the one with video,
+  # and phones the smaller audio-only one. Not the media_kit_libs_audio umbrella:
+  # it adds the audio-only library to macOS and Windows, and an app can carry one.
+  media_kit_libs_android_audio: ^1.3.8
+  media_kit_libs_ios_audio: ^1.1.4
+  media_kit_libs_linux: ^1.2.1
+  media_kit_libs_macos_video: ^1.1.4
+  media_kit_libs_windows_video: ^1.0.11
   # Draws Mermaid diagrams in the Markdown viewer on iOS and Android (#4523).
   webview_flutter: ^4.14.1
   # The Locations view's map (#3557): the same Dart code on every target,

@@ -11,9 +11,9 @@ import 'package:quark/services/video_frames.dart';
 /// than the sync frame the thumbnail plugin settles for.
 const videoFramesChannel = MethodChannel('org.autobutler.quark/video_frames');
 
-/// iOS, Android and Linux read frames; other desktops do not.
+/// iOS and Android read frames with their own decoders, desktop with libmpv.
 bool get canReadVideoFramesPlatform =>
-    Platform.isIOS || Platform.isAndroid || Platform.isLinux;
+    Platform.isIOS || Platform.isAndroid || hasDesktopVideoRenderer;
 
 /// Opens [url], through the loopback proxy when the native decoders would
 /// not trust the Quark's self-signed certificate.
@@ -50,7 +50,7 @@ class NativeVideoFrames implements VideoFrames {
         'longEdge': longEdge,
       });
     }
-    if (Platform.isLinux) {
+    if (hasDesktopVideoRenderer) {
       return DesktopThumbnailCodecs.platform.videoFrame(
         source,
         longEdge: longEdge,

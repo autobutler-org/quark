@@ -82,10 +82,10 @@ where the `_io` path asks "is this Linux?" and plugins with no macOS or Windows 
 
 | Feature | Today | Needed |
 | --- | --- | --- |
-| Video playback | `installVideoPlaybackBackend` registers the libmpv player for Linux only (`lib/services/video_playback_backend.dart`). `video_player` has its own macOS backend and none for Windows. | Windows: register the media_kit player and bundle its Windows library. macOS: decide between the native backend and media_kit; both go through `LocalMediaProxy` for the token. |
+| Video playback | `installVideoPlaybackBackend` registers the libmpv player for Linux only (`lib/services/video_playback_backend.dart`). `video_player` has its own macOS backend and none for Windows. | Windows: register the media_kit player and bundle its Windows library. macOS: media_kit too, because AVFoundation cannot play Matroska or WebM (#5678). Both go through `LocalMediaProxy` for the token. |
 | Video upload thumbnails and frames | `_hasDesktopVideoRenderer => Platform.isLinux` (`client_thumbnails_io.dart`), and the same check in `video_frames_io.dart`. | Extend to macOS and Windows once media_kit's libraries are bundled there. |
 | Finding the Quark at home | `quark_discovery_io.dart` browses for `_quark._tcp` on iOS, Android and Linux only. | Add macOS and Windows; confirm the `bonsoir` plugin's implementations there. On a Mac this is what triggers the one "find devices on your local network" question. |
-| Music engine | `media_kit_libs_audio` on phones, the system libmpv on Linux. | Bundle the audio library on both; confirm the package covers them. |
+| Music engine | An audio-only libmpv on phones, the system libmpv on Linux. | Nothing more: the video libmpv bundled for playback plays music too, and an app can carry only one (#5678). |
 | System media controls | `audio_service` (phones, and macOS upstream) and `audio_service_mpris` (Linux). | macOS: confirm. Windows: no implementation; leave the controls out for v1. |
 | Mermaid diagrams | `webview_flutter` on phones; desktop shows the block as code (JN in `file-browser.md`). | Nothing. Same as Linux. |
 | Phone-only features | Phone backup, phone gallery, calendar phone sync, vault autofill. | Nothing. Already hidden off phones. |

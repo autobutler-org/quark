@@ -1458,6 +1458,28 @@ test/probe/smoke: ## Run the backend-free Android launch smoke Probe test (tests
 		PROBE_REPORT_DIR="$(PROBE_REPORT_DIR)" \
 		PROBE_CLEAR_DATA=1
 
+# flutter test runs in Flutter's own process, which cannot find the frameworks the
+# macOS libmpv links to, so that one is loaded from a copy told to look beside itself.
+.PHONY: test/integration/frontend/desktop-media
+test/integration/frontend/desktop-media: ## Play media with the libmpv in the release macOS or Windows app (build it first)
+	mac="build/macos/Build/Products/Release/quark.app/Contents/Frameworks"
+	windows="build/windows/x64/runner/Release/libmpv-2.dll"
+	if [ "$(UNAME_S)" = Darwin ] && [ -d "$$mac" ]; then
+		copy="$(CURDIR)/build/desktop-media-test"
+		rm -rf "$$copy"
+		mkdir -p "$$copy"
+		cp -R "$$mac"/*.framework "$$copy"
+		library="$$copy/Mpv.framework/Versions/A/Mpv"
+		install_name_tool -add_rpath @loader_path/../../.. "$$library"
+		codesign --force --sign - "$$copy/Mpv.framework"
+	elif [ "$(OS)" = Windows_NT ] && [ -f "$$windows" ]; then
+		library="$(CURDIR)/$$windows"
+	else
+		echo "Error: no release build of the macOS or Windows app to take libmpv from."
+		echo "  Fix: run 'make build/frontend/macos' on a Mac, or 'make build/frontend/windows' on Windows, first."
+		exit 1
+	fi
+	QUARK_TEST_LIBMPV="$$library" flutter test test/services/desktop_media_playback_test.dart
 
 # Not 8080: that is where the dev backend listens.
 PERF_PORT ?= 18080

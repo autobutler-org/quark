@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:quark/services/desktop_thumbnail_renderer.dart';
+import 'package:quark/services/video_frames.dart';
 
 class _FakeCodecs {
   final calls = <String>[];
@@ -92,5 +95,63 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  group('encodeVideoFrame', () {
+    /// A frame whose left half is red and right half blue, in rows padded
+    /// by [padding] bytes.
+    img.Image encode({
+      required int width,
+      required int height,
+      int rotate = 0,
+      int padding = 0,
+      int longEdge = 40,
+    }) {
+      final stride = width * 4 + padding;
+      final bgra = Uint8List(stride * height);
+      for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+          bgra[y * stride + x * 4 + (x < width / 2 ? 2 : 0)] = 255;
+        }
+      }
+      return img.decodeJpg(
+        encodeVideoFrame((
+          bgra: bgra,
+          width: width,
+          height: height,
+          rotate: rotate,
+          longEdge: longEdge,
+        )),
+      )!;
+    }
+
+    void expectRed(img.Pixel pixel) => expect(pixel.r, greaterThan(pixel.b));
+    void expectBlue(img.Pixel pixel) => expect(pixel.b, greaterThan(pixel.r));
+
+    test('fits the frame in the square with its colors in place', () {
+      final image = encode(width: 160, height: 80, padding: 32);
+      expect((image.width, image.height), (40, 20));
+      expectRed(image.getPixel(4, 10));
+      expectBlue(image.getPixel(35, 10));
+    });
+
+    test('does not enlarge a small frame', () {
+      final image = encode(width: 32, height: 16);
+      expect((image.width, image.height), (32, 16));
+    });
+
+    test('turns a frame clockwise', () {
+      final image = encode(width: 160, height: 80, rotate: 90);
+      expect((image.width, image.height), (20, 40));
+      expectRed(image.getPixel(10, 4));
+      expectBlue(image.getPixel(10, 35));
+    });
+  });
+
+  test('every desktop reads video frames', () {
+    final isDesktop =
+        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    expect(hasDesktopVideoRenderer, isDesktop);
+    expect(canReadVideoFrames, isDesktop);
   });
 }

@@ -9,7 +9,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
   flutter_secure_storage_windows
   flutter_tts
-  media_kit_libs_windows_audio
+  media_kit_libs_windows_video
   printing
   record_windows
   url_launcher_windows
