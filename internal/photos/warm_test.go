@@ -63,9 +63,15 @@ func waitUntil(t *testing.T, _ string, cond func() bool) {
 // used to exist only once a client asked for it (#4219). A queued photo now
 // has its lg tier cached where the GET handler looks, before any request.
 func TestWarmerGeneratesTheGridTierOfAQueuedPhoto(t *testing.T) {
+	photo := readCorpus(t, heicCorpus)
 	registry, fsys, queries := warmLibrary(t, map[string][]byte{
-		"Photos/a.jpg": sourceJPEG(t), "Photos/b.heic": readCorpus(t, heicCorpus),
+		"Photos/a.jpg": sourceJPEG(t), "Photos/b.heic": photo,
 	})
+	// A process's first HEIC compiles the embedded decoder, which under -race on a busy
+	// runner outlasts waitUntil. Do that here, so the wait covers only the warmer (#5685).
+	if _, _, err := DecodeImage(bytes.NewReader(photo)); err != nil {
+		t.Fatal(err)
+	}
 	w := NewWarmer(WarmerParams{Queries: queries, Registry: registry})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
