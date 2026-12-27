@@ -124,6 +124,9 @@ jobs:
       - name: macOS distribution script tests
         run: |
           make test/frontend/macos/distribution
+      - name: Windows distribution script tests
+        run: |
+          make test/frontend/windows/distribution
       - name: Mobile latency benchmark smoke tests
         run: |
           make test/perf/mobile/gate
