@@ -17,6 +17,7 @@ import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/slideshow_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/api_base_path.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/demo_photos_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
@@ -619,7 +620,14 @@ void main() {
   // #3357: opened from a 364-photo library with one page of 50 loaded, the
   // viewer read "41 / 50" and stopped at photo 50.
   group('viewer total', () {
-    setUp(() => SharedPreferences.setMockInitialValues({}));
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      // The page is pumped inside runAsync, so its refresh timer runs on the
+      // real clock. A slow run outlasted the interval and listed twice (#5659).
+      final interval = AppSettings.instance.refreshInterval.value;
+      AppSettings.instance.refreshInterval.value = 0;
+      addTearDown(() => AppSettings.instance.refreshInterval.value = interval);
+    });
 
     Future<void> settle(WidgetTester tester) async {
       for (var i = 0; i < 10; i++) {
