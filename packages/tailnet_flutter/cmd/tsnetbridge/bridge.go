@@ -72,6 +72,46 @@ type NodeStatus struct {
 	Port int `json:"port"`
 	// Error is the last start failure, empty after a successful start.
 	Error string `json:"error"`
+	// ErrorCode says what kind of failure Error is, one of the code constants,
+	// empty when a start has not failed.
+	ErrorCode string `json:"errorCode"`
+}
+
+// The start failures a caller can tell apart. TunnelErrorCode in
+// lib/services/tunnel_exception.dart names the same ones.
+const (
+	codeInvalidConfig    = "invalid_config"
+	codeStateUnavailable = "state_unavailable"
+	codeJoinFailed       = "join_failed"
+	codeJoinTimeout      = "join_timeout"
+	codeProxyFailed      = "proxy_failed"
+)
+
+// codedError is a start failure with its code.
+type codedError struct {
+	code string
+	err  error
+}
+
+func (e *codedError) Error() string { return e.err.Error() }
+func (e *codedError) Unwrap() error { return e.err }
+
+// errorCode is err's code. One without a code came from bringing up the proxy.
+func errorCode(err error) string {
+	var coded *codedError
+	if errors.As(err, &coded) {
+		return coded.code
+	}
+	return codeProxyFailed
+}
+
+// joinError marks err, from joining the tailnet, as a timeout or a refusal.
+func joinError(err error) error {
+	code := codeJoinFailed
+	if errors.Is(err, context.DeadlineExceeded) {
+		code = codeJoinTimeout
+	}
+	return &codedError{code, err}
 }
 
 var (
@@ -82,6 +122,7 @@ var (
 	token    string
 	starting bool
 	lastErr  string
+	lastCode string
 	// upstream and proxyDial are the running proxy's target and dial, for
 	// the path diagnostics in diag.go.
 	upstream  string
@@ -124,7 +165,7 @@ func Start(cfg Config) (int, string, error) {
 	}
 	starting = true
 	background = cfg.Background
-	lastErr = ""
+	lastErr, lastCode = "", ""
 	resetDiag()
 	epoch++
 	myEpoch := epoch
@@ -159,7 +200,7 @@ func Start(cfg Config) (int, string, error) {
 	if err != nil {
 		closePair(n, srv)
 		background = false
-		lastErr = err.Error()
+		lastErr, lastCode = err.Error(), errorCode(err)
 		return 0, "", err
 	}
 	node, proxy, port, token = n, srv, p, tok
@@ -227,11 +268,11 @@ func stopLocked() {
 // Status reports the node and the proxy port.
 func Status() NodeStatus {
 	mu.Lock()
-	n, p, isStarting, errText := node, port, starting, lastErr
+	n, p, isStarting, errText, errCode := node, port, starting, lastErr, lastCode
 	running := proxy != nil
 	mu.Unlock()
 
-	st := NodeStatus{State: "Stopped", TailnetIPs: []string{}, Port: p, Error: errText}
+	st := NodeStatus{State: "Stopped", TailnetIPs: []string{}, Port: p, Error: errText, ErrorCode: errCode}
 	if isStarting {
 		st.State = "Starting"
 		return st
@@ -265,7 +306,7 @@ func Status() NodeStatus {
 func statusJSON() string {
 	b, err := json.Marshal(Status())
 	if err != nil {
-		return `{"state":"Stopped","tailnetIPs":[],"port":0,"error":"status could not be encoded"}`
+		return `{"state":"Stopped","tailnetIPs":[],"port":0,"error":"status could not be encoded","errorCode":""}`
 	}
 	return string(b)
 }
@@ -279,10 +320,10 @@ func upNode(parent context.Context, cfg Config) (*tsnet.Server, DialFunc, error)
 	logtail.Disable()
 	envknob.SetNoLogsNoSupport()
 	if cfg.StateDir == "" || cfg.ControlURL == "" || cfg.Hostname == "" {
-		return nil, nil, errors.New("stateDir, controlUrl, and hostname are required")
+		return nil, nil, &codedError{codeInvalidConfig, errors.New("stateDir, controlUrl, and hostname are required")}
 	}
 	if err := prepareStateDir(cfg.StateDir); err != nil {
-		return nil, nil, fmt.Errorf("preparing state directory: %w", err)
+		return nil, nil, &codedError{codeStateUnavailable, fmt.Errorf("preparing state directory: %w", err)}
 	}
 	silent := func(string, ...any) {}
 	srv := &tsnet.Server{
@@ -297,7 +338,7 @@ func upNode(parent context.Context, cfg Config) (*tsnet.Server, DialFunc, error)
 	defer cancel()
 	if _, err := srv.Up(ctx); err != nil {
 		_ = srv.Close()
-		return nil, nil, fmt.Errorf("joining the tailnet: %w", err)
+		return nil, nil, joinError(fmt.Errorf("joining the tailnet: %w", err))
 	}
 	// The same idea as `tailscale up --accept-dns=false`. Headscale pushes
 	// override_local_dns. CorpDNSSet with CorpDNS left false turns that off.
@@ -311,7 +352,7 @@ func upNode(parent context.Context, cfg Config) (*tsnet.Server, DialFunc, error)
 	}
 	if err != nil {
 		_ = srv.Close()
-		return nil, nil, fmt.Errorf("turning off tailnet DNS: %w", err)
+		return nil, nil, joinError(fmt.Errorf("turning off tailnet DNS: %w", err))
 	}
 	return srv, srv.Dial, nil
 }

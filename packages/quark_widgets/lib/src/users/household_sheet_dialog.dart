@@ -34,8 +34,8 @@ import 'household_sheet_dialog/household_sheet_secrets_notice.dart';
 /// `household_sheet_quark_location`, `household_sheet_backup_drives`,
 /// `household_sheet_recovery_phrase`, `household_sheet_internet_contract`,
 /// `household_sheet_internet_box`, `household_sheet_custom_domain`,
-/// `household_sheet_secrets_notice`, `household_sheet_cancel`, and
-/// `household_sheet_print`.
+/// `household_sheet_connection_service`, `household_sheet_secrets_notice`,
+/// `household_sheet_cancel`, and `household_sheet_print`.
 ///
 /// ```dart
 /// HouseholdSheetDialog(
@@ -136,6 +136,9 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
   late final _customDomain = TextEditingController(
     text: widget.initialFields.customDomainHolder,
   );
+  late final _connectionService = TextEditingController(
+    text: widget.initialFields.connectionService,
+  );
 
   @override
   void dispose() {
@@ -145,6 +148,7 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
     _internetContract.dispose();
     _internetBox.dispose();
     _customDomain.dispose();
+    _connectionService.dispose();
     super.dispose();
   }
 
@@ -160,6 +164,7 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
         internetContractHolder: _internetContract.text,
         internetBoxLoginHolder: _internetBox.text,
         customDomainHolder: _customDomain.text,
+        connectionService: _connectionService.text,
       ),
     );
   }
@@ -268,6 +273,16 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
                   controller: _customDomain,
                   label: 'Custom domain account (if you have one)',
                   hint: 'Name on the account — never a password',
+                  enabled: !widget.isPrinting,
+                ),
+                HouseholdSheetFieldInput(
+                  fieldKey: const ValueKey(
+                    'household_sheet_connection_service',
+                  ),
+                  controller: _connectionService,
+                  label:
+                      'Away-from-home connection service (if changed from the default)',
+                  hint: 'Its name or web address — never a key',
                   enabled: !widget.isPrinting,
                   textInputAction: TextInputAction.done,
                   onSubmitted: _submit,

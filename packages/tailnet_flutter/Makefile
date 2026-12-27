@@ -33,6 +33,10 @@ tidy/flutter: ## Tidy Flutter dependencies
 	# The repo is a pub workspace: this resolves the whole workspace.
 	flutter pub get
 
+.PHONY: generate/notice
+generate/notice: ## Write NOTICE again after a go.mod change
+	dart run tool/generate_notice.dart
+
 ##@ Code quality
 
 .PHONY: check
@@ -51,6 +55,10 @@ check/lint: check/lint/flutter ## Check
 .PHONY: check/lint/flutter
 check/lint/flutter: ## Lint Flutter/Dart code
 	flutter analyze
+
+.PHONY: check/publish
+check/publish: ## Check that pub.dev would accept the package (publishes nothing)
+	flutter pub publish --dry-run
 
 .PHONY: fix
 fix: fix/flutter ## Fix code issues

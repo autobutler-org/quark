@@ -32,7 +32,7 @@ account name, file path, or full IP address (the #3613 redaction rules). A direc
   `mapping-varies-by-destination=yes` means a symmetric NAT, which hole punching usually cannot get
   through. `upnp`, `nat-pmp` and `pcp` say whether the router offers port mapping. Peers are named by OS
   and the order they were first seen, never by their key or hostname.
-  (`pkg/util/remoteutil/path.go`)
+  (`watchPaths` in `internal/settings/remote.go`)
 
 - **Admin endpoint.** `GET /api/v1/settings/remote-access/paths` (admins only) returns the same data
   on demand: `connected`, the last `network` check, and one entry per peer with `path` (`direct`, `relay`,

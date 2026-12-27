@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/services/app_tunnel.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/device_pairing_store.dart';
 import 'package:quark/services/remote_access_service.dart';
@@ -195,7 +196,7 @@ void main() {
     statusReads = 0;
     enrolled = [];
     warmed = [];
-    node = const TunnelStatus(state: 'Running');
+    node = const TunnelStatus(state: TunnelState.running);
     pairFailure = null;
     pairGate = null;
     forgotten = 0;
@@ -595,28 +596,28 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(c.mode, ConnectionMode.remote);
-      expect(onTunnelUnavailable, isNotNull);
+      expect(appTunnel.onUnavailable, isNotNull);
 
       var before = probed.length;
-      onTunnelUnavailable!();
+      appTunnel.onUnavailable!();
       await tester.pump();
       expect(probed.length, before + 2, reason: 'home, then remote');
 
       // A screen of thumbnails fails at once; one check covers them all.
       before = probed.length;
-      onTunnelUnavailable!();
-      onTunnelUnavailable!();
+      appTunnel.onUnavailable!();
+      appTunnel.onUnavailable!();
       await tester.pump();
       expect(probed.length, before);
 
       now = now.add(ConnectionConfig.unavailableRecheckGap);
       answering = {};
-      onTunnelUnavailable!();
+      appTunnel.onUnavailable!();
       await tester.pump();
       expect(c.mode, ConnectionMode.offline);
 
       c.dispose();
-      expect(onTunnelUnavailable, isNull);
+      expect(appTunnel.onUnavailable, isNull);
     });
 
     testWidgets('is ignored on the home address', (tester) async {
@@ -647,7 +648,11 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(c.mode, ConnectionMode.remote);
-      expect(tunnelHealthProbe, isNotNull, reason: 'the node probes with it');
+      expect(
+        appTunnel.healthProbe,
+        isNotNull,
+        reason: 'the node probes with it',
+      );
 
       var settled = false;
       unawaited(c.whenResumed().then((_) => settled = true));
@@ -671,7 +676,7 @@ void main() {
       expect(c.mode, ConnectionMode.remote);
 
       c.dispose();
-      expect(tunnelHealthProbe, isNull);
+      expect(appTunnel.healthProbe, isNull);
     });
 
     testWidgets('a node that never comes back holds a page only so long', (
@@ -905,7 +910,7 @@ void main() {
         controlUrl: 'https://control.example',
         quarkAddress: _remote,
       );
-      node = const TunnelStatus(state: 'NeedsLogin');
+      node = const TunnelStatus(state: TunnelState.needsLogin);
       final c = build();
       await c.check();
       expect(pairCalls, 1);
@@ -921,7 +926,7 @@ void main() {
         controlUrl: 'https://control.example',
         quarkAddress: _remote,
       );
-      node = const TunnelStatus(state: 'NeedsLogin');
+      node = const TunnelStatus(state: TunnelState.needsLogin);
       pairFailure = const ApiException(409, 'no household');
       final c = build();
       await c.check();
@@ -938,7 +943,10 @@ void main() {
           controlUrl: 'https://control.example',
           quarkAddress: _remote,
         );
-        node = const TunnelStatus(state: 'Stopped', error: 'no state');
+        node = const TunnelStatus(
+          state: TunnelState.stopped,
+          error: 'no state',
+        );
         final c = build();
         await c.check();
         expect(pairCalls, 1);
@@ -1103,7 +1111,7 @@ void main() {
         controlUrl: 'https://control.example',
         quarkAddress: _remote,
       );
-      node = const TunnelStatus(state: 'NeedsLogin');
+      node = const TunnelStatus(state: TunnelState.needsLogin);
       pairFailure = const ApiException(409, 'no household');
       final c = build();
       await c.check();
@@ -1112,7 +1120,7 @@ void main() {
       expect(c.nodeFailedAt, isNotNull);
 
       pairFailure = null;
-      node = const TunnelStatus(state: 'Running');
+      node = const TunnelStatus(state: TunnelState.running);
       await c.check();
       expect(c.rePairOnHold, isFalse);
       expect(c.lastPairing, PairingOutcome.paired);
@@ -1503,7 +1511,7 @@ void main() {
         expect(c.baseUrl, isNull);
 
         // NeedsLogin self-heals on next check at home.
-        node = const TunnelStatus(state: 'NeedsLogin');
+        node = const TunnelStatus(state: TunnelState.needsLogin);
         await c.check();
         expect(pairCalls, 2);
         expect(enrolled, hasLength(2));

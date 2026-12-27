@@ -13,7 +13,7 @@ flowchart LR
         files[/"files/<br/>user files, per-user homes"/]
         tls[/"self-signed cert + key"/]
     end
-    tailscaleState[/"tsnet state<br/>/var/lib/quark/tsnet on Linux"/]
+    tailscaleState[/"tailscaled node state<br/>/var/lib/tailscale, owned by the daemon"/]
     subgraph usb["Each managed USB drive"]
         driveFiles[/"files + trash"/]
         snapshots[/"backup snapshots"/]
@@ -23,6 +23,12 @@ flowchart LR
 | Store      | Opened by              | Schema source                                    |
 | ---------- | ---------------------- | ------------------------------------------------ |
 | PostgreSQL | `db.ConnectToDatabase` | `internal/db/migrations` (embedded, `migrate.go`) |
+
+Remote access keeps its state in two places. The host's `tailscaled` daemon holds the node and machine keys in its own
+state directory, and Quark never reads that directory: it asks the daemon over the LocalAPI socket
+(`internal/settings/localapi.go`). The `settings` table holds the on/off choice, which connection service the Quark uses
+(`remoteAccessMode`, `remoteAccessControlUrl`, `remoteAccessProvisioningUrl`, `remoteAccessAuthMode`), and the household
+credential used to pair phones. An auth key an admin types in is passed to `tailscaled` and not stored.
 
 ## The database
 

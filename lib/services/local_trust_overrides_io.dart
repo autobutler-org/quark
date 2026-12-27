@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/app_tunnel.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/local_trust_pin_io.dart';
 import 'package:tailnet_flutter/services/tunnel_token_client.dart';
@@ -48,6 +49,8 @@ class LocalTrustHttpOverrides extends HttpOverrides {
                   '${Uri(scheme: 'https', host: host, port: port)}',
                 )) &&
             acceptsReportedPinnedCertificate(cert, host, port),
+      credentials: () => appTunnel.proxyCredentials,
+      onUnavailable: appTunnel.reportUnavailable,
     );
   }
 
