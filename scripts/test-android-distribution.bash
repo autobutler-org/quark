@@ -24,6 +24,10 @@ for cmd in openssl curl jq python3 keytool jarsigner; do
     }
 done
 
+# The fixtures are signed ZIPs without a real AndroidManifest.xml, which the SDK's
+# apksigner refuses. Hide the SDK so keytool checks them; test 3 covers apksigner.
+unset ANDROID_HOME ANDROID_SDK_ROOT
+
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/test-android-dist.XXXXXX")"
 SERVER_PID=""
 cleanup() {
@@ -277,7 +281,7 @@ else
     fail "android-publish dry-run" "$(cat "${WORK_DIR}/t0.err")"
 fi
 
-# Test 1: Poll until ready (404 -> empty list -> ready), download, verify cert, write .sha256.
+# Test 1: Poll until ready (404 -> empty list -> ready), download, verify cert, write the checksums.
 OUT1="${WORK_DIR}/out1"
 if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
    GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
@@ -293,6 +297,11 @@ if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
         if cmp -s "${WORK_DIR}/good.apk" "${OUT1}/quark-v0.36.0-universal.apk"; then
             if (cd "${OUT1}" && { sha256sum -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1 || shasum -a 256 -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1; }); then
                 pass "download polls until ready, verifies cert, and writes APK + valid .sha256"
+                if cmp -s "${OUT1}/quark-v0.36.0-universal.apk.sha256" "${OUT1}/SHA256SUMS"; then
+                    pass "SHA256SUMS lists the APK checksum"
+                else
+                    fail "SHA256SUMS" "missing or different from the .sha256 file"
+                fi
             else
                 fail "download checksum" "checksum verification failed"
             fi
@@ -445,6 +454,27 @@ else
     else
         fail "403 fast failure" "took ${t7_elapsed}s, stderr: $(cat "${WORK_DIR}/t7.err")"
     fi
+fi
+
+# The workflow keeps and attaches every file the script writes, and the documented
+# Obtainium filter picks the APK alone.
+WORKFLOW="${REPO_ROOT}/.github/workflows/release-android.yml"
+for asset in 'quark-v*-universal.apk' 'quark-v*-universal.apk.sha256' 'SHA256SUMS'; do
+    # Once in the artifact upload, once in `gh release upload`.
+    count="$(tr -d '\\' < "${WORKFLOW}" | sed 's/[[:space:]]//g' | grep -cxF "build/android-play-release/${asset}" || true)"
+    if [[ "${count}" -eq 2 ]]; then
+        pass "release-android.yml publishes ${asset}"
+    else
+        fail "release-android.yml ${asset}" "expected 2 uploads, found ${count}"
+    fi
+done
+
+OBTAINIUM_REGEX="$(sed -nE 's/^[[:space:]]*(quark-v.*apk\$)$/\1/p' "${REPO_ROOT}/README.md")"
+matched="$(find "${OUT1}" -type f -exec basename {} \; | grep -E "${OBTAINIUM_REGEX:-no regex in README}" || true)"
+if [[ "${matched}" == "quark-v0.36.0-universal.apk" ]]; then
+    pass "README's Obtainium filter matches only the APK"
+else
+    fail "Obtainium filter" "'${OBTAINIUM_REGEX}' matched '${matched}'"
 fi
 
 # Test 8: check-android-foss.bash passes on the real repository.

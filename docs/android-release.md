@@ -9,7 +9,7 @@ about shipping to Play.
 This pipeline builds an AAB for Google Play and a local-testing APK as workflow
 artifacts. On tagged releases, after Google Play processes the uploaded AAB, CI
 automatically downloads Play's generated universal APK, verifies its deployment
-certificate fingerprint, computes its SHA-256 checksum, and attaches both files to the
+certificate fingerprint, computes its SHA-256 checksum, and attaches the APK and checksum files to the
 GitHub Release for Obtainium and direct installs. Never publish the locally built APK
 directly; see [The APK built here is not distributable](#the-apk-built-here-is-not-distributable).
 
@@ -112,7 +112,7 @@ That APK carries the app signing key's signature, so a Play install and a sidelo
 install remain the same app and users can move between them. `make download/frontend/android/play-apk`
 (`scripts/android-download-play-apk.bash`) automates pulling this APK, verifying its
 signing certificate matches Play's deployment certificate, and writing its `.sha256`
-checksum file — see [Direct distribution (Obtainium, checksums, and F-Droid)](#direct-distribution-obtainium-checksums-and-f-droid).
+and `SHA256SUMS` checksum files — see [Direct distribution (Obtainium, checksums, and F-Droid)](#direct-distribution-obtainium-checksums-and-f-droid).
 
 ### `android/key.properties`
 
@@ -249,7 +249,7 @@ after `release-android` finishes publishing. That job keeps `contents: write` is
 from the main build job (which stays at `contents: read`), runs
 `make download/frontend/android/play-apk` to pull Play's generated universal APK,
 verifies its signing certificate against Play's deployment certificate, generates the
-`.sha256` checksum, and uploads both files to the GitHub Release via
+`.sha256` and `SHA256SUMS` checksums, and uploads all three files to the GitHub Release via
 `gh release upload --clobber`. The upload-key APK built by `make build/frontend/android/apk`
 remains a workflow artifact only and is never attached to a GitHub Release.
 
@@ -371,12 +371,16 @@ helper (`scripts/android-play-auth.bash`) as `scripts/android-publish.bash`:
    ```
    A mismatch aborts before writing output, so an upload-key or tampered APK can never be
    attached to a GitHub Release.
-4. Writes both release assets into `build/android-play-release/` (kept separate from
+4. Writes the release assets into `build/android-play-release/` (kept separate from
    `build/android-release/` where the upload-key test APK lives):
    - `quark-v<version>-universal.apk` — stable filename matched by Obtainium's regex
      `quark-v.*-universal\.apk$`
    - `quark-v<version>-universal.apk.sha256` — portable `<sha256>  <filename>` checksum
      verified with `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS)
+   - `SHA256SUMS` — the same line under the conventional name. It covers the APK only
+
+`make test/frontend/android/distribution` tests the scripts against a mock Play API, and
+that `release-android.yml` attaches all three files. CI runs it in `check.yml`.
 
 ### FOSS / no-Google-Services guard
 

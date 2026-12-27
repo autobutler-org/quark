@@ -53,6 +53,8 @@ sha256sum -c quark-v<version>-universal.apk.sha256
 shasum -a 256 -c quark-v<version>-universal.apk.sha256
 ```
 
+The release's `SHA256SUMS` file holds the same line, for tools that look for that name. It covers the Android APK only.
+
 You can also verify the APK's signing certificate (`apksigner verify --print-certs quark-v<version>-universal.apk` or `keytool -printcert -jarfile quark-v<version>-universal.apk`) against Quark's Google Play deployment certificate SHA-256 fingerprint:
 
 ```text
