@@ -1,0 +1,12 @@
+name: Remove Microsoft's apt feed
+description: >
+  Drop Microsoft's apt feed, whatever file the image keeps it in. The hosted images enable
+  it, but no job installs from it, and its 403 has failed `apt-get update` (#4652). Does
+  nothing on an image without the feed (#5686). Run it before the first `apt-get update`.
+runs:
+  using: composite
+  steps:
+    - name: Remove the feed
+      shell: bash
+      run: |
+        "${GITHUB_ACTION_PATH}/remove.bash"
