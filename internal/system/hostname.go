@@ -163,7 +163,7 @@ func DefaultHostnameSystem() HostnameSystem {
 		SetStaticHostname:  dbusSetStaticHostname,
 		AdvertisedHostname: dbusAdvertisedHostname,
 		RefreshCertificate: func() error {
-			_, _, err := tlsutil.EnsureSelfSignedCert(storageutil.GetDataDir())
+			_, _, err := tlsutil.EnsureSelfSignedCert(storageutil.GetStateDir())
 			return err
 		},
 	}

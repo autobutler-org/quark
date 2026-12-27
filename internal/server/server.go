@@ -1102,9 +1102,9 @@ func ValidateStartOptions(opts StartOptions) error {
 
 // certificateGetter checks opts and returns the GetCertificate that serves
 // HTTPS and the cert file it reads. An operator pair is used as given and
-// nothing is written under dataDir; otherwise a self-signed pair is ensured
+// nothing is written under stateDir; otherwise a self-signed pair is ensured
 // there. It returns a nil getter for plain HTTP (--insecure or --multi-instance).
-func certificateGetter(opts StartOptions, dataDir string) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), string, error) {
+func certificateGetter(opts StartOptions, stateDir string) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), string, error) {
 	if err := ValidateStartOptions(opts); err != nil {
 		return nil, "", err
 	}
@@ -1115,7 +1115,7 @@ func certificateGetter(opts StartOptions, dataDir string) (func(*tls.ClientHello
 	certFile, keyFile := opts.TLSCert, opts.TLSKey
 	if !operator {
 		var err error
-		if certFile, keyFile, err = tlsutil.EnsureSelfSignedCert(dataDir); err != nil {
+		if certFile, keyFile, err = tlsutil.EnsureSelfSignedCert(stateDir); err != nil {
 			return nil, "", fmt.Errorf("failed to provision TLS cert: %w", err)
 		}
 	}
@@ -1170,7 +1170,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 
 	// Before opening a listener or touching the database, so a bad TLS flag or
 	// key pair stops startup at once.
-	getCertificate, certFile, err := certificateGetter(opts, storageutil.GetDataDir())
+	getCertificate, certFile, err := certificateGetter(opts, storageutil.GetStateDir())
 	if err != nil {
 		return err
 	}

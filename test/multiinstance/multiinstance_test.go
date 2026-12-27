@@ -295,6 +295,41 @@ func TestSharedTmpRestartPreservesSiblingStaging(t *testing.T) {
 	}
 }
 
+// TestStateDirsOverOneDataDir (#5627): two instances share one data directory
+// and keep their derived caches in state directories of their own.
+func TestStateDirsOverOneDataDir(t *testing.T) {
+	bin := binary(t)
+	c := newCluster(t, 1, bin)
+	sharedHome := c.instances[0].home
+	var pair []*instance
+	for _, name := range []string{"state-a", "state-b"} {
+		pair = append(pair, c.addInstance(&instance{
+			name: name, home: sharedHome, stateDir: t.TempDir(), port: freePort(t),
+		}, bin))
+	}
+
+	pic := testJPEG(t, 600, 600, color.RGBA{R: 30, G: 90, B: 160, A: 255})
+	if err := upload(pair[0].url(), c.admin, home, "beach.jpg", pic); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range pair {
+		if err := expectFile(in.url(), c.admin, home+"/beach.jpg", pic); err != nil {
+			t.Error(err)
+		}
+		r, err := call(http.MethodGet, in.url()+"/api/v0/thumbnails/"+home+"/beach.jpg?size=md", c.admin, nil, nil)
+		if err != nil || r.status != http.StatusOK {
+			t.Fatalf("thumbnail through %s: %v %d %s", in.name, err, r.status, r.body)
+		}
+		entries, err := os.ReadDir(filepath.Join(in.stateDir, "cache", "thumbnails"))
+		if err != nil || len(entries) == 0 {
+			t.Errorf("%s kept no thumbnail in its own state directory: %v", in.name, err)
+		}
+		if _, err := os.Stat(filepath.Join(in.stateDir, "files")); !os.IsNotExist(err) {
+			t.Errorf("%s made a files directory in its state directory: %v", in.name, err)
+		}
+	}
+}
+
 // TestDuplicateInstanceIDIsRefused (#5625): a second process given a running
 // instance's id neither serves nor clears that instance's staged files, and the
 // id is free again as soon as its holder is killed.

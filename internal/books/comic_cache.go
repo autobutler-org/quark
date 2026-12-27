@@ -83,10 +83,10 @@ type comicExtractCall struct {
 	err    error
 }
 
-// NewDefaultComicCache constructs a [ComicCache] under Quark's data cache
+// NewDefaultComicCache constructs a [ComicCache] in the state
 // directory with [DefaultComicCacheBytes].
 func NewDefaultComicCache() *ComicCache {
-	return NewComicCache(filepath.Join(storageutil.GetDataDir(), "cache", "comics"), DefaultComicCacheBytes)
+	return NewComicCache(filepath.Join(storageutil.GetStateDir(), "cache", "comics"), DefaultComicCacheBytes)
 }
 
 // NewComicCache constructs a [ComicCache] rooted at dir capped at maxBytes.

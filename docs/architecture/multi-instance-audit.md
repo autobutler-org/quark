@@ -55,7 +55,7 @@ multi-instance work point at #2955.
 | D7 | `internal/db/dsn.go:47` | `busy_timeout(5000)`, no `journal_mode`, timestamps compared as text | Rollback journal: any writer blocks readers in other processes; 5 s then `SQLITE_BUSY` | failed request | #2955 | PostgreSQL DSN, real timestamp columns, `now()` |
 | D8 | removed (was `internal/db/connect.go`) | `<data dir>/quark.health.db`. Deleted in #3124: nothing wrote to it outside tests, and its one use was the factory reset. A device that ran a factory reset before then keeps an empty file by that name, which nothing opens | None: no instance opens the file | safe today | #3124 | None needed |
 | D9 | `internal/server/middleware/middleware.go:186` | `setupDone atomic.Bool`, cached for the life of the process once true | Converges on its own before setup. After a reset the process restarts (D4), so it lasts at most the poll interval, and in that window it fails closed: auth is demanded on an install with no accounts | safe today | #3085 | None needed |
-| D10 | `pkg/util/storageutil/instance.go` (`InstanceID`, `InstanceOwner`); `pkg/util/storageutil/dir.go` (`GetDataDir`) | The instance id is done in #3088: one id per process (`QUARK_INSTANCE_ID`, or a random one) names its tmp directory, and `InstanceOwner`, the id plus a per-start part, names it in `jobs.owner`, `maintenance_runs.owner` and the event relay. Both are logged at startup. A second process given a running id refuses to start (#5625). `QUARK_DATA_DIR` moves the data dir (#5626). There is no instance-local state dir yet | An owner value traces to one process. "Shared files, private scratch" still cannot be configured: every instance needs the whole data dir on the share. | design blocker | #3088 | Split the root into a shared data root and an instance-local state dir (#5626, #5627): [`docs/design/instance-id.md`](../design/instance-id.md) |
+| D10 | `pkg/util/storageutil/instance.go` (`InstanceID`, `InstanceOwner`); `pkg/util/storageutil/dir.go` (`GetDataDir`) | The instance id is done in #3088: one id per process (`QUARK_INSTANCE_ID`, or a random one) names its tmp directory, and `InstanceOwner`, the id plus a per-start part, names it in `jobs.owner`, `maintenance_runs.owner` and the event relay. Both are logged at startup. A second process given a running id refuses to start (#5625). `QUARK_DATA_DIR` moves the data dir (#5626). `QUARK_STATE_DIR` keeps the certificate and derived caches on the instance (#5627) | An owner value traces to one process, and shared files with private state can be configured | safe | #3088 | None needed: [`docs/design/instance-id.md`](../design/instance-id.md) |
 | D11 | `internal/server/server.go:57-60`, `:242-276` | `repairHomes`: find accounts and groups with no home folder, create folder and row | Two instances booting together race the find-then-create. The comment calls both idempotent; the bodies were not read | wasted work | #2966 (unnamed) | Run under the startup lock |
 
 SQLite-only code that #2955 has to port, listed so nobody mistakes it for multi-instance work: `sqlite_master`
@@ -141,7 +141,8 @@ There is no in-memory session cache, signing key or CSRF secret. Connected-devic
 
 ## Local disk
 
-Every path hangs off `storageutil.GetDataDir()` (D10), which `QUARK_DATA_DIR` sets. Each row says what a multi-instance install must do with
+Every path hangs off `storageutil.GetDataDir()` (D10), which `QUARK_DATA_DIR` sets, except what is under
+`<state dir>`: that is `storageutil.GetStateDir()`, set by `QUARK_STATE_DIR` and otherwise the data dir. Each row says what a multi-instance install must do with
 the path: put it on the share, or keep it on the instance.
 
 | ID | Where | Path and writer | With two instances | Bad | Issue | Direction |
@@ -181,14 +182,14 @@ on-disk path falls into one of two dispositions:
 | `<files dir>/.quark-client-thumbnails/` | **Shared mount** | Durable client-rendered thumbnails and previews for HEIC, video, 3D models, and PDFs (F7). Hidden by `IsInternalName`, backed up (`IsBackedUpInternalName`), with transparent read fallback to legacy `<data dir>/cache/thumbnails/`. |
 | `<data dir>/trash/` (sibling of `<files dir>`) | **Shared mount** | Durable trashed files and `.meta.json` sidecars with 64-bit random names (F5). |
 | `<data dir>/tmp/<instance id>/` (`upload-sessions/`, `transcode-jobs/`) | **Instance-local (or instance-scoped on share)** | Ephemeral per-process scratch (F1, F2). Safe to lose on crash; each instance cleans only its own `<instance id>/`, and stale sibling subtrees (>24 h untouched) are reaped automatically. |
-| `<data dir>/cache/thumbnails/` | **Instance-local** | Derived server-generated thumbnail tiers (F6). Safe to lose and regenerate on demand per instance (can optionally be shared to reduce regeneration). |
+| `<state dir>/cache/thumbnails/` | **Instance-local** | Derived server-generated thumbnail tiers (F6). Safe to lose and regenerate on demand per instance (can optionally be shared to reduce regeneration). |
 | `<data dir>/chat-attachments/` | **Shared mount** | The ciphertext of every file sent in chat, one folder per channel, named by database rows. Durable; an orphan sweep removes files no row names. |
 | `<data dir>/server-identity.pem` | **Shared mount** | The server identity key clients pin (#3217). Made once; every instance has to answer a challenge with the same key. |
 | `<data dir>/restic.key`, `<data dir>/secrets/offsite-creds.key` | **Shared mount** | The backup repository password and the machine key sealing the off-site bucket's access keys (#4448). Whichever instance claims a backup job needs both. Losing them loses access to the backups. |
 | `<data dir>/gdrive-tokens/` | **Shared mount** | One OAuth refresh token file per Google Drive import job. Whichever instance claims the job needs it. |
-| `<data dir>/cache/comics/`, `<data dir>/cache/lyrics-lookup/` | **Instance-local** | Extracted comic pages and looked-up lyrics. Derived; safe to lose and rebuild on demand per instance. |
+| `<state dir>/cache/comics/`, `<state dir>/cache/lyrics-lookup/` | **Instance-local** | Extracted comic pages and looked-up lyrics. Derived; safe to lose and rebuild on demand per instance. |
 | `<data dir>/maps/tiles/`, `<data dir>/lensfun/`, `<data dir>/dictionaries/` | **Shared mount** | Offline map packs, lensfun XML profiles, and `.qdict` book dictionary packs fetched from upstream catalogs; safe to delete and download again. Shared, so a pack an admin installs through one instance is there on all of them (decided on #3088). |
-| `<data dir>/certs/`, `<data dir>/mounts/`, `/var/lib/quark/tsnet`, `$TMPDIR` | **Instance-local** | Host-bound TLS certs (terminated at the load balancer in multi-instance mode, F14), local USB mount points (F16), tailnet state (M2), and request-scoped OS temps. |
+| `<state dir>/certs/`, `<data dir>/mounts/`, `/var/lib/quark/tsnet`, `$TMPDIR` | **Instance-local** | Host-bound TLS certs (terminated at the load balancer in multi-instance mode, F14), local USB mount points (F16), tailnet state (M2), and request-scoped OS temps. |
 
 ### Notes for future object storage
 
@@ -254,8 +255,8 @@ stand in its way later:
 These rows have no home in #2965 through #2971. Grouped into the issues they would make:
 
 1. **An instance id, and a root split into shared and instance-local** (D10). A prerequisite for F1, F2, J1 and
-   M2, and for deciding every "if the data dir is shared" row. #3088. The instance id is done; the root
-   split is designed in [`docs/design/instance-id.md`](../design/instance-id.md) and not built.
+   M2, and for deciding every "if the data dir is shared" row. #3088. Done:
+   [`docs/design/instance-id.md`](../design/instance-id.md).
 2. **Settings and small files move to the database** (S9, S10, S11, S12, F9): #3083. Done: `settings.json`, the
    auth salt secret, the account-request history, per-user settings and the last-snapshot marker are rows.
 3. **Backup jobs on the job queue** (J12, F12, F13, C4): #3084.

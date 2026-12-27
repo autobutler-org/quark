@@ -307,6 +307,10 @@ docker run -e QUARK_DATA_DIR=/data -v /srv/quark:/data ...
 
 Nothing is moved when it changes. Stop Quark and move the old directory's contents first.
 
+When several instances share one data directory, `QUARK_STATE_DIR` (or `--state-dir`) gives each a directory of its own
+for what belongs to that host: the self-signed certificate (`certs/`) and the thumbnail, comic and lyrics caches
+(`cache/`). All of it is made again when missing, so it can be a scratch volume. Unset, it is the data directory.
+
 ### Why the user is named `quark`
 
 The name is load-bearing. `storageutil.GetDataDir()`

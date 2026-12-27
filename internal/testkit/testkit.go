@@ -235,6 +235,7 @@ func NewSystemStorage(t testing.TB) Storage {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv(storageutil.DataDirEnvVar, "")
+	t.Setenv(storageutil.StateDirEnvVar, "")
 	dataDir := storageutil.GetDataDir()
 	filesPath := filepath.Join(dataDir, "files")
 	if err := os.MkdirAll(filesPath, 0o755); err != nil {

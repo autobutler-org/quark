@@ -53,6 +53,7 @@ unexport GIT_PREFIX
 # developer's shell would win over it and point them at real files (#5626).
 ifneq ($(filter test/%,$(MAKECMDGOALS)),)
 unexport QUARK_DATA_DIR
+unexport QUARK_STATE_DIR
 endif
 
 GO := $(shell which go)
