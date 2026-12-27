@@ -1,6 +1,7 @@
 // cspell:words ffi
 
-/// The on-device tailnet node for iOS, Android, Linux, and macOS (#1881, #4097, #5676).
+/// The on-device tailnet node for iOS, Android, Linux, macOS, and Windows
+/// (#1881, #4097, #5676, #5677).
 ///
 /// The device joins the tailnet itself, so the user does not install the
 /// official Tailscale app. [EmbeddedTunnel.enroll] joins the tailnet and starts
@@ -9,8 +10,7 @@
 /// token it hands this app on each start; `tunnel_token_client.dart` adds it.
 ///
 /// Web builds export the stub, which reports the tunnel unavailable. A browser
-/// cannot run a node. Windows links the stub too, until its desktop node
-/// ships (#2877).
+/// cannot run a node.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -86,9 +86,9 @@ class EmbeddedTunnel {
 
   /// Whether remote access can run on the device this build is on.
   ///
-  /// True on iOS, Android, Linux, and macOS (#1881, #4097, #5676). False on
-  /// web, where the page is already at whichever address the browser opened,
-  /// and on Windows until that desktop node ships (#2877, #3779).
+  /// True on iOS, Android, Linux, macOS, and Windows (#1881, #4097, #5676,
+  /// #5677). False on web, where the page is already at whichever address the
+  /// browser opened.
   static bool get runsOnDeviceNode => !kIsWeb && isSupported;
 
   /// The node's current state, once any start or stop under way is done.

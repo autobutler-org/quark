@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tailnet_flutter/services/embedded_tunnel_io.dart' as io;
@@ -164,61 +163,35 @@ void main() {
     expect(reads, before, reason: 'nobody listens');
   });
 
-  test('enables native tunnel on iOS, Android, Linux, and macOS only', () {
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: true,
-        isIOS: false,
-        isLinux: false,
-        isMacOS: false,
-      ),
-      isTrue,
+  test('enables native tunnel on every native platform', () {
+    bool supported({
+      bool isAndroid = false,
+      bool isIOS = false,
+      bool isLinux = false,
+      bool isMacOS = false,
+      bool isWindows = false,
+    }) => io.isTunnelPlatformSupported(
+      isAndroid: isAndroid,
+      isIOS: isIOS,
+      isLinux: isLinux,
+      isMacOS: isMacOS,
+      isWindows: isWindows,
     );
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: false,
-        isIOS: true,
-        isLinux: false,
-        isMacOS: false,
-      ),
-      isTrue,
-    );
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: false,
-        isIOS: false,
-        isLinux: true,
-        isMacOS: false,
-      ),
-      isTrue,
-    );
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: false,
-        isIOS: false,
-        isLinux: false,
-        isMacOS: true,
-      ),
-      isTrue,
-    );
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: false,
-        isIOS: false,
-        isLinux: false,
-        isMacOS: false,
-      ),
-      isFalse,
-    );
+    expect(supported(isAndroid: true), isTrue);
+    expect(supported(isIOS: true), isTrue);
+    expect(supported(isLinux: true), isTrue);
+    expect(supported(isMacOS: true), isTrue);
+    expect(supported(isWindows: true), isTrue);
+    expect(supported(), isFalse);
   });
 
   test(
     'the public status starts stopped and lifecycle calls are test no-ops',
     () async {
       final tunnel = EmbeddedTunnel();
-      final supported = Platform.isLinux || Platform.isMacOS;
-      expect(EmbeddedTunnel.isSupported, supported);
-      expect(EmbeddedTunnel.runsOnDeviceNode, supported);
+      expect(EmbeddedTunnel.isSupported, isTrue);
+      expect(EmbeddedTunnel.runsOnDeviceNode, isTrue);
+      // This asks the real library.
       final status = await tunnel.status();
       expect(status.state, TunnelState.stopped);
       expect(await tunnel.watchStatus().first, status);

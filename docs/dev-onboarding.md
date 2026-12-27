@@ -169,10 +169,12 @@ flutter run -d windows                            # or run it with hot reload
 ```
 
 The bundle is `quark.exe` plus the DLLs and the `data/` directory beside it; move them together. The build needs
-Flutter, GNU make, and Visual Studio with the "Desktop development with C++" workload and its ATL component, and
+Flutter, GNU make, Go, a MinGW-w64 `gcc` on `PATH`
+(`winget install BrechtSanders.WinLibs.POSIX.UCRT`; Go can't build the remote access library with Microsoft's
+compiler), and Visual Studio with the "Desktop development with C++" workload and its ATL component, and
 Developer Mode on, because Flutter links plugins with symlinks. The `build-windows` job builds it on every pull
-request that touches the app and uploads it as `windows-bundle-x64`. Remote access away from home isn't in the
-Windows app yet (#5677).
+request that touches the app and uploads it as `windows-bundle-x64`, after `make check/frontend/windows/bundle`
+confirms the real remote access library is in it. Its saved state is under `%APPDATA%`.
 
 ## Running Quark as a Linux desktop app
 

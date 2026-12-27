@@ -1,7 +1,7 @@
 // cspell:words CorpDNS loopback tsnetbridge userspace
 
-// Command tsnetbridge is the C library the iOS, Android, Linux, and macOS
-// app loads (#1881, #4097, #5676).
+// Command tsnetbridge is the C library the iOS, Android, Linux, macOS,
+// and Windows app loads (#1881, #4097, #5676, #5677).
 //
 // tailnet_start joins a userspace tailnet node and serves a plain HTTP
 // reverse proxy on 127.0.0.1. The proxy dials the upstream with tsnet.Server.Dial.

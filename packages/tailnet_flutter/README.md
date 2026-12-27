@@ -14,7 +14,7 @@ This package is not affiliated with or endorsed by Tailscale Inc.
 | iOS            | yes  | Runs while the app does; there is no Network Extension.     |
 | Linux          | yes  | x64 and arm64.                                              |
 | macOS          | yes  | macOS 13 or newer; arm64 and x64.                           |
-| Windows        | no   | A stub links, so the app builds. `isSupported` is false.    |
+| Windows        | yes  | x64.                                                        |
 | Web            | no   | A browser cannot run a node.                                |
 
 Where there is no node, `proxyUrl` returns null and the other calls do nothing.
@@ -29,6 +29,7 @@ The build hook compiles the Go library in `cmd/tsnetbridge` during
 - for Android, the NDK that Flutter installs with the Android SDK
 - for iOS and macOS, Xcode with its command line tools
 - for Linux, clang or gcc
+- for Windows, a MinGW-w64 `gcc` on `PATH`; cgo cannot use Microsoft's compiler
 
 The first build downloads and compiles the Go modules and is slow.
 
@@ -156,6 +157,8 @@ never saved.
   `/opt/homebrew/bin` are also searched.
 - **"The Android NDK clang was not provided"**: install the NDK from Android
   Studio's SDK manager.
+- **"No MinGW-w64 gcc for the Windows tailnet library"**: run
+  `winget install BrechtSanders.WinLibs.POSIX.UCRT` and open a new terminal.
 - **403 from the proxy**: the request went out without the token. Send it with a
   `TunnelTokenHttpClient`.
 - **502 or 504 with `X-Tailnet-Proxy-Unavailable`**: the node is up, but the

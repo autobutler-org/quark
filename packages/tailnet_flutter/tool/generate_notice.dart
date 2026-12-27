@@ -6,7 +6,7 @@ import 'dart:io';
 /// Go itself. Run it with `make generate/notice` after changing `go.mod`.
 ///
 /// It lists every required module rather than the ones each target links, so
-/// one file covers Android, iOS, Linux, and macOS.
+/// one file covers Android, iOS, Linux, macOS, and Windows.
 Future<void> main() async {
   final required = RegExp(r'^(?:require |\t)(\S+) v', multiLine: true)
       .allMatches(File('go.mod').readAsStringSync())

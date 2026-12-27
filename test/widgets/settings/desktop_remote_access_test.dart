@@ -28,10 +28,10 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-/// #3779 and #4097: Windows (and web) has no on-device node, so
-/// Settings' This device section and the connection sheet hide the device's
-/// remote-access switch and pause banner and say why, once. Linux and macOS run
-/// their own node and show "this computer" wording, pause/resume, and diagnostics.
+/// #3779 and #4097: where a build has no on-device node, Settings' This device
+/// section and the connection sheet hide the device's remote-access switch and
+/// pause banner and say why, once. The desktop apps run their own node and show
+/// "this computer" wording, pause/resume, and diagnostics.
 void main() {
   setUpAll(() async {
     mockSecureStorage();
@@ -54,10 +54,9 @@ void main() {
       remoteAccessOnThisDevice(TargetPlatform.android),
       remoteAccessOnThisPhone,
     );
-    expect(
-      remoteAccessOnThisDevice(TargetPlatform.linux),
-      remoteAccessOnThisComputer,
-    );
+    for (final platform in TargetPlatformVariant.desktop().values) {
+      expect(remoteAccessOnThisDevice(platform), remoteAccessOnThisComputer);
+    }
   });
 
   for (final size in [const Size(360, 640), const Size(1280, 800)]) {
@@ -191,8 +190,8 @@ void main() {
     });
   }
 
-  for (final platform in [TargetPlatform.linux, TargetPlatform.macOS]) {
-    group('${platform.name} desktop with an on-device node (#4097, #5676)', () {
+  for (final platform in TargetPlatformVariant.desktop().values) {
+    group('${platform.name} desktop with an on-device node (#4097)', () {
       for (final size in [const Size(360, 640), const Size(1280, 800)]) {
         testWidgets('shows "this computer" switch, banner, and diagnostics at '
             '${size.width}x${size.height}', (tester) async {
@@ -351,11 +350,7 @@ void main() {
       }
     });
   }
-}
 
-void _ignore(Object? _) {}
-
-void _nothing() {
   // #5660: a desktop reaches such a Quark over its own network, node or not.
   testWidgets('keeps the switch for a Quark on the household\'s own network', (
     tester,
@@ -388,3 +383,7 @@ void _nothing() {
     expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
   });
 }
+
+void _ignore(Object? _) {}
+
+void _nothing() {}

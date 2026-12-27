@@ -116,8 +116,8 @@ class TunnelSessionManager {
     ).join();
     final prefix = Platform.isMacOS
         ? 'mac'
-        : Platform.isLinux
-        ? 'linux'
+        : Platform.isLinux || Platform.isWindows
+        ? Platform.operatingSystem
         : 'phone';
     return '$prefix-$hex';
   }

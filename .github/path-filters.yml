@@ -80,6 +80,8 @@ linux:
 windows:
   - *flutter
   - windows/**
+  # setup-go in build-windows reads the Go version from go.mod.
+  - go.mod
   # build-windows runs these tests on Windows.
   - test/utils/chat_outbox_storage_io_test.dart
   - test/services/computer_backup_files_test.dart

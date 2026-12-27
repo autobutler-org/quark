@@ -52,7 +52,7 @@ if ! grep -q "'ts_omit_logtail'" "$hook_build"; then
     fail "${hook_build} must pass ts_omit_logtail so every library compiles out diagnostic log upload (#3786)."
 fi
 
-# The definition plus two call sites: c-shared (Android, Linux, macOS) and c-archive (iOS).
+# The definition plus two call sites: c-shared (Android, Linux, macOS, Windows) and c-archive (iOS).
 go_build_args=$(grep -c '_goBuildArgs(' "$hook_build" || true)
 if [[ "$go_build_args" -ne 3 ]]; then
     fail "${hook_build}: every Go build must call _goBuildArgs, which passes ts_omit_logtail (found ${go_build_args} mentions, want 3)."

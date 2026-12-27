@@ -1133,6 +1133,27 @@ check/frontend/windows: ## Check that this machine can build the Windows app
 		exit 1
 	fi
 
+.PHONY: check/frontend/windows/bundle
+check/frontend/windows/bundle: ## Check that the Windows bundle holds the real remote access library
+	dll=build/windows/x64/runner/Release/tsnetbridge.dll
+	if [ ! -f "$$dll" ]; then
+		echo "Error: no $$dll. Run 'make build/frontend/windows' first."
+		exit 1
+	fi
+	# Only a Go build carries this record.
+	info="$$(go version -m "$$dll")" || { echo "Error: $$dll is not the Go library."; exit 1; }
+	for want in GOOS=windows GOARCH=amd64 -buildmode=c-shared -tags=ts_omit_logtail; do
+		grep -qF -- "$$want" <<<"$$info" || { echo "Error: $$dll was not built with $$want."; exit 1; }
+	done
+	# MinGW's own DLLs are not on anybody else's PC.
+	imports="$$(objdump -p "$$dll" | sed -n 's/.*DLL Name: //p')"
+	if [ -z "$$imports" ] || grep -qi '^lib' <<<"$$imports"; then
+		echo "Error: $$dll must import Windows' own DLLs only, but imports:"
+		echo "$$imports"
+		exit 1
+	fi
+	echo "OK: $$dll is the Go library and needs no MinGW DLL."
+
 .PHONY: build/docker
 build/docker: check/build-name check/docker ## Build the container image for a released version
 	echo "Building $(DOCKER_IMAGE):$(BUILD_NAME)"

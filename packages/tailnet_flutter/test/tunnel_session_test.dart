@@ -508,8 +508,8 @@ void main() {
   test('names a new node after the kind of device it is on', () {
     final prefix = Platform.isMacOS
         ? 'mac'
-        : Platform.isLinux
-        ? 'linux'
+        : Platform.isLinux || Platform.isWindows
+        ? Platform.operatingSystem
         : 'phone';
     expect(
       TunnelSessionManager.defaultHostname(),

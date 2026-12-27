@@ -46,6 +46,7 @@ class FileEnrollmentStore implements EnrollmentStore {
   static Future<void> restrictDirectory(Directory dir) =>
       _restrictMode(dir.path, '700');
 
+  /// Windows has no modes: the user's profile already keeps other accounts out.
   static Future<void> _restrictMode(String path, String mode) async {
     if (!Platform.isLinux && !Platform.isMacOS) return;
     try {

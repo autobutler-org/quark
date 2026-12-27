@@ -1464,8 +1464,8 @@ void main() {
     );
   });
 
-  for (final platform in [TargetPlatform.linux, TargetPlatform.macOS]) {
-    group('${platform.name} desktop with an on-device node (#4097, #5676)', () {
+  for (final platform in TargetPlatformVariant.desktop().values) {
+    group('${platform.name} desktop with an on-device node (#4097)', () {
       test('pairs at home, switches to proxy, recovers home, self-heals, '
           'pauses/resumes, and forgets on sign-out', () async {
         debugDefaultTargetPlatformOverride = platform;
