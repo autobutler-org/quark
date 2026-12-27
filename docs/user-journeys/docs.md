@@ -66,6 +66,8 @@ Covers the Docs page (`/docs`), the document editor for `.qdoc` files, and the r
 
 **Expected result:**
 
+- Double-clicking a word selects it, and dragging on from that double-click selects by whole words, both ways and across
+  paragraphs. An ordinary drag selects by letter (#5716).
 - Changes are persisted to the quark.
 - Re-opening the document shows the saved content.
 - The status bar on a wide screen, and the line under the name on a phone, say where the document stands: **Unsaved**
