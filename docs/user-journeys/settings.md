@@ -672,16 +672,16 @@ The Quark has at least one feature still in beta.
 
 **Notes:**
 
-- On iOS, Android, and Linux desktop (#4097), the app embeds its own userspace remote-access node (no root, TUN device,
+- On iOS, Android, Linux, and macOS (#4097, #5676), the app embeds its own userspace remote-access node (no root, TUN device,
   or system install required). Signing in at home pairs the device automatically and heals itself when needed; signing
   out stops the node and forgets the pairing (#3785). Both the connection sheet and **This device** on Settings › This
   device offer a switch that pauses or resumes remote access on this device only (worded **Remote access on this
-  phone** on mobile and **Remote access on this computer** on Linux) alongside **Details for support**. A member
+  phone** on mobile and **Remote access on this computer** on Linux and macOS) alongside **Details for support**. A member
   reaches it there too.
-- The macOS and Windows desktop apps show the same connection indicator, with no switch for remote access on this
+- The Windows desktop app shows the same connection indicator, with no switch for remote access on this
   computer and no pause banner. **This device** on Settings › This device says, once: remote access isn't available in
-  the desktop app yet, and at home Quark works as usual (#3779). Away from home those builds do not try the Quark's
-  private remote address. macOS and Windows desktop nodes are tracked in #2877. The exception is a Quark on the
+  the desktop app yet, and at home Quark works as usual (#3779). Away from home that build does not try the Quark's
+  private remote address. The Windows node is tracked in #2877. The exception is a Quark on the
   household's own network (JN-ST-058): the computer reaches it through that network, so the switch is there.
 
 ---
@@ -1327,7 +1327,7 @@ home and away, on every platform; a member can run it.
 
 **Notes:** The download is `GET /api/v1/settings/remote-access/measure`, random bytes the app counts and throws away,
 stopped after 20 seconds on a slow connection. The route and the round trips inside remote access come from the device's
-own node, so a browser and the macOS and Windows apps report the speed and the answer time only. This is the in-app form
+own node, so a browser and the Windows app report the speed and the answer time only. This is the in-app form
 of the measurement in [remote-access-path.md](../remote-access-path.md) (#4469).
 
 ---

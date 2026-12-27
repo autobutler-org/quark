@@ -114,7 +114,11 @@ class TunnelSessionManager {
       4,
       (_) => rand.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    final prefix = Platform.isLinux ? 'linux' : 'phone';
+    final prefix = Platform.isMacOS
+        ? 'mac'
+        : Platform.isLinux
+        ? 'linux'
+        : 'phone';
     return '$prefix-$hex';
   }
 

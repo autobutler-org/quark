@@ -164,12 +164,13 @@ void main() {
     expect(reads, before, reason: 'nobody listens');
   });
 
-  test('enables native tunnel on iOS, Android, and Linux only', () {
+  test('enables native tunnel on iOS, Android, Linux, and macOS only', () {
     expect(
       io.isTunnelPlatformSupported(
         isAndroid: true,
         isIOS: false,
         isLinux: false,
+        isMacOS: false,
       ),
       isTrue,
     );
@@ -178,6 +179,7 @@ void main() {
         isAndroid: false,
         isIOS: true,
         isLinux: false,
+        isMacOS: false,
       ),
       isTrue,
     );
@@ -186,6 +188,7 @@ void main() {
         isAndroid: false,
         isIOS: false,
         isLinux: true,
+        isMacOS: false,
       ),
       isTrue,
     );
@@ -194,6 +197,16 @@ void main() {
         isAndroid: false,
         isIOS: false,
         isLinux: false,
+        isMacOS: true,
+      ),
+      isTrue,
+    );
+    expect(
+      io.isTunnelPlatformSupported(
+        isAndroid: false,
+        isIOS: false,
+        isLinux: false,
+        isMacOS: false,
       ),
       isFalse,
     );
@@ -203,8 +216,9 @@ void main() {
     'the public status starts stopped and lifecycle calls are test no-ops',
     () async {
       final tunnel = EmbeddedTunnel();
-      expect(EmbeddedTunnel.isSupported, Platform.isLinux);
-      expect(EmbeddedTunnel.runsOnDeviceNode, Platform.isLinux);
+      final supported = Platform.isLinux || Platform.isMacOS;
+      expect(EmbeddedTunnel.isSupported, supported);
+      expect(EmbeddedTunnel.runsOnDeviceNode, supported);
       final status = await tunnel.status();
       expect(status.state, TunnelState.stopped);
       expect(await tunnel.watchStatus().first, status);

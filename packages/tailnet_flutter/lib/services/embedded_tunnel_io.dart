@@ -8,8 +8,8 @@
 /// platform. Starting and stopping the node run in a helper isolate: joining
 /// the tailnet blocks, and the UI isolate must not.
 ///
-/// iOS, Android, and Linux desktop call into the bridge (#1881, #4097).
-/// macOS, Windows, and web builds report the tunnel unavailable and never
+/// iOS, Android, Linux, and macOS call into the bridge (#1881, #4097, #5676).
+/// Windows and web builds report the tunnel unavailable and never
 /// look the symbols up (#2877). The app's node belongs to the foreground.
 /// Coming back from the background keeps a node that still works and restarts
 /// one that does not (#3882). A background run starts a node of its own for as
@@ -134,17 +134,19 @@ void _log(String message) {
 }
 
 /// Whether this host OS embeds the native tailnet bridge: iOS, Android,
-/// and Linux desktop (#1881, #4097). macOS and Windows link the stub (#2877).
+/// Linux, and macOS (#1881, #4097, #5676). Windows links the stub (#2877).
 bool isTunnelPlatformSupported({
   required bool isAndroid,
   required bool isIOS,
   required bool isLinux,
-}) => isAndroid || isIOS || isLinux;
+  required bool isMacOS,
+}) => isAndroid || isIOS || isLinux || isMacOS;
 
 bool get _supported => isTunnelPlatformSupported(
   isAndroid: Platform.isAndroid,
   isIOS: Platform.isIOS,
   isLinux: Platform.isLinux,
+  isMacOS: Platform.isMacOS,
 );
 
 /// Whether this process is running under `flutter test`.
@@ -155,8 +157,8 @@ bool get _supported => isTunnelPlatformSupported(
 /// [TunnelSessionManager] with a temporary `rootDir` directly.
 bool get _inFlutterTest => Platform.environment.containsKey('FLUTTER_TEST');
 
-/// Whether this platform joins the tailnet. True on iOS, Android, and Linux
-/// desktop; false on macOS and Windows.
+/// Whether this platform joins the tailnet. True on iOS, Android, Linux, and
+/// macOS; false on Windows.
 bool get tunnelIsSupported => _supported;
 
 /// The native node and the foreground lifecycle around it, behind

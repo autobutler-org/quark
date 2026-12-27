@@ -505,6 +505,18 @@ void main() {
     },
   );
 
+  test('names a new node after the kind of device it is on', () {
+    final prefix = Platform.isMacOS
+        ? 'mac'
+        : Platform.isLinux
+        ? 'linux'
+        : 'phone';
+    expect(
+      TunnelSessionManager.defaultHostname(),
+      matches(RegExp('^$prefix-[0-9a-f]{8}\$')),
+    );
+  });
+
   test(
     'enforces 0700 directory and 0600 tunnel.json permissions on POSIX',
     () async {

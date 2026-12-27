@@ -414,8 +414,7 @@ jobs:
         uses: ./.github/actions/setup-flutter
       - name: Setup GNU make
         uses: ./.github/actions/setup-gnu-make
-      # For packages/tailnet_flutter's build hook. The macOS app still links the stand-in,
-      # which needs no Go; the real library (#5676) does.
+      # As in build-ios: packages/tailnet_flutter's build hook needs Go and fails without it.
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
