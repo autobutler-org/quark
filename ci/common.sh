@@ -66,7 +66,8 @@ base_packages() {
 		sudo \
 		unzip \
 		xz-utils \
-		zip
+		zip \
+		zstd
 	install_gh
 	cleanup_packages
 }
@@ -163,6 +164,27 @@ install_runner() {
 	cleanup_packages
 	mkdir -p /home/runner/.pub-cache /home/runner/go /home/runner/.cache
 	own /home/runner
+	link_tools
+}
+
+# The setup actions look here before they download a tool. Links, so no tool is stored
+# twice. Flutter has no arm64 release, so there the action wants a clone of its own.
+link_tools() {
+	link_tool "node/${NODE_VERSION}/${nodearch}" /usr/local
+	if [ -x /usr/local/go/bin/go ]; then
+		link_tool "go/${GO_VERSION}/${nodearch}" /usr/local/go
+	fi
+	if [ "${TARGETARCH}" = amd64 ] && [ -x /opt/flutter/bin/flutter ]; then
+		link_tool "flutter/stable-${FLUTTER_VERSION}-x64/flutter" /opt/flutter
+	fi
+	own "${RUNNER_TOOL_CACHE}"
+}
+
+link_tool() {
+	local link="${RUNNER_TOOL_CACHE}/$1"
+	mkdir -p "$(dirname "${link}")"
+	ln -s "$2" "${link}"
+	touch "${link}.complete"
 }
 
 install_go_tools() {
@@ -198,11 +220,23 @@ install_desktop_packages() {
 check_runner() {
 	docker --version
 	test -x /home/runner/run.sh
+	# actions/cache cannot see caches a GitHub-hosted runner saved without it.
+	command -v zstd
+	test -w "${RUNNER_TOOL_CACHE}"
+	check_tool "node/${NODE_VERSION}/${nodearch}" bin/node
+}
+
+check_tool() {
+	test -e "${RUNNER_TOOL_CACHE}/$1.complete"
+	"${RUNNER_TOOL_CACHE}/$1/$2" "${3:---version}"
 }
 
 check_backend() {
 	command -v go
 	go version
+	check_tool "go/${GO_VERSION}/${nodearch}" bin/go version
+	# A job runs `go install` as runner, so it has to go to runner's own directory.
+	test -z "$(go env GOBIN)"
 	command -v golangci-lint
 	golangci-lint version
 	command -v govulncheck
@@ -222,6 +256,9 @@ check_frontend() {
 	command -v flutter
 	flutter --version
 	test -z "$(find /opt/flutter ! -user runner -print -quit)"
+	if [ "${TARGETARCH}" = amd64 ]; then
+		check_tool "flutter/stable-${FLUTTER_VERSION}-x64/flutter" bin/flutter
+	fi
 	command -v node
 	node --version
 	command -v patchelf

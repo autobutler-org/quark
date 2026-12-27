@@ -1,4 +1,3 @@
-# cspell:words GOBIN
 # The errand-x64-quark-backend / errand-arm-quark-backend runner. Go, Node, Docker, the
 # backend tools, and the Actions runner.
 
@@ -10,7 +9,7 @@ FROM ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    GOBIN=/usr/local/bin
+    RUNNER_TOOL_CACHE=/opt/hostedtoolcache
 
 SHELL ["/bin/bash", "-c"]
 ARG TARGETARCH

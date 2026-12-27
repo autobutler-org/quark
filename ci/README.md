@@ -58,6 +58,14 @@ laid out for that pull:
   `latest`, and on a branch those of that branch's last build. The apt layers therefore
   update only when `ubuntu:22.04`, `common.sh` or the package list does.
 
+## Tools and caches
+
+`RUNNER_TOOL_CACHE` is `/opt/hostedtoolcache`, as on GitHub's own runners. `link_tools` puts
+links to the image's Go, Node and (amd64) Flutter there, so `actions/setup-go`,
+`actions/setup-node` and `setup-flutter` use them and download nothing when the versions
+match. `actions/cache` counts the paths and the compression into a cache's version, so that
+directory and `zstd` also let a job on Errand restore what a GitHub-hosted job saved.
+
 ## The factory worker
 
 `factory-worker.Dockerfile` is not a runner. It is the image the

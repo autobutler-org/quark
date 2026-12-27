@@ -13,6 +13,15 @@ runs:
         channel: ${{ runner.os == 'Linux' && runner.arch == 'ARM64' && 'main' || 'stable' }}
         flutter-version-file: pubspec.yaml
         dry-run: true
+    # The Errand images carry the SDK where flutter-action looks for it, so there is nothing
+    # to restore or save.
+    - name: Look for an installed SDK
+      id: installed
+      shell: bash
+      env:
+        SDK: ${{ steps.resolve.outputs.CACHE-PATH }}/flutter
+      run: |
+        if [ -x "${SDK}/bin/flutter" ]; then echo "found=true" >> "${GITHUB_OUTPUT}"; fi
     # Not flutter-action's own `cache: true`, which saves on every ref that misses. A
     # cache saved on a pull request or merge-queue ref can be restored by that ref alone,
     # and each copy is 1.6 GB on Linux or 2.1 GB on macOS against the repository's 10 GB
@@ -20,6 +29,7 @@ runs:
     # (#2677). Restore on every ref, save on main only.
     - name: Restore flutter SDK
       id: sdk
+      if: steps.installed.outputs.found != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.resolve.outputs.CACHE-PATH }}
@@ -33,7 +43,7 @@ runs:
         flutter-version-file: pubspec.yaml
         pub-cache: true
     - name: Save flutter SDK
-      if: github.ref == 'refs/heads/main' && steps.sdk.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && steps.installed.outputs.found != 'true' && steps.sdk.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.resolve.outputs.CACHE-PATH }}
