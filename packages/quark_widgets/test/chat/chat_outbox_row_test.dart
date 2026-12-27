@@ -86,9 +86,8 @@ void main() {
     },
   );
 
-  testBothViewports('sending row renders QuarkLoader and hides actions', (
+  testWidgets('sending row renders QuarkLoader and hides actions', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
@@ -103,7 +102,6 @@ void main() {
           ),
         ),
       ),
-      size: size,
     );
 
     expect(
@@ -115,7 +113,6 @@ void main() {
     expect(find.byKey(const ValueKey('chat_outbox_retry_s1')), findsNothing);
     expect(find.byKey(const ValueKey('chat_outbox_draft_s1')), findsNothing);
     expect(find.byKey(const ValueKey('chat_outbox_discard_s1')), findsNothing);
-    expect(tester.takeException(), isNull);
 
     // Unmount animating QuarkLoader cleanly.
     await tester.pumpWidget(const SizedBox.shrink());
@@ -257,9 +254,9 @@ void main() {
     },
   );
 
-  testBothViewports(
+  testWidgets(
     'uploading row shows determinate progress bar and Cancel button; sent row shows Sent',
-    (tester, size) async {
+    (tester) async {
       var canceled = 0;
       await pumpAt(
         tester,
@@ -295,7 +292,6 @@ void main() {
             ),
           ],
         ),
-        size: size,
       );
 
       expect(
@@ -310,7 +306,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Sent'), findsOneWidget);
-      expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
     },

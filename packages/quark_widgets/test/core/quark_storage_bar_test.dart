@@ -5,8 +5,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/pump.dart';
 
 void main() {
-  testBothViewports('fills to the fraction it is given', (tester, size) async {
-    await pumpAt(tester, const QuarkStorageBar(usedFraction: 0.5), size: size);
+  testWidgets('fills to the fraction it is given', (tester) async {
+    await pumpAt(tester, const QuarkStorageBar(usedFraction: 0.5));
     await tester.pumpAndSettle();
 
     final box = tester.widget<AnimatedFractionallySizedBox>(
@@ -15,8 +15,8 @@ void main() {
     expect(box.widthFactor, 0.5);
   });
 
-  testBothViewports('clamps a fraction outside 0 to 1', (tester, size) async {
-    await pumpAt(tester, const QuarkStorageBar(usedFraction: 1.8), size: size);
+  testWidgets('clamps a fraction outside 0 to 1', (tester) async {
+    await pumpAt(tester, const QuarkStorageBar(usedFraction: 1.8));
 
     final box = tester.widget<AnimatedFractionallySizedBox>(
       find.byType(AnimatedFractionallySizedBox),

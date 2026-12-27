@@ -236,28 +236,6 @@ void main() {
     }
   });
 
-  for (final (label, brightness) in [
-    ('dark', Brightness.dark),
-    ('light', Brightness.light),
-  ]) {
-    testWidgets('$label: falls back to theme tokens when palette is null', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        QuarkReadingRuler(
-          lines: sampleLines,
-          activeLine: 0,
-          settings: const ReadingRulerSettings(enabled: true),
-          onLineChanged: (_) {},
-        ),
-        brightness: brightness,
-      );
-      expect(tester.takeException(), isNull);
-      expect(overlay, findsOneWidget);
-    });
-  }
-
   testWidgets('moving is instant under MediaQuery disableAnimations', (
     tester,
   ) async {

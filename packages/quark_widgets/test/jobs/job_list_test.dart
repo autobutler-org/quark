@@ -159,20 +159,6 @@ void main() {
     expect(cancel.onPressed, isNull);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: a failed status is drawn in the error token', (
-      tester,
-    ) async {
-      await pumpAt(tester, const JobList(items: _jobs), brightness: brightness);
-      expect(tester.takeException(), isNull);
-      final status = tester.widget<Text>(find.text('Failed · 1:02:03'));
-      expect(status.style?.color, tokens.error);
-    });
-  }
-
   testBothViewports('survives a long name and a long list', (
     tester,
     size,

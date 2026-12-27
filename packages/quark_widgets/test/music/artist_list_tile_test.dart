@@ -51,27 +51,4 @@ void main() {
     expect(find.text('1 album · 1 track'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-  for (final (brightness, tokens) in [
-    (Brightness.dark, QuarkTokens.dark),
-    (Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$brightness: count color comes from tokens', (tester) async {
-      await pumpAt(
-        tester,
-        ArtistListTile(
-          name: 'Nina Simone',
-          albumCount: 8,
-          trackCount: 74,
-          onTap: (_) {},
-        ),
-        brightness: brightness,
-      );
-
-      expect(
-        tester.widget<Text>(find.text('8 albums · 74 tracks')).style?.color,
-        tokens.mutedForeground,
-      );
-    });
-  }
 }

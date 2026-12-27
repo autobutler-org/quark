@@ -63,33 +63,6 @@ void main() {
     expect(find.byType(QuarkLoader), findsOneWidget);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: status label color comes from tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const QuarkUpdateActivityList(
-          items: [
-            QuarkUpdateActivityItem(
-              id: 1,
-              title: 'Automatic update check',
-              statusLabel: 'Up to date',
-              state: QuarkUpdateState.upToDate,
-              timestampLabel: 'Dec 18, 2026 at 3:00 AM',
-            ),
-          ],
-        ),
-        brightness: brightness,
-      );
-
-      final statusText = tester.widget<Text>(find.text('Up to date'));
-      expect(statusText.style?.color, tokens.success);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
   testBothViewports('lays out cleanly with long copy', (tester, size) async {
     await pumpAt(
       tester,

@@ -129,22 +129,4 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
-
-  for (final (brightness, tokens) in [
-    (Brightness.dark, QuarkTokens.dark),
-    (Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$brightness: snippets use the muted token', (tester) async {
-      await pumpAt(
-        tester,
-        const MusicSearchResults(results: results),
-        brightness: brightness,
-      );
-
-      expect(
-        tester.widget<Text>(find.text(results.first.snippet)).style?.color,
-        tokens.mutedForeground,
-      );
-    });
-  }
 }

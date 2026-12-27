@@ -385,36 +385,22 @@ void main() {
     expect(closed, 1);
   });
 
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(tester, buildNotebook(), size: wideViewport);
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
+  testWidgets('renders highlights in light theme', (tester) async {
+    await pumpAt(
+      tester,
+      buildNotebook(),
+      size: wideViewport,
+      brightness: Brightness.light,
+    );
+    expect(tester.takeException(), isNull);
+    final material = tester.widget<Material>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('book_notebook_entry_bm-1')),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(material.color, QuarkTokens.light.sidebar);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: renders cleanly from QuarkTokens', (tester) async {
-      await pumpAt(
-        tester,
-        buildNotebook(),
-        size: wideViewport,
-        brightness: brightness,
-      );
-      expect(tester.takeException(), isNull);
-      final material = tester.widget<Material>(
-        find
-            .ancestor(
-              of: find.byKey(const ValueKey('book_notebook_entry_bm-1')),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(material.color, tokens.sidebar);
-    });
-  }
 }

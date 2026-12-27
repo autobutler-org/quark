@@ -72,28 +72,6 @@ void main() {
     expect(find.byType(InkWell), findsNothing);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: each connection mode wears its status color', (
-      tester,
-    ) async {
-      for (final (mode, color) in [
-        (ConnectionMode.local, tokens.success),
-        (ConnectionMode.remote, tokens.primary),
-        (ConnectionMode.offline, tokens.warning),
-      ]) {
-        await pumpAt(
-          tester,
-          ConnectionIndicator(mode: mode, label: mode.name),
-          brightness: brightness,
-        );
-        expect(tester.widget<Icon>(find.byType(Icon)).color, color);
-      }
-    });
-  }
-
   testBothViewports('keeps a bar control\'s margin around its tile', (
     tester,
     size,

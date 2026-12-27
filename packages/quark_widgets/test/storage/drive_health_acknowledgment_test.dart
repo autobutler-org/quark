@@ -142,31 +142,6 @@ void main() {
     );
     expect(find.text('Use this drive anyway'), findsOneWidget);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the acknowledgment button uses the error color', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        const DriveHealthAcknowledgment(
-          verdict: DriveHealthVerdict.replaceSoon,
-          requiresAcknowledgment: true,
-          onConfirm: _ignore,
-          onCancel: _ignore,
-        ),
-        brightness: brightness,
-      );
-
-      final button = tester.widget<FilledButton>(
-        find.byKey(const ValueKey('drive_health_ack_confirm')),
-      );
-      expect(button.style?.backgroundColor?.resolve({}), tokens.error);
-    });
-  }
 }
 
 void _ignore() {}

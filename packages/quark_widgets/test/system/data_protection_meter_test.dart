@@ -87,26 +87,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: the fill comes from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        const DataProtectionMeter(level: DataProtectionLevel.unprotected),
-        brightness: brightness,
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        stepColor(tester, 'unprotected'),
-        dataProtectionLevelColor(tokens, DataProtectionLevel.unprotected),
-      );
-      expect(stepColor(tester, 'protected'), tokens.sidebar);
-    });
-  }
-
   testWidgets('an id keeps a second meter\'s keys distinct', (tester) async {
     await pumpAt(
       tester,

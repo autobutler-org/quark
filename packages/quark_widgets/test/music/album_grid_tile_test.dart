@@ -89,22 +89,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (brightness, tokens) in [
-    (Brightness.dark, QuarkTokens.dark),
-    (Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$brightness: card colors come from tokens', (tester) async {
-      await pumpAt(tester, Center(child: tile()), brightness: brightness);
-
-      final box = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('music_album_surface_kind-of-blue')),
-      );
-      final decoration = box.decoration as BoxDecoration;
-      expect(decoration.color, tokens.card);
-      expect(decoration.border, Border.all(color: tokens.border));
-    });
-  }
-
   testWidgets('opens Edit info context menu on long-press', (tester) async {
     final edited = <String>[];
     await pumpAt(

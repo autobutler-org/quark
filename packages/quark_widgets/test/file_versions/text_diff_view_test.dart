@@ -61,27 +61,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (label, brightness) in [
-    ('dark', Brightness.dark),
-    ('light', Brightness.light),
-  ]) {
-    testWidgets('$label: added and removed lines take token colors', (
-      tester,
-    ) async {
-      await pumpView(tester, brightness: brightness);
-
-      final tokens = QuarkThemeColor.classic.tokensFor(brightness);
-      expect(
-        tester.widget<Text>(find.text('− old line')).style?.color,
-        tokens.error,
-      );
-      expect(
-        tester.widget<Text>(find.text('+ new line')).style?.color,
-        tokens.success,
-      );
-    });
-  }
-
   testBothViewports('says so when the two are the same', (tester, size) async {
     await pumpView(tester, size: size, items: const []);
 

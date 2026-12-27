@@ -270,6 +270,16 @@ void main() {
             checkColor('Material.color', widget.color);
           case Divider():
             checkColor('Divider.color', widget.color);
+          case ProgressIndicator():
+            checkColor('ProgressIndicator.color', widget.color);
+            checkColor(
+              'ProgressIndicator.backgroundColor',
+              widget.backgroundColor,
+            );
+            checkColor(
+              'ProgressIndicator.valueColor',
+              widget.valueColor?.value,
+            );
           case TabBar():
             checkColor('TabBar.labelColor', widget.labelColor);
             checkColor(
