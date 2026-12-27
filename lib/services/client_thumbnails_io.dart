@@ -10,11 +10,6 @@ import 'package:quark/utils/client_thumbnail_config.dart';
 /// Only iOS and Android carry the photo and video plugins.
 bool get _hasRenderer => Platform.isIOS || Platform.isAndroid;
 
-/// Linux renders videos with libmpv, the player the app plays them with
-/// (#3421). Photos and everything else on desktop render nothing, and the
-/// Quark makes what thumbnail it can, as for an older client.
-bool get _hasDesktopVideoRenderer => Platform.isLinux;
-
 /// The thumbnail of an image already in memory. A video needs a path.
 Future<Uint8List?> renderThumbnailFromBytesPlatform(
   String name,
@@ -39,8 +34,7 @@ Future<Uint8List?> renderPreviewFromBytesPlatform(
 }
 
 /// The preview of the HEIC or video on disk at [path], on iOS and Android.
-/// The desktop video renderer is left out: libmpv's scaling would enlarge a
-/// small video to the preview's size.
+/// Desktop renders thumbnails only.
 Future<Uint8List?> renderPreviewFromPathPlatform(
   String name,
   String path,
@@ -86,12 +80,15 @@ Future<Uint8List?> convertImageToJpegPlatform(
 /// iOS and Android convert; desktop has no decoder for HEIC.
 bool get canConvertImageToJpegPlatform => _hasRenderer;
 
-/// The thumbnail of the file on disk at [path].
+/// The thumbnail of the file on disk at [path]. Desktop renders videos with
+/// libmpv, the player the app plays them with (#3421, #5678). Photos and
+/// everything else there render nothing, and the Quark makes what thumbnail
+/// it can, as for an older client.
 Future<Uint8List?> renderThumbnailFromPathPlatform(
   String name,
   String path,
 ) async {
-  if (_hasDesktopVideoRenderer) {
+  if (hasDesktopVideoRenderer) {
     return renderDesktopVideoThumbnail(name: name, source: path);
   }
   if (!_hasRenderer) return null;
@@ -105,8 +102,8 @@ Future<Uint8List?> renderVideoThumbnailFromUrlPlatform(
   String name,
   Uri url,
 ) async {
-  if (!_hasRenderer && !_hasDesktopVideoRenderer) return null;
-  Future<Uint8List?> render(Uri from) => _hasDesktopVideoRenderer
+  if (!_hasRenderer && !hasDesktopVideoRenderer) return null;
+  Future<Uint8List?> render(Uri from) => hasDesktopVideoRenderer
       ? renderDesktopVideoThumbnail(name: name, source: from.toString())
       : renderMobileVideoThumbnailFromUrl(name: name, url: from);
   if (!mediaNeedsLocalProxy(url)) return render(url);

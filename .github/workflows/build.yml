@@ -278,13 +278,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       # test.yml runs the suites on Linux only. These cover code that takes a
-      # different path on Windows.
+      # different path on Windows, and play media with the libmpv the bundle ships.
       - name: Test [windows]
         run: |
           flutter test test/utils/chat_outbox_storage_io_test.dart \
             test/services/computer_backup_files_test.dart \
             test/services/computer_folder_watcher_test.dart \
             test/services/windows_conditions_test.dart
+          make test/integration/frontend/desktop-media
           cd packages/tailnet_flutter
           flutter test test/build_hook_test.dart
   build-ios:
@@ -439,3 +440,7 @@ jobs:
             echo "::error file=macos/Podfile.lock::Podfile.lock is stale. Run 'gmake tidy/flutter' on macOS and commit macos/Podfile.lock."
             exit 1
           fi
+      # Plays media with the libmpv the app ships, which no Linux suite can (#5678).
+      - name: Test media [macos]
+        run: |
+          make test/integration/frontend/desktop-media

@@ -343,7 +343,7 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
 2. Open the browser's or the operating system's media controls.
 3. On a phone, switch to another app, or turn the screen off, then use the controls on the lock screen, in the
    notification (Android) or in Control Center (iOS).
-4. On a Linux desktop, use the desktop's media controls or the keyboard's media keys with the app in the
+4. On a Linux or macOS desktop, use the desktop's media controls (Control Center on a Mac) or the keyboard's media keys with the app in the
    background.
 
 **Expected result:**
@@ -356,9 +356,10 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
 - A song with cover art shows it on the lock screen and in the notification.
 - For long audio, the controls skip back 15 seconds and forward 30 instead of only changing songs.
 
-**Notes:** #4768, #4802. In the browser this is the Media Session API. In the apps it is `audio_service`: on
+**Notes:** #4768, #4802, #5678. In the browser this is the Media Session API. In the apps it is `audio_service`: on
 Android a media notification and a media foreground service, so the system does not stop the app while music
-plays; on iOS the lock screen and Control Center; on Linux MPRIS over D-Bus. Nothing leaves the device but the
+plays; on iOS the lock screen and Control Center; on macOS Control Center; on Linux MPRIS over D-Bus. The Windows app plays
+music with no system controls. Nothing leaves the device but the
 cover, which comes from the Quark's thumbnails. Swiping the paused music's notification away ends it.
 
 ---
@@ -540,7 +541,7 @@ a minute or two long, in a folder the account may write. A second account may on
 4. Close the player and open the recording again, on this device or another.
 5. Sign in as the reading account and open it.
 6. As the first account, open the `.m4a`, then the `.opus`, in a browser and on a phone.
-7. Open a compressed recording nobody has measured in the Linux app.
+7. Open a compressed recording nobody has measured in a desktop app.
 
 **Expected result:**
 
@@ -551,7 +552,7 @@ a minute or two long, in a folder the account may write. A second account may on
 - Opened again, the waveform is there at once: the Quark kept it, so the recording is not measured twice.
 - The reading account sees the waveform the Quark kept.
 - A compressed recording gets its waveform the same way wherever the browser or phone can decode it.
-- The Linux app keeps the plain progress bar until another device has measured the recording. So does a browser or
+- The desktop apps keep the plain progress bar until another device has measured the recording. So does a browser or
   phone with no decoder for the format, and a browser given a compressed recording longer than 15 minutes.
 
 **Notes:** #4929. The Quark decodes no audio (#2378), so the app measures a WAV itself, streaming it once and

@@ -172,7 +172,7 @@ The bundle is `quark.exe` plus the DLLs and the `data/` directory beside it; mov
 Flutter, GNU make, and Visual Studio with the "Desktop development with C++" workload and its ATL component, and
 Developer Mode on, because Flutter links plugins with symlinks. The `build-windows` job builds it on every pull
 request that touches the app and uploads it as `windows-bundle-x64`. Remote access away from home isn't in the
-Windows app yet (#5677), and neither is video (#5678).
+Windows app yet (#5677).
 
 ## Running Quark as a Linux desktop app
 

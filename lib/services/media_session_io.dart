@@ -19,8 +19,9 @@ MediaSession createMediaSession() => NativeMediaSession();
 /// and its controls where the system shows them: on Android, the media
 /// notification, the lock screen and a media foreground service that keeps
 /// the app playing in the background; on iOS, the lock screen and Control
-/// Center; on Linux, MPRIS over D-Bus, which the desktop's media controls
-/// and media keys read.
+/// Center; on macOS, Control Center and the media keys; on Linux, MPRIS over
+/// D-Bus, which the desktop's media controls and media keys read. `audio_service` has nothing for Windows, where this
+/// shows no controls (#5678).
 ///
 /// The system session starts the first time something plays, not when the app
 /// starts. Where it cannot start (a Linux desktop with no session bus, say),
