@@ -82,8 +82,8 @@ for want in "1 test/a_test.dart" "2 test/b_test.dart"; do
 done
 
 [[ "$("${SCRIPT}" jobs 3)" == 3 ]] || fail "jobs did not keep an explicit count"
-[[ "$("${SCRIPT}" jobs auto)" =~ ^[1-4]$ ]] || fail "jobs auto is not 1 to 4"
-for want in "4 16000000 2" "8 32000000 4" "8 16000000 3" "4 10485760 2" "2 8000000 1" "1 1000000 1" "64 256000000 4"; do
+[[ "$("${SCRIPT}" jobs auto)" =~ ^[12]$ ]] || fail "jobs auto is not 1 or 2"
+for want in "4 16000000 2" "8 32000000 2" "8 16000000 2" "8 12582912 2" "4 10485760 2" "2 8000000 1" "1 1000000 1" "64 256000000 2"; do
     read -r cores kib jobs <<<"${want}"
     [[ "$("${SCRIPT}" jobs auto "${cores}" "${kib}")" == "${jobs}" ]] || fail "wrong job count for ${cores} CPUs, ${kib} KiB"
 done

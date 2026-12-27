@@ -25,7 +25,7 @@ Splits a suite, the app's or one package's (every test/**/*_test.dart), by file.
                             Any failing part fails the run. PARTS may be "auto".
   jobs                      Print how many `flutter test` processes to run at
                             once: N, or for "auto" what this machine's CPUs and
-                            memory fit, one per 2 CPUs and per 5 GB, at most 4.
+                            memory fit, one per 2 CPUs and per 5 GB, at most 2.
   check [WORKFLOW]          Read the TOTAL_SHARDS=<n> SHARD_INDEX=<i> legs of
                             each split suite out of WORKFLOW (default
                             .github/workflows/test.yml) and fail unless they
@@ -113,7 +113,8 @@ jobs_for() {
     local cores="${2:-$(getconf _NPROCESSORS_ONLN)}" kib="${3:-$(memory_kib)}"
     local jobs="$((cores / 2))" fit="$((kib / 5000000))"
     if ((fit < jobs)); then jobs="${fit}"; fi
-    if ((jobs > 4)); then jobs=4; fi
+    # On 8 CPUs and 16 GB, 3 were no faster for the app and 4 ran out of memory (#5666).
+    if ((jobs > 2)); then jobs=2; fi
     if ((jobs < 1)); then jobs=1; fi
     echo "${jobs}"
 }
