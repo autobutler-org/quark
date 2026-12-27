@@ -340,9 +340,10 @@ Getting a build into TestFlight is not the same as passing review. Still outstan
       and required-reason API categories.
 - [ ] **In-app account deletion** — Guideline 5.1.1(v) requires it for any app that
       supports account creation. Quark has a login flow and no deletion path.
-- [ ] **A reachable demo server** — the highest rejection risk. Quark is useless without
-      a backend, and a reviewer has none. Guideline 2.1 rejections follow. Stand up a
-      demo instance and put the URL and credentials in App Review notes.
+- [x] **A demo for the reviewer** — a reviewer has no Quark, which risks a Guideline 2.1
+      rejection. **Try demo** on the sign-in page opens the app on bundled samples with no
+      network (JN-AUTH-026).
+- [ ] Point the App Review notes at **Try demo**; no URL or credentials are needed.
 - [ ] App Privacy questionnaire, age rating, category, screenshots (6.9" iPhone, and 13"
       iPad while `TARGETED_DEVICE_FAMILY` is `1,2`).
 - [ ] **Public privacy policy URL** — the canonical policy lives in [`docs/privacy-policy.md`](./privacy-policy.md)

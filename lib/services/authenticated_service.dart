@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/demo_http_client.dart';
+import 'package:quark/services/demo_quark.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/local_trust_pin_io.dart';
 import 'package:quark/utils/error_text.dart';
@@ -89,14 +91,18 @@ const Duration kConnectTimeout = Duration(seconds: 5);
 /// saved (#2032) has to make the same trust decision the app would make once
 /// that address is the one in use.
 ///
+/// The demo Quark's address gets a [DemoHttpClient], which answers from the
+/// app's own samples and opens no connection (#5668).
+///
 /// On web, the browser manages TLS trust natively and imposes its own connect
 /// deadline, so the default client is returned unchanged.
 ///
 /// api: none
 http.Client buildLocalTrustHttpClient([String? hostAddress]) {
+  final address = hostAddress ?? activeBaseUrl;
+  if (address == demoHostAddress) return DemoHttpClient();
   if (kIsWeb) return http.Client();
 
-  final address = hostAddress ?? activeBaseUrl;
   final host = _extractHost(address);
 
   final inner = HttpClient()..connectionTimeout = kConnectTimeout;

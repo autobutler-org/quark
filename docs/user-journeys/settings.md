@@ -395,23 +395,24 @@ nobody needs to type or paste it.
 
 ### JN-ST-023: Toggle demo mode
 
-**Preconditions:** User is on the This device section of Settings (`/settings/device`). No quark needs to be configured.
+**Preconditions:** User is on the This device section of Settings (`/settings/device`), signed in to a Quark.
 
 **Steps:**
 
 1. Find the **Demo mode** toggle.
 2. Enable it.
-3. Navigate to `/photos`.
+3. Open Files, Photos, Calendar and Music.
 
 **Expected result:**
 
-- The Photos page shows the bundled sample photos and albums (`assets/demo/`) instead of the quark's library, and
-  makes no request to the quark for them.
+- The whole app shows the bundled samples (`assets/demo/`) instead of the Quark, as in JN-AUTH-026, with the demo
+  banner on every page.
 - Sample photos open in the image viewer, can be starred (locally only), and their albums open in place on the
   Photos page from the sidebar (JN-PH-012), with **All photos** returning to the sample library.
 - Album creation, renaming, deletion, and adding sample photos to albums are disabled.
+- This device shows only its **App** group; the saved Quarks and the phone backup are hidden until the demo ends.
 - The setting persists across app restarts.
-- Switching the toggle off returns the Photos page to the quark's real library with nothing from the sample set
+- Switching the toggle off returns the app to the saved Quark, still signed in, with nothing from the sample set
   rendered.
 
 ---

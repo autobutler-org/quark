@@ -351,7 +351,7 @@ class _AppDrawerState extends State<AppDrawer> {
       // Captured first: the drawer's context is gone once it closes.
       final router = GoRouter.of(context);
       Navigator.of(context).pop();
-      if (index == settings.activeIndex) return;
+      if (settings.demoMode.value || index == settings.activeIndex) return;
       await settings.setActiveIndex(index);
       router.go(AppRoutes.login);
     }
@@ -403,13 +403,17 @@ class _AppDrawerState extends State<AppDrawer> {
         return QuarkDrawer(
           activeSection: activeSection,
           hosts: [
-            for (final host in settings.hosts)
+            // The demo names only itself; ending it brings these back (#5668).
+            for (final host
+                in settings.demoMode.value
+                    ? [settings.activeHostEntry!]
+                    : settings.hosts)
               HostItem(
                 name: host.name,
                 address: shortHostAddress(host.hostAddress),
               ),
           ],
-          activeHostIndex: settings.activeIndex,
+          activeHostIndex: settings.demoMode.value ? 0 : settings.activeIndex,
           onSelectHost: selectHost,
           apps: split.apps,
           moreApps: split.moreApps,

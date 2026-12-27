@@ -19,6 +19,7 @@ import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/book_offline_store.dart';
 import 'package:quark/services/chat_collapsed_areas_store.dart';
+import 'package:quark/services/demo_quark.dart';
 import 'package:quark/services/device_pairing_store.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
@@ -385,7 +386,17 @@ class AppSettings {
   /// wins.
   final ValueNotifier<CalendarView?> defaultCalendarView = ValueNotifier(null);
 
+  /// Whether the app shows its bundled samples instead of a Quark (#5668).
+  ///
+  /// While it is on, [activeHostEntry], [sessionToken] and [username] are the
+  /// demo Quark's (`demo_quark.dart`). The saved Quarks and their sessions
+  /// are neither read nor changed, and come back when it is turned off.
   final ValueNotifier<bool> demoMode = ValueNotifier(false);
+
+  static final HostEntry _demoHost = HostEntry(
+    name: demoHostName,
+    hostAddress: demoHostAddress,
+  );
 
   /// How the photo grid orders its items, and the direction — All photos,
   /// every category tab, and every album view (#2509). Newest taken first
@@ -911,7 +922,6 @@ class AppSettings {
     defaultCalendarView.value = CalendarView.values
         .where((view) => view.slug == calendarViewRaw)
         .firstOrNull;
-    demoMode.value = _prefs!.getBool(_demoModeKey) ?? false;
 
     final sortFieldRaw = _prefs!.getString(_photoSortFieldKey);
     photoSortField.value = PhotoSortField.values.firstWhere(
@@ -1047,8 +1057,9 @@ class AppSettings {
     // attribute it to we leave it for a later launch, exactly as the legacy
     // terms bool below does.
     final legacyToken = _decodeSessionTokens(storedTokens);
-    final attributed = legacyToken != null && activeHost != null;
-    if (attributed) _sessionTokens[_hostKey(activeHost!)] = legacyToken;
+    final savedHost = _savedHostEntry?.hostAddress;
+    final attributed = legacyToken != null && savedHost != null;
+    if (attributed) _sessionTokens[_hostKey(savedHost)] = legacyToken;
     // A token an earlier build persisted for a cookie-session host leaves
     // storage here (#2156). The browser has had the cookie since that login.
     if (_markCookieSessions() || attributed) await _persistSessionTokens();
@@ -1058,17 +1069,20 @@ class AppSettings {
     // none configured we leave the legacy key for a later launch to pick up.
     if (storedTermsHosts == null &&
         (_prefs!.getBool(_legacyAcceptedTermsKey) ?? false)) {
-      final host = activeHost;
-      if (host != null) {
-        _acceptedTermsHosts.add(_hostKey(host));
+      if (savedHost != null) {
+        _acceptedTermsHosts.add(_hostKey(savedHost));
         await _persistAcceptedTermsHosts();
         await _prefs!.remove(_legacyAcceptedTermsKey);
       }
     }
 
+    // Last, so nothing above mistakes the demo Quark for a saved one.
+    demoMode.value = _prefs!.getBool(_demoModeKey) ?? false;
     _publishActiveHost();
   }
 
+  /// The saved Quarks, which never include the demo one. In demo mode
+  /// [activeIndex] is still the saved Quark the app goes back to.
   List<HostEntry> get hosts => List.unmodifiable(_hosts);
   int get activeIndex => _activeIndex;
 
@@ -1119,8 +1133,11 @@ class AppSettings {
   }
 
   /// Session token stored for [hostAddress], if any.
-  String? sessionTokenFor(String? hostAddress) =>
-      hostAddress == null ? null : _sessionTokens[_hostKey(hostAddress)];
+  String? sessionTokenFor(String? hostAddress) => switch (hostAddress) {
+    null => null,
+    demoHostAddress => demoMode.value ? demoSessionToken : null,
+    _ => _sessionTokens[_hostKey(hostAddress)],
+  };
 
   /// Stores [token] against the current [activeHost], or clears it when null.
   /// For a cookie session (see [usesCookieSession]) [cookieSessionMarker] is
@@ -1132,7 +1149,13 @@ class AppSettings {
   ///
   /// A token that could not be persisted is dropped again before the error
   /// propagates, so a failed sign-in never leaves a session behind in memory.
+  ///
+  /// In demo mode nothing is stored: clearing the session ends the demo.
   Future<void> setSessionToken(String? token) async {
+    if (demoMode.value) {
+      if (token == null) await setDemoMode(false);
+      return;
+    }
     final host = activeHost;
     final previous = sessionToken;
     if (host != null && token != previous) {
@@ -1162,8 +1185,11 @@ class AppSettings {
   String? get username => usernameFor(activeHost);
 
   /// The username stored for [hostAddress], if any.
-  String? usernameFor(String? hostAddress) =>
-      hostAddress == null ? null : _usernames[_hostKey(hostAddress)];
+  String? usernameFor(String? hostAddress) => switch (hostAddress) {
+    null => null,
+    demoHostAddress => demoMode.value ? demoUsername : null,
+    _ => _usernames[_hostKey(hostAddress)],
+  };
 
   /// Stores [name] against the current [activeHost], or forgets it when null.
   ///
@@ -1171,6 +1197,7 @@ class AppSettings {
   /// where the unsaved document drafts of any other account that used this
   /// Quark on this device are erased (#5390).
   Future<void> setUsername(String? name) async {
+    if (demoMode.value) return;
     final host = activeHost;
     if (host != null && name != null && sessionToken != null) {
       unawaited(documentDraftStore.openAccount(host, name));
@@ -1558,8 +1585,12 @@ class AppSettings {
 
   String? get activeHost => activeHostEntry?.hostAddress;
 
-  /// The whole saved entry for [activeHost], remote address included.
+  /// The whole saved entry for [activeHost], remote address included, or the
+  /// demo Quark's in demo mode.
   HostEntry? get activeHostEntry =>
+      demoMode.value ? _demoHost : _savedHostEntry;
+
+  HostEntry? get _savedHostEntry =>
       (_activeIndex >= 0 && _activeIndex < _hosts.length)
       ? _hosts[_activeIndex]
       : null;
@@ -1628,6 +1659,7 @@ class AppSettings {
   void _publishActiveHost() {
     final host = activeHost;
     hasAcceptedTerms.value =
+        demoMode.value ||
         host != null && _acceptedTermsHosts.contains(_hostKey(host));
     final key = host == null ? null : _hostKey(host);
     filesWelcome.value = _ownerWelcomeHosts.contains(key)
@@ -2109,7 +2141,10 @@ class AppSettings {
   /// certificate is pinned before the Quark is published as active, so no
   /// request can reach it first and pin whatever it presents. See
   /// [pinCertificate].
+  ///
+  /// Ends demo mode, as [setActiveIndex] does.
   Future<void> addHost(HostEntry h, {String? certificateSha256}) async {
+    if (demoMode.value) await setDemoMode(false);
     final entry = _normalizeHost(h);
     _hosts.add(entry);
     _activeIndex = _hosts.length - 1;
@@ -2377,6 +2412,7 @@ class AppSettings {
 
   Future<void> setActiveIndex(int idx) async {
     if (idx >= 0 && idx < _hosts.length) {
+      if (demoMode.value) await setDemoMode(false);
       _activeIndex = idx;
       // Clear cached file listings — they belong to the previous host.
       FileBrowserCache.instance.clear();
@@ -2702,8 +2738,14 @@ class AppSettings {
     }
   }
 
+  /// Turns [demoMode] on or off and persists it, so the app reopens in it.
+  /// Everything that follows the active Quark moves with it.
   Future<void> setDemoMode(bool enabled) async {
-    demoMode.value = enabled;
+    if (demoMode.value != enabled) {
+      demoMode.value = enabled;
+      FileBrowserCache.instance.clear();
+      _publishActiveHost();
+    }
     await _prefs?.setBool(_demoModeKey, enabled);
   }
 

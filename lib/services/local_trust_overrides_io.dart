@@ -41,10 +41,18 @@ class LocalTrustHttpOverrides extends HttpOverrides {
   HttpClient createHttpClient(SecurityContext? context) {
     return TunnelTokenHttpClient(
       super.createHttpClient(context)
+        ..findProxy = _proxyFor
         ..badCertificateCallback = (cert, host, port) =>
             trusts(host) && acceptsReportedPinnedCertificate(cert, host, port),
     );
   }
+
+  /// The proxy for a request to [url], as every client asks before it
+  /// connects. In demo mode it throws, so no client in the app, whoever built
+  /// it, opens a connection (#5668).
+  String _proxyFor(Uri url) => AppSettings.instance.demoMode.value
+      ? throw const SocketException('demo mode makes no network requests')
+      : findProxyFromEnvironment(url, null);
 
   /// Whether a certificate that failed verification is accepted from [host].
   bool trusts(String host) => acceptsUnverifiedCertificate(host, [

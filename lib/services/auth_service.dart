@@ -1736,6 +1736,11 @@ class AuthService {
   ///
   /// api: POST /api/v1/auth/logout
   static Future<void> logout() async {
+    // Nothing below belongs to the demo account, and once it is gone the
+    // active Quark is a real one again (#5668).
+    if (AppSettings.instance.demoMode.value) {
+      return AppSettings.instance.setDemoMode(false);
+    }
     final signedIn = AppSettings.instance.sessionToken != null;
     final authorization = _authorization;
     await _forgetPhotos();
