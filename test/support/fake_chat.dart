@@ -12,6 +12,7 @@ import 'package:quark/controllers/chat_pins_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_resources_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
+import 'package:quark/controllers/chat_system_notices_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
@@ -20,6 +21,7 @@ import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_system_notice.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -842,8 +844,71 @@ class FakeChat {
         keyChanges: keys,
         events: events.stream,
       ),
+      systemNotices: ChatSystemNoticesController(
+        listNotices: (channelId, {before, limit}) async {
+          final all = [
+            for (final n
+                in channelNotices[channelId] ?? const <ChatSystemNotice>[])
+              if (before == null || n.id < before) n,
+          ];
+          final cap = limit ?? 50;
+          final hasMore = all.length > cap;
+          final page = hasMore ? all.sublist(0, cap) : all;
+          return (
+            notices: page,
+            nextBefore: hasMore ? page.last.id : null,
+            encrypted: false,
+          );
+        },
+        fetchSettings: () async =>
+            noticeSettings ??
+            ChatSystemNoticeSettings(
+              enabled: false,
+              channelId: 1,
+              channelName: 'general',
+              categories: const ChatNoticeCategoriesData(),
+              canManage: isAdmin,
+            ),
+        updateSettings:
+            ({
+              required enabled,
+              required channelId,
+              required categories,
+            }) async {
+              _fail();
+              if (!isAdmin) throw const ApiException(403, 'updateSettings');
+              final target = [...this.channels, ...otherChannels]
+                  .where(
+                    (c) => c.id == channelId && !c.isDirect && !c.anonymous,
+                  )
+                  .firstOrNull;
+              if (target == null) {
+                throw const ApiException(400, 'updateSettings');
+              }
+              calls.add(
+                'notice settings enabled=$enabled channel=$channelId '
+                'backup=${categories.backup} updates=${categories.updates} '
+                'sharing=${categories.sharing} calendar=${categories.calendar}',
+              );
+              return noticeSettings = ChatSystemNoticeSettings(
+                enabled: enabled,
+                channelId: channelId,
+                channelName: target.name,
+                categories: categories,
+                canManage: true,
+              );
+            },
+        events: events.stream,
+        now: () => DateTime.utc(2026, 9, 25, 12),
+      ),
     );
   }
+
+  /// The local system notices each channel's fake starts with (#5551).
+  final Map<int, List<ChatSystemNotice>> channelNotices = {};
+
+  /// Household system notice settings in this fake (#5551).
+  ChatSystemNoticeSettings? noticeSettings;
 
   /// The pinned messages each channel's fake starts with (#5498).
   final Map<int, List<ChatPinnedMessage>> pinnedMessages = {};
