@@ -14,7 +14,8 @@ import UIKit
 final class PhoneBackupBackground: NSObject {
   static let shared = PhoneBackupBackground()
 
-  /// The long task, which iOS starts when the phone is idle.
+  /// The long task, which iOS starts when the phone is idle. Dart may connect
+  /// over remote access for it, and only for it (#5567).
   static let processingTask = "org.autobutler.quark.phone-backup"
   /// The short app refresh, for the newest few photos.
   static let refreshTask = "org.autobutler.quark.phone-backup-refresh"
@@ -144,7 +145,8 @@ final class PhoneBackupBackground: NSObject {
           self.queued.remove(at: index)
           self.finished(wake, success: false)
         } else {
-          // Dart wraps up before its next file and then answers the wake.
+          // Dart closes its remote connection, wraps up before its next file
+          // and then answers the wake, within a few seconds.
           self.ready?.invokeMethod("stop", arguments: nil)
         }
       }
