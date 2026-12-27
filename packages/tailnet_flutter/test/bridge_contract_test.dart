@@ -25,7 +25,6 @@ void main() {
       exported,
     );
     expect(_matches('hook/stub.c', r'^(?:int|void|char) \*?(\w+)\('), exported);
-    expect(_matches('hook/stub.c', r'"/EXPORT:(\w+)"'), exported);
   });
 
   test('every start takes the same arguments in Dart, Go and the stub', () {

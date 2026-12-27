@@ -1,12 +1,12 @@
 # tailnet_flutter
 
-An embedded tailnet node for a Flutter app on iOS, Android, and Linux. The
-device joins the tailnet itself and exposes a loopback HTTP proxy. macOS,
-Windows, and web builds link a stub and report the node unavailable.
+An embedded tailnet node for a Flutter app on iOS, Android, Linux, and
+Windows. The device joins the tailnet itself and exposes a loopback HTTP proxy.
+macOS and web builds link a stub and report the node unavailable.
 
 Quark depends on this package by path. The Go library is `cmd/tsnetbridge`,
-built by `hook/build.dart` when the app is built for iOS, Android, or Linux. It
-has its own `go.mod` (`tailscale.com` pinned to the same version as the repo
+built by `hook/build.dart` when the app is built for iOS, Android, Linux, or
+Windows (x64, with a MinGW-w64 `gcc` on `PATH`). It has its own `go.mod` (`tailscale.com` pinned to the same version as the repo
 root). Moving the package to its own repository and publishing it is the rest
 of #3637.
 

@@ -258,8 +258,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows != 'false'
     # Flutter builds a Windows app only on Windows. The hosted image carries GNU make, Git
-    # Bash and the Visual Studio C++ workload with ATL, which flutter_secure_storage needs.
-    # No Go: hook/build.dart compiles the stand-in tailnet library here, not the Go one.
+    # Bash, the Visual Studio C++ workload with ATL, which flutter_secure_storage needs, and
+    # MinGW-w64, which packages/tailnet_flutter/hook/build.dart builds the Go library with.
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -267,9 +267,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - name: Build [windows]
         run: |
           make build/frontend/windows
+      - name: Check the bundle [windows]
+        run: |
+          make check/frontend/windows/bundle
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -277,13 +284,14 @@ jobs:
           path: build/windows/x64/runner/Release
           if-no-files-found: error
           retention-days: 7
-      # test.yml runs the suites on Linux only. These two cover code that takes a
-      # different path on Windows.
+      # test.yml runs the suites on Linux only. These cover code that takes a
+      # different path on Windows. The tailnet_flutter suite also loads the real library.
       - name: Test [windows]
         run: |
           flutter test test/utils/chat_outbox_storage_io_test.dart
           cd packages/tailnet_flutter
-          flutter test test/build_hook_test.dart
+          go test ./...
+          flutter test
   build-ios:
     # macOS runners bill at a multiple of Linux minutes, so this job is deliberately
     # narrow: build the App Store IPA and let check/frontend/ios/ipa verify it is a real

@@ -135,7 +135,9 @@ class TunnelSessionManager {
       4,
       (_) => rand.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    final prefix = Platform.isLinux ? 'linux' : 'phone';
+    final prefix = Platform.isLinux || Platform.isWindows
+        ? Platform.operatingSystem
+        : 'phone';
     return '$prefix-$hex';
   }
 
@@ -147,6 +149,7 @@ class TunnelSessionManager {
   static Future<void> restrictFile(File file) =>
       _restrictMode(file.path, '600');
 
+  /// Windows has no modes: the user's profile already keeps other accounts out.
   static Future<void> _restrictMode(String path, String mode) async {
     if (!Platform.isLinux && !Platform.isMacOS) return;
     try {

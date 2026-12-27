@@ -16,7 +16,7 @@ const String remoteAccessOnThisComputer = 'Remote access on this computer';
 /// What Settings' This device section says where this build has no
 /// on-device node (#3779, #4152).
 ///
-/// macOS and Windows desktop cannot run remote access yet (#2877). At home
+/// The macOS app cannot run remote access yet (#2877). At home
 /// the app still talks to the Quark on the local network.
 const String desktopRemoteAccessUnavailable =
     "Remote access isn't available in the desktop app yet. "

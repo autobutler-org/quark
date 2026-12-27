@@ -71,11 +71,11 @@ class SettingsDeviceTab extends StatelessWidget {
 
   /// This device's own remote access switch and diagnostics (#4152). Null
   /// leaves the section out, as when no Quark is set. Where
-  /// [EmbeddedTunnel.runsOnDeviceNode] is false (macOS, Windows, and web) the
-  /// switch is left out: macOS and Windows say
+  /// [EmbeddedTunnel.runsOnDeviceNode] is false (macOS and web) the switch
+  /// is left out: macOS says
   /// [desktopRemoteAccessUnavailable] once instead, and web says nothing
   /// (#3779, #4097). A Quark on the household's own network brings the switch
-  /// back on macOS and Windows, which reach it without a node (#5660).
+  /// back on macOS, which reaches it without a node (#5660).
   final Widget? thisPhone;
 
   /// Shown above the section's content and scrolled with it, such as the

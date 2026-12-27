@@ -1,26 +1,12 @@
 /* cspell:words stdlib strdup tsnetbridge */
 /*
- * Stand-in for hosts without the embedded tailnet node (macOS and Windows).
- * The Dart side never calls these there. They exist so those builds can link.
+ * Stand-in for hosts without the embedded tailnet node (macOS).
+ * The Dart side never calls these there. They exist so that build can link.
  * Kept out of cmd/tsnetbridge: cgo would otherwise link it beside the real
  * exports and fail with duplicate symbols.
  */
 #include <stdlib.h>
 #include <string.h>
-
-#ifdef _MSC_VER
-/* A DLL exports nothing on its own, and strdup is only deprecated by name. */
-#pragma warning(disable : 4996)
-#pragma comment(linker, "/EXPORT:tailnet_start")
-#pragma comment(linker, "/EXPORT:tailnet_start_background")
-#pragma comment(linker, "/EXPORT:tailnet_stop")
-#pragma comment(linker, "/EXPORT:tailnet_stop_background")
-#pragma comment(linker, "/EXPORT:tailnet_status")
-#pragma comment(linker, "/EXPORT:tailnet_token")
-#pragma comment(linker, "/EXPORT:tailnet_peer_status")
-#pragma comment(linker, "/EXPORT:tailnet_ping")
-#pragma comment(linker, "/EXPORT:tailnet_free")
-#endif
 
 int tailnet_start(const char *state_dir, const char *control_url,
                       const char *auth_key, const char *hostname,

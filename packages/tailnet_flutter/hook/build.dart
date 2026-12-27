@@ -1,13 +1,13 @@
-// cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv macosx mios mmacosx miphoneos ndk nologo rpath SDKROOT sysroot trimpath tsnetbridge
+// cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv macosx mingw mios mmacosx miphoneos ndk rpath SDKROOT sysroot trimpath tsnetbridge
 
-/// Compiles the embedded tailnet library the iOS, Android, and Linux app loads
-/// (#1881, #4097).
+/// Compiles the embedded tailnet library the iOS, Android, Linux, and
+/// Windows app loads (#1881, #4097, #5677).
 ///
-/// Android and Linux build a Go c-shared library. iOS is a Go c-archive
+/// Android, Linux, and Windows build a Go c-shared library. iOS is a Go c-archive
 /// relinked into a dynamic library, which is what Flutter bundles. Every other
-/// target gets [stub.c] so macOS and Windows builds can link without pulling
-/// in the tailnet (#2877). On Windows the stub is built with the MSVC compiler
-/// Flutter hands the hook (#5670).
+/// target gets [stub.c] so a macOS build can link without pulling in the
+/// tailnet (#2877). Windows needs MinGW-w64: cgo cannot use the MSVC compiler
+/// Flutter hands the hook.
 library;
 
 import 'dart:io';
@@ -29,7 +29,8 @@ void main(List<String> args) async {
 
     if (code.targetOS == OS.android ||
         code.targetOS == OS.iOS ||
-        code.targetOS == OS.linux) {
+        code.targetOS == OS.linux ||
+        code.targetOS == OS.windows) {
       await _buildGo(input, code, out);
     } else {
       await _buildStub(input, code, out);
@@ -62,7 +63,7 @@ void main(List<String> args) async {
   });
 }
 
-/// Go arguments shared by the Android, iOS, and Linux builds. `ts_omit_logtail`
+/// Go arguments shared by every build of the real library. `ts_omit_logtail`
 /// compiles out the networking library's diagnostic log uploader, so the
 /// client has no path that sends those logs to the vendor (#3786).
 List<String> _goBuildArgs(String buildMode, String out) => [
@@ -84,10 +85,15 @@ List<String> _goBuildArgs(String buildMode, String out) => [
 Future<void> _buildGo(HookInput input, CodeConfig code, Uri out) async {
   final go = _requireGo();
   final root = _rootPath(input);
-  if (code.targetOS == OS.android || code.targetOS == OS.linux) {
-    final environment = code.targetOS == OS.android
-        ? _androidCgoEnv(code)
-        : _linuxCgoEnv(code);
+  if (code.targetOS != OS.iOS) {
+    final environment = switch (code.targetOS) {
+      OS.android => _androidCgoEnv(code),
+      OS.windows => windowsCgoEnv(
+        architecture: code.targetArchitecture,
+        compiler: _findOnPath('x86_64-w64-mingw32-gcc') ?? _findOnPath('gcc'),
+      ),
+      _ => _linuxCgoEnv(code),
+    };
     await _run(
       go,
       _goBuildArgs('c-shared', out.toFilePath()),
@@ -148,36 +154,14 @@ Future<void> _buildGo(HookInput input, CodeConfig code, Uri out) async {
 /// A desktop stand-in. It does not join a tailnet.
 Future<void> _buildStub(HookInput input, CodeConfig code, Uri out) async {
   final source = _file(input, 'hook/stub.c').toFilePath();
-  final toolchain = code.cCompiler;
-  final prompt = code.targetOS == OS.windows
-      ? toolchain?.windows.developerCommandPrompt
-      : null;
-  if (toolchain != null && prompt != null) {
-    await _run(
-      'cmd.exe',
-      msvcStubArgs(
-        environmentScript: prompt.script.toFilePath(),
-        environmentArgs: prompt.arguments,
-        compiler: toolchain.compiler.toFilePath(),
-        source: source,
-        out: out.toFilePath(),
-      ),
-      // cl writes stub.obj and the import library to the working directory.
-      workingDirectory: input.outputDirectory.toFilePath(),
-    );
-    return;
-  }
   final compiler =
-      toolchain?.compiler.toFilePath() ??
+      code.cCompiler?.compiler.toFilePath() ??
       _findOnPath('cc') ??
       _findOnPath('clang') ??
       _findOnPath('gcc');
   if (compiler == null) {
     throw StateError(
-      code.targetOS == OS.windows
-          ? 'No C compiler for the desktop tailnet stub. Install Visual Studio '
-                'with the "Desktop development with C++" workload.'
-          : 'No C compiler for the desktop tailnet stub. Install gcc or clang.',
+      'No C compiler for the desktop tailnet stub. Install gcc or clang.',
     );
   }
   // Xcode's toolchain clang has no default SDK, and the hook runner drops
@@ -195,33 +179,9 @@ Future<void> _buildStub(HookInput input, CodeConfig code, Uri out) async {
           '@rpath/${code.targetOS.dylibFileName(_name)}',
           '-Wl,-headerpad_max_install_names',
         ]
-      : ['-shared', if (code.targetOS != OS.windows) '-fPIC'];
+      : ['-shared', '-fPIC'];
   await _run(compiler, [...shared, '-o', out.toFilePath(), source]);
 }
-
-/// The `cmd.exe` arguments that build the stub at [source] into [out] with
-/// MSVC. `cl` finds its headers and libraries only in the environment that
-/// Visual Studio's [environmentScript] sets, so both run in one shell.
-List<String> msvcStubArgs({
-  required String environmentScript,
-  required List<String> environmentArgs,
-  required String compiler,
-  required String source,
-  required String out,
-}) => [
-  '/d',
-  '/c',
-  'call',
-  environmentScript,
-  ...environmentArgs,
-  '>nul',
-  '&&',
-  compiler,
-  '/nologo',
-  '/LD',
-  source,
-  '/Fe:$out',
-];
 
 String _requireGo() {
   final found =
@@ -229,8 +189,8 @@ String _requireGo() {
       _firstExisting(const ['/usr/local/go/bin/go', '/opt/homebrew/bin/go']);
   if (found != null) return found;
   throw StateError(
-    'Go is required to build the embedded tailnet for iOS, Android, and Linux. '
-    'Install Go and put it on PATH.',
+    'Go is required to build the embedded tailnet for iOS, Android, Linux, and '
+    'Windows. Install Go and put it on PATH.',
   );
 }
 
@@ -277,6 +237,35 @@ Map<String, String> _linuxCgoEnv(CodeConfig code) {
     'GOARCH': _goArch(code.targetArchitecture),
     'CC': compiler,
     'CGO_CFLAGS': '-fPIC -O2',
+  };
+}
+
+/// The environment that builds the Windows library with [compiler], a
+/// MinGW-w64 gcc. It links statically, so the library needs no MinGW DLL beside
+/// it.
+Map<String, String> windowsCgoEnv({
+  required Architecture architecture,
+  required String? compiler,
+}) {
+  if (architecture != Architecture.x64) {
+    throw UnsupportedError(
+      'No Windows tailnet build for ${architecture.name}.',
+    );
+  }
+  if (compiler == null) {
+    throw StateError(
+      'No MinGW-w64 gcc for the Windows tailnet library. Install it with '
+      '`winget install BrechtSanders.WinLibs.POSIX.UCRT`, or put the bin '
+      'directory of an x86_64 MinGW-w64 on PATH, then open a new terminal.',
+    );
+  }
+  return {
+    'CGO_ENABLED': '1',
+    'GOOS': 'windows',
+    'GOARCH': _goArch(architecture),
+    'CC': '"$compiler"',
+    'CGO_CFLAGS': '-O2',
+    'CGO_LDFLAGS': '-static',
   };
 }
 

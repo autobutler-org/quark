@@ -68,46 +68,32 @@ void main() {
     expect(failed.error, 'the tailnet rejected the auth key');
   });
 
-  test('enables native tunnel on iOS, Android, and Linux only', () {
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: true,
-        isIOS: false,
-        isLinux: false,
-      ),
-      isTrue,
+  test('enables native tunnel on iOS, Android, Linux, and Windows only', () {
+    bool supported({
+      bool isAndroid = false,
+      bool isIOS = false,
+      bool isLinux = false,
+      bool isWindows = false,
+    }) => io.isTunnelPlatformSupported(
+      isAndroid: isAndroid,
+      isIOS: isIOS,
+      isLinux: isLinux,
+      isWindows: isWindows,
     );
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: false,
-        isIOS: true,
-        isLinux: false,
-      ),
-      isTrue,
-    );
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: false,
-        isIOS: false,
-        isLinux: true,
-      ),
-      isTrue,
-    );
-    expect(
-      io.isTunnelPlatformSupported(
-        isAndroid: false,
-        isIOS: false,
-        isLinux: false,
-      ),
-      isFalse,
-    );
+    expect(supported(isAndroid: true), isTrue);
+    expect(supported(isIOS: true), isTrue);
+    expect(supported(isLinux: true), isTrue);
+    expect(supported(isWindows: true), isTrue);
+    expect(supported(), isFalse);
   });
 
   test(
     'the public status starts stopped and lifecycle calls are test no-ops',
     () async {
-      expect(EmbeddedTunnel.isSupported, Platform.isLinux);
-      expect(EmbeddedTunnel.runsOnDeviceNode, Platform.isLinux);
+      final onDevice = Platform.isLinux || Platform.isWindows;
+      expect(EmbeddedTunnel.isSupported, onDevice);
+      expect(EmbeddedTunnel.runsOnDeviceNode, onDevice);
+      // On those hosts this asks the real library.
       final status = await EmbeddedTunnel.status();
       expect(status.state, 'Stopped');
       expect(

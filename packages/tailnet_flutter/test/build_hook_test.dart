@@ -1,11 +1,12 @@
-// cspell:words nologo
+// cspell:words CFLAGS mingw
 import 'dart:io';
 
+import 'package:code_assets/code_assets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../hook/build.dart';
 
-/// The parts of the build hook that differ on a Windows build machine (#5670).
+/// The parts of the build hook that differ on a Windows build machine (#5670, #5677).
 void main() {
   late Directory root;
 
@@ -43,29 +44,37 @@ void main() {
     );
   });
 
-  test('sets up the MSVC environment before cl builds the stand-in', () {
+  test('builds the Windows library with the MinGW compiler', () {
+    // Go splits CC on spaces, so the path is quoted.
     expect(
-      msvcStubArgs(
-        environmentScript: r'C:\Program Files\VS\vcvars64.bat',
-        environmentArgs: const ['-foo'],
-        compiler: r'C:\Program Files\VS\cl.exe',
-        source: r'C:\quark\hook\stub.c',
-        out: r'C:\quark\out\tsnetbridge.dll',
+      windowsCgoEnv(
+        architecture: Architecture.x64,
+        compiler: r'C:\Program Files\mingw64\bin/gcc.exe',
       ),
-      [
-        '/d',
-        '/c',
-        'call',
-        r'C:\Program Files\VS\vcvars64.bat',
-        '-foo',
-        '>nul',
-        '&&',
-        r'C:\Program Files\VS\cl.exe',
-        '/nologo',
-        '/LD',
-        r'C:\quark\hook\stub.c',
-        r'/Fe:C:\quark\out\tsnetbridge.dll',
-      ],
+      {
+        'CGO_ENABLED': '1',
+        'GOOS': 'windows',
+        'GOARCH': 'amd64',
+        'CC': r'"C:\Program Files\mingw64\bin/gcc.exe"',
+        'CGO_CFLAGS': '-O2',
+        'CGO_LDFLAGS': '-static',
+      },
+    );
+  });
+
+  test('says what to install when a Windows PC has no MinGW', () {
+    expect(
+      () => windowsCgoEnv(architecture: Architecture.x64, compiler: null),
+      throwsA(
+        isA<StateError>().having((e) => e.message, 'fix', contains('MinGW')),
+      ),
+    );
+  });
+
+  test('builds for Windows on x64 only', () {
+    expect(
+      () => windowsCgoEnv(architecture: Architecture.arm64, compiler: 'gcc'),
+      throwsUnsupportedError,
     );
   });
 }

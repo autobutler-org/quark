@@ -28,10 +28,10 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-/// #3779 and #4097: macOS and Windows (and web) have no on-device node, so
-/// Settings' This device section and the connection sheet hide the device's
-/// remote-access switch and pause banner and say why, once. Linux runs its own
-/// node and shows "this computer" wording, pause/resume, and diagnostics.
+/// #3779, #4097 and #5677: macOS (and web) has no on-device node, so Settings'
+/// This device section and the connection sheet hide the device's
+/// remote-access switch and pause banner and say why, once. Linux and Windows
+/// run their own node and show "this computer" wording, pause/resume, and diagnostics.
 void main() {
   setUpAll(() async {
     mockSecureStorage();
@@ -54,10 +54,9 @@ void main() {
       remoteAccessOnThisDevice(TargetPlatform.android),
       remoteAccessOnThisPhone,
     );
-    expect(
-      remoteAccessOnThisDevice(TargetPlatform.linux),
-      remoteAccessOnThisComputer,
-    );
+    for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
+      expect(remoteAccessOnThisDevice(platform), remoteAccessOnThisComputer);
+    }
   });
 
   for (final size in [const Size(360, 640), const Size(1280, 800)]) {
@@ -191,168 +190,166 @@ void main() {
     });
   }
 
-  group('Linux desktop with an on-device node (#4097)', () {
-    for (final size in [const Size(360, 640), const Size(1280, 800)]) {
-      testWidgets('shows "this computer" switch, banner, and diagnostics at '
-          '${size.width}x${size.height}', (tester) async {
-        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-        addTearDown(() => debugDefaultTargetPlatformOverride = null);
-        setViewport(tester, size);
+  for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
+    group('${platform.name} desktop with an on-device node (#4097, #5677)', () {
+      for (final size in [const Size(360, 640), const Size(1280, 800)]) {
+        testWidgets('shows "this computer" switch, banner, and diagnostics at '
+            '${size.width}x${size.height}', (tester) async {
+          debugDefaultTargetPlatformOverride = platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          setViewport(tester, size);
 
-        final hostChanges = ChangeNotifier();
-        addTearDown(hostChanges.dispose);
-        final connection = ConnectionController(
-          activeHostChanges: hostChanges,
-          activeHost: () => HostEntry(
-            name: 'Home',
-            hostAddress: 'https://quark.local',
-            remoteAddress: 'http://100.64.0.7:80',
-          ),
-          probe: (_) async => false,
-          embeddedProxy: (_, {String host = ''}) async => null,
-          hasOnDeviceNode: true,
-          warmEmbeddedTunnel: (_, {String host = ''}) async {},
-          watchEmbeddedTunnel: (_) {},
-          readPause: (_) async => null,
-          savePause: (_, _) async {},
-          clearPause: (_) async {},
-          readPairing: (_) async => null,
-          savePairing: (_, _) async {},
-          clearPairing: (_) async {},
-          nodeStatus: () async => const TunnelStatus(state: 'Stopped'),
-        );
-        await connection.pause(DevicePauseChoice.untilManual);
-        await connection.check();
-
-        final session = ValueNotifier<String?>('token');
-        addTearDown(session.dispose);
-        final jobs = JobsController(
-          listJobs: ({required kinds}) async => const [],
-          events: () => const Stream<FileEvent>.empty(),
-          session: () => session,
-        );
-        final notifications = NotificationsController(
-          listNotifications: () async => const NotificationList([]),
-          readDisabled: () async => {},
-          saveEnabled: (_, _) async => {},
-          events: () => const Stream<FileEvent>.empty(),
-          session: () => session,
-        );
-        addTearDown(jobs.dispose);
-        addTearDown(notifications.dispose);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-            builder: (context, child) => AppBarTrailingHost(
-              jobs: jobs,
-              connection: connection,
-              notifications: notifications,
-              onNavigate: (_) {},
-              runsOnDeviceNode: true,
-              child: child!,
+          final hostChanges = ChangeNotifier();
+          addTearDown(hostChanges.dispose);
+          final connection = ConnectionController(
+            activeHostChanges: hostChanges,
+            activeHost: () => HostEntry(
+              name: 'Home',
+              hostAddress: 'https://quark.local',
+              remoteAddress: 'http://100.64.0.7:80',
             ),
-            home: QuarkPageScaffold(
-              title: 'Settings',
-              icon: QuarkIcons.settings_outlined,
-              body: SettingsDeviceTab(
-                refreshIntervalSeconds: 15,
-                onRefreshIntervalChanged: _ignore,
-                demoMode: false,
-                onDemoModeChanged: _ignore,
-                onHostsChanged: _nothing,
+            probe: (_) async => false,
+            embeddedProxy: (_, {String host = ''}) async => null,
+            hasOnDeviceNode: true,
+            warmEmbeddedTunnel: (_, {String host = ''}) async {},
+            watchEmbeddedTunnel: (_) {},
+            readPause: (_) async => null,
+            savePause: (_, _) async {},
+            clearPause: (_) async {},
+            readPairing: (_) async => null,
+            savePairing: (_, _) async {},
+            clearPairing: (_) async {},
+            nodeStatus: () async => const TunnelStatus(state: 'Stopped'),
+          );
+          await connection.pause(DevicePauseChoice.untilManual);
+          await connection.check();
+
+          final session = ValueNotifier<String?>('token');
+          addTearDown(session.dispose);
+          final jobs = JobsController(
+            listJobs: ({required kinds}) async => const [],
+            events: () => const Stream<FileEvent>.empty(),
+            session: () => session,
+          );
+          final notifications = NotificationsController(
+            listNotifications: () async => const NotificationList([]),
+            readDisabled: () async => {},
+            saveEnabled: (_, _) async => {},
+            events: () => const Stream<FileEvent>.empty(),
+            session: () => session,
+          );
+          addTearDown(jobs.dispose);
+          addTearDown(notifications.dispose);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+              builder: (context, child) => AppBarTrailingHost(
+                jobs: jobs,
+                connection: connection,
+                notifications: notifications,
+                onNavigate: (_) {},
                 runsOnDeviceNode: true,
-                thisPhone: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ThisPhoneCard(connection: connection),
-                    ThisPhoneDiagnosticsCard(
-                      appVersion: '1.0.0',
-                      connection: connection,
-                    ),
-                  ],
+                child: child!,
+              ),
+              home: QuarkPageScaffold(
+                title: 'Settings',
+                icon: QuarkIcons.settings_outlined,
+                body: SettingsDeviceTab(
+                  refreshIntervalSeconds: 15,
+                  onRefreshIntervalChanged: _ignore,
+                  demoMode: false,
+                  onDemoModeChanged: _ignore,
+                  onHostsChanged: _nothing,
+                  runsOnDeviceNode: true,
+                  thisPhone: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ThisPhoneCard(connection: connection),
+                      ThisPhoneDiagnosticsCard(
+                        appVersion: '1.0.0',
+                        connection: connection,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        expect(tester.takeException(), isNull);
-        expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
-        expect(find.text(remoteAccessOnThisPhone), findsNothing);
-        expect(
-          find.byKey(const ValueKey('remote_access_pause_banner')),
-          findsOneWidget,
-        );
+          expect(tester.takeException(), isNull);
+          expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
+          expect(find.text(remoteAccessOnThisPhone), findsNothing);
+          expect(
+            find.byKey(const ValueKey('remote_access_pause_banner')),
+            findsOneWidget,
+          );
 
-        final deviceScrollable = find
-            .descendant(
-              of: find.byType(SettingsDeviceTab),
-              matching: find.byType(Scrollable),
-            )
-            .first;
-        await tester.scrollUntilVisible(
-          find.byKey(const ValueKey('settings_this_device')),
-          300,
-          scrollable: deviceScrollable,
-        );
-        expect(
-          find.byKey(const ValueKey('remote_access_on_this_phone')),
-          findsOneWidget,
-        );
-        expect(find.text(remoteAccessOnThisComputer), findsOneWidget);
+          final deviceScrollable = find
+              .descendant(
+                of: find.byType(SettingsDeviceTab),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            find.byKey(const ValueKey('settings_this_device')),
+            300,
+            scrollable: deviceScrollable,
+          );
+          expect(
+            find.byKey(const ValueKey('remote_access_on_this_phone')),
+            findsOneWidget,
+          );
+          expect(find.text(remoteAccessOnThisComputer), findsOneWidget);
 
-        await tester.scrollUntilVisible(
-          find.byKey(const ValueKey('this_phone_remote_access_details')),
-          300,
-          scrollable: deviceScrollable,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('this_phone_remote_access_details')),
-        );
-        await tester.pumpAndSettle();
-        final nodeDiagnostic = find.byKey(
-          const ValueKey('remote_access_diagnostic_node'),
-        );
-        await tester.scrollUntilVisible(
-          nodeDiagnostic,
-          200,
-          scrollable: deviceScrollable,
-        );
-        expect(find.text('Set up on this computer'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: nodeDiagnostic,
-            matching: find.text('Remote access on this computer'),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text(remoteAccessOnThisComputer), findsNWidgets(2));
+          await tester.scrollUntilVisible(
+            find.byKey(const ValueKey('this_phone_remote_access_details')),
+            300,
+            scrollable: deviceScrollable,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('this_phone_remote_access_details')),
+          );
+          await tester.pumpAndSettle();
+          final nodeDiagnostic = find.byKey(
+            const ValueKey('remote_access_diagnostic_node'),
+          );
+          await tester.scrollUntilVisible(
+            nodeDiagnostic,
+            200,
+            scrollable: deviceScrollable,
+          );
+          expect(find.text('Set up on this computer'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: nodeDiagnostic,
+              matching: find.text('Remote access on this computer'),
+            ),
+            findsOneWidget,
+          );
+          expect(find.text(remoteAccessOnThisComputer), findsNWidgets(2));
 
-        final phone = size.width < QuarkAppBar.compactBreakpoint;
-        await tester.tap(
-          find.byKey(
-            ValueKey(phone ? 'account_button' : 'connection_indicator'),
-          ),
-        );
-        await tester.pumpAndSettle();
+          final phone = size.width < QuarkAppBar.compactBreakpoint;
+          await tester.tap(
+            find.byKey(
+              ValueKey(phone ? 'account_button' : 'connection_indicator'),
+            ),
+          );
+          await tester.pumpAndSettle();
 
-        expect(tester.takeException(), isNull);
-        expect(find.text(remoteAccessOnThisComputer), findsNWidgets(3));
-        expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
+          expect(tester.takeException(), isNull);
+          expect(find.text(remoteAccessOnThisComputer), findsNWidgets(3));
+          expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
 
-        connection.dispose();
-        debugDefaultTargetPlatformOverride = null;
-      });
-    }
-  });
-}
+          connection.dispose();
+          debugDefaultTargetPlatformOverride = null;
+        });
+      }
+    });
+  }
 
-void _ignore(Object? _) {}
-
-void _nothing() {
   // #5660: a desktop reaches such a Quark over its own network, node or not.
   testWidgets('keeps the switch for a Quark on the household\'s own network', (
     tester,
@@ -385,3 +382,7 @@ void _nothing() {
     expect(find.text(desktopRemoteAccessUnavailable), findsNothing);
   });
 }
+
+void _ignore(Object? _) {}
+
+void _nothing() {}

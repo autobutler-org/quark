@@ -119,6 +119,16 @@ void main() {
     );
   }
 
+  test('names a computer for its system in the device list', () {
+    final prefix = Platform.isLinux || Platform.isWindows
+        ? Platform.operatingSystem
+        : 'phone';
+    expect(
+      TunnelSessionManager.defaultHostname(),
+      matches('^$prefix-[0-9a-f]{8}\$'),
+    );
+  });
+
   test(
     'isolates stateDir and tunnel.json per Quark and stops prior node',
     () async {
