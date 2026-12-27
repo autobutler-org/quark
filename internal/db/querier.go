@@ -625,6 +625,11 @@ type Querier interface {
 	// unreadable; DeleteVaultItems goes with it.
 	DeleteVaultKey(ctx context.Context, userID int64) error
 	DemoteFromAdmin(ctx context.Context, username string) (DemoteFromAdminRow, error)
+	// Makes the server probe this session's client, so the session of an instance
+	// whose host vanished, and any lock it holds, goes within about 30 s rather
+	// than the two hours of the system default. Ignored over a Unix socket, where
+	// the kernel closes the connection with the process.
+	DetectDeadInstanceSession(ctx context.Context) error
 	// DismissFeedNotificationBatches marks matching active notification
 	// batches for user_id as dismissed (#3717).
 	DismissFeedNotificationBatches(ctx context.Context, arg DismissFeedNotificationBatchesParams) (int64, error)
@@ -2203,6 +2208,9 @@ type Querier interface {
 	// TrimAuditEvents deletes rows older than the cutoff, always keeping the
 	// newest keep rows whatever their age.
 	TrimAuditEvents(ctx context.Context, arg TrimAuditEventsParams) (int64, error)
+	// Takes the session lock on an instance id (#5625), scoped to this schema, and
+	// says whether it was free. It must run on a connection the caller keeps.
+	TryLockInstanceID(ctx context.Context, instanceID string) (bool, error)
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
 	// UnpinChatMessage removes a message from its channel's pin list.
 	UnpinChatMessage(ctx context.Context, arg UnpinChatMessageParams) (int64, error)
