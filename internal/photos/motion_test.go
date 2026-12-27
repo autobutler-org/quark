@@ -4,18 +4,28 @@ package photos_test
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // motionClip is a real MP4, the video a motion photo carries.
@@ -283,5 +293,328 @@ func TestMotionPhoto_RecordedBadgedAndPlayed(t *testing.T) {
 	}
 	if result, err = photos.BackfillHashes(params); err != nil || result.Hashed+result.Dated+result.Failed != 0 {
 		t.Fatalf("third pass = %+v, %v, want nothing to do", result, err)
+	}
+}
+
+// TestMotionVideo_MetadataAndRangedPlayback: a motion photo's metadata
+// describes its embedded video, GET /photos/motion-video plays exactly those
+// bytes and honors a Range, and a plain still or a photo whose video was
+// removed answers 404 while its metadata still loads (#3502).
+func TestMotionVideo_MetadataAndRangedPlayback(t *testing.T) {
+	clip, err := os.ReadFile("../videos/testdata/h264-gop12.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A JPEG in the older Android layout: the XMP gives the video's distance
+	// from the end of the file.
+	xmp := "http://ns.adobe.com/xap/1.0/\x00" +
+		fmt.Sprintf(`<x:xmpmeta><rdf:Description GCamera:MicroVideo="1" GCamera:MicroVideoOffset="%d"/></x:xmpmeta>`, len(clip))
+	still := append([]byte{0xFF, 0xD8, 0xFF, 0xE1, byte((len(xmp) + 2) >> 8), byte(len(xmp) + 2)}, xmp...)
+	still = append(still, 0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9)
+	motion := append(append([]byte{}, still...), clip...)
+
+	reg, mem := testkit.NewMemRegistry(t)
+	engine := testkit.NewTestEngine(
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(photos.NewRouter(photos.Deps{
+			Database:    dbtest.NewDB(t),
+			VFSRegistry: reg,
+		})),
+	)
+	for name, data := range map[string][]byte{"MVIMG_1.jpg": motion, "shared.jpg": still, "plain.jpg": still[len(xmp)+6:]} {
+		if err := mem.Write(context.Background(), "/"+name, bytes.NewReader(data), vfs.WriteOptions{ContentType: "image/jpeg"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	get := func(route, name, byteRange string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/photos/"+route+"?relPath="+url.QueryEscape(name), nil)
+		if byteRange != "" {
+			req.Header.Set("Range", byteRange)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return w
+	}
+	motionVideo := func(name string) *photos.MotionVideoInfo {
+		t.Helper()
+		w := get("metadata", name, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("metadata of %s returned %d: %s", name, w.Code, w.Body.String())
+		}
+		var body photos.PhotoMetadataJSON
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.MotionVideo
+	}
+
+	if info := motionVideo("MVIMG_1.jpg"); info == nil || info.Size != int64(len(clip)) || info.Reason != "" || info.VideoCodec != "h264" {
+		t.Fatalf("motion photo's metadata = %+v", info)
+	}
+	if info := motionVideo("shared.jpg"); info == nil || info.Reason != photos.MotionVideoMissing {
+		t.Fatalf("metadata of a photo whose video was removed = %+v, want reason missing", info)
+	}
+	if info := motionVideo("plain.jpg"); info != nil {
+		t.Fatalf("a plain still reports a video: %+v", info)
+	}
+
+	w := get("motion-video", "MVIMG_1.jpg", "")
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), clip) || w.Header().Get("Content-Type") != "video/mp4" {
+		t.Fatalf("playback returned %d, %d bytes of %q", w.Code, w.Body.Len(), w.Header().Get("Content-Type"))
+	}
+	w = get("motion-video", "MVIMG_1.jpg", "bytes=100-199")
+	wantRange := fmt.Sprintf("bytes 100-199/%d", len(clip))
+	if w.Code != http.StatusPartialContent || !bytes.Equal(w.Body.Bytes(), clip[100:200]) || w.Header().Get("Content-Range") != wantRange {
+		t.Fatalf("ranged playback returned %d, Content-Range %q, want 206 and %q", w.Code, w.Header().Get("Content-Range"), wantRange)
+	}
+	for _, name := range []string{"shared.jpg", "plain.jpg", "gone.jpg"} {
+		if w := get("motion-video", name, ""); w.Code != http.StatusNotFound {
+			t.Fatalf("playback of %s returned %d, want 404", name, w.Code)
+		}
+	}
+	if w := get("motion-video", "", ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("playback without relPath returned %d, want 400", w.Code)
+	}
+}
+
+func seedFile(t *testing.T, mem *vfstest.MemVFS, p, content string) {
+	t.Helper()
+	if err := mem.Write(context.Background(), p, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
+		t.Fatalf("seed %s: %v", p, err)
+	}
+}
+
+func readFile(t *testing.T, mem *vfstest.MemVFS, p string) string {
+	t.Helper()
+	f, err := mem.Open(context.Background(), p)
+	if err != nil {
+		t.Fatalf("open %s: %v", p, err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("read %s: %v", p, err)
+	}
+	return string(b)
+}
+
+// TestExportClip_CopiesTheClipIntoTheFolder: the clip beside the photo lands
+// in the chosen folder under its own name, a second export is numbered rather
+// than replacing the first, and the photo and its clip are untouched.
+func TestExportClip_CopiesTheClipIntoTheFolder(t *testing.T) {
+	engine, mem := newPhotosEngineWithNS(t)
+	ctx := context.Background()
+	seedFile(t, mem, "/camera/IMG_1.HEIC", "still")
+	seedFile(t, mem, "/camera/IMG_1.mov", "clip")
+	if err := mem.MkdirAll(ctx, "/keep"); err != nil {
+		t.Fatal(err)
+	}
+
+	body, _ := json.Marshal(map[string]string{"relPath": "camera/IMG_1.HEIC", "destDir": "/keep"})
+	want := []string{"keep/IMG_1.mov", "keep/IMG_1_(1).mov"}
+	for _, wantPath := range want {
+		w := doPhotosReq(engine, http.MethodPost, "/api/v1/photos/export-clip", body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("export returned %d: %s", w.Code, w.Body.String())
+		}
+		var resp struct {
+			RelPath string `json:"relPath"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if resp.RelPath != wantPath {
+			t.Errorf("relPath = %q, want %q", resp.RelPath, wantPath)
+		}
+		if got := readFile(t, mem, "/"+resp.RelPath); got != "clip" {
+			t.Errorf("%s holds %q, want the clip", resp.RelPath, got)
+		}
+	}
+	if got := readFile(t, mem, "/camera/IMG_1.HEIC"); got != "still" {
+		t.Errorf("the photo changed: %q", got)
+	}
+	if got := readFile(t, mem, "/camera/IMG_1.mov"); got != "clip" {
+		t.Errorf("the original clip changed: %q", got)
+	}
+}
+
+func TestExportClip_Refusals(t *testing.T) {
+	engine, mem := newPhotosEngineWithNS(t)
+	ctx := context.Background()
+	seedFile(t, mem, "/camera/IMG_1.HEIC", "still")
+	seedFile(t, mem, "/camera/IMG_1.mov", "clip")
+	seedFile(t, mem, "/camera/alone.jpg", "still")
+	if err := mem.MkdirAll(ctx, "/keep"); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		body map[string]string
+		want int
+	}{
+		"a photo with no clip":     {map[string]string{"relPath": "camera/alone.jpg", "destDir": "keep"}, http.StatusNotFound},
+		"a folder that is missing": {map[string]string{"relPath": "camera/IMG_1.HEIC", "destDir": "nowhere"}, http.StatusNotFound},
+		"a destination that is a file": {
+			map[string]string{"relPath": "camera/IMG_1.HEIC", "destDir": "camera/alone.jpg"}, http.StatusBadRequest,
+		},
+		"no relPath": {map[string]string{"destDir": "keep"}, http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, _ := json.Marshal(tc.body)
+			w := doPhotosReq(engine, http.MethodPost, "/api/v1/photos/export-clip", body)
+			if w.Code != tc.want {
+				t.Errorf("got %d, want %d: %s", w.Code, tc.want, w.Body.String())
+			}
+		})
+	}
+}
+
+// TestExportClip_MotionPhoto: the video embedded in a motion photo is written
+// out as <name>.mp4, numbered on a second export, and the photo keeps its
+// bytes. A photo with neither a sidecar nor an embedded video, or whose
+// embedded video is gone, has no clip (#4520).
+func TestExportClip_MotionPhoto(t *testing.T) {
+	clip := motionClip(t)
+	stripped := microVideoJPEG(photoJPEG(t, 2), clip)
+	stripped = stripped[:len(stripped)-len(clip)]
+	libraryPhotos := map[string][]byte{
+		"trip/MVIMG_1.jpg":   microVideoJPEG(photoJPEG(t, 1), clip),
+		"trip/container.jpg": containerJPEG(photoJPEG(t, 4), clip, []byte("gain map")),
+		"trip/motion.heic":   motionHEIC(clip),
+		"trip/samsung.jpg":   samsungTrailer(photoJPEG(t, 5), clip),
+		"trip/plain.jpg":     photoJPEG(t, 3),
+		"trip/shared.jpg":    stripped,
+	}
+	params := backfillLibrary(t, libraryPhotos)
+	const serial = "USB-PHOTOS"
+	fsys, err := vfs.FilesFS(params.Registry, serial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.MkdirAll(params.Ctx, "keep"); err != nil {
+		t.Fatal(err)
+	}
+	read := func(relPath string) []byte {
+		t.Helper()
+		f, err := fsys.Open(params.Ctx, relPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	export := func(relPath string) (photos.ExportClipResult, error) {
+		return photos.ExportClip(photos.ExportClipParams{
+			Ctx: params.Ctx, Registry: params.Registry, Serial: serial, RelPath: relPath, DestDir: "keep",
+		})
+	}
+
+	for relPath, want := range map[string][]string{
+		"trip/MVIMG_1.jpg":   {"keep/MVIMG_1.mp4", "keep/MVIMG_1_(1).mp4"},
+		"trip/container.jpg": {"keep/container.mp4"},
+		"trip/motion.heic":   {"keep/motion.mp4"},
+		"trip/samsung.jpg":   {"keep/samsung.mp4"},
+	} {
+		for _, wantPath := range want {
+			result, err := export(relPath)
+			if err != nil {
+				t.Fatalf("export %s: %v", relPath, err)
+			}
+			if result.RelPath != wantPath {
+				t.Fatalf("export %s landed at %q, want %q", relPath, result.RelPath, wantPath)
+			}
+			if !bytes.Equal(read(wantPath), clip) {
+				t.Fatalf("%s is not the embedded video", wantPath)
+			}
+		}
+		if !bytes.Equal(read(relPath), libraryPhotos[relPath]) {
+			t.Fatalf("exporting changed %s", relPath)
+		}
+	}
+
+	for _, relPath := range []string{"trip/plain.jpg", "trip/shared.jpg"} {
+		if _, err := export(relPath); !errors.Is(err, photos.ErrNoClip) {
+			t.Fatalf("export %s: err = %v, want ErrNoClip", relPath, err)
+		}
+	}
+}
+
+// TestExportClip_UnreadableSidecarFallsBackToEmbedded: when a sibling video is
+// present beside a motion photo but the caller may not read it, ExportClip
+// falls back to the video embedded in the photo. A plain photo with only an
+// unreadable sidecar still reports ErrNoClip.
+func TestExportClip_UnreadableSidecarFallsBackToEmbedded(t *testing.T) {
+	embeddedClip := motionClip(t)
+	sidecarBytes := []byte("unreadable-sidecar-video")
+	libraryPhotos := map[string][]byte{
+		"trip/MVIMG_1.jpg": microVideoJPEG(photoJPEG(t, 1), embeddedClip),
+		"trip/MVIMG_1.mp4": sidecarBytes,
+		"trip/live.jpg":    photoJPEG(t, 2),
+		"trip/live.mp4":    sidecarBytes,
+	}
+	params := backfillLibrary(t, libraryPhotos)
+	const serial = "USB-PHOTOS"
+	fsys, err := vfs.FilesFS(params.Registry, serial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.MkdirAll(params.Ctx, "keep"); err != nil {
+		t.Fatal(err)
+	}
+
+	var checked []string
+	denySidecar := func(clipRelPath string) bool {
+		checked = append(checked, clipRelPath)
+		return false
+	}
+
+	result, err := photos.ExportClip(photos.ExportClipParams{
+		Ctx:          params.Ctx,
+		Registry:     params.Registry,
+		Serial:       serial,
+		RelPath:      "trip/MVIMG_1.jpg",
+		DestDir:      "keep",
+		ClipReadable: denySidecar,
+	})
+	if err != nil {
+		t.Fatalf("export motion photo with unreadable sidecar: %v", err)
+	}
+	if result.RelPath != "keep/MVIMG_1.mp4" {
+		t.Fatalf("export landed at %q, want %q", result.RelPath, "keep/MVIMG_1.mp4")
+	}
+	if len(checked) != 1 || checked[0] != "trip/MVIMG_1.mp4" {
+		t.Fatalf("ClipReadable called with %v, want [trip/MVIMG_1.mp4]", checked)
+	}
+	f, err := fsys.Open(params.Ctx, result.RelPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	got, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, embeddedClip) {
+		t.Fatalf("%s does not match the embedded video", result.RelPath)
+	}
+
+	checked = nil
+	if _, err := photos.ExportClip(photos.ExportClipParams{
+		Ctx:          params.Ctx,
+		Registry:     params.Registry,
+		Serial:       serial,
+		RelPath:      "trip/live.jpg",
+		DestDir:      "keep",
+		ClipReadable: denySidecar,
+	}); !errors.Is(err, photos.ErrNoClip) {
+		t.Fatalf("export sidecar-only photo with unreadable sidecar: err = %v, want ErrNoClip", err)
+	}
+	if len(checked) != 1 || checked[0] != "trip/live.mp4" {
+		t.Fatalf("ClipReadable called with %v, want [trip/live.mp4]", checked)
 	}
 }

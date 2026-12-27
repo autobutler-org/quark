@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -843,4 +844,209 @@ func newCollection(t *testing.T, q db.Querier, userID int64, serial string, excl
 		}
 	}
 	return album.ID
+}
+
+func captionOf(t *testing.T, q db.Querier, serial, relPath string) string {
+	t.Helper()
+	caption, err := q.GetPhotoCaption(context.Background(), db.GetPhotoCaptionParams{DeviceSerial: serial, RelPath: relPath})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("GetPhotoCaption(%q, %q): %v", serial, relPath, err)
+	}
+	return caption
+}
+
+func caption(t *testing.T, q db.Querier, serial, relPath, text string) {
+	t.Helper()
+	if err := q.UpsertPhotoCaption(context.Background(), db.UpsertPhotoCaptionParams{
+		DeviceSerial: serial, RelPath: relPath, Caption: text,
+	}); err != nil {
+		t.Fatalf("UpsertPhotoCaption(%q): %v", relPath, err)
+	}
+}
+
+// TestPhotoCaptions_MoveAndDelete checks that captions travel with moved
+// photos and are dropped when their photo or folder is deleted (#4176).
+func TestPhotoCaptions_MoveAndDelete(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	q := database.Queries
+
+	t.Run("move carries caption", func(t *testing.T) {
+		const usb = "USB-4176"
+		internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		drive := vfstest.NewMemVFS(vfs.FilesNamespace(usb))
+		registry := vfs.NewRegistry()
+		for serial, fsys := range map[string]vfs.VFS{"": internal, usb: drive} {
+			if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, p := range []string{"a.jpg", "b.jpg", "replaced.jpg", "trip/c.jpg", "trip/sub/d.jpg", "trips/e.jpg", "far.jpg"} {
+			if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		caption(t, q, "", "a.jpg", "Grandma's 90th")
+		caption(t, q, "", "replaced.jpg", "Old file")
+		caption(t, q, "", "trip/c.jpg", "Harbour")
+		caption(t, q, "", "trip/sub/d.jpg", "Lighthouse")
+		caption(t, q, "", "trips/e.jpg", "Sibling")
+		caption(t, q, "", "far.jpg", "Far away")
+
+		for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
+			{"", "a.jpg", "", "renamed.jpg"},
+			{"", "b.jpg", "", "replaced.jpg"},
+			{"", "/trip", "", "2024/trip"},
+			{"", "far.jpg", usb, "moved/far.jpg"},
+		} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldDeviceSerial: m.oldSerial, OldFilePath: m.oldPath, NewDeviceSerial: m.newSerial, NewFilePath: m.newPath,
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+			}
+		}
+
+		for _, c := range []struct{ serial, path, want string }{
+			{"", "renamed.jpg", "Grandma's 90th"},
+			{"", "a.jpg", ""},
+			{"", "replaced.jpg", ""},
+			{"", "2024/trip/c.jpg", "Harbour"},
+			{"", "2024/trip/sub/d.jpg", "Lighthouse"},
+			{"", "trip/c.jpg", ""},
+			{"", "trips/e.jpg", "Sibling"},
+			{usb, "moved/far.jpg", "Far away"},
+			{"", "far.jpg", ""},
+		} {
+			if got := captionOf(t, q, c.serial, c.path); got != c.want {
+				t.Errorf("caption of %q|%q = %q, want %q", c.serial, c.path, got, c.want)
+			}
+		}
+	})
+
+	t.Run("delete forgets caption", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-4176"
+		mountPoint := t.TempDir()
+		paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		for _, p := range paths {
+			caption(t, q, serial, p, "on "+p)
+		}
+		caption(t, q, "", "gone.jpg", "other device")
+
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+		})
+
+		captions := []string{
+			captionOf(t, q, serial, "keep.jpg"),
+			captionOf(t, q, serial, "trips/d.jpg"),
+			captionOf(t, q, "", "gone.jpg"),
+			captionOf(t, q, serial, "gone.jpg"),
+			captionOf(t, q, serial, "trip/b.jpg"),
+			captionOf(t, q, serial, "trip/sub/c.jpg"),
+		}
+		if want := []string{"on keep.jpg", "on trips/d.jpg", "other device", "", "", ""}; !reflect.DeepEqual(captions, want) {
+			t.Errorf("captions = %q, want %q", captions, want)
+		}
+	})
+}
+
+// tagPhotos creates a tag for an account and puts it on each path.
+func tagPhotos(t *testing.T, q db.Querier, userID int64, name, serial string, relPaths ...string) {
+	t.Helper()
+	ctx := context.Background()
+	tag, err := q.CreatePhotoTag(ctx, db.CreatePhotoTagParams{UserID: userID, Name: name, NameKey: name})
+	if err != nil {
+		t.Fatalf("CreatePhotoTag(%q): %v", name, err)
+	}
+	for _, p := range relPaths {
+		if err := q.AddPhotoTagItem(ctx, db.AddPhotoTagItemParams{TagID: tag.ID, DeviceSerial: serial, RelPath: p}); err != nil {
+			t.Fatalf("AddPhotoTagItem(%q): %v", p, err)
+		}
+	}
+}
+
+// taggedKeys lists the photos an account has tagged as "serial|path", sorted.
+func taggedKeys(t *testing.T, q db.Querier, userID int64) []string {
+	t.Helper()
+	rows, err := q.ListPhotoTagItems(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("ListPhotoTagItems: %v", err)
+	}
+	keys := []string{}
+	for _, r := range rows {
+		keys = append(keys, r.DeviceSerial+"|"+r.RelPath)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// TestPhotoTags_MoveAndDelete checks that photo tags travel with moved files
+// and folders and drop their item rows on delete while keeping the tag itself.
+func TestPhotoTags_MoveAndDelete(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	owner, other := photoOwner(t, q, "founder"), photoOwner(t, q, "other")
+
+	t.Run("move carries photo tags", func(t *testing.T) {
+		fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		for _, p := range []string{"a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
+			if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		registry := vfs.NewRegistry()
+		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
+			t.Fatal(err)
+		}
+		// 2024/trip/b.jpg is a stale row at a destination: it must not block the move.
+		tagPhotos(t, q, owner, "garden", "", "a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg", "2024/trip/b.jpg")
+		tagPhotos(t, q, other, "garden", "", "trip/sub/c.jpg")
+
+		for _, m := range [][2]string{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldFilePath: m[0], NewFilePath: m[1],
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m[0], m[1], err)
+			}
+		}
+
+		want := []string{"|2024/trip/b.jpg", "|2024/trip/sub/c.jpg", "|renamed.jpg", "|trips/d.jpg"}
+		if got := taggedKeys(t, q, owner); !reflect.DeepEqual(got, want) {
+			t.Errorf("tagged photos = %v, want %v", got, want)
+		}
+		if got, want := taggedKeys(t, q, other), []string{"|2024/trip/sub/c.jpg"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("other account's tagged photos = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("delete drops photo tags", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-992"
+		mountPoint := t.TempDir()
+		paths := []string{"gone.jpg", "trip/b.jpg", "trips/d.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		tagPhotos(t, q, owner, "garden", serial, paths...)
+		tagPhotos(t, q, owner, "school", "", "gone.jpg")
+
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+		})
+
+		if want := []string{"USB-992|trips/d.jpg", "|gone.jpg"}; !reflect.DeepEqual(taggedKeys(t, q, owner), want) {
+			t.Errorf("tagged photos = %v, want %v", taggedKeys(t, q, owner), want)
+		}
+		if tags, err := q.ListPhotoTags(ctx, owner); err != nil || len(tags) != 2 {
+			t.Errorf("ListPhotoTags = %v, %v, want both tags kept", tags, err)
+		}
+	})
 }
