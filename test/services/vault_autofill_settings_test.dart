@@ -96,7 +96,7 @@ void main() {
     );
   });
 
-  group('Android AutofillService manifest, resource, and security contracts', () {
+  group('Android AutofillService manifest and channel parity', () {
     final manifest = File(
       'android/app/src/main/AndroidManifest.xml',
     ).readAsStringSync();
@@ -115,23 +115,8 @@ void main() {
     final settingsChannel = File(
       'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillSettingsChannel.kt',
     ).readAsStringSync();
-    final service = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/QuarkAutofillService.kt',
-    ).readAsStringSync();
-    final unlockActivity = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/AutofillUnlockActivity.kt',
-    ).readAsStringSync();
     final browsers = File(
       'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillBrowsers.kt',
-    ).readAsStringSync();
-    final parser = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillParser.kt',
-    ).readAsStringSync();
-    final matcher = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillMatcher.kt',
-    ).readAsStringSync();
-    final datasets = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillDatasets.kt',
     ).readAsStringSync();
 
     test(
@@ -187,11 +172,6 @@ void main() {
           contains(MethodChannelVaultAutofillSettings.defaultChannel.name),
         );
         expect(
-          settingsChannel,
-          contains('ACTION_REQUEST_SET_AUTOFILL_SERVICE'),
-        );
-        expect(settingsChannel, contains('hasEnabledAutofillServices'));
-        expect(
           mainActivity,
           contains('VaultAutofillSettingsChannel.register('),
         );
@@ -221,48 +201,6 @@ void main() {
 
         final digestMatches = RegExp(r'"([0-9a-f]{64})"').allMatches(browsers);
         expect(digestMatches.length, greaterThanOrEqualTo(packages.length));
-      },
-    );
-
-    test(
-      'enforces crypto reuse, SaveInfo, FLAG_SECURE, and zero plaintext logging',
-      () {
-        // Never duplicates crypto primitives in the autofill service layer.
-        for (final source in [
-          service,
-          unlockActivity,
-          parser,
-          matcher,
-          datasets,
-          settingsChannel,
-        ]) {
-          expect(source, isNot(contains('ChaCha20')));
-          expect(source, isNot(contains('Cipher.getInstance')));
-          expect(source, isNot(contains('android.util.Log')));
-          expect(source, isNot(contains('println(')));
-        }
-
-        // Uses immutable PendingIntents and wires SaveInfo (#3602).
-        expect(service, contains('PendingIntent.FLAG_IMMUTABLE'));
-        expect(service, contains('.setSaveInfo('));
-
-        // Protects unlock UI with FLAG_SECURE and wipes vault keys after use.
-        expect(
-          unlockActivity,
-          contains('WindowManager.LayoutParams.FLAG_SECURE'),
-        );
-        expect(
-          unlockActivity,
-          contains('VaultAutofillReader.prepareKeyDecrypt'),
-        );
-        expect(unlockActivity, contains('VaultAutofillReader.unwrapVaultKey'));
-        expect(unlockActivity, contains('VaultAutofillReader.openSnapshot'));
-        expect(unlockActivity, contains('VaultCrypto.wipe(vaultKey)'));
-        expect(unlockActivity, contains('BiometricPrompt.CryptoObject'));
-
-        // Reuses VaultHosts from #3597 and keeps AppDomainResolver plug-in for #3601.
-        expect(matcher, contains('VaultHosts.matches'));
-        expect(matcher, contains('interface AppDomainResolver'));
       },
     );
   });

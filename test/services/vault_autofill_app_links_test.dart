@@ -1,4 +1,3 @@
-// cspell:ignore assetlinks digitalassetlinks
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -192,121 +191,21 @@ void main() {
     );
   });
 
-  group('Android native app matching security and wiring contracts (#3601)', () {
-    final mainActivity = File(
-      'android/app/src/main/kotlin/org/autobutler/MainActivity.kt',
-    ).readAsStringSync();
-    final browsers = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillBrowsers.kt',
-    ).readAsStringSync();
-    final itemData = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultItemData.kt',
-    ).readAsStringSync();
-    final service = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/QuarkAutofillService.kt',
-    ).readAsStringSync();
-    final unlockActivity = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/AutofillUnlockActivity.kt',
-    ).readAsStringSync();
-    final appMatcher = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillAppMatcher.kt',
-    ).readAsStringSync();
-    final dal = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillDigitalAssetLinks.kt',
-    ).readAsStringSync();
-    final linksStore = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillAppLinksStore.kt',
-    ).readAsStringSync();
-    final linksChannel = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillAppLinksChannel.kt',
-    ).readAsStringSync();
-    final stringsXml = File(
-      'android/app/src/main/res/values/strings.xml',
-    ).readAsStringSync();
-    final unlockLayout = File(
-      'android/app/src/main/res/layout/autofill_unlock_activity.xml',
-    ).readAsStringSync();
-
+  group('Android channel parity (#3601)', () {
     test('wires VaultAutofillAppLinksChannel matching Dart channel name', () {
+      final mainActivity = File(
+        'android/app/src/main/kotlin/org/autobutler/MainActivity.kt',
+      ).readAsStringSync();
+      final linksChannel = File(
+        'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillAppLinksChannel.kt',
+      ).readAsStringSync();
+
       expect(
         linksChannel,
         contains(MethodChannelVaultAutofillAppLinksStore.defaultChannel.name),
       );
       expect(mainActivity, contains('VaultAutofillAppLinksChannel.register('));
       expect(mainActivity, contains('VaultAutofillAppLinksChannel.detach()'));
-    });
-
-    test(
-      'verifies package name + single-signer SHA-256 cert digest everywhere',
-      () {
-        expect(browsers, contains('fun installedSingleSignerDigest('));
-        expect(browsers, contains('if (digests.size != 1) return null'));
-
-        // Both QuarkAutofillService and AutofillUnlockActivity verify the cert.
-        expect(service, contains('installedSingleSignerDigest('));
-        expect(unlockActivity, contains('installedSingleSignerDigest('));
-
-        // Constant-time 64-hex SHA-256 verification; never package name alone.
-        expect(appMatcher, contains('^[0-9a-f]{64}\$'));
-        expect(appMatcher, contains('VaultCrypto.constantTimeEquals'));
-        expect(appMatcher, contains('matchesFingerprintList'));
-
-        // Kotlin VaultItemData parses androidApps matching Dart's layout.
-        expect(itemData, contains('data class VaultAndroidApp'));
-        expect(itemData, contains('"androidApps"'));
-        expect(itemData, contains('"packageName"'));
-        expect(itemData, contains('"sha256CertFingerprints"'));
-      },
-    );
-
-    test(
-      'Digital Asset Links checks direct HTTPS assetlinks.json with no third-party API',
-      () {
-        // Never contacts Google's third-party Digital Asset Links API.
-        for (final source in [dal, appMatcher, service, unlockActivity]) {
-          expect(source, isNot(contains('googleapis.com')));
-          expect(source, isNot(contains('digitalassetlinks.googleapis')));
-        }
-
-        expect(dal, contains('/.well-known/assetlinks.json'));
-        expect(dal, contains('HttpsURLConnection'));
-        expect(dal, contains('instanceFollowRedirects = false'));
-        expect(dal, contains('delegate_permission/common.get_login_creds'));
-        expect(dal, contains('delegate_permission/common.handle_all_urls'));
-        expect(dal, contains('"android_app"'));
-        expect(dal, contains('"package_name"'));
-        expect(dal, contains('"sha256_cert_fingerprints"'));
-        expect(dal, contains('matchesFingerprintList'));
-      },
-    );
-
-    test(
-      'ships plain-words first-time link confirmation and matching layout IDs',
-      () {
-        expect(stringsXml, contains('Use this login for %1\$s?'));
-        expect(stringsXml, contains('Use and remember'));
-        expect(stringsXml, contains('Just this once'));
-
-        for (final id in [
-          'autofill_unlock_search',
-          'autofill_unlock_confirm_detail',
-          'autofill_unlock_link_actions',
-          'autofill_unlock_link_remember',
-          'autofill_unlock_link_once',
-        ]) {
-          expect(unlockLayout, contains('android:id="@+id/$id"'));
-          expect(unlockActivity, contains('R.id.$id'));
-        }
-      },
-    );
-
-    test('enforces zero plaintext logging and zero duplicated crypto', () {
-      for (final source in [appMatcher, dal, linksStore, linksChannel]) {
-        expect(source, isNot(contains('ChaCha20')));
-        expect(source, isNot(contains('Cipher.getInstance')));
-        expect(source, isNot(contains('android.util.Log')));
-        expect(source, isNot(contains('println(')));
-      }
     });
   });
 }

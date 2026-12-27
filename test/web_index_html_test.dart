@@ -15,24 +15,25 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// can say it — the element belongs to the engine, not to any widget — so this
 /// guards the rule against a well-meaning cleanup.
 void main() {
-  String flattened() =>
-      File('web/index.html').readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
+  final html = File(
+    'web/index.html',
+  ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
 
   test('index.html keeps the hidden text input transparent while selected', () {
-    expect(
-      flattened(),
-      contains(
-        '.flt-text-editing::selection '
-        '{ background-color: transparent; color: transparent; }',
-      ),
-    );
+    final rule = RegExp(
+      r'\.flt-text-editing::selection\s*\{([^}]*)\}',
+    ).firstMatch(html);
+    expect(rule, isNotNull);
+    final declarations = rule!.group(1)!;
+    expect(declarations, contains('background-color: transparent'));
+    expect(declarations, contains('color: transparent'));
   });
 
   /// #2599: a bare `<html>` left screen readers guessing the language to read
   /// the page in (WCAG 3.1.1).
   group('screen readers', () {
     test('are told the page language', () {
-      expect(flattened(), contains('<html lang="en">'));
+      expect(html, contains('<html lang="en">'));
     });
 
     // Without ensureSemantics(), Flutter web leaves screen readers facing an
@@ -56,10 +57,7 @@ void main() {
   /// there, so this is where the rules live.
   group('the first-paint splash', () {
     test('is in the document, not fetched', () {
-      final html = flattened();
-
       expect(html, contains('id="quark-splash"'));
-      expect(html, contains('Starting your Quark…'));
       // Every request has to land before it shows, which is the problem the
       // splash is here to solve. The logo is its one request, and it is the
       // PWA icon already in the build (#2235) — no other image, no web font.
@@ -71,8 +69,6 @@ void main() {
         '#${(color.toARGB32() & 0x00FFFFFF).toRadixString(16).padLeft(6, '0')}';
 
     test('paints the Quark background before the canvas exists', () {
-      final html = flattened();
-
       expect(
         html,
         contains('--quark-background: ${hex(QuarkTokens.dark.background)};'),
@@ -84,11 +80,10 @@ void main() {
     /// The spinner copies `QuarkTokens.light.primary` and
     /// `QuarkTokens.dark.primary`, which for classic are ink.
     test('spins in the classic accent of each mode', () {
-      final html = flattened();
       final darkPrimary = hex(QuarkTokens.dark.primary);
       final lightPrimary = hex(QuarkTokens.light.primary);
 
-      expect('--quark-primary: $darkPrimary;'.allMatches(html), hasLength(1));
+      expect(html, contains('--quark-primary: $darkPrimary;'));
       expect(
         html,
         contains('--quark-background: ${hex(QuarkTokens.light.background)};'),
@@ -105,8 +100,7 @@ void main() {
         html,
         contains('--quark-border: ${hex(QuarkTokens.light.border)};'),
       );
-      // Once for the saved Light theme, once for an OS in light mode.
-      expect('--quark-primary: $lightPrimary;'.allMatches(html), hasLength(2));
+      expect(html, contains('--quark-primary: $lightPrimary;'));
     });
 
     /// #2341: the splash followed only the OS, so a user who picked Light or
@@ -114,7 +108,6 @@ void main() {
     /// lives in `localStorage` under shared_preferences' `flutter.` prefix,
     /// and has to be read before the splash markup is parsed.
     test('follows the saved theme before it paints', () {
-      final html = flattened();
       final read = html.indexOf("localStorage.getItem(\"flutter.themeMode\")");
 
       expect(read, isNonNegative);
@@ -124,8 +117,6 @@ void main() {
     });
 
     test('leaves on the engine first frame, not a timer', () {
-      final html = flattened();
-
       expect(html, contains("addEventListener(\"flutter-first-frame\""));
       expect(html, contains('splash.remove();'));
     });

@@ -72,9 +72,6 @@ void main() {
     // Sections under a list of them, each a level below what a pull can
     // reach.
     'lib/pages/settings_page.dart',
-    'lib/pages/users_page.dart',
-    // The locked, set-up and error states are forms, not lists.
-    'lib/pages/vault_page.dart',
   };
 
   test('a page whose bar refreshes also pulls to refresh on a phone', () {

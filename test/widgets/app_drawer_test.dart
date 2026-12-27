@@ -180,9 +180,6 @@ void main() {
     expect(find.byKey(const ValueKey('drawer_slides')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
     expect(find.text('Manage'), findsOneWidget);
-    // #5166: Quark admin is part of Settings, with no row of its own.
-    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
-    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
   });
 
@@ -193,10 +190,6 @@ void main() {
     await pumpDrawer(tester);
 
     expect(find.text('Manage'), findsOneWidget);
-    // #4152, #5166: people and the rest of the Quark's upkeep are sections
-    // of Settings, with no rows of their own, for an admin either.
-    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
-    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
   });
 

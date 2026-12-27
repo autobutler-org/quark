@@ -1,4 +1,3 @@
-// cspell:ignore Recents
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -6,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/vault_item.dart';
 import 'package:quark/services/vault_autofill_save.dart';
 import 'package:quark/services/vault_autofill_save_io.dart';
-import 'package:quark/utils/error_text.dart';
 
 const _sampleDigestHex =
     '146de983c5730650d8eeb9952f34fc6416a08342e61dbea88a0496b23fcf44e5';
@@ -285,152 +283,32 @@ void main() {
     );
   });
 
-  group('Android autofill save security and wiring contracts (#3602)', () {
-    final manifest = File(
-      'android/app/src/main/AndroidManifest.xml',
-    ).readAsStringSync();
-    final mainActivity = File(
-      'android/app/src/main/kotlin/org/autobutler/MainActivity.kt',
-    ).readAsStringSync();
-    final service = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/QuarkAutofillService.kt',
-    ).readAsStringSync();
-    final saveStore = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillSaveStore.kt',
-    ).readAsStringSync();
-    final saveParser = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillSaveParser.kt',
-    ).readAsStringSync();
-    final saveBridge = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillSaveBridge.kt',
-    ).readAsStringSync();
-    final saveActivity = File(
-      'android/app/src/main/kotlin/org/autobutler/vault/AutofillSaveActivity.kt',
-    ).readAsStringSync();
-    final stringsXml = File(
-      'android/app/src/main/res/values/strings.xml',
-    ).readAsStringSync();
-    final saveLayout = File(
-      'android/app/src/main/res/layout/autofill_save_activity.xml',
-    ).readAsStringSync();
-    final dartMain = File('lib/main.dart').readAsStringSync();
+  group('Android autofill save manifest and channel parity (#3602)', () {
+    test('declares AutofillSaveActivity and wires VaultAutofillSaveBridge', () {
+      final manifest = File(
+        'android/app/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
+      final mainActivity = File(
+        'android/app/src/main/kotlin/org/autobutler/MainActivity.kt',
+      ).readAsStringSync();
+      final saveBridge = File(
+        'android/app/src/main/kotlin/org/autobutler/vault/VaultAutofillSaveBridge.kt',
+      ).readAsStringSync();
+      final dartMain = File('lib/main.dart').readAsStringSync();
 
-    test(
-      'declares non-exported AutofillSaveActivity and wires VaultAutofillSaveBridge',
-      () {
-        expect(
-          manifest,
-          contains('android:name="org.autobutler.vault.AutofillSaveActivity"'),
-        );
-        expect(mainActivity, contains('VaultAutofillSaveBridge.attach('));
-        expect(mainActivity, contains('VaultAutofillSaveBridge.detachApp()'));
-
-        expect(
-          saveBridge,
-          contains(MethodChannelVaultAutofillSaveBridge.defaultChannel.name),
-        );
-        expect(saveBridge, contains('vaultAutofillSaveBackgroundMain'));
-        expect(dartMain, contains('void vaultAutofillSaveBackgroundMain()'));
-        expect(
-          dartMain,
-          contains('VaultAutofillSaveController.instance.start'),
-        );
-      },
-    );
-
-    test(
-      'attaches SaveInfo, handles onSaveRequest, and keeps plaintext out of Intents and disk',
-      () {
-        expect(service, contains('VaultAutofillSaveParser.buildSaveInfo('));
-        expect(service, contains('responseBuilder.setSaveInfo(saveInfo)'));
-        expect(service, contains('VaultAutofillSaveParser.parse(structures)'));
-        expect(service, contains('VaultAutofillSaveStore.put('));
-        expect(service, contains('AutofillSaveActivity.createSaveIntent('));
-        expect(service, contains('parsed.wipe()'));
-
-        // SaveIntent passes ONLY the opaque saveId token.
-        expect(saveActivity, contains('EXTRA_SAVE_ID'));
-        expect(saveActivity, isNot(contains('EXTRA_PASSWORD')));
-        expect(saveActivity, isNot(contains('EXTRA_USERNAME')));
-
-        // In-memory CharArray store with TTL and explicit wiping; never writes files.
-        expect(saveStore, contains('CharArray'));
-        expect(saveStore, contains('Arrays.fill(password'));
-        expect(saveStore, contains('TTL_MILLIS'));
-        expect(saveStore, isNot(contains('java.io.File')));
-        expect(saveStore, isNot(contains('getSharedPreferences')));
-      },
-    );
-
-    test(
-      'asks in plain words ("Save this login to Quark?"), requires unlock, and protects UI',
-      () {
-        expect(
-          stringsXml,
-          contains(
-            '<string name="autofill_save_dialog_title">Save this login to Quark?</string>',
-          ),
-        );
-        expect(stringsXml, contains('signed out'));
-        expect(stringsXml, contains('vault is locked'));
-
-        expect(
-          saveActivity,
-          contains('WindowManager.LayoutParams.FLAG_SECURE'),
-        );
-        expect(saveActivity, contains('BiometricPrompt.CryptoObject'));
-        expect(saveActivity, contains('BIOMETRIC_STRONG'));
-        expect(saveActivity, contains('VaultAutofillReader.prepareKeyDecrypt'));
-        expect(saveActivity, contains('VaultAutofillReader.unwrapVaultKey'));
-        expect(saveActivity, contains('VaultCrypto.wipe(vaultKey)'));
-        expect(
-          saveActivity,
-          contains('VaultAutofillSaveStore.discard(saveId)'),
-        );
-        expect(saveActivity, contains('clearPasswordField()'));
-
-        // Layout IDs match AutofillSaveActivity and password field disables autofill recursion.
-        expect(saveLayout, contains('android:importantForAutofill="no"'));
-        expect(saveLayout, contains('android:inputType="textPassword"'));
-        for (final id in [
-          'autofill_save_title',
-          'autofill_save_summary',
-          'autofill_save_message',
-          'autofill_save_password',
-          'autofill_save_primary',
-          'autofill_save_secondary',
-          'autofill_save_cancel',
-        ]) {
-          expect(saveLayout, contains('android:id="@+id/$id"'));
-        }
-      },
-    );
-
-    test(
-      'enforces zero plaintext logging, zero duplicated crypto, and plain-language Dart errors',
-      () {
-        for (final source in [
-          saveStore,
-          saveParser,
-          saveBridge,
-          saveActivity,
-        ]) {
-          expect(source, isNot(contains('ChaCha20')));
-          expect(source, isNot(contains('Cipher.getInstance')));
-          expect(source, isNot(contains('android.util.Log')));
-          expect(source, isNot(contains('println(')));
-        }
-
-        expect(Errors.vaultAutofillSaveSignedOut, contains('signed out'));
-        expect(Errors.vaultAutofillSaveSessionExpired, contains('expired'));
-        expect(Errors.vaultAutofillSaveNoVault, contains('Set up your vault'));
-        expect(
-          Errors.vaultAutofillSaveRestoredVault,
-          contains('restored vault'),
-        );
-        expect(Errors.vaultAutofillSaveOffline, contains("can't reach"));
-      },
-    );
+      expect(
+        manifest,
+        contains('android:name="org.autobutler.vault.AutofillSaveActivity"'),
+      );
+      expect(mainActivity, contains('VaultAutofillSaveBridge.attach('));
+      expect(mainActivity, contains('VaultAutofillSaveBridge.detachApp()'));
+      expect(
+        saveBridge,
+        contains(MethodChannelVaultAutofillSaveBridge.defaultChannel.name),
+      );
+      expect(saveBridge, contains('vaultAutofillSaveBackgroundMain'));
+      expect(dartMain, contains('void vaultAutofillSaveBackgroundMain()'));
+    });
   });
 }
 

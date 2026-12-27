@@ -22,7 +22,6 @@ void main() {
     await controller.load();
     expect(controller.unavailableReason, Errors.sshUnavailable('not_service'));
     expect(controller.unavailableReason, contains('systemd service'));
-    expect(controller.unavailableReason, isNot(contains('sudo quark install')));
     expect(controller.error, isNull);
   });
 

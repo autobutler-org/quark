@@ -452,20 +452,6 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
-    name: 'ScrollUpHint',
-    group: 'Core',
-    build: (context, log) => const SizedBox(
-      height: 120,
-      child: Stack(
-        children: [
-          Center(child: Text('Scrolled past something above')),
-          Positioned(top: 0, left: 0, right: 0, child: ScrollUpHint()),
-        ],
-      ),
-    ),
-  ),
-
-  GalleryEntry(
     name: 'QuarkInfoNote',
     group: 'Core',
     build: (context, log) => const QuarkInfoNote(
