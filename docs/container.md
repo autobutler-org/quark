@@ -295,13 +295,25 @@ An empty directory is fine; the server creates `data/` inside it on first boot. 
 at an **existing** Quark directory means the container reads and writes your real files alongside
 the configured PostgreSQL database.
 
+### Choosing another directory
+
+`QUARK_DATA_DIR`, or `quark serve --data-dir`, names the data directory itself, the one that holds `files/`. It must
+be an absolute path, on storage that outlives the container, and either empty or already a Quark's: the server
+refuses to start on a directory that holds other things. Do not put it on a USB drive that Quark manages.
+
+```bash
+docker run -e QUARK_DATA_DIR=/data -v /srv/quark:/data ...
+```
+
+Nothing is moved when it changes. Stop Quark and move the old directory's contents first.
+
 ### Why the user is named `quark`
 
 The name is load-bearing. `storageutil.GetDataDir()`
 ([`pkg/util/storageutil/dir.go`](../pkg/util/storageutil/dir.go)) resolves to `/var/lib/quark/data`
 only when the process user is literally `quark`; under any other user name it falls back to
 `$HOME/quark/data`. Overriding the container user (a `runAsUser` in Kubernetes or `docker run -u`)
-moves state outside `/var/lib/quark` unless `storageutil.GetDataDir()` resolves inside that mount.
+moves state outside `/var/lib/quark` unless `QUARK_DATA_DIR` names a directory inside that mount.
 
 To fix host bind-mount permission errors (`EACCES`), chown the directory to uid/gid 999 instead of
 overriding `--user`:

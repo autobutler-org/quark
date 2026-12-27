@@ -21,6 +21,7 @@ let
   # because systemd reads a % in a unit as a specifier: the option types only
   # take characters that need no encoding.
   databaseUrl = "postgres:///${db.name}?host=${db.host}&port=${toString db.port}&user=${db.user}";
+  defaultDataDir = "/var/lib/quark/data";
   plainName = lib.types.strMatching "[A-Za-z0-9_.-]+";
 in
 {
@@ -165,6 +166,19 @@ in
       };
     };
 
+    dataDir = lib.mkOption {
+      type = lib.types.strMatching "/[A-Za-z0-9_./-]+";
+      default = defaultDataDir;
+      example = "/mnt/disk/quark";
+      description = ''
+        Directory Quark keeps its files, keys and working state in
+        (`QUARK_DATA_DIR`), for example on a second disk. It is made if it is
+        missing and must be empty or already Quark's. Changing it does not
+        move what is in the old one. It cannot be under
+        `/home`, `/root` or `/run/user`, which the service cannot see.
+      '';
+    };
+
     environmentFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
@@ -210,14 +224,17 @@ in
       }
     ];
 
-    # The server keeps its data in /var/lib/quark/data when it runs as a user
-    # named quark (pkg/util/storageutil/dir.go).
+    # Unset, the server keeps its data in /var/lib/quark/data because it runs as
+    # a user named quark (pkg/util/storageutil/dir.go).
     users.groups.quark = { };
     users.users.quark = {
       isSystemUser = true;
       group = "quark";
       home = "/var/lib/quark";
     };
+    systemd.tmpfiles.rules = lib.optional (
+      cfg.dataDir != defaultDataDir
+    ) "d ${cfg.dataDir} 0750 quark quark -";
 
     services.postgresql = lib.mkIf db.createLocally {
       enable = true;
@@ -262,7 +279,12 @@ in
       // lib.optionalAttrs (cfg.tls.certificate != null) {
         QUARK_TLS_CERT = toString cfg.tls.certificate;
         QUARK_TLS_KEY = toString cfg.tls.key;
+      }
+      // lib.optionalAttrs (cfg.dataDir != defaultDataDir) {
+        QUARK_DATA_DIR = cfg.dataDir;
       };
+      # A disk that is not mounted yet must not look like an empty Quark.
+      unitConfig.RequiresMountsFor = [ cfg.dataDir ];
       serviceConfig = {
         User = "quark";
         Group = "quark";
@@ -275,12 +297,13 @@ in
         RestartSec = "2s";
         UMask = "0027";
 
-        # Only /var/lib/quark is writable, and nothing of the host's hardware,
-        # kernel or other users' files is in reach.
+        # Only /var/lib/quark and dataDir are writable, and nothing of the
+        # host's hardware, kernel or other users' files is in reach.
         AmbientCapabilities = lib.optional (cfg.port < 1024) "CAP_NET_BIND_SERVICE";
         CapabilityBoundingSet = if cfg.port < 1024 then [ "CAP_NET_BIND_SERVICE" ] else "";
         NoNewPrivileges = true;
         ProtectSystem = "strict";
+        ReadWritePaths = lib.optional (cfg.dataDir != defaultDataDir) cfg.dataDir;
         ProtectHome = true;
         PrivateTmp = true;
         PrivateDevices = true;

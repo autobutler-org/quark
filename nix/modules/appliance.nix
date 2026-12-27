@@ -45,6 +45,18 @@ in
       description = "Initial hostname seeded into /etc/hostname when no hostname exists yet.";
     };
 
+    dataDir = lib.mkOption {
+      type = lib.types.strMatching "/[A-Za-z0-9_./-]+";
+      default = "/var/lib/quark/data";
+      example = "/mnt/disk/quark";
+      description = ''
+        Directory Quark keeps its files, keys and working state in
+        (`QUARK_DATA_DIR`), for example on a second disk. It is made if it is
+        missing and must be empty or already Quark's. Changing it does not
+        move what is in the old one.
+      '';
+    };
+
     enableSSHByDefault = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -103,7 +115,7 @@ in
 
     systemd.tmpfiles.rules = [
       "d /var/lib/quark 0750 quark quark -"
-      "d /var/lib/quark/data 0750 quark quark -"
+      "d ${cfg.dataDir} 0750 quark quark -"
       "d /var/lib/quark/.ssh 0700 quark quark -"
     ]
     ++ lib.optional cfg.enableSSHByDefault "f /var/lib/quark/ssh-enabled 0644 quark quark - enabled";
@@ -326,7 +338,12 @@ in
         HTTPS_PORT = toString cfg.httpsPort;
         GIN_MODE = "release";
         LD_LIBRARY_PATH = runtime.libraryPath;
+      }
+      // lib.optionalAttrs (cfg.dataDir != "/var/lib/quark/data") {
+        QUARK_DATA_DIR = cfg.dataDir;
       };
+      # A disk that is not mounted yet must not look like an empty Quark.
+      unitConfig.RequiresMountsFor = [ cfg.dataDir ];
       serviceConfig = {
         User = "quark";
         Group = "quark";

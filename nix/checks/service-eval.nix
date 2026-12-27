@@ -59,6 +59,7 @@ let
             user = "family_cloud";
           };
           environmentFile = "/run/secrets/quark.env";
+          dataDir = "/mnt/disk/quark";
         };
       }
     ]).config;
@@ -114,6 +115,8 @@ assert unit.environment.QUARK_CAST_PORT == "41910";
 assert unit.environment.QUARK_SHARED_HOST == "true";
 assert !(unit.environment ? HTTPS_PORT);
 assert !(unit.environment ? QUARK_TRUSTED_PROXIES);
+assert !(unit.environment ? QUARK_DATA_DIR);
+assert unit.serviceConfig.ReadWritePaths == [ ];
 assert lib.hasSuffix "/bin/quark serve --insecure" unit.serviceConfig.ExecStart;
 assert lib.hasInfix "libheif" unit.environment.LD_LIBRARY_PATH;
 assert builtins.elem cfg.services.postgresql.package unit.path;
@@ -134,6 +137,10 @@ assert externalUnit.environment.QUARK_CAST_PORT == "41920";
 assert externalUnit.environment.QUARK_TRUSTED_PROXIES == "127.0.0.1,10.0.0.5";
 assert externalUnit.serviceConfig.EnvironmentFile == [ "/run/secrets/quark.env" ];
 assert externalUnit.requires == [ ];
+assert externalUnit.environment.QUARK_DATA_DIR == "/mnt/disk/quark";
+assert externalUnit.serviceConfig.ReadWritePaths == [ "/mnt/disk/quark" ];
+assert externalUnit.unitConfig.RequiresMountsFor == [ "/mnt/disk/quark" ];
+assert builtins.elem "d /mnt/disk/quark 0750 quark quark -" external.systemd.tmpfiles.rules;
 assert !(builtins.elem "family_cloud" external.services.postgresql.ensureDatabases);
 assert external.services.postgresql.ensureUsers == [ ];
 assert builtins.elem 8090 external.networking.firewall.allowedTCPPorts;

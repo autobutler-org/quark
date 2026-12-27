@@ -49,6 +49,12 @@ unexport GIT_INDEX_FILE
 unexport GIT_WORK_TREE
 unexport GIT_PREFIX
 
+# Tests keep Quark's data in a temporary HOME. A data directory set in the
+# developer's shell would win over it and point them at real files (#5626).
+ifneq ($(filter test/%,$(MAKECMDGOALS)),)
+unexport QUARK_DATA_DIR
+endif
+
 GO := $(shell which go)
 # The CI tool pins below are bumped by Renovate (renovate.json, customManagers) and read by
 # .github/actions/setup-* to key the tool cache, so keep each on one `NAME := vX.Y.Z` line.

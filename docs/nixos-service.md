@@ -30,9 +30,10 @@ database.
 
 ## What it sets up
 
-- The `quark` user and group, and `/var/lib/quark`. The server keeps its data in `/var/lib/quark/data`.
+- The `quark` user and group, and `/var/lib/quark`. The server keeps its data in `/var/lib/quark/data`, or in
+  `dataDir`.
 - `quark.service`, with `restic`, `exiftool` and the PostgreSQL client tools on its `PATH` and `libheif` on its
-  library path. The unit can write only to `/var/lib/quark` and has no capabilities, unless `port` is below 1024.
+  library path. The unit can write only to `/var/lib/quark` and `dataDir`, and has no capabilities, unless `port` is below 1024.
 - A `quark` database and role in the host's `services.postgresql`, reached over the Unix socket. The host's other
   databases, its PostgreSQL package and its settings are left alone.
 
@@ -69,6 +70,7 @@ All under `services.quark`.
 | `port` | `8080` | TCP port the web server binds |
 | `listenAddress` | `127.0.0.1` | `QUARK_LISTEN_ADDRESS`: the one IP address the web server binds. `0.0.0.0` or `::` is every interface, over IPv4 and IPv6 |
 | `castPort` | `41910` | `QUARK_CAST_PORT`: the port for casting to a TV, TCP and UDP |
+| `dataDir` | `/var/lib/quark/data` | `QUARK_DATA_DIR`: where the files, keys and working state live, for example on a second disk. Changing it does not move the old data. `quark bundle` run by hand needs it as `--data-dir` |
 | `tls.enable` | `false` | Serve HTTPS directly on `port` instead of plain HTTP for a proxy |
 | `tls.certificate`, `tls.key` | `null` | PEM files to serve, readable by the `quark` user. Unset, Quark makes a self-signed pair |
 | `trustedProxies` | `[ ]` (loopback) | `QUARK_TRUSTED_PROXIES`: the proxies whose `X-Forwarded-*` headers Quark believes |

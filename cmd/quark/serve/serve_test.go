@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 func TestServeCmd_MultiInstanceRejectsTLSFlags(t *testing.T) {
@@ -118,5 +119,19 @@ func TestServeCmd_MultiInstanceSkipsLegacySQLiteAutoMigration(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "failed to initialize dependencies") {
 		t.Errorf("unexpected error = %v, want dependency/database connection error", err)
+	}
+}
+
+// TestServeRefusesABadDataDir: a data directory Quark cannot use stops the
+// server before it touches anything (#5626).
+func TestServeRefusesABadDataDir(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(storageutil.DataDirEnvVar, "")
+	cmd := Cmd()
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	cmd.SetArgs([]string{"--data-dir", "relative/data"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "absolute path") {
+		t.Errorf("Execute() with a relative --data-dir = %v, want a refusal", err)
 	}
 }

@@ -46,6 +46,7 @@ func Cmd() *cobra.Command {
 		multiInstance bool
 		tlsCert       string
 		tlsKey        string
+		dataDir       string
 	)
 
 	cmd := &cobra.Command{
@@ -53,6 +54,16 @@ func Cmd() *cobra.Command {
 		Short: "Start the Quark server",
 		Long:  `The serve command starts the Quark server, allowing you to interact with the Quark system through its API.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Through the environment, so every reader of the data directory
+			// agrees and an in-place restart keeps it.
+			if dataDir != "" {
+				if err := os.Setenv(storageutil.DataDirEnvVar, dataDir); err != nil {
+					return err
+				}
+			}
+			if err := storageutil.ValidateDataDir(); err != nil {
+				return err
+			}
 			// QUARK_INSECURE=true is equivalent to --insecure, useful for
 			// Makefile targets and CI without modifying command-line args.
 			if !insecure && os.Getenv("QUARK_INSECURE") == "true" {
@@ -137,6 +148,7 @@ func Cmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&insecure, "insecure", false, "Disable TLS and serve over plain HTTP (for local development only). Also enabled via QUARK_INSECURE=true env var.")
 	cmd.Flags().BoolVar(&multiInstance, "multi-instance", false, "Run in multi-instance mode behind a load balancer: serve plain HTTP and disable single-host features (remote access, USB storage, SSH, hostname, host restart). Also enabled via QUARK_MULTI_INSTANCE=true env var.")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "Absolute path of the directory Quark keeps its files, keys and working state in, empty or already Quark's. Also read from QUARK_DATA_DIR. The default depends on the user it runs as.")
 	cmd.Flags().StringVar(&tlsCert, "tls-cert", "", "Serve this PEM certificate instead of a generated self-signed one; needs --tls-key. Reloaded when it changes on disk. Also read from QUARK_TLS_CERT.")
 	cmd.Flags().StringVar(&tlsKey, "tls-key", "", "PEM private key for --tls-cert. Also read from QUARK_TLS_KEY.")
 
