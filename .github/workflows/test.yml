@@ -78,6 +78,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
@@ -158,6 +159,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
@@ -235,6 +237,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -302,6 +305,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -367,6 +371,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
@@ -457,6 +462,8 @@ jobs:
     # The runner has the RAM a laptop lacks; see FLUTTER_TEST_CONCURRENCY in the Makefile.
     env:
       FLUTTER_TEST_CONCURRENCY: ""
+      FRONTEND_TEST_PARTS: 2
+      FRONTEND_SUITE_JOBS: 2
     name: test-frontend (${{ matrix.name }})
     strategy:
       fail-fast: false
