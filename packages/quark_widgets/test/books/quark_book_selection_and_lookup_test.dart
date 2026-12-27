@@ -956,6 +956,15 @@ void main() {
       expect(material.color, sepia);
     });
 
+    testLargeText('leaves room for the definition while not expanded', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, sheet(), size: size);
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(sheetFinder).top, greaterThan(0));
+    });
+
     testLargeText('survives 200% text scale without overflow', (
       tester,
       size,

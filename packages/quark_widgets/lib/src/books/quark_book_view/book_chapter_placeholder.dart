@@ -47,19 +47,26 @@ class BookChapterPlaceholder extends StatelessWidget {
           padding: EdgeInsets.all(tokens.spacingXl),
           child: error == null
               ? Semantics(label: 'Loading chapter', child: const QuarkLoader())
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: tokens.spacingMd,
-                  children: [
-                    Icon(QuarkIcons.error_outline, color: textStyle.color),
-                    Text(error, textAlign: TextAlign.center, style: textStyle),
-                    if (onRetry != null)
-                      FilledButton(
-                        key: ValueKey('book_chapter_retry_$chapter'),
-                        onPressed: onRetry,
-                        child: const Text('Retry'),
+              // Scrolls on a page too short for the error at large text.
+              : SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: tokens.spacingMd,
+                    children: [
+                      Icon(QuarkIcons.error_outline, color: textStyle.color),
+                      Text(
+                        error,
+                        textAlign: TextAlign.center,
+                        style: textStyle,
                       ),
-                  ],
+                      if (onRetry != null)
+                        FilledButton(
+                          key: ValueKey('book_chapter_retry_$chapter'),
+                          onPressed: onRetry,
+                          child: const Text('Retry'),
+                        ),
+                    ],
+                  ),
                 ),
         ),
       ),

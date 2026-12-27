@@ -170,7 +170,7 @@ class _BookSearchBodyState extends State<BookSearchBody> {
         ],
       );
     } else if (widget.hasSearched) {
-      content = Padding(
+      content = SingleChildScrollView(
         padding: EdgeInsets.all(tokens.spacingMd),
         child: Text(
           widget.emptyMessage,
@@ -181,7 +181,7 @@ class _BookSearchBodyState extends State<BookSearchBody> {
         ),
       );
     } else if (tooShort) {
-      content = Padding(
+      content = SingleChildScrollView(
         padding: EdgeInsets.all(tokens.spacingMd),
         child: Text(
           'Type at least ${widget.minQueryLength} characters to search.',
