@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/windows_conditions_io.dart';
 
@@ -26,10 +28,13 @@ void main() {
   });
 
   test('Windows answers', () async {
-    expect(
-      WindowsComputerConditions.readNetworkCost(),
-      greaterThanOrEqualTo(0),
-    );
+    // Windows Server, which CI runs on, has no INetworkCostManager.
+    const readCost = WindowsComputerConditions.readNetworkCost;
+    if (Platform.operatingSystemVersion.contains('Server')) {
+      expect(readCost, throwsStateError);
+    } else {
+      expect(readCost(), greaterThanOrEqualTo(0));
+    }
     expect(WindowsComputerConditions.readPower(), isFalse);
     final conditions = WindowsComputerConditions();
     addTearDown(conditions.dispose);

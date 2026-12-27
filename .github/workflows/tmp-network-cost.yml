@@ -16,4 +16,7 @@ jobs:
           architecture: x64
           flutter-version-file: pubspec.yaml
       - shell: bash
-        run: flutter test test/services/windows_conditions_test.dart
+        run: |
+          echo '{}' > assets/sbom_flutter.json
+          echo '{}' > assets/sbom_go.json
+          flutter test test/services/windows_conditions_test.dart
