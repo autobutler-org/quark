@@ -3,6 +3,9 @@ package frame_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -39,6 +42,8 @@ func TestServesThePageAndItsAssets(t *testing.T) {
 		{"/frame/qr.js", "javascript", "QuarkQr"},
 		{"/frame/agenda.js", "javascript", "QuarkAgenda"},
 		{"/frame/now-playing.js", "javascript", "QuarkNowPlaying"},
+		{"/frame/player.js", "javascript", "QuarkPlayer"},
+		{"/frame/player.css", "text/css", "#player-strip"},
 		{"/frame/frame.css", "text/css", "object-fit: contain"},
 		{"/frame/manifest.webmanifest", "application/manifest+json", `"start_url": "/frame"`},
 	}
@@ -105,7 +110,8 @@ func TestAssetsRevalidateWithAnETag(t *testing.T) {
 // signing out, with its help screen (#4722), took it to about 58 KB, and Now playing's play/pause and next (#4730),
 // whose code is in now-playing.js, to about 59 KB. It was 60 KB until the reminder banner (#4855), which every mode
 // shows and so cannot wait for a pick, took it to about 62 KB; working out which reminders are due is in agenda.js,
-// loaded only once one of the person's events has a reminder. The Flutter client is some 15 MB.
+// loaded only once one of the person's events has a reminder. Play music (#5675) took it to about 63 KB; the player,
+// player.js and player.css, is loaded only when someone opens it. The Flutter client is some 15 MB.
 func TestPageWeightStaysSmall(t *testing.T) {
 	const budget = 64 * 1024
 	e := engine()
@@ -115,5 +121,56 @@ func TestPageWeightStaysSmall(t *testing.T) {
 	}
 	if total > budget {
 		t.Fatalf("the page loads %d bytes, over the %d byte budget", total, budget)
+	}
+}
+
+// Comments, quoted text and regular expressions, which may hold anything. An expression follows an opening bracket, a
+// comma or an equals sign, which tells it from a division.
+var (
+	jsProse  = regexp.MustCompile(`(?s)/\*.*?\*/|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|//[^\n]*`)
+	jsRegexp = regexp.MustCompile(`([(,=:]\s*)/(?:[^/\\\n\[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/`)
+	// Syntax newer than ES5: arrows, let, const and class, template text, spread, **, ?. and ??, async and for-of.
+	newerThanES5 = regexp.MustCompile("=>|\\b(?:let|const|class|async|await|import|export)\\s+[\\w{*]|`|\\.\\.\\.|\\*\\*|\\?\\.[A-Za-z_(\\[]|\\?\\?|\\bfor\\s*\\([^;)]*\\sof\\s")
+)
+
+func modernSyntax(source string) string {
+	return newerThanES5.FindString(jsRegexp.ReplaceAllString(jsProse.ReplaceAllString(source, "''"), "${1}0"))
+}
+
+// A frame's browser can be years old, and one arrow function stops a whole script from loading there.
+func TestScriptsStickToES5(t *testing.T) {
+	scripts, err := filepath.Glob("assets/*.js")
+	if err != nil || len(scripts) == 0 {
+		t.Fatalf("no scripts to check: %v", err)
+	}
+	for _, script := range scripts {
+		source, err := os.ReadFile(script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := modernSyntax(string(source)); found != "" {
+			t.Errorf("%s uses %q, which is newer than ES5", script, found)
+		}
+	}
+	for _, source := range []string{"f(x => x)", "let a = 1;", "const a = 1;", "a = `b`;", "f(...a);", "a?.b", "a ?? b", "for (var a of b) {}", "class A {}"} {
+		if modernSyntax(source) == "" {
+			t.Errorf("%q passed as ES5", source)
+		}
+	}
+	for _, source := range []string{"a = 'x => y'; // let b", "a = b ? .5 : 1;", "a.replace(/`/g, '')", "for (var a in b) {}"} {
+		if found := modernSyntax(source); found != "" {
+			t.Errorf("%q failed on %q, but it is ES5", source, found)
+		}
+	}
+}
+
+// The player loads when someone opens it, never with the page.
+func TestThePageDoesNotLoadThePlayer(t *testing.T) {
+	e := engine()
+	if strings.Contains(get(e, "/frame").Body.String(), "/frame/player.") {
+		t.Error("the page itself loads the player")
+	}
+	if !strings.Contains(get(e, "/frame/frame.js").Body.String(), "loadScript('/frame/player.js'") {
+		t.Error("frame.js does not load the player on demand")
 	}
 }

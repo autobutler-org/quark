@@ -2,7 +2,7 @@
 
 <!-- cspell:ignore A2DP AVRCP HFP HSP HID HOGP OBEX SBC LDAC kbps WirePlumber PipeWire BlueZ bluez5 bluetoothd bluedroid btusb btbcm hci_uart uart BCM43455 Allwinner Mali GLES armeabi PF1007L AiMOR BIUFRAME Rockchip RK3126 RK3566 Amlogic S922X ODROID odroidn2 rpi4b Panfrost simpledrm greetd rtkit polkit dbus godbus D-Bus libmpv libspa wpctl wpcli autoswitch bredr bredr-only JustWorksRepairing DiscoverableTimeout Pairable AutoEnable ReconnectAttempts ReconnectIntervals FastConnectable ConnectProfile RemoveDevice StartDiscovery StopDiscovery GetManagedObjects ObjectManager AgentManager1 Agent1 Adapter1 Device1 Battery1 RequestConfirmation RequestAuthorization becomingNoisyEventStream AUDIO_BECOMING_NOISY AudioManager AudioDeviceInfo isBluetoothA2dpOn getDevices TYPE_BLUETOOTH_A2DP BLUETOOTH_SETTINGS AAudio OpenSL CoreAudio MPRIS E2EE ReplayGain Vorbis FLAC Opus WMA AAC M4A M3U8 localStorage WakeLock webkitFullscreenElement mozFullScreenElement webkitExitFullscreen mozCancelFullScreen nowPlaying nowPlayingStore RefuseForDisplay WithDisplayAccess IsDisplaySession apiutil accessutil authutil serverutil eventbus storageutil depguard CNAME Tailscale MagicDNS OTA zramSwap kB KiB MiB GiB dBFS ES5 ES6 UInt8Array html css js -->
 
-**Status: Proposed, not yet built** (#3019 spike findings and design for #3442, under epic #3016). The owner
+**Status: Partly built** (Tickets 2 and 3 shipped, #5463 and #5675; Ticket 1 is still open) (#3019 spike findings and design for #3442, under epic #3016). The owner
 delegated the tool and stack choice. This document audits the frame, music, and NixOS code on `origin/main`, sets
 out the audio path options for both repurposed Android frames and NixOS desktop kiosks, draws the exact boundary
 between what must live in `nix/` and what the Quark backend can do over D-Bus, and covers pairing without a
@@ -192,9 +192,8 @@ To stay cleanly inside that ceiling while keeping plain ES5 (`TestScriptSticksTo
   - Today `#4720` (`now-playing.js`) shows what the person is playing **on their phone**.
   - When the frame is playing music **locally** via `player.js`, the frame does **not** overwrite the phone's
     `PUT /api/v1/music/now-playing` status (and does not need write access on `/music/now-playing`).
-  - If the person opens the full-screen **Now playing** view while local frame playback is active, it controls the
-    frame's own player; when local playback is stopped, **Now playing** continues to show whatever the person is
-    playing on their phone, unchanged.
+  - **Now playing** always shows and controls the phone, even while the frame plays music itself. The frame's own
+    player has the strip and the panel it opens (changed in #5675, so one view never means two players).
 
 ### Music engine on NixOS kiosks (`quark-desktop`)
 
@@ -474,6 +473,8 @@ NixOS desktop kiosks (`rpi4b-desktop` / `odroidn2-desktop`).
    all-failed stop guard, quiet retry on server hiccup, one-line Bluetooth pairing hint when idle, clean coexistence
    with `#4720` phone-remote Now Playing, night-mode dim-without-stopping, and immediate stop on shared-screen user
    switch. Add Node/Go tests beside `internal/server/frame/music_test.go`. Waits for Tickets 1 and 2.
+   **Shipped in #5675:** `player.js` with its styles in a lazy `player.css`. **Now playing** always shows the phone;
+   the frame's own player is the strip and the panel it opens.
    **Difficulty: hard (ES5 audio playback lifecycle, coexistence with phone Now Playing and overlays, and strict 64 KiB page-weight budget).**
 
 4. **`nix: enable BlueZ and WirePlumber A2DP-only no-fallback policy on desktop kiosk images`** — **Size: S.**
