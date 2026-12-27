@@ -138,6 +138,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   /// (#2139). A path in the URL always wins over it.
   String _landingPath = '';
 
+  /// Whether the URL named the open folder. It then stays open when
+  /// [_landingPath] moves, even if it was the landing until then (#5736).
+  bool _openedByPath = false;
+
   /// True from mount until `/auth/status` settles when the URL names no
   /// path. Who is signed in decides [_landingPath], and the admin flag is not
   /// saved between launches, so listing before the answer listed an admin's
@@ -422,6 +426,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   void _applyIncomingRoutePath(String? initialPath) {
     final requested = initialPath == null ? '' : normalizePath(initialPath);
     _landingPath = _landingFor();
+    _openedByPath = requested.isNotEmpty;
     // A path in the URL is what the user asked for; only a bare /files falls
     // back to where this account starts.
     final normalized = requested.isEmpty ? _landingPath : requested;
@@ -447,11 +452,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   }
 
   /// Points [_landingPath] at whoever is signed in now, taking the open
-  /// folder along when it was the landing. Answers whether the folder moved.
+  /// folder along when a bare /files opened it there. Answers whether the folder moved.
   bool _followLanding() {
     final landing = _landingFor();
     if (landing == _landingPath) return false;
-    final wasAtLanding = _currentPath == _landingPath;
+    final wasAtLanding = !_openedByPath && _currentPath == _landingPath;
     _landingPath = landing;
     if (!wasAtLanding) return false;
     _currentPath = landing;
