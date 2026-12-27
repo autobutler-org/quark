@@ -77,6 +77,9 @@ func GetDataDirForDevice(mountPoint string) string {
 	isSystemDevice := mountPoint == "/" || mountPoint == "/System/Volumes/Data"
 
 	if isSystemDevice {
+		if dir := configuredDir(DataDirEnvVar); dir != "" {
+			return dir
+		}
 		// Use platform-specific user directories (~/Library/Application Support/Quark/data on macOS)
 		switch runtime.GOOS {
 		case "darwin": // coverage: ignore - Not run in CI
@@ -101,6 +104,9 @@ func GetDataDirForDevice(mountPoint string) string {
 	return filepath.Join(mountPoint, "quark", "data")
 }
 
+// GetDataDir returns the directory everything Quark keeps on disk hangs off:
+// [DataDirEnvVar] when it is set to a usable path, and otherwise the default
+// for the operating system user.
 func GetDataDir() string {
 	// Get data directory for the system device
 	switch runtime.GOOS {

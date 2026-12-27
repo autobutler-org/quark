@@ -1,6 +1,6 @@
 # An instance id, and a data root split into shared and instance-local
 
-**Status: slices 1, 2 and 6 built, 3 and 4 decided and ticketed, 5 dropped** (#3088, parent #2964). The pull request that adds this document also
+**Status: slices 1, 2, 3 and 6 built, 4 decided and ticketed, 5 dropped** (#3088, parent #2964). The pull request that adds this document also
 builds the first slice, [one instance id](#slice-1-one-instance-id-built). The root split is not built: it needs
 answers to the [open questions](#open-questions) first.
 
@@ -110,8 +110,8 @@ Each is one reviewable pull request, in this order.
    its tmp directory, a server with a configured id takes a PostgreSQL session advisory lock keyed on the schema and
    the id, and holds it for the life of the process. A taken id is retried for 45 s, which covers a restart and a
    host that vanished, and then the server refuses to start. No table and no migration.
-3. **`QUARK_DATA_DIR`.** `GetDataDir()` honors the override, `quark serve` takes `--data-dir`, and
-   the NixOS service module (`nix/modules/service.nix`) gets the option. This is small in code and wide in effect: every one of the
+3. **`QUARK_DATA_DIR`.** Built in #5626 (`pkg/util/storageutil/data_dir.go`). `GetDataDir()` honors the override, `quark serve` takes `--data-dir`, and
+   both NixOS modules have a `dataDir` option. This is small in code and wide in effect: every one of the
    seventy call sites follows it, `GetDataDirForDevice("/")` has to agree with it, and `quark bundle` and
    `quark movetopostgres` already default a flag from it. The test harnesses isolate the data dir through `HOME`
    and have to keep working with the variable unset.
