@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/computer_folder_watcher_io.dart';
+import 'package:quark/utils/windows_paths.dart';
 
 /// Hearing about changes in a real folder (#5575).
 void main() {
@@ -14,7 +15,7 @@ void main() {
 
   setUp(() async {
     final made = await Directory.systemTemp.createTemp('folder_watcher');
-    docs = Directory(made.resolveSymbolicLinksSync());
+    docs = Directory(fromWindowsPath(made.resolveSymbolicLinksSync()));
     watcher = LocalComputerFolderWatcher(
       batchEvery: const Duration(milliseconds: 20),
       lookForMissingEvery: const Duration(milliseconds: 50),
@@ -27,11 +28,17 @@ void main() {
     if (docs.existsSync()) docs.deleteSync(recursive: true);
   });
 
-  Future<void> watch([List<String>? folders]) => watcher.watch(
-    folders ?? [docs.path],
-    onChanged: heard.addAll,
-    onLimit: () => limits++,
-  );
+  Future<void> watch([List<String>? folders]) async {
+    await watcher.watch(
+      folders ?? [docs.path],
+      onChanged: heard.addAll,
+      onLimit: () => limits++,
+    );
+    // Windows starts to watch a moment after it was asked.
+    if (Platform.isWindows) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
 
   File write(String path, [String content = 'x']) => File('${docs.path}/$path')
     ..createSync(recursive: true)
@@ -61,7 +68,7 @@ void main() {
     File('${docs.path}/taxes/2025/form.pdf').deleteSync();
 
     await hears(['a.txt', 'taxes/2025/new.pdf', 'taxes/2025/form.pdf']);
-  }, testOn: 'linux');
+  }, testOn: 'linux || windows');
 
   test('a folder made later, and what is put in it afterwards', () async {
     await watch();
@@ -70,7 +77,7 @@ void main() {
     heard.clear();
     write('new/deep/b.txt');
     await hears(['new/deep/b.txt']);
-  }, testOn: 'linux');
+  }, testOn: 'linux || windows');
 
   test('a download once it has its real name', () async {
     await watch();
@@ -79,7 +86,7 @@ void main() {
     part.renameSync('${docs.path}/film.mkv');
     await hears(['film.mkv']);
     expect(heard, {'${docs.path}/film.mkv'});
-  }, testOn: 'linux');
+  }, testOn: 'linux || windows');
 
   test('a renamed folder under its new name only', () async {
     write('old/deep/a.txt');
@@ -90,7 +97,7 @@ void main() {
     write('new/deep/a.txt', 'changed');
     await hears(['new/deep/a.txt']);
     expect(heard.where((path) => path.contains('/old')), isEmpty);
-  }, testOn: 'linux');
+  }, testOn: 'linux || windows');
 
   test('nothing hidden or rebuildable', () async {
     write('app/package.json');
@@ -101,17 +108,20 @@ void main() {
     write('.cache/x', 'changed');
     write('.hidden');
     await hearsNothing();
-  }, testOn: 'linux');
+  }, testOn: 'linux || windows');
 
   test('a folder that is missing, once it is there', () async {
     await watch([docs.path, '${docs.path}/drive']);
     await watch(['${docs.path}/drive']);
     write('drive/a.txt');
     await hears(['drive']);
+    if (Platform.isWindows) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
     heard.clear();
     write('drive/b.txt');
     await hears(['drive/b.txt']);
-  }, testOn: 'linux');
+  }, testOn: 'linux || windows');
 
   test('nothing more once stopped', () async {
     await watch();
@@ -119,5 +129,5 @@ void main() {
     write('a.txt');
     await hearsNothing();
     expect(limits, 0);
-  }, testOn: 'linux');
+  }, testOn: 'linux || windows');
 }

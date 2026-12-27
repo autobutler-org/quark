@@ -5,8 +5,10 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:quark/services/computer_folder_watcher.dart';
+import 'package:quark/services/windows_files_io.dart';
 import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/utils/computer_backup_rules.dart';
+import 'package:quark/utils/windows_paths.dart';
 
 /// The desktop app's [ComputerFolderWatcher].
 ComputerFolderWatcher computerFolderWatcher() => LocalComputerFolderWatcher();
@@ -16,7 +18,8 @@ ComputerFolderWatcher computerFolderWatcher() => LocalComputerFolderWatcher();
 /// Linux watches one folder at a time, so each gets its own watch. Setting
 /// those up and hearing about every write happen in an isolate, which hands
 /// over what changed once a second: unpacking an archive of ten thousand files
-/// must not hold up the screen.
+/// must not hold up the screen. Windows watches a folder with everything in it
+/// (#5684).
 class LocalComputerFolderWatcher implements ComputerFolderWatcher {
   /// Creates a watcher. A test passes shorter times.
   LocalComputerFolderWatcher({
@@ -170,6 +173,7 @@ class _Watch {
 
   /// Watches the folder at [path] and every one inside it that a scan reads.
   void _add(String path) {
+    if (Platform.isWindows) return _addWhole(path);
     final folders = [path];
     while (folders.isNotEmpty && !_closed) {
       final folder = folders.removeLast();
@@ -192,6 +196,44 @@ class _Watch {
         if (_reads(entity.path)) folders.add(entity.path);
       }
     }
+  }
+
+  /// Watches the added folder [root] and all that is in it at once. When
+  /// Windows could not keep up with the changes it ends the watch, and the
+  /// folder is watched and read again as one that was missing is.
+  void _addWhole(String root) {
+    _watched[root] = Directory(toWindowsPath(root))
+        .watch(recursive: true)
+        .listen(
+          (event) => _onWholeEvent(root, event),
+          onError: (Object e) => _onError(root, e),
+          onDone: () => _watched.remove(root)?.cancel(),
+        );
+  }
+
+  void _onWholeEvent(String root, FileSystemEvent event) {
+    final path = fromWindowsPath(event.path);
+    // A folder's own times change with what is in it, which is reported by
+    // itself.
+    if (event is! FileSystemModifyEvent ||
+        WindowsFiles.find(path)?.type != FileSystemEntityType.directory) {
+      _reportIn(root, path);
+    }
+    if (event case FileSystemMoveEvent(:final destination?)) {
+      _reportIn(root, fromWindowsPath(destination));
+    }
+  }
+
+  /// Reports [path], unless it is in a folder of [root] that no scan reads.
+  void _reportIn(String root, String path) {
+    for (
+      var folder = path.substring(0, path.lastIndexOf('/'));
+      folder.length > root.length;
+      folder = folder.substring(0, folder.lastIndexOf('/'))
+    ) {
+      if (!_reads(folder)) return;
+    }
+    _report(path);
   }
 
   bool _reads(String folder) =>

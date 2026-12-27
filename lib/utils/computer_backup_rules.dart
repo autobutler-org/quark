@@ -1,9 +1,11 @@
-// cspell:ignore crdownload opdownload pycache pyvenv venv CACHEDIR lsystem davfs gvfsd
+// cspell:ignore crdownload opdownload pycache pyvenv venv CACHEDIR lsystem davfs gvfsd perflogs programdata
 
 /// Which files and folders a computer's backup passes over (#5574), by name:
 /// the table under "What is skipped" in `docs/design/computer-backup.md`.
 /// The rules are the same for every folder and are not settings.
 library;
+
+import 'package:quark/utils/windows_paths.dart';
 
 /// Extensions of a download that has not finished. The file is copied when it
 /// gets its real name.
@@ -73,14 +75,34 @@ const _systemFolders = [
   '/var',
 ];
 
+/// Folders of the Windows system, at the top of a drive.
+const _windowsSystemFolders = {
+  r'$recycle.bin',
+  'perflogs',
+  'program files',
+  'program files (x86)',
+  'programdata',
+  'recovery',
+  'system volume information',
+  'windows',
+};
+
 /// Whether [path] is [folder] or inside it.
 bool isWithin(String path, String folder) =>
     path == folder || folder == '/' || path.startsWith('$folder/');
 
 /// Whether [path] is the system's, or a folder that only holds other drives.
-/// A drive under `/run/media/<person>`, `/media/<person>` or `/mnt` is not.
+/// A drive under `/run/media/<person>`, `/media/<person>` or `/mnt` is not, and
+/// neither is one with a letter.
 bool isSystemFolder(String path) {
   final names = path.split('/').where((name) => name.isNotEmpty).toList();
+  if (isWindowsDrivePath(path)) {
+    return switch (names) {
+      [_, final top] when top.toLowerCase() == 'users' => true,
+      [_, final top, ...] => _windowsSystemFolders.contains(top.toLowerCase()),
+      _ => false,
+    };
+  }
   return switch (names) {
     [] => true,
     ['run', 'media', _, _, ...] => false,

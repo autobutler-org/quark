@@ -986,6 +986,8 @@ abstract final class Errors {
         ComputerBackupSkip.link => 'A shortcut to another place',
         ComputerBackupSkip.empty => 'The file is empty',
         ComputerBackupSkip.networkDrive => 'A network drive',
+        ComputerBackupSkip.cloudOnly =>
+          'Only in the cloud, not on this computer',
         ComputerBackupSkip.tooLarge => 'Too large to back up',
         ComputerBackupSkip.unreadable =>
           "Quark couldn't open it. It will try again next time.",

@@ -4,7 +4,8 @@
 
 **Status: Accepted, partly built** (#5573, part of #5562): the Linux app backs up chosen folders on **Back up now**
 (#5574) and by itself while it runs (#5575), also with its window closed when the person chooses that (#5578), and every
-device shows how it stands (#5579). macOS and Windows (#5580) do not exist yet. The owner answered the three
+device shows how it stands (#5579). The Windows app does the same while it is open (#5684). macOS (#5683) does not
+exist yet. The owner answered the three
 [questions](#what-the-owner-decided) on 2026-12-26. The work is in the tickets under [Tickets](#tickets).
 
 ## The problem
@@ -249,16 +250,27 @@ the account's home. Each **Back up now** checks that, and so does a full scan ev
 
 ## macOS and Windows
 
-Neither app exists yet (#3243, #3983), so this is what #5580 has to handle and nothing here is tested.
+The Windows app backs up folders (#5684). macOS is #5683's, and nothing about it here is tested.
 
 - **macOS.** The Mac App Store requires the sandbox (`desktop-app.md`). The app can read a folder only after the person
   picks it in the system's folder chooser, so the Downloads and Documents shortcuts open the chooser at that folder
   rather than adding it. To keep access after a restart the app stores a security-scoped bookmark, and if that stops
   working the folder shows "Choose this folder again". Files kept only in iCloud are skipped, not downloaded.
-- **Windows.** No permission prompt is expected for ordinary folders. Documents is often redirected into OneDrive, and
-  reading a cloud-only file downloads it, so the scan checks the attributes `OFFLINE`, `RECALL_ON_OPEN` and
-  `RECALL_ON_DATA_ACCESS` without opening the file. A locked file is retried. Paths over 260 characters need the long
-  form.
+- **Windows.** No permission prompt is expected for ordinary folders.
+  - **OneDrive.** Documents is often redirected into OneDrive, and reading a cloud-only file downloads it. The scan
+    lists folders through the Win32 API, which gives the attributes `OFFLINE`, `RECALL_ON_OPEN` and
+    `RECALL_ON_DATA_ACCESS` without opening the file, and counts the files that have one. They are checked again right
+    before a file is read. A folder is always listed, so each file in it is counted by itself.
+  - **Paths** go to Windows in the long `\\?\` form, so one over 260 characters works. The app keeps them with `/`
+    between names and shows them with `\`.
+  - **Case.** Windows finds `Report.docx` under `report.docx`, so names are compared exactly. A file whose name changed
+    only by case is a renamed file, and two files in a folder that tells case apart are two files.
+  - **A locked file** is listed as unreadable and tried again on the next run.
+  - **Watching.** One watch covers an added folder with everything in it, so there is no limit to reach.
+  - **Network and battery.** Windows says whether the network costs money, whether the battery is low and whether battery
+    saver is on. It is asked once a minute.
+  - **Network drives** are all refused.
+  - **With the window closed** is not offered yet.
 
 ## Tickets
 

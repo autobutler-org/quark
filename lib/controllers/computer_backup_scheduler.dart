@@ -83,7 +83,8 @@ class ComputerBackupScheduler {
   Timer? _timer;
   bool _running = false;
 
-  /// Backs up now, and by itself from then on. Does nothing off Linux.
+  /// Backs up now, and by itself from then on. Does nothing where folder
+  /// backup is not offered.
   void start() {
     if (_started || !_controller.isSupported) return;
     _started = true;

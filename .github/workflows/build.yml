@@ -277,11 +277,14 @@ jobs:
           path: build/windows/x64/runner/Release
           if-no-files-found: error
           retention-days: 7
-      # test.yml runs the suites on Linux only. These two cover code that takes a
+      # test.yml runs the suites on Linux only. These cover code that takes a
       # different path on Windows.
       - name: Test [windows]
         run: |
-          flutter test test/utils/chat_outbox_storage_io_test.dart
+          flutter test test/utils/chat_outbox_storage_io_test.dart \
+            test/services/computer_backup_files_test.dart \
+            test/services/computer_folder_watcher_test.dart \
+            test/services/windows_conditions_test.dart
           cd packages/tailnet_flutter
           flutter test test/build_hook_test.dart
   build-ios:

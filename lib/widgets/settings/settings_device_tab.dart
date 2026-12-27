@@ -11,7 +11,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// **Connection** (backend hosts and this device's remote access), **Photos on
 /// this device** (phone photo backup, local photo cache, and kept albums),
 /// **Files on this computer** or, on any other device, **Files on your
-/// computers** (folder backup, #5574, in the Linux app, and
+/// computers** (folder backup, #5574, in the Linux and Windows apps, and
 /// how the account's other computers are doing, #5579), and
 /// **App** (auto-refresh interval and demo mode).
 ///
@@ -62,7 +62,7 @@ class SettingsDeviceTab extends StatelessWidget {
   final Widget? photoCache;
 
   /// The Back up folders from this computer section (#5574); null outside the
-  /// Linux app or while signed out.
+  /// Linux and Windows apps or while signed out.
   final Widget? computerBackup;
 
   /// How the account's other computers are backing up (#5579); null when it

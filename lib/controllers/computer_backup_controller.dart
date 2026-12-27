@@ -155,10 +155,14 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// The app's one controller, so a run goes on when Settings is closed.
   static final ComputerBackupController instance = ComputerBackupController();
 
-  /// Whether this is the Linux app, the only desktop app there is so far.
-  /// macOS and Windows are #5580's.
+  /// Whether this is a desktop app that can read the person's folders: the
+  /// Linux and the Windows one. macOS is #5683's.
   static bool runsOnComputer() =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+      !kIsWeb &&
+      const {
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }.contains(defaultTargetPlatform);
 
   static bool _appIsOffline() =>
       ConnectionController.instance.mode == ConnectionMode.offline;
@@ -1337,6 +1341,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     ComputerBackupSkip.link: ComputerBackupSkipReason.links,
     ComputerBackupSkip.empty: ComputerBackupSkipReason.emptyFiles,
     ComputerBackupSkip.networkDrive: ComputerBackupSkipReason.networkDrives,
+    ComputerBackupSkip.cloudOnly: ComputerBackupSkipReason.cloudOnly,
     ComputerBackupSkip.tooLarge: ComputerBackupSkipReason.tooLarge,
     ComputerBackupSkip.unreadable: ComputerBackupSkipReason.unreadable,
     ComputerBackupSkip.tooOften: ComputerBackupSkipReason.changesTooOften,

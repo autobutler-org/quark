@@ -57,6 +57,21 @@ void main() {
     }
   });
 
+  test('system folders on Windows, on any drive', () {
+    for (final path in [
+      'C:/Windows/System32',
+      'C:/program files/App',
+      'C:/ProgramData',
+      'D:/System Volume Information',
+      'C:/Users',
+    ]) {
+      expect(isSystemFolder(path), isTrue, reason: path);
+    }
+    for (final path in ['D:', 'D:/Photos', 'C:/Users/ada/Documents']) {
+      expect(isSystemFolder(path), isFalse, reason: path);
+    }
+  });
+
   test('finds network drives, with spaces in their path', () {
     expect(
       networkMounts(

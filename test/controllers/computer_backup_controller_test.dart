@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/computer_backup_controller.dart';
@@ -50,6 +51,18 @@ void main() {
 
   Future<UploadTarget?> noPicker(List<UploadTarget> _, UploadTarget _, _) =>
       throw StateError('asked for a device');
+
+  test('the Linux and Windows apps offer it', () {
+    for (final platform in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      expect(
+        ComputerBackupController.runsOnComputer(),
+        platform == TargetPlatform.linux || platform == TargetPlatform.windows,
+        reason: platform.name,
+      );
+    }
+  });
 
   group('setting it up', () {
     test('is off on a new install, and reads nothing', () async {
@@ -1277,7 +1290,9 @@ void main() {
         ..put('$docs/a.txt', 'a')
         ..put('$docs/b.txt', 'b')
         ..put('$docs/big.iso', 'big')
-        ..skipped['$docs/big.iso'] = ComputerBackupSkip.tooLarge;
+        ..put('$docs/cloud.txt', 'c')
+        ..skipped['$docs/big.iso'] = ComputerBackupSkip.tooLarge
+        ..skipped['$docs/cloud.txt'] = ComputerBackupSkip.cloudOnly;
       final controller = await run();
       await settle();
 
@@ -1289,7 +1304,7 @@ void main() {
         'filesLeft': 0,
         'filesFailed': 0,
         'filesDeletedOnQuark': 0,
-        'skipped': {'tooLarge': 1},
+        'skipped': {'cloudOnly': 1, 'tooLarge': 1},
         'folders': 1,
         'foldersMissing': 0,
         'foldersUnreadable': 0,
