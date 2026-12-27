@@ -25,6 +25,7 @@ import 'package:quark/models/video_edit_state.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/demo_library.dart';
 import 'package:quark/services/file_save.dart';
 import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/photo_disk_cache.dart';
@@ -101,9 +102,14 @@ class FilesService with AuthenticatedService {
     );
   }
 
+  /// The URL a player streams the file at [filePath] from. In demo mode it is
+  /// the bundled asset's own, since a player makes requests by itself (#5668).
+  ///
   /// api: GET /api/v1/files/download
   static Uri constructMediaUrl(String filePath, {String? serial}) =>
-      _tokenUrl('$apiBasePath/files/download', 'filePath', filePath, serial);
+      AppSettings.instance.demoMode.value
+      ? DemoLibrary.mediaUrl(filePath)
+      : _tokenUrl('$apiBasePath/files/download', 'filePath', filePath, serial);
 
   /// The URL a player streams a motion photo's embedded video from (#3502).
   /// [relPath] names the photo; the video is read out of it.

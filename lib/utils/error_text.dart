@@ -1809,10 +1809,11 @@ abstract final class Errors {
     'Try again. If the problem was temporary, this fixes it.',
   ];
 
-  /// Demo mode's sample albums are bundled with the app, so there is no Quark
-  /// to change them on.
+  /// Demo mode's samples are bundled with the app, so there is no Quark to
+  /// change them on.
   static const String demoModeReadOnly =
-      "Sample albums can't be changed in demo mode.";
+      "The demo's samples can't be changed. Exit the demo to use your own "
+      'Quark.';
 
   /// Why SSH access can't be managed on this Quark.
   /// [reason] is the code `GET /api/v1/ssh/status` sends (#2131, #2969).

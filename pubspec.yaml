@@ -190,3 +190,5 @@ flutter:
     # mermaid.min.js and the page that draws with it (#4523).
     - assets/mermaid/
     - assets/demo/
+    - assets/demo/music/
+    - assets/demo/notes/

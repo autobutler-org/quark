@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/router.dart';
@@ -8,6 +9,7 @@ import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/login/confirm_legacy_downgrade_dialog.dart';
 import 'package:quark/widgets/login/sign_in_form.dart';
+import 'package:quark/widgets/login/try_demo_button.dart';
 import 'package:quark/widgets/quark_connect_form.dart';
 import 'package:quark/widgets/setup/recovery_phrase_step.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -32,7 +34,12 @@ class LoginPage extends StatefulWidget {
     this.checkStatus = AuthService.checkStatus,
     this.initialUsername,
     this.notice,
+    this.offersDemo = !kIsWeb,
   });
+
+  /// Whether to offer the demo (#5668). Not on the web, where the page comes
+  /// from somebody's Quark and there is nothing to try it instead of.
+  final bool offersDemo;
 
   /// Fills the username field, so a user who has just proved who they are does
   /// not type it a third time (#2029).
@@ -325,6 +332,13 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   /// leave the address bar reading /login.
   void _goToRequestAccount() => context.go(AppRoutes.requestAccount);
 
+  /// Opens the app on its bundled samples (#5668). The saved Quarks and their
+  /// sessions stay as they are.
+  Future<void> _tryDemo() async {
+    await AppSettings.instance.setDemoMode(true);
+    if (mounted) widget.onLoginSuccess();
+  }
+
   /// Opens the family-member invitation onboarding screen (#4450).
   void _goToInvite() => context.go(AppRoutes.invite);
 
@@ -362,71 +376,83 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
               // page flips between "connect a Quark" and "sign in" on its own.
               child: ValueListenableBuilder<String?>(
                 valueListenable: AppSettings.instance.activeHostNotifier,
-                builder: (context, activeHost, _) => activeHost == null
-                    // Nothing configured yet, so the only useful thing on this
-                    // page is pointing the app at a Quark.
-                    ? QuarkConnectForm(
-                        onConnected: () {
-                          if (mounted) setState(() {});
-                        },
-                      )
-                    // A held first sign-in shows its recovery phrase until
-                    // it is acknowledged; nothing is stored before then, so
-                    // the router keeps this page up (#1873).
-                    : _pendingLogin != null
-                    ? RecoveryPhraseStep(
-                        phrase: _pendingLogin!.recoveryPhrase!,
-                        acknowledged: _phraseAcknowledged,
-                        onAcknowledgedChanged: (value) => setState(
-                          () => _phraseAcknowledged = value ?? false,
-                        ),
-                        onContinue: _acceptPendingLogin,
-                      )
-                    : _totpRequired
-                    ? QuarkTotpChallengeCard(
-                        username: _usernameController.text.trim(),
-                        isLoading: _loading,
-                        error: _error,
-                        onSubmit: (code) => _submitWith(
-                          allowLegacyDowngrade: _allowLegacyDowngradeForTotp,
-                          totpCode: code,
-                        ),
-                        onBack: () => setState(() {
-                          _totpRequired = false;
-                          _error = null;
-                        }),
-                        onRecover: _goToRecover,
-                      )
-                    : SignInForm(
-                        formKey: _formKey,
-                        usernameController: _usernameController,
-                        passwordController: _passwordController,
-                        usernameFocus: _usernameFocus,
-                        passwordFocus: _passwordFocus,
-                        loading: _loading,
-                        disconnected: _retry != null,
-                        onRetry: _retry,
-                        error: _error,
-                        notice: widget.notice,
-                        managingHosts: _managingHosts,
-                        onToggleManagingHosts: () =>
-                            setState(() => _managingHosts = !_managingHosts),
-                        onHostsChanged: () {
-                          if (mounted) setState(() {});
-                        },
-                        onSubmit: _submit,
-                        onForgotPassword: _goToRecover,
-                        onSetUpQuark: _goToSetup,
-                        onRequestAccess: _accessRequestsEnabled
-                            ? _goToRequestAccount
-                            : null,
-                        onHaveInvitation: _setupComplete == false
-                            ? null
-                            : _goToInvite,
-                        setupComplete: _setupComplete,
-                        actionsKey: _actionsKey,
-                        onFieldTap: _revealActions,
-                      ),
+                builder: (context, activeHost, _) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    activeHost == null
+                        // Nothing configured yet, so the only useful thing on this
+                        // page is pointing the app at a Quark.
+                        ? QuarkConnectForm(
+                            onConnected: () {
+                              if (mounted) setState(() {});
+                            },
+                          )
+                        // A held first sign-in shows its recovery phrase until
+                        // it is acknowledged; nothing is stored before then, so
+                        // the router keeps this page up (#1873).
+                        : _pendingLogin != null
+                        ? RecoveryPhraseStep(
+                            phrase: _pendingLogin!.recoveryPhrase!,
+                            acknowledged: _phraseAcknowledged,
+                            onAcknowledgedChanged: (value) => setState(
+                              () => _phraseAcknowledged = value ?? false,
+                            ),
+                            onContinue: _acceptPendingLogin,
+                          )
+                        : _totpRequired
+                        ? QuarkTotpChallengeCard(
+                            username: _usernameController.text.trim(),
+                            isLoading: _loading,
+                            error: _error,
+                            onSubmit: (code) => _submitWith(
+                              allowLegacyDowngrade:
+                                  _allowLegacyDowngradeForTotp,
+                              totpCode: code,
+                            ),
+                            onBack: () => setState(() {
+                              _totpRequired = false;
+                              _error = null;
+                            }),
+                            onRecover: _goToRecover,
+                          )
+                        : SignInForm(
+                            formKey: _formKey,
+                            usernameController: _usernameController,
+                            passwordController: _passwordController,
+                            usernameFocus: _usernameFocus,
+                            passwordFocus: _passwordFocus,
+                            loading: _loading,
+                            disconnected: _retry != null,
+                            onRetry: _retry,
+                            error: _error,
+                            notice: widget.notice,
+                            managingHosts: _managingHosts,
+                            onToggleManagingHosts: () => setState(
+                              () => _managingHosts = !_managingHosts,
+                            ),
+                            onHostsChanged: () {
+                              if (mounted) setState(() {});
+                            },
+                            onSubmit: _submit,
+                            onForgotPassword: _goToRecover,
+                            onSetUpQuark: _goToSetup,
+                            onRequestAccess: _accessRequestsEnabled
+                                ? _goToRequestAccount
+                                : null,
+                            onHaveInvitation: _setupComplete == false
+                                ? null
+                                : _goToInvite,
+                            setupComplete: _setupComplete,
+                            actionsKey: _actionsKey,
+                            onFieldTap: _revealActions,
+                          ),
+                    if (widget.offersDemo &&
+                        _pendingLogin == null &&
+                        !_totpRequired)
+                      TryDemoButton(onPressed: _loading ? null : _tryDemo),
+                  ],
+                ),
               ),
             ),
           ),

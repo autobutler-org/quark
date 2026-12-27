@@ -1,6 +1,6 @@
 # Auth Journeys
 
-Covers first-boot setup, login, logout, and password recovery.
+Covers first-boot setup, login, logout, password recovery, and the demo.
 
 ---
 
@@ -626,3 +626,30 @@ want a copy of it, such as one sealed in an envelope, to stop working.
 
 - A wrong password shows an error and changes nothing; the old phrase keeps working.
 - The dialog cannot be dismissed by tapping outside it, because the new phrase is never shown again.
+
+---
+
+### JN-AUTH-026: Try the demo without a Quark
+
+**Preconditions:** The phone or desktop app is on the sign-in page, with or without a saved Quark. No network is needed.
+The web app has no demo button, because a Quark served it.
+
+**Steps:**
+
+1. Tap **Try demo**.
+2. Look around Files, Photos, Calendar and Music.
+3. Tap **Exit demo** in the banner.
+
+**Expected result:**
+
+- Step 1 opens the app on bundled samples: photos, notes, songs and a calendar with plans around today.
+- Every page carries the banner "Demo mode: sample data only" with **Exit demo**.
+- Sample notes open and sample songs play. A change to the samples is refused with a sentence saying so.
+- The app makes no network request while the demo is on.
+- Step 3 returns to the sign-in page, or to the saved Quark when there is a session for it.
+
+**Notes:**
+
+- The demo never reads or changes a saved Quark, its session or its username (#5668).
+- Signing out in the demo, and opening an invitation or a link that adds a Quark, also end it.
+- The demo persists across app restarts until it is ended. Settings can also start it (JN-ST-023).

@@ -1,6 +1,9 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/demo_library.dart';
+import 'package:quark/services/demo_quark.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/cache_manager_image.dart';
 import 'package:quark/utils/decode_once_image.dart';
@@ -41,25 +44,33 @@ abstract final class ThumbnailCacheManager {
   /// decoded at [ThumbnailCacheConfig.memCacheWidth], and decoded once
   /// however often its tile is scrolled away and back (#3366).
   static ImageProvider image(Uri url) => DecodeOnceImage(
-    ResizeImage(
-      CacheManagerImage(
-        url.toString(),
-        cacheKey: keyFor(url),
-        cacheManager: instance,
-      ),
-      width: ThumbnailCacheConfig.memCacheWidth,
-    ),
+    ResizeImage(fullImage(url), width: ThumbnailCacheConfig.memCacheWidth),
   );
 
   /// The thumbnail at [url] at its own size, for a picture that fills the
   /// screen rather than a grid tile: a Live Photo's key photo in the viewer
   /// (#4159). Two calls with one URL give equal providers, so a rebuild
   /// keeps the picture it has.
-  static ImageProvider fullImage(Uri url) => CacheManagerImage(
-    url.toString(),
-    cacheKey: keyFor(url),
-    cacheManager: instance,
-  );
+  ///
+  /// The demo Quark's come straight from the app's assets, on the web too,
+  /// where the browser would otherwise fetch them (#5668).
+  static ImageProvider fullImage(Uri url) => url.host == _demoHost
+      ? AssetImage(_demoAsset(url))
+      : CacheManagerImage(
+          url.toString(),
+          cacheKey: keyFor(url),
+          cacheManager: instance,
+        );
+
+  static final String _demoHost = Uri.parse(demoHostAddress).host;
+
+  /// The sample picture behind a thumbnail [url] of the demo Quark's.
+  ///
+  /// api: none
+  static String _demoAsset(Uri url) {
+    final path = url.pathSegments.skip(apiBasePathSegments.length + 1);
+    return DemoLibrary.assetFor(path.join('/')) ?? 'missing';
+  }
 
   /// Forgets the thumbnail at [url], on disk in [manager] ([instance] when
   /// null) and decoded in memory, so its next load fetches it again.

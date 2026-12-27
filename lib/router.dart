@@ -1168,6 +1168,10 @@ final settingsRoutes = [
   ),
 ];
 
+/// Rebuilds a page from scratch when demo mode starts or ends under it, so
+/// samples never stay on screen beside a real Quark's data (#5668).
+Key get _demoKey => ValueKey(AppSettings.instance.demoMode.value);
+
 /// Every route in the app. It opens on the login page, and [authRedirect] sends a visitor who is signed out, or
 /// has not accepted the terms, to the page that fixes it.
 final router = GoRouter(
@@ -1241,6 +1245,7 @@ final router = GoRouter(
       // link land on it. The page resolves the value once albums load
       // (#1916).
       builder: (context, state) => PhotosPage(
+        key: _demoKey,
         album: state.uri.queryParameters[AppRoutes.photosAlbumParam],
       ),
       routes: [
@@ -1361,7 +1366,7 @@ final router = GoRouter(
       path: AppRoutes.music,
       tabs: MusicTab.values,
       builder: (tab, onTabSelected) =>
-          MusicPage(tab: tab, onTabSelected: onTabSelected),
+          MusicPage(key: _demoKey, tab: tab, onTabSelected: onTabSelected),
     ),
     GoRoute(
       path: AppRoutes.trash,
@@ -1508,8 +1513,11 @@ final router = GoRouter(
         AppSettings.instance.defaultCalendarView.value,
         phone: QuarkAppBar.isCompact(context),
       ),
-      builder: (view, onViewSelected) =>
-          CalendarPage(view: view, onViewSelected: onViewSelected),
+      builder: (view, onViewSelected) => CalendarPage(
+        key: _demoKey,
+        view: view,
+        onViewSelected: onViewSelected,
+      ),
     ),
     GoRoute(
       path: AppRoutes.vault,
@@ -2086,6 +2094,17 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
   // The terms and privacy pages are always reachable, even before connecting a
   // Quark, accepting terms, or signing in.
   if (location == AppRoutes.terms || location == AppRoutes.privacy) return null;
+
+  // A link to a real Quark ends the demo, which could not reach it (#5668).
+  if (AppSettings.instance.demoMode.value &&
+      const {
+        AppRoutes.addQuark,
+        AppRoutes.invite,
+        AppRoutes.connect,
+      }.contains(location)) {
+    await AppSettings.instance.setDemoMode(false);
+    if (!context.mounted) return null;
+  }
 
   // A connect QR code (#2345) or family-member invitation (#4450) saves a
   // Quark and signs in, so it needs neither, and its one-time code must not be

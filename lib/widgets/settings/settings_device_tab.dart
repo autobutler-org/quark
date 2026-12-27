@@ -14,6 +14,9 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// how the account's other computers are doing, #5579), and
 /// **App** (auto-refresh interval and demo mode).
 ///
+/// In demo mode only **App** shows: the rest is about real Quarks and their
+/// data (#5668).
+///
 /// Every "manage hosts" link in the app and the legacy `/settings/general`
 /// redirect land here.
 class SettingsDeviceTab extends StatelessWidget {
@@ -101,11 +104,12 @@ class SettingsDeviceTab extends StatelessWidget {
             title: 'Connection',
             icon: QuarkIcons.lan_outlined,
             items: [
-              QuarkSection(
-                title: 'Backend hosts',
-                child: HostManager(onChanged: onHostsChanged),
-              ),
-              if (thisPhone != null)
+              if (!demoMode)
+                QuarkSection(
+                  title: 'Backend hosts',
+                  child: HostManager(onChanged: onHostsChanged),
+                ),
+              if (thisPhone != null && !demoMode)
                 QuarkSection(
                   key: const ValueKey('settings_this_device'),
                   title: 'Remote access',
@@ -117,7 +121,7 @@ class SettingsDeviceTab extends StatelessWidget {
             key: 'photos',
             title: 'Photos on this device',
             icon: QuarkIcons.photo_library,
-            items: [?phoneBackup, ?photoCache],
+            items: demoMode ? const [] : [?phoneBackup, ?photoCache],
           ),
           (
             key: 'files',
@@ -125,7 +129,7 @@ class SettingsDeviceTab extends StatelessWidget {
                 ? 'Files on your computers'
                 : 'Files on this computer',
             icon: QuarkIcons.folder,
-            items: [?computerBackup, ?computerStatus],
+            items: demoMode ? const [] : [?computerBackup, ?computerStatus],
           ),
           (
             key: 'app',
@@ -153,7 +157,7 @@ class SettingsDeviceTab extends StatelessWidget {
               SettingsRow.toggle(
                 title: const Text('Demo mode'),
                 subtitle: const Text(
-                  'Use sample photos instead of your library.',
+                  'Look around with sample data. Your Quark is left alone.',
                 ),
                 value: demoMode,
                 onChanged: onDemoModeChanged,

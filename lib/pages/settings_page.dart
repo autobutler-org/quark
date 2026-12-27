@@ -385,7 +385,9 @@ class _SettingsPageState extends State<SettingsPage> {
     List<FlutterPackage>? nextFlutterSbom;
     final errors = <String>[];
 
-    if (AppSettings.instance.activeHost != null) {
+    // The demo has no backend whose packages it could list (#5668).
+    final settings = AppSettings.instance;
+    if (settings.activeHost != null && !settings.demoMode.value) {
       try {
         nextGoSbom = await SbomService.getGoSbom();
         _noteReachability(null);

@@ -62,6 +62,7 @@ import 'package:quark/utils/startup_config.dart';
 import 'package:quark/utils/startup_trace.dart';
 import 'package:quark/widgets/jobs/job_finish_announcer.dart';
 import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
+import 'package:quark/widgets/layout/demo_mode_banner_host.dart';
 import 'package:quark/widgets/layout/dismiss_keyboard_on_tap_outside.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
 import 'package:quark/widgets/layout/startup_loader.dart';
@@ -371,42 +372,48 @@ class QuarkApp extends StatelessWidget {
                     controller: JobsController.instance,
                     messengerKey: rootScaffoldMessengerKey,
                     onNavigate: router.go,
-                    child: AppBarTrailingHost(
-                      jobs: JobsController.instance,
-                      uploads: UploadSessionsController.instance,
-                      connection: ConnectionController.instance,
-                      notifications: NotificationsController.instance,
-                      onNavigate: router.go,
-                      // Every page's bar, drawer and floating button reads this, so
-                      // the whole app mirrors from the one setting (#1812).
-                      child: QuarkHandedness(
-                        leftHanded: settings.leftHanded.value,
-                        // The mini player bar under every page (#4764).
-                        child: MusicPlayerBarHost(
-                          player: MusicPlayerController.instance,
-                          onOpen: (track) {
-                            final from = router
-                                .routerDelegate
-                                .currentConfiguration
-                                .uri
-                                .toString();
-                            final book =
-                                MusicPlayerController.instance.audiobook;
-                            router.go(
-                              book != null
-                                  ? AppRoutes.audiobookPath(
-                                      book.relPath,
-                                      serial: book.deviceSerial,
-                                      from: from,
-                                    )
-                                  : AppRoutes.viewFilePath(
-                                      track.relPath,
-                                      serial: track.serial,
-                                      from: from,
-                                    ),
-                            );
-                          },
-                          child: child ?? const SizedBox.shrink(),
+                    child: DemoModeBannerHost(
+                      onExit: () async {
+                        await settings.setDemoMode(false);
+                        router.go(AppRoutes.login);
+                      },
+                      child: AppBarTrailingHost(
+                        jobs: JobsController.instance,
+                        uploads: UploadSessionsController.instance,
+                        connection: ConnectionController.instance,
+                        notifications: NotificationsController.instance,
+                        onNavigate: router.go,
+                        // Every page's bar, drawer and floating button reads this, so
+                        // the whole app mirrors from the one setting (#1812).
+                        child: QuarkHandedness(
+                          leftHanded: settings.leftHanded.value,
+                          // The mini player bar under every page (#4764).
+                          child: MusicPlayerBarHost(
+                            player: MusicPlayerController.instance,
+                            onOpen: (track) {
+                              final from = router
+                                  .routerDelegate
+                                  .currentConfiguration
+                                  .uri
+                                  .toString();
+                              final book =
+                                  MusicPlayerController.instance.audiobook;
+                              router.go(
+                                book != null
+                                    ? AppRoutes.audiobookPath(
+                                        book.relPath,
+                                        serial: book.deviceSerial,
+                                        from: from,
+                                      )
+                                    : AppRoutes.viewFilePath(
+                                        track.relPath,
+                                        serial: track.serial,
+                                        from: from,
+                                      ),
+                              );
+                            },
+                            child: child ?? const SizedBox.shrink(),
+                          ),
                         ),
                       ),
                     ),

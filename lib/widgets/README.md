@@ -391,6 +391,10 @@ lib/widgets/
     connection_sheet_button.dart
                                 ConnectionIndicator that opens ConnectionSheet
                                 and navigates to Settings › Network
+    demo_mode_banner_host.dart  DemoModeBannerHost, the demo mode banner and its
+                                Exit demo over every page; reads AppSettings
+                                and wraps the app's navigator once, so it stays
+                                with `main`
     dismiss_keyboard_on_tap_outside.dart
                                 DismissKeyboardOnTapOutside, closes a phone's
                                 keyboard on a tap outside the focused field;
@@ -437,6 +441,8 @@ lib/widgets/
                                 `legacyRecovery` (#2784)
     host_switcher.dart          ActiveHostCard plus the inline HostManager,
                                 shared by the login and setup pages
+    try_demo_button.dart        TryDemoButton, starts demo mode from sign-in;
+                                not coupled, a candidate for the package
   document_viewer/
     document_viewer_body.dart   QuarkDocumentView fed from a
                                 DocumentViewerController; reads AppSettings

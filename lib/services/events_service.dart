@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/demo_quark.dart';
 import 'package:quark/utils/events_config.dart';
 import 'package:quark/services/ws_connect_stub.dart'
     if (dart.library.io) 'package:quark/services/ws_connect_io.dart';
@@ -271,6 +272,8 @@ class EventsService {
     if (_disposed) return;
     final host = activeBaseUrl;
     _connectedTo = host;
+    // The demo Quark sends no events, and demo mode opens no sockets (#5668).
+    if (host == demoHostAddress) return;
     if (host == null) {
       // No host configured — don't schedule reconnect; caller must call start()
       // again once a host is set (e.g. from AppSettings change listener).

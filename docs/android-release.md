@@ -499,8 +499,9 @@ tracked separately; the known outstanding items are:
 - [ ] **Public privacy policy URL** — the canonical policy lives in [`docs/privacy-policy.md`](./privacy-policy.md)
       and in-app at `/privacy` (**Settings > About > Privacy Policy**); publish the public URL on
       `quark.autobutler.org` and enter it in Play Console before submission.
-- [ ] **A reachable demo server** — the highest rejection risk, same as iOS. A reviewer has
-      no Quark device. Put the URL and credentials in the reviewer notes.
+- [x] **A demo for the reviewer** — a reviewer has no Quark device. **Try demo** on the
+      sign-in page opens the app on bundled samples with no network (JN-AUTH-026).
+- [ ] Point the reviewer notes at **Try demo**; no URL or credentials are needed.
 - [ ] **Closed testing requirement** — new developer accounts must run a closed test before
       production access is granted. This does not gate the internal track, but it can add
       weeks before public release.

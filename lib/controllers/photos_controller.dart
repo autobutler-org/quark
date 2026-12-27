@@ -455,11 +455,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   ///
   /// Every Quark-bound photo and album call is swapped for its
   /// [DemoPhotosService] stand-in, and the Quark's search is left out, so
-  /// nothing it shows comes from, or is asked of, a Quark. Device photos and uploads are left as they are. The
+  /// nothing it shows comes from, or is asked of, a Quark. The phone's own
+  /// photos stay out too, and with them the permission prompt (#5668). The
   /// samples get caches of their own, so they never show for the Quark.
   factory PhotosController.demo() => PhotosController(
     listCache: PhotosListCache(),
     albumsCache: AlbumsCache(),
+    loadDeviceAssets: () async => const [],
     getPhotos: DemoPhotosService.getPhotos,
     // Every sample counts as recent; none of it asks a Quark.
     getRecentPhotos:
