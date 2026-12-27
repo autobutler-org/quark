@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:quark/utils/chat_read_cache_storage.dart';
+import 'package:quark/utils/mac_keychain.dart';
 
 /// The chat read cache on native (#5430):
 /// `chat_cache/<sha256(host)[0..16]>/<userId>/<name>.bin` under the app's
@@ -37,9 +38,7 @@ class IoChatReadCacheStorage implements ChatReadCacheStorage {
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
-    mOptions: MacOsOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
+    mOptions: macKeychain,
   );
 
   static final RegExp _namePattern = RegExp(r'^[a-z]+_[0-9]+$');

@@ -41,6 +41,7 @@
     "internal/server/public",
     "ios",
     "linux",
+    "macos",
     "node_modules",
     "nix/packages/patches",
     "package-lock.json",

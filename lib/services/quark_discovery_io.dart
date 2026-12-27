@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/quark_discovery.dart';
 
-/// The native browser on iOS, Android and Linux, where bonsoir browses mDNS.
-/// Null elsewhere.
+/// The native browser on iOS, Android, Linux and macOS, where bonsoir browses
+/// mDNS. Null elsewhere.
 ///
 /// On Android, bonsoir holds the Wi-Fi multicast lock while it browses and
 /// merges `CHANGE_WIFI_MULTICAST_STATE` into the manifest itself.
@@ -16,9 +16,13 @@ import 'package:quark/services/quark_discovery.dart';
 /// addressed by its IP first, as on Android: `.local` names resolve only
 /// where nss-mdns is configured, and an address works everywhere.
 QuarkBrowser? get quarkBrowser =>
-    Platform.isIOS || Platform.isAndroid || Platform.isLinux
-    ? () => browseQuarks()
-    : null;
+    canBrowseForQuarks(Platform.operatingSystem) ? () => browseQuarks() : null;
+
+/// Whether the app browses for Quarks on [operatingSystem], named the way
+/// [Platform.operatingSystem] names it.
+@visibleForTesting
+bool canBrowseForQuarks(String operatingSystem) =>
+    const {'ios', 'android', 'linux', 'macos'}.contains(operatingSystem);
 
 /// Browses for Quarks through bonsoir and emits every one found so far.
 ///
@@ -54,12 +58,12 @@ Stream<List<HostEntry>> browseQuarks({
         return;
       case BonsoirDiscoveryServiceResolvedEvent(:final service) ||
           BonsoirDiscoveryServiceUpdatedEvent(:final service):
-        // iOS keeps addressing a Quark by its SRV target; Android and Linux
+        // iOS and macOS address a Quark by its SRV target; Android and Linux
         // by its IP address, since `.local` resolves on Linux only through
         // nss-mdns, which not every machine configures.
         final entry = discoveredQuark(
           name: service.name,
-          hosts: Platform.isIOS
+          hosts: Platform.isIOS || Platform.isMacOS
               ? [service.hostname, ...service.hostAddresses]
               : [...service.hostAddresses, service.hostname],
           port: service.port,

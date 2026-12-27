@@ -11,6 +11,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:quark/utils/mac_keychain.dart';
 
 /// The storage every sign-in item is read from and written to. A read also
 /// finds an item an earlier version stored as readable only while unlocked.
@@ -18,10 +19,13 @@ const FlutterSecureStorage signInStorage = FlutterSecureStorage(
   iOptions: IOSOptions(
     accessibility: KeychainAccessibility.first_unlock_this_device,
   ),
+  mOptions: macKeychain,
 );
 
 /// The level versions before #5602 wrote at.
-const FlutterSecureStorage _unlockedOnly = FlutterSecureStorage();
+const FlutterSecureStorage _unlockedOnly = FlutterSecureStorage(
+  mOptions: macKeychain,
+);
 
 /// Moves the items at [keys] to the level [signInStorage] writes at, and
 /// returns whether every one that exists is there now.

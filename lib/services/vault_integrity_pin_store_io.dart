@@ -9,6 +9,7 @@ import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore_io.dart';
 import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/services/vault_integrity_pin_store.dart';
+import 'package:quark/utils/mac_keychain.dart';
 
 /// Native implementation of [VaultIntegrityPinStore] (#3617, #3703).
 ///
@@ -31,7 +32,8 @@ class NativeVaultIntegrityPinStore implements VaultIntegrityPinStore {
   }) : _channel = channel,
        _isMobilePlatform =
            isMobilePlatform ?? (() => Platform.isIOS || Platform.isAndroid),
-       _secureStorage = secureStorage ?? const FlutterSecureStorage(),
+       _secureStorage =
+           secureStorage ?? const FlutterSecureStorage(mOptions: macKeychain),
        _fallbackDirectory = fallbackDirectory ?? _defaultFallbackDirectory;
 
   static const String _storageKeyPrefix = 'vault_head_';

@@ -158,6 +158,13 @@ void linuxBrowseTests() {
   Future<BonsoirDiscovery> noAvahi() async =>
       throw Exception('org.freedesktop.Avahi was not provided');
 
+  test('the app browses on every platform bonsoir is set up for', () {
+    for (final os in ['ios', 'android', 'linux', 'macos']) {
+      expect(canBrowseForQuarks(os), isTrue, reason: os);
+    }
+    expect(canBrowseForQuarks('windows'), isFalse);
+  });
+
   group('browseQuarks', () {
     test('a failed browse emits an empty list when failures are empty', () {
       expect(

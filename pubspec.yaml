@@ -71,7 +71,7 @@ dependencies:
   # (#4867) can build its pages with it.
   pdf: ^3.13.1
   flutter_svg: ^2.3.0
-  # mDNS browsing for `_quark._tcp` on iOS and Android (#2312).
+  # mDNS browsing for `_quark._tcp` on iOS, Android, Linux and macOS (#2312).
   bonsoir: ^7.1.5
   data_table:
     path: packages/data_table
@@ -177,6 +177,9 @@ flutter_launcher_icons:
   android: true
   ios: true
   web:
+    generate: true
+    image_path: assets/quark.png
+  macos:
     generate: true
     image_path: assets/quark.png
   image_path: assets/quark.png

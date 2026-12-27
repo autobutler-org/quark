@@ -147,6 +147,18 @@ and takes a few minutes; later builds reuse both.
 
 The run-time packages are listed under [Linux runtime dependencies](#linux-runtime-dependencies).
 
+macOS desktop, on a Mac with Xcode and CocoaPods (`make setup/cocoapods`):
+
+```bash
+gmake build/frontend/macos  # universal release app, build/macos/Build/Products/Release/quark.app
+flutter run -d macos        # or run it with hot reload
+```
+
+The app runs in the App Sandbox. It may reach the network, answer local connections, print, and open or save the files
+you pick, and nothing else: a feature that needs more needs an entitlement in both files under
+`macos/Runner/*.entitlements`. The build is signed to run on the Mac that made it. Remote access isn't in the
+macOS app yet (#5676), and neither is a store or `.dmg` release (#5680).
+
 ## Running Quark as a Linux desktop app
 
 `make install/frontend/linux` builds the release bundle for this machine's architecture and installs it for your

@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/utils/chat_outbox_storage.dart';
+import 'package:quark/utils/mac_keychain.dart';
 
 /// The durable chat outbox on native (#3702):
 /// `<applicationSupportDirectory>/chat/<sha256(host)[0..16]>/<userId>/outbox.bin`,
@@ -40,9 +41,7 @@ class IoChatOutboxStorage implements ChatOutboxStorage {
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
-    mOptions: MacOsOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
+    mOptions: macKeychain,
   );
 
   static final RegExp _attachmentIdPattern = RegExp(r'^[0-9a-f]{64}$');

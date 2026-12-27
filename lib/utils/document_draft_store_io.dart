@@ -10,6 +10,7 @@ import 'package:quark/services/document_draft_codec.dart';
 import 'package:quark/utils/backup_exclusion.dart' as backup_exclusion;
 import 'package:quark/utils/document_draft_config.dart';
 import 'package:quark/utils/document_draft_store.dart';
+import 'package:quark/utils/mac_keychain.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 /// Drafts on phones and desktops (#5390):
@@ -45,9 +46,7 @@ class IoDocumentDraftStore implements DocumentDraftStore {
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
-    mOptions: MacOsOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
+    mOptions: macKeychain,
   );
 
   static const _extension = '.draft';

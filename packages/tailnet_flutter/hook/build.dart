@@ -1,4 +1,4 @@
-// cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv mios miphoneos ndk rpath SDKROOT sysroot trimpath tsnetbridge
+// cspell:words aarch64 androideabi buildmode cgo CFLAGS dylib dynamiclib ffi GOARM headerpad iphoneos iphonesimulator isysroot ldflags lresolv macosx mios mmacosx miphoneos ndk rpath SDKROOT sysroot trimpath tsnetbridge
 
 /// Compiles the embedded tailnet library the iOS, Android, and Linux app loads
 /// (#1881, #4097).
@@ -157,12 +157,19 @@ Future<void> _buildStub(HookInput input, CodeConfig code, Uri out) async {
     );
   }
   // Xcode's toolchain clang has no default SDK, and the hook runner drops
-  // SDKROOT, so a macOS build names the SDK itself.
+  // SDKROOT, so a macOS build names the SDK itself. A release build runs this
+  // hook once per architecture and joins the results, so each names its own.
   final shared = code.targetOS == OS.macOS
       ? [
           '-dynamiclib',
+          '-arch',
+          _clangArch(code.targetArchitecture),
           '-isysroot',
-          await _xcrun(const ['--show-sdk-path']),
+          await _xcrun(const ['--sdk', 'macosx', '--show-sdk-path']),
+          '-mmacosx-version-min=${code.macOS.targetVersion}.0',
+          '-install_name',
+          '@rpath/${code.targetOS.dylibFileName(_name)}',
+          '-Wl,-headerpad_max_install_names',
         ]
       : const ['-shared', '-fPIC'];
   await _run(compiler, [
@@ -282,7 +289,7 @@ String _clangArch(Architecture arch) {
   if (arch == Architecture.arm64) return 'arm64';
   if (arch == Architecture.arm64e) return 'arm64e';
   if (arch == Architecture.x64) return 'x86_64';
-  throw UnsupportedError('No iOS architecture for ${arch.name}.');
+  throw UnsupportedError('No Apple architecture for ${arch.name}.');
 }
 
 String _androidTriple(Architecture arch) {

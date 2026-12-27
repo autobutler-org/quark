@@ -81,8 +81,13 @@ ios:
   - *flutter
   - ios/**
   - scripts/ios-ci-signing.bash
+macos:
+  - *flutter
+  - macos/**
 frontend:
   - *flutter
+  # test/macos_project_test.dart reads the macOS app's Info.plist and entitlements.
+  - macos/**
   - test/**
   - integration_test/**
   - test_driver/**
