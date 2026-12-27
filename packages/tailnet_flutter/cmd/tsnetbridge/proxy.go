@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -48,33 +51,58 @@ var (
 // shared, so without this layer a recording of today's traffic could be
 // decrypted once a large quantum computer exists.
 //
-// The certificate is not verified. The upstream's is self-signed for its LAN
-// name, and the dial already reaches it through WireGuard to the tailnet
-// address control vouches for, which is what authenticates the peer. This
-// layer's job is the post-quantum key exchange; a passive recorder cannot
-// break that whatever certificate is presented.
-// ponytail: no pin here; pass the app's pinned certificate (local_trust_pin_io.dart) through Start if WireGuard's peer authentication ever stops being enough.
-func tunnelTLS() *tls.Config {
-	return &tls.Config{
+// The upstream's certificate is self-signed for its LAN name, so no chain or
+// host name is checked. Instead the leaf must have the SHA-256 the app pinned
+// at home (#2721, #5655). WireGuard authenticates only the peer the control
+// server names, so without the pin a hostile control server could name a node
+// of its own and read the traffic. An empty certSHA256 checks nothing: the app
+// has no pin for an upstream whose certificate a public CA vouches for at home.
+//
+// VerifyPeerCertificate does not run on a resumed session. There are none
+// here: resuming needs a ClientSessionCache, which stays nil.
+func tunnelTLS(certSHA256 string) (*tls.Config, error) {
+	cfg := &tls.Config{
 		MinVersion:         tls.VersionTLS13,
 		CurvePreferences:   []tls.CurveID{tls.X25519MLKEM768},
 		InsecureSkipVerify: true,
 	}
+	if certSHA256 == "" {
+		return cfg, nil
+	}
+	want, err := hex.DecodeString(certSHA256)
+	if err != nil || len(want) != sha256.Size {
+		return nil, errors.New("certSha256 is not a SHA-256 in hex")
+	}
+	cfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+		if len(rawCerts) == 0 {
+			return errors.New("the upstream presented no certificate")
+		}
+		if got := sha256.Sum256(rawCerts[0]); !bytes.Equal(got[:], want) {
+			return errors.New("the upstream's certificate is not the pinned one")
+		}
+		return nil
+	}
+	return cfg, nil
 }
 
 // serveProxy listens on 127.0.0.1 and forwards each request to upstream over
-// dial. Response bodies are streamed with io.Copy. Nothing is buffered.
+// dial, holding an https upstream to certSHA256 as tunnelTLS says. Response
+// bodies are streamed with io.Copy. Nothing is buffered.
 //
 // Any app on the phone, and any web page in its browser, can open a socket to
 // 127.0.0.1. So the proxy only forwards a request that carries the token it
 // returns, which is new on every start and handed to the app alone, and whose
 // Host is exactly 127.0.0.1:<port>, which a page that points its own name at
 // 127.0.0.1 cannot send.
-func serveProxy(upstream string, dial DialFunc) (int, string, *http.Server, error) {
+func serveProxy(upstream, certSHA256 string, dial DialFunc) (int, string, *http.Server, error) {
 	if dial == nil {
 		return 0, "", nil, errors.New("dial is nil")
 	}
 	target, err := parseUpstream(upstream)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	tlsConfig, err := tunnelTLS(certSHA256)
 	if err != nil {
 		return 0, "", nil, err
 	}
@@ -93,7 +121,7 @@ func serveProxy(upstream string, dial DialFunc) (int, string, *http.Server, erro
 			defer cancel()
 			return dial(ctx, network, addr)
 		},
-		TLSClientConfig:       tunnelTLS(),
+		TLSClientConfig:       tlsConfig,
 		ResponseHeaderTimeout: responseHeaderTimeout,
 		DisableCompression:    true,
 		MaxIdleConnsPerHost:   8,

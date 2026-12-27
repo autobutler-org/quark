@@ -27,6 +27,39 @@ void main() {
     expect(_matches('hook/stub.c', r'^(?:int|void|char) \*?(\w+)\('), exported);
   });
 
+  test('every start takes the same arguments in Dart, Go and the stub', () {
+    // C has no arity check at link time: a missing argument reads garbage.
+    List<String> names(String path, String pattern) => [
+      for (final match in RegExp(
+        pattern,
+      ).allMatches(File(path).readAsStringSync()))
+        RegExp(r'\w+(?=\s*(?:,|$))')
+            .allMatches(match[1]!.replaceAll(' *C.char', ''))
+            .map((m) => m[0]!.replaceAll('_', '').toLowerCase())
+            .join(' '),
+    ];
+    final expected = 'stateDir controlUrl authKey hostname upstream certSha256'
+        .toLowerCase();
+    expect(
+      names(
+        'lib/services/embedded_tunnel_io.dart',
+        r'external int _start(?:Background)?\(([^)]*)\)',
+      ),
+      [expected, expected],
+    );
+    expect(
+      names(
+        'cmd/tsnetbridge/export.go',
+        r'func tailnet_start(?:_background)?\(([^)]*)\)',
+      ),
+      [expected, expected],
+    );
+    expect(
+      names('hook/stub.c', r'int tailnet_start(?:_background)?\(([^)]*)\)'),
+      [expected, expected],
+    );
+  });
+
   test('Dart and Go name the same proxy headers', () {
     const proxy = 'cmd/tsnetbridge/proxy.go';
     expect(_matches(proxy, r'^const TokenHeader = "([^"]+)"$'), {

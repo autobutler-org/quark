@@ -80,14 +80,14 @@ class ConnectionController extends ChangeNotifier {
         _appSaveSupportInfo,
     Listenable? activeHostChanges,
     Future<String?> Function(String upstream, {String host}) embeddedProxy =
-        EmbeddedTunnel.proxyUrl,
+        _appProxyUrl,
     bool? hasOnDeviceNode,
     Future<void> Function(String upstream, {String host}) warmEmbeddedTunnel =
-        EmbeddedTunnel.warm,
+        _appWarm,
     Future<void> Function({String host}) forgetEmbeddedTunnel =
         EmbeddedTunnel.forget,
     Future<String?> Function(String upstream, {String host}) backgroundProxy =
-        EmbeddedTunnel.backgroundProxyUrl,
+        _appBackgroundProxyUrl,
     Future<void> Function() stopBackgroundTunnel =
         EmbeddedTunnel.stopBackground,
     Future<void> Function() reconnectEmbeddedTunnel = EmbeddedTunnel.reconnect,
@@ -116,7 +116,7 @@ class ConnectionController extends ChangeNotifier {
           String host,
         })
         enroll =
-        EmbeddedTunnel.enroll,
+        _appEnroll,
     Future<TunnelStatus?> Function() nodeStatus = _appNodeStatus,
     DateTime Function() now = DateTime.now,
   }) : _probe = probe,
@@ -1140,6 +1140,40 @@ class ConnectionController extends ChangeNotifier {
       AppSettings.instance.sessionToken == null
       ? null
       : RemoteAccessService.getStatus();
+
+  // The node holds the Quark to the certificate this app trusts it by at home,
+  // whichever control server the tailnet uses (#5655).
+
+  static String _pinFor(String host) =>
+      AppSettings.instance.tunnelCertificateFor(host);
+
+  static Future<String?> _appProxyUrl(String upstream, {String host = ''}) =>
+      EmbeddedTunnel.proxyUrl(upstream, certSha256: _pinFor(host), host: host);
+
+  static Future<String?> _appBackgroundProxyUrl(
+    String upstream, {
+    String host = '',
+  }) => EmbeddedTunnel.backgroundProxyUrl(
+    upstream,
+    certSha256: _pinFor(host),
+    host: host,
+  );
+
+  static Future<void> _appWarm(String upstream, {String host = ''}) =>
+      EmbeddedTunnel.warm(upstream, certSha256: _pinFor(host), host: host);
+
+  static Future<void> _appEnroll({
+    required String controlUrl,
+    required String authKey,
+    required String upstream,
+    String host = '',
+  }) => EmbeddedTunnel.enroll(
+    controlUrl: controlUrl,
+    authKey: authKey,
+    upstream: upstream,
+    certSha256: _pinFor(host),
+    host: host,
+  );
 
   static Future<void> _appSaveRemoteAddress(
     String hostAddress,

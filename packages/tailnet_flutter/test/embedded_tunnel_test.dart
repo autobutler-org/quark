@@ -10,15 +10,24 @@ void main() {
   test('the stub never starts a node', () async {
     expect(tunnelIsSupported, isFalse);
     expect(
-      await tunnelProxyUrl('http://100.64.0.1', host: 'https://quark-a.local'),
+      await tunnelProxyUrl(
+        'http://100.64.0.1',
+        certSha256: '',
+        host: 'https://quark-a.local',
+      ),
       isNull,
     );
-    await tunnelWarm('http://100.64.0.1', host: 'https://quark-a.local');
-    await tunnelWarm('');
+    await tunnelWarm(
+      'http://100.64.0.1',
+      certSha256: '',
+      host: 'https://quark-a.local',
+    );
+    await tunnelWarm('', certSha256: '');
     await tunnelEnroll(
       controlUrl: 'https://control.example',
       authKey: 'tskey-auth-test',
       upstream: 'http://100.64.0.1',
+      certSha256: '',
       host: 'https://quark-a.local',
     );
     await tunnelForget(host: 'https://quark-a.local');
@@ -104,18 +113,21 @@ void main() {
       expect(
         await EmbeddedTunnel.proxyUrl(
           'http://100.64.0.1',
+          certSha256: '',
           host: 'https://quark-a.local',
         ),
         isNull,
       );
       await EmbeddedTunnel.warm(
         'http://100.64.0.1',
+        certSha256: '',
         host: 'https://quark-a.local',
       );
       await EmbeddedTunnel.enroll(
         controlUrl: 'https://control.example',
         authKey: 'tskey-auth-test',
         upstream: 'http://100.64.0.1',
+        certSha256: '',
         host: 'https://quark-a.local',
       );
       await EmbeddedTunnel.forget(host: 'https://quark-a.local');
@@ -131,11 +143,13 @@ void main() {
       await EmbeddedTunnel.forget(host: 'https://quark-a.local');
       await EmbeddedTunnel.warm(
         'http://100.64.0.1',
+        certSha256: '',
         host: 'https://quark-a.local',
       );
       expect(
         await EmbeddedTunnel.proxyUrl(
           'http://100.64.0.1',
+          certSha256: '',
           host: 'https://quark-a.local',
         ),
         isNull,

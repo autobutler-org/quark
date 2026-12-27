@@ -52,6 +52,9 @@ type Config struct {
 	AuthKey    string
 	Hostname   string
 	Upstream   string
+	// CertSHA256 is the hex SHA-256 of the certificate, in DER, an https
+	// upstream must present. Empty accepts any certificate.
+	CertSHA256 string
 	Dial       DialFunc
 	// Background marks a node a background run starts for itself.
 	Background bool
@@ -141,7 +144,7 @@ func Start(cfg Config) (int, string, error) {
 	var p int
 	var tok string
 	if err == nil {
-		p, tok, srv, err = serveProxy(cfg.Upstream, dial)
+		p, tok, srv, err = serveProxy(cfg.Upstream, cfg.CertSHA256, dial)
 	}
 
 	mu.Lock()

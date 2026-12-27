@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -14,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -212,6 +215,69 @@ func TestProxy_HTTPSUpstreamNegotiatesPostQuantumTLS(t *testing.T) {
 				t.Fatalf("dialed %q", dialed)
 			}
 		})
+	}
+}
+
+// TestProxy_PinsUpstreamCertificate verifies an https upstream is reached only
+// when its leaf certificate has the pinned SHA-256, whichever control server
+// named the peer, and that a refused one never sees the request (#5655).
+func TestProxy_PinsUpstreamCertificate(t *testing.T) {
+	var served atomic.Int32
+	backend := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		served.Add(1)
+	}))
+	t.Cleanup(backend.Close)
+	sum := sha256.Sum256(backend.Certificate().Raw)
+	pinned := hex.EncodeToString(sum[:])
+	other := sha256.Sum256([]byte("another certificate"))
+
+	for _, control := range []string{"https://quark.ts.autobutler.org", "https://headscale.example"} {
+		for _, tc := range []struct {
+			name, pin   string
+			status      int
+			unavailable string
+			served      int32
+		}{
+			{"pinned", pinned, http.StatusOK, "", 1},
+			{"pinned in upper case", strings.ToUpper(pinned), http.StatusOK, "", 1},
+			{"mismatched", hex.EncodeToString(other[:]), http.StatusBadGateway, "unreachable", 0},
+			{"no pin", "", http.StatusOK, "", 1},
+		} {
+			t.Run(control+"/"+tc.name, func(t *testing.T) {
+				served.Store(0)
+				port, token, err := Start(Config{
+					ControlURL: control,
+					Upstream:   "https://100.64.0.8",
+					CertSHA256: tc.pin,
+					Dial: func(context.Context, string, string) (net.Conn, error) {
+						return net.Dial("tcp", backend.Listener.Addr().String())
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = Stop() })
+				resp, _ := proxyGet(t, port, token)
+				if resp.StatusCode != tc.status || resp.Header.Get(UnavailableHeader) != tc.unavailable {
+					t.Fatalf("status = %d, unavailable = %q", resp.StatusCode, resp.Header.Get(UnavailableHeader))
+				}
+				if got := served.Load(); got != tc.served {
+					t.Fatalf("upstream served %d requests, want %d", got, tc.served)
+				}
+			})
+		}
+	}
+}
+
+// TestStart_RejectsMalformedPin verifies a pin that is not a SHA-256 fails the
+// start instead of leaving the upstream unchecked (#5655).
+func TestStart_RejectsMalformedPin(t *testing.T) {
+	dial := func(context.Context, string, string) (net.Conn, error) { return nil, net.ErrClosed }
+	for _, pin := range []string{"nope", "abcd", strings.Repeat("a1", 33)} {
+		if _, _, err := Start(Config{Upstream: "https://100.64.0.8", CertSHA256: pin, Dial: dial}); err == nil {
+			_ = Stop()
+			t.Errorf("Start accepted the pin %q", pin)
+		}
 	}
 }
 

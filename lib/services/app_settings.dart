@@ -1771,6 +1771,15 @@ class AppSettings {
   String? forgottenCertificateFor(String? hostAddress) =>
       _forgottenCertificates.value[_certificateKeyOf(hostAddress)];
 
+  /// The SHA-256 the Quark at [hostAddress] must present inside the tunnel
+  /// (#5655), or empty when it never had a pin. After [forgetCertificate] the
+  /// old pin still holds there until [confirmCertificate], so forgetting it
+  /// never leaves the tunnel unchecked.
+  String tunnelCertificateFor(String hostAddress) =>
+      pinnedCertificateFor(hostAddress) ??
+      forgottenCertificateFor(hostAddress) ??
+      '';
+
   /// The SHA-256 of the certificate the forgotten Quark at [hostAddress]
   /// presented, refused until [confirmCertificate].
   String? pendingCertificateFor(String? hostAddress) =>

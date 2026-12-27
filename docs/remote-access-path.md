@@ -130,10 +130,14 @@ These do not need measuring. They explain why a relayed path is likely and why i
 - **TLS runs inside the tunnel.** The Quark reports its remote address as `https://<tailnet IP>:<HTTPS
   port>`, and the app's bridge reaches that listener with TLS 1.3 and only the hybrid X25519MLKEM768 key
   exchange (#5245). The WireGuard handshake is X25519 alone, so without this layer a recording taken on a
-  shared relay could be decrypted once a large quantum computer exists. The bridge does not verify the
-  self-signed certificate: WireGuard already authenticates the peer, and this layer is there for the key
-  exchange. It costs CPU on the ODROID but adds no network round trip, and the request timings above
-  include it. A Quark in plain-HTTP mode (`--insecure`) reports `http://` and gets no second layer.
+  shared relay could be decrypted once a large quantum computer exists. The bridge accepts only
+  the certificate the app pinned at home (`tunnelTLS` in `cmd/tsnetbridge/proxy.go`, #5655), on the default
+  control server and on a custom one, so a hostile control server cannot put its own node in the Quark's
+  place. After the Quark's certificate changes, remote access stops until the user picks **Forget
+  certificate** at home and trusts the new one. A Quark whose certificate a public CA vouches for at home has
+  no pin, and its certificate is not checked in the tunnel. TLS costs CPU on the ODROID but adds no network
+  round trip, and the request timings above include it. A Quark in plain-HTTP mode (`--insecure`) reports
+  `http://` and gets no second layer.
 
 ## Recommendation
 

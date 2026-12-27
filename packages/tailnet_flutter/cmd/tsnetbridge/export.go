@@ -13,8 +13,8 @@ func goString(p *C.char) string {
 }
 
 //export tailnet_start
-func tailnet_start(stateDir, controlURL, authKey, hostname, upstream *C.char) C.int {
-	return start(false, stateDir, controlURL, authKey, hostname, upstream)
+func tailnet_start(stateDir, controlURL, authKey, hostname, upstream, certSha256 *C.char) C.int {
+	return start(false, stateDir, controlURL, authKey, hostname, upstream, certSha256)
 }
 
 // tailnet_start_background is tailnet_start for a background run (#5566). The
@@ -22,17 +22,18 @@ func tailnet_start(stateDir, controlURL, authKey, hostname, upstream *C.char) C.
 // tailnet_stop_background ends it.
 //
 //export tailnet_start_background
-func tailnet_start_background(stateDir, controlURL, authKey, hostname, upstream *C.char) C.int {
-	return start(true, stateDir, controlURL, authKey, hostname, upstream)
+func tailnet_start_background(stateDir, controlURL, authKey, hostname, upstream, certSha256 *C.char) C.int {
+	return start(true, stateDir, controlURL, authKey, hostname, upstream, certSha256)
 }
 
-func start(background bool, stateDir, controlURL, authKey, hostname, upstream *C.char) C.int {
+func start(background bool, stateDir, controlURL, authKey, hostname, upstream, certSha256 *C.char) C.int {
 	port, _, err := Start(Config{
 		StateDir:   goString(stateDir),
 		ControlURL: goString(controlURL),
 		AuthKey:    goString(authKey),
 		Hostname:   goString(hostname),
 		Upstream:   goString(upstream),
+		CertSHA256: goString(certSha256),
 		Background: background,
 	})
 	if err != nil {

@@ -151,6 +151,22 @@ void main() {
           as Map<String, dynamic>;
     }
 
+    test('the tunnel is held to the pin, and to the old one until a new '
+        'certificate is trusted', () async {
+      await load();
+      expect(settings.tunnelCertificateFor(home), isEmpty);
+
+      settings.trustCertificate(home, first);
+      expect(settings.tunnelCertificateFor(home), first);
+
+      await settings.forgetCertificate(home);
+      settings.trustCertificate(home, other);
+      expect(settings.tunnelCertificateFor(home), first);
+
+      await settings.confirmCertificate(home);
+      expect(settings.tunnelCertificateFor(home), other);
+    });
+
     test('the first certificate a saved Quark presents is pinned', () async {
       await load();
       expect(settings.hasCertificateFor(home), isFalse);

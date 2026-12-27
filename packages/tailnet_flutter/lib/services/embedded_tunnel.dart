@@ -133,8 +133,17 @@ abstract final class EmbeddedTunnel {
   /// node or the phone has not paired with [host] yet.
   ///
   /// [ConnectionController] probes this instead of the upstream's tailnet address.
-  static Future<String?> proxyUrl(String upstream, {String host = ''}) =>
-      impl.tunnelProxyUrl(upstream, host: host);
+  ///
+  /// [certSha256] is the hex SHA-256 of the certificate an https [upstream]
+  /// must present inside the tunnel; the proxy answers for any other with
+  /// [tunnelUnavailableHeader] (#5655). It is saved with the node, and a new
+  /// one restarts the node. Empty keeps the one saved, so a pin the caller no
+  /// longer has is still enforced.
+  static Future<String?> proxyUrl(
+    String upstream, {
+    required String certSha256,
+    String host = '',
+  }) => impl.tunnelProxyUrl(upstream, certSha256: certSha256, host: host);
 
   /// [proxyUrl] for a background run (#5566): the node it starts lasts until
   /// [stopBackground], or until the app starts its own.
@@ -142,8 +151,13 @@ abstract final class EmbeddedTunnel {
   /// A node the app already has running in this process is used as it is.
   static Future<String?> backgroundProxyUrl(
     String upstream, {
+    required String certSha256,
     String host = '',
-  }) => impl.tunnelBackgroundProxyUrl(upstream, host: host);
+  }) => impl.tunnelBackgroundProxyUrl(
+    upstream,
+    certSha256: certSha256,
+    host: host,
+  );
 
   /// Ends what [backgroundProxyUrl] started, even while it is still
   /// connecting, and completes once that node is gone. Never stops a node the
@@ -160,9 +174,13 @@ abstract final class EmbeddedTunnel {
   /// Called while the phone can still reach the upstream at home. An empty
   /// [upstream] stops the running node: remote access is off, this phone
   /// has paused it, or the active host changed. The first enrollment is
-  /// [enroll]. This does not ask the upstream for a key.
-  static Future<void> warm(String upstream, {String host = ''}) =>
-      impl.tunnelWarm(upstream, host: host);
+  /// [enroll]. This does not ask the upstream for a key. [certSha256] is as in
+  /// [proxyUrl].
+  static Future<void> warm(
+    String upstream, {
+    required String certSha256,
+    String host = '',
+  }) => impl.tunnelWarm(upstream, certSha256: certSha256, host: host);
 
   /// Joins the tailnet for [host] with a freshly issued key and starts the
   /// proxy.
@@ -170,16 +188,20 @@ abstract final class EmbeddedTunnel {
   /// [authKey] is single-use. Later starts go through [warm] with an empty
   /// key and the state this call leaves on disk. A node already running is
   /// stopped first, and a node that does not start throws, so the caller
-  /// never keeps a pairing it cannot connect with (#3776).
+  /// never keeps a pairing it cannot connect with (#3776). [certSha256] is as
+  /// in [proxyUrl], except that empty drops a saved one: this is a new
+  /// pairing, and the upstream's certificate is not pinned.
   static Future<void> enroll({
     required String controlUrl,
     required String authKey,
     required String upstream,
+    required String certSha256,
     String host = '',
   }) => impl.tunnelEnroll(
     controlUrl: controlUrl,
     authKey: authKey,
     upstream: upstream,
+    certSha256: certSha256,
     host: host,
   );
 
