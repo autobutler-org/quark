@@ -31,7 +31,7 @@ jobs:
   changes:
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     permissions:
       contents: read
       pull-requests: read
@@ -59,7 +59,7 @@ jobs:
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     services:
       postgres:
         image: postgres:19
@@ -139,7 +139,7 @@ jobs:
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     services:
       postgres:
         image: postgres:19
@@ -197,7 +197,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     steps:
       - name: Check every race shard passed
         run: |
@@ -213,7 +213,7 @@ jobs:
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     timeout-minutes: 60
     services:
       # The image major, user, password, database and port compose.yaml gives a developer,
@@ -281,7 +281,7 @@ jobs:
     # errand: group errand, label errand-x64-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     timeout-minutes: 60
     services:
       # The same database test-postgres gets; keep the two in step with compose.yaml.
@@ -347,7 +347,7 @@ jobs:
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     timeout-minutes: 60
     services:
       postgres:
@@ -395,7 +395,7 @@ jobs:
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     timeout-minutes: 60
     steps:
       - name: Checkout code
@@ -431,7 +431,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-backend
     steps:
       - name: Check every backend suite passed
         run: |
@@ -446,7 +446,7 @@ jobs:
     # errand: group errand, label errand-arm-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-frontend
     # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
     timeout-minutes: 60
@@ -507,7 +507,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on:
       group: errand
-      labels: errand-x64-quark-full
+      labels: errand-x64-quark-frontend
     steps:
       - name: Check every suite passed
         run: |
