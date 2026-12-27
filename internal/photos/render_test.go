@@ -1,5 +1,7 @@
 package photos_test
 
+// cspell:ignore Mallocs
+
 import (
 	"bytes"
 	"encoding/binary"
@@ -7,14 +9,12 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/bep/imagemeta"
@@ -409,33 +409,26 @@ func TestRenderHighAspectRatio(t *testing.T) {
 	}
 }
 
-// heapSampler records the most heap in use while a render runs.
-type heapSampler struct {
-	mu   sync.Mutex
-	peak uint64
-}
-
-func (s *heapSampler) sample() {
+// largeAllocBytes is every byte allocated so far in objects too large for
+// MemStats.BySize, whether or not they have been collected since.
+func largeAllocBytes() uint64 {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	s.mu.Lock()
-	s.peak = max(s.peak, m.HeapAlloc)
-	s.mu.Unlock()
+	large := m.TotalAlloc
+	for _, class := range m.BySize {
+		large -= uint64(class.Size) * class.Mallocs
+	}
+	return large
 }
 
-func (s *heapSampler) Write(p []byte) (int, error) {
-	s.sample()
-	return len(p), nil
-}
-
-// renderHeapLimit is what exporting a 64 MP JPEG may add to the heap: its
-// decode (92 MiB of 4:2:0 YCbCr), the box-reduced copy (27 MiB) and the
-// Lanczos pass's scratch, with room for the encoder. It measures about
-// 130 MiB, well under the 256 MiB a full-size RGBA copy alone would cost.
-const renderHeapLimit = 160 << 20
+// renderLargeAllocLimit is what exporting a 64 MP JPEG may allocate in large
+// buffers: its decode (92 MiB of 4:2:0 YCbCr), the box-reduced copy (27 MiB)
+// and the Lanczos pass's scratch and result. It measures 155 MiB, and a second
+// full-size copy would add at least the decode's 92 MiB.
+const renderLargeAllocLimit = 200 << 20
 
 // A 64 MP photo, the most a decode admits, exports to 2048 px within
-// renderHeapLimit, like #1705's 4 GiB zip.
+// renderLargeAllocLimit, like #1705's 4 GiB zip.
 func TestRenderLargePhotoHeap(t *testing.T) {
 	if testing.Short() {
 		t.Skip("encodes a 64 MP photo")
@@ -463,45 +456,24 @@ func TestRenderLargePhotoHeap(t *testing.T) {
 	}
 	defer file.Close()
 
-	// The server runs under a memory limit (memutil), which collects garbage
-	// as the heap nears it, so what bounds a device is the live heap. A low
-	// GOGC makes the sampled heap track the live heap the same way, instead
-	// of the twice-live the default lets garbage reach.
-	defer debug.SetGCPercent(debug.SetGCPercent(10))
-	runtime.GC()
-	var before runtime.MemStats
-	runtime.ReadMemStats(&before)
-	sampler := &heapSampler{}
-	done := make(chan struct{})
-	var sampling sync.WaitGroup
-	sampling.Go(func() {
-		tick := time.NewTicker(5 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-tick.C:
-				sampler.sample()
-			}
-		}
-	})
+	// Counting what is allocated, rather than sampling the heap, gives the same
+	// answer however far behind the collector is (#5721). The total bounds the
+	// buffers that can be live at once. Small objects are left out: reading a
+	// pixel through image.Image allocates its color, which is garbage at once
+	// and adds up to more than the photo.
+	before := largeAllocBytes()
 	result, err := photos.Render(photos.RenderParams{
-		Src: file, Format: photos.RenderJPEG, LongEdge: 2048, Dst: sampler, Metadata: photos.MetadataKeepAll,
+		Src: file, Format: photos.RenderJPEG, LongEdge: 2048, Dst: io.Discard, Metadata: photos.MetadataKeepAll,
 	})
-	// A tick already past the select can still be sampling; wait it out
-	// before reading the peak.
-	close(done)
-	sampling.Wait()
+	allocated := largeAllocBytes() - before
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.Width != 2048 || result.Height != 2048 {
 		t.Fatalf("rendered %d × %d, want 2048 × 2048", result.Width, result.Height)
 	}
-	grew := int64(sampler.peak) - int64(before.HeapAlloc)
-	t.Logf("heap grew %d MiB", grew>>20)
-	if grew > renderHeapLimit {
-		t.Fatalf("heap grew %d MiB, over %d MiB", grew>>20, renderHeapLimit>>20)
+	t.Logf("allocated %d MiB in large buffers", allocated>>20)
+	if allocated > renderLargeAllocLimit {
+		t.Fatalf("allocated %d MiB in large buffers, over %d MiB", allocated>>20, renderLargeAllocLimit>>20)
 	}
 }
