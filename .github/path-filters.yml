@@ -93,6 +93,8 @@ macos:
   - go.mod
   # build/frontend/macos ends with this check.
   - scripts/check-macos-app.bash
+  - scripts/check-macos-package.bash
+  - scripts/macos-package.bash
 frontend:
   - *flutter
   # test/macos_project_test.dart reads the macOS app's Info.plist and entitlements.
