@@ -1,4 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/widgets/image_viewer/photo_pull.dart';
+import 'package:quark/widgets/image_viewer/viewer_backdrop.dart';
+import 'package:quark/widgets/image_viewer/viewer_chrome.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
@@ -14,6 +18,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// A false [showBar] leaves the bar out, so [body] fills the screen; the PDF
 /// reader hides it while the reader reads (#4902).
+///
+/// With a [pull], the bar and the page behind [body] fade as a swipe down
+/// takes the content away, as the photo viewer's do (#5729).
 class FileViewerChrome extends StatelessWidget {
   /// Creates the chrome around [body] for the file called [name].
   const FileViewerChrome({
@@ -23,6 +30,7 @@ class FileViewerChrome extends StatelessWidget {
     this.actions = const [],
     this.hasDownloadAction = false,
     this.showBar = true,
+    this.pull,
     super.key,
   });
 
@@ -40,6 +48,10 @@ class FileViewerChrome extends StatelessWidget {
 
   /// Whether the bar shows.
   final bool showBar;
+
+  /// How far a swipe down has pulled the content in [body]; null when it
+  /// cannot be pulled. Split view keeps its header either way.
+  final ValueListenable<PhotoPull>? pull;
 
   /// The page's content.
   final Widget body;
@@ -63,21 +75,37 @@ class FileViewerChrome extends StatelessWidget {
     }
 
     final onClose = this.onClose;
-    return Scaffold(
+    final pull = this.pull;
+    final bar = ChromeAppBar(
+      leading: onClose == null ? null : BackButton(onPressed: onClose),
+      title: Text(name),
+      actions: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: QuarkTokens.of(context).spacingSm,
+          children: actions,
+        ),
+      ],
+    );
+    final scaffold = Scaffold(
+      backgroundColor: pull == null ? null : Colors.transparent,
       appBar: !showBar
           ? null
-          : ChromeAppBar(
-              leading: onClose == null ? null : BackButton(onPressed: onClose),
-              title: Text(name),
-              actions: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: QuarkTokens.of(context).spacingSm,
-                  children: actions,
-                ),
-              ],
-            ),
+          : pull == null
+          ? bar
+          : ViewerChrome(hidden: false, pull: pull, child: bar),
       body: body,
+    );
+    if (pull == null) return scaffold;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ViewerBackdrop(
+          pull: pull,
+          color: Theme.of(context).scaffoldBackgroundColor,
+        ),
+        scaffold,
+      ],
     );
   }
 }

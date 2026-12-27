@@ -354,11 +354,16 @@ JN-FB-013).
 **Steps:**
 
 1. Tap the video file in the file browser.
+2. On a phone or tablet, swipe down on the picture.
 
 **Expected result:**
 
 - Video viewer opens (`VideoViewerPage`).
 - Video is playable.
+- The swipe takes the picture with the finger and closes the viewer, or springs home, as an image does (JN-FB-015),
+  and the video stops, as with the back button. A drag that starts on the player's controls does not, nor does a mouse
+  drag, nor any swipe while trimming or editing (#5729).
+- In full screen the same swipe leaves full screen, and the video plays on in the viewer.
 
 ---
 

@@ -6,6 +6,8 @@ import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
+import 'package:quark/widgets/image_viewer/photo_pull.dart';
+import 'package:quark/widgets/layout/pull_to_dismiss.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/controllers/trim_controller.dart';
@@ -34,6 +36,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// beside the video on the seek bar and lists them, and, given
 /// [onPlayNext], counts down to the next episode in the last seconds of one
 /// in a TV library and plays it unless the user cancels (#4711).
+///
+/// A swipe down closes it the way its back button does, with the photo
+/// viewer's pull (#5729). Not in the split view, nor while trimming or
+/// editing, where a stray swipe would lose the work.
 class VideoViewerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -149,6 +155,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   bool _savingFrame = false;
   // The RepaintBoundary around the video, which Save frame captures.
   final _frameKey = GlobalKey();
+  // How far a swipe down has pulled the video, for the bar to fade with.
+  final _pull = ValueNotifier<PhotoPull>(photoAtRest);
   bool _trimMode = false;
   // The clip being saved, whose progress and Cancel replace the bar's
   // actions until its job ends.
@@ -229,6 +237,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     final failure = _playbackFailure(opened: opened);
     if (identical(_controller, controller)) _controller = null;
     if (identical(_proxy, proxy)) _proxy = null;
+    // The player goes, and with it any pull under way.
+    _pull.value = photoAtRest;
     setState(() {
       _loading = false;
       _errorMessage = failure.message;
@@ -321,6 +331,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   Future<void> _reloadVideoStream() async {
     if (!mounted) return;
     _mediaReloads++;
+    _pull.value = photoAtRest;
     final oldController = _controller;
     final oldProxy = _proxy;
     _controller = null;
@@ -479,11 +490,18 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     _proxy = null;
     // The job goes on without the viewer; its toast is the app's.
     _trim.dispose();
+    _pull.dispose();
     super.dispose();
   }
 
   void _onTrimChanged() {
     if (mounted) setState(() {});
+  }
+
+  /// Leaves the way the bar's back button does.
+  void _close() {
+    final onClose = widget.onClose;
+    onClose != null ? onClose() : Navigator.of(context).maybePop();
   }
 
   Future<void> _openFullscreen() async {
@@ -770,6 +788,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     final videoEdit = _videoEdit;
     final isEditingVideo = videoEdit?.isEditing == true;
     final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
+    final onSwipeDown = embedded || isEditingVideo || _trimMode ? null : _close;
     // A text button is drawn in the content's accent, which the chrome is not
     // a surface for (#2740).
     final tokens = QuarkTokens.of(context);
@@ -799,6 +818,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
             cropMode: isEditingVideo && videoEdit!.tool == VideoEditTool.crop,
             cropAspect: videoEdit?.cropAspect ?? VideoCropAspect.free,
             onCropChanged: videoEdit?.setCrop,
+            onSwipeDown: onSwipeDown,
+            pull: _pull,
           );
 
     return PopScope(
@@ -810,6 +831,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       },
       child: FileViewerChrome(
         name: widget.name,
+        pull: _pull,
         onClose: isEditingVideo ? _cancelEditMode : widget.onClose,
         actions: [
           if (_trim.isBusy)
@@ -909,28 +931,41 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
             ),
         ],
         body: _loading
-            ? const Center(child: QuarkLoader())
+            ? PullToDismiss(
+                onSwipeDown: onSwipeDown,
+                // Something to take hold of beside the loader.
+                child: const ColoredBox(
+                  color: Colors.transparent,
+                  child: Center(child: QuarkLoader()),
+                ),
+              )
             : _errorMessage != null
-            ? Center(
-                child: EmptyStateWidget(
-                  icon: _isUnsupportedFormat
-                      ? QuarkIcons.video_file_outlined
-                      : QuarkIcons.error_outline,
-                  headline: _errorMessage!,
-                  action: _isUnsupportedFormat && !widget.readOnly
-                      ? FilledButton.icon(
-                          onPressed: _downloading ? null : _downloadVideo,
-                          icon: _downloading
-                              ? const QuarkLoader(size: 16)
-                              : const Icon(
-                                  QuarkIcons.download_outlined,
-                                  size: 16,
-                                ),
-                          label: Text(
-                            _downloading ? 'Downloading…' : 'Download',
-                          ),
-                        )
-                      : null,
+            ? PullToDismiss(
+                onSwipeDown: onSwipeDown,
+                child: ColoredBox(
+                  color: Colors.transparent,
+                  child: Center(
+                    child: EmptyStateWidget(
+                      icon: _isUnsupportedFormat
+                          ? QuarkIcons.video_file_outlined
+                          : QuarkIcons.error_outline,
+                      headline: _errorMessage!,
+                      action: _isUnsupportedFormat && !widget.readOnly
+                          ? FilledButton.icon(
+                              onPressed: _downloading ? null : _downloadVideo,
+                              icon: _downloading
+                                  ? const QuarkLoader(size: 16)
+                                  : const Icon(
+                                      QuarkIcons.download_outlined,
+                                      size: 16,
+                                    ),
+                              label: Text(
+                                _downloading ? 'Downloading…' : 'Download',
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
                 ),
               )
             : controller != null && isEditingVideo

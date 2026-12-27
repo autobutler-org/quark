@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/controllers/up_next_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
+import 'package:quark/widgets/image_viewer/photo_pull.dart';
 import 'package:quark/widgets/video_viewer/video_surface_with_controls.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show VideoCropAspect, VideoCropRect, VideoPlaybackEdits;
@@ -47,6 +48,12 @@ class InlineVideoPlayer extends StatelessWidget {
   /// Passed to [VideoSurfaceWithControls.onCropChanged].
   final ValueChanged<VideoCropRect>? onCropChanged;
 
+  /// Passed to [VideoSurfaceWithControls.onSwipeDown].
+  final VoidCallback? onSwipeDown;
+
+  /// Passed to [VideoSurfaceWithControls.pull].
+  final ValueNotifier<PhotoPull>? pull;
+
   const InlineVideoPlayer({
     super.key,
     required this.controller,
@@ -66,6 +73,8 @@ class InlineVideoPlayer extends StatelessWidget {
     this.cropMode = false,
     this.cropAspect = VideoCropAspect.free,
     this.onCropChanged,
+    this.onSwipeDown,
+    this.pull,
   });
 
   @override
@@ -91,6 +100,8 @@ class InlineVideoPlayer extends StatelessWidget {
         cropMode: cropMode,
         cropAspect: cropAspect,
         onCropChanged: onCropChanged,
+        onSwipeDown: onSwipeDown,
+        pull: pull,
       ),
     );
   }

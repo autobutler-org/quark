@@ -75,8 +75,11 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<void> init() async {}
 
+  /// Every player disposed, by its id, in order.
+  final List<int> disposed = [];
+
   @override
-  Future<void> dispose(int playerId) async {}
+  Future<void> dispose(int playerId) async => disposed.add(playerId);
 
   @override
   Future<int?> createWithOptions(VideoCreationOptions options) async {
