@@ -1694,7 +1694,7 @@ Android phone that has not yet allowed Quark to show alerts.
 - In step 4 there is no alert: the channel is on screen.
 - In step 5 the menu lists **All messages**, **Mentions only** and **Muted** under **Alerts**, with the one in force
   ticked. Only `garden` alerts. `family` still counts its unread
-  message in the channel list.
+  message in the channel list, but lights no dot on **Chat** in the drawer; `garden`'s message does.
 - In step 6 there is no alert, and the settings section says in plain words that alerts arrive only while the app is
   open.
 - In step 7 only the second message alerts: **You were mentioned** with `#family` under it, and none of its text.

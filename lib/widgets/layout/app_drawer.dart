@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -43,6 +44,7 @@ class AppDrawer extends StatefulWidget {
   const AppDrawer({
     required this.activeSection,
     this.unread,
+    this.alerts,
     this.savePinnedApps,
     this.saveDrawerOrder,
     super.key,
@@ -53,6 +55,10 @@ class AppDrawer extends StatefulWidget {
 
   /// The unread counts to show instead of the app's; tests pass one.
   final ChatUnreadController? unread;
+
+  /// Which channels are muted, and so never light Chat's dot (#5641),
+  /// instead of the app's; tests pass one.
+  final ChatAlertsController? alerts;
 
   /// Saves updated pinned app ids instead of [UsersService.setMyPinnedApps];
   /// tests pass one.
@@ -279,6 +285,8 @@ class AppDrawer extends StatefulWidget {
 class _AppDrawerState extends State<AppDrawer> {
   late final ChatUnreadController _unread =
       widget.unread ?? ChatUnreadController.instance;
+  late final ChatAlertsController _alerts =
+      widget.alerts ?? ChatAlertsController.instance;
 
   @override
   void initState() {
@@ -357,6 +365,7 @@ class _AppDrawerState extends State<AppDrawer> {
         settings.drawerMoreAppsExpanded,
         settings.activeHostNotifier,
         _unread,
+        _alerts,
       ]),
       builder: (context, _) {
         final grantedApps = settings.effectiveApps;
@@ -419,7 +428,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   ),
                 ),
           onMoreAppsReordered: _saveOrder,
-          hasUnreadChat: _unread.hasUnread,
+          hasUnreadChat: _unread.hasUnreadOutside(_alerts.isMuted),
           manage: [QuarkDrawerSection.settings],
           onSelect: (section) => section == activeSection
               ? Navigator.of(context).pop()

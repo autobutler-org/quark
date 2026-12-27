@@ -135,7 +135,12 @@ class ChatUnreadController extends ChangeNotifier {
   bool isViewing(int channelId) => channelId == _viewingId;
 
   /// Whether any channel holds an unread message.
-  bool get hasUnread => counts.values.any((count) => count > 0);
+  bool get hasUnread => hasUnreadOutside((_) => false);
+
+  /// Whether any channel [isMuted] does not name holds an unread message
+  /// (#5641): what the drawer's dot shows.
+  bool hasUnreadOutside(bool Function(int channelId) isMuted) =>
+      counts.entries.any((e) => e.value > 0 && !isMuted(e.key));
 
   /// The channel on screen, and whether this window is focused on it.
   ///
