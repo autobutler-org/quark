@@ -1,6 +1,6 @@
 # errand: delete with the marked steps that use it; ci-backend carries sqlc.
 name: Setup sqlc
-description: Install sqlc at the version pinned in the Makefile, restoring it from the cache when present.
+description: Install sqlc at the version pinned in the Makefile, unless the runner has it, restoring it from the cache when present.
 runs:
   using: composite
   steps:
@@ -8,17 +8,24 @@ runs:
       id: version
       shell: bash
       run: |
-        echo "version=$(sed -n 's/^SQLC_VERSION := //p' Makefile)" >> "${GITHUB_OUTPUT}"
+        version="$(sed -n 's/^SQLC_VERSION := //p' Makefile)"
+        echo "version=${version}" >> "${GITHUB_OUTPUT}"
+        # The Errand images carry it, so a job there needs neither the cache nor a build.
+        found="$(go version -m "$(command -v sqlc)" 2>/dev/null | awk '$1 == "mod" {print $3}')" || true
+        if [ "${found}" = "${version}" ]; then
+          echo "installed=true" >> "${GITHUB_OUTPUT}"
+        fi
 
     - name: Restore sqlc
       id: cache
+      if: steps.version.outputs.installed != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/go/bin/sqlc
         key: sqlc-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.version }}
 
     - name: Install sqlc
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.version.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         make setup/sqlc
