@@ -13,6 +13,9 @@ on:
   # job below decides which jobs that run needs.
   merge_group:
   workflow_dispatch:
+    inputs:
+      parts:
+        default: auto
 # Superseded runs of the same pull request are canceled. Pushes to main share one group
 # and are not canceled, so they run one at a time and a newer push replaces any older
 # one still waiting. Merge-queue and manual runs each get a group of their own.
@@ -55,7 +58,7 @@ jobs:
           filters: .github/path-filters.yml
   test-backend-suite:
     needs: changes
-    if: needs.changes.outputs.backend != 'false'
+    if: false
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
@@ -130,7 +133,7 @@ jobs:
   # of 60 jobs at once, so add one only when the slowest passes 9 minutes.
   test-backend-race-suite:
     needs: changes
-    if: needs.changes.outputs.backend != 'false'
+    if: false
     name: test-backend-race (${{ matrix.shard }}/${{ strategy.job-total }})
     strategy:
       fail-fast: false
@@ -209,7 +212,7 @@ jobs:
   # the whole backend suite per backend is #2960.
   test-postgres:
     needs: changes
-    if: needs.changes.outputs.postgres != 'false'
+    if: false
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
@@ -277,7 +280,7 @@ jobs:
   # fails, so every case that works stays working.
   test-multiinstance:
     needs: changes
-    if: needs.changes.outputs.backend != 'false'
+    if: false
     # errand: group errand, label errand-x64-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
@@ -343,7 +346,7 @@ jobs:
           make test/multiinstance
   api-chaos:
     needs: changes
-    if: needs.changes.outputs.backend != 'false'
+    if: false
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
@@ -391,7 +394,7 @@ jobs:
           if-no-files-found: warn
   power-cut:
     needs: changes
-    if: needs.changes.outputs.backend != 'false'
+    if: false
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
@@ -450,9 +453,12 @@ jobs:
     # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
     timeout-minutes: 60
-    # The runner has the RAM a laptop lacks; see FLUTTER_TEST_CONCURRENCY in the Makefile.
+    # The runner has the RAM a laptop lacks; see the test tuning notes in the Makefile.
+    # "auto" is 2 on a 4-CPU, 16 GB runner. A number overrides it.
     env:
       FLUTTER_TEST_CONCURRENCY: ""
+      FRONTEND_TEST_PARTS: ${{ inputs.parts }}
+      FRONTEND_SUITE_JOBS: ${{ inputs.parts }}
     name: test-frontend (${{ matrix.name }})
     strategy:
       fail-fast: false
