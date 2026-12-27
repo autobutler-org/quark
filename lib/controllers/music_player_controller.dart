@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
@@ -584,6 +585,22 @@ class MusicPlayerController extends ChangeNotifier {
     } catch (_) {
       // A player released meanwhile has nowhere to seek.
     }
+  }
+
+  /// The full player opens its track while its page is being built, when a
+  /// widget above it, such as the mini bar, cannot be marked to build again: a
+  /// release build marks it and then never builds it (#5743). It is told
+  /// after the frame instead.
+  @override
+  void notifyListeners() {
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      super.notifyListeners();
+      return;
+    }
+    scheduler.addPostFrameCallback((_) {
+      if (!_disposed) super.notifyListeners();
+    });
   }
 
   /// Opens the full player, shown over the mini bar. [closeView] undoes it.

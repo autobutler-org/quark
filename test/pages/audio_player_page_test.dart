@@ -21,6 +21,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/widgets/layout/music_player_bar_host.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_music_engine.dart';
@@ -128,6 +129,65 @@ void main() {
     );
 
     expect(platform.playCalls, 1);
+
+    await finish(tester, player);
+  });
+
+  // The mini bar sits above the page, so telling it about the track while the
+  // page is being built lost the message, and the bar never moved again (#5743).
+  testWidgets('the mini bar gives way to the page, and shows its track after', (
+    tester,
+  ) async {
+    const last = MusicTrack(relPath: 'Music/last.mp3', title: 'Last');
+    final player = playerFor(
+      tester,
+      canAutoplay: () => true,
+      engine: FakeMusicEngine(),
+      // As restored from the last visit: queued, with nothing playing.
+      queue: PlayQueueController(owner: () => 'ann')..playOne(last),
+    );
+    final bar = find.byKey(const ValueKey('music_player_bar'));
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) =>
+            MusicPlayerBarHost(player: player, onOpen: (_) {}, child: child!),
+        home: Builder(
+          builder: (home) {
+            context = home;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(bar, findsOneWidget);
+
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              AudioPlayerPage(url: url, name: 'song.mp3', player: player),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull);
+    expect(bar, findsNothing);
+
+    Navigator.of(context).pop();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.descendant(of: bar, matching: find.text('song.mp3')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: bar, matching: find.byTooltip('Pause')),
+      findsOneWidget,
+    );
 
     await finish(tester, player);
   });
