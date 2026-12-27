@@ -25,19 +25,15 @@ func newHumaAPI(engine *gin.Engine) huma.API {
 	})
 }
 
+// setupDocsRedirects sends the addresses under /swagger that swag used to serve
+// to the API reference at /swagger, and its spec to /openapi.json.
 func setupDocsRedirects(router *gin.Engine) {
-	router.GET("/swagger", func(c *gin.Context) {
-		c.Redirect(http.StatusFound, "/docs")
-	})
-	router.GET("/swagger/", func(c *gin.Context) {
-		c.Redirect(http.StatusFound, "/docs")
-	})
-	router.GET("/swagger/:any", func(c *gin.Context) {
-		if c.Param("any") == "doc.json" {
-			c.Redirect(http.StatusFound, "/openapi.json")
-			return
+	router.GET("/swagger/*any", func(c *gin.Context) {
+		target := "/swagger"
+		if c.Param("any") == "/doc.json" {
+			target = "/openapi.json"
 		}
-		c.Redirect(http.StatusFound, "/docs")
+		c.Redirect(http.StatusFound, target)
 	})
 }
 
