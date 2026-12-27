@@ -45,159 +45,190 @@ func wantPicture(t *testing.T, tags Tags, mime string, data []byte) {
 	}
 }
 
-func TestReadMP3(t *testing.T) {
-	back, front := fakeJPEG(1), fakeJPEG(2)
-	tag := id3v23(
-		id3Text("TIT2", "Song"), id3Text("TPE1", "Artist"), id3Text("TPE2", "Album Artist"),
-		id3Text("TALB", "Album"), id3Text("TCON", "(17)"), id3Text("TRCK", "3/12"),
-		id3Text("TPOS", "2/2"), id3Text("TYER", "2004"),
-		id3APIC(4, "image/jpeg", back), id3APIC(3, "image/jpeg", front),
-	)
-	tags := readBytes(t, cat(tag, mp3Frames(4, 100)))
-	want := Tags{Title: "Song", Artist: "Artist", AlbumArtist: "Album Artist", Album: "Album", Genre: "Rock", TrackNo: 3, DiscNo: 2, Year: 2004}
-	got := tags
-	got.Duration, got.DurationExact, got.Picture = 0, false, nil
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("tags = %+v, want %+v", got, want)
+func TestReadFormats(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		build     func() []byte
+		wantTags  Tags
+		wantDur   time.Duration
+		wantExact bool
+		wantMime  string
+		wantPic   func() []byte
+	}{
+		{
+			name: "mp3 with vbr header",
+			build: func() []byte {
+				back, front := fakeJPEG(1), fakeJPEG(2)
+				tag := id3v23(
+					id3Text("TIT2", "Song"), id3Text("TPE1", "Artist"), id3Text("TPE2", "Album Artist"),
+					id3Text("TALB", "Album"), id3Text("TCON", "(17)"), id3Text("TRCK", "3/12"),
+					id3Text("TPOS", "2/2"), id3Text("TYER", "2004"),
+					id3APIC(4, "image/jpeg", back), id3APIC(3, "image/jpeg", front),
+				)
+				return cat(tag, mp3Frames(4, 100))
+			},
+			wantTags:  Tags{Title: "Song", Artist: "Artist", AlbumArtist: "Album Artist", Album: "Album", Genre: "Rock", TrackNo: 3, DiscNo: 2, Year: 2004},
+			wantDur:   2612244897,
+			wantExact: true,
+			wantMime:  "image/jpeg",
+			wantPic:   func() []byte { return fakeJPEG(2) },
+		},
+		{
+			name: "mp3 without vbr header estimates",
+			build: func() []byte {
+				return cat(mp3Frames(40, 0), id3v1("Old Song"))
+			},
+			wantTags: Tags{Title: "Old Song"},
+			// The ID3v1 trailer is not audio: 40*417 bytes at 128 kbit/s.
+			wantDur: time.Duration(float64(len(mp3Frames(40, 0))) * 8 / 128000 * float64(time.Second)),
+		},
+		{
+			name:  "adts estimates",
+			build: func() []byte { return adtsFrames(50, 200) },
+			// 50 frames of 1024 samples at 44.1 kHz.
+			wantDur: 50 * 1024 * time.Second / 44100,
+		},
+		{
+			name: "flac",
+			build: func() []byte {
+				return flacFile(441000, 44100,
+					flacBlock(4, false, vorbisComment("TITLE=Song", "ARTIST=Artist", "ALBUM=Album", "TRACKNUMBER=3/12", "DISCNUMBER=1", "DATE=2004", "GENRE=Jazz")),
+					flacBlock(1, false, make([]byte, 100)),
+					flacBlock(6, false, picture3("image/jpeg", fakeJPEG(5))),
+				)
+			},
+			wantTags:  Tags{Title: "Song", Artist: "Artist", Album: "Album", TrackNo: 3, DiscNo: 1, Year: 2004, Genre: "Jazz"},
+			wantDur:   10 * time.Second,
+			wantExact: true,
+			wantMime:  "image/jpeg",
+			wantPic:   func() []byte { return fakeJPEG(5) },
+		},
+		{
+			name: "ogg vorbis",
+			build: func() []byte {
+				img := []byte("\x89PNG\r\n\x1a\nnot really")
+				return oggVorbisFile(44100, 441000, "TITLE=Song", "ARTIST=Artist", pictureComment(picture3("image/png", img)))
+			},
+			wantTags:  Tags{Title: "Song", Artist: "Artist"},
+			wantDur:   10 * time.Second,
+			wantExact: true,
+			wantMime:  "image/png",
+			wantPic:   func() []byte { return []byte("\x89PNG\r\n\x1a\nnot really") },
+		},
+		{
+			name:      "opus subtracts pre-skip",
+			build:     func() []byte { return opusFile(312, 5*48000, "TITLE=Song") },
+			wantTags:  Tags{Title: "Song"},
+			wantDur:   5 * time.Second,
+			wantExact: true,
+		},
+		{
+			name: "m4a",
+			build: func() []byte {
+				return m4aFile(1000, 5000,
+					textItem("\xa9nam", "Song"), textItem("\xa9ART", "Artist"), textItem("aART", "Album Artist"),
+					textItem("\xa9alb", "Album"), textItem("\xa9gen", "Pop"), textItem("\xa9day", "2010-05-01"),
+					atom("trkn", dataAtom(0, []byte{0, 0, 0, 7, 0, 9, 0, 0})),
+					atom("covr", dataAtom(13, fakeJPEG(6))),
+				)
+			},
+			wantTags:  Tags{Title: "Song", Artist: "Artist", AlbumArtist: "Album Artist", Album: "Album", Genre: "Pop", Year: 2010, TrackNo: 7},
+			wantDur:   5 * time.Second,
+			wantExact: true,
+			wantMime:  "image/jpeg",
+			wantPic:   func() []byte { return fakeJPEG(6) },
+		},
+		{
+			name: "m4a with moov after mdat",
+			build: func() []byte {
+				f := m4aFile(1000, 2500, textItem("\xa9nam", "Late"))
+				// Move mdat in front of moov, as a streaming-unfriendly encoder writes it.
+				ftypLen, moovEnd := 24, len(f)-136
+				return cat(f[:ftypLen], f[moovEnd:], f[ftypLen:moovEnd])
+			},
+			wantTags:  Tags{Title: "Late"},
+			wantDur:   2500 * time.Millisecond,
+			wantExact: true,
+		},
+		{
+			name: "wav info chunk",
+			build: func() []byte {
+				info := riffChunk("LIST", cat([]byte("INFO"),
+					riffChunk("INAM", []byte("Info Title\x00")), riffChunk("IART", []byte("Caf\xe9\x00")),
+					riffChunk("IPRD", []byte("Album\x00")), riffChunk("ICRD", []byte("1999-01-01\x00")), riffChunk("ITRK", []byte("4\x00"))))
+				return wavFile(wavFmt(1000), riffChunk("data", make([]byte, 3000)), info)
+			},
+			wantTags:  Tags{Title: "Info Title", Artist: "Café", Album: "Album", Year: 1999, TrackNo: 4},
+			wantDur:   3 * time.Second,
+			wantExact: true,
+		},
+		{
+			name: "wav prefers id3 chunk",
+			build: func() []byte {
+				info := riffChunk("LIST", cat([]byte("INFO"), riffChunk("INAM", []byte("Info\x00")), riffChunk("IART", []byte("Info Artist\x00"))))
+				id3 := riffChunk("id3 ", id3v23(id3Text("TIT2", "ID3 Title"), id3APIC(3, "image/jpeg", fakeJPEG(7))))
+				return wavFile(wavFmt(1000), info, riffChunk("data", make([]byte, 500)), id3)
+			},
+			wantTags:  Tags{Title: "ID3 Title", Artist: "Info Artist"},
+			wantDur:   500 * time.Millisecond,
+			wantExact: true,
+			wantMime:  "image/jpeg",
+			wantPic:   func() []byte { return fakeJPEG(7) },
+		},
+		{
+			name: "wma",
+			build: func() []byte {
+				back, front := fakeJPEG(8), fakeJPEG(9)
+				return asfFile(
+					asfFileProps(60_000_000, 3000),
+					asfContent("Song", "Artist"),
+					asfExtended(
+						asfDescriptor{"WM/AlbumTitle", asfString, utf16z("Album")},
+						asfDescriptor{"WM/AlbumArtist", asfString, utf16z("Album Artist")},
+						asfDescriptor{"WM/Genre", asfString, utf16z("Folk")},
+						asfDescriptor{"WM/Year", asfString, utf16z("1999")},
+						asfDescriptor{"WM/TrackNumber", asfDWord, le32(7)},
+						asfDescriptor{"WM/PartOfSet", asfString, utf16z("2/3")},
+						asfDescriptor{"WM/Picture", asfBytes, asfPictureValue(4, "image/jpeg", back)},
+						asfDescriptor{"WM/Picture", asfBytes, asfPictureValue(3, "image/jpeg", front)},
+					),
+				)
+			},
+			wantTags:  Tags{Title: "Song", Artist: "Artist", AlbumArtist: "Album Artist", Album: "Album", Genre: "Folk", TrackNo: 7, DiscNo: 2, Year: 1999},
+			wantDur:   3 * time.Second,
+			wantExact: true,
+			wantMime:  "image/jpeg",
+			wantPic:   func() []byte { return fakeJPEG(9) },
+		},
+		{
+			name:      "wma zero-based track",
+			build:     func() []byte { return asfFile(asfExtended(asfDescriptor{"WM/Track", asfDWord, le32(4)})) },
+			wantTags:  Tags{TrackNo: 5},
+			wantExact: true,
+		},
 	}
-	// 100 frames of 1152 samples at 44.1 kHz, from the Info header.
-	wantDuration(t, tags, 2612244897, true)
-	wantPicture(t, tags, "image/jpeg", front)
-}
-
-func TestReadMP3WithoutVBRHeaderEstimates(t *testing.T) {
-	frames := mp3Frames(40, 0)
-	tags := readBytes(t, cat(frames, id3v1("Old Song")))
-	if tags.Title != "Old Song" {
-		t.Errorf("Title = %q, want the ID3v1 title", tags.Title)
-	}
-	// The ID3v1 trailer is not audio: 40*417 bytes at 128 kbit/s.
-	wantDuration(t, tags, time.Duration(float64(len(frames))*8/128000*float64(time.Second)), false)
-}
-
-func TestReadADTSEstimates(t *testing.T) {
-	tags := readBytes(t, adtsFrames(50, 200))
-	// 50 frames of 1024 samples at 44.1 kHz.
-	wantDuration(t, tags, 50*1024*time.Second/44100, false)
-}
-
-func TestReadFLAC(t *testing.T) {
-	img := fakeJPEG(5)
-	tags := readBytes(t, flacFile(441000, 44100,
-		flacBlock(4, false, vorbisComment("TITLE=Song", "ARTIST=Artist", "ALBUM=Album", "TRACKNUMBER=3/12", "DISCNUMBER=1", "DATE=2004", "GENRE=Jazz")),
-		flacBlock(1, false, make([]byte, 100)),
-		flacBlock(6, false, picture3("image/jpeg", img)),
-	))
-	if tags.Title != "Song" || tags.Artist != "Artist" || tags.Album != "Album" || tags.TrackNo != 3 || tags.DiscNo != 1 || tags.Year != 2004 || tags.Genre != "Jazz" {
-		t.Errorf("tags = %+v", tags)
-	}
-	wantDuration(t, tags, 10*time.Second, true)
-	wantPicture(t, tags, "image/jpeg", img)
-}
-
-func TestReadOggVorbis(t *testing.T) {
-	img := []byte("\x89PNG\r\n\x1a\nnot really")
-	tags := readBytes(t, oggVorbisFile(44100, 441000, "TITLE=Song", "ARTIST=Artist", pictureComment(picture3("image/png", img))))
-	if tags.Title != "Song" || tags.Artist != "Artist" {
-		t.Errorf("tags = %+v", tags)
-	}
-	wantDuration(t, tags, 10*time.Second, true)
-	wantPicture(t, tags, "image/png", img)
-}
-
-func TestReadOpusSubtractsPreSkip(t *testing.T) {
-	tags := readBytes(t, opusFile(312, 5*48000, "TITLE=Song"))
-	if tags.Title != "Song" {
-		t.Errorf("Title = %q", tags.Title)
-	}
-	wantDuration(t, tags, 5*time.Second, true)
-}
-
-func TestReadM4A(t *testing.T) {
-	img := fakeJPEG(6)
-	tags := readBytes(t, m4aFile(1000, 5000,
-		textItem("\xa9nam", "Song"), textItem("\xa9ART", "Artist"), textItem("aART", "Album Artist"),
-		textItem("\xa9alb", "Album"), textItem("\xa9gen", "Pop"), textItem("\xa9day", "2010-05-01"),
-		atom("trkn", dataAtom(0, []byte{0, 0, 0, 7, 0, 9, 0, 0})),
-		atom("covr", dataAtom(13, img)),
-	))
-	if tags.Title != "Song" || tags.Artist != "Artist" || tags.AlbumArtist != "Album Artist" || tags.Album != "Album" || tags.Genre != "Pop" || tags.Year != 2010 || tags.TrackNo != 7 {
-		t.Errorf("tags = %+v", tags)
-	}
-	wantDuration(t, tags, 5*time.Second, true)
-	wantPicture(t, tags, "image/jpeg", img)
-}
-
-func TestReadM4AWithMoovAfterMdat(t *testing.T) {
-	f := m4aFile(1000, 2500, textItem("\xa9nam", "Late"))
-	// Move mdat in front of moov, as a streaming-unfriendly encoder writes it.
-	ftypLen, moovEnd := 24, len(f)-136
-	moved := cat(f[:ftypLen], f[moovEnd:], f[ftypLen:moovEnd])
-	tags := readBytes(t, moved)
-	if tags.Title != "Late" {
-		t.Errorf("Title = %q", tags.Title)
-	}
-	wantDuration(t, tags, 2500*time.Millisecond, true)
-}
-
-func TestReadWAV(t *testing.T) {
-	info := riffChunk("LIST", cat([]byte("INFO"),
-		riffChunk("INAM", []byte("Info Title\x00")), riffChunk("IART", []byte("Caf\xe9\x00")),
-		riffChunk("IPRD", []byte("Album\x00")), riffChunk("ICRD", []byte("1999-01-01\x00")), riffChunk("ITRK", []byte("4\x00"))))
-	tags := readBytes(t, wavFile(wavFmt(1000), riffChunk("data", make([]byte, 3000)), info))
-	if tags.Title != "Info Title" || tags.Artist != "Café" || tags.Album != "Album" || tags.Year != 1999 || tags.TrackNo != 4 {
-		t.Errorf("tags = %+v", tags)
-	}
-	wantDuration(t, tags, 3*time.Second, true)
-}
-
-func TestReadWAVPrefersID3Chunk(t *testing.T) {
-	img := fakeJPEG(7)
-	info := riffChunk("LIST", cat([]byte("INFO"), riffChunk("INAM", []byte("Info\x00")), riffChunk("IART", []byte("Info Artist\x00"))))
-	id3 := riffChunk("id3 ", id3v23(id3Text("TIT2", "ID3 Title"), id3APIC(3, "image/jpeg", img)))
-	tags := readBytes(t, wavFile(wavFmt(1000), info, riffChunk("data", make([]byte, 500)), id3))
-	if tags.Title != "ID3 Title" || tags.Artist != "Info Artist" {
-		t.Errorf("tags = %+v, want the ID3 title over INFO's and INFO's artist kept", tags)
-	}
-	wantDuration(t, tags, 500*time.Millisecond, true)
-	wantPicture(t, tags, "image/jpeg", img)
-}
-
-func TestReadWMA(t *testing.T) {
-	back, front := fakeJPEG(8), fakeJPEG(9)
-	tags := readBytes(t, asfFile(
-		asfFileProps(60_000_000, 3000),
-		asfContent("Song", "Artist"),
-		asfExtended(
-			asfDescriptor{"WM/AlbumTitle", asfString, utf16z("Album")},
-			asfDescriptor{"WM/AlbumArtist", asfString, utf16z("Album Artist")},
-			asfDescriptor{"WM/Genre", asfString, utf16z("Folk")},
-			asfDescriptor{"WM/Year", asfString, utf16z("1999")},
-			asfDescriptor{"WM/TrackNumber", asfDWord, le32(7)},
-			asfDescriptor{"WM/PartOfSet", asfString, utf16z("2/3")},
-			asfDescriptor{"WM/Picture", asfBytes, asfPictureValue(4, "image/jpeg", back)},
-			asfDescriptor{"WM/Picture", asfBytes, asfPictureValue(3, "image/jpeg", front)},
-		),
-	))
-	want := Tags{Title: "Song", Artist: "Artist", AlbumArtist: "Album Artist", Album: "Album", Genre: "Folk", TrackNo: 7, DiscNo: 2, Year: 1999}
-	got := tags
-	got.Duration, got.DurationExact, got.Picture = 0, false, nil
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("tags = %+v, want %+v", got, want)
-	}
-	// 6 s of play duration less 3 s of preroll.
-	wantDuration(t, tags, 3*time.Second, true)
-	wantPicture(t, tags, "image/jpeg", front)
-}
-
-func TestReadWMAZeroBasedTrack(t *testing.T) {
-	tags := readBytes(t, asfFile(asfExtended(asfDescriptor{"WM/Track", asfDWord, le32(4)})))
-	if tags.TrackNo != 5 {
-		t.Errorf("TrackNo = %d, want WM/Track 4 read as track 5", tags.TrackNo)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tags := readBytes(t, tc.build())
+			got := tags
+			got.Duration, got.DurationExact, got.Picture = 0, false, nil
+			if !reflect.DeepEqual(got, tc.wantTags) {
+				t.Errorf("tags = %+v, want %+v", got, tc.wantTags)
+			}
+			if tc.wantDur != 0 {
+				wantDuration(t, tags, tc.wantDur, tc.wantExact)
+			}
+			if tc.wantPic != nil {
+				wantPicture(t, tags, tc.wantMime, tc.wantPic())
+			}
+		})
 	}
 }
 
 func TestReadPicture(t *testing.T) {
+	t.Parallel()
 	img := fakeJPEG(10)
 	f := flacFile(44100, 44100, flacBlock(6, false, picture3("image/jpeg", img)))
 	res, err := ReadPicture(ReadPictureParams{File: bytes.NewReader(f), Size: int64(len(f))})
@@ -215,6 +246,7 @@ func TestReadPicture(t *testing.T) {
 }
 
 func TestReadSniffsPictureType(t *testing.T) {
+	t.Parallel()
 	img := fakeJPEG(11)
 	// ID3 writers often put "jpg" or nothing where the MIME type belongs.
 	tags := readBytes(t, cat(id3v23(id3APIC(3, "jpg", img)), mp3Frames(2, 0)))
@@ -222,6 +254,7 @@ func TestReadSniffsPictureType(t *testing.T) {
 }
 
 func TestReadUntaggedFileIsNotAnError(t *testing.T) {
+	t.Parallel()
 	tags := readBytes(t, mp3Frames(10, 0))
 	if tags.Title != "" || tags.Duration == 0 {
 		t.Errorf("tags = %+v, want no tags and a duration", tags)
@@ -229,6 +262,7 @@ func TestReadUntaggedFileIsNotAnError(t *testing.T) {
 }
 
 func TestReadUnsupported(t *testing.T) {
+	t.Parallel()
 	for name, b := range map[string][]byte{
 		"empty": nil,
 		"text":  []byte("this is a plain text file, not audio"),
@@ -244,6 +278,7 @@ func TestReadUnsupported(t *testing.T) {
 // as a JPEG. The library stores a picture where it later asserts a string
 // and panics; that has to cost this file, not the process.
 func TestReadRecoversLibraryPanic(t *testing.T) {
+	t.Parallel()
 	f := m4aFile(1000, 1000, atom("\xa9nam", dataAtom(13, fakeJPEG(12))))
 	_, err := Read(ReadParams{File: bytes.NewReader(f), Size: int64(len(f))})
 	if !errors.Is(err, ErrMalformed) {
@@ -252,6 +287,7 @@ func TestReadRecoversLibraryPanic(t *testing.T) {
 }
 
 func TestReadCleansText(t *testing.T) {
+	t.Parallel()
 	long := string(bytes.Repeat([]byte("é"), maxTextBytes))
 	tags := readBytes(t, flacFile(1, 1, flacBlock(4, false, vorbisComment("TITLE=  padded \x00\x00", "ARTIST="+long))))
 	if tags.Title != "padded" {

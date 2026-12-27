@@ -156,7 +156,6 @@ func TestAccess_ShareAndUnshare(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.CloseNow() })
-	time.Sleep(200 * time.Millisecond)
 	hearsAccessChanged := func() {
 		t.Helper()
 		var evt eventbus.Event

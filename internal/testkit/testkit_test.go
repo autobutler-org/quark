@@ -1,14 +1,21 @@
 package testkit_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"database/sql"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
@@ -221,5 +228,139 @@ func TestUserAccessAndBusHelpers(t *testing.T) {
 	}
 	if !settings.GetRemoteAccess() {
 		t.Fatal("expected isolated settings store to persist SetRemoteAccess(true)")
+	}
+}
+
+func TestFixtureHelpers(t *testing.T) {
+	jpg := testkit.SolidJPEG(t, 4, 3, nil)
+	img, err := jpeg.Decode(bytes.NewReader(jpg))
+	if err != nil {
+		t.Fatalf("decode jpeg: %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != 4 || b.Dy() != 3 {
+		t.Errorf("jpeg bounds = %v, want 4x3", b)
+	}
+
+	wantColor := color.RGBA{R: 12, G: 34, B: 56, A: 255}
+	rawPNG := testkit.SolidPNG(t, 2, 5, wantColor)
+	pngImg, err := png.Decode(bytes.NewReader(rawPNG))
+	if err != nil {
+		t.Fatalf("decode png: %v", err)
+	}
+	if b := pngImg.Bounds(); b.Dx() != 2 || b.Dy() != 5 {
+		t.Errorf("png bounds = %v, want 2x5", b)
+	}
+	if r, g, b, a := pngImg.At(1, 2).RGBA(); uint8(r>>8) != wantColor.R || uint8(g>>8) != wantColor.G || uint8(b>>8) != wantColor.B || uint8(a>>8) != wantColor.A {
+		t.Errorf("png pixel = (%d,%d,%d,%d), want %+v", r>>8, g>>8, b>>8, a>>8, wantColor)
+	}
+
+	z := testkit.ZipBytes(t, map[string][]byte{
+		"b/two.txt": []byte("two"),
+		"a.txt":     []byte("one"),
+	})
+	zr, err := zip.NewReader(bytes.NewReader(z), int64(len(z)))
+	if err != nil {
+		t.Fatalf("open zip: %v", err)
+	}
+	if len(zr.File) != 2 || zr.File[0].Name != "a.txt" || zr.File[1].Name != "b/two.txt" {
+		t.Fatalf("zip entries = %v, want sorted [a.txt b/two.txt]", zr.File)
+	}
+	rc, err := zr.File[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if string(got) != "one" {
+		t.Errorf("a.txt = %q, want %q", got, "one")
+	}
+
+	root := t.TempDir()
+	full := testkit.WriteFile(t, root, "nested/dir/file.txt", []byte("payload"))
+	disk, err := os.ReadFile(full)
+	if err != nil {
+		t.Fatalf("read written file: %v", err)
+	}
+	if string(disk) != "payload" {
+		t.Errorf("written file = %q, want %q", disk, "payload")
+	}
+}
+
+func TestMultipartHelpers(t *testing.T) {
+	router := stubRouter{routes: []*serverutil.Route{
+		serverutil.ApiRoute(http.MethodPost, "/upload", func(c *gin.Context) *serverutil.Response {
+			var filename, content string
+			if fh, err := c.FormFile("file"); err == nil {
+				filename = fh.Filename
+				f, err := fh.Open()
+				if err != nil {
+					return serverutil.InternalServerError(err)
+				}
+				defer f.Close()
+				b, _ := io.ReadAll(f)
+				content = string(b)
+			}
+			return serverutil.Ok().WithData(map[string]string{
+				"auth":     c.GetHeader("Authorization"),
+				"filename": filename,
+				"content":  content,
+				"note":     c.PostForm("note"),
+			})
+		}),
+	}}
+	engine := testkit.NewTestEngine(testkit.WithRouter(router))
+
+	w := testkit.DoMultipart(t, engine, http.MethodPost, "/api/v1/upload", "file", "hello.txt", []byte("abc"), map[string]string{"note": "hi"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("DoMultipart status = %d: %s", w.Code, w.Body.String())
+	}
+	got := testkit.DecodeJSON[map[string]string](t, w)
+	if got["filename"] != "hello.txt" || got["content"] != "abc" || got["note"] != "hi" || got["auth"] != "" {
+		t.Errorf("DoMultipart = %v", got)
+	}
+
+	w = testkit.DoMultipart(t, engine, http.MethodPost, "/api/v1/upload", "", "", nil, map[string]string{"note": "only-field"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("DoMultipart fields-only status = %d: %s", w.Code, w.Body.String())
+	}
+	got = testkit.DecodeJSON[map[string]string](t, w)
+	if got["filename"] != "" || got["note"] != "only-field" {
+		t.Errorf("DoMultipart fields-only = %v", got)
+	}
+
+	w = testkit.DoBearerMultipart(t, engine, http.MethodPost, "/api/v1/upload", "tok-123", "file", "pic.bin", []byte("xyz"), nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("DoBearerMultipart status = %d: %s", w.Code, w.Body.String())
+	}
+	got = testkit.DecodeJSON[map[string]string](t, w)
+	if got["auth"] != "Bearer tok-123" || got["filename"] != "pic.bin" || got["content"] != "xyz" {
+		t.Errorf("DoBearerMultipart = %v", got)
+	}
+}
+
+type failingTB struct {
+	testing.TB
+	failed atomic.Bool
+}
+
+func (f *failingTB) Helper() {}
+func (f *failingTB) Fatalf(string, ...any) {
+	f.failed.Store(true)
+}
+
+func TestEventually(t *testing.T) {
+	testkit.Eventually(t, 50*time.Millisecond, func() bool { return true })
+
+	var ready atomic.Bool
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		ready.Store(true)
+	}()
+	testkit.Eventually(t, time.Second, ready.Load)
+
+	stub := &failingTB{TB: t}
+	testkit.Eventually(stub, 20*time.Millisecond, func() bool { return false })
+	if !stub.failed.Load() {
+		t.Fatal("expected Eventually to fail on timeout")
 	}
 }

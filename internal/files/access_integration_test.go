@@ -3,8 +3,6 @@ package files_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
-	"database/sql"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -85,13 +83,29 @@ func newAccessHarness(t *testing.T, admin bool, extra ...storageutil.Device) acc
 
 func (h accessHarness) grant(t *testing.T, rel string, level accessutil.Level) {
 	t.Helper()
-	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: accessutil.Canonical(rel),
-		UserID:  sql.NullInt64{Int64: h.userID, Valid: true},
-		Level:   level.String(),
-	}); err != nil {
+	testkit.GrantPathAccess(t, h.database, h.userID, accessutil.Canonical(rel), level)
+}
+
+func (h accessHarness) reset(t *testing.T, principal accessutil.Principal) {
+	t.Helper()
+	if _, err := h.database.Db.Exec(`DELETE FROM path_access`); err != nil {
 		t.Fatal(err)
 	}
+	for _, dir := range []string{h.filesDir, storageutil.TrashRoot(h.filesDir)} {
+		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	*h.principal = principal
 }
 
 func (h accessHarness) get(path string) *httptest.ResponseRecorder {
@@ -138,145 +152,180 @@ func (h accessHarness) expectStatus(t *testing.T, want int, paths ...string) {
 // writeZip writes an archive holding one entry, inside.txt.
 func writeZip(t *testing.T, filesDir, rel string) {
 	t.Helper()
-	full := filepath.Join(filesDir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Create(full)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	zw := zip.NewWriter(f)
-	w, err := zw.Create("inside.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write([]byte("inside")); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, filesDir, rel, testkit.ZipBytes(t, map[string][]byte{"inside.txt": []byte("inside")}))
 }
 
-func TestAccess_NoRowsListsAnEmptyRoot(t *testing.T) {
+func TestAccess_ReadOnlyAndVisibility(t *testing.T) {
 	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "a.txt")
-	writeFixture(t, h.filesDir, "dir/b.txt")
+	bob := *h.principal
 
-	if got := h.names(t, ""); len(got) != 0 {
-		t.Errorf("root listing = %v, want empty", got)
-	}
-	h.expectStatus(t, http.StatusNotFound,
-		"/api/v1/files?rootDir=dir",
-		"/api/v1/files/stat?filePath=a.txt",
-		"/api/v1/files/download?filePath=a.txt",
-		"/api/v1/files/download?filePath=dir",
-	)
-}
+	t.Run("no rows lists an empty root", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "a.txt")
+		writeFixture(t, h.filesDir, "dir/b.txt")
 
-func TestAccess_ReadShareCanListAndDownload(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "shared/f.txt")
-	writeFixture(t, h.filesDir, "shared/sub/g.txt")
-	writeFixture(t, h.filesDir, "other.txt")
-	writeZip(t, h.filesDir, "shared/a.zip")
-	writeZip(t, h.filesDir, "private/b.zip")
-	h.grant(t, "shared", accessutil.Read)
-
-	if got, want := h.names(t, ""), []string{"shared"}; !slices.Equal(got, want) {
-		t.Errorf("root listing = %v, want %v", got, want)
-	}
-	if got, want := h.names(t, "shared"), []string{"a.zip", "f.txt", "sub"}; !slices.Equal(got, want) {
-		t.Errorf("shared listing = %v, want %v", got, want)
-	}
-	w := h.get("/api/v1/files/download?filePath=shared/f.txt")
-	if w.Code != http.StatusOK || w.Body.String() != "fixture shared/f.txt" {
-		t.Errorf("download = %d %q", w.Code, w.Body.String())
-	}
-	h.expectStatus(t, http.StatusOK,
-		"/api/v1/files/stat?filePath=shared/sub/g.txt",
-		"/api/v1/files/list-archive?filePath=shared/a.zip",
-		"/api/v1/files/download-archive-file?filePath=shared/a.zip&entryPath=inside.txt",
-	)
-	h.expectStatus(t, http.StatusNotFound,
-		"/api/v1/files/download?filePath=other.txt",
-		"/api/v1/files/list-archive?filePath=private/b.zip",
-		"/api/v1/files/download-archive-file?filePath=private/b.zip&entryPath=inside.txt",
-	)
-}
-
-func TestAccess_DeepShareShowsBreadcrumbs(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "Family/Bob/x.txt")
-	writeFixture(t, h.filesDir, "Family/Alice/y.txt")
-	writeFixture(t, h.filesDir, "Family/notes.txt")
-	writeFixture(t, h.filesDir, "Work/z.txt")
-	h.grant(t, "Family/Bob", accessutil.Read)
-
-	for rootDir, want := range map[string][]string{
-		"":           {"Family"},
-		"Family":     {"Bob"},
-		"Family/Bob": {"x.txt"},
-	} {
-		if got := h.names(t, rootDir); !slices.Equal(got, want) {
-			t.Errorf("listing %q = %v, want %v", rootDir, got, want)
+		if got := h.names(t, ""); len(got) != 0 {
+			t.Errorf("root listing = %v, want empty", got)
 		}
-	}
-	h.expectStatus(t, http.StatusNotFound,
-		"/api/v1/files?rootDir=Work",
-		"/api/v1/files?rootDir=Family/Alice",
-		"/api/v1/files/stat?filePath=Family",
-		"/api/v1/files/download?filePath=Family/notes.txt",
-	)
-}
+		h.expectStatus(t, http.StatusNotFound,
+			"/api/v1/files?rootDir=dir",
+			"/api/v1/files/stat?filePath=a.txt",
+			"/api/v1/files/download?filePath=a.txt",
+			"/api/v1/files/download?filePath=dir",
+		)
+	})
 
-func TestAccess_SymlinkOutOfAShareIsNotFound(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "private/secret.txt")
-	writeFixture(t, h.filesDir, "shared/f.txt")
-	if err := os.Symlink(filepath.Join(h.filesDir, "private", "secret.txt"),
-		filepath.Join(h.filesDir, "shared", "link.txt")); err != nil {
-		t.Fatal(err)
-	}
-	h.grant(t, "shared", accessutil.Read)
+	t.Run("read share can list and download", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "shared/f.txt")
+		writeFixture(t, h.filesDir, "shared/sub/g.txt")
+		writeFixture(t, h.filesDir, "other.txt")
+		writeZip(t, h.filesDir, "shared/a.zip")
+		writeZip(t, h.filesDir, "private/b.zip")
+		h.grant(t, "shared", accessutil.Read)
 
-	if got, want := h.names(t, "shared"), []string{"f.txt"}; !slices.Equal(got, want) {
-		t.Errorf("shared listing = %v, want %v", got, want)
-	}
-	h.expectStatus(t, http.StatusNotFound, "/api/v1/files/download?filePath=shared/link.txt")
+		if got, want := h.names(t, ""), []string{"shared"}; !slices.Equal(got, want) {
+			t.Errorf("root listing = %v, want %v", got, want)
+		}
+		if got, want := h.names(t, "shared"), []string{"a.zip", "f.txt", "sub"}; !slices.Equal(got, want) {
+			t.Errorf("shared listing = %v, want %v", got, want)
+		}
+		w := h.get("/api/v1/files/download?filePath=shared/f.txt")
+		if w.Code != http.StatusOK || w.Body.String() != "fixture shared/f.txt" {
+			t.Errorf("download = %d %q", w.Code, w.Body.String())
+		}
+		h.expectStatus(t, http.StatusOK,
+			"/api/v1/files/stat?filePath=shared/sub/g.txt",
+			"/api/v1/files/list-archive?filePath=shared/a.zip",
+			"/api/v1/files/download-archive-file?filePath=shared/a.zip&entryPath=inside.txt",
+		)
+		h.expectStatus(t, http.StatusNotFound,
+			"/api/v1/files/download?filePath=other.txt",
+			"/api/v1/files/list-archive?filePath=private/b.zip",
+			"/api/v1/files/download-archive-file?filePath=private/b.zip&entryPath=inside.txt",
+		)
+	})
 
-	// Downloading the folder zips it; the link must not carry the secret in.
-	w := h.get("/api/v1/files/download?filePath=shared")
-	if w.Code != http.StatusOK {
-		t.Fatalf("folder download = %d: %s", w.Code, w.Body.String())
-	}
-	zr, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
-	if err != nil {
-		t.Fatalf("read zip: %v", err)
-	}
-	zipped := make([]string, 0, len(zr.File))
-	for _, f := range zr.File {
-		zipped = append(zipped, f.Name)
-	}
-	if want := []string{"shared/f.txt"}; !slices.Equal(zipped, want) {
-		t.Errorf("zipped entries = %v, want %v", zipped, want)
-	}
-}
+	t.Run("deep share shows breadcrumbs", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "Family/Bob/x.txt")
+		writeFixture(t, h.filesDir, "Family/Alice/y.txt")
+		writeFixture(t, h.filesDir, "Family/notes.txt")
+		writeFixture(t, h.filesDir, "Work/z.txt")
+		h.grant(t, "Family/Bob", accessutil.Read)
 
-// An unknown serial used to fall back to the internal drive (#1903), which
-// would have served a path granted there under a device the caller named.
-func TestAccess_UnknownSerialIsNotFound(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "a.txt")
-	h.grant(t, "", accessutil.Owner)
+		for rootDir, want := range map[string][]string{
+			"":           {"Family"},
+			"Family":     {"Bob"},
+			"Family/Bob": {"x.txt"},
+		} {
+			if got := h.names(t, rootDir); !slices.Equal(got, want) {
+				t.Errorf("listing %q = %v, want %v", rootDir, got, want)
+			}
+		}
+		h.expectStatus(t, http.StatusNotFound,
+			"/api/v1/files?rootDir=Work",
+			"/api/v1/files?rootDir=Family/Alice",
+			"/api/v1/files/stat?filePath=Family",
+			"/api/v1/files/download?filePath=Family/notes.txt",
+		)
+	})
 
-	h.expectStatus(t, http.StatusOK, "/api/v1/files/download?filePath=a.txt")
-	h.expectStatus(t, http.StatusNotFound,
-		"/api/v1/files/download?filePath=a.txt&serial=NOPE",
-		"/api/v1/files/stat?filePath=a.txt&serial=NOPE",
-	)
+	t.Run("symlink out of a share is not found", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "private/secret.txt")
+		writeFixture(t, h.filesDir, "shared/f.txt")
+		if err := os.Symlink(filepath.Join(h.filesDir, "private", "secret.txt"),
+			filepath.Join(h.filesDir, "shared", "link.txt")); err != nil {
+			t.Fatal(err)
+		}
+		h.grant(t, "shared", accessutil.Read)
+
+		if got, want := h.names(t, "shared"), []string{"f.txt"}; !slices.Equal(got, want) {
+			t.Errorf("shared listing = %v, want %v", got, want)
+		}
+		h.expectStatus(t, http.StatusNotFound, "/api/v1/files/download?filePath=shared/link.txt")
+
+		// Downloading the folder zips it; the link must not carry the secret in.
+		w := h.get("/api/v1/files/download?filePath=shared")
+		if w.Code != http.StatusOK {
+			t.Fatalf("folder download = %d: %s", w.Code, w.Body.String())
+		}
+		zr, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
+		if err != nil {
+			t.Fatalf("read zip: %v", err)
+		}
+		zipped := make([]string, 0, len(zr.File))
+		for _, f := range zr.File {
+			zipped = append(zipped, f.Name)
+		}
+		if want := []string{"shared/f.txt"}; !slices.Equal(zipped, want) {
+			t.Errorf("zipped entries = %v, want %v", zipped, want)
+		}
+	})
+
+	// An unknown serial used to fall back to the internal drive (#1903), which
+	// would have served a path granted there under a device the caller named.
+	t.Run("unknown serial is not found", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "a.txt")
+		h.grant(t, "", accessutil.Owner)
+
+		h.expectStatus(t, http.StatusOK, "/api/v1/files/download?filePath=a.txt")
+		h.expectStatus(t, http.StatusNotFound,
+			"/api/v1/files/download?filePath=a.txt&serial=NOPE",
+			"/api/v1/files/stat?filePath=a.txt&serial=NOPE",
+		)
+	})
+
+	t.Run("read share cannot change", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "shared/f.txt")
+		writeZip(t, h.filesDir, "shared/a.zip")
+		writeFixture(t, h.filesDir, "other/o.txt")
+		h.grant(t, "shared", accessutil.Read)
+
+		expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
+			"move":       h.move("shared/f.txt", "shared/g.txt"),
+			"delete":     h.del("shared", "f.txt"),
+			"new folder": h.newFolder("shared", "new"),
+			"extract":    h.post("/api/v1/files/extract?filePath=shared/a.zip"),
+			"convert":    h.post("/api/v1/files/convert/xlsx?filePath=shared/book.xlsx"),
+		})
+		expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
+			"move from outside": h.move("other/o.txt", "shared/o.txt"),
+			"delete outside":    h.del("other", "o.txt"),
+			"folder outside":    h.newFolder("other", "new"),
+			"extract outside":   h.post("/api/v1/files/extract?filePath=other/o.zip"),
+		})
+		expectExists(t, h.filesDir, "shared/f.txt", "other/o.txt")
+		if _, err := os.Lstat(filepath.Join(h.filesDir, "shared", "a")); err == nil {
+			t.Error("a forbidden extraction wrote shared/a")
+		}
+		if n := h.rowCount(t); n != 1 {
+			t.Errorf("rows = %d, want only the share", n)
+		}
+	})
+
+	t.Run("read share cannot upload", func(t *testing.T) {
+		h.reset(t, bob)
+		h.grant(t, "shared", accessutil.Read)
+
+		expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
+			"multipart": h.upload(t, "shared", "f.txt", false),
+			"session":   h.openSession(t, "shared", "f.txt", 4),
+		})
+		expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
+			"multipart outside": h.upload(t, "other", "f.txt", false),
+			"top level":         h.upload(t, "", "f.txt", false),
+			"session outside":   h.openSession(t, "other", "f.txt", 4),
+		})
+		for _, rel := range []string{"shared/f.txt", "other/f.txt", "f.txt"} {
+			if _, err := os.Lstat(filepath.Join(h.filesDir, filepath.FromSlash(rel))); err == nil {
+				t.Errorf("a refused upload wrote %s", rel)
+			}
+		}
+	})
 }
 
 func (h accessHarness) move(oldPath, newPath string) *httptest.ResponseRecorder {
@@ -336,67 +385,6 @@ func expectExists(t *testing.T, filesDir string, rels ...string) {
 	}
 }
 
-func TestAccess_ReadShareCannotChange(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "shared/f.txt")
-	writeZip(t, h.filesDir, "shared/a.zip")
-	writeFixture(t, h.filesDir, "other/o.txt")
-	h.grant(t, "shared", accessutil.Read)
-
-	expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
-		"move":       h.move("shared/f.txt", "shared/g.txt"),
-		"delete":     h.del("shared", "f.txt"),
-		"new folder": h.newFolder("shared", "new"),
-		"extract":    h.post("/api/v1/files/extract?filePath=shared/a.zip"),
-		"convert":    h.post("/api/v1/files/convert/xlsx?filePath=shared/book.xlsx"),
-	})
-	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"move from outside": h.move("other/o.txt", "shared/o.txt"),
-		"delete outside":    h.del("other", "o.txt"),
-		"folder outside":    h.newFolder("other", "new"),
-		"extract outside":   h.post("/api/v1/files/extract?filePath=other/o.zip"),
-	})
-	expectExists(t, h.filesDir, "shared/f.txt", "other/o.txt")
-	if _, err := os.Lstat(filepath.Join(h.filesDir, "shared", "a")); err == nil {
-		t.Error("a forbidden extraction wrote shared/a")
-	}
-	if n := h.rowCount(t); n != 1 {
-		t.Errorf("rows = %d, want only the share", n)
-	}
-}
-
-func TestAccess_WriteShareOwnsWhatItCreates(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "shared/f.txt")
-	writeZip(t, h.filesDir, "shared/a.zip")
-	writeFixture(t, h.filesDir, "shared/existing/e.txt")
-	writeFixture(t, h.filesDir, "other/o.txt")
-	h.grant(t, "shared", accessutil.Write)
-
-	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
-		"new folder":      h.newFolder("shared", "new"),
-		"existing folder": h.newFolder("shared", "existing"),
-		"extract":         h.post("/api/v1/files/extract?filePath=shared/a.zip"),
-	})
-	if w := h.move("shared/f.txt", "shared/new/f.txt"); w.Code != http.StatusOK {
-		t.Fatalf("move within the share = %d: %s", w.Code, w.Body.String())
-	}
-	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"move out of the share": h.move("shared/new/f.txt", "other/f.txt"),
-	})
-	expectExists(t, h.filesDir, "shared/new/f.txt", "shared/a/inside.txt")
-
-	want := map[string]string{"shared": "write", "shared/new": "owner", "shared/a": "owner"}
-	if got := h.levels(t); len(got) != len(want) || got["shared"] != want["shared"] ||
-		got["shared/new"] != want["shared/new"] || got["shared/a"] != want["shared/a"] {
-		t.Errorf("rows = %v, want %v", got, want)
-	}
-
-	if w := h.del("shared/new", "f.txt"); w.Code != http.StatusOK {
-		t.Errorf("delete within the share = %d: %s", w.Code, w.Body.String())
-	}
-}
-
 // as switches who the harness's requests act as.
 func (h accessHarness) as(principal accessutil.Principal) {
 	*h.principal = principal
@@ -445,206 +433,218 @@ func (h accessHarness) uploadInOneChunk(t *testing.T, dir, name string) {
 	}
 }
 
-func TestAccess_ReadShareCannotUpload(t *testing.T) {
+func TestAccess_WriteAndOwnership(t *testing.T) {
 	h := newAccessHarness(t, false)
-	h.grant(t, "shared", accessutil.Read)
+	bob := *h.principal
 
-	expectCodes(t, http.StatusForbidden, map[string]*httptest.ResponseRecorder{
-		"multipart": h.upload(t, "shared", "f.txt", false),
-		"session":   h.openSession(t, "shared", "f.txt", 4),
-	})
-	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"multipart outside": h.upload(t, "other", "f.txt", false),
-		"top level":         h.upload(t, "", "f.txt", false),
-		"session outside":   h.openSession(t, "other", "f.txt", 4),
-	})
-	for _, rel := range []string{"shared/f.txt", "other/f.txt", "f.txt"} {
-		if _, err := os.Lstat(filepath.Join(h.filesDir, filepath.FromSlash(rel))); err == nil {
-			t.Errorf("a refused upload wrote %s", rel)
+	t.Run("write share owns what it creates", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "shared/f.txt")
+		writeZip(t, h.filesDir, "shared/a.zip")
+		writeFixture(t, h.filesDir, "shared/existing/e.txt")
+		writeFixture(t, h.filesDir, "other/o.txt")
+		h.grant(t, "shared", accessutil.Write)
+
+		expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
+			"new folder":      h.newFolder("shared", "new"),
+			"existing folder": h.newFolder("shared", "existing"),
+			"extract":         h.post("/api/v1/files/extract?filePath=shared/a.zip"),
+		})
+		if w := h.move("shared/f.txt", "shared/new/f.txt"); w.Code != http.StatusOK {
+			t.Fatalf("move within the share = %d: %s", w.Code, w.Body.String())
 		}
-	}
-}
+		expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
+			"move out of the share": h.move("shared/new/f.txt", "other/f.txt"),
+		})
+		expectExists(t, h.filesDir, "shared/new/f.txt", "shared/a/inside.txt")
 
-func TestAccess_UploadOwnsOnlyNewFiles(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "shared/existing.txt")
-	h.grant(t, "shared", accessutil.Write)
-	h.grant(t, "mine", accessutil.Owner)
+		want := map[string]string{"shared": "write", "shared/new": "owner", "shared/a": "owner"}
+		if got := h.levels(t); len(got) != len(want) || got["shared"] != want["shared"] ||
+			got["shared/new"] != want["shared/new"] || got["shared/a"] != want["shared/a"] {
+			t.Errorf("rows = %v, want %v", got, want)
+		}
 
-	// Keeping both writes a new file, which the caller owns under the name it
-	// really landed under (#2016). It goes first: after the overwrite below
-	// the name holds the same bytes, which is no new file at all (#4212).
-	if w := h.uploadKeepingBoth(t, "shared", "existing.txt"); w.Code != http.StatusOK {
-		t.Fatalf("keep both returned %d: %s", w.Code, w.Body.String())
-	}
-	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
-		"new file":           h.upload(t, "shared", "new.txt", false),
-		"overwrite":          h.upload(t, "shared", "existing.txt", true),
-		"into an own folder": h.upload(t, "mine", "x.txt", false),
+		if w := h.del("shared/new", "f.txt"); w.Code != http.StatusOK {
+			t.Errorf("delete within the share = %d: %s", w.Code, w.Body.String())
+		}
 	})
-	h.uploadInOneChunk(t, "shared", "chunked.bin")
 
-	want := map[string]string{
-		"shared":                  "write",
-		"mine":                    "owner",
-		"shared/new.txt":          "owner",
-		"shared/chunked.bin":      "owner",
-		"shared/existing_(1).txt": "owner",
-	}
-	if got := h.levels(t); !maps.Equal(got, want) {
-		t.Errorf("rows = %v, want %v", got, want)
-	}
+	t.Run("upload owns only new files", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "shared/existing.txt")
+		h.grant(t, "shared", accessutil.Write)
+		h.grant(t, "mine", accessutil.Owner)
+
+		// Keeping both writes a new file, which the caller owns under the name it
+		// really landed under (#2016). It goes first: after the overwrite below
+		// the name holds the same bytes, which is no new file at all (#4212).
+		if w := h.uploadKeepingBoth(t, "shared", "existing.txt"); w.Code != http.StatusOK {
+			t.Fatalf("keep both returned %d: %s", w.Code, w.Body.String())
+		}
+		expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
+			"new file":           h.upload(t, "shared", "new.txt", false),
+			"overwrite":          h.upload(t, "shared", "existing.txt", true),
+			"into an own folder": h.upload(t, "mine", "x.txt", false),
+		})
+		h.uploadInOneChunk(t, "shared", "chunked.bin")
+
+		want := map[string]string{
+			"shared":                  "write",
+			"mine":                    "owner",
+			"shared/new.txt":          "owner",
+			"shared/chunked.bin":      "owner",
+			"shared/existing_(1).txt": "owner",
+		}
+		if got := h.levels(t); !maps.Equal(got, want) {
+			t.Errorf("rows = %v, want %v", got, want)
+		}
+	})
+
+	// Rows follow a folder rename, and then the file into the trash, so nothing
+	// is left behind at a path that no longer exists (#1905).
+	t.Run("rows follow a rename and a delete", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "shared/a/x.txt")
+		h.grant(t, "shared", accessutil.Write)
+		h.grant(t, "shared/a/x.txt", accessutil.Owner)
+
+		if w := h.move("shared/a", "shared/b"); w.Code != http.StatusOK {
+			t.Fatalf("rename = %d: %s", w.Code, w.Body.String())
+		}
+		if got, want := h.levels(t), map[string]string{"shared": "write", "shared/b/x.txt": "owner"}; !maps.Equal(got, want) {
+			t.Fatalf("rows after the rename = %v, want %v", got, want)
+		}
+
+		if w := h.del("shared/b", "x.txt"); w.Code != http.StatusOK {
+			t.Fatalf("delete = %d: %s", w.Code, w.Body.String())
+		}
+		got := h.levels(t)
+		trashed := 0
+		for rel, level := range got {
+			if strings.HasPrefix(rel, ".trash/") && strings.HasSuffix(rel, "_x.txt") && level == "owner" {
+				trashed++
+			}
+		}
+		if len(got) != 2 || got["shared"] != "write" || trashed != 1 {
+			t.Errorf("rows after the delete = %v, want the share and the owner row under .trash", got)
+		}
+	})
 }
 
-func TestAccess_UploadSessionBelongsToItsOpener(t *testing.T) {
+func TestAccess_MultiUserOwnership(t *testing.T) {
 	h := newAccessHarness(t, false)
-	ctx := context.Background()
-	h.grant(t, "shared", accessutil.Write)
 	bob := *h.principal
 	eve := testkit.CreateUser(t, h.database, "eve")
-	if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: "shared", UserID: sql.NullInt64{Int64: eve.ID, Valid: true}, Level: accessutil.Write.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	opened := h.openSession(t, "shared", "f.bin", 4)
-	if opened.Code != http.StatusOK {
-		t.Fatalf("open session = %d: %s", opened.Code, opened.Body.String())
-	}
-	id := decodeSession(t, opened).SessionID
-
-	h.as(accessutil.Principal{UserID: eve.ID})
-	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"get":    getSession(t, h.engine, id),
-		"chunk":  putChunk(t, h.engine, id, 0, 3, 4, []byte("abcd")),
-		"delete": doRequest(h.engine, http.MethodDelete, "/api/v1/files/upload-session/"+id, nil, ""),
-	})
-
-	h.as(bob)
-	if w := getSession(t, h.engine, id); w.Code != http.StatusOK || decodeSession(t, w).Offset != 0 {
-		t.Errorf("the opener lost the session: %d %s", w.Code, w.Body.String())
-	}
-}
-
-// Rows follow a folder rename, and then the file into the trash, so nothing
-// is left behind at a path that no longer exists (#1905).
-func TestAccess_RowsFollowARenameAndADelete(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "shared/a/x.txt")
-	h.grant(t, "shared", accessutil.Write)
-	h.grant(t, "shared/a/x.txt", accessutil.Owner)
-
-	if w := h.move("shared/a", "shared/b"); w.Code != http.StatusOK {
-		t.Fatalf("rename = %d: %s", w.Code, w.Body.String())
-	}
-	if got, want := h.levels(t), map[string]string{"shared": "write", "shared/b/x.txt": "owner"}; !maps.Equal(got, want) {
-		t.Fatalf("rows after the rename = %v, want %v", got, want)
-	}
-
-	if w := h.del("shared/b", "x.txt"); w.Code != http.StatusOK {
-		t.Fatalf("delete = %d: %s", w.Code, w.Body.String())
-	}
-	got := h.levels(t)
-	trashed := 0
-	for rel, level := range got {
-		if strings.HasPrefix(rel, ".trash/") && strings.HasSuffix(rel, "_x.txt") && level == "owner" {
-			trashed++
-		}
-	}
-	if len(got) != 2 || got["shared"] != "write" || trashed != 1 {
-		t.Errorf("rows after the delete = %v, want the share and the owner row under .trash", got)
-	}
-}
-
-// The single-admin regression for uploads: they behave as before and never
-// write a row.
-func TestAccess_AdminUploadsWriteNoRows(t *testing.T) {
-	h := newAccessHarness(t, true)
-	writeFixture(t, h.filesDir, "existing.txt")
-
-	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
-		"new file":  h.upload(t, "", "new.txt", false),
-		"overwrite": h.upload(t, "", "existing.txt", true),
-		"nested":    h.upload(t, "docs", "n.txt", false),
-	})
-	h.uploadInOneChunk(t, "", "chunked.bin")
-
-	expectExists(t, h.filesDir, "new.txt", "docs/n.txt", "chunked.bin")
-	if n := h.rowCount(t); n != 0 {
-		t.Errorf("path_access rows after admin uploads = %d, want 0", n)
-	}
-}
-
-// The single-admin regression: an admin's mutations behave as before and
-// never write a row.
-func TestAccess_AdminMutationsWriteNoRows(t *testing.T) {
-	h := newAccessHarness(t, true)
-	writeFixture(t, h.filesDir, "f.txt")
-	writeZip(t, h.filesDir, "a.zip")
-
-	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
-		"new folder": h.newFolder("/", "new"),
-		"extract":    h.post("/api/v1/files/extract?filePath=a.zip"),
-	})
-	if w := h.move("f.txt", "new/f.txt"); w.Code != http.StatusOK {
-		t.Fatalf("move = %d: %s", w.Code, w.Body.String())
-	}
-	if w := h.del("new", "f.txt"); w.Code != http.StatusOK {
-		t.Errorf("delete = %d: %s", w.Code, w.Body.String())
-	}
-	expectExists(t, h.filesDir, "new", "a/inside.txt")
-	if n := h.rowCount(t); n != 0 {
-		t.Errorf("path_access rows after admin mutations = %d, want 0", n)
-	}
-}
-
-func TestAccess_AdminSeesEverything(t *testing.T) {
-	h := newAccessHarness(t, true)
-	writeFixture(t, h.filesDir, "a.txt")
-	writeFixture(t, h.filesDir, "dir/b.txt")
-
-	if got, want := h.names(t, ""), []string{"a.txt", "dir"}; !slices.Equal(got, want) {
-		t.Errorf("admin root listing = %v, want %v", got, want)
-	}
-	h.expectStatus(t, http.StatusOK,
-		"/api/v1/files?rootDir=dir",
-		"/api/v1/files/stat?filePath=dir/b.txt",
-		"/api/v1/files/download?filePath=dir/b.txt",
-	)
-	if n := h.rowCount(t); n != 0 {
-		t.Errorf("path_access rows after admin requests = %d, want 0", n)
-	}
-}
-
-// Replacing a file re-uploads its content, not its ownership: the owner row
-// the first upload wrote stays with whoever wrote it (#2016).
-func TestAccess_ReplacingAFileKeepsItsOwner(t *testing.T) {
-	h := newAccessHarness(t, false)
-	writeFixture(t, h.filesDir, "shared/theirs.txt")
-	h.grant(t, "shared", accessutil.Write)
-
 	alice := testkit.CreateUser(t, h.database, "alice")
-	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: accessutil.Canonical("shared/theirs.txt"),
-		UserID:  sql.NullInt64{Int64: alice.ID, Valid: true},
-		Level:   accessutil.Owner.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
 
-	if w := h.upload(t, "shared", "theirs.txt", true); w.Code != http.StatusOK {
-		t.Fatalf("replace returned %d: %s", w.Code, w.Body.String())
-	}
+	t.Run("upload session belongs to its opener", func(t *testing.T) {
+		h.reset(t, bob)
+		h.grant(t, "shared", accessutil.Write)
+		testkit.GrantPathAccess(t, h.database, eve.ID, "shared", accessutil.Write)
 
-	var owner int64
-	if err := h.database.Db.QueryRow(
-		`SELECT user_id FROM path_access WHERE rel_path = $1 AND level = 'owner'`,
-		accessutil.Canonical("shared/theirs.txt"),
-	).Scan(&owner); err != nil {
-		t.Fatalf("the owner row did not survive the replace: %v", err)
-	}
-	if owner != alice.ID {
-		t.Errorf("shared/theirs.txt is owned by %d, want alice (%d)", owner, alice.ID)
-	}
+		opened := h.openSession(t, "shared", "f.bin", 4)
+		if opened.Code != http.StatusOK {
+			t.Fatalf("open session = %d: %s", opened.Code, opened.Body.String())
+		}
+		id := decodeSession(t, opened).SessionID
+
+		h.as(accessutil.Principal{UserID: eve.ID})
+		expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
+			"get":    getSession(t, h.engine, id),
+			"chunk":  putChunk(t, h.engine, id, 0, 3, 4, []byte("abcd")),
+			"delete": doRequest(h.engine, http.MethodDelete, "/api/v1/files/upload-session/"+id, nil, ""),
+		})
+
+		h.as(bob)
+		if w := getSession(t, h.engine, id); w.Code != http.StatusOK || decodeSession(t, w).Offset != 0 {
+			t.Errorf("the opener lost the session: %d %s", w.Code, w.Body.String())
+		}
+	})
+
+	// Replacing a file re-uploads its content, not its ownership: the owner row
+	// the first upload wrote stays with whoever wrote it (#2016).
+	t.Run("replacing a file keeps its owner", func(t *testing.T) {
+		h.reset(t, bob)
+		writeFixture(t, h.filesDir, "shared/theirs.txt")
+		h.grant(t, "shared", accessutil.Write)
+		testkit.GrantPathAccess(t, h.database, alice.ID, accessutil.Canonical("shared/theirs.txt"), accessutil.Owner)
+
+		if w := h.upload(t, "shared", "theirs.txt", true); w.Code != http.StatusOK {
+			t.Fatalf("replace returned %d: %s", w.Code, w.Body.String())
+		}
+
+		var owner int64
+		if err := h.database.Db.QueryRow(
+			`SELECT user_id FROM path_access WHERE rel_path = $1 AND level = 'owner'`,
+			accessutil.Canonical("shared/theirs.txt"),
+		).Scan(&owner); err != nil {
+			t.Fatalf("the owner row did not survive the replace: %v", err)
+		}
+		if owner != alice.ID {
+			t.Errorf("shared/theirs.txt is owned by %d, want alice (%d)", owner, alice.ID)
+		}
+	})
+}
+
+// The single-admin regressions: admin requests see everything, behave as
+// before, and never write a path_access row.
+func TestAccess_Admin(t *testing.T) {
+	h := newAccessHarness(t, true)
+	admin := *h.principal
+
+	t.Run("admin uploads write no rows", func(t *testing.T) {
+		h.reset(t, admin)
+		writeFixture(t, h.filesDir, "existing.txt")
+
+		expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
+			"new file":  h.upload(t, "", "new.txt", false),
+			"overwrite": h.upload(t, "", "existing.txt", true),
+			"nested":    h.upload(t, "docs", "n.txt", false),
+		})
+		h.uploadInOneChunk(t, "", "chunked.bin")
+
+		expectExists(t, h.filesDir, "new.txt", "docs/n.txt", "chunked.bin")
+		if n := h.rowCount(t); n != 0 {
+			t.Errorf("path_access rows after admin uploads = %d, want 0", n)
+		}
+	})
+
+	t.Run("admin mutations write no rows", func(t *testing.T) {
+		h.reset(t, admin)
+		writeFixture(t, h.filesDir, "f.txt")
+		writeZip(t, h.filesDir, "a.zip")
+
+		expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
+			"new folder": h.newFolder("/", "new"),
+			"extract":    h.post("/api/v1/files/extract?filePath=a.zip"),
+		})
+		if w := h.move("f.txt", "new/f.txt"); w.Code != http.StatusOK {
+			t.Fatalf("move = %d: %s", w.Code, w.Body.String())
+		}
+		if w := h.del("new", "f.txt"); w.Code != http.StatusOK {
+			t.Errorf("delete = %d: %s", w.Code, w.Body.String())
+		}
+		expectExists(t, h.filesDir, "new", "a/inside.txt")
+		if n := h.rowCount(t); n != 0 {
+			t.Errorf("path_access rows after admin mutations = %d, want 0", n)
+		}
+	})
+
+	t.Run("admin sees everything", func(t *testing.T) {
+		h.reset(t, admin)
+		writeFixture(t, h.filesDir, "a.txt")
+		writeFixture(t, h.filesDir, "dir/b.txt")
+
+		if got, want := h.names(t, ""), []string{"a.txt", "dir"}; !slices.Equal(got, want) {
+			t.Errorf("admin root listing = %v, want %v", got, want)
+		}
+		h.expectStatus(t, http.StatusOK,
+			"/api/v1/files?rootDir=dir",
+			"/api/v1/files/stat?filePath=dir/b.txt",
+			"/api/v1/files/download?filePath=dir/b.txt",
+		)
+		if n := h.rowCount(t); n != 0 {
+			t.Errorf("path_access rows after admin requests = %d, want 0", n)
+		}
+	})
 }

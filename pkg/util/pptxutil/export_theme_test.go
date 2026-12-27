@@ -38,6 +38,7 @@ func exportFile(t *testing.T, name string) (pptx, pptxutil.ExportQslideResult) {
 }
 
 func TestExportReadsTheGoldenVersion3Fixture(t *testing.T) {
+	t.Parallel()
 	parts, result := exportFile(t, "sample.qslide")
 	if result.Slides != 4 {
 		t.Errorf("slides = %d, want 4", result.Slides)
@@ -83,6 +84,7 @@ func TestExportReadsTheGoldenVersion3Fixture(t *testing.T) {
 }
 
 func TestExportReadsTheGoldenVersion2Fixture(t *testing.T) {
+	t.Parallel()
 	parts, result := exportFile(t, "v2_sample.qslide")
 	if result.Slides != 4 {
 		t.Errorf("slides = %d, want 4", result.Slides)
@@ -95,6 +97,7 @@ func TestExportReadsTheGoldenVersion2Fixture(t *testing.T) {
 }
 
 func TestExportReadsTheGoldenVersion1Fixture(t *testing.T) {
+	t.Parallel()
 	parts, result := exportFile(t, "v1_sample.qslide")
 	if result.Slides != 3 {
 		t.Errorf("slides = %d, want 3", result.Slides)
@@ -108,6 +111,7 @@ func TestExportReadsTheGoldenVersion1Fixture(t *testing.T) {
 }
 
 func TestExportReadsAFileFromANewerWriterOfTheSameVersion(t *testing.T) {
+	t.Parallel()
 	parts, result := exportFile(t, "future_fields.qslide")
 	if result.Slides != 1 {
 		t.Errorf("slides = %d, want 1", result.Slides)
@@ -120,6 +124,7 @@ func TestExportReadsAFileFromANewerWriterOfTheSameVersion(t *testing.T) {
 }
 
 func TestExportRefusesTheNewerSchemaFixture(t *testing.T) {
+	t.Parallel()
 	f, err := os.Open(fixture("newer_schema.qslide"))
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +171,7 @@ const themedDeck = `{
 }`
 
 func TestExportResolvesRoleColorsAgainstTheStoredTheme(t *testing.T) {
+	t.Parallel()
 	parts, _ := export(t, themedDeck, nil)
 	slide := parts.part(t, "ppt/slides/slide1.xml")
 	srgb := func(rgb string) string { return `<a:srgbClr val="` + rgb + `"/>` }
@@ -186,6 +192,7 @@ func TestExportResolvesRoleColorsAgainstTheStoredTheme(t *testing.T) {
 }
 
 func TestExportStylesTextFromItsRoleInTheTheme(t *testing.T) {
+	t.Parallel()
 	parts, _ := export(t, themedDeck, nil)
 	slide := parts.part(t, "ppt/slides/slide1.xml")
 	contains(t, "slide", slide,
@@ -203,6 +210,7 @@ func TestExportStylesTextFromItsRoleInTheTheme(t *testing.T) {
 }
 
 func TestExportGivesAVersion1ThemeReferenceItsBuiltInTheme(t *testing.T) {
+	t.Parallel()
 	deck := `{"schemaVersion": 1, "theme": "dark", "slides": [{"id": "s1", "elements": [
 		{"id": "t", "type": "text", "frame": {"x": 0, "y": 0, "width": 100, "height": 100},
 		 "paragraphs": [{"runs": [{"text": "Hi"}]}]}]}]}`
@@ -218,6 +226,7 @@ func TestExportGivesAVersion1ThemeReferenceItsBuiltInTheme(t *testing.T) {
 }
 
 func TestExportResolvesRoleColorsWithoutATheme(t *testing.T) {
+	t.Parallel()
 	deck := `{"schemaVersion": 2, "slides": [{"id": "s1", "elements": [
 		{"id": "r", "type": "shape", "kind": "rectangle", "frame": {"x": 0, "y": 0, "width": 10, "height": 10},
 		 "fill": "theme:accent1"},
@@ -231,6 +240,7 @@ func TestExportResolvesRoleColorsWithoutATheme(t *testing.T) {
 }
 
 func TestExportAppliesOnlyAThemeAheadOfTheSlides(t *testing.T) {
+	t.Parallel()
 	// The editor writes the theme before the slides. One after them would
 	// restyle slides already written, so it is not applied at all.
 	deck := `{"schemaVersion": 2, "slides": [{"id": "s1", "elements": [
@@ -243,6 +253,7 @@ func TestExportAppliesOnlyAThemeAheadOfTheSlides(t *testing.T) {
 }
 
 func TestImportReadsBackAThemedDeckWithItsColorsResolved(t *testing.T) {
+	t.Parallel()
 	var exported bytes.Buffer
 	if _, err := pptxutil.ExportQslide(pptxutil.ExportQslideParams{
 		Source: strings.NewReader(themedDeck), Out: &exported,

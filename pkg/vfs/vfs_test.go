@@ -37,6 +37,7 @@ var factories = []vfsFactory{
 }
 
 func TestWriteAndStat(t *testing.T) {
+	t.Parallel()
 	for _, f := range factories {
 		f := f
 		t.Run(f.name, func(t *testing.T) {
@@ -73,6 +74,7 @@ func TestWriteAndStat(t *testing.T) {
 }
 
 func TestOpenAndReadContent(t *testing.T) {
+	t.Parallel()
 	for _, f := range factories {
 		f := f
 		t.Run(f.name, func(t *testing.T) {
@@ -99,6 +101,7 @@ func TestOpenAndReadContent(t *testing.T) {
 }
 
 func TestMkdirAll(t *testing.T) {
+	t.Parallel()
 	for _, f := range factories {
 		f := f
 		t.Run(f.name, func(t *testing.T) {
@@ -119,6 +122,7 @@ func TestMkdirAll(t *testing.T) {
 }
 
 func TestLocalVFSPathTraversal(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	v, err := vfstest.NewLocalVFS(dir, "ns")
 	if err != nil {
@@ -133,6 +137,7 @@ func TestLocalVFSPathTraversal(t *testing.T) {
 }
 
 func TestRegistryRegisterGetUnregister(t *testing.T) {
+	t.Parallel()
 	reg := vfs.NewRegistry()
 	ns := vfs.Namespace{ID: "ns1", PluginID: "plugin1", MountPath: "/ns1"}
 	impl := vfstest.NewMemVFS("ns1")
@@ -158,6 +163,7 @@ func TestRegistryRegisterGetUnregister(t *testing.T) {
 }
 
 func TestMoveFile(t *testing.T) {
+	t.Parallel()
 	for _, f := range factories {
 		f := f
 		t.Run(f.name, func(t *testing.T) {
@@ -189,6 +195,7 @@ func TestMoveFile(t *testing.T) {
 }
 
 func TestMoveDir(t *testing.T) {
+	t.Parallel()
 	for _, f := range factories {
 		f := f
 		t.Run(f.name, func(t *testing.T) {
@@ -218,6 +225,7 @@ func TestMoveDir(t *testing.T) {
 }
 
 func TestRegistryNamespaceConflict(t *testing.T) {
+	t.Parallel()
 	reg := vfs.NewRegistry()
 	ns := vfs.Namespace{ID: "ns1"}
 	impl := vfstest.NewMemVFS("ns1")

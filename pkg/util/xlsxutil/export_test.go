@@ -61,6 +61,7 @@ func roundTrip(t *testing.T, doc string) qsheetDoc {
 }
 
 func TestExportQsheetRoundTripsEveryTab(t *testing.T) {
+	t.Parallel()
 	doc := `{"tabs":[
 		{"name":"Budget","data":{"rows":[["Item","Cost"],["Rent","1200"],["Food","350.5"]]}},
 		{"name":"Notes","data":{"rows":[["a <b> & \"c\""],["","x"]]},"columnWidths":[120,80]}
@@ -74,6 +75,7 @@ func TestExportQsheetRoundTripsEveryTab(t *testing.T) {
 }
 
 func TestExportQsheetWritesNumbersAsNumbersAndFormulasAsText(t *testing.T) {
+	t.Parallel()
 	book, result := export(t, `{"tabs":[{"name":"S","data":{"rows":[
 		["42","-3.5","1e3","007","1234567890123456","=SUM(A1:B1)","0x1F","Inf","TRUE"]
 	]}}]}`)
@@ -103,6 +105,7 @@ func TestExportQsheetWritesNumbersAsNumbersAndFormulasAsText(t *testing.T) {
 }
 
 func TestExportQsheetCarriesFormats(t *testing.T) {
+	t.Parallel()
 	book, _ := export(t, `{"tabs":[{"name":"S","data":{"rows":[["1","2","3","45000"],["",""]]},
 		"frozenRows":1,"frozenColumns":1,
 		"formats":[
@@ -145,6 +148,7 @@ func TestExportQsheetCarriesFormats(t *testing.T) {
 }
 
 func TestExportQsheetMakesSheetNamesExcelAccepts(t *testing.T) {
+	t.Parallel()
 	book, _ := export(t, `{"tabs":[
 		{"name":"a/b:c","data":{"rows":[["x"]]}},
 		{"name":"A_B_C","data":{"rows":[["x"]]}},
@@ -165,6 +169,7 @@ func TestExportQsheetMakesSheetNamesExcelAccepts(t *testing.T) {
 }
 
 func TestExportQsheetWithNoTabsWritesOneBlankSheet(t *testing.T) {
+	t.Parallel()
 	got := roundTrip(t, `{"tabs":[]}`)
 	if len(got.Tabs) != 1 || got.Tabs[0].Name != "Sheet1" {
 		t.Fatalf("tabs = %+v", got.Tabs)
@@ -172,11 +177,13 @@ func TestExportQsheetWithNoTabsWritesOneBlankSheet(t *testing.T) {
 }
 
 func TestExportQsheetSkipsUnknownKeys(t *testing.T) {
+	t.Parallel()
 	got := roundTrip(t, `{"version":2,"meta":{"a":[1,2]},"tabs":[{"name":"S","data":{"rows":[["1"]]},"filters":[{"column":0}]}]}`)
 	assertRows(t, got.Tabs[0].Data.Rows, [][]string{{"1"}})
 }
 
 func TestExportQsheetRejectsOtherDocuments(t *testing.T) {
+	t.Parallel()
 	for name, doc := range map[string]string{
 		"not json":  "PK\x03\x04",
 		"array":     `[1,2]`,
@@ -193,6 +200,7 @@ func TestExportQsheetRejectsOtherDocuments(t *testing.T) {
 }
 
 func TestExportQsheetRejectsOverlongSheets(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString(`{"tabs":[{"name":"S","data":{"rows":[`)
 	for i := 0; i <= MaxRows; i++ {
@@ -209,6 +217,7 @@ func TestExportQsheetRejectsOverlongSheets(t *testing.T) {
 }
 
 func TestCappedReaderReportsTooLarge(t *testing.T) {
+	t.Parallel()
 	exact := &cappedReader{r: strings.NewReader("abcd"), remaining: 4}
 	if body, err := io.ReadAll(exact); err != nil || string(body) != "abcd" {
 		t.Fatalf("exact fit: %q, %v", body, err)
@@ -220,6 +229,7 @@ func TestCappedReaderReportsTooLarge(t *testing.T) {
 }
 
 func TestColumnName(t *testing.T) {
+	t.Parallel()
 	for col, want := range map[int]string{0: "A", 25: "Z", 26: "AA", 701: "ZZ", 702: "AAA", 16383: "XFD"} {
 		if got := columnName(col); got != want {
 			t.Errorf("columnName(%d) = %q, want %q", col, got, want)

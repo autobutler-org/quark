@@ -112,6 +112,7 @@ func newDeviceRegistry(t *testing.T, svc *storageutil.StorageService) vfs.Regist
 }
 
 func TestFilesNamespace(t *testing.T) {
+	t.Parallel()
 	if got := vfs.FilesNamespace(""); got != "files" {
 		t.Errorf("internal drive namespace = %q, want files", got)
 	}
@@ -123,6 +124,7 @@ func TestFilesNamespace(t *testing.T) {
 // TestDeviceNamespacesFollowMounts checks the registry holds a files and a
 // device-root namespace per managed device and that the set follows a mount and an unmount (#2639).
 func TestDeviceNamespacesFollowMounts(t *testing.T) {
+	t.Parallel()
 	internal, usbA, usbB := newDeviceMount(t), newDeviceMount(t), newDeviceMount(t)
 	detector := newDevicesDetector(internal.device(""), usbA.device("A"))
 	svc := storageutil.NewStorageService(detector)
@@ -149,6 +151,7 @@ func TestDeviceNamespacesFollowMounts(t *testing.T) {
 }
 
 func TestSyncDeviceNamespacesReportsChanges(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	detector := newDevicesDetector(internal.device(""), usb.device("A"))
 	svc := storageutil.NewStorageService(detector)
@@ -189,6 +192,7 @@ func TestSyncDeviceNamespacesReportsChanges(t *testing.T) {
 // internal drive's. Before #2639 each one called the StorageService without a
 // serial and reached the internal drive.
 func TestDeviceNamespaceAddressesItsDevice(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	writeOnDisk(t, internal.filesDir, "same.txt", "internal")
 	writeOnDisk(t, usb.filesDir, "same.txt", "usb")
@@ -243,6 +247,7 @@ func TestDeviceNamespaceAddressesItsDevice(t *testing.T) {
 // reaches the internal drive: it has no namespace, and a namespace left over
 // from a drive that has since gone answers ErrNotFound to everything.
 func TestUnknownSerialIsNotFound(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	writeOnDisk(t, internal.filesDir, "doc.txt", "internal")
 	detector := newDevicesDetector(internal.device(""), usb.device("A"))
@@ -310,6 +315,7 @@ func listedPaths(entries []vfs.FileInfo) []string {
 // devices (preferring the internal drive), tags each file with its device, and
 // applies SerialFilter.
 func TestListDevices(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	writeOnDisk(t, internal.filesDir, "shared/a.txt", "a")
 	writeOnDisk(t, usb.filesDir, "shared/b.txt", "b")
@@ -358,6 +364,7 @@ func TestListDevices(t *testing.T) {
 // TestListDevicesReportsEveryDeviceOfAFolder checks that a folder merged from
 // several devices names all of them, not only the first one listed (#1868).
 func TestListDevicesReportsEveryDeviceOfAFolder(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	writeOnDisk(t, internal.filesDir, "shared/a.txt", "a")
 	writeOnDisk(t, usb.filesDir, "shared/b.txt", "b")

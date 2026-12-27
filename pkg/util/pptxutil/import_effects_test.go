@@ -58,6 +58,7 @@ func shadowOf(t *testing.T, el map[string]any) map[string]any {
 }
 
 func TestImportDrawsAnOuterShadow(t *testing.T) {
+	t.Parallel()
 	doc, result := importPptx(t, deck(shadowedShape("2", exactShadow)).zip(t), nil)
 	if len(result.Warnings) != 0 {
 		t.Errorf("warnings = %v, want none", result.Warnings)
@@ -70,6 +71,7 @@ func TestImportDrawsAnOuterShadow(t *testing.T) {
 }
 
 func TestImportReadsTheShadowFromIssue3632(t *testing.T) {
+	t.Parallel()
 	doc, _ := importPptx(t, deck(shadowedShape("2")).zip(t), nil)
 	els := elements(slides(doc)[0])
 	// blurRad 387350 and dist 38100 EMU at 6350 EMU a unit, at 135 degrees;
@@ -81,6 +83,7 @@ func TestImportReadsTheShadowFromIssue3632(t *testing.T) {
 }
 
 func TestImportTurnsAShadowWithItsShape(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, attrs string
 		x, y        float64
@@ -110,6 +113,7 @@ func TestImportTurnsAShadowWithItsShape(t *testing.T) {
 }
 
 func TestImportDrawsAPictureShadow(t *testing.T) {
+	t.Parallel()
 	picture := `<p:pic><p:nvPicPr><p:cNvPr id="9" name="P"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>` +
 		`<p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6350" cy="6350"/></a:xfrm>` +
 		exactShadow + `</p:spPr></p:pic>`
@@ -126,6 +130,7 @@ func TestImportDrawsAPictureShadow(t *testing.T) {
 }
 
 func TestImportStillWarnsOfALineShadow(t *testing.T) {
+	t.Parallel()
 	line := `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="4" name="L"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
 		`<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="0"/></a:xfrm>` +
 		`<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>` +
@@ -145,6 +150,7 @@ func TestImportStillWarnsOfALineShadow(t *testing.T) {
 // A shadow exports as an outer shadow fixed to the slide, the shape's
 // opacity folded into its alpha, and imports back as the same shadow.
 func TestShadowRoundTrips(t *testing.T) {
+	t.Parallel()
 	source := `{
 	  "schemaVersion": 6,
 	  "size": {"width": 1920, "height": 1080},
@@ -191,6 +197,7 @@ func TestShadowRoundTrips(t *testing.T) {
 }
 
 func TestImportWarnsOnceForEveryShapeShadowLeftOut(t *testing.T) {
+	t.Parallel()
 	picture := `<p:pic><p:nvPicPr><p:cNvPr id="9" name="P"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>` +
 		`<p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6350" cy="6350"/></a:xfrm>` +
 		`<a:effectLst><a:innerShdw blurRad="63500" dist="50800" dir="2700000"><a:prstClr val="black"/></a:innerShdw></a:effectLst></p:spPr></p:pic>`
@@ -217,6 +224,7 @@ func TestImportWarnsOnceForEveryShapeShadowLeftOut(t *testing.T) {
 }
 
 func TestImportCountsAShadowedLayoutShapeOnce(t *testing.T) {
+	t.Parallel()
 	b := deck(``, ``)
 	b["ppt/slideMasters/slideMaster1.xml"] = strings.Replace(b["ppt/slideMasters/slideMaster1.xml"],
 		`</p:spTree>`, shadowedShape("8")+`</p:spTree>`, 1)
@@ -232,6 +240,7 @@ func TestImportCountsAShadowedLayoutShapeOnce(t *testing.T) {
 }
 
 func TestImportWarnsThatEmbeddedFontsWereNotCarriedOver(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		typefaces []string
 		want      string
@@ -254,6 +263,7 @@ func TestImportWarnsThatEmbeddedFontsWereNotCarriedOver(t *testing.T) {
 }
 
 func TestImportWithoutShadowsOrEmbeddedFontsHasNoSuchWarning(t *testing.T) {
+	t.Parallel()
 	b := deck(shadowedShape("2", ``))
 	b["ppt/presentation.xml"] = strings.Replace(b["ppt/presentation.xml"], `</p:presentation>`,
 		`<p:embeddedFontLst/></p:presentation>`, 1)

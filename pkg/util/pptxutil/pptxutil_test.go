@@ -183,6 +183,7 @@ func lacks(t *testing.T, what, body string, unwanted ...string) {
 }
 
 func TestExportWritesACompleteWellFormedPackage(t *testing.T) {
+	t.Parallel()
 	images := &fakeImages{files: map[string][]byte{
 		"photos/dog.png": pngBytes(t, 400, 200),
 		"photos/sky.png": pngBytes(t, 10, 10),
@@ -274,6 +275,7 @@ func relTargets(t *testing.T, body string) []string {
 }
 
 func TestExportScalesTheSlideSizeToEMU(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		width, height float64
 		want          string
@@ -290,6 +292,7 @@ func TestExportScalesTheSlideSizeToEMU(t *testing.T) {
 }
 
 func TestExportDrawsShapesWithTheirFillOutlineAndRotation(t *testing.T) {
+	t.Parallel()
 	parts, _ := export(t, sampleDeck, nil)
 	slide := parts.part(t, "ppt/slides/slide1.xml")
 	contains(t, "slide 1", slide,
@@ -321,6 +324,7 @@ func TestExportDrawsShapesWithTheirFillOutlineAndRotation(t *testing.T) {
 }
 
 func TestExportWritesRichText(t *testing.T) {
+	t.Parallel()
 	parts, _ := export(t, sampleDeck, nil)
 	slide := parts.part(t, "ppt/slides/slide1.xml")
 	contains(t, "slide 1", slide,
@@ -344,6 +348,7 @@ func TestExportWritesRichText(t *testing.T) {
 }
 
 func TestExportWritesLinesAndArrows(t *testing.T) {
+	t.Parallel()
 	parts, _ := export(t, sampleDeck, nil)
 	slide := parts.part(t, "ppt/slides/slide2.xml")
 	contains(t, "slide 2", slide,
@@ -356,6 +361,7 @@ func TestExportWritesLinesAndArrows(t *testing.T) {
 }
 
 func TestExportWritesGroupsInGroupLocalSpace(t *testing.T) {
+	t.Parallel()
 	parts, _ := export(t, sampleDeck, nil)
 	slide := parts.part(t, "ppt/slides/slide2.xml")
 	contains(t, "slide 2", slide,
@@ -373,6 +379,7 @@ func TestExportWritesGroupsInGroupLocalSpace(t *testing.T) {
 }
 
 func TestExportEmbedsPicturesOnceAndFitsThem(t *testing.T) {
+	t.Parallel()
 	images := &fakeImages{files: map[string][]byte{
 		"photos/dog.png": pngBytes(t, 400, 200),
 		"photos/sky.png": pngBytes(t, 10, 10),
@@ -424,6 +431,7 @@ func TestExportEmbedsPicturesOnceAndFitsThem(t *testing.T) {
 }
 
 func TestExportDrawsAPlaceholderForAPictureItCannotEmbed(t *testing.T) {
+	t.Parallel()
 	deck := `{"schemaVersion":1,"slides":[{"id":"s1","elements":[
 		{"id":"a","type":"image","frame":{"x":0,"y":0,"width":100,"height":50},"source":"missing.png","altText":"Gone"},
 		{"id":"b","type":"image","frame":{"x":0,"y":0,"width":100,"height":50},"source":"notes.txt"}
@@ -444,6 +452,7 @@ func TestExportDrawsAPlaceholderForAPictureItCannotEmbed(t *testing.T) {
 }
 
 func TestExportWritesSpeakerNotes(t *testing.T) {
+	t.Parallel()
 	parts, _ := export(t, sampleDeck, nil)
 	notes := parts.part(t, "ppt/notesSlides/notesSlide1.xml")
 	contains(t, "notes", notes,
@@ -458,6 +467,7 @@ func TestExportWritesSpeakerNotes(t *testing.T) {
 }
 
 func TestExportPlacesSlidesReadBeforeTheSize(t *testing.T) {
+	t.Parallel()
 	deck := `{"slides":[{"id":"s1","elements":[
 		{"id":"a","type":"shape","kind":"rectangle","frame":{"x":1024,"y":0,"width":10,"height":10}}]}],
 		"size":{"width":1024,"height":768},"schemaVersion":1}`
@@ -467,6 +477,7 @@ func TestExportPlacesSlidesReadBeforeTheSize(t *testing.T) {
 }
 
 func TestExportRefusesWhatIsNotAQslide(t *testing.T) {
+	t.Parallel()
 	for name, deck := range map[string]string{
 		"empty":         ``,
 		"not json":      `hello`,
@@ -487,6 +498,7 @@ func TestExportRefusesWhatIsNotAQslide(t *testing.T) {
 }
 
 func TestExportRefusesGroupsNestedTooDeep(t *testing.T) {
+	t.Parallel()
 	group := `{"id":"x","type":"shape","kind":"rectangle","frame":{"x":0,"y":0,"width":1,"height":1}}`
 	for range pptxutil.MaxGroupDepth + 1 {
 		group = `{"id":"g","type":"group","frame":{"x":0,"y":0,"width":1,"height":1},"children":[` + group + `]}`
@@ -499,6 +511,7 @@ func TestExportRefusesGroupsNestedTooDeep(t *testing.T) {
 }
 
 func TestExportRefusesASourcePastTheCap(t *testing.T) {
+	t.Parallel()
 	deck := io.MultiReader(strings.NewReader(`{"schemaVersion":1,"title":"`),
 		strings.NewReader(strings.Repeat("a", pptxutil.MaxQslideBytes)), strings.NewReader(`"}`))
 	_, err := pptxutil.ExportQslide(pptxutil.ExportQslideParams{Source: deck, Out: io.Discard})

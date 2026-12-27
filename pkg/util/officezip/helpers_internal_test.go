@@ -6,6 +6,7 @@ import (
 )
 
 func TestResolveTarget(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		source, target, want string
 		ok                   bool
@@ -30,6 +31,7 @@ func TestResolveTarget(t *testing.T) {
 }
 
 func TestRelsPath(t *testing.T) {
+	t.Parallel()
 	for part, want := range map[string]string{
 		"":                  "_rels/.rels",
 		"word/document.xml": "word/_rels/document.xml.rels",

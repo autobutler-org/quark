@@ -3,11 +3,14 @@ package photos
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -51,15 +54,9 @@ func gridTierFresh(t *testing.T, fsys vfs.VFS, queries db.Querier, relPath strin
 	return prepared.Hit
 }
 
-func waitUntil(t *testing.T, what string, cond func() bool) {
+func waitUntil(t *testing.T, _ string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testkit.Eventually(t, 5*time.Second, cond)
 }
 
 // TestWarmerGeneratesTheGridTierOfAQueuedPhoto: a photo's grid thumbnail
@@ -128,14 +125,34 @@ func TestWarmerSkipsAFreshThumbnail(t *testing.T) {
 // TestWarmerRegeneratesAStaleThumbnail: a file rewritten after its thumbnail
 // was cached is warmed again.
 func TestWarmerRegeneratesAStaleThumbnail(t *testing.T) {
-	registry, fsys, queries := warmLibrary(t, map[string][]byte{"a.jpg": sourceJPEG(t)})
-	w := NewWarmer(WarmerParams{Queries: queries, Registry: registry})
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	localVFS, err := vfstest.NewLocalVFS(root, vfs.FilesNamespace(""))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
+	if err := localVFS.Write(ctx, "a.jpg", bytes.NewReader(sourceJPEG(t)), vfs.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * time.Second)
+	srcPath := filepath.Join(root, "a.jpg")
+	if err := os.Chtimes(srcPath, past, past); err != nil {
+		t.Fatal(err)
+	}
+	registry := vfs.NewRegistry()
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, localVFS); err != nil {
+		t.Fatal(err)
+	}
+	w := NewWarmer(WarmerParams{Queries: dbtest.NewDB(t).Queries, Registry: registry})
 	if _, err := w.warm(ctx, WarmItem{RelPath: "a.jpg"}); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(10 * time.Millisecond)
-	if err := fsys.Write(ctx, "a.jpg", bytes.NewReader(sourceJPEG(t)), vfs.WriteOptions{}); err != nil {
+	if err := localVFS.Write(ctx, "a.jpg", bytes.NewReader(sourceJPEG(t)), vfs.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	newer := past.Add(time.Second)
+	if err := os.Chtimes(srcPath, newer, newer); err != nil {
 		t.Fatal(err)
 	}
 	generated, err := w.warm(ctx, WarmItem{RelPath: "a.jpg"})
