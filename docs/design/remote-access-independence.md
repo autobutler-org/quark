@@ -2,9 +2,12 @@
 
 # Remote access that keeps working without Autobutler's server
 
-**Status: Proposed** (#4451, parent #1582; related #1810, #4274, #4469). This pull request adds the design document
-only and changes no app code. Nothing here is built until Brandon and James sign off on the
-[open questions](#questions-for-brandon-and-james).
+**Status: Accepted** (#4451, parent #1582; related #1810, #4274, #4469). The six decisions are recorded on
+[#1810](https://github.com/autobutler-org/quark/issues/1810) and listed under [The owner's answers](#the-owners-answers).
+Phase 1 is built: #5654 (commitment and recipe), #5655 (certificate pinning), #5656 (stored connection service), #5660
+(Settings and client migration) and #5661 (this refresh). Phase 2, Direct WireGuard, is skipped for now. The sections
+that say "today" describe the code before Phase 1; [System context](../architecture/system-context.md#remote-access) and
+[Remote access without Autobutler](../remote-access-continuity.md) describe it now.
 
 ## The problem
 
@@ -78,11 +81,10 @@ flowchart TB
     tailscaled --> quark
 ```
 
-> Note: `docs/architecture/system-context.md` and `docs/architecture/data.md` still describe the older in-process
-> `tsnet` server node under `pkg/util/remoteutil`. On `origin/main`, #4605 (#4685) moved server-side remote access
-> to `internal/settings/remote.go` and `internal/settings/localapi.go`, talking to the host's `tailscaled` daemon
-> over its LocalAPI Unix socket (`/run/tailscale/tailscaled.sock`). Only native clients (iOS, Android, Linux desktop)
-> run embedded `tsnet` via `packages/tailnet_flutter/cmd/tsnetbridge/`.
+> Note: #4605 (#4685) moved server-side remote access from an in-process `tsnet` node to
+> `internal/settings/remote.go` and `internal/settings/localapi.go`, talking to the host's `tailscaled` daemon over its
+> LocalAPI Unix socket (`/run/tailscale/tailscaled.sock`). Only native clients (iOS, Android, Linux desktop) run
+> embedded `tsnet` via `packages/tailnet_flutter/cmd/tsnetbridge/`.
 
 ### Dependency inventory
 
@@ -213,7 +215,7 @@ Headscale, supporting Option 1 gives Bring-Your-Own Tailnet almost for free:
 - **Against:** If using `controlplane.tailscale.com`, trades Autobutler for Tailscale Inc. (though the user owns the
   account and can switch to Headscale anytime); too technical for non-technical households during first-time setup.
 
-### Option 3: Direct WireGuard peers with QR / home-Wi-Fi public-key exchange (recommended, Phase 2)
+### Option 3: Direct WireGuard peers with QR / home-Wi-Fi public-key exchange (Phase 2, skipped for now)
 
 A pure WireGuard escape hatch with **zero coordination server, zero relay, and zero third-party company**:
 
@@ -370,8 +372,8 @@ code or a single web address (for example `https://connect.family-example.org`):
 ### Alignment with the Household Sheet (`docs/design/household-handover.md`)
 
 The printable household sheet (`#5224`) already reserves a line for *"Whose name the internet contract, the internet
-box login and any custom domain are in"* and prints zero secrets. When Phase 1 ships, add one non-secret line:
-*"Away-from-home connection service (if changed from default)"*, holding only the service name or URL — never an auth
+box login and any custom domain are in"* and prints zero secrets. #5661 added one optional, non-secret line:
+*"Away-from-home connection service (if changed from the default)"*, holding only the service name or URL — never an auth
 key, WireGuard private key, or household token.
 
 ## Migration path for devices already in the field
@@ -417,8 +419,7 @@ migration seamless:
    `quark.ts.autobutler.org` is still online), an admin can switch the Quark or stage the new server, and a traveling
    family member whose phone is still connected over the old tunnel can tap **Update remote access now** to fetch the
    new pairing over their already-authenticated session instead of waiting to fly home. (See
-   [open question #6](#questions-for-brandon-and-james) on whether to allow authenticated remote re-pairing only when
-   explicitly tapped during migration vs. strictly home-Wi-Fi-only.)
+   [answer 6](#the-owners-answers), which allows it.)
 3. **BYO Tailnet passthrough:** When `status.mode == "custom_tailnet"` and `canPairDevices == false`, the app checks
    whether `status.remoteUrl` is directly reachable over the OS network stack (meaning the device is already on the
    user's Tailscale/Headscale network) before requiring an embedded `tsnet` proxy — making already-installed mobile,
@@ -635,6 +636,7 @@ use. **Update remote access now** works while the phone still reaches the Quark.
 so a phone that is away when the Quark logs out of the old service has to come home.
 
 #### 7. Direct WireGuard peer mode with CGNAT preflight and home-Wi-Fi QR key exchange
+**Skipped for now** ([answer 4](#the-owners-answers)).
 **Difficulty: hard (NixOS firewall/WireGuard integration, UPnP/NAT-PMP/PCP port mapping, CGNAT detection, and peer key lifecycle).** Size: **L**.
 - Add a native WireGuard peer manager (`wg0`, UDP `51820`, open in `nix/modules/appliance.nix` only when enabled or
   via scoped systemd unit) with UPnP / NAT-PMP / PCP port-mapping attempt and a reachability / CGNAT preflight check.
@@ -651,23 +653,20 @@ so a phone that is away when the Quark logs out of the old service has to come h
   (`internal/settings/remote.go`) instead of the retired server-side `tsnet` / `pkg/util/remoteutil`.
 - Add the optional non-secret connection-service line to `docs/design/household-handover.md` (and `#5224`).
 
-## Questions for Brandon and James
+**Built in #5661.** The printed sheet and its dialog have the line too (`JN-USR-025`).
 
-1. **Wind-down notice period & publishing timing:** Is a **6-month advance notice commitment** the right number for
-   `quark.autobutler.org`, and are you comfortable publishing the sanitized Headscale + embedded-DERP + provisioning
-   recipe openly *now* (before launch) rather than promising to publish it later?
-2. **Option ordering:** Do you approve shipping **Phase 1 (wind-down commitment + switchable Headscale/BYO Tailnet +
-   in-tunnel cert pinning)** before **Phase 2 (Direct WireGuard peer mode)**, or do you want Direct WireGuard first?
-3. **In-tunnel TLS cert pinning rollout (Ticket 4):** Should `tsnetbridge` enforce the pinned Quark TLS SHA-256
-   everywhere (including on Autobutler's default server) right away, or enforce it immediately for custom/community
-   control servers and roll it out with fallback telemetry on the default server first?
-4. **Direct WireGuard client path (Ticket 7):** For v1 of Direct WireGuard, is exporting a standard WireGuard QR code
-   for the official WireGuard app sufficient (covers iOS, Android, macOS, Windows, Linux with minimal maintenance), or
-   do you also want `wireguard-go` embedded directly inside the Quark Flutter app?
-5. **`#4274` tie-breaker if `#4469` looks good:** If `#4469` shows UDP `41641` (#4273) punches through directly on
-   most networks and public-DERP latency is <= 60 ms, do you still want Autobutler to run embedded DERP + STUN on
-   `3478` (for independence from Tailscale Inc.'s public relays, accepting VM egress cost), or drop the dead `3478`
-   rule on Autobutler's VM and keep embedded DERP only in the self-hosted recipe?
-6. **Away-from-home migration during a planned wind-down:** Should a phone authenticated over an existing remote
-   tunnel be allowed to tap **Update remote access now** to pair onto a newly configured control server (so traveling
-   family members don't have to wait until they return home), or should device pairing remain strictly home-Wi-Fi-only?
+## The owner's answers
+
+Recorded on [#1810](https://github.com/autobutler-org/quark/issues/1810) on 2026-12-26:
+
+1. **Wind-down notice and recipe:** yes. Autobutler commits to 6 months' notice and publishes the sanitized Headscale +
+   embedded-DERP + provisioning recipe now, before launch.
+2. **Phase order:** Phase 1 first: the wind-down commitment, a switchable Headscale server or your own tailnet, and
+   certificate pinning.
+3. **In-tunnel certificate pinning:** `tsnetbridge` enforces the pinned Quark TLS SHA-256 everywhere right away, on the
+   default control server and on custom ones.
+4. **Direct WireGuard (Phase 2):** skipped for now, and revisited later if it is needed.
+5. **`#4274` tie-breaker if `#4469` looks good:** drop the dead UDP `3478` rule on Autobutler's VM, and keep embedded
+   DERP + STUN in the self-hosted recipe.
+6. **Away-from-home migration:** a phone authenticated over an existing remote tunnel may re-pair onto a newly
+   configured control server.

@@ -92,6 +92,10 @@ void main() {
         find.byKey(const ValueKey('household_sheet_custom_domain')),
         'Bob',
       );
+      await tester.enterText(
+        find.byKey(const ValueKey('household_sheet_connection_service')),
+        'https://connect.example.org',
+      );
       await tester.pump();
 
       await tester.tap(find.byKey(const ValueKey('household_sheet_print')));
@@ -105,6 +109,7 @@ void main() {
           internetContractHolder: 'Ada',
           internetBoxLoginHolder: 'Ada',
           customDomainHolder: 'Bob',
+          connectionService: 'https://connect.example.org',
         ),
       );
 

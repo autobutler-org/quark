@@ -60,7 +60,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Custom Domain for Remote Access](./custom-domain.md) — pointing a subdomain at your Quark's Tailscale MagicDNS name via CNAME
 - [Remote access without Autobutler](./remote-access-continuity.md) — the 6-month notice commitment, what keeps working at home, and switching to another connection server
 - [Running your own connection server](../deploy/headscale/README.md) — Headscale, provisioning and an embedded relay, with Docker Compose or systemd
-- [Remote access without Autobutler's server](./design/remote-access-independence.md) — proposed: control-plane and relay dependencies, independent options, `#4274`/`#4469` relay decision and measurement plan, field migration, and follow-up tickets
+- [Remote access without Autobutler's server](./design/remote-access-independence.md) — accepted: control-plane and relay dependencies, independent options, `#4274`/`#4469` relay decision and measurement plan, field migration, and follow-up tickets
 - [Opening a share link from outside the household](./design/public-share-links.md) — proposed: a relay that forwards encrypted bytes to the Quark, certificates and DNS, threat model, the public router, infrastructure, and build slices
 - [Privacy Policy & Security Disclosures](./privacy-policy.md) — data practices, OS permissions, household security, and optional external requests
 - [Mobile Setup](./mobile-setup.md) — running the app on a physical Android or iOS device

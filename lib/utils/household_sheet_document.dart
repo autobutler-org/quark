@@ -307,6 +307,11 @@ HouseholdSheetContent buildHouseholdSheetContent(HouseholdSheetInput input) {
         label: 'Custom domain account (if you have one)',
         value: _cleanLine(f.customDomainHolder),
       ),
+      HouseholdSheetField(
+        label:
+            'Away-from-home connection service (if changed from the default)',
+        value: _cleanLine(f.connectionService),
+      ),
     ]),
     neverWriteNote: HouseholdSheetContent.defaultNeverWriteNote,
     steps: HouseholdSheetContent.defaultSteps,

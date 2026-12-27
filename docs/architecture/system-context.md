@@ -16,13 +16,14 @@ flowchart TB
         direction TB
         svc["quark serve<br/>(systemd unit / launchd)"]
         public["Embedded web build<br/>internal/server/public"]
-        tsnet["tsnet node<br/>pkg/util/remoteutil"]
+        tailscaled["tailscaled<br/>(host daemon)"]
         dbs[("PostgreSQL")]
         data[("Data dir<br/>files/")]
         usb[("Managed USB drives<br/>auto-mounted")]
     end
 
-    tailnet(["Tailscale tailnet"])
+    tailnet(["Tailnet<br/>(WireGuard)"])
+    control(["Connection service<br/>Autobutler's, another Headscale,<br/>or the household's own tailnet"])
     github(["GitHub Releases<br/>self-update"])
     provision(["Auth-key provisioning<br/>service"])
 
@@ -30,13 +31,15 @@ flowchart TB
     browser -- "HTTPS :443 (self-signed, TLS 1.3)<br/>or HTTP :8080 in dev" --> svc
     phone -- "HTTPS + WebSocket" --> svc
     phone -. "away from home" .-> tailnet
-    tailnet -. "reverse proxy" .-> tsnet --> svc
+    tailnet -. "UDP 41641" .-> tailscaled -- "HTTPS to the same listener" --> svc
+    svc -. "LocalAPI Unix socket<br/>internal/settings/remote.go" .-> tailscaled
+    tailscaled -. "register, fetch peers" .-> control
     svc --> public
     svc --> dbs
     svc --> data
     svc --> usb
     svc -. "check / download update" .-> github
-    tsnet -. "first-time auth key" .-> provision
+    svc -. "auth keys" .-> provision
 ```
 
 ## Processes and entry points
@@ -70,11 +73,28 @@ which is also the key of the access table.
 
 ## Remote access
 
-Remote access is opt-in from Settings. When on, `remoteutil` starts an embedded Tailscale node (`tsnet`) that
-reverse-proxies to the local listener, so the phone reaches the device over the tailnet without port forwarding.
-The node's state persists; an auth key is provisioned only when there is none. Because the proxy connects from
-loopback, `X-Forwarded-For` is trusted only from loopback (or `QUARK_TRUSTED_PROXIES`), which keeps the login
-rate limiter keyed on the real client IP.
-Before it builds a node, `remoteutil` and the phone bridge (`packages/tailnet_flutter/cmd/tsnetbridge`) turn off the diagnostic log and
-client-metrics upload that library otherwise sends to its vendor, for the life of the process (#3786). Release
-builds and both phone builds also compile that uploader out (`ts_omit_logtail`). Relay use is unchanged.
+Remote access is opt-in from Settings. The Quark runs no tailnet node of its own: `settings.Manager`
+(`internal/settings/remote.go`) drives the host's `tailscaled` daemon over its LocalAPI Unix socket,
+`/run/tailscale/tailscaled.sock` or `QUARK_TAILSCALE_SOCKET` (`internal/settings/localapi.go`). It sets the control URL
+and the hostname, starts and logs out the node, and reads its status. The appliance runs the daemon from
+`services.tailscale` in `nix/modules/appliance.nix`; a container mounts the host's socket
+([container.md](../container.md#remote-access-tailscale)). Multi-instance mode leaves remote access off.
+
+`tailscaled` delivers tailnet traffic straight to the server's own listener, so no reverse proxy sits in between and no
+port has to be forwarded. The phone reaches `https://<tailnet IP>:<port>`, and TLS runs inside the tunnel. The login
+rate limiter sees the phone's tailnet address. `X-Forwarded-For` is trusted only from loopback, or from
+`QUARK_TRUSTED_PROXIES` when it is set.
+
+The iOS, Android and Linux apps run an embedded `tsnet` node, the bridge in
+`packages/tailnet_flutter/cmd/tsnetbridge`, which refuses any certificate but the one the app pinned at home. On a
+household's own tailnet the app can use the device's Tailscale connection instead.
+
+An admin picks the connection service in Settings › Network: Autobutler's, another Headscale server, or the household's
+own tailnet. The choice is stored in the `settings` table and `tailscaled` keeps the node's keys, so a restart reuses
+them. The Quark asks the provisioning service for an auth key when an admin turns remote access on, when `tailscaled`
+has no usable login, and once for each phone that pairs. A service without provisioning uses an admin's key or sign-in.
+[Remote access without Autobutler](../remote-access-continuity.md) covers switching.
+
+Neither side sends the networking library's diagnostic log to its vendor (#3786). The appliance sets
+`disableUpstreamLogging` on `tailscaled`. The bridge turns the log and client metrics off for the life of the process,
+and app builds also compile the uploader out (`ts_omit_logtail`).
