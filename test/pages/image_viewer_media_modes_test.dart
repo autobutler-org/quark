@@ -164,6 +164,34 @@ void main() {
       });
     });
 
+    // The preview decodes in real time, so this waits for the picture itself,
+    // however long it takes (#5704). The canvas has no `updating` marker until
+    // it has a first picture, so a missing marker alone is not enough.
+    Future<void> previewDrawn(WidgetTester tester, {int requested = 1}) async {
+      bool drawn() {
+        final canvas = tester.widget<PhotoGeometryCanvas>(
+          find.byType(PhotoGeometryCanvas),
+        );
+        return canvas.image != null &&
+            !canvas.isUpdating &&
+            requests
+                    .where(
+                      (r) =>
+                          r.url.path ==
+                          '$apiBasePath/photos/edit/geometry/preview',
+                    )
+                    .length >=
+                requested;
+      }
+
+      while (!drawn()) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
     testWidgets('the Straighten tab edits and saves over the photo', (
       tester,
     ) async {
@@ -192,23 +220,7 @@ void main() {
         find.byKey(const ValueKey('photo_geometry_vertical')),
         const Offset(60, 0),
       );
-      for (var i = 0; i < 50; i++) {
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        final previews = requests.where(
-          (r) => r.url.path == '$apiBasePath/photos/edit/geometry/preview',
-        );
-        if (previews.length >= 2 &&
-            find
-                .byKey(const ValueKey('photo_geometry_canvas_updating'))
-                .evaluate()
-                .isEmpty) {
-          break;
-        }
-      }
-      await tester.pump();
+      await previewDrawn(tester, requested: 2);
       await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 200));
@@ -285,23 +297,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump(const Duration(milliseconds: 500));
-        for (var i = 0; i < 30; i++) {
-          await tester.pump(const Duration(milliseconds: 200));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 20)),
-          );
-          final previews = requests.where(
-            (r) => r.url.path == '$apiBasePath/photos/edit/geometry/preview',
-          );
-          if (previews.isNotEmpty &&
-              find
-                  .byKey(const ValueKey('photo_geometry_canvas_updating'))
-                  .evaluate()
-                  .isEmpty) {
-            break;
-          }
-        }
-        await tester.pump();
+        await previewDrawn(tester);
         await tester.tap(
           find.byKey(const ValueKey('photo_geometry_tool_lens')),
         );
