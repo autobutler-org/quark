@@ -165,8 +165,10 @@ key cannot hang off an account, because no account is present. So:
   replacement Quark with the Backup Key alone.
 
 The Quark unlocks the device key by itself after a restart. Neither supported board (`nix/boards/`) has a TPM, so a key
-the Quark can read by itself at boot can also be read by whoever takes the whole Quark. See
-[answer 2](#the-owners-answers). Exactly where the key is stored is #2625's to specify.
+the Quark can read by itself at boot can also be read by whoever takes the whole Quark. See [answer
+2](#the-owners-answers). [Device file encryption](../architecture/device-file-encryption.md) says where the key is
+stored and specifies the rest of this tree. It differs from the diagram above in two ways: the household Backup Key can
+also open a volume key, and the search index stays with the database, outside file encryption.
 
 ## Each decision the issue asked for
 

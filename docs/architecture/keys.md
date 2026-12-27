@@ -7,7 +7,7 @@ byte layouts, is in [Chat security](../chat-security.md), and how a password bec
 [Authentication](../auth.md#deriving-the-keys).
 
 **Status:** the account tree and the backup keys are built. The device key and volume keys are approved and not built:
-files are plaintext on disk today. [#2625](https://github.com/autobutler-org/quark/issues/2625) specifies that part.
+files are plaintext on disk today. [Device file encryption](device-file-encryption.md) specifies that part.
 
 ## Two trees
 
@@ -25,8 +25,10 @@ flowchart TD
     end
     subgraph device["Device tree: the Quark opens it"]
         deviceKey["Device key (not built)"] -.-> volumeKey["Volume keys, one per drive (not built)"]
-        volumeKey -.-> files["Files, thumbnails, search index, staging"]
-        resticKey["restic.key + household Backup Key"] --> snapshots["Backup snapshots"]
+        backupKey["Household Backup Key"] -.->|"recovery slot (not built)"| volumeKey
+        volumeKey -.-> files["Files, thumbnails, staging"]
+        resticKey["restic.key"] --> snapshots["Backup snapshots"]
+        backupKey --> snapshots
     end
 ```
 
@@ -42,7 +44,7 @@ flowchart TD
 - **The trees never cross.** No account key opens the device tree's data, and no device key opens an account's. The one
   link allowed later is an account unlocking the device key (see [Restarts](#restarts)), never the reverse.
 - **No escrow and no admin recovery for chat or the vault.** The recovery phrase is the only way back in. Files need no
-  key recovery, because the Quark holds their key.
+  account's key to recover them, because the Quark and the household Backup Key open them.
 
 ### Account keys
 
@@ -65,6 +67,10 @@ flowchart TD
   from the running Quark or from someone with a shell on it.
 - **The device key wraps one volume key per drive and encrypts no file itself.** Replacing it rewrites a small header
   per drive.
+- **The household Backup Key wraps the volume key too,** so a data drive still opens when the Quark that encrypted it is
+  gone ([The backup slot](device-file-encryption.md#the-backup-slot)).
+- **The database is outside file encryption.** It holds file names and the search index, and on the appliance it shares a
+  disk with the device key ([Not covered](device-file-encryption.md#not-covered)).
 - **There are no per-account file keys.** Home folders and the
   [private photo collection](photo-visibility.md) are access rules under the device key. Taking someone off a folder
   changes an access row and no key.
