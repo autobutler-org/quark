@@ -7,7 +7,7 @@ set -euo pipefail
 host=larder.autobutler.org
 work="$(mktemp -d)"
 token="$(jq -n --rawfile token /var/run/larder/token '{token: ($token | rtrimstr("\n"))}' |
-	curl -fsS "https://${host}/auth/oidc" --json @- | jq -er .token)"
+	curl -fsS -H 'Content-Type: application/json' -d @- "https://${host}/auth/oidc" | jq -er .token)"
 echo "::add-mask::${token}"
 echo "machine ${host} login errand password ${token}" >> ~/.netrc
 chmod 600 ~/.netrc
