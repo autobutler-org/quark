@@ -10,19 +10,21 @@
 
 int tailnet_start(const char *state_dir, const char *control_url,
                       const char *auth_key, const char *hostname,
-                      const char *upstream) {
+                      const char *upstream, const char *cert_sha256) {
   (void)state_dir;
   (void)control_url;
   (void)auth_key;
   (void)hostname;
   (void)upstream;
+  (void)cert_sha256;
   return -1;
 }
 
 int tailnet_start_background(const char *state_dir, const char *control_url,
                              const char *auth_key, const char *hostname,
-                             const char *upstream) {
-  return tailnet_start(state_dir, control_url, auth_key, hostname, upstream);
+                             const char *upstream, const char *cert_sha256) {
+  return tailnet_start(state_dir, control_url, auth_key, hostname, upstream,
+                       cert_sha256);
 }
 
 void tailnet_stop(void) {}

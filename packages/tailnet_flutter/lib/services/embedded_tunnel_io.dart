@@ -40,6 +40,7 @@ import 'package:tailnet_flutter/services/tunnel_token_client.dart';
     Pointer<Utf8>,
     Pointer<Utf8>,
     Pointer<Utf8>,
+    Pointer<Utf8>,
   )
 >(
   symbol: 'tailnet_start',
@@ -51,10 +52,12 @@ external int _start(
   Pointer<Utf8> authKey,
   Pointer<Utf8> hostname,
   Pointer<Utf8> upstream,
+  Pointer<Utf8> certSha256,
 );
 
 @Native<
   Int32 Function(
+    Pointer<Utf8>,
     Pointer<Utf8>,
     Pointer<Utf8>,
     Pointer<Utf8>,
@@ -71,6 +74,7 @@ external int _startBackground(
   Pointer<Utf8> authKey,
   Pointer<Utf8> hostname,
   Pointer<Utf8> upstream,
+  Pointer<Utf8> certSha256,
 );
 
 @Native<Pointer<Utf8> Function()>(
@@ -257,14 +261,27 @@ void _stopPathLog() {
   _pathLogTimer = null;
 }
 
-Future<String?> tunnelProxyUrl(String upstream, {String host = ''}) {
+Future<String?> tunnelProxyUrl(
+  String upstream, {
+  required String certSha256,
+  String host = '',
+}) {
   if (!_supported || _inFlutterTest) return Future<String?>.value();
-  return _session.proxyUrl(upstream, host: host);
+  return _session.proxyUrl(upstream, certSha256: certSha256, host: host);
 }
 
-Future<String?> tunnelBackgroundProxyUrl(String upstream, {String host = ''}) {
+Future<String?> tunnelBackgroundProxyUrl(
+  String upstream, {
+  required String certSha256,
+  String host = '',
+}) {
   if (!_supported || _inFlutterTest) return Future<String?>.value();
-  return _session.proxyUrl(upstream, host: host, background: true);
+  return _session.proxyUrl(
+    upstream,
+    certSha256: certSha256,
+    host: host,
+    background: true,
+  );
 }
 
 Future<void> tunnelStopBackground() {
@@ -277,15 +294,20 @@ Future<void> tunnelReconnect() {
   return _session.resume();
 }
 
-Future<void> tunnelWarm(String upstream, {String host = ''}) {
+Future<void> tunnelWarm(
+  String upstream, {
+  required String certSha256,
+  String host = '',
+}) {
   if (!_supported || _inFlutterTest) return Future<void>.value();
-  return _session.warm(upstream, host: host);
+  return _session.warm(upstream, certSha256: certSha256, host: host);
 }
 
 Future<void> tunnelEnroll({
   required String controlUrl,
   required String authKey,
   required String upstream,
+  required String certSha256,
   String host = '',
 }) {
   if (!_supported || _inFlutterTest) return Future<void>.value();
@@ -293,6 +315,7 @@ Future<void> tunnelEnroll({
     controlUrl: controlUrl,
     authKey: authKey,
     upstream: upstream,
+    certSha256: certSha256,
     host: host,
   );
 }
@@ -316,6 +339,7 @@ Future<(int, String, String)> _startNative({
   required String authKey,
   required String hostname,
   required String upstream,
+  required String certSha256,
   required bool allowAlreadyRunning,
   required bool background,
 }) => Isolate.run(
@@ -325,6 +349,7 @@ Future<(int, String, String)> _startNative({
     authKey: authKey,
     hostname: hostname,
     upstream: upstream,
+    certSha256: certSha256,
     allowAlreadyRunning: allowAlreadyRunning,
     background: background,
   ),
@@ -345,6 +370,7 @@ Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
   required String authKey,
   required String hostname,
   required String upstream,
+  required String certSha256,
   required bool allowAlreadyRunning,
   required bool background,
 }) {
@@ -356,6 +382,7 @@ Future<Map<String, dynamic>> _statusNative() => Isolate.run(_statusBlocking);
       native(authKey),
       native(hostname),
       native(upstream),
+      native(certSha256),
     );
   });
   if (port > 0) return (port, '', _readToken());

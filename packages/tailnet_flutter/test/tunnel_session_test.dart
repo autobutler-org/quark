@@ -11,6 +11,7 @@ typedef _StartCall = ({
   String authKey,
   String hostname,
   String upstream,
+  String certSha256,
   bool allowAlreadyRunning,
   bool background,
 });
@@ -77,6 +78,7 @@ void main() {
             required String authKey,
             required String hostname,
             required String upstream,
+            required String certSha256,
             required bool allowAlreadyRunning,
             required bool background,
           }) async {
@@ -86,6 +88,7 @@ void main() {
               authKey: authKey,
               hostname: hostname,
               upstream: upstream,
+              certSha256: certSha256,
               allowAlreadyRunning: allowAlreadyRunning,
               background: background,
             );
@@ -275,6 +278,83 @@ void main() {
       expect(nativeRunning, isFalse);
     },
   );
+
+  group('certificate pin (#5655)', () {
+    final pin = 'a1' * 32;
+    final newPin = 'b2' * 32;
+
+    Future<Map<String, dynamic>> saved() async =>
+        jsonDecode(
+              await File(
+                '${TunnelSessionManager.hostDir(root, hostA).path}/tunnel.json',
+              ).readAsString(),
+            )
+            as Map<String, dynamic>;
+
+    Future<TunnelSessionManager> enrolled({
+      String controlUrl = controlA,
+      required String certSha256,
+    }) async {
+      final manager = buildManager();
+      await manager.enroll(
+        controlUrl: controlUrl,
+        authKey: 'key-a',
+        upstream: upstreamA,
+        certSha256: certSha256,
+        host: hostA,
+      );
+      return manager;
+    }
+
+    for (final control in [controlA, controlB]) {
+      test('enroll starts and saves the node with it on $control', () async {
+        await enrolled(controlUrl: control, certSha256: pin);
+
+        expect(starts.single.controlUrl, control);
+        expect(starts.single.certSha256, pin);
+        expect((await saved())['certSha256'], pin);
+      });
+    }
+
+    test('a later run of the app starts with the saved one', () async {
+      await enrolled(certSha256: pin);
+      starts.clear();
+
+      await buildManager().warm(upstreamA, host: hostA);
+
+      expect(starts.single.certSha256, pin);
+      expect((await saved())['certSha256'], pin);
+    });
+
+    test(
+      'warm and proxyUrl restart a running node only on a new one',
+      () async {
+        final manager = await enrolled(certSha256: '');
+        starts.clear();
+
+        await manager.warm(upstreamA, certSha256: pin, host: hostA);
+        expect((stops, starts.single.certSha256), (1, pin));
+
+        await manager.warm(upstreamA, certSha256: pin, host: hostA);
+        await manager.proxyUrl(upstreamA, certSha256: pin, host: hostA);
+        expect((stops, starts.length), (1, 1));
+
+        await manager.proxyUrl(upstreamA, certSha256: newPin, host: hostA);
+        expect((stops, starts.last.certSha256), (2, newPin));
+        expect((await saved())['certSha256'], newPin);
+      },
+    );
+
+    test('resume restarts with it', () async {
+      final manager = await enrolled(certSha256: pin);
+      probeHealthy = false;
+
+      await manager.resume();
+
+      expect(starts, hasLength(2));
+      expect(starts.last.certSha256, pin);
+    });
+  });
 
   test('warm with empty upstream stops whichever node is active', () async {
     final manager = buildManager();

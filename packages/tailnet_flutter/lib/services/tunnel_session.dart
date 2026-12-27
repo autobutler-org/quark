@@ -24,16 +24,31 @@ class TunnelConfig {
     required this.controlUrl,
     required this.hostname,
     required this.upstream,
+    this.certSha256 = '',
   });
 
   String controlUrl;
   String hostname;
   String upstream;
 
+  /// The hex SHA-256 of the certificate an https [upstream] must present, or
+  /// empty when none is pinned (#5655).
+  String certSha256;
+
+  /// Takes a new [upstream] and [certSha256], each kept as it is when empty,
+  /// and says whether either changed.
+  bool update({required String upstream, required String certSha256}) {
+    final before = (this.upstream, this.certSha256);
+    if (upstream.isNotEmpty) this.upstream = upstream;
+    if (certSha256.isNotEmpty) this.certSha256 = certSha256;
+    return before != (this.upstream, this.certSha256);
+  }
+
   Map<String, String> toJson() => {
     'controlUrl': controlUrl,
     'hostname': hostname,
     'upstream': upstream,
+    'certSha256': certSha256,
   };
 }
 
@@ -45,6 +60,7 @@ typedef StartNativeTunnel =
       required String authKey,
       required String hostname,
       required String upstream,
+      required String certSha256,
       required bool allowAlreadyRunning,
       required bool background,
     });
@@ -175,6 +191,7 @@ class TunnelSessionManager {
   /// ends. One the app already has running is used as it is and left alone.
   Future<String?> proxyUrl(
     String upstream, {
+    String certSha256 = '',
     String host = '',
     bool background = false,
   }) {
@@ -194,17 +211,7 @@ class TunnelSessionManager {
       if (!await _hasState(dir)) return null;
       await _ensureDir(root, dir, host);
       final cfg = await _load(dir);
-      final configFile = _configFile(dir);
-      if ((upstream.isNotEmpty && cfg.upstream != upstream) ||
-          !await configFile.exists()) {
-        if (_running && cfg.upstream != upstream) {
-          await _stop();
-        }
-        if (upstream.isNotEmpty) {
-          cfg.upstream = upstream;
-        }
-        await _save(dir, cfg);
-      }
+      await _update(dir, cfg, upstream: upstream, certSha256: certSha256);
       if (isStopped()) return null;
       if (!_running) {
         final (port, _) = await _start(
@@ -248,7 +255,11 @@ class TunnelSessionManager {
 
   /// Pre-warms the stored node for [host], or stops whichever node is running
   /// when [upstream] is empty.
-  Future<void> warm(String upstream, {String host = ''}) {
+  Future<void> warm(
+    String upstream, {
+    String certSha256 = '',
+    String host = '',
+  }) {
     return _serialized(() async {
       try {
         if (upstream.isEmpty) {
@@ -266,14 +277,7 @@ class TunnelSessionManager {
         if (!await _hasState(dir)) return;
         await _ensureDir(root, dir, host);
         final cfg = await _load(dir);
-        final configFile = _configFile(dir);
-        if (cfg.upstream != upstream || !await configFile.exists()) {
-          if (_running && cfg.upstream != upstream) {
-            await _stop();
-          }
-          cfg.upstream = upstream;
-          await _save(dir, cfg);
-        }
+        await _update(dir, cfg, upstream: upstream, certSha256: certSha256);
         if (!_running) {
           await _start(
             host: host,
@@ -298,6 +302,7 @@ class TunnelSessionManager {
     required String controlUrl,
     required String authKey,
     required String upstream,
+    String certSha256 = '',
     String host = '',
   }) {
     return _serialized(() async {
@@ -309,6 +314,7 @@ class TunnelSessionManager {
         controlUrl: controlUrl,
         hostname: existing.hostname,
         upstream: upstream,
+        certSha256: certSha256,
       );
       if (_running) await _stop();
       final (port, error) = await _start(
@@ -395,6 +401,7 @@ class TunnelSessionManager {
       authKey: authKey,
       hostname: config.hostname,
       upstream: config.upstream,
+      certSha256: config.certSha256,
       allowAlreadyRunning: allowAlreadyRunning,
       background: background,
     );
@@ -449,6 +456,7 @@ class TunnelSessionManager {
         controlUrl: json['controlUrl'] as String? ?? '',
         hostname: hostname.isEmpty ? _generateHostname() : hostname,
         upstream: json['upstream'] as String? ?? '',
+        certSha256: json['certSha256'] as String? ?? '',
       );
     } on FormatException {
       return null;
@@ -475,6 +483,19 @@ class TunnelSessionManager {
     }
     await dir.create(recursive: true);
     await restrictDirectory(dir);
+  }
+
+  /// Saves [cfg] with a new upstream or certificate pin, stopping a node that
+  /// runs with the old ones so the caller starts it again.
+  Future<void> _update(
+    Directory dir,
+    TunnelConfig cfg, {
+    required String upstream,
+    required String certSha256,
+  }) async {
+    final changed = cfg.update(upstream: upstream, certSha256: certSha256);
+    if (changed && _running) await _stop();
+    if (changed || !await _configFile(dir).exists()) await _save(dir, cfg);
   }
 
   Future<void> _save(Directory dir, TunnelConfig cfg) async {
