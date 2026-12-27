@@ -9,6 +9,7 @@ import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/book_offline_record.dart';
 import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
+import 'package:quark/models/computer_backup.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/app_settings.dart';
@@ -921,6 +922,55 @@ abstract final class Errors {
         PhoneBackupFailureReason.notDownloaded =>
           "It couldn't be downloaded from iCloud",
       };
+
+  /// Why a folder can't be added to this computer's backup (#5574).
+  static String computerFolderRefusal(ComputerFolderRefusal reason) =>
+      switch (reason) {
+        ComputerFolderRefusal.missing =>
+          "That folder can't be found. Choose another one.",
+        ComputerFolderRefusal.home =>
+          'That is your whole home folder, which is mostly settings. Choose '
+              'the folders inside it that you care about, such as Documents.',
+        ComputerFolderRefusal.system =>
+          'That folder belongs to the computer itself. Choose a folder with '
+              'your own files, such as Documents.',
+        ComputerFolderRefusal.hidden =>
+          'That is a hidden folder, which holds settings and passwords. '
+              'Choose a folder with your own files, such as Documents.',
+        ComputerFolderRefusal.overlaps =>
+          'That folder is already being backed up, or shares files with one '
+              'that is.',
+        ComputerFolderRefusal.quarkData =>
+          'That folder is where Quark keeps its own files. Choose another '
+              'one.',
+        ComputerFolderRefusal.networkDrive =>
+          'That folder is on a network drive, which may be your Quark '
+              'itself. Choose a folder that is on this computer.',
+      };
+
+  /// Why a file on this computer was not copied to the Quark (#5574).
+  static String computerBackupSkip(ComputerBackupSkip reason) =>
+      switch (reason) {
+        ComputerBackupSkip.rebuildable => 'Apps can make these files again',
+        ComputerBackupSkip.link => 'A shortcut to another place',
+        ComputerBackupSkip.empty => 'The file is empty',
+        ComputerBackupSkip.networkDrive => 'A network drive',
+        ComputerBackupSkip.tooLarge => 'Too large to back up',
+        ComputerBackupSkip.unreadable =>
+          "Quark couldn't open it. It will try again next time.",
+        ComputerBackupSkip.changed =>
+          'It changed while it was being copied. Quark will try again next '
+              'time.',
+        ComputerBackupSkip.refused =>
+          "Your Quark didn't accept it. Quark will try again next time.",
+        ComputerBackupSkip.canceled =>
+          'Its upload was canceled. Quark will try again next time.',
+      };
+
+  /// A new name for this computer that already belongs to a backup on the
+  /// Quark (#5574).
+  static const String computerNameTaken =
+      'Your Quark already has a backup with that name. Choose another name.';
 
   /// Guest upload link refusal copy (#4183): plain language for owners
   /// managing write-only album upload links, falling back to [message].
