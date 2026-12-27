@@ -55,12 +55,16 @@ void main() {
     Duration chunkRetryBackoff = Duration.zero,
     bool isAdmin = true,
     _Connection? connection,
+    Future<void> Function()? connectForWake,
+    Future<void> Function()? disconnectAfterWake,
     bool autoDispose = true,
   }) {
     final controller = PhoneBackupController(
       connectionChanges: connection,
       connectionMode: connection == null ? null : () => connection.mode,
       connectionSettled: connection == null ? null : () => connection.settled,
+      connectForWake: connectForWake ?? () async {},
+      disconnectAfterWake: disconnectAfterWake ?? () async {},
       isCharging: () async => phone.charging,
       askNotifications: () async => phone.notificationRequests++,
       // Tests run as Android, where the real channel would now answer.
@@ -1312,6 +1316,154 @@ void main() {
       // The next run is not held back by the last wake's stop.
       await controller.run();
       expect(quark.landed, hasLength(3));
+    });
+
+    group('looks for the Quark first (#5566)', () {
+      late List<String> events;
+
+      /// A controller whose connection writes to [events]; [connect] says
+      /// what connecting does.
+      PhoneBackupController connecting({
+        Future<void> Function()? connect,
+        Future<List<PhoneBackupAsset>> Function()? listAssets,
+      }) {
+        quark.onLanded = () => events.add('landed');
+        return build(
+          background: background,
+          listAssets: listAssets,
+          connectForWake: () {
+            events.add('connect');
+            return connect?.call() ?? Future.value();
+          },
+          disconnectAfterWake: () async => events.add('disconnect'),
+        )..listenForWakes();
+      }
+
+      setUp(() => events = []);
+
+      test('and disconnects once the run is over', () async {
+        phone.add('a');
+        connecting();
+
+        expect(await background.wake(PhoneBackupWake.processing), isTrue);
+
+        expect(events, ['connect', 'landed', 'disconnect']);
+      });
+
+      test('disconnects after a run that failed', () async {
+        phone.add('a');
+        connecting(listAssets: () async => throw StateError('no library'));
+
+        await background.wake(PhoneBackupWake.processing);
+
+        expect(events, ['connect', 'disconnect']);
+      });
+
+      test('still runs when connecting fails', () async {
+        phone.add('a');
+        connecting(connect: () async => throw StateError('no route'));
+
+        expect(await background.wake(PhoneBackupWake.processing), isTrue);
+
+        expect(events, ['connect', 'landed', 'disconnect']);
+      });
+
+      test('but not in a short wake', () async {
+        phone.add('a');
+        connecting();
+
+        await background.wake(PhoneBackupWake.refresh);
+
+        expect(events, isNot(contains('connect')));
+        expect(quark.landed, hasLength(1));
+      });
+
+      test('but not off Wi-Fi with Wi-Fi only on', () async {
+        phone.add('a');
+        phone.onWifi = false;
+        connecting();
+
+        await background.wake(PhoneBackupWake.processing);
+        expect(events, isNot(contains('connect')));
+
+        settings = settings.copyWith(wifiOnly: false);
+        await background.wake(PhoneBackupWake.processing);
+        expect(events, containsAllInOrder(['connect', 'landed']));
+      });
+
+      test('but not for a wake that does nothing', () async {
+        settings = settings.copyWith(enabled: false);
+        connecting();
+
+        await background.wake(PhoneBackupWake.processing);
+
+        expect(events, isEmpty);
+      });
+
+      test('once for two wakes, and disconnects after both', () async {
+        phone.add('a');
+        connecting();
+
+        await Future.wait([
+          background.wake(PhoneBackupWake.processing),
+          background.wake(PhoneBackupWake.processing),
+        ]);
+
+        expect(events, ['connect', 'landed', 'disconnect']);
+      });
+
+      test('a stop while connecting ends it with nothing sent', () async {
+        phone.add('a');
+        final never = Completer<void>();
+        connecting(connect: () => never.future);
+
+        final wake = background.wake(PhoneBackupWake.processing);
+        await pumpEventQueue();
+        expect(events, ['connect']);
+        background.stop();
+        expect(events, ['connect', 'disconnect']);
+
+        expect(await wake, isFalse);
+        expect(phone.listed, 0);
+        expect(quark.landed, isEmpty);
+      });
+
+      test('a stop during the run disconnects at once', () async {
+        for (final id in ['a', 'b', 'c']) {
+          phone.add(id);
+        }
+        connecting();
+        quark.onLanded = () {
+          background.stop();
+          events.add('stopped');
+        };
+
+        expect(await background.wake(PhoneBackupWake.processing), isFalse);
+
+        expect(events.take(3), ['connect', 'disconnect', 'stopped']);
+        expect(quark.landed.length, lessThan(3));
+      });
+
+      test('a request that hangs does not hold up a stop', () async {
+        phone.add('a');
+        final hung = Completer<List<PhoneBackupAsset>>();
+        final controller = build(
+          background: background,
+          listAssets: () => hung.future,
+          disconnectAfterWake: () async => events.add('disconnect'),
+          autoDispose: false,
+        )..listenForWakes();
+
+        final wake = background.wake(PhoneBackupWake.processing);
+        await pumpEventQueue();
+        expect(controller.isRunning, isTrue);
+        background.stop();
+
+        expect(await wake.timeout(const Duration(seconds: 6)), isFalse);
+        hung.complete([]);
+        await pumpEventQueue();
+        controller.dispose();
+      });
     });
 
     test('turning backup on and off schedules the wakes', () async {
