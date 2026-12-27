@@ -611,6 +611,11 @@ UDP `3478` firewall rule and document the rationale in `#3883`/`#4274`).
 - Cover all transitions (default → custom Headscale → BYO Tailnet → back to default, reboot persistence, SSRF checks)
   with unit and integration tests.
 
+**Built in #5656.** `PUT /api/v1/settings/remote-access/config` turns remote access on at the chosen service. It is
+refused with 409 while `QUARK_HEADSCALE_URL` sets the control server. A service with no `/provision` and no auth key waits
+for an admin to sign the Quark in at the `authUrl` that `GET /api/v1/settings/remote-access` gives admins. For development,
+`QUARK_REMOTE_ACCESS_ALLOW_INSECURE=true` accepts plaintext HTTP URLs and a provisioning service on a private address.
+
 #### 6. Settings UI and client migration for switching control servers and BYO Tailnet
 **Difficulty: standard (Flutter settings flow, `ConnectionController` state transitions, and widget/unit tests).** Size: **M**.
 - Add a plain-language **Connection service** section under **Settings > Network > Remote access** (admin only) with

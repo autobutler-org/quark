@@ -292,6 +292,7 @@ func TestPairDevice_Refusals(t *testing.T) {
 	}{
 		{"custom tailnet", func(t *testing.T, _ pairHarness) {
 			t.Setenv("QUARK_HEADSCALE_URL", "https://headscale.example.com")
+			t.Setenv("QUARK_PROVISIONING_URL", "")
 		}, http.StatusConflict, "add the device there"},
 		{"remote access off", func(t *testing.T, h pairHarness) {
 			if err := h.settings.SetRemoteAccess(false); err != nil {

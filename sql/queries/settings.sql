@@ -8,6 +8,14 @@ SELECT value FROM settings WHERE key = sqlc.arg(key);
 INSERT INTO settings (key, value) VALUES (sqlc.arg(key), sqlc.arg(value))
 ON CONFLICT (key) DO UPDATE SET value = excluded.value;
 
+-- name: SetSettings :exec
+-- Writes several settings in one statement, so a reader never sees half of a
+-- change. entries is a JSON object of setting key to the setting's JSON text.
+INSERT INTO settings (key, value)
+SELECT CAST(entry.key AS TEXT), CAST(entry.value AS TEXT)
+FROM jsonb_each_text(CAST(CAST(sqlc.arg(entries) AS TEXT) AS JSONB)) AS entry
+ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+
 -- name: AddSetting :exec
 -- Keeps a value already there: for the salt secret two instances may both try
 -- to create, and for the import of settings.json.

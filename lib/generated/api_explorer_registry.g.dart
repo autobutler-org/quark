@@ -22248,12 +22248,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get remote access status',
-    description: 'Returns whether remote access is available (false with reason multi_instance in multi-instance mode), whether remote access is on (which requires that setup enrolled this Quark), whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned.',
+    description: 'Returns whether remote access is available (false with reason multi_instance in multi-instance mode), whether remote access is on (which requires that setup enrolled this Quark), whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL and MagicDNS hostname once it has, any configured custom domain, the last start failure, and, once the Quark has enrolled, its household and node name for support. mode (autobutler, custom_headscale or custom_tailnet) and controlUrl are the connection service in effect. authUrl, for admins only, is where to sign the Quark in when its service cannot provision keys. The household token and auth keys are never returned.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
     ],
     callers: ['RemoteAccessService.getStatus'],
@@ -22264,7 +22264,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Enable remote access via Tailscale',
-    description: 'Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Refused with 409 in multi-instance mode. Admin only.',
+    description: 'Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. A connection service with no provisioning service and no authKey waits for an admin to sign in at the authUrl GET reports. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Refused with 409 in multi-instance mode. Admin only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -22278,7 +22278,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -22314,7 +22314,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '403',
@@ -22333,6 +22333,56 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['RemoteAccessService.disable'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v1/settings/remote-access/config',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Switch the remote access connection service',
+    description: 'Chooses whose connection service the Quark joins (#5656), logs it out of the current one, and turns remote access on at the new one. mode is autobutler (the default service, which takes no URLs), custom_headscale (controlUrl required; provisioningUrl is its key service, if it runs one, and is what lets devices pair) or custom_tailnet (the user\'s own tailnet; controlUrl is Tailscale\'s when left out). URLs must be https, and provisioningUrl must lead to a public address. authKey joins with that key and is never stored; without it the Quark asks the provisioning service for one, and where there is none GET /settings/remote-access gives an admin an authUrl to sign the Quark in at. The choice survives a restart. Changing service forgets the household, so devices pair again. 409 in multi-instance mode, or when QUARK_HEADSCALE_URL sets the service. On a 500 the choice is stored but the Quark could not join; POST /settings/remote-access retries. Admin only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The connection service',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessConfigRequest.json"],"format":"uri","readOnly":true,"type":"string"},"authKey":{"type":"string"},"controlUrl":{"type":"string"},"mode":{"type":"string"},"provisioningUrl":{"type":"string"}},"required":["mode"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'POST',

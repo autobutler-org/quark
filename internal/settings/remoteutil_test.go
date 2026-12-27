@@ -30,7 +30,7 @@ func TestControlURL(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("QUARK_HEADSCALE_URL", tc.env)
-			if got := controlURL(); got != tc.want {
+			if got := resolveRemoteConfig(settingsutil.RemoteAccessConfig{}).controlURL; got != tc.want {
 				t.Errorf("controlURL() = %q; want %q", got, tc.want)
 			}
 		})

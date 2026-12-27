@@ -73,7 +73,13 @@ type Settings struct {
 	// household.
 	RemoteAccessHousehold      string `json:"remoteAccessHousehold,omitempty"`
 	RemoteAccessHouseholdToken string `json:"remoteAccessHouseholdToken,omitempty"`
-	DeviceID                   string `json:"deviceId,omitempty"`
+	// RemoteAccessMode, RemoteAccessControlURL, RemoteAccessProvisioningURL and
+	// RemoteAccessAuthMode are the fields of RemoteAccessConfig (#5656).
+	RemoteAccessMode            RemoteAccessMode     `json:"remoteAccessMode,omitempty"`
+	RemoteAccessControlURL      string               `json:"remoteAccessControlUrl,omitempty"`
+	RemoteAccessProvisioningURL string               `json:"remoteAccessProvisioningUrl,omitempty"`
+	RemoteAccessAuthMode        RemoteAccessAuthMode `json:"remoteAccessAuthMode,omitempty"`
+	DeviceID                    string               `json:"deviceId,omitempty"`
 	// AccessRequestsEnabled is whether people may request an account from the
 	// sign-in page (#1908). Nil means on: requests start on, and a file written
 	// before the setting existed carries no value.
@@ -305,12 +311,14 @@ func (s *Store) GetHousehold() (household, token string) {
 	return loaded.RemoteAccessHousehold, loaded.RemoteAccessHouseholdToken
 }
 
-// SetHousehold persists the household credential.
+// SetHousehold persists the household credential, and that the node enrolls
+// with keys the provisioning service mints for it.
 func (s *Store) SetHousehold(household, token string) error {
-	if err := s.set("remoteAccessHousehold", household); err != nil {
-		return err
-	}
-	return s.set("remoteAccessHouseholdToken", token)
+	return s.setAll(map[string]any{
+		"remoteAccessHousehold":      household,
+		"remoteAccessHouseholdToken": token,
+		"remoteAccessAuthMode":       RemoteAccessAuthProvision,
+	})
 }
 
 // GetAccessRequestsEnabled returns whether account requests are on. An unset

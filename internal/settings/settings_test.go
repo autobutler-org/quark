@@ -351,6 +351,8 @@ func TestRemoteAccess_EndToEndViaLocalAPI(t *testing.T) {
 			ip = "100.64.0.42"
 			mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
+		case "/localapi/v0/login-interactive":
+			w.WriteHeader(http.StatusNoContent)
 		case "/localapi/v0/logout":
 			mu.Lock()
 			loggedOut = true

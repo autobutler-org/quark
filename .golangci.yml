@@ -127,6 +127,8 @@ linters:
             - "!**/internal/photos/thumbnails.go"
             - "!**/internal/settings/provision.go"
             - "!**/internal/settings/remote.go"
+            # Reads the operator's environment overrides, never a file (#5656).
+            - "!**/internal/settings/remote_config.go"
             - "!**/internal/system/health.go"
             - "!**/internal/system/hostname.go"
             - "!**/internal/system/hostname_platform_linux.go"

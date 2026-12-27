@@ -202,6 +202,20 @@ func (q *Queries) SetSetting(ctx context.Context, arg SetSettingParams) error {
 	return err
 }
 
+const setSettings = `-- name: SetSettings :exec
+INSERT INTO settings (key, value)
+SELECT CAST(entry.key AS TEXT), CAST(entry.value AS TEXT)
+FROM jsonb_each_text(CAST(CAST($1 AS TEXT) AS JSONB)) AS entry
+ON CONFLICT (key) DO UPDATE SET value = excluded.value
+`
+
+// Writes several settings in one statement, so a reader never sees half of a
+// change. entries is a JSON object of setting key to the setting's JSON text.
+func (q *Queries) SetSettings(ctx context.Context, entries string) error {
+	_, err := q.db.ExecContext(ctx, setSettings, entries)
+	return err
+}
+
 const setUserSettings = `-- name: SetUserSettings :exec
 INSERT INTO user_settings (user_id, settings) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET settings = excluded.settings

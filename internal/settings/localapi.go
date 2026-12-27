@@ -239,6 +239,15 @@ func (c *localAPIClient) Start(ctx context.Context, authKey string) error {
 	return err
 }
 
+// LoginInteractive makes tailscaled register a new node key, which Start alone
+// does only when it has one saved. It uses the key given to Start, or, without
+// one, asks control for the AuthURL that status then reports. `tailscale up`
+// makes the same call.
+func (c *localAPIClient) LoginInteractive(ctx context.Context) error {
+	_, err := c.do(ctx, http.MethodPost, "/localapi/v0/login-interactive", nil)
+	return err
+}
+
 func (c *localAPIClient) Logout(ctx context.Context) error {
 	_, err := c.do(ctx, http.MethodPost, "/localapi/v0/logout", nil)
 	return err

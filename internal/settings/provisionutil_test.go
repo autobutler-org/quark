@@ -64,11 +64,11 @@ func TestProvisionAuthKey_Failures(t *testing.T) {
 
 func TestProvisioningURL(t *testing.T) {
 	t.Setenv("QUARK_PROVISIONING_URL", "")
-	if got := provisioningURL(); got != defaultProvisioningURL {
+	if got := resolveRemoteConfig(settingsutil.RemoteAccessConfig{}).provisioningURL; got != defaultProvisioningURL {
 		t.Errorf("default = %q; want %q", got, defaultProvisioningURL)
 	}
 	t.Setenv("QUARK_PROVISIONING_URL", "https://example.test/provision")
-	if got := provisioningURL(); got != "https://example.test/provision" {
+	if got := resolveRemoteConfig(settingsutil.RemoteAccessConfig{}).provisioningURL; got != "https://example.test/provision" {
 		t.Errorf("override = %q; want the env value", got)
 	}
 }

@@ -520,6 +520,13 @@ func parseRetryAfter(header string, now time.Time) time.Duration {
 	return 0
 }
 
+// DialPublic connects to addr only if its host resolves to nothing but public
+// addresses, and to the address it checked, so a name cannot change in
+// between. It is an http.Transport DialContext for other packages.
+func DialPublic(ctx context.Context, network, addr string) (net.Conn, error) {
+	return safeFetcher{}.dialChecked(ctx, network, addr)
+}
+
 func (f safeFetcher) dialChecked(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
