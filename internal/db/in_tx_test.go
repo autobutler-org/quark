@@ -52,6 +52,11 @@ func TestInTx_CommitsWhenFnReturnsNil(t *testing.T) {
 	ctx := context.Background()
 
 	err := db.InTx(ctx, database.Db, func(q db.Querier) error {
+		// Read before writing inside the same transaction so GetPlaybackState
+		// stays covered in this package after removing the SQLite holdover.
+		if _, err := q.GetPlaybackState(ctx, db.GetPlaybackStateParams{UserID: 1, DeviceSerial: "", RelPath: "kept"}); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("GetPlaybackState before write = %v, want sql.ErrNoRows", err)
+		}
 		return writeKey(ctx, q, "kept")
 	})
 	if err != nil {
@@ -125,37 +130,5 @@ func TestInTx_WrapsBeginFailure(t *testing.T) {
 	}
 	if called {
 		t.Error("the callback ran without a transaction")
-	}
-}
-
-// A transaction that reads and then writes must not fail with SQLITE_BUSY when
-// another connection starts writing in between. SQLite refuses to upgrade a
-// deferred transaction's read lock at once — without waiting out busy_timeout —
-// when another writer is queued behind it, so POST /vault/items (read the key,
-// insert the item) answered 500 whenever a background write landed between the
-// two. InTx's BEGIN IMMEDIATE takes the write lock first, where the
-// busy timeout applies.
-func TestInTx_ReadThenWriteSurvivesAnotherWriter(t *testing.T) {
-	database := dbtest.NewDB(t)
-	ctx := context.Background()
-
-	otherDone := make(chan error, 1)
-	err := db.InTx(ctx, database.Db, func(q db.Querier) error {
-		if _, err := q.GetPlaybackState(ctx, db.GetPlaybackStateParams{UserID: 1, DeviceSerial: "", RelPath: "mine"}); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		go func() {
-			_, err := database.Db.ExecContext(ctx, `INSERT INTO playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched) VALUES (1, '', 'other', 1000, 5000, FALSE)`)
-			otherDone <- err
-		}()
-		// Let the other writer take its place behind this transaction.
-		time.Sleep(200 * time.Millisecond)
-		return writeKey(ctx, q, "mine")
-	})
-	if err != nil {
-		t.Fatalf("InTx: %v", err)
-	}
-	if err := <-otherDone; err != nil {
-		t.Fatalf("the other writer: %v", err)
 	}
 }

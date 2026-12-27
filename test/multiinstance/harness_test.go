@@ -35,18 +35,6 @@ const (
 	adminPassword = "multi-instance-admin-password"
 )
 
-// knownBroken marks a case that fails until issue lands. It skips while the
-// case fails and fails once it passes, so the marker cannot outlive the fix:
-// the pull request that fixes the case removes the marker, and from then on a
-// regression fails CI.
-func knownBroken(t *testing.T, issue int, err error) {
-	t.Helper()
-	if err != nil {
-		t.Skipf("known broken until #%d: %v", issue, err)
-	}
-	t.Fatalf("now passes: remove the knownBroken(#%d) marker so a regression fails CI", issue)
-}
-
 // binary is the build under test. The Makefile passes an absolute path; the
 // default is ./build/quark seen from this package's directory.
 func binary(t *testing.T) string {

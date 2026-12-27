@@ -532,13 +532,13 @@ func TestRawDevelop_EmbeddedFallbackAndCorpusSamples(t *testing.T) {
 		}
 	})
 
-	// 2. When the real RAW camera samples from PR #5260 are fetched under
+	// 2. When the real RAW camera samples are fetched under
 	// internal/photos/testdata/formats/raw/, develop each real sample!
 	t.Run("corpus-raw-samples", func(t *testing.T) {
 		rawDir := filepath.Join(formatCorpusDir, "raw")
 		entries, err := os.ReadDir(rawDir)
 		if errors.Is(err, os.ErrNotExist) || len(entries) == 0 {
-			t.Skip("RAW camera corpus samples not fetched (run `make setup/raw-samples` once PR #5260 lands)")
+			t.Skip("RAW camera corpus samples not fetched (run 'make setup/raw-samples')")
 		}
 		if err != nil {
 			t.Fatalf("read %s: %v", rawDir, err)
