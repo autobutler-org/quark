@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tailnet_flutter/services/enrollment_store.dart';
+import 'package:tailnet_flutter/services/file_enrollment_store.dart';
+import 'package:tailnet_flutter/services/tunnel_exception.dart';
 import 'package:tailnet_flutter/services/tunnel_session.dart';
 
 typedef _StartCall = ({
@@ -15,6 +18,33 @@ typedef _StartCall = ({
   bool allowAlreadyRunning,
   bool background,
 });
+
+TunnelStart _failed(TunnelErrorCode code) =>
+    (port: 0, token: '', error: TunnelException(code, 'test'));
+
+Matcher _throwsCode(TunnelErrorCode code) =>
+    throwsA(isA<TunnelException>().having((e) => e.code, 'code', code));
+
+/// Keeps enrollments in memory, as an app with its own storage would.
+class _MemoryStore implements EnrollmentStore {
+  final saved = <String, TunnelConfig>{};
+  bool refusesWrites = false;
+
+  @override
+  Future<TunnelConfig?> read(String host) async => saved[host];
+
+  @override
+  Future<void> write(String host, TunnelConfig config) async {
+    if (refusesWrites) throw const FileSystemException('locked');
+    saved[host] = config;
+  }
+
+  @override
+  Future<void> delete(String host) async => saved.remove(host);
+
+  @override
+  Future<void> clear() async => saved.clear();
+}
 
 void main() {
   const hostA = 'https://home.local';
@@ -31,7 +61,7 @@ void main() {
   late int stops;
   late bool nativeRunning;
   late int nextPort;
-  late (int, String, String) Function(_StartCall call)? onStart;
+  late TunnelStart Function(_StartCall call)? onStart;
   late bool probeHealthy;
   late int hostSequence;
   late int backgroundStops;
@@ -57,8 +87,10 @@ void main() {
 
   TunnelSessionManager buildManager({
     Future<bool> Function(String proxyUrl)? Function()? healthProbe,
+    EnrollmentStore? store,
   }) {
     return TunnelSessionManager(
+      store: store,
       rootDir: () async => root,
       generateHostname: () => 'phone-${++hostSequence}',
       healthProbe:
@@ -96,7 +128,7 @@ void main() {
             if (startGate case final gate?) await gate.future;
             final override = onStart?.call(call);
             if (override != null) {
-              if (override.$1 > 0) {
+              if (override.error == null) {
                 await Directory(stateDir).create(recursive: true);
                 await File('$stateDir/node.state').writeAsString(hostname);
                 nativeRunning = true;
@@ -106,7 +138,7 @@ void main() {
             await Directory(stateDir).create(recursive: true);
             await File('$stateDir/node.state').writeAsString(hostname);
             nativeRunning = true;
-            return (nextPort++, '', 'token-$nextPort');
+            return (port: nextPort++, token: 'token-$nextPort', error: null);
           },
       stopNative: () async {
         stops++;
@@ -141,13 +173,13 @@ void main() {
       expect(
         starts[0].stateDir,
         TunnelSessionManager.statePath(
-          TunnelSessionManager.hostDir(root, hostA),
+          FileEnrollmentStore.hostDir(root, hostA),
         ),
       );
       expect(
         starts[1].stateDir,
         TunnelSessionManager.statePath(
-          TunnelSessionManager.hostDir(root, hostB),
+          FileEnrollmentStore.hostDir(root, hostB),
         ),
       );
       expect(starts[0].stateDir, isNot(starts[1].stateDir));
@@ -158,14 +190,14 @@ void main() {
       final cfgA =
           jsonDecode(
                 await File(
-                  '${TunnelSessionManager.hostDir(root, hostA).path}/tunnel.json',
+                  '${FileEnrollmentStore.hostDir(root, hostA).path}/tunnel.json',
                 ).readAsString(),
               )
               as Map<String, dynamic>;
       final cfgB =
           jsonDecode(
                 await File(
-                  '${TunnelSessionManager.hostDir(root, hostB).path}/tunnel.json',
+                  '${FileEnrollmentStore.hostDir(root, hostB).path}/tunnel.json',
                 ).readAsString(),
               )
               as Map<String, dynamic>;
@@ -189,7 +221,7 @@ void main() {
         host: hostA,
       );
 
-      onStart = (_) => (-1, 'node already running', '');
+      onStart = (_) => _failed(TunnelErrorCode.alreadyRunning);
       await expectLater(
         manager.enroll(
           controlUrl: controlB,
@@ -197,13 +229,13 @@ void main() {
           upstream: upstreamB,
           host: hostA,
         ),
-        throwsStateError,
+        _throwsCode(TunnelErrorCode.alreadyRunning),
       );
 
       final cfgA =
           jsonDecode(
                 await File(
-                  '${TunnelSessionManager.hostDir(root, hostA).path}/tunnel.json',
+                  '${FileEnrollmentStore.hostDir(root, hostA).path}/tunnel.json',
                 ).readAsString(),
               )
               as Map<String, dynamic>;
@@ -240,7 +272,7 @@ void main() {
       expect(
         starts.single.stateDir,
         TunnelSessionManager.statePath(
-          TunnelSessionManager.hostDir(root, hostA),
+          FileEnrollmentStore.hostDir(root, hostA),
         ),
       );
 
@@ -253,7 +285,7 @@ void main() {
       expect(
         starts.last.stateDir,
         TunnelSessionManager.statePath(
-          TunnelSessionManager.hostDir(root, hostB),
+          FileEnrollmentStore.hostDir(root, hostB),
         ),
       );
     },
@@ -286,7 +318,7 @@ void main() {
     Future<Map<String, dynamic>> saved() async =>
         jsonDecode(
               await File(
-                '${TunnelSessionManager.hostDir(root, hostA).path}/tunnel.json',
+                '${FileEnrollmentStore.hostDir(root, hostA).path}/tunnel.json',
               ).readAsString(),
             )
             as Map<String, dynamic>;
@@ -394,14 +426,14 @@ void main() {
       await manager.forget(host: hostA);
       expect(stops, 0);
       expect(manager.running, isTrue);
-      expect(await TunnelSessionManager.hostDir(root, hostA).exists(), isFalse);
-      expect(await TunnelSessionManager.hostDir(root, hostB).exists(), isTrue);
+      expect(await FileEnrollmentStore.hostDir(root, hostA).exists(), isFalse);
+      expect(await FileEnrollmentStore.hostDir(root, hostB).exists(), isTrue);
 
       // Forgetting B while B is running stops B and removes its directory.
       await manager.forget(host: hostB);
       expect(stops, 1);
       expect(manager.running, isFalse);
-      expect(await TunnelSessionManager.hostDir(root, hostB).exists(), isFalse);
+      expect(await FileEnrollmentStore.hostDir(root, hostB).exists(), isFalse);
     },
   );
 
@@ -433,7 +465,7 @@ void main() {
     expect(await File('${root.path}/tunnel.json').exists(), isFalse);
     expect(
       await File(
-        '${TunnelSessionManager.statePath(TunnelSessionManager.hostDir(root, hostA))}/tailscaled.state',
+        '${TunnelSessionManager.statePath(FileEnrollmentStore.hostDir(root, hostA))}/tailscaled.state',
       ).readAsString(),
       'legacy',
     );
@@ -467,7 +499,7 @@ void main() {
       expect(
         starts.single.stateDir,
         TunnelSessionManager.statePath(
-          TunnelSessionManager.hostDir(root, hostB),
+          FileEnrollmentStore.hostDir(root, hostB),
         ),
       );
     },
@@ -488,7 +520,7 @@ void main() {
       );
 
       final hostsDir = Directory('${root.path}/hosts');
-      final hostDir = TunnelSessionManager.hostDir(root, hostA);
+      final hostDir = FileEnrollmentStore.hostDir(root, hostA);
       final stateDir = Directory(TunnelSessionManager.statePath(hostDir));
       final configFile = File('${hostDir.path}/tunnel.json');
 
@@ -500,6 +532,93 @@ void main() {
       expect(fileMode, 0x180, reason: '${configFile.path} should be 0600');
     },
   );
+
+  group('an injected enrollment store', () {
+    late _MemoryStore store;
+    setUp(() => store = _MemoryStore());
+
+    Future<void> enroll(TunnelSessionManager manager, String host) =>
+        manager.enroll(
+          controlUrl: controlA,
+          authKey: 'key',
+          upstream: upstreamA,
+          host: host,
+        );
+
+    test('holds the enrollment, and nothing else writes it to disk', () async {
+      await enroll(buildManager(store: store), hostA);
+
+      expect(
+        store.saved[hostA],
+        const TunnelConfig(
+          controlUrl: controlA,
+          hostname: 'phone-1',
+          upstream: upstreamA,
+        ),
+      );
+      final dir = FileEnrollmentStore.hostDir(root, hostA);
+      expect(FileEnrollmentStore.configFile(dir).existsSync(), isFalse);
+
+      starts.clear();
+      await buildManager(store: store).warm(upstreamB, host: hostA);
+      expect(starts.single.controlUrl, controlA);
+      expect(starts.single.hostname, 'phone-1');
+      expect(store.saved[hostA]!.upstream, upstreamB);
+    });
+
+    test('forgets one host, or all of them', () async {
+      final manager = buildManager(store: store);
+      for (final host in [hostA, hostB, hostC]) {
+        await enroll(manager, host);
+      }
+
+      await manager.forget(host: hostA);
+      expect(store.saved.keys, [hostB, hostC]);
+      await manager.forget();
+      expect(store.saved, isEmpty);
+    });
+
+    test('that refuses the enrollment leaves no node running', () async {
+      store.refusesWrites = true;
+      final manager = buildManager(store: store);
+
+      await expectLater(
+        enroll(manager, hostA),
+        _throwsCode(TunnelErrorCode.stateUnavailable),
+      );
+      expect(manager.running, isFalse);
+      expect(nativeRunning, isFalse);
+    });
+
+    test('takes over an enrollment from the legacy file', () async {
+      await Directory('${root.path}/state').create();
+      await File('${root.path}/state/node.state').writeAsString('legacy');
+      final legacy = File('${root.path}/tunnel.json');
+      await legacy.writeAsString(
+        jsonEncode({
+          'controlUrl': controlA,
+          'hostname': 'phone-legacy',
+          'upstream': upstreamA,
+        }),
+      );
+
+      await buildManager(store: store).warm(upstreamA, host: hostA);
+
+      expect(store.saved[hostA]!.hostname, 'phone-legacy');
+      expect(starts.single.hostname, 'phone-legacy');
+      expect(legacy.existsSync(), isFalse);
+    });
+  });
+
+  test('a damaged tunnel.json reads as no enrollment', () async {
+    final store = FileEnrollmentStore(() async => root);
+    for (final text in ['{', '[]']) {
+      await File('${root.path}/tunnel.json').writeAsString(text);
+      expect(await FileEnrollmentStore.readFrom(root), isNull);
+    }
+    expect(await store.read(hostA), isNull);
+    await store.delete(hostA);
+  });
 
   group('a background run (#5566)', () {
     /// Leaves a node's state on disk for [hostA], as an earlier run of the app
@@ -572,7 +691,7 @@ void main() {
     test('a stop reaches a start that is still connecting', () async {
       await paired();
       final gate = startGate = Completer<void>();
-      onStart = (_) => (-1, 'stopped', '');
+      onStart = (_) => _failed(TunnelErrorCode.stopped);
       onBackgroundStop = () {
         if (starts.isNotEmpty && !gate.isCompleted) gate.complete();
       };
@@ -600,7 +719,7 @@ void main() {
     test('is stopped before the saved state is deleted', () async {
       await paired();
       final manager = buildManager();
-      final dir = TunnelSessionManager.hostDir(root, hostA);
+      final dir = FileEnrollmentStore.hostDir(root, hostA);
       var existed = false;
       onBackgroundStop = () => existed = dir.existsSync();
 
@@ -612,8 +731,10 @@ void main() {
   });
 
   group('enrolling on another control server (#5660)', () {
-    Future<(TunnelSessionManager, File)> enrolled() async {
-      final manager = buildManager();
+    Future<(TunnelSessionManager, File)> enrolled({
+      EnrollmentStore? store,
+    }) async {
+      final manager = buildManager(store: store);
       await manager.enroll(
         controlUrl: controlA,
         authKey: 'key-a',
@@ -622,7 +743,7 @@ void main() {
       );
       final state = Directory(
         TunnelSessionManager.statePath(
-          TunnelSessionManager.hostDir(root, hostA),
+          FileEnrollmentStore.hostDir(root, hostA),
         ),
       );
       final node = File('${state.path}/node-a')..writeAsStringSync('a');
@@ -634,7 +755,7 @@ void main() {
       bool? hadOldNode;
       onStart = (_) {
         hadOldNode = node.existsSync();
-        return (42000, '', 'token');
+        return (port: 42000, token: 'token', error: null);
       };
       await manager.enroll(
         controlUrl: controlB,
@@ -650,7 +771,7 @@ void main() {
 
     test('puts the old node back when it does not start', () async {
       final (manager, node) = await enrolled();
-      onStart = (_) => (0, 'refused', '');
+      onStart = (_) => _failed(TunnelErrorCode.joinFailed);
       await expectLater(
         manager.enroll(
           controlUrl: controlB,
@@ -658,13 +779,30 @@ void main() {
           upstream: upstreamA,
           host: hostA,
         ),
-        throwsStateError,
+        _throwsCode(TunnelErrorCode.joinFailed),
       );
       expect(node.existsSync(), isTrue);
 
       onStart = null;
       await manager.proxyUrl(upstreamA, host: hostA);
       expect(starts.last.controlUrl, controlA);
+    });
+
+    test('puts the old node back when the enrollment is not saved', () async {
+      final store = _MemoryStore();
+      final (manager, node) = await enrolled(store: store);
+      store.refusesWrites = true;
+      await expectLater(
+        manager.enroll(
+          controlUrl: controlB,
+          authKey: 'key-b',
+          upstream: upstreamA,
+          host: hostA,
+        ),
+        _throwsCode(TunnelErrorCode.stateUnavailable),
+      );
+      expect(node.existsSync(), isTrue);
+      expect(store.saved[hostA]!.controlUrl, controlA);
     });
   });
 }

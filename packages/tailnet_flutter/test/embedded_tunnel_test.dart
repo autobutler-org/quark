@@ -1,42 +1,50 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tailnet_flutter/services/embedded_tunnel.dart';
 import 'package:tailnet_flutter/services/embedded_tunnel_io.dart' as io;
-import 'package:tailnet_flutter/services/embedded_tunnel_stub.dart';
+import 'package:tailnet_flutter/services/embedded_tunnel_stub.dart' as stub;
+import 'package:tailnet_flutter/services/tunnel_status.dart'
+    show watchTunnelStatus;
+import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The web stand-in, and the JSON the bridge returns.
 void main() {
   test('the stub never starts a node', () async {
-    expect(tunnelIsSupported, isFalse);
+    expect(stub.tunnelIsSupported, isFalse);
+    final backend = stub.TunnelBackend(
+      healthProbe: () => null,
+      onCredentials: (_) => fail('the stub has no proxy'),
+    );
     expect(
-      await tunnelProxyUrl(
+      await backend.proxyUrl(
         'http://100.64.0.1',
         certSha256: '',
         host: 'https://quark-a.local',
       ),
       isNull,
     );
-    await tunnelWarm(
+    await backend.warm(
       'http://100.64.0.1',
       certSha256: '',
       host: 'https://quark-a.local',
     );
-    await tunnelWarm('', certSha256: '');
-    await tunnelEnroll(
+    await backend.warm('', certSha256: '');
+    await backend.enroll(
       controlUrl: 'https://control.example',
       authKey: 'tskey-auth-test',
       upstream: 'http://100.64.0.1',
       certSha256: '',
       host: 'https://quark-a.local',
     );
-    await tunnelForget(host: 'https://quark-a.local');
-    tunnelWatch((_) => fail('the stub does not watch the app lifecycle'));
-    expect(await tunnelStatusJson(), {
+    await backend.forget(host: 'https://quark-a.local');
+    backend.watch((_) => fail('the stub does not watch the app lifecycle'));
+    expect(await backend.statusJson(), {
       'state': 'Stopped',
       'tailnetIPs': <String>[],
       'port': 0,
       'error': '',
+      'errorCode': '',
     });
   });
 
@@ -47,7 +55,7 @@ void main() {
       'port': 43210,
       'error': '',
     });
-    expect(status.state, 'Running');
+    expect(status.state, TunnelState.running);
     expect(status.tailnetIPs, ['100.64.0.8']);
     expect(status.port, 43210);
     expect(status.error, isEmpty);
@@ -55,7 +63,7 @@ void main() {
 
   test('parses a stopped bridge and a failure', () {
     final stopped = TunnelStatus.fromJson(const {});
-    expect(stopped.state, 'Stopped');
+    expect(stopped.state, TunnelState.stopped);
     expect(stopped.tailnetIPs, isEmpty);
     expect(stopped.port, 0);
 
@@ -63,9 +71,97 @@ void main() {
       'state': 'NeedsLogin',
       'port': 9,
       'error': 'the tailnet rejected the auth key',
+      'errorCode': 'join_failed',
     });
-    expect(failed.state, 'NeedsLogin');
+    expect(failed.state, TunnelState.needsLogin);
     expect(failed.error, 'the tailnet rejected the auth key');
+    expect(failed.errorCode, TunnelErrorCode.joinFailed);
+    expect(stopped.errorCode, isNull);
+    expect(
+      TunnelStatus.fromJson(const {'error': 'odd'}).errorCode,
+      TunnelErrorCode.unknown,
+    );
+  });
+
+  test('knows every backend state, and says so when it does not', () {
+    expect(
+      [
+        for (final name in [
+          'NoState',
+          'Starting',
+          'NeedsMachineAuth',
+          'InUseOtherUser',
+        ])
+          TunnelState.fromWire(name),
+      ],
+      [
+        TunnelState.starting,
+        TunnelState.starting,
+        TunnelState.needsMachineAuth,
+        TunnelState.unknown,
+      ],
+    );
+  });
+
+  test('says why a start failed', () {
+    TunnelErrorCode codeOf(TunnelStatus status) => io.startFailure(status).code;
+    expect(
+      codeOf(
+        const TunnelStatus(
+          state: TunnelState.stopped,
+          error: 'slow',
+          errorCode: TunnelErrorCode.joinTimeout,
+        ),
+      ),
+      TunnelErrorCode.joinTimeout,
+    );
+    // The bridge records nothing for these two.
+    expect(
+      codeOf(const TunnelStatus(state: TunnelState.stopped)),
+      TunnelErrorCode.stopped,
+    );
+    expect(
+      codeOf(const TunnelStatus(state: TunnelState.running, port: 1)),
+      TunnelErrorCode.alreadyRunning,
+    );
+  });
+
+  test('reports the proxy as unavailable to whoever listens now', () {
+    final tunnel = EmbeddedTunnel();
+    var reports = 0;
+    final report = tunnel.reportUnavailable;
+    report();
+    tunnel.onUnavailable = () => reports++;
+    report();
+    expect(reports, 1);
+  });
+
+  testWidgets('the status stream gives the state now, then each change', (
+    tester,
+  ) async {
+    var state = TunnelState.stopped;
+    var reads = 0;
+    final seen = <TunnelState>[];
+    final subscription = watchTunnelStatus(() async {
+      reads++;
+      return TunnelStatus(state: state, tailnetIPs: ['100.64.0.8']);
+    }, interval: const Duration(seconds: 1)).listen((s) => seen.add(s.state));
+    await tester.pump();
+    expect(seen, [TunnelState.stopped]);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(seen, hasLength(1), reason: 'an unchanged status is not repeated');
+
+    state = TunnelState.running;
+    await tester.pump(const Duration(seconds: 1));
+    expect(seen, [TunnelState.stopped, TunnelState.running]);
+
+    unawaited(subscription.cancel());
+    await tester.pump();
+    final before = reads;
+    await tester.pump(const Duration(seconds: 5));
+    expect(reads, before, reason: 'nobody listens');
   });
 
   test('enables native tunnel on iOS, Android, and Linux only', () {
@@ -106,32 +202,35 @@ void main() {
   test(
     'the public status starts stopped and lifecycle calls are test no-ops',
     () async {
+      final tunnel = EmbeddedTunnel();
       expect(EmbeddedTunnel.isSupported, Platform.isLinux);
       expect(EmbeddedTunnel.runsOnDeviceNode, Platform.isLinux);
-      final status = await EmbeddedTunnel.status();
-      expect(status.state, 'Stopped');
+      final status = await tunnel.status();
+      expect(status.state, TunnelState.stopped);
+      expect(await tunnel.watchStatus().first, status);
+      expect(tunnel.proxyCredentials, isNull);
       expect(
-        await EmbeddedTunnel.proxyUrl(
+        await tunnel.proxyUrl(
           'http://100.64.0.1',
           certSha256: '',
           host: 'https://quark-a.local',
         ),
         isNull,
       );
-      await EmbeddedTunnel.warm(
+      await tunnel.warm(
         'http://100.64.0.1',
         certSha256: '',
         host: 'https://quark-a.local',
       );
-      await EmbeddedTunnel.enroll(
+      await tunnel.enroll(
         controlUrl: 'https://control.example',
         authKey: 'tskey-auth-test',
         upstream: 'http://100.64.0.1',
         certSha256: '',
         host: 'https://quark-a.local',
       );
-      await EmbeddedTunnel.forget(host: 'https://quark-a.local');
-      EmbeddedTunnel.watchLifecycle(
+      await tunnel.forget(host: 'https://quark-a.local');
+      tunnel.watchLifecycle(
         (_) => fail('watchLifecycle is a no-op under flutter test'),
       );
     },
@@ -140,14 +239,15 @@ void main() {
   testWidgets(
     'tunnel lifecycle calls complete under FakeAsync without touching disk',
     (tester) async {
-      await EmbeddedTunnel.forget(host: 'https://quark-a.local');
-      await EmbeddedTunnel.warm(
+      final tunnel = EmbeddedTunnel();
+      await tunnel.forget(host: 'https://quark-a.local');
+      await tunnel.warm(
         'http://100.64.0.1',
         certSha256: '',
         host: 'https://quark-a.local',
       );
       expect(
-        await EmbeddedTunnel.proxyUrl(
+        await tunnel.proxyUrl(
           'http://100.64.0.1',
           certSha256: '',
           host: 'https://quark-a.local',

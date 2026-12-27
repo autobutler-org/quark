@@ -100,11 +100,11 @@ func serveProxy(upstream, certSHA256 string, dial DialFunc) (int, string, *http.
 	}
 	target, err := parseUpstream(upstream)
 	if err != nil {
-		return 0, "", nil, err
+		return 0, "", nil, &codedError{codeInvalidConfig, err}
 	}
 	tlsConfig, err := tunnelTLS(certSHA256)
 	if err != nil {
-		return 0, "", nil, err
+		return 0, "", nil, &codedError{codeInvalidConfig, err}
 	}
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {

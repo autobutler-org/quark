@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"tailscale.com/envknob"
+	"tailscale.com/tsnet"
 )
 
 func TestStartStopStatus_ProxiesThroughInjectedDial(t *testing.T) {
@@ -144,12 +146,43 @@ func TestStart_RejectsBadUpstream(t *testing.T) {
 		t.Fatal("empty upstream started")
 	}
 	st := Status()
-	if st.State != "Stopped" || st.Port != 0 || st.Error == "" {
+	if st.State != "Stopped" || st.Port != 0 || st.Error == "" || st.ErrorCode != codeInvalidConfig {
 		t.Fatalf("status after failure = %+v", st)
 	}
 	// A rejected start must not stick the bridge in the running state.
 	if _, _, err := Start(Config{Upstream: "ftp://100.64.0.1", Dial: dial}); err == nil {
 		t.Fatal("ftp upstream started")
+	}
+}
+
+func TestStart_ReportsErrorCode(t *testing.T) {
+	previous := joinTailnet
+	t.Cleanup(func() { joinTailnet = previous })
+	stateFile := filepath.Join(t.TempDir(), "state")
+	if err := os.WriteFile(stateFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failWith := func(err error) func(context.Context, Config) (*tsnet.Server, DialFunc, error) {
+		return func(context.Context, Config) (*tsnet.Server, DialFunc, error) { return nil, nil, err }
+	}
+	for _, tc := range []struct {
+		want string
+		cfg  Config
+		join func(context.Context, Config) (*tsnet.Server, DialFunc, error)
+	}{
+		{want: codeInvalidConfig, join: upNode},
+		{want: codeStateUnavailable, cfg: Config{StateDir: stateFile, ControlURL: "http://127.0.0.1", Hostname: "h"}, join: upNode},
+		{want: codeJoinFailed, join: failWith(joinError(errors.New("refused")))},
+		{want: codeJoinTimeout, join: failWith(joinError(fmt.Errorf("up: %w", context.DeadlineExceeded)))},
+		{want: codeProxyFailed, join: failWith(errors.New("no port"))},
+	} {
+		joinTailnet = tc.join
+		if _, _, err := Start(tc.cfg); err == nil {
+			t.Fatalf("%s: started", tc.want)
+		}
+		if st := Status(); st.ErrorCode != tc.want || st.Error == "" {
+			t.Errorf("status = %+v, want code %s", st, tc.want)
+		}
 	}
 }
 
