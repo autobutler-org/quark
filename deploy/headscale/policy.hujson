@@ -1,0 +1,7 @@
+// Each Quark is one Headscale user, a household. A device reaches only the other devices of its
+// own household, and only on Quark's web ports. Adding a household never changes this file.
+{
+  "grants": [
+    {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["tcp:80", "tcp:443"]},
+  ],
+}

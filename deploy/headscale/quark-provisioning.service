@@ -1,0 +1,19 @@
+[Unit]
+Description=Quark provisioning service
+After=network.target headscale.service
+Requires=headscale.service
+
+[Service]
+User=headscale
+Environment=PROVISIONING_LISTEN_ADDR=127.0.0.1:8081
+EnvironmentFile=/etc/headscale/provisioning.env
+ExecStart=/usr/local/bin/provisioning
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

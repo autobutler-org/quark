@@ -1,0 +1,61 @@
+# Headscale for a household, a family or a community: coordination plus its own relay.
+# README.md is the guide. Replace connect.example.org with your own name; nothing else has to change.
+server_url: https://connect.example.org
+
+# Loopback only. Caddy is the public side.
+listen_addr: 127.0.0.1:8080
+metrics_listen_addr: 127.0.0.1:9090
+grpc_listen_addr: 127.0.0.1:50443
+trusted_proxies:
+  - 127.0.0.1/32
+
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::/48
+  allocation: sequential
+
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+
+# Names inside the private network. The server only hands out its own names, so devices keep
+# the DNS servers they already use.
+dns:
+  magic_dns: true
+  base_domain: quark.internal
+  override_local_dns: false
+
+# The relay for devices that cannot reach each other directly, and STUN on UDP 3478, which
+# tells a device its public address.
+derp:
+  server:
+    enabled: true
+    region_id: 999
+    region_code: quark
+    region_name: Self-hosted Quark relay
+    stun_listen_addr: 0.0.0.0:3478
+    # Without this, anyone on the internet could relay through the server and spend its bandwidth.
+    verify_clients: true
+    private_key_path: /var/lib/headscale/derp_server_private.key
+    automatically_add_embedded_derp_region: true
+  # Empty on purpose: no public relay map, so nothing depends on Tailscale Inc.'s servers.
+  urls: []
+  paths: []
+  auto_update_enabled: false
+
+# No node.expiry: an expiry would log a Quark out with nobody there to log it back in.
+
+policy:
+  mode: file
+  path: /etc/headscale/policy.hujson
+
+unix_socket: /var/run/headscale/headscale.sock
+unix_socket_permission: "0770"
+
+disable_check_updates: true
+logtail:
+  enabled: false
