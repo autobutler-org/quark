@@ -10,7 +10,9 @@ encrypted with the same account keys, and [The vault](#the-vault) covers it.
 
 ## Identity keys
 
-Each account has a chat identity, generated in the app, never on the Quark:
+Each account has one **account identity**, generated in the app, never on the Quark. Chat was the first feature to use
+it, so the stored names still say chat: the `user_chat_keys` table, the `/api/v1/chat/keys/*` routes and the
+`quark-chat-*` labels. [Encryption keys](architecture/keys.md) shows where it sits among the Quark's other keys. It is:
 
 - an **X-Wing** keypair (#5244), the hybrid of X25519 and ML-KEM-768 (FIPS 203). Channel keys are sealed to it, so
   only this account can open them, and a grant stays closed unless both halves are broken: a copy of the database
@@ -138,7 +140,7 @@ missing.
 
 ### Identity verification (#2748)
 
-Each account's device can verify another member's chat identity out of band and pin their public keys locally, so a
+Each account's device can verify another member's account identity out of band and pin their public keys locally, so a
 malicious Quark cannot silently substitute a member's public key after first contact:
 
 - **Safety numbers.** Two accounts derive the same deterministic 60-digit safety number (twelve 5-digit groups) from
@@ -654,7 +656,7 @@ on #2429. `ChatSearchIndexController` keeps the text, author, time and id of eac
 one file per Quark, sealed whole with XChaCha20-Poly1305.
 
 - **The key takes two halves:** 32 random bytes in the platform keystore, kept for this device only, and the
-  unlocked chat identity (`ChatCrypto.searchIndexKey`, keyed BLAKE2b). The file alone, or the file with the
+  unlocked account identity (`ChatCrypto.searchIndexKey`, keyed BLAKE2b). The file alone, or the file with the
   keystore's search key, opens nothing. While chat is locked the app holds neither the text nor the key.
 - **Where:** the app's cache directory, which iCloud and Android backups leave out. The host is hashed in the
   file's name. The system may clear the file to free space; it fills again as messages are read.
@@ -691,7 +693,7 @@ opened, its member list, the account's key grants, its membership and key events
   and the channel id, with no request. What a file does hold in the clear, before it is sealed, is what the Quark
   already sees plus the names: channel names and topics, member names, who wrote when.
 - **Each file is sealed again.** XChaCha20-Poly1305 under a key that takes two halves: 32 random bytes in the
-  platform keystore, kept for this device only (`chat_cache_key:<host>:<userId>`), and the unlocked chat identity
+  platform keystore, kept for this device only (`chat_cache_key:<host>:<userId>`), and the unlocked account identity
   (`ChatOutboxCodec.deriveEnvelopeKey`, keyed BLAKE2b over `"quark-chat-store-key-v1" 0x00 || seeds`). The files
   alone, or the files with the keystore's key, open nothing, and while chat is locked the app holds no key to
   them.
@@ -1552,6 +1554,11 @@ ciphertext, the nonce and `formatVersion`, and nothing else about an item.
   wrap until the user adds one from the Vault/Chat **Add recovery phrase** prompt (`PUT /api/v1/auth/recovery-key`
   with `currentRecoveryKey`) or rotates the recovery phrase; until then a recovery cannot open it, and the recovery
   and locked-vault screens warn the user accordingly.
+- **The vault key is never replaced.** A credential change re-wraps the same key. Someone who has an old password and
+  a copy of the database from when it worked can take the vault key from it, and with a newer copy can read items
+  saved after the password changed. Starting the vault over makes a new key, but erases every item. Rotating the key
+  in place waits for the household waiting-period handover ([Encryption
+  keys](architecture/keys.md#known-gap-the-vault-key-does-not-rotate)).
 - **No admin recovery.** Nobody holds a copy of the vault key. An account that loses both its password and its
   phrase wrap loses the vault, and `DELETE /api/v1/vault` lets it start a new one. That delete re-confirms the
   login password's auth key, which the user always knows (after a recovery it is the new one), so a signed-in
@@ -1698,6 +1705,8 @@ Quark restarts.
   swapped or shortened vault on a device that has checked it before, but a device with no pin trusts the first
   consistent copy it is shown, and the browser extension does not check at all yet. See
   [what the checks cannot catch](#what-the-checks-cannot-catch).
+- **An old password beside an old copy of the database.** Together they give up the vault key, which a password change
+  does not replace. See [The vault](#the-vault).
 - **Metadata.** The Quark sees who is in which channel, when each message was sent, and how big it is, and
   who reacted to which message and when. For an attachment it sees the ciphertext length and which channel and
   account uploaded it, not the file's name, media type, or key.

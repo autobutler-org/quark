@@ -1,11 +1,10 @@
 # One account key hierarchy for chat, the vault and file encryption
 
-**Status: Proposed** ([#2633](https://github.com/autobutler-org/quark/issues/2633)). This pull request adds the
-design document only and changes no code. Chat and the vault already ship most of what is described here; the
-document names the model they share, fills in the rules a third feature has to follow, and recommends where file
-encryption ([#2622](https://github.com/autobutler-org/quark/issues/2622),
-[#2625](https://github.com/autobutler-org/quark/issues/2625)) attaches. Nothing new is built until the owner answers
-the [open questions](#open-questions-for-the-owner).
+**Status: Accepted** ([#2633](https://github.com/autobutler-org/quark/issues/2633)). The owner's decisions are recorded
+on [#2625](https://github.com/autobutler-org/quark/issues/2625) and listed under [The owner's
+answers](#the-owners-answers). Chat and the vault already ship the account tree. The device tree is not built: files
+are still plaintext on disk until the work under [#2622](https://github.com/autobutler-org/quark/issues/2622) lands.
+The rules in force are in [Encryption keys](../architecture/keys.md); this document keeps the reasoning behind them.
 
 ## The decision in short
 
@@ -20,9 +19,10 @@ decides the rest:
    account's.
 2. **One identity per account, not one per feature.** The X-Wing, X25519 and Ed25519 keys chat calls the "chat
    identity" are the account's identity. A new feature does not make a keypair of its own.
-3. **The password and the phrase wrap exactly two things: the identity seeds and the vault key.** Nothing else gets
-   a wrap of its own. A new end-to-end encrypted feature gets a resource key, and reaches each account that may read
-   it through a **grant** sealed to that account's identity, the owner's own account included.
+3. **The password and the phrase wrap two things today: the identity seeds and the vault key.** The list is open, so a
+   later feature may add a wrap, but a grant is the default. A new end-to-end encrypted feature gets a resource key,
+   and reaches each account that may read it through a **grant** sealed to that account's identity, the owner's own
+   account included.
 4. **The vault keeps what it shipped with:** one vault per account, opened by the login password, no master
    password, no sharing inside the vault, no admin recovery. Its key stays wrapped directly, not granted, which is
    also what `internal/server/extension_contract_test.go` pins.
@@ -96,46 +96,47 @@ flowchart TD
 One Argon2id run per secret, then one HKDF expand per purpose. This is shipped and does not change. Two rules come
 with it:
 
-- **The purpose list is closed.** `auth`, `chat-wrap`, `vault-wrap` and their three recovery twins are the whole
-  set. Every wrap under the password has to be redone on a password change, a recovery and a new phrase, and each of
-  those routes already carries one field per wrapped thing. A third wrapped thing would add a field to three routes
-  and a re-wrap step to four clients (the app, the browser extension, and native autofill on iOS and Android), and a
-  client that forgets a step loses data. New features hang off the identity instead (Layer 3).
+- **The purpose list is open, and adding to it is expensive.** `auth`, `chat-wrap`, `vault-wrap` and their three
+  recovery twins are the set today. The owner chose not to freeze it. Every wrap under the password has to be redone
+  on a password change, a recovery and a new phrase, and each of those routes already carries one field per wrapped
+  thing. A third wrapped thing would add a field to three routes and a re-wrap step to four clients (the app, the
+  browser extension, and native autofill on iOS and Android), and a client that forgets a step loses data. A new
+  feature hangs off the identity (Layer 3) unless its design shows why it needs a wrap of its own.
 - **Separate purposes are not separate defenses.** HKDF keeps a vault wrap from opening as a chat wrap. It does not
   keep someone who learns the password from deriving both. See the [threat model](#threat-model-in-plain-words).
 
 ### Layer 2: the account identity
 
 The identity is how an account receives a key (X-Wing) and proves it sent one (Ed25519). Chat owns the code and the
-names today. The recommendation:
+names today. The rules:
 
 - **Call it the account identity** in documents and in new code. `AccountCrypto` and `lib/models/account_keys.dart`
   already do.
 - **Do not rename what is stored or served.** `user_chat_keys`, `/api/v1/chat/keys/*`, and the `quark-chat-*` labels
   inside signatures and key derivations stay. A rename is an expand-and-contract migration, a change in every client,
   and for the labels a break of every stored grant, and it changes nothing a person can see.
-- **One identity for every feature.** A second keypair per feature would need its own wrap (against the closed
-  purpose list), its own safety number to compare, and its own recovery path. The cost of one identity is that losing
+- **One identity for every feature.** A second keypair per feature would need its own wrap (with the cost
+  above), its own safety number to compare, and its own recovery path. The cost of one identity is that losing
   it loses every grant made to it, which is already true for chat.
 
 ### Layer 3: resource keys and grants
 
 A resource key is a random symmetric key for one thing that is encrypted end to end. It reaches an account in one of
-two ways, and the rule for choosing is fixed:
+two ways:
 
 | | Wrapped directly | Granted |
 | --- | --- | --- |
 | Reaches the account through | a password wrap and a phrase wrap | a copy sealed to the account's X-Wing key, signed by the granter |
-| Used by | the identity seeds, the vault key | chat channel keys, and every resource key added from now on |
+| Used by | the identity seeds, the vault key | chat channel keys, and by default every resource key added from now on |
 | Survives a new identity | yes | no: grants to the old identity are deleted, and holders refill them |
 | Can reach a second account | no | yes, with one more grant |
 
 - **The vault stays wrapped directly.** It shipped that way, `GET` and `PUT /api/v1/vault/key` are pinned by the
   extension contract, and it has a property worth keeping: a vault opens with nothing but the password, even on an
   account whose identity was replaced.
-- **Everything new is a grant, even when only its owner reads it.** A private resource is a resource with one grant,
-  to its owner. It then needs no new wrap and no change to the password, recovery or phrase routes, and sharing it
-  later is one more grant, not a redesign.
+- **Something new is a grant by default, even when only its owner reads it.** A private resource is a resource with
+  one grant, to its owner. It then needs no new wrap and no change to the password, recovery or phrase routes, and
+  sharing it later is one more grant, not a redesign.
 - **A grant binds what it is for.** Chat's grant signature covers the channel, the version and the recipient under
   the label `quark-chat-grant-v2`, so it cannot be replayed elsewhere. A second kind of granted resource uses the
   same construction (`ChatCrypto.seal`, a signature over label, resource id, version, recipient and the sealed
@@ -163,9 +164,9 @@ key cannot hang off an account, because no account is present. So:
   and the household Backup Key, as the two backup designs already say. A backup drive therefore opens on a
   replacement Quark with the Backup Key alone.
 
-How the device key itself is protected while the Quark is off is #2625's decision, and it is the hard one. Neither
-supported board (`nix/boards/`) has a TPM, so a key the Quark can read by itself at boot can also be read by whoever
-takes the whole Quark. See [open question 2](#open-questions-for-the-owner).
+The Quark unlocks the device key by itself after a restart. Neither supported board (`nix/boards/`) has a TPM, so a key
+the Quark can read by itself at boot can also be read by whoever takes the whole Quark. See
+[answer 2](#the-owners-answers). Exactly where the key is stored is #2625's to specify.
 
 ## Each decision the issue asked for
 
@@ -187,8 +188,7 @@ On the client, as shipped. Search runs in the app over decrypted items, and the 
 
 ### Where files unwrap
 
-**Recommendation: on the Quark, as encryption at rest.** #2625 owns the boundary; the hierarchy only works if it
-picks this side, for these reasons:
+**On the Quark, as encryption at rest.** #2625 specifies the exact boundary. The reasons for this side:
 
 - **What breaks end to end.** Thumbnails, photo search by place and date, video transcoding and streaming, document
   conversion, the knowledge graph, WebDAV, OPDS, OpenSubsonic, photo frames, guest links and the shared library all
@@ -203,7 +203,7 @@ picks this side, for these reasons:
   its photos.
 
 **Per-account file keys on the Quark** (a home folder that only unlocks while its owner is signed in) were
-considered and are not recommended. Shared folders, albums and frames would need a key per share, the nightly backup
+considered and rejected. Shared folders, albums and frames would need a key per share, the nightly backup
 could not read a signed-out account's files, and an admin with a shell could still read memory. The private photo
 collection stays an access rule.
 
@@ -214,7 +214,7 @@ here.
 ### A device key
 
 Yes, as described under [The device tree](#the-device-tree). It relates to account keys in exactly one optional way:
-if #2625 chooses a Quark that stays locked after a restart until someone signs in, the device key is granted to the
+if the later **Stay locked after restart** mode is built, the device key is granted to the
 accounts allowed to unlock it, sealed to their identities like any other grant, and the app hands the opened key to
 the Quark, which keeps it in memory only. That link points one way. An account can open the device; the device can
 never open an account.
@@ -249,9 +249,10 @@ a person never requires one to change. Rotation never takes back what a removed 
 for anything else.
 
 One gap is real today: **the vault key cannot be replaced.** Changing the password re-wraps the same key, so someone
-who once had both an old password and a copy of the database can open items written later if they get a newer copy.
-A vault key rotation, which re-encrypts the items and commits a manifest with the new key fingerprint, is the
-proposed fix. The manifest already expects the fingerprint to change (#5355).
+who once had both an old password and a copy of the database can open items written later if they get a newer copy. A
+vault key rotation, which re-encrypts the items and commits a manifest with the new key fingerprint, is the fix, and
+it is built only with the household waiting-period handover ([answer 4](#the-owners-answers)). The manifest already
+expects the fingerprint to change (#5355).
 
 ### Backups
 
@@ -290,7 +291,7 @@ are already the account's. See [the migration path](#migration-path) for what do
 | --- | --- | --- |
 | A stolen backup drive | Protected twice: restic, then the account's own wrap | Protected by restic and the Backup Key (shipped) |
 | A data drive pulled from the Quark, or thrown away | Protected | Protected once files are encrypted at rest |
-| The whole Quark stolen | Protected | Depends on open question 2 |
+| The whole Quark stolen | Protected | Not protected by default, since the Quark unlocks itself |
 | Another admin with the database | Protected | Not protected. Access rules and the audit log apply |
 | A tampered Quark, native app | Protected, apart from the limits below | Not protected. The Quark reads files by design |
 
@@ -315,14 +316,15 @@ are already the account's. See [the migration path](#migration-path) for what do
 
 Each step can ship by itself, and none of them changes a route the extension contract pins.
 
-1. **Words (docs only).** Rename "chat identity" to "account identity" in `docs/chat-security.md` and
-   `docs/auth.md`, add a short "Keys" page under `docs/architecture/` that holds the hierarchy diagram and the three
-   rules above, and link it from #2625. Stored names and routes do not move.
+1. **Words (docs only), done in #5657.** "Chat identity" became "account identity" in `docs/chat-security.md` and
+   `docs/auth.md`, and [Encryption keys](../architecture/keys.md) holds the hierarchy diagram and the rules. Stored
+   names and routes do not move.
 2. **Update the dependent issues.** #2625 takes the device tree as its starting point and keeps its own questions:
-   the boot policy, what is covered, and the move of existing plaintext files. #1913 is closed and needs nothing.
-3. **Vault key rotation.** A new key, every item re-encrypted, the wraps and the manifest replaced in one commit.
-   The ticket has to confirm it fits within the existing vault routes, and adds a route only if it does not; either
-   way the pinned shapes stay.
+   where the device key is stored, what is covered, and the move of existing plaintext files. #1913 is closed and
+   needs nothing.
+3. **Vault key rotation, with the handover.** A new key, every item re-encrypted, the wraps and the manifest replaced
+   in one commit. The ticket has to confirm it fits within the existing vault routes, and adds a route only if it does
+   not; either way the pinned shapes stay.
 4. **The device key, with #2626.** A Quark that upgrades makes a device key and a volume key per drive, then
    encrypts existing files in the background, picking up where it stopped after a restart, with the plaintext
    readable until its ciphertext is verified. That plan belongs to #2625 and #2626; the constraint from here is
@@ -332,36 +334,33 @@ Each step can ship by itself, and none of them changes a route the extension con
    an account with Chat hidden cannot publish or fetch a public key today. Serving the same handlers to every signed-in
    account, at the paths they have now, is enough.
 
-### Proposed follow-up tickets
-
-Not filed. They are for the owner to accept, change or drop with the questions below.
+### Follow-up tickets
 
 | Ticket | What | Difficulty |
 | --- | --- | --- |
-| A | Docs: "account identity" wording and a `docs/architecture/` keys page | mechanical: wording and one diagram, no design left |
-| B | Rewrite #2625 around the device tree and the boot-policy question | standard: the constraints are in this document |
-| C | Vault key rotation in the app, the extension and native autofill | hard: four clients, the manifest, and a failure halfway must not lose a vault |
+| A (#5657) | Docs: "account identity" wording and a `docs/architecture/` keys page | mechanical: wording and one diagram, no design left |
+| B (#2625) | Specify file encryption around the device tree and the restart decision | standard: the constraints are in this document |
+| C | Vault key rotation in the app, the extension and native autofill, only with the waiting-period handover | hard: four clients, the manifest, and a failure halfway must not lose a vault |
 | D | Serve the identity routes to accounts without the Chat app | standard: one mount and its tests; only when step 5 is wanted |
 
-## Open questions for the owner
+## The owner's answers
 
-1. **Files at rest, not end to end.** Recommended: yes, as argued under [Where files unwrap](#where-files-unwrap).
-   This reads #2622's "E2EE" title as its body describes it. If the owner wants files the Quark cannot read, the
-   device tree does not apply and most server features have to be rebuilt in the apps.
-2. **What a restarted Quark does before anyone signs in.** With no TPM on either board, a Quark that unlocks itself
-   after a power cut protects a drive that leaves the house, and not a Quark that is stolen whole. A Quark that
-   waits for a sign-in protects both, and until then takes no phone backup and shows nothing on a frame.
-   Recommended: unlock by itself by default, because a home server that stays dark after a power cut is the worse
-   failure for this audience, and say plainly on the Storage page what that does not protect. Offer **Stay locked
-   after a restart** later as a choice, built as a device-key grant. The alternative is to make locking the default.
-3. **Per-account file keys.** Recommended: no. Confirm that the private photo collection and home folders stay
-   access rules, with [Admin access to other accounts](admin-access-to-accounts.md) deciding who may read.
-4. **Is vault key rotation worth building now** (ticket C), or only when the waiting-period handover is? Recommended:
-   only with the handover. Until then the gap is documented in `docs/chat-security.md`.
-5. **Keep `user_chat_keys` and `/chat/keys/*` as they are named?** Recommended: yes, and change only the words in
-   the documents.
-6. **Close the purpose list.** Confirm that no new feature adds a wrap under the password or phrase, and that a new
-   end-to-end key is always a grant, to its owner at least.
-7. **Where the design lives.** The issue asks for a document under `docs/architecture/`. This one is under
-   `docs/design/` beside the other proposals, and ticket A adds the architecture page once the answers are in.
-   Confirm, or say to move it.
+Recorded on [#2625](https://github.com/autobutler-org/quark/issues/2625).
+
+1. **Files are encrypted at rest under the device tree, not end to end.** Server-side search, thumbnails and backups
+   keep working. The reasons are under [Where files unwrap](#where-files-unwrap).
+2. **A restarted Quark unlocks itself by default.** With no TPM on either board, this protects a drive that leaves the
+   house and not a Quark that is stolen whole, and the Storage page has to say so. A home server that stays dark after
+   a power cut is the worse failure for this audience. An optional **Stay locked after restart** mode, built as a
+   device-key grant, comes later.
+3. **No per-account file keys.** The private photo collection and home folders stay access rules under the device key,
+   with [Admin access to other accounts](admin-access-to-accounts.md) covering who may read.
+4. **Vault key rotation (ticket C) is built only alongside the household waiting-period handover.** Until then the gap
+   is documented in [Encryption keys](../architecture/keys.md#known-gap-the-vault-key-does-not-rotate) and
+   [Chat security](../chat-security.md#the-vault).
+5. **`user_chat_keys` and `/chat/keys/*` keep their names.** Only the words in the documents change.
+6. **The list of things the password and phrase wrap stays open.** This differs from the proposal, which asked to
+   freeze it. A grant is still the default for a new end-to-end key, because of what each extra wrap costs
+   ([Layer 1](#layer-1-account-secrets)).
+7. **This document stays in `docs/design/`,** and the architecture page is
+   [`docs/architecture/keys.md`](../architecture/keys.md).

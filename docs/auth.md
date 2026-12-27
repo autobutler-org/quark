@@ -58,9 +58,10 @@ authKey = HKDF-SHA256(ikm = master, salt = none, info = "auth"), 32 bytes       
 recoveryKey = HKDF-SHA256(ikm = master, salt = none, info = "recovery-auth"), 32 bytes (secret = phrase, lowercased and trimmed)
 ```
 
-The same `master` also yields the keys that wrap the chat identity and the vault key on the client (`chat-wrap` and
+The same `master` also yields the keys that wrap the account identity and the vault key on the client (`chat-wrap` and
 `vault-wrap` for the password, `recovery-wrap` and `recovery-vault-wrap` for the phrase). They are never sent; see
-[Chat security](chat-security.md#split-keys-2430).
+[Chat security](chat-security.md#split-keys-2430), and [Encryption keys](architecture/keys.md) for everything they
+open.
 
 Each key is sent as the standard base64 of its 32 bytes; anything else is a 400. `ChatCrypto` in the app is the
 reference implementation, and `authutil.DeriveKey`, which `quark auth-key` runs, is pinned to the same test vectors.
@@ -212,7 +213,7 @@ for an account that has no recovery key. An account that has one refuses every r
 - **Giving an account a key.** `PUT /api/v1/auth/recovery-key` with a session, body
   `{password, recoveryKey, chatKeys?, vaultKey?}`, stores the key and answers 204. `password` carries the caller's
   auth key, so a stolen session cannot replace the recovery credential; a wrong or missing one is a 403 and nothing
-  is written. `chatKeys` and `vaultKey` are the chat identity and the vault key re-wrapped under the new phrase,
+  is written. `chatKeys` and `vaultKey` are the account identity and the vault key re-wrapped under the new phrase,
   stored in the same transaction, as `/auth/recover` takes them. The login response carries `legacyRecovery: true`
   for an account with no recovery key, which tells the app to do this.
 - **Phrase length.** The Quark never sees the phrase, so every body that carries a new recovery key (`/auth/setup`,
@@ -229,7 +230,7 @@ for an account that has no recovery key. An account that has one refuses every r
 `PUT /api/v1/auth/password` with a session, body `{password, newAuthKey, chatKeys?, vaultKey?}`, answers 204.
 `password` carries the auth key of the password the account has now, so a stolen session cannot change it; a wrong
 or missing one is a 403, a raw password a 426, and nothing is written. `newAuthKey` is derived from the new password
-and the salt `GET /auth/salt` returns, which the account keeps. `chatKeys` and `vaultKey` are the chat identity and
+and the salt `GET /auth/salt` returns, which the account keeps. `chatKeys` and `vaultKey` are the account identity and
 the vault key re-wrapped under the new password, stored in the same transaction, as `/auth/recover` takes them.
 Every other session of the account is signed out in that transaction and the caller's stays signed in (#3181), and
 the route shares the sign-in rate limit (#3022).
