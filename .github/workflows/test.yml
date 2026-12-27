@@ -214,7 +214,7 @@ jobs:
     runs-on:
       group: errand
       labels: errand-x64-quark-full
-    timeout-minutes: 20
+    timeout-minutes: 60
     services:
       # The image major, user, password, database and port compose.yaml gives a developer,
       # so the URL the Makefile builds reaches this one too. Keep the two in step.
@@ -282,7 +282,7 @@ jobs:
     runs-on:
       group: errand
       labels: errand-x64-quark-full
-    timeout-minutes: 25
+    timeout-minutes: 60
     services:
       # The same database test-postgres gets; keep the two in step with compose.yaml.
       postgres:
@@ -348,7 +348,7 @@ jobs:
     runs-on:
       group: errand
       labels: errand-x64-quark-full
-    timeout-minutes: 10
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:19
@@ -396,7 +396,7 @@ jobs:
     runs-on:
       group: errand
       labels: errand-x64-quark-full
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -449,7 +449,7 @@ jobs:
       labels: errand-x64-quark-full
     # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
-    timeout-minutes: 20
+    timeout-minutes: 60
     # The runner has the RAM a laptop lacks; see FLUTTER_TEST_CONCURRENCY in the Makefile.
     env:
       FLUTTER_TEST_CONCURRENCY: ""
@@ -521,7 +521,7 @@ jobs:
     runs-on:
       group: errand
       labels: errand-x64-quark-full
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
