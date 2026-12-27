@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-2022, windows-11-arm]
+        os: [windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
@@ -27,6 +27,13 @@ jobs:
           public static class Probe {
             [DllImport("ole32.dll")] static extern int CoCreateInstance(ref Guid c, IntPtr o, uint x, ref Guid i, out IntPtr p);
             delegate int GetCost(IntPtr self, out uint cost, IntPtr dest);
+            public static string Mta(string iid) {
+              string r = null;
+              var t = new System.Threading.Thread(() => r = Run(iid, 0x17));
+              t.SetApartmentState(System.Threading.ApartmentState.MTA);
+              t.Start(); t.Join();
+              return r;
+            }
             public static string Run(string iid, uint context) {
               var c = new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B");
               var i = new Guid(iid);
@@ -41,8 +48,16 @@ jobs:
             }
           }
           '@
-          foreach ($x in 0x17, 1, 4) {
-            "context $x INetworkListManager: " + [Probe]::Run('DCB00000-570F-4A9B-8D69-199FDBA5723B', $x)
-            "context $x INetworkCostManager: " + [Probe]::Run('DCB00008-570F-4A9B-8D69-199FDBA5723B', $x)
-          }
+          'STA: ' + [Probe]::Run('DCB00008-570F-4A9B-8D69-199FDBA5723B', 0x17)
+          (Get-ItemProperty "$k\InProcServer32").ThreadingModel
+          Get-ChildItem 'HKLM:\SOFTWARE\Classes\Interface\{DCB00008-570F-4A9B-8D69-199FDBA5723B}' -ErrorAction SilentlyContinue | Out-String
+          'MTA: ' + [Probe]::Mta('DCB00008-570F-4A9B-8D69-199FDBA5723B')
           exit 0
+  dart:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-flutter
+      - shell: bash
+        run: flutter test test/services/windows_conditions_test.dart
