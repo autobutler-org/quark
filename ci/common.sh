@@ -119,7 +119,7 @@ install_flutter_android() {
 }
 
 # Google publishes the Android build tools and NDK for x86_64 Linux only, so the
-# SDK goes into the amd64 images. Gradle installs any SDK component the build asks for
+# SDK goes into the amd64 ci-full image. Gradle installs any SDK component the build asks for
 # and the image lacks, so runner owns the SDK.
 install_android_sdk() {
 	if [ "${TARGETARCH}" != amd64 ]; then
@@ -231,10 +231,14 @@ check_tool() {
 	"${RUNNER_TOOL_CACHE}/$1/$2" "${3:---version}"
 }
 
-check_backend() {
+check_go() {
 	command -v go
 	go version
 	check_tool "go/${GO_VERSION}/${nodearch}" bin/go version
+}
+
+check_backend() {
+	check_go
 	# A job runs `go install` as runner, so it has to go to runner's own directory.
 	test -z "${GOBIN:-}"
 	command -v golangci-lint
@@ -251,6 +255,7 @@ check_backend() {
 }
 
 check_frontend() {
+	check_go
 	command -v cmake
 	cmake --version
 	command -v flutter
@@ -265,10 +270,15 @@ check_frontend() {
 	patchelf --version
 	command -v yq
 	yq --version
-	if [ "${TARGETARCH}" = amd64 ]; then
-		java -version
-		test -f "${ANDROID_HOME}/platforms/android-${ANDROID_PLATFORM}/android.jar"
-		test -d "${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
-		test -z "$(find "${ANDROID_HOME}" ! -user runner -print -quit)"
+}
+
+check_android() {
+	if [ "${TARGETARCH}" != amd64 ]; then
+		return
 	fi
+	java -version
+	test -f "${ANDROID_HOME}/platforms/android-${ANDROID_PLATFORM}/android.jar"
+	test -d "${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
+	test -d /opt/flutter/bin/cache/artifacts/engine/android-arm64-release
+	test -z "$(find "${ANDROID_HOME}" ! -user runner -print -quit)"
 }
