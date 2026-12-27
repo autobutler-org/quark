@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,17 +19,88 @@ void main() {
   const field = ValueKey('message_composer_field');
   const send = ValueKey('message_composer_send');
 
+  Future<void> pumpComposer(
+    WidgetTester tester, {
+    Key? key,
+    ValueChanged<String>? onSend,
+    FutureOr<bool> Function(String text)? onScheduleSend,
+    String initialText = '',
+    ValueChanged<String>? onChanged,
+    Set<ChatPermission>? permissions,
+    bool isWaitingForKey = false,
+    String? disabledReason,
+    int? maxLength,
+    List<String> mentionNames = const [],
+    Map<String, String> mentionLabels = const {},
+    VoidCallback? onAttach,
+    VoidCallback? onAttachMedia,
+    bool? alsoToChannel,
+    ValueChanged<bool>? onAlsoToChannelChanged,
+    DateTime? slowModeUntil,
+    DateTime Function() now = DateTime.now,
+    ValueChanged<Uri?>? onLinkChanged,
+    ChatLinkPreviewItem? linkPreview,
+    VoidCallback? onRemoveLinkPreview,
+    ValueChanged<ChatStickerItem>? onSendSticker,
+    Map<String, ImageProvider> householdEmoji = const {},
+    VoidCallback? onAddEmoji,
+    ValueChanged<String>? onRemoveEmoji,
+    ChatAttachmentItem? attachment,
+    Widget? Function(BuildContext context, ChatAttachmentItem item)?
+    attachmentThumbnailBuilder,
+    VoidCallback? onRemoveAttachment,
+    bool isSendingAttachment = false,
+    bool alignBottom = false,
+    Size size = wideViewport,
+    Brightness brightness = Brightness.dark,
+    ThemeData? theme,
+  }) {
+    final widget = QuarkMessageComposer(
+      key: key,
+      onSend: onSend ?? (_) {},
+      onScheduleSend: onScheduleSend,
+      initialText: initialText,
+      onChanged: onChanged,
+      permissions: permissions,
+      isWaitingForKey: isWaitingForKey,
+      disabledReason: disabledReason,
+      maxLength: maxLength,
+      mentionNames: mentionNames,
+      mentionLabels: mentionLabels,
+      onAttach: onAttach,
+      onAttachMedia: onAttachMedia,
+      alsoToChannel: alsoToChannel,
+      onAlsoToChannelChanged: onAlsoToChannelChanged,
+      slowModeUntil: slowModeUntil,
+      now: now,
+      onLinkChanged: onLinkChanged,
+      linkPreview: linkPreview,
+      onRemoveLinkPreview: onRemoveLinkPreview,
+      onSendSticker: onSendSticker,
+      householdEmoji: householdEmoji,
+      onAddEmoji: onAddEmoji,
+      onRemoveEmoji: onRemoveEmoji,
+      attachment: attachment,
+      attachmentThumbnailBuilder: attachmentThumbnailBuilder,
+      onRemoveAttachment: onRemoveAttachment,
+      isSendingAttachment: isSendingAttachment,
+    );
+    return pumpAt(
+      tester,
+      alignBottom
+          ? Align(alignment: Alignment.bottomCenter, child: widget)
+          : widget,
+      size: size,
+      brightness: brightness,
+      theme: theme,
+    );
+  }
+
   testWidgets('sends the trimmed text from the button and clears', (
     tester,
   ) async {
     final sent = <String>[];
-    await pumpAt(
-      tester,
-      Align(
-        alignment: Alignment.bottomCenter,
-        child: QuarkMessageComposer(onSend: sent.add),
-      ),
-    );
+    await pumpComposer(tester, onSend: sent.add, alignBottom: true);
 
     await tester.enterText(find.byKey(field), '  hello there  ');
     await tester.pump();
@@ -45,14 +118,7 @@ void main() {
     tester,
     size,
   ) async {
-    await pumpAt(
-      tester,
-      Align(
-        alignment: Alignment.bottomCenter,
-        child: QuarkMessageComposer(onSend: (_) {}),
-      ),
-      size: size,
-    );
+    await pumpComposer(tester, alignBottom: true, size: size);
 
     final box = find.descendant(
       of: find.byKey(field),
@@ -77,14 +143,7 @@ void main() {
   // it was given, and report edits so the caller can keep them.
   testWidgets('shows a restored draft and reports edits', (tester) async {
     final edits = <String>[];
-    await pumpAt(
-      tester,
-      QuarkMessageComposer(
-        initialText: 'draft',
-        onChanged: edits.add,
-        onSend: (_) {},
-      ),
-    );
+    await pumpComposer(tester, initialText: 'draft', onChanged: edits.add);
 
     expect(
       tester.widget<TextField>(find.byKey(field)).controller!.text,
@@ -103,13 +162,11 @@ void main() {
   ) async {
     final edits = <String>[];
     final sent = <String>[];
-    await pumpAt(
+    await pumpComposer(
       tester,
-      QuarkMessageComposer(
-        initialText: 'hello',
-        onChanged: edits.add,
-        onSend: sent.add,
-      ),
+      initialText: 'hello',
+      onChanged: edits.add,
+      onSend: sent.add,
     );
 
     await tester.tap(find.byKey(send));
@@ -125,7 +182,7 @@ void main() {
 
   testWidgets('never sends a blank message', (tester) async {
     final sent = <String>[];
-    await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+    await pumpComposer(tester, onSend: sent.add);
 
     expect(tester.widget<IconButton>(find.byKey(send)).onPressed, isNull);
     await tester.enterText(find.byKey(field), '   ');
@@ -143,7 +200,7 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final sent = <String>[];
-      await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+      await pumpComposer(tester, onSend: sent.add);
 
       await tester.enterText(find.byKey(field), 'hi');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -157,7 +214,7 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final sent = <String>[];
-      await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+      await pumpComposer(tester, onSend: sent.add);
 
       await tester.enterText(find.byKey(field), 'hi');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -177,7 +234,7 @@ void main() {
 
   testWidgets('the on-screen keyboard shows Send and sends', (tester) async {
     final sent = <String>[];
-    await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+    await pumpComposer(tester, onSend: sent.add);
 
     expect(
       tester.widget<TextField>(find.byKey(field)).textInputAction,
@@ -203,7 +260,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final sent = <String>[];
-    await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+    await pumpComposer(tester, onSend: sent.add);
 
     await tester.showKeyboard(find.byKey(field));
     tester.testTextInput.updateEditingValue(
@@ -308,7 +365,7 @@ void main() {
   }
 
   testBothViewports('survives a long unbroken word', (tester, size) async {
-    await pumpAt(tester, QuarkMessageComposer(onSend: (_) {}), size: size);
+    await pumpComposer(tester, size: size);
     await tester.enterText(find.byKey(field), 'x' * 2000);
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -319,7 +376,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final sent = <String>[];
-    await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+    await pumpComposer(tester, onSend: sent.add);
 
     expect(
       tester.widget<IconButton>(find.byKey(send)).tooltip,
@@ -346,10 +403,7 @@ void main() {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     const counter = ValueKey('message_composer_counter');
     final sent = <String>[];
-    await pumpAt(
-      tester,
-      QuarkMessageComposer(onSend: sent.add, maxLength: 100),
-    );
+    await pumpComposer(tester, onSend: sent.add, maxLength: 100);
 
     await tester.enterText(find.byKey(field), 'x' * 50);
     await tester.pump();
@@ -389,13 +443,7 @@ void main() {
     const suggestions = ValueKey('mention_suggestions');
 
     testWidgets('typing @ suggests the names that match', (tester) async {
-      await pumpAt(
-        tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(onSend: (_) {}, mentionNames: names),
-        ),
-      );
+      await pumpComposer(tester, mentionNames: names, alignBottom: true);
       expect(find.byKey(suggestions), findsNothing);
 
       await tester.enterText(find.byKey(field), 'hi @a');
@@ -421,17 +469,13 @@ void main() {
     // mention_everyone.
     testWidgets('offers everyone first with mention_everyone', (tester) async {
       final sent = <String>[];
-      Future<void> pump(Set<ChatPermission> permissions) => pumpAt(
+      Future<void> pump(Set<ChatPermission> permissions) => pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(
-            key: ValueKey(permissions.length),
-            onSend: sent.add,
-            mentionNames: names,
-            permissions: permissions,
-          ),
-        ),
+        key: ValueKey(permissions.length),
+        onSend: sent.add,
+        mentionNames: names,
+        permissions: permissions,
+        alignBottom: true,
       );
       const everyone = ValueKey('mention_suggestion_everyone');
       const member = {ChatPermission.readMessages, ChatPermission.sendMessages};
@@ -463,12 +507,11 @@ void main() {
       tester,
     ) async {
       final sent = <String>[];
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(onSend: sent.add, mentionNames: names),
-        ),
+        onSend: sent.add,
+        mentionNames: names,
+        alignBottom: true,
       );
 
       await tester.enterText(find.byKey(field), 'hi @b');
@@ -490,12 +533,11 @@ void main() {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final sent = <String>[];
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(onSend: sent.add, mentionNames: names),
-        ),
+        onSend: sent.add,
+        mentionNames: names,
+        alignBottom: true,
       );
       String highlighted() => tester
           .widget<QuarkMentionSuggestions>(find.byType(QuarkMentionSuggestions))
@@ -546,10 +588,7 @@ void main() {
     });
 
     testWidgets('a mention that names a member is drawn apart', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkMessageComposer(onSend: (_) {}, mentionNames: names),
-      );
+      await pumpComposer(tester, mentionNames: names);
       List<String> styled() {
         final context = tester.element(find.byKey(field));
         final span = tester
@@ -570,7 +609,7 @@ void main() {
     });
 
     testWidgets('no names suggests nothing', (tester) async {
-      await pumpAt(tester, QuarkMessageComposer(onSend: (_) {}));
+      await pumpComposer(tester);
 
       await tester.enterText(find.byKey(field), '@a');
       await tester.pump();
@@ -583,10 +622,7 @@ void main() {
   testWidgets('the attach button fires onAttach', (tester) async {
     final semantics = tester.ensureSemantics();
     var taps = 0;
-    await pumpAt(
-      tester,
-      QuarkMessageComposer(onSend: (_) {}, onAttach: () => taps++),
-    );
+    await pumpComposer(tester, onAttach: () => taps++);
 
     expect(find.byTooltip('Attach'), findsOneWidget);
     expect(
@@ -610,10 +646,7 @@ void main() {
     tester,
   ) async {
     var taps = 0;
-    await pumpAt(
-      tester,
-      QuarkMessageComposer(onSend: (_) {}, onAttach: () => taps++),
-    );
+    await pumpComposer(tester, onAttach: () => taps++);
 
     await tester.tap(find.byKey(attach));
     await tester.pumpAndSettle();
@@ -636,13 +669,10 @@ void main() {
       tester,
     ) async {
       final calls = <String>[];
-      await pumpAt(
+      await pumpComposer(
         tester,
-        QuarkMessageComposer(
-          onSend: (_) {},
-          onAttach: () => calls.add('file'),
-          onAttachMedia: () => calls.add('media'),
-        ),
+        onAttach: () => calls.add('file'),
+        onAttachMedia: () => calls.add('media'),
       );
 
       expect(find.byKey(file), findsNothing);
@@ -668,10 +698,7 @@ void main() {
     });
 
     testWidgets('without onAttach there is no attach button', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkMessageComposer(onSend: (_) {}, onAttachMedia: () {}),
-      );
+      await pumpComposer(tester, onAttachMedia: () {});
 
       expect(find.byKey(attach), findsNothing);
     });
@@ -681,13 +708,10 @@ void main() {
     tester,
     size,
   ) async {
-    await pumpAt(
+    await pumpComposer(
       tester,
-      QuarkMessageComposer(
-        onSend: (_) {},
-        onAttach: () {},
-        permissions: ChatPermissionPreset.member.permissions,
-      ),
+      onAttach: () {},
+      permissions: ChatPermissionPreset.member.permissions,
       size: size,
     );
 
@@ -702,16 +726,13 @@ void main() {
   testWidgets('the attach button is absent without attachFiles', (
     tester,
   ) async {
-    await pumpAt(
+    await pumpComposer(
       tester,
-      QuarkMessageComposer(
-        onSend: (_) {},
-        onAttach: () {},
-        permissions: const {
-          ChatPermission.readMessages,
-          ChatPermission.sendMessages,
-        },
-      ),
+      onAttach: () {},
+      permissions: const {
+        ChatPermission.readMessages,
+        ChatPermission.sendMessages,
+      },
     );
 
     expect(find.byKey(attach), findsNothing);
@@ -722,22 +743,16 @@ void main() {
   testWidgets('the attach button is absent when onAttach is null', (
     tester,
   ) async {
-    await pumpAt(tester, QuarkMessageComposer(onSend: (_) {}));
+    await pumpComposer(tester);
 
     expect(find.byKey(attach), findsNothing);
   });
 
   testWidgets('sending keeps the keyboard up, even when a tap outside a field '
       'closes it (#4051)', (tester) async {
-    await pumpAt(
-      tester,
-      // The app closes the keyboard on any tap outside a field; a mouse tap
-      // does that by default, so the send button has to count as inside.
-      Align(
-        alignment: Alignment.bottomCenter,
-        child: QuarkMessageComposer(onSend: (_) {}),
-      ),
-    );
+    // The app closes the keyboard on any tap outside a field; a mouse tap
+    // does that by default, so the send button has to count as inside.
+    await pumpComposer(tester, alignBottom: true);
     await tester.enterText(find.byKey(field), 'hello');
     await tester.pump();
     final focus = tester.widget<TextField>(find.byKey(field)).focusNode!;
@@ -760,10 +775,7 @@ void main() {
     const box = ValueKey('message_composer_also_channel');
 
     testWidgets('is left out unless the caller offers it', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkMessageComposer(onSend: (_) {}, onAttach: () {}),
-      );
+      await pumpComposer(tester, onAttach: () {});
 
       expect(find.byKey(box), findsNothing);
       expect(find.text(QuarkMessageComposer.alsoToChannelLabel), findsNothing);
@@ -771,16 +783,11 @@ void main() {
 
     testWidgets('shows the caller\'s value and reports a tick', (tester) async {
       final changes = <bool>[];
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(
-            onSend: (_) {},
-            alsoToChannel: false,
-            onAlsoToChannelChanged: changes.add,
-          ),
-        ),
+        alsoToChannel: false,
+        onAlsoToChannelChanged: changes.add,
+        alignBottom: true,
       );
 
       expect(
@@ -803,16 +810,12 @@ void main() {
     testWidgets('counts down, keeps the draft, then sends', (tester) async {
       final sent = <String>[];
       var clock = DateTime.utc(2026, 1, 1, 12);
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(
-            onSend: sent.add,
-            slowModeUntil: clock.add(const Duration(seconds: 65)),
-            now: () => clock,
-          ),
-        ),
+        onSend: sent.add,
+        slowModeUntil: clock.add(const Duration(seconds: 65)),
+        now: () => clock,
+        alignBottom: true,
       );
       const countdown = ValueKey('message_composer_slow_mode');
       String shown() => tester.widget<Text>(find.byKey(countdown)).data!;
@@ -840,13 +843,10 @@ void main() {
     });
 
     testWidgets('a time already past changes nothing', (tester) async {
-      await pumpAt(
+      await pumpComposer(
         tester,
-        QuarkMessageComposer(
-          onSend: (_) {},
-          slowModeUntil: DateTime.utc(2026),
-          now: () => DateTime.utc(2026, 1, 2),
-        ),
+        slowModeUntil: DateTime.utc(2026),
+        now: () => DateTime.utc(2026, 1, 2),
       );
 
       expect(
@@ -875,17 +875,12 @@ void main() {
   ) async {
     final links = <Uri?>[];
     var removed = 0;
-    Future<void> pump({ChatLinkPreviewItem? preview}) => pumpAt(
+    Future<void> pump({ChatLinkPreviewItem? preview}) => pumpComposer(
       tester,
-      Align(
-        alignment: Alignment.bottomCenter,
-        child: QuarkMessageComposer(
-          onSend: (_) {},
-          onLinkChanged: links.add,
-          linkPreview: preview,
-          onRemoveLinkPreview: () => removed++,
-        ),
-      ),
+      onLinkChanged: links.add,
+      linkPreview: preview,
+      onRemoveLinkPreview: () => removed++,
+      alignBottom: true,
     );
     await pump();
 
@@ -920,13 +915,10 @@ void main() {
     tester,
   ) async {
     final links = <Uri?>[];
-    await pumpAt(
+    await pumpComposer(
       tester,
-      QuarkMessageComposer(
-        initialText: 'see https://example.com/x',
-        onSend: (_) {},
-        onLinkChanged: links.add,
-      ),
+      initialText: 'see https://example.com/x',
+      onLinkChanged: links.add,
     );
     expect(links, [Uri.parse('https://example.com/x')]);
   });
@@ -942,7 +934,7 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final sent = <String>[];
-      await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+      await pumpComposer(tester, onSend: sent.add);
       await tester.enterText(find.byKey(field), 'lunch at noon');
       final controller = tester
           .widget<TextField>(find.byKey(field))
@@ -1032,13 +1024,7 @@ void main() {
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
-        await pumpAt(
-          tester,
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: QuarkMessageComposer(onSend: (_) {}),
-          ),
-        );
+        await pumpComposer(tester, alignBottom: true);
         final controller = tester
             .widget<TextField>(find.byKey(field))
             .controller!;
@@ -1088,13 +1074,7 @@ void main() {
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      await pumpAt(
-        tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(onSend: (_) {}),
-        ),
-      );
+      await pumpComposer(tester, alignBottom: true);
       final controller = tester
           .widget<TextField>(find.byKey(field))
           .controller!;
@@ -1116,13 +1096,7 @@ void main() {
     testWidgets('typing : plus two chars suggests matching shortcodes', (
       tester,
     ) async {
-      await pumpAt(
-        tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(onSend: (_) {}),
-        ),
-      );
+      await pumpComposer(tester, alignBottom: true);
       final controller = tester
           .widget<TextField>(find.byKey(field))
           .controller!;
@@ -1152,13 +1126,7 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         final sent = <String>[];
-        await pumpAt(
-          tester,
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: QuarkMessageComposer(onSend: sent.add),
-          ),
-        );
+        await pumpComposer(tester, onSend: sent.add, alignBottom: true);
         String highlighted() => tester
             .widget<QuarkEmojiSuggestions>(find.byType(QuarkEmojiSuggestions))
             .highlighted!;
@@ -1206,7 +1174,7 @@ void main() {
     testWidgets(
       'completing :name: converts outside code and leaves code alone',
       (tester) async {
-        await pumpAt(tester, QuarkMessageComposer(onSend: (_) {}));
+        await pumpComposer(tester);
         final controller = tester
             .widget<TextField>(find.byKey(field))
             .controller!;
@@ -1232,22 +1200,16 @@ void main() {
     testWidgets(
       'restoring initialText and deleting back into a colon keep :name: literal',
       (tester) async {
-        await pumpAt(
-          tester,
-          QuarkMessageComposer(initialText: ':tada:', onSend: (_) {}),
-        );
+        await pumpComposer(tester, initialText: ':tada:');
         var controller = tester
             .widget<TextField>(find.byKey(field))
             .controller!;
         expect(controller.text, ':tada:');
 
-        await pumpAt(
+        await pumpComposer(
           tester,
-          QuarkMessageComposer(
-            key: const ValueKey('backspace'),
-            initialText: ':tada:x',
-            onSend: (_) {},
-          ),
+          key: const ValueKey('backspace'),
+          initialText: ':tada:x',
         );
         controller = tester.widget<TextField>(find.byKey(field)).controller!;
         await tester.showKeyboard(find.byKey(field));
@@ -1272,15 +1234,11 @@ void main() {
     ) async {
       final stickers = <ChatStickerItem>[];
       final sent = <String>[];
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(
-            onSend: sent.add,
-            onSendSticker: stickers.add,
-          ),
-        ),
+        onSend: sent.add,
+        onSendSticker: stickers.add,
+        alignBottom: true,
       );
       await tester.enterText(find.byKey(field), 'half written');
       await tester.tap(find.byKey(emojiButton));
@@ -1300,13 +1258,7 @@ void main() {
     testWidgets('without onSendSticker the picker has no Stickers tab', (
       tester,
     ) async {
-      await pumpAt(
-        tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(onSend: (_) {}),
-        ),
-      );
+      await pumpComposer(tester, alignBottom: true);
       await tester.tap(find.byKey(emojiButton));
       await tester.pumpAndSettle();
 
@@ -1316,17 +1268,12 @@ void main() {
 
     testWidgets('slow mode leaves the Stickers tab out', (tester) async {
       final clock = DateTime.utc(2026, 1, 1, 12);
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(
-            onSend: (_) {},
-            onSendSticker: (_) {},
-            slowModeUntil: clock.add(const Duration(seconds: 30)),
-            now: () => clock,
-          ),
-        ),
+        onSendSticker: (_) {},
+        slowModeUntil: clock.add(const Duration(seconds: 30)),
+        now: () => clock,
+        alignBottom: true,
       );
       await tester.tap(find.byKey(emojiButton));
       await tester.pumpAndSettle();
@@ -1354,18 +1301,14 @@ void main() {
     ) async {
       final sent = <String>[];
       var removed = 0;
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(
-            onSend: sent.add,
-            attachment: photo,
-            attachmentThumbnailBuilder: (context, item) =>
-                const ColoredBox(color: Color(0xFF00FF00)),
-            onRemoveAttachment: () => removed++,
-          ),
-        ),
+        onSend: sent.add,
+        attachment: photo,
+        attachmentThumbnailBuilder: (context, item) =>
+            const ColoredBox(color: Color(0xFF00FF00)),
+        onRemoveAttachment: () => removed++,
+        alignBottom: true,
         size: size,
       );
 
@@ -1386,17 +1329,13 @@ void main() {
       tester,
     ) async {
       final sent = <String>[];
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(
-            onSend: sent.add,
-            attachment: photo,
-            isSendingAttachment: true,
-            onRemoveAttachment: () {},
-          ),
-        ),
+        onSend: sent.add,
+        attachment: photo,
+        isSendingAttachment: true,
+        onRemoveAttachment: () {},
+        alignBottom: true,
       );
 
       expect(find.byKey(remove), findsNothing);
@@ -1410,12 +1349,11 @@ void main() {
 
     testWidgets('sends the typed text as its caption', (tester) async {
       final sent = <String>[];
-      await pumpAt(
+      await pumpComposer(
         tester,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: QuarkMessageComposer(onSend: sent.add, attachment: photo),
-        ),
+        onSend: sent.add,
+        attachment: photo,
+        alignBottom: true,
       );
 
       await tester.enterText(find.byKey(field), ' look ');
@@ -1527,19 +1465,15 @@ void main() {
       String initialText = '',
       Map<String, String> labels = labels,
       int? maxLength,
-    }) => pumpAt(
+    }) => pumpComposer(
       tester,
-      Align(
-        alignment: Alignment.bottomCenter,
-        child: QuarkMessageComposer(
-          onSend: onSend,
-          onChanged: onChanged,
-          initialText: initialText,
-          mentionNames: const ['ann', 'bob'],
-          mentionLabels: labels,
-          maxLength: maxLength,
-        ),
-      ),
+      onSend: onSend,
+      onChanged: onChanged,
+      initialText: initialText,
+      mentionNames: const ['ann', 'bob'],
+      mentionLabels: labels,
+      maxLength: maxLength,
+      alignBottom: true,
     );
 
     String text(WidgetTester tester) =>
@@ -1612,18 +1546,13 @@ void main() {
       (tester, size) async {
         final scheduled = <String>[];
         var shouldConfirm = false;
-        await pumpAt(
+        await pumpComposer(
           tester,
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: QuarkMessageComposer(
-              onSend: (_) {},
-              onScheduleSend: (text) {
-                scheduled.add(text);
-                return shouldConfirm;
-              },
-            ),
-          ),
+          onScheduleSend: (text) {
+            scheduled.add(text);
+            return shouldConfirm;
+          },
+          alignBottom: true,
           size: size,
         );
 
