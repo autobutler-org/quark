@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/computer_background_controller.dart';
@@ -303,6 +304,41 @@ void main() {
 
     expect(find.textContaining("This folder can't be found"), findsOneWidget);
   });
+
+  for (final (platform, offers) in [
+    (TargetPlatform.macOS, true),
+    (TargetPlatform.linux, false),
+  ]) {
+    testWidgets('a folder that is shut, on ${platform.name}', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      bench
+        ..backUp([docs])
+        ..computer.states[docs] = ComputerFolderState.unreadable;
+      await pump(tester);
+      await tap(tester, key('now'));
+      expect(
+        find.descendant(
+          of: key('folder_$docs'),
+          matching: find.textContaining("isn't allowed to open"),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Choose this folder again'),
+        offers ? findsOneWidget : findsNothing,
+      );
+      if (offers) {
+        bench.computer.chosen = '/home/ada/Pictures';
+        await tap(tester, key('choose_again_$docs'));
+        expect(find.textContaining('a different folder'), findsOneWidget);
+        bench.computer.chosen = docs;
+        await tap(tester, key('choose_again_$docs'));
+        expect(key('choose_again_$docs'), findsNothing);
+        expect(key('error'), findsNothing);
+      }
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('a member has no storage device to choose', (tester) async {
     bench

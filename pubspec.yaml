@@ -43,7 +43,8 @@ dependencies:
   crypto: ^3.0.7
   flutter_secure_storage: ^11.2.0
   # Asks Windows for the free disk space before the chat outbox stages an
-  # attachment (#5670). Already in the resolution through tailnet_flutter.
+  # attachment (#5670), and macOS whether a file is only in iCloud before folder
+  # backup reads it (#5683). Already in the resolution through tailnet_flutter.
   ffi: ^2.2.0
   shared_preferences: ^2.5.5
   open_file: ^4.0.0

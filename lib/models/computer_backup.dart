@@ -188,6 +188,9 @@ enum ComputerFolderRefusal {
 
   /// A network drive, which may be the Quark itself.
   networkDrive,
+
+  /// Another folder than the one that had to be chosen again.
+  notTheSame,
 }
 
 /// Why a file or folder was not copied.
@@ -203,6 +206,10 @@ enum ComputerBackupSkip {
 
   /// A network drive mounted inside an added folder. Counted.
   networkDrive(listed: false),
+
+  /// Only in iCloud or another cloud drive. Reading it would download it.
+  /// Counted, a folder as one.
+  cloudOnly(listed: false),
 
   /// Over `ComputerBackupConfig.maxFileBytes`. Listed by name.
   tooLarge(listed: true),

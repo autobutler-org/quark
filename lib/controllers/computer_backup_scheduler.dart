@@ -70,6 +70,7 @@ class ComputerBackupScheduler {
   /// The account and the folders being watched.
   String? _watchedFor;
   List<String> _watched = const [];
+  int _timesChosenAgain = 0;
   bool _isWatchLimited = false;
 
   /// When every folder is read next. Null while there is none to read.
@@ -83,7 +84,8 @@ class ComputerBackupScheduler {
   Timer? _timer;
   bool _running = false;
 
-  /// Backs up now, and by itself from then on. Does nothing off Linux.
+  /// Backs up now, and by itself from then on. Does nothing off Linux and
+  /// macOS.
   void start() {
     if (_started || !_controller.isSupported) return;
     _started = true;
@@ -151,7 +153,9 @@ class ComputerBackupScheduler {
           ];
     folders.sort();
     if (_controller.accountKey != _watchedFor ||
+        _controller.timesChosenAgain != _timesChosenAgain ||
         !listEquals(folders, _watched)) {
+      _timesChosenAgain = _controller.timesChosenAgain;
       _watchedFor = _controller.accountKey;
       _watched = folders;
       unawaited(_watch(folders));

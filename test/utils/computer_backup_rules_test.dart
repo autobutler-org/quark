@@ -1,4 +1,4 @@
-// cspell:ignore crdownload pyvenv venv CACHEDIR gvfs gvfsd usrdata
+// cspell:ignore macfuse crdownload pyvenv venv CACHEDIR gvfs gvfsd usrdata
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/utils/computer_backup_rules.dart';
@@ -43,6 +43,9 @@ void main() {
       '/run/media',
       '/media/ada',
       '/mnt',
+      '/Users',
+      '/Volumes',
+      '/Applications/Safari.app',
     ]) {
       expect(isSystemFolder(path), isTrue, reason: path);
     }
@@ -52,9 +55,49 @@ void main() {
       '/mnt/data',
       '/data',
       '/usrdata',
+      '/Volumes/USB',
+      '/Users/Shared/Scans',
     ]) {
       expect(isSystemFolder(path), isFalse, reason: path);
     }
+  });
+
+  test('the Library of a Mac is settings, less the cloud drives in it', () {
+    for (final (path, isSettings) in [
+      ('Library', true),
+      ('Library/Keychains', true),
+      ('Library/Mobile Documents', true),
+      ('Library/CloudStorage', true),
+      ('Library/Mobile Documents/com~apple~CloudDocs', false),
+      ('Library/Mobile Documents/com~apple~CloudDocs/Taxes', false),
+      ('Library/CloudStorage/OneDrive-Personal', false),
+      ('Documents/Library', false),
+    ]) {
+      expect(
+        isMacSettingsFolder('/Users/ada/$path', '/Users/ada'),
+        isSettings,
+        reason: path,
+      );
+    }
+  });
+
+  test('knows what iCloud leaves in place of a file', () {
+    expect(isCloudPlaceholder('.report.pdf.icloud'), isTrue);
+    for (final name in ['report.icloud', '.icloud', '.report.pdf']) {
+      expect(isCloudPlaceholder(name), isFalse, reason: name);
+    }
+  });
+
+  test('finds network drives on a Mac', () {
+    expect(
+      networkMounts(
+        '/dev/disk3s1 / apfs rw 0 0\n'
+        r'https://quark.local/dav /Volumes/My\040Quark webdav rw 0 0'
+        '\nquark: /Users/ada/mnt macfuse rw 0 0\n'
+        '/dev/disk5s1 /Volumes/NTFS macfuse rw 0 0',
+      ),
+      {'/Volumes/My Quark', '/Users/ada/mnt'},
+    );
   });
 
   test('finds network drives, with spaces in their path', () {

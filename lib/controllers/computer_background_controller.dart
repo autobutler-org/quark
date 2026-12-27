@@ -126,7 +126,7 @@ class ComputerBackgroundController {
   Future<AppExitResponse> requestExit() async {
     if (!keepsRunning) return AppExitResponse.exit;
     try {
-      await _computer.hideWindow();
+      if (!await _computer.hideWindow()) return AppExitResponse.exit;
     } catch (e) {
       AppLog.instance.error('The window could not be hidden', e);
       return AppExitResponse.exit;
