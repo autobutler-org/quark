@@ -684,6 +684,26 @@ void main() {
         }, createHttpClient: overrides.createHttpClient);
       });
 
+      testWidgets('an admin stays in their own folder when the URL names it', (
+        tester,
+      ) async {
+        await HttpOverrides.runZoned(() async {
+          status = Completer<http.Response>();
+          unawaited(AuthService.refreshAccount());
+          await pumpBrowser(tester, initialPath: 'users/alice');
+          status.complete(answer(isAdmin: true));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 100));
+          EventsService.instance.stop();
+
+          expect(AppSettings.instance.isAdmin.value, isTrue);
+          final listed = listedPaths(overrides.requested);
+          expect(listed, isNotEmpty);
+          expect(listed.toSet(), {'users/alice'});
+        }, createHttpClient: overrides.createHttpClient);
+      });
+
       testWidgets('a member lists their home once', (tester) async {
         await HttpOverrides.runZoned(() async {
           await mountThenSettle(
