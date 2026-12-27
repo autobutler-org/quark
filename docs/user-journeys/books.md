@@ -1050,7 +1050,7 @@ Cross-chapter endnotes fetch their chapter on demand without scrolling the page.
 2. Scroll to an illustration and tap it.
 3. Pinch, scroll, or double-tap to zoom in and drag around the picture.
 4. Read the caption along the bottom.
-5. Tap the close button (or press Escape, or the phone's back button).
+5. Tap the close button (or press Escape, or the phone's back button). On a phone, zoomed out, swipe down instead.
 
 **Expected result:**
 
@@ -1061,7 +1061,7 @@ Cross-chapter endnotes fetch their chapter on demand without scrolling the page.
   crowding the picture, and a picture with no alt text omits the caption strip.
 - Step 5 returns to the exact same paragraph in the book, without toggling the top bar.
 
-**Notes:** The viewer is `QuarkBookPictureViewer` over Flutter's `InteractiveViewer`, reusing the cached
+**Notes:** The viewer is `QuarkBookPictureViewer` over `QuarkZoomView`, reusing the cached
 `BookReaderPicture` without the dimming `Opacity` wrapper. The keys are `book_picture_viewer`, `book_picture_close`,
 `book_picture_interactive`, and `book_picture_caption`.
 

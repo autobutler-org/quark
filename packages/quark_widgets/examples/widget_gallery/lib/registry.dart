@@ -1115,6 +1115,19 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkZoomView',
+    group: 'Layout',
+    build: (context, log) => SizedBox(
+      height: 220,
+      child: QuarkZoomView(
+        maxScale: 8,
+        onZoomedInChanged: (zoomedIn) =>
+            log('QuarkZoomView.onZoomedInChanged($zoomedIn)'),
+        child: const Center(child: Icon(QuarkIcons.image_outlined, size: 96)),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkCheckerboard',
     group: 'Layout',
     build: (context, log) => SizedBox(

@@ -8,6 +8,8 @@ import 'package:quark/pages/svg_viewer_page.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/tap_target_guidelines.dart' show setViewport;
+
 /// #1806: `.svg` used to be classified as `image` and pushed into the photo
 /// viewer, whose `Image.memory` cannot decode XML — every SVG rendered as a
 /// broken image. It now gets its own viewer, which renders through
@@ -116,5 +118,67 @@ void main() {
     expect(artwork, findsOneWidget);
     expect(unreadable, findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  group('gestures (#5730)', () {
+    late int closes;
+
+    Future<void> pumpClosable(WidgetTester tester) async {
+      closes = 0;
+      setViewport(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SvgViewerPage(
+            bytes: bytes,
+            name: 'logo.svg',
+            onClose: () => closes++,
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+    }
+
+    Future<void> swipeDown(WidgetTester tester, double by) async {
+      await tester.timedDrag(
+        find.byType(QuarkZoomView),
+        Offset(0, by),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a swipe down closes it, and a short one springs back', (
+      tester,
+    ) async {
+      await pumpClosable(tester);
+      final rest = tester.getRect(find.byType(QuarkCheckerboard));
+
+      await swipeDown(tester, 50);
+      expect(closes, 0);
+      expect(tester.getRect(find.byType(QuarkCheckerboard)), rest);
+
+      await swipeDown(tester, 300);
+      expect(closes, 1);
+    });
+
+    testWidgets('zoomed in, a swipe down pans', (tester) async {
+      await pumpClosable(tester);
+      final center = tester.getCenter(find.byType(QuarkZoomView));
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+      final before = tester.getCenter(find.byType(SvgPicture));
+
+      await swipeDown(tester, 300);
+      expect(closes, 0);
+      expect(
+        tester.getCenter(find.byType(SvgPicture)).dy,
+        greaterThan(before.dy),
+      );
+    });
   });
 }
