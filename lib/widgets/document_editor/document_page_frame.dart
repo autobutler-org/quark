@@ -4,6 +4,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:quark/utils/document_markdown_shortcuts.dart';
 import 'package:quark/utils/editor_shortcuts.dart';
 import 'package:quark/widgets/document_editor/document_checklist_box.dart';
+import 'package:quark/widgets/document_editor/document_word_drag.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A `QuillEditorConfig.onKeyPressed` handler: non-null stops the event.
@@ -359,58 +360,63 @@ class _DocumentPageFrameState extends State<DocumentPageFrame> {
           excludeSemantics: !widget.isReadOnly,
           child: child,
         ),
-        child: QuillEditor.basic(
+        child: DocumentWordDrag(
           controller: widget.controller,
-          focusNode: widget.editorFocus,
-          scrollController: widget.scrollController,
-          config: QuillEditorConfig(
-            editorKey: _editorKey,
-            autoFocus: false,
-            expands: false,
-            padding: EdgeInsets.zero,
-            placeholder: 'Start writing…',
-            // A caret only ever appears where typing works. Left to its
-            // default, `EditableText` paints one in read-only mode too —
-            // and because the field is not focused the blink timer never
-            // starts, so it sits there static, reading as "ready to type"
-            // when keystrokes go nowhere (#1853).
-            showCursor: !widget.isReadOnly,
-            // Tab indents the current block, the way it does in every other
-            // document editor. Left off — flutter_quill's default — it only
-            // indents when the caret sits at the very start of an existing
-            // list item, and drops a literal tab character everywhere else
-            // (#1855).
-            enableAlwaysIndentOnTab: true,
-            // A tap on the text itself. False means "not handled here", so
-            // Quill still places the caret where the user clicked — the
-            // caller only learns the tap happened (#1853).
-            onTapUp: (details, getPosition) {
-              widget.onTap();
-              return false;
-            },
-            customStyles: _quillStyles(
-              pageCs,
-              QuarkDocumentLayout.bodyFontSizeOf(context),
+          editorKey: _editorKey,
+          child: QuillEditor.basic(
+            controller: widget.controller,
+            focusNode: widget.editorFocus,
+            scrollController: widget.scrollController,
+            config: QuillEditorConfig(
+              editorKey: _editorKey,
+              autoFocus: false,
+              expands: false,
+              padding: EdgeInsets.zero,
+              placeholder: 'Start writing…',
+              // A caret only ever appears where typing works. Left to its
+              // default, `EditableText` paints one in read-only mode too —
+              // and because the field is not focused the blink timer never
+              // starts, so it sits there static, reading as "ready to type"
+              // when keystrokes go nowhere (#1853).
+              showCursor: !widget.isReadOnly,
+              // Tab indents the current block, the way it does in every other
+              // document editor. Left off — flutter_quill's default — it only
+              // indents when the caret sits at the very start of an existing
+              // list item, and drops a literal tab character everywhere else
+              // (#1855).
+              enableAlwaysIndentOnTab: true,
+              // A tap on the text itself. False means "not handled here", so
+              // Quill still places the caret where the user clicked — the
+              // caller only learns the tap happened (#1853).
+              onTapUp: (details, getPosition) {
+                widget.onTap();
+                return false;
+              },
+              customStyles: _quillStyles(
+                pageCs,
+                QuarkDocumentLayout.bodyFontSizeOf(context),
+              ),
+              // ignore: experimental_member_use
+              customLeadingBlockBuilder: (node, config) =>
+                  config.lineSize == null
+                  ? null
+                  : DocumentChecklistBox(config: config),
+              customShortcuts: editorNavigationShortcuts(),
+              // Type the markdown, get the block — see
+              // [documentSpaceShortcuts] for the whole table (#1854).
+              // ignore: experimental_member_use
+              characterShortcutEvents: documentCharacterShortcuts,
+              // ignore: experimental_member_use
+              spaceShortcutEvents: documentSpaceShortcuts,
+              // Tab in a code block indents the code, not the block — see
+              // [codeBlockTabHandler]. Everything else goes to the caller,
+              // which keeps Quill's built-in search dialog from opening on top
+              // of the inline find bar — see [quillFindKeyInterceptor].
+              // ignore: experimental_member_use
+              onKeyPressed: (event, node) =>
+                  codeBlockTabHandler(widget.controller, event) ??
+                  widget.onKeyPressed(event, node),
             ),
-            // ignore: experimental_member_use
-            customLeadingBlockBuilder: (node, config) => config.lineSize == null
-                ? null
-                : DocumentChecklistBox(config: config),
-            customShortcuts: editorNavigationShortcuts(),
-            // Type the markdown, get the block — see
-            // [documentSpaceShortcuts] for the whole table (#1854).
-            // ignore: experimental_member_use
-            characterShortcutEvents: documentCharacterShortcuts,
-            // ignore: experimental_member_use
-            spaceShortcutEvents: documentSpaceShortcuts,
-            // Tab in a code block indents the code, not the block — see
-            // [codeBlockTabHandler]. Everything else goes to the caller,
-            // which keeps Quill's built-in search dialog from opening on top
-            // of the inline find bar — see [quillFindKeyInterceptor].
-            // ignore: experimental_member_use
-            onKeyPressed: (event, node) =>
-                codeBlockTabHandler(widget.controller, event) ??
-                widget.onKeyPressed(event, node),
           ),
         ),
       ),
