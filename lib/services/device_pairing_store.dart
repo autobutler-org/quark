@@ -62,6 +62,12 @@ String _pauseKey(String host) => 'quark.devicePause.${_token(host)}';
 
 /// Reads and writes [StoredPairing] and [StoredPause] for one Quark address.
 abstract final class DevicePairingStore {
+  /// The secure-storage keys that hold what is saved for [host].
+  static List<String> storageKeys(String host) => [
+    _pairingKey(host),
+    _pauseKey(host),
+  ];
+
   /// The pairing saved for [host], or null when this phone has not paired.
   static Future<StoredPairing?> readPairing(String host) async {
     final raw = await impl.readValue(_pairingKey(host));

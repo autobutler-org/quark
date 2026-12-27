@@ -173,6 +173,10 @@ Future<void> _run({bool isHidden = false}) async {
       },
     ),
   );
+  await trace.step(
+    'sign-in storage',
+    AppSettings.instance.keepSignInReadableWhileLocked,
+  );
   await trace.step('services', _startServices);
   // Without a window the pages would only cost memory and requests.
   void show(bool isVisible) =>

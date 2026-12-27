@@ -1265,6 +1265,10 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   app's own. The phone never holds two at once.
 - Photos and videos go on uploading by themselves only over the Quark's home address. Over remote access they wait
   for Quark to be open, and so do those already with the phone's uploader when the phone leaves home.
+- The longer runs also work while the phone is locked, as it is overnight. The exception is a phone that restarted
+  and was not unlocked since: Quark cannot read the saved sign-in, so nothing is sent until the first unlock (#5602).
+  A phone updated from an earlier version needs Quark opened once first.
+- The saved sign-in stays on this phone. Moving to a new iPhone from a backup means signing in to Quark again.
 - Live Photos and files under 512 KiB are always sent by Quark itself, and so is everything else once the phone's
   uploader holds 12 files, four of them large, or the phone has less than 512 MiB free.
 

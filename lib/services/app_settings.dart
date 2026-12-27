@@ -4,9 +4,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-// flutter_secure_storage requires a secure context (HTTPS) on web.
-// We only use it on native platforms; on web we fall back to in-memory only.
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
@@ -22,6 +19,7 @@ import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/book_offline_store.dart';
 import 'package:quark/services/chat_collapsed_areas_store.dart';
+import 'package:quark/services/device_pairing_store.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/reading_place_store.dart';
@@ -40,6 +38,7 @@ import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
 import 'package:quark/utils/read_aloud_config.dart';
 import 'package:quark/utils/session_cookie.dart';
+import 'package:quark/utils/sign_in_storage.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show
         AlbumSort,
@@ -720,11 +719,13 @@ class AppSettings {
   /// Quark is connected for the first time. Without it the redirect only fired
   /// on the next unrelated navigation, so terms showed up late (#1623).
   final ValueNotifier<String?> activeHostNotifier = ValueNotifier(null);
-  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
 
   /// Holds a JSON object of host key -> token. Pre-#1645 builds wrote a bare
   /// token string here instead; [load] migrates that onto the active host.
   static const _sessionTokenKey = 'session_token';
+
+  /// Set once an iPhone's saved sign-ins can be read while it is locked.
+  static const _signInMovedKey = 'signInReadableWhileLocked';
   static const _acceptedTermsHostsKey = 'acceptedTermsHosts';
   static const _ownerWelcomeHostsKey = 'ownerWelcomeHosts';
   static const _demoModeKey = 'demoMode';
@@ -1092,6 +1093,29 @@ class AppSettings {
   String? get bearerToken {
     final token = sessionToken;
     return token == cookieSessionMarker ? null : token;
+  }
+
+  /// Whether the last [load] could not read the saved sign-ins, so a null
+  /// [sessionToken] does not mean signed out. A background run on a phone that
+  /// was not unlocked since it restarted sees this (#5602).
+  bool get sessionUnreadable => _sessionUnreadable;
+  bool _sessionUnreadable = false;
+
+  /// Lets a background run on a locked iPhone read the sign-ins and pairings
+  /// an earlier version saved as readable only while unlocked (#5602).
+  ///
+  /// `main` awaits it once per launch, before anything else can write them. It
+  /// does nothing once every item has moved, and tries again on the next
+  /// launch when one did not.
+  Future<void> keepSignInReadableWhileLocked() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    if (_prefs?.getBool(_signInMovedKey) ?? false) return;
+    final moved = await moveSignInItems([
+      _sessionTokenKey,
+      for (final host in _hosts)
+        ...DevicePairingStore.storageKeys(host.hostAddress),
+    ]);
+    if (moved) await _prefs?.setBool(_signInMovedKey, true);
   }
 
   /// Session token stored for [hostAddress], if any.
@@ -1503,10 +1527,12 @@ class AppSettings {
   /// app start and send the user to login, where storing the session reports
   /// [Errors.keyringUnavailable], rather than failing launch.
   Future<String?> _readSessionTokens() async {
+    _sessionUnreadable = false;
     try {
-      return await _secureStorage.read(key: _sessionTokenKey);
+      return await signInStorage.read(key: _sessionTokenKey);
     } on PlatformException catch (e) {
       debugPrint('[app_settings.dart] Secure storage unreadable: $e');
+      _sessionUnreadable = true;
       return null;
     }
   }
@@ -1522,7 +1548,8 @@ class AppSettings {
       return;
     }
     try {
-      await _secureStorage.write(key: _sessionTokenKey, value: encoded);
+      await signInStorage.write(key: _sessionTokenKey, value: encoded);
+      _sessionUnreadable = false;
     } on PlatformException catch (e) {
       debugPrint('[app_settings.dart] Secure storage write failed: $e');
       throw const MessageException(Errors.keyringUnavailable);
