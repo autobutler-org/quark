@@ -179,6 +179,15 @@ void main() {
     expect(await controller.requestExit(), AppExitResponse.exit);
   });
 
+  test('Quit in a Mac\'s menu quits, also while it keeps running', () async {
+    keepRunning();
+    await start();
+    computer.isQuitting = true;
+    expect(await controller.requestExit(), AppExitResponse.exit);
+    expect(visible, isEmpty);
+    expect(computer.startsAtLogin, isTrue);
+  });
+
   test('a window that cannot be hidden is closed', () async {
     keepRunning();
     await start();

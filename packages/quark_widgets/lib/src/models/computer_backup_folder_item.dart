@@ -11,6 +11,7 @@ class ComputerBackupFolderItem {
     required this.name,
     required this.path,
     this.note,
+    this.canChooseAgain = false,
   });
 
   /// Stable and unique across the list. The row's keys are built from it, and
@@ -27,6 +28,10 @@ class ComputerBackupFolderItem {
   /// Null when it was read without trouble.
   final String? note;
 
+  /// Whether the folder can't be opened until the person chooses it once more,
+  /// which the row then offers.
+  final bool canChooseAgain;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -34,8 +39,9 @@ class ComputerBackupFolderItem {
           other.id == id &&
           other.name == name &&
           other.path == path &&
-          other.note == note;
+          other.note == note &&
+          other.canChooseAgain == canChooseAgain;
 
   @override
-  int get hashCode => Object.hash(id, name, path, note);
+  int get hashCode => Object.hash(id, name, path, note, canChooseAgain);
 }

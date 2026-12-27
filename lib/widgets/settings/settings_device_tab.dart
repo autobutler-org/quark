@@ -11,7 +11,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// **Connection** (backend hosts and this device's remote access), **Photos on
 /// this device** (phone photo backup, local photo cache, and kept albums),
 /// **Files on this computer** or, on any other device, **Files on your
-/// computers** (folder backup, #5574, in the Linux app, and
+/// computers** (folder backup, #5574, in the Linux and macOS apps, and
 /// how the account's other computers are doing, #5579), and
 /// **App** (auto-refresh interval and demo mode).
 ///

@@ -6,11 +6,16 @@ import 'dart:io';
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:quark/services/computer_conditions.dart';
+import 'package:quark/services/computer_conditions_macos.dart';
 import 'package:quark/utils/computer_backup_config.dart';
 
-/// The Linux app's conditions. Other platforms are told nothing (#5580).
-ComputerConditions computerConditions() =>
-    Platform.isLinux ? DBusComputerConditions() : ComputerConditions();
+/// The Linux or macOS app's conditions. Other platforms are told nothing
+/// (#5580).
+ComputerConditions computerConditions() => Platform.isLinux
+    ? DBusComputerConditions()
+    : Platform.isMacOS
+    ? MacComputerConditions()
+    : ComputerConditions();
 
 /// Asks the services a Linux desktop runs, over the system's D-Bus (#5575):
 /// NetworkManager for the network, UPower for the battery, the power

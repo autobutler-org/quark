@@ -157,6 +157,38 @@ void main() {
       expect(bench.settings.folders, isEmpty);
     });
 
+    test('one the system shut is chosen again', () async {
+      bench.backUp([docs]);
+      computer
+        ..put('$docs/a.txt', 'a')
+        ..states[docs] = ComputerFolderState.unreadable;
+      final controller = await run();
+      expect(controller.scanOf(docs)!.state, ComputerFolderState.unreadable);
+      expect(controller.report!.foldersUnreadable, 1);
+
+      computer.chosen = null;
+      expect(await controller.chooseFolderAgain(docs), isNull);
+      expect(controller.timesChosenAgain, 0);
+      computer.chosen = '/home/ada/Pictures';
+      expect(
+        await controller.chooseFolderAgain(docs),
+        ComputerFolderRefusal.notTheSame,
+      );
+      expect(controller.scanOf(docs), isNotNull);
+      expect(bench.settings.folders.single.path, docs);
+
+      computer
+        ..chosen = docs
+        ..states.clear();
+      expect(await controller.chooseFolderAgain(docs), isNull);
+      expect(computer.chooserOpenedIn, [docs, docs, docs]);
+      expect(controller.scanOf(docs), isNull);
+      expect(controller.report!.foldersUnreadable, 0);
+      expect(bench.settings.folders.single.confirmed, isTrue);
+      await controller.run();
+      expect(quark.files.values, ['a']);
+    });
+
     test('two folders with one name get a number, kept for good', () async {
       bench.backUp([docs]);
       final controller = build();

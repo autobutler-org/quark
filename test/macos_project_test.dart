@@ -23,6 +23,8 @@ void main() {
 
   const sandbox = {
     'com.apple.security.app-sandbox',
+    // Keeps the folders chosen for backup open after a restart (#5683).
+    'com.apple.security.files.bookmarks.app-scope',
     'com.apple.security.files.user-selected.read-write',
     'com.apple.security.network.client',
     'com.apple.security.network.server',

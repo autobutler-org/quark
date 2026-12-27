@@ -22,6 +22,13 @@ void main() {
           'a longer one/Photos',
       note: "This folder can't be found.",
     ),
+    ComputerBackupFolderItem(
+      id: 'shut',
+      name: 'Downloads',
+      path: '/Users/ada/Downloads',
+      note: "Quark isn't allowed to open this folder.",
+      canChooseAgain: true,
+    ),
   ];
   const question = ComputerBackupQuestion(
     message: '12,400 files, 38 GB. Your Quark has 410 GB free.',
@@ -54,6 +61,7 @@ void main() {
           onEnabledChanged: (on) => events.add('enabled $on'),
           folders: items,
           onRemoveFolder: (id) => events.add('remove $id'),
+          onChooseFolderAgain: (id) => events.add('again $id'),
           shortcuts: const {'downloads': 'Downloads', 'documents': 'Documents'},
           onAddFolder: (id) => events.add('add $id'),
           computerName: 'Ada-Laptop',
@@ -99,6 +107,14 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     await expectTapTargetGuidelines(tester);
+  });
+
+  testWidgets('offers to choose a folder that is shut again', (tester) async {
+    final events = await pump(tester);
+
+    expect(find.text('Choose this folder again'), findsOneWidget);
+    await tester.tap(key('choose_again_shut'));
+    expect(events, ['again shut']);
   });
 
   testWidgets('off, shows what it does and the switch alone', (tester) async {

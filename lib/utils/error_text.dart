@@ -977,6 +977,9 @@ abstract final class Errors {
         ComputerFolderRefusal.networkDrive =>
           'That folder is on a network drive, which may be your Quark '
               'itself. Choose a folder that is on this computer.',
+        ComputerFolderRefusal.notTheSame =>
+          'That is a different folder. Choose the same one again, or use Add '
+              'folder to back this one up too.',
       };
 
   /// Why a file on this computer was not copied to the Quark (#5574).
@@ -986,6 +989,8 @@ abstract final class Errors {
         ComputerBackupSkip.link => 'A shortcut to another place',
         ComputerBackupSkip.empty => 'The file is empty',
         ComputerBackupSkip.networkDrive => 'A network drive',
+        ComputerBackupSkip.cloudOnly =>
+          'It is only in the cloud, not on this computer',
         ComputerBackupSkip.tooLarge => 'Too large to back up',
         ComputerBackupSkip.unreadable =>
           "Quark couldn't open it. It will try again next time.",

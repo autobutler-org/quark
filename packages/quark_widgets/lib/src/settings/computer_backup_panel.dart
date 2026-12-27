@@ -20,8 +20,8 @@ import 'settings_row.dart';
 /// While [question] is set the panel shows it in place of Back up now.
 ///
 /// Key prefixes: `computer_backup_enabled` on the switch,
-/// `computer_backup_folder_<id>` and `computer_backup_remove_<id>` on each
-/// folder, `computer_backup_add` on Add folder,
+/// `computer_backup_folder_<id>`, `computer_backup_choose_again_<id>` and
+/// `computer_backup_remove_<id>` on each folder, `computer_backup_add` on Add folder,
 /// `computer_backup_shortcut_<id>` on each shortcut, `computer_backup_name`
 /// and `computer_backup_device` on those rows, `computer_backup_status` on
 /// the status, `computer_backup_question`, `computer_backup_accept` and
@@ -54,6 +54,7 @@ class ComputerBackupPanel extends StatelessWidget {
     this.onQuit,
     this.folders = const [],
     this.onRemoveFolder,
+    this.onChooseFolderAgain,
     this.shortcuts = const {},
     this.onAddFolder,
     this.computerName = '',
@@ -98,6 +99,10 @@ class ComputerBackupPanel extends StatelessWidget {
 
   /// Called by a folder's Remove with its id. Null disables every Remove.
   final ValueChanged<String>? onRemoveFolder;
+
+  /// Called by a folder's Choose this folder again with its id. Null disables
+  /// it.
+  final ValueChanged<String>? onChooseFolderAgain;
 
   /// Folders worth suggesting, as an id and a label such as `Downloads`.
   /// Each is a button beside Add folder.
@@ -174,6 +179,7 @@ class ComputerBackupPanel extends StatelessWidget {
     ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground);
     final onAddFolder = this.onAddFolder;
     final onRemoveFolder = this.onRemoveFolder;
+    final onChooseFolderAgain = this.onChooseFolderAgain;
     final deviceName = this.deviceName;
     final question = this.question;
     final summary = this.summary;
@@ -217,6 +223,9 @@ class ComputerBackupPanel extends StatelessWidget {
               onRemove: onRemoveFolder == null
                   ? null
                   : () => onRemoveFolder(folder.id),
+              onChooseAgain: onChooseFolderAgain == null
+                  ? null
+                  : () => onChooseFolderAgain(folder.id),
             ),
           gap,
           Wrap(
