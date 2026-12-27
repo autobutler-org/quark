@@ -6,8 +6,8 @@
 /// MediaMetadataRetriever for the closest frame, not the sync frame before
 /// it, through the app's `org.autobutler.quark/video_frames` channel. iOS
 /// uses AVAssetImageGenerator with no time tolerance through
-/// `fc_native_video_thumbnail`, and Linux seeks libmpv, the renderers the
-/// upload thumbnails already use (#2379). Other platforms read nothing.
+/// `fc_native_video_thumbnail`, and desktop opens libmpv at the moment
+/// asked for (#5678), the renderers the upload thumbnails already use (#2379).
 library;
 
 import 'dart:typed_data';

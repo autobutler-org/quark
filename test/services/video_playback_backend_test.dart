@@ -4,18 +4,26 @@ import 'package:quark/services/video_playback_backend.dart';
 
 void main() {
   group('installVideoPlaybackBackend', () {
-    test('initializes media_kit on Linux', () {
-      var calls = 0;
-      installVideoPlaybackBackend(
-        isWeb: false,
-        platform: TargetPlatform.linux,
-        initialize: () => calls++,
-      );
-      expect(calls, 1);
-    });
+    const desktops = {
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    };
+
+    for (final platform in desktops) {
+      test('initializes media_kit on ${platform.name}', () {
+        var calls = 0;
+        installVideoPlaybackBackend(
+          isWeb: false,
+          platform: platform,
+          initialize: () => calls++,
+        );
+        expect(calls, 1);
+      });
+    }
 
     for (final platform in TargetPlatform.values.where(
-      (p) => p != TargetPlatform.linux,
+      (p) => !desktops.contains(p),
     )) {
       test('leaves ${platform.name} on its own backend', () {
         var calls = 0;

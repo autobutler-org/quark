@@ -45,8 +45,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// It shows the track to the system's now-playing session and answers the
 /// system's media controls through a [MediaSession] (#4768): on the web,
 /// hardware media keys and the browser's media controls; on a phone, the lock
-/// screen and the media notification; on Linux, the desktop's media controls
-/// (#4802). Playback carries on when the app goes to the background.
+/// screen and the media notification; on macOS and Linux, the desktop's media
+/// controls (#4802, #5678). Playback carries on when the app goes to the background.
 ///
 /// It levels each track's volume from the ReplayGain values in its tags in
 /// the mode Settings picked (#4765), read when the track loads. The player

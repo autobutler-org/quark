@@ -15,7 +15,7 @@ import 'package:tailnet_flutter/services/tunnel_token_client.dart';
 
 /// Whether [url] targets the embedded tailnet node's loopback proxy.
 ///
-/// Native media players (libmpv on Linux, AVPlayer on iOS, ExoPlayer on
+/// Native media players (libmpv on desktop, AVPlayer on iOS, ExoPlayer on
 /// Android) bypass Dart's [HttpOverrides] and never attach
 /// [tunnelTokenHeader]. Routing them through [LocalMediaProxy] forwards
 /// requests over Dart's [HttpClient], which adds the token automatically.

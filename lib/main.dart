@@ -157,7 +157,7 @@ Future<void> _run({bool isHidden = false}) async {
   // went, and each step is a Timeline task in a profile trace (#2066).
   unawaited(trace.finish(binding.waitUntilFirstFrameRasterized));
   if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
-  // Linux has no video_player backend of its own (#3151).
+  // Desktop plays video through libmpv (#3151, #5678).
   installVideoPlaybackBackend();
   await trace.step('probe agent', maybeStartProbeAgent);
   // The native launch screen is blank, and nothing is painted until the

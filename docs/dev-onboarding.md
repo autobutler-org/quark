@@ -174,8 +174,7 @@ Flutter, GNU make, Go, a MinGW-w64 `gcc` on `PATH`
 compiler), and Visual Studio with the "Desktop development with C++" workload and its ATL component, and
 Developer Mode on, because Flutter links plugins with symlinks. The `build-windows` job builds it on every pull
 request that touches the app and uploads it as `windows-bundle-x64`, after `make check/frontend/windows/bundle`
-confirms the real remote access library is in it. Its saved state is under `%APPDATA%`. Video isn't in the Windows app
-yet (#5678).
+confirms the real remote access library is in it. Its saved state is under `%APPDATA%`.
 
 ## Running Quark as a Linux desktop app
 

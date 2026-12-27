@@ -21,7 +21,7 @@ video. That bound is the best a copy can do. A wider offset is a bug to file. Do
 | iOS     | `video_player` → AVPlayer (AVFoundation)                                         |
 | Android | `video_player` → ExoPlayer (Media3)                                              |
 | Web     | the browser's `<video>` element                                                  |
-| Linux   | `video_player_media_kit` → libmpv, which demuxes with ffmpeg (#3151)             |
+| Linux, macOS, Windows | `video_player_media_kit` → libmpv, which demuxes with ffmpeg (#3151, #5678) |
 
 ## The matrix
 
