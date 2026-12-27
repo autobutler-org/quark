@@ -18,11 +18,22 @@ import 'package:flutter/widgets.dart';
 /// foreground before the node is restarted. Matches the app's remote probe.
 const tunnelResumeProbeTimeout = Duration(seconds: 5);
 
-/// Calls [onReturn] when the app comes back from the background.
+/// How often [TunnelLifecycleObserver.watchForWake] reads the clock.
+const tunnelWakeCheckInterval = Duration(seconds: 5);
+
+/// How much later than [tunnelWakeCheckInterval] a check may run before the
+/// computer counts as having slept.
+const tunnelWakeSlack = Duration(seconds: 15);
+
+/// Calls [onReturn] when the app comes back from the background, and on a
+/// computer when it wakes from sleep.
 ///
 /// A `resumed` counts only after `hidden` or `paused`: the app really left
 /// the screen. A `resumed` that follows `inactive` alone, an overlay or a
 /// system prompt, does nothing.
+///
+/// A computer that sleeps with the window open may send neither, so
+/// [watchForWake] also watches the clock there (#5679).
 class TunnelLifecycleObserver with WidgetsBindingObserver {
   /// Called on a return from the background, after the binding has
   /// delivered the state change.
@@ -32,6 +43,32 @@ class TunnelLifecycleObserver with WidgetsBindingObserver {
   void Function(String message)? log;
 
   bool _leftScreen = false;
+  Timer? _wakeTimer;
+
+  /// Also calls [onReturn] when the clock moved on by more than the time
+  /// between two checks: the computer slept, and its timers with it.
+  ///
+  /// A clock set forward, or an app the system held up, looks the same. That
+  /// costs one extra check, which keeps a node that still works. Not for
+  /// phones, where every return from the background would look like this too.
+  void watchForWake({DateTime Function() now = DateTime.now}) {
+    _wakeTimer?.cancel();
+    var last = now();
+    _wakeTimer = Timer.periodic(tunnelWakeCheckInterval, (_) {
+      final current = now();
+      final passed = current.difference(last);
+      last = current;
+      if (passed <= tunnelWakeCheckInterval + tunnelWakeSlack) return;
+      log?.call('woke after ${passed.inSeconds} s');
+      onReturn?.call();
+    });
+  }
+
+  /// Ends [watchForWake].
+  void stopWatchingForWake() {
+    _wakeTimer?.cancel();
+    _wakeTimer = null;
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

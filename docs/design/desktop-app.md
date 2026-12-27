@@ -111,8 +111,8 @@ Common to both, mirroring what #4785 did for Linux:
   the stand-in.
 - `README.md`, the package description, and `docs/user-journeys/settings.md`.
 - **Waking from sleep.** `TunnelLifecycleObserver` checks the node on `resumed` after `hidden` or `paused`. A laptop
-  that sleeps with the window open may send neither. The slice measures what each OS sends on lid close and open,
-  and adds a check on wake if it sends nothing. This probably applies to the Linux app too.
+  that sleeps with the window open may send neither, so the observer also watches the clock on macOS, Windows and
+  Linux: a jump forward means the computer slept, and runs the same check (#5679).
 
 ### macOS
 

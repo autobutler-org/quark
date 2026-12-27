@@ -55,6 +55,87 @@ void main() {
     });
   });
 
+  group('TunnelLifecycleObserver on a computer', () {
+    late TunnelLifecycleObserver observer;
+    late DateTime clock;
+    late int returns;
+
+    setUp(() {
+      returns = 0;
+      clock = DateTime.utc(2026, 12, 27, 9);
+      observer = TunnelLifecycleObserver()..onReturn = () => returns++;
+    });
+
+    /// Lets one check pass, after the clock moved on by [passed].
+    Future<void> tick(WidgetTester tester, {Duration? passed}) async {
+      clock = clock.add(passed ?? tunnelWakeCheckInterval);
+      await tester.pump(tunnelWakeCheckInterval);
+    }
+
+    testWidgets('waking with the window open is a return, once', (
+      tester,
+    ) async {
+      observer.watchForWake(now: () => clock);
+      await tick(tester);
+      await tick(tester);
+      expect(returns, 0);
+
+      // Timers stand still while the computer sleeps and its clock does not.
+      await tick(tester, passed: const Duration(hours: 8));
+      expect(returns, 1);
+
+      await tick(tester);
+      expect(returns, 1);
+      observer.stopWatchingForWake();
+    });
+
+    testWidgets('a check that runs a little late is not a wake', (
+      tester,
+    ) async {
+      observer.watchForWake(now: () => clock);
+      await tick(tester, passed: tunnelWakeCheckInterval + tunnelWakeSlack);
+      expect(returns, 0);
+      observer.stopWatchingForWake();
+    });
+
+    testWidgets('a clock set back is not a wake, and the next wake counts', (
+      tester,
+    ) async {
+      observer.watchForWake(now: () => clock);
+      await tick(tester, passed: const Duration(hours: -2));
+      expect(returns, 0);
+      await tick(tester, passed: const Duration(minutes: 5));
+      expect(returns, 1);
+      observer.stopWatchingForWake();
+    });
+
+    testWidgets('nothing is checked once it stops', (tester) async {
+      observer.watchForWake(now: () => clock);
+      observer.stopWatchingForWake();
+      await tick(tester, passed: const Duration(hours: 8));
+      expect(returns, 0);
+    });
+
+    testWidgets('waking restarts a node that no longer answers', (
+      tester,
+    ) async {
+      observer.watchForWake(now: () => clock);
+      var restarts = 0;
+      observer.onReturn = () => unawaited(
+        resumeTunnelNode(
+          port: 43210,
+          status: () async => {'state': 'Running', 'port': 43210},
+          probe: (_) async => false,
+          restart: () async => restarts++,
+        ),
+      );
+      await tick(tester, passed: const Duration(hours: 8));
+      await tester.pump();
+      expect(restarts, 1);
+      observer.stopWatchingForWake();
+    });
+  });
+
   group('resumeTunnelNode', () {
     late int restarts;
     late List<String> probed;
