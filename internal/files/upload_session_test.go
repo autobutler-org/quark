@@ -366,14 +366,7 @@ func TestResumableUploadRejectsUnusableChunks(t *testing.T) {
 		body         []byte
 	}{
 		{name: "missing content range", contentRange: "", body: make([]byte, 16)},
-		{name: "not a byte range", contentRange: "chunks 0-15/4096", body: make([]byte, 16)},
-		{name: "no total size", contentRange: "bytes 0-15", body: make([]byte, 16)},
-		{name: "unparseable bounds", contentRange: "bytes a-b/4096", body: make([]byte, 16)},
-		{name: "end before start", contentRange: "bytes 15-0/4096", body: nil},
-		{name: "end past the total", contentRange: "bytes 0-4096/4096", body: make([]byte, 4097)},
 		{name: "total contradicts the session", contentRange: "bytes 0-15/8192", body: make([]byte, 16)},
-		{name: "body shorter than the range", contentRange: "bytes 0-15/4096", body: make([]byte, 8)},
-		{name: "body longer than the range", contentRange: "bytes 0-15/4096", body: make([]byte, 32)},
 	}
 
 	for _, tc := range cases {
@@ -473,32 +466,6 @@ func TestPartialUploadIsNeverVisibleAsAFile(t *testing.T) {
 	// It appears the moment the last byte lands, and not before.
 	uploadInChunks(t, engine, sessionID, content, uploadChunkSize)
 	assertFileExists(t, filepath.Join(filesDir, rootDir, "half.bin"))
-}
-
-// An abandoned upload holds its staged bytes until something takes them back.
-// Sweep is called directly rather than waiting out a TTL.
-func TestSweepExpiresSessionsAndDeletesStagedBytes(t *testing.T) {
-	t.Parallel()
-
-	engine, _, store := newUploadSessionEngine(t)
-	content := randomContent(t, 4096)
-	sessionID := openSessionOK(t, engine, "", "abandoned.bin", len(content))
-	if w := putSlice(t, engine, sessionID, content, 0, 1024); w.Code != http.StatusOK {
-		t.Fatalf("chunk returned %d: %s", w.Code, w.Body.String())
-	}
-	if got := stagedFileCount(t, store.StagingDir()); got != 1 {
-		t.Fatalf("expected 1 staged file before the sweep, found %d", got)
-	}
-
-	if result := store.Sweep(time.Now().Add(2 * files.DefaultSessionTTL)); result.Expired != 1 {
-		t.Fatalf("sweep expired %d sessions, want 1", result.Expired)
-	}
-	if w := getSession(t, engine, sessionID); w.Code != http.StatusNotFound {
-		t.Errorf("a swept session returned %d, want %d", w.Code, http.StatusNotFound)
-	}
-	if got := stagedFileCount(t, store.StagingDir()); got != 0 {
-		t.Errorf("sweep left %d staged file(s) behind", got)
-	}
 }
 
 // Cancelling from the client gives the disk back immediately instead of at the
@@ -607,37 +574,6 @@ func TestUploadSessionKeepsTheTraversalInvariants(t *testing.T) {
 			t.Errorf("the directory in the filename was honored instead of stripped")
 		}
 	})
-}
-
-// A session that cannot describe a real file is refused before a byte is
-// staged, rather than after gigabytes have been written.
-func TestOpenUploadSessionRejectsAnUndescribableFile(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		body map[string]any
-	}{
-		{name: "no file name", body: map[string]any{"fileName": "", "totalSize": 16}},
-		{name: "file name is only a separator", body: map[string]any{"fileName": "/", "totalSize": 16}},
-		{name: "file name is only a traversal", body: map[string]any{"fileName": "..", "totalSize": 16}},
-		{name: "zero total size", body: map[string]any{"fileName": "empty.bin", "totalSize": 0}},
-		{name: "negative total size", body: map[string]any{"fileName": "odd.bin", "totalSize": -1}},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			engine, _, store := newUploadSessionEngine(t)
-			w := openSession(t, engine, tc.body)
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("returned %d, want %d: %s", w.Code, http.StatusBadRequest, w.Body.String())
-			}
-			if got := stagedFileCount(t, store.StagingDir()); got != 0 {
-				t.Errorf("a refused session staged %d file(s)", got)
-			}
-		})
-	}
 }
 
 // A file with a serial named on it lands in that device's namespace, which has

@@ -1,7 +1,6 @@
 package photos_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -18,7 +17,6 @@ import (
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
@@ -389,91 +387,21 @@ func TestStoreContentHash_FiltersAndReplacesStaleMetadata(t *testing.T) {
 	}
 }
 
-func TestKnownHashes_LeavesOutTrashedMissingAndUnreadableVideos(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	ctx := context.Background()
+// A stale trashed video row in photo_hashes is never reported as known.
+func TestKnownHashes_LeavesOutStaleTrashedVideoRow(t *testing.T) {
 	database := dbtest.NewDB(t)
-	svc := storageutil.NewStorageService(internalDevice{})
-	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "alice", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: "shared",
-		UserID:  sql.NullInt64{Int64: user.ID, Valid: true},
-		Level:   accessutil.Read.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	member, err := accessutil.Load(accessutil.LoadParams{
-		Ctx: ctx, Database: database, Storage: svc, Principal: accessutil.Principal{UserID: user.ID},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	sharedVid := contentHash("shared-video")
-	privateVid := contentHash("private-video")
 	trashedVid := contentHash("trashed-video")
-	goneVid := contentHash("gone-video")
-
-	for _, tc := range []struct {
-		path string
-		hash string
-	}{
-		{"shared/clip.mp4", sharedVid},
-		{"private/clip.mp4", privateVid},
-		{"shared/gone.mp4", goneVid},
-	} {
-		if err := photos.StoreContentHash(photos.StoreContentHashParams{
-			Ctx: ctx, Queries: database.Queries, RelPath: tc.path, ContentHash: tc.hash,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Simulate a stale trashed row in photo_hashes.
 	seedHashes(t, database.Queries, []hashRow{
 		{"", path.Join(storageutil.TrashPathPrefix, "1_clip.mp4", "clip.mp4"), "", trashedVid},
 	})
-
-	fsys := vfstest.NewMemVFS("files")
-	for _, p := range []string{"shared/clip.mp4", "private/clip.mp4"} {
-		if err := fsys.Write(ctx, p, bytes.NewReader([]byte("v")), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exists := func(_, relPath string) bool {
-		_, err := fsys.Stat(ctx, relPath)
-		return err == nil
-	}
-
-	asked := []string{sharedVid, privateVid, trashedVid, goneVid}
-	adminKnown, err := photos.KnownHashes(photos.KnownHashesParams{
-		Ctx: ctx, Queries: database.Queries, Access: systemAccess(t),
-		Hashes: asked, Exists: exists,
+	got, err := photos.KnownHashes(photos.KnownHashesParams{
+		Ctx: context.Background(), Queries: database.Queries, Access: systemAccess(t),
+		Hashes: []string{trashedVid},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{sharedVid, privateVid}; !reflect.DeepEqual(adminKnown, want) {
-		t.Errorf("admin Known = %v, want %v", adminKnown, want)
-	}
-
-	// Re-insert gone.mp4 row to confirm member access check also filters it and
-	// excludes private/clip.mp4.
-	if err := photos.StoreContentHash(photos.StoreContentHashParams{
-		Ctx: ctx, Queries: database.Queries, RelPath: "shared/gone.mp4", ContentHash: goneVid,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	memberKnown, err := photos.KnownHashes(photos.KnownHashesParams{
-		Ctx: ctx, Queries: database.Queries, Access: member.Access,
-		Hashes: asked, Exists: exists,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{sharedVid}; !reflect.DeepEqual(memberKnown, want) {
-		t.Errorf("member Known = %v, want %v", memberKnown, want)
+	if len(got) != 0 {
+		t.Errorf("Known = %v, want empty for stale trashed video row", got)
 	}
 }

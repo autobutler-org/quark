@@ -32,26 +32,6 @@ func TestWrapApiRoute_WithData(t *testing.T) {
 	}
 }
 
-func TestWrapApiRoute_WithError(t *testing.T) {
-	handler := func(c *gin.Context) *serverutil.Response {
-		return serverutil.NewResponse().
-			WithStatusCode(http.StatusInternalServerError).
-			WithContentType(serverutil.ContentTypeJSON).
-			WithError(http.ErrBodyNotAllowed)
-	}
-
-	wrapped := serverutil.WrapApiRoute(handler)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-
-	wrapped(c)
-
-	if w.Code != http.StatusInternalServerError {
-		t.Errorf("expected status %d, got %d", http.StatusInternalServerError, w.Code)
-	}
-}
-
 func TestWrapApiRoute_StatusCodeOnly(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()

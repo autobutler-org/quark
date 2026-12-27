@@ -43,7 +43,9 @@ func writeQslide(t *testing.T, filesDir, rel string) {
 		"theme":{"id":"cool","name":"Cool","colors":{"accent1":"#0E7490"}},"slides":[
 		{"id":"s1","elements":[
 			{"id":"a","type":"image","frame":{"x":0,"y":0,"width":10,"height":10},"source":"shared/dog.png"},
-			{"id":"b","type":"image","frame":{"x":0,"y":0,"width":10,"height":10},"source":"other/cat.png"}]},
+			{"id":"b","type":"image","frame":{"x":0,"y":0,"width":10,"height":10},"source":"other/cat.png"},
+			{"id":"c","type":"image","frame":{"x":0,"y":0,"width":10,"height":10},"source":"shared/../../etc/x.png"},
+			{"id":"d","type":"image","frame":{"x":0,"y":0,"width":10,"height":10},"source":"asset:logo"}]},
 		{"id":"s2","elements":[],"notes":"Thanks"}]}`))
 }
 
@@ -85,6 +87,15 @@ func TestExportPptx_StreamsThePresentationAsADownload(t *testing.T) {
 			t.Errorf("the presentation lacks %s: %v", want, parts)
 		}
 	}
+	var media []string
+	for _, name := range parts {
+		if strings.HasPrefix(name, "ppt/media/") {
+			media = append(media, name)
+		}
+	}
+	if !slices.Equal(media, []string{"ppt/media/image1.png", "ppt/media/image2.png"}) {
+		t.Errorf("media = %v, want only dog.png and cat.png", media)
+	}
 	// Export only reads: the folder holds what it held.
 	if got, want := h.names(t, "shared"), []string{"Talk.qslide", "dog.png"}; !slices.Equal(got, want) {
 		t.Errorf("folder after export = %v, want %v", got, want)
@@ -95,11 +106,15 @@ func TestExportPptx_RejectsBadRequests(t *testing.T) {
 	h := newAccessHarness(t, true)
 	writeFixture(t, h.filesDir, "notes.txt")
 	writeFixture(t, h.filesDir, "Broken.qslide")
+	seedFile(t, h.filesDir, "Newer.qslide", []byte(`{"schemaVersion":99,"slides":[]}`))
+	seedFile(t, h.filesDir, "Dir.qslide/x", []byte("x"))
 
 	bad := map[string]*httptest.ResponseRecorder{
 		"no path":       h.get("/api/v1/files/export/pptx"),
 		"not a qslide":  h.get("/api/v1/files/export/pptx?filePath=notes.txt"),
 		"broken qslide": h.get("/api/v1/files/export/pptx?filePath=Broken.qslide"),
+		"newer schema":  h.get("/api/v1/files/export/pptx?filePath=Newer.qslide"),
+		"directory":     h.get("/api/v1/files/export/pptx?filePath=Dir.qslide"),
 	}
 	missing := map[string]*httptest.ResponseRecorder{
 		"missing": h.get("/api/v1/files/export/pptx?filePath=Missing.qslide"),

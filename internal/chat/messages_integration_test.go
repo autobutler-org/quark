@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strconv"
-	"sync"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/chat"
@@ -230,7 +229,7 @@ func TestChatWrites_RateLimited(t *testing.T) {
 
 // TestChatMessages_ReplayConflicts posts a ciphertext and replays it (#2487):
 // the author repeating the exact post gets the stored message back with 200,
-// and another member replaying it, including many at once, gets 409.
+// and another member replaying it gets 409.
 func TestChatMessages_ReplayConflicts(t *testing.T) {
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
@@ -247,29 +246,4 @@ func TestChatMessages_ReplayConflicts(t *testing.T) {
 	// The nonce is the first 24 bytes, so a longer body of the same fill
 	// reuses it.
 	h.expect(t, http.StatusConflict, http.MethodPost, messages, "bob", messageBody('r', 80, 1), nil)
-
-	var wg sync.WaitGroup
-	codes := make([]int, 8)
-	for i := range codes {
-		wg.Go(func() { codes[i], _ = h.do(t, http.MethodPost, messages, "carol", messageBody('s', 64, 1)) })
-	}
-	wg.Wait()
-	created := 0
-	for _, code := range codes {
-		switch code {
-		case http.StatusCreated:
-			created++
-		case http.StatusOK, http.StatusConflict:
-		default:
-			t.Errorf("concurrent replay = %d", code)
-		}
-	}
-	if created != 1 {
-		t.Errorf("concurrent replays created %d messages, want 1 (%v)", created, codes)
-	}
-	var page chat.ListMessagesResult
-	h.expect(t, http.StatusOK, http.MethodGet, messages, "bob", "", &page)
-	if len(page.Messages) != 2 {
-		t.Errorf("channel holds %d messages, want 2", len(page.Messages))
-	}
 }

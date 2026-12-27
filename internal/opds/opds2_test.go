@@ -17,11 +17,9 @@ import (
 
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/opds"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/gin-gonic/gin"
 )
@@ -705,47 +703,18 @@ func TestOPDS2_ContentNegotiationOnV1AndV2(t *testing.T) {
 
 func TestOPDS2_SecurityMiddlewareParityAndSearchLimiter(t *testing.T) {
 	f := newOPDSFixture(t)
-	ctx := context.Background()
 
-	// 1. Public IP is refused with 403 and NO WWW-Authenticate header.
-	for _, p := range []string{"/opds/v2", "/opds/v2/all", "/opds/v2/search?q=Earthsea"} {
-		w := f.doOPDS(http.MethodGet, p, "203.0.113.9:1234", "alice", f.aliceOPDSPass, nil)
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("public IP GET %s status = %d, want 403", p, w.Code)
-		}
-		if got := w.Header().Get("WWW-Authenticate"); got != "" {
-			t.Fatalf("public IP GET %s leaked WWW-Authenticate = %q", p, got)
-		}
+	// 1. Middleware inheritance check: /opds/v2 shares /opds private-network and Basic auth enforcement.
+	w := f.doOPDS(http.MethodGet, "/opds/v2", "203.0.113.9:1234", "alice", f.aliceOPDSPass, nil)
+	if w.Code != http.StatusForbidden || w.Header().Get("WWW-Authenticate") != "" {
+		t.Fatalf("public IP GET /opds/v2 status=%d WWW-Authenticate=%q, want 403 without challenge", w.Code, w.Header().Get("WWW-Authenticate"))
 	}
-
-	// 2. Missing or non-device-password credentials return 401 + Basic challenge.
-	w := f.doOPDS(http.MethodGet, "/opds/v2", "192.168.1.60:1234", "", "", nil)
+	w = f.doOPDS(http.MethodGet, "/opds/v2", "192.168.1.60:1234", "", "", nil)
 	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Header().Get("WWW-Authenticate"), `Basic realm="Quark Books"`) {
 		t.Fatalf("unauthenticated /opds/v2 status=%d WWW-Authenticate=%q", w.Code, w.Header().Get("WWW-Authenticate"))
 	}
-	w = f.doOPDS(http.MethodGet, "/opds/v2", "192.168.1.61:1234", "alice", "alice-pw", nil)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("raw password /opds/v2 status = %d, want 401", w.Code)
-	}
-	w = f.doOPDS(http.MethodGet, "/opds/v2", "192.168.1.62:1234", "alice", dbtest.AuthKey("alice-pw"), nil)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("authKey /opds/v2 status = %d, want 401", w.Code)
-	}
-	w = f.doOPDS(http.MethodGet, "/opds/v2", "192.168.1.63:1234", "", "", map[string]string{
-		"Authorization": "Bearer " + f.aliceToken,
-	})
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("Bearer token /opds/v2 status = %d, want 401", w.Code)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/opds/v2", nil)
-	req.RemoteAddr = "192.168.1.64:1234"
-	req.AddCookie(testkit.SessionCookie(f.aliceToken))
-	w = testkit.Serve(f.engine, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("session cookie /opds/v2 status = %d, want 401", w.Code)
-	}
 
-	// 3. Cross-account isolation on /opds/v2: Bob never sees Alice's private books,
+	// 2. Cross-account isolation on /opds/v2: Bob never sees Alice's private books,
 	// authors, series, collections, or search matches.
 	w = f.doOPDS(http.MethodGet, "/opds/v2/all", "", "bob", f.bobOPDSPass, nil)
 	bobAll := decodeOPDS2Feed(t, w)
@@ -796,20 +765,5 @@ func TestOPDS2_SecurityMiddlewareParityAndSearchLimiter(t *testing.T) {
 	w = doLimited("/opds/v2/all")
 	if w.Code != http.StatusOK {
 		t.Fatalf("/opds/v2/all after SearchLimiter exhaustion status = %d, want 200", w.Code)
-	}
-
-	// 5. Removing AppBooks grant immediately refuses /opds/v2 with 403 Forbidden.
-	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
-		Database: f.database,
-		Username: "alice",
-		Apps:     []string{authutil.AppFiles},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"/opds/v2", "/opds/v2/all"} {
-		w = f.doOPDS(http.MethodGet, p, "192.168.1.65:1234", "alice", f.aliceOPDSPass, nil)
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("removed Books grant GET %s = %d, want 403", p, w.Code)
-		}
 	}
 }

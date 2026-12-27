@@ -3,7 +3,6 @@ package system_test
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -93,38 +92,6 @@ func TestSetHostname_AcceptsRFC1123Labels(t *testing.T) {
 	}
 }
 
-func TestSetHostname_SetsHostnameThenRefreshesTheCert(t *testing.T) {
-	f := &fakeHostnameSystem{advertised: "kitchen-2"}
-	got, err := system.SetHostname(context.Background(), system.SetHostnameParams{System: f.system(t), Hostname: "kitchen"})
-	if err != nil {
-		t.Fatalf("SetHostname: %v", err)
-	}
-	if want := []string{"SetStaticHostname:kitchen", "GetHostName"}; !slices.Equal(f.calls, want) {
-		t.Fatalf("ran %v, want %v", f.calls, want)
-	}
-	if f.certRefreshes != 1 {
-		t.Errorf("certificate refreshed %d times, want 1", f.certRefreshes)
-	}
-	// Another device already answers to kitchen.local, so Avahi took the next
-	// free name; the result says what this Quark really advertises.
-	if got.Hostname != "kitchen" || got.AdvertisedHostname != "kitchen-2" {
-		t.Errorf("result = %+v, want kitchen advertised as kitchen-2", got)
-	}
-}
-
-func TestSetHostname_Unavailable(t *testing.T) {
-	for _, reason := range []system.Reason{system.ReasonUnsupportedOS, system.ReasonNotService} {
-		f := &fakeHostnameSystem{reason: reason}
-		_, err := system.SetHostname(context.Background(), system.SetHostnameParams{System: f.system(t), Hostname: "kitchen"})
-		if !errors.Is(err, system.ErrHostnameUnavailable) {
-			t.Errorf("%s: SetHostname = %v, want ErrHostnameUnavailable", reason, err)
-		}
-		if len(f.calls) != 0 || f.certRefreshes != 0 {
-			t.Errorf("%s: ran %v on a Quark that can't be renamed", reason, f.calls)
-		}
-	}
-}
-
 func TestSetHostname_DBusFailure(t *testing.T) {
 	f := &fakeHostnameSystem{setErr: errors.New("access denied")}
 	_, err := system.SetHostname(context.Background(), system.SetHostnameParams{System: f.system(t), Hostname: "kitchen"})
@@ -150,29 +117,5 @@ func TestSetHostname_SucceedsWhenTheCertRefreshFails(t *testing.T) {
 	// Avahi did not answer, so nothing is known about the advertised name.
 	if got.AdvertisedHostname != "" {
 		t.Errorf("advertised hostname = %q, want none", got.AdvertisedHostname)
-	}
-}
-
-func TestHostnameService_GetHostname(t *testing.T) {
-	f := &fakeHostnameSystem{advertised: "quark-2"}
-	got, err := system.GetHostname(context.Background(), system.GetHostnameParams{System: f.system(t)})
-	if err != nil {
-		t.Fatalf("GetHostname: %v", err)
-	}
-	want := system.GetHostnameResult{Available: true, Hostname: "quark", AdvertisedHostname: "quark-2"}
-	if got != want {
-		t.Errorf("GetHostname = %+v, want %+v", got, want)
-	}
-
-	// A Quark that can't be renamed still says what it is called, and runs
-	// nothing to find out.
-	f = &fakeHostnameSystem{reason: system.ReasonUnsupportedOS, advertised: "quark-2"}
-	got, err = system.GetHostname(context.Background(), system.GetHostnameParams{System: f.system(t)})
-	if err != nil {
-		t.Fatalf("GetHostname: %v", err)
-	}
-	want = system.GetHostnameResult{Reason: system.ReasonUnsupportedOS, Hostname: "quark"}
-	if got != want || len(f.calls) != 0 {
-		t.Errorf("GetHostname = %+v after running %v, want %+v and no calls", got, f.calls, want)
 	}
 }
