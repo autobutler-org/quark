@@ -43,8 +43,17 @@ jobs:
     outputs:
       ci_image: ${{ steps.filter.outputs.ci_image }}
       factory_worker: ${{ steps.filter.outputs.factory_worker }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # latest on main, branch-<name> on a branch.
+      - name: Name the tag
+        id: tag
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          tag="$(./scripts/ci-image-tag.bash "${GITHUB_REF}")"
+          echo "tag=${tag}" | tee -a "$GITHUB_OUTPUT"
       - name: Find last published commit
         id: base
         if: github.event_name == 'push'
@@ -147,12 +156,14 @@ jobs:
 
       # The layers are zstd, which unpacks several times faster than gzip. cache-from and
       # cache-to reuse the layers of the last published image, so the ones that did not
-      # change keep their digests and a runner that has them does not pull them again.
+      # change keep their digests and a runner that has them does not pull them again. A
+      # branch also reuses its own last build; a ref that does not exist yet is skipped.
       # Both need a builder of their own: the default one cannot do either.
       - name: Build and push
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ env.REGISTRY }}/${{ matrix.name }}
+          TAG: ${{ needs.changes.outputs.tag }}
         run: |
           set -euo pipefail
           echo "${GH_TOKEN}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
@@ -174,10 +185,22 @@ jobs:
             --build-arg "DOCKER_VERSION=${DOCKER_VERSION}" \
             --build-arg "RUNNER_VERSION=${RUNNER_VERSION}" \
             --build-arg "YQ_VERSION=${YQ_VERSION}" \
+            --cache-from "type=registry,ref=${IMAGE}:${TAG}" \
             --cache-from "type=registry,ref=${IMAGE}:latest" \
             --cache-to type=inline \
             --output "type=image,name=${IMAGE}:${GITHUB_SHA}-${{ matrix.arch }},push=true,oci-mediatypes=true,compression=zstd,force-compression=true" \
             ci
+
+      - name: Check every pushed layer is zstd
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          digest="$(docker buildx imagetools inspect --raw "${IMAGE}:${GITHUB_SHA}-${{ matrix.arch }}" \
+            | jq -er '.manifests[] | select(.platform.architecture == "${{ matrix.arch }}") | .digest')"
+          manifest="$(docker buildx imagetools inspect --raw "${IMAGE}@${digest}")"
+          jq -r '.layers[] | [.digest, .size, .mediaType] | @tsv' <<< "${manifest}"
+          jq -e '(.layers | length) > 1 and all(.layers[]; .mediaType | endswith("+zstd"))' <<< "${manifest}"
 
   # The ruleset requires a check named ci-image. A matrix leg skipped by `if:`
   # reports under its unexpanded name, so the per-leg names would never arrive on a
@@ -265,19 +288,20 @@ jobs:
             "${IMAGE}:${TAG}-arm64"
 
   publish:
-    name: publish latest
-    needs: build
-    # Manual only, matching build above (#5549). A run on a branch pushes the images under
-    # its commit for a trial and leaves latest alone.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    name: publish images
+    needs: [changes, build]
+    # Manual only, matching build above (#5549). A run on a branch publishes
+    # branch-<name> for a trial and leaves latest alone.
+    if: github.event_name == 'workflow_dispatch' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       packages: write
     timeout-minutes: 20
     steps:
-      - name: Point latest at both architectures
+      - name: Point the tag at both architectures
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.changes.outputs.tag }}
         run: |
           set -euo pipefail
           if ! docker buildx version >/dev/null 2>&1; then
@@ -292,7 +316,7 @@ jobs:
             # attestation. docker pull of the arm64 list on this amd64
             # daemon asks for linux/amd64 and fails. imagetools reads the
             # registry and does not pull.
-            docker buildx imagetools create --tag "${image}:latest" \
+            docker buildx imagetools create --tag "${image}:${TAG}" \
               "${image}:${GITHUB_SHA}-amd64" \
               "${image}:${GITHUB_SHA}-arm64"
             docker buildx imagetools create --tag "${image}:${GITHUB_SHA}" \

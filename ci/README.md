@@ -36,8 +36,10 @@ and in the merge queue so the required `ci-image` check reports (and gates
 `factory-worker` changes), and `make check/ci-image` verifies each image's
 Dockerfile stays on the Ubuntu release `linux/AppImageBuilder.yml` bundles from.
 
-A manual run on a branch pushes each image as `<commit>-amd64` and `<commit>-arm64` and
-leaves `latest` alone, so a change can be tried on a runner before it merges.
+A manual run on `main` publishes `latest`. On any other branch it publishes
+`branch-<name>`, with each character a tag cannot hold turned into `-`, and leaves
+`latest` alone, so a change can be tried on a runner before it merges:
+`gh workflow run ci-image.yml --ref <branch>`. Both also publish the commit's SHA.
 
 ## Layers
 
@@ -52,7 +54,9 @@ laid out for that pull:
   `common.sh` rebuilds everything.
 - **No `chown` or `chmod` of an earlier layer's files.** The layer would hold a second copy
   of each one. `create_runner_user` runs first, and `own` hands over only what a layer wrote.
-- **zstd, with unchanged layers reused.** `ci-image.yml` sets both.
+- **zstd, with unchanged layers reused.** `ci-image.yml` sets both. It reuses the layers of
+  `latest`, and on a branch those of that branch's last build. The apt layers therefore
+  update only when `ubuntu:22.04`, `common.sh` or the package list does.
 
 ## The factory worker
 

@@ -275,7 +275,8 @@ architecture.
 
 `.github/workflows/ci-image.yml` builds all three for amd64 (`x64`) and arm64 (`arm`) and publishes them to
 `ghcr.io/autobutler-org/quark`. While jobs run on GitHub-hosted runners, the six `ci-*` build jobs and their
-`publish` job run only on manual `workflow_dispatch` triggers (#5549); `make check/ci-image` checks on every PR
+`publish` job run only on manual `workflow_dispatch` triggers (#5549): on `main` they publish `latest`, on another
+branch `branch-<name>`. [`ci/README.md`](ci/README.md) has the layer rules; `make check/ci-image` checks on every PR
 that their `FROM ubuntu:` base still matches the release in `linux/AppImageBuilder.yml`. The workflow itself still
 starts on every pull request, in the merge queue, and on pushes to `main` so `factory-worker` builds when its
 inputs change and the required `ci-image` check always reports (passing when every build succeeded or was skipped;
