@@ -16,6 +16,10 @@ const DataDirEnvVar = "QUARK_DATA_DIR"
 // one host out of a data directory several instances share (#5627).
 const StateDirEnvVar = "QUARK_STATE_DIR"
 
+// CacheDirName is the directory under [GetStateDir] holding every derived
+// cache, each in a directory of its own.
+const CacheDirName = "cache"
+
 // GetStateDir returns the directory for what belongs to this host alone and
 // can be made again: the self-signed certificate and the derived caches. It is
 // [StateDirEnvVar] when that is set, and the data directory otherwise.

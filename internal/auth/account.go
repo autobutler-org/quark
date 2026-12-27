@@ -7,6 +7,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/gdrive"
 	"github.com/autobutler-org/quark/internal/vault"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
@@ -194,6 +195,7 @@ func (r *router) deleteAccount(c *gin.Context) *serverutil.Response {
 		Database:       database,
 		Queries:        database.Queries,
 		DataDir:        storageutil.GetDataDir(),
+		StateDir:       storageutil.GetStateDir(),
 		DeviceDataDirs: deviceDataDirs,
 		Username:       username,
 		UserID:         user.ID,
@@ -209,7 +211,9 @@ func (r *router) deleteAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	// Account ids can be handed out again, so a picture must not outlive the
-	// account, and neither pictures nor chat emoji outlive a reset database.
+	// account, and what only the database gave a meaning to does not outlive a
+	// reset one: pictures, chat emoji and files, and the sign-ins of Google
+	// Drive imports (#5636).
 	// The account's own settings are a row that went with the account, or
 	// with the reset.
 	dataDir := storageutil.GetDataDir()
@@ -217,6 +221,8 @@ func (r *router) deleteAccount(c *gin.Context) *serverutil.Response {
 		err = errors.Join(
 			avatarutil.RemoveAll(avatarutil.RemoveAllParams{DataDir: dataDir}),
 			chat.RemoveAllEmoji(dataDir),
+			chat.RemoveAllAttachments(dataDir),
+			gdrive.NewTokenStore("").DeleteAll(),
 		)
 	} else if result.AccountDeleted {
 		_, err = avatarutil.Remove(avatarutil.RemoveParams{DataDir: dataDir, UserID: user.ID})

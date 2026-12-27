@@ -73,7 +73,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Params: []serverutil.ParamSpec{
 			{Name: "account", In: "query", Type: "boolean", Description: "Delete the caller's own account (users row). Does NOT delete stored files unless files=true is also passed; files left behind stay readable by whoever sets the appliance up next."},
 			{Name: "database", In: "query", Type: "boolean", Description: "Delete the appliance database (quark.db). Does NOT delete stored files unless files=true is also passed; files left behind stay readable by whoever sets the appliance up next."},
-			{Name: "files", In: "query", Type: "boolean", Description: "Delete stored files under the data directory"},
+			{Name: "files", In: "query", Type: "boolean", Description: "Delete stored files under the data directory, the trash and cached thumbnails included"},
 			{Name: "devices", In: "query", Type: "boolean", Description: "Delete the Quark data directory on attached external devices"},
 		},
 		Request:         deleteAccountBody{},

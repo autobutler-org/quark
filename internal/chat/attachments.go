@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -347,6 +348,16 @@ func removeEmptyDir(dir string) error {
 		return nil
 	}
 	return err
+}
+
+// RemoveAllAttachments deletes every channel's attachment files, for a Quark
+// whose database is reset. The sweep would not: it leaves a channel the
+// database does not know alone.
+func RemoveAllAttachments(dataDir string) error {
+	if err := os.RemoveAll(filepath.Join(dataDir, storageutil.ChatAttachmentsDirName)); err != nil {
+		return fmt.Errorf("remove the chat attachments: %w", err)
+	}
+	return nil
 }
 
 // SweepOrphanAttachmentFiles removes attachment files no row names, older than

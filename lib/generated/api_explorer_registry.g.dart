@@ -3332,7 +3332,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'files',
         location: ApiParameterLocation.query,
         type: 'boolean',
-        description: 'Delete stored files under the data directory',
+        description: 'Delete stored files under the data directory, the trash and cached thumbnails included',
       ),
       ApiParameter(
         name: 'devices',
