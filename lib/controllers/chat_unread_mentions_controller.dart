@@ -12,7 +12,6 @@ import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
-import 'package:quark_widgets/quark_widgets.dart';
 
 /// How many of each channel's unread messages mention the signed-in account
 /// (#3157), so a channel that has not been opened can say so.
@@ -69,7 +68,7 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
        _listMembers = listMembers,
        _fetchMessages = fetchMessages,
        _fetchReplies = fetchReplies,
-       _openMessage = openMessage ?? _open,
+       _openMessage = openMessage ?? textOf,
        _isUnlocked =
            isUnlocked ?? (() => ChatKeysController.instance.isUnlocked),
        _keyChanges =
@@ -213,9 +212,6 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
       ]);
       if (isDisposed || _readAt[channelId] != split) return;
       final me = _selfIdIn(channelId);
-      final name = members.nameOfUser(me);
-      final names = members.mentionNames;
-      final everyone = members.userIdsHolding(ChatPermission.mentionEveryone);
       final unopened = <ChatMessage>[];
       // The unread [count] newest of [messages] that mention the account.
       int mentionsIn(List<ChatMessage> messages, int count) {
@@ -227,15 +223,11 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
           final text = _openMessage(message);
           if (text == null) {
             unopened.add(message);
-          } else if (name != null &&
-              ChatMentions.mentions(
-                text,
-                ChatMentions.withEveryone(
-                  names,
-                  allowed: everyone.contains(message.authorId),
-                ),
-                name,
-              )) {
+          } else if (members.mentions(
+            text,
+            authorId: message.authorId,
+            userId: me,
+          )) {
             mentions++;
           }
         }
@@ -283,7 +275,7 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
 
   /// [message]'s text under the key this account holds for it, or null when
   /// chat is locked, the key has not arrived, or it won't open.
-  static String? _open(ChatMessage message) {
+  static String? textOf(ChatMessage message) {
     final ciphertext = message.ciphertext;
     final crypto = ChatKeysController.instance.crypto;
     final key = ChatChannelKeysController.instance.keyFor(

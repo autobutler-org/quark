@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/chat_alert_choices.dart';
+import 'package:quark/widgets/chat/chat_alert_level_menu_item.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -24,8 +26,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [onRetention], for whoever may change it, puts **Auto-delete messages** in
 /// the menu.
 ///
-/// [onToggleMute] puts **Mute alerts** in the menu, or **Unmute alerts** when
-/// [isMuted] (#2427): whether this account's phones alert for the channel.
+/// [onAlertLevel] puts **Alerts** in the menu, with **All messages**,
+/// **Mentions only** and **Muted** under it and [alertLevel] ticked (#2427,
+/// #5629): which messages this account's phones alert for. A direct message
+/// has no **Mentions only**.
 ///
 /// With [onSearch] set, a search button sits before the settings (#2429),
 /// with [onNotices] a button (badged with [noticeCount] when > 0, and folded
@@ -47,8 +51,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `chat_channel_settings` on the settings button; `chat_channel_private` on
 /// the lock; `chat_channel_anonymous` on the anonymous mark;
 /// `chat_channel_retention_notice` on the auto-delete line;
-/// `chat_channel_edit`, `chat_channel_retention`, `chat_channel_mute`, `chat_channel_members`, `chat_channel_add_people`,
-/// `chat_channel_menu_divider`, `chat_channel_leave` and
+/// `chat_channel_edit`, `chat_channel_retention`, `chat_channel_members`, `chat_channel_add_people`,
+/// `chat_channel_alerts` on the heading of the alert levels, whose items
+/// [ChatAlertLevelMenuItem] keys, `chat_channel_menu_divider`, `chat_channel_leave` and
 /// `chat_channel_delete` on the menu's items.
 class ChatChannelHeader extends StatelessWidget {
   /// Creates the header for channel [name].
@@ -72,8 +77,8 @@ class ChatChannelHeader extends StatelessWidget {
     this.onRetention,
     this.onMembers,
     this.onAddPeople,
-    this.isMuted = false,
-    this.onToggleMute,
+    this.alertLevel = ChatAlertLevel.all,
+    this.onAlertLevel,
     this.onDelete,
     this.onLeave,
     super.key,
@@ -153,12 +158,11 @@ class ChatChannelHeader extends StatelessWidget {
   /// new one with them (#2423); null leaves it out.
   final VoidCallback? onAddPeople;
 
-  /// Whether this account gets no alerts from the channel.
-  final bool isMuted;
+  /// Which of the channel's messages alert this account.
+  final ChatAlertLevel alertLevel;
 
-  /// Mutes the channel's alerts, or unmutes them when [isMuted]; null leaves
-  /// it out of the menu.
-  final VoidCallback? onToggleMute;
+  /// Chooses another [alertLevel]; null leaves the choice out of the menu.
+  final ValueChanged<ChatAlertLevel>? onAlertLevel;
 
   /// Asks to delete the channel; null leaves it out.
   final VoidCallback? onDelete;
@@ -254,19 +258,27 @@ class ChatChannelHeader extends StatelessWidget {
             label: const Text('Add people'),
           ),
         ),
-      if (onToggleMute case final onToggleMute?)
+      if (onAlertLevel case final onAlertLevel?) ...[
+        // Never enabled: it only names the choices under it.
         MenuItemButton(
-          key: const ValueKey('chat_channel_mute'),
-          onPressed: onToggleMute,
+          key: const ValueKey('chat_channel_alerts'),
           child: quarkMenuLabel(
             leading: Icon(
-              isMuted
-                  ? QuarkIcons.notifications_outlined
-                  : QuarkIcons.notifications_off_outlined,
+              alertLevel == ChatAlertLevel.muted
+                  ? QuarkIcons.notifications_off_outlined
+                  : QuarkIcons.notifications_outlined,
             ),
-            label: Text(isMuted ? 'Unmute alerts' : 'Mute alerts'),
+            label: const Text('Alerts'),
           ),
         ),
+        for (final level in ChatAlertLevel.values)
+          if (!isDirect || level != ChatAlertLevel.mentions)
+            ChatAlertLevelMenuItem(
+              level: level,
+              isSelected: level == alertLevel,
+              onPressed: () => onAlertLevel(level),
+            ),
+      ],
     ];
     final danger = TextStyle(color: tokens.error);
     final destructive = [

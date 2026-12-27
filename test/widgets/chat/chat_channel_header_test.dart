@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/widgets/chat/chat_channel_header.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/tap_target_guidelines.dart';
@@ -172,30 +174,51 @@ void main() {
       expect(key('chat_channel_menu_divider'), findsNothing);
     });
 
-    // #2427: the item says what a tap does, so it shows whether the channel
-    // is muted.
-    testWidgets('mutes and unmutes alerts at $size', (tester) async {
-      var toggles = 0;
-      for (final (muted, label) in [
-        (false, 'Mute alerts'),
-        (true, 'Unmute alerts'),
-      ]) {
+    // #2427, #5629: the menu names the levels, ticks the one in force and
+    // reports the one tapped.
+    testWidgets('chooses which messages alert at $size', (tester) async {
+      final chosen = <ChatAlertLevel>[];
+      for (final level in ChatAlertLevel.values) {
         await pumpHeader(
           tester,
           size,
           ChatChannelHeader(
             name: 'family',
-            isMuted: muted,
-            onToggleMute: () => toggles++,
+            alertLevel: ChatAlertLevel.mentions,
+            onAlertLevel: chosen.add,
           ),
         );
         await openMenu(tester);
-        expect(find.text(label), findsOneWidget);
-        await tester.tap(key('chat_channel_mute'));
+        for (final label in ['All messages', 'Mentions only', 'Muted']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(
+          find.descendant(
+            of: key('chat_channel_alerts_mentions'),
+            matching: find.byIcon(QuarkIcons.check),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(QuarkIcons.check), findsOneWidget);
+        await tester.tap(key('chat_channel_alerts_${level.name}'));
         await tester.pumpAndSettle();
       }
-      expect(toggles, 2);
+      expect(chosen, ChatAlertLevel.values);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a direct message offers no mentions only at $size', (
+      tester,
+    ) async {
+      await pumpHeader(
+        tester,
+        size,
+        ChatChannelHeader(name: 'sam', isDirect: true, onAlertLevel: (_) {}),
+      );
+      await openMenu(tester);
+      expect(key('chat_channel_alerts_all'), findsOneWidget);
+      expect(key('chat_channel_alerts_mentions'), findsNothing);
+      expect(key('chat_channel_alerts_muted'), findsOneWidget);
     });
 
     // #2429: search sits beside the settings, only where there is a timeline

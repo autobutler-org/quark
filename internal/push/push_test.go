@@ -249,6 +249,19 @@ func TestPushWakeSummaryFilteringAndDirectMessageNicknames(t *testing.T) {
 		t.Fatalf("muted channel should suppress: %+v", summary)
 	}
 
+	// So does Mentions only: the Quark cannot see who a message mentions (#5629).
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries:  h.database.Queries,
+		UserID:   h.users["bob"],
+		Settings: usersettingsutil.Settings{MentionsOnlyChatChannels: []int64{ch.ID}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.doJSON(t, http.MethodGet, "/push/wake-summary", "", "Wake "+bobReg.WakeToken, "", http.StatusOK, &summary)
+	if !summary.Suppress {
+		t.Fatalf("mentions-only channel should suppress: %+v", summary)
+	}
+
 	// Direct message from Alice (with nickname "Ali") shows nickname, not username.
 	if _, err := chat.SetNickname(chat.SetNicknameParams{
 		Ctx:       ctx,

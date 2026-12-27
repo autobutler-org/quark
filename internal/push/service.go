@@ -190,8 +190,9 @@ func Status(ctx context.Context, database *db.DatabaseSqlc, userID int64, relayU
 }
 
 // WakeSummary authenticates the caller strictly via a per-device wake secret
-// and returns minimal display labels for the account's newest unread, non-muted
-// chat channel. It never reads or returns encrypted message content.
+// and returns minimal display labels for the account's newest unread chat
+// channel that is neither muted nor mentions-only. It never reads or returns
+// encrypted message content.
 func WakeSummary(ctx context.Context, database *db.DatabaseSqlc, wakeToken string) (WakeSummaryResult, error) {
 	if database == nil {
 		return WakeSummaryResult{}, accessutil.ErrNoDatabase
@@ -248,7 +249,6 @@ func WakeSummary(ctx context.Context, database *db.DatabaseSqlc, wakeToken strin
 		return WakeSummaryResult{}, err
 	}
 
-	muted := settings.Settings.MutedChatChannels
 	var (
 		totalUnread int64
 		best        *chat.Channel
@@ -258,7 +258,7 @@ func WakeSummary(ctx context.Context, database *db.DatabaseSqlc, wakeToken strin
 		if !ch.Permissions.Has(chat.PermReadMessages) {
 			continue
 		}
-		if slices.Contains(muted, ch.ID) {
+		if !settings.Settings.PushesChatChannel(ch.ID) {
 			continue
 		}
 		unread := ch.UnreadCount + ch.BranchUnreadCount

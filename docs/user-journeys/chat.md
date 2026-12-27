@@ -479,7 +479,8 @@ on two devices or browsers, one with `general` open and one on **Files**.
   decrypting; the Quark is never told who was mentioned ([`docs/chat-security.md`](../chat-security.md)).
 - A member with a nickname (JN-CHAT-064) is offered, typed and drawn by it, and typing the start of their username
   finds them too. The message still carries the username, so an app from before nicknames shows `@username`.
-- A mention sends no alert of its own (any new message may, JN-CHAT-058) and adds no badge to a channel that isn't open.
+- A mention sends no alert of its own in a channel at **All messages**, where any new message may. A channel set to
+  **Mentions only** alerts for nothing else (JN-CHAT-058).
 
 ---
 
@@ -1678,10 +1679,12 @@ Android phone that has not yet allowed Quark to show alerts.
 2. Open Files. As `dave`, send `Dinner at 7` in `family`.
 3. As `carol`, tap the alert.
 4. With `family` on screen, as `dave`, send another message there.
-5. As `carol`, open the `family` header's settings and choose **Mute alerts**, then open Files. As `dave`, send a
-   message in `family` and one in `garden`.
+5. As `carol`, open the `family` header's settings and choose **Muted** under **Alerts**, then open Files. As
+   `dave`, send a message in `family` and one in `garden`.
 6. As `carol`, turn on **Settings > General > Chat alerts > Do Not Disturb**. As `dave`, send a message in `garden`.
-7. Turn **Do Not Disturb** off, then close the app fully. As `dave`, send a message in `garden`.
+7. Turn **Do Not Disturb** off. In the `family` header's settings choose **Mentions only**, then open Files. As
+   `dave`, send `Dinner at 7` in `family`, then `@carol are you in?`.
+8. Close the app fully. As `dave`, send a message in `garden`.
 
 **Expected result:**
 
@@ -1689,26 +1692,36 @@ Android phone that has not yet allowed Quark to show alerts.
 - In step 2 the phone shows **New message** with `#family` under it. `Dinner at 7` is nowhere in the alert.
 - In step 3 the app opens on `family`.
 - In step 4 there is no alert: the channel is on screen.
-- In step 5 the menu item then reads **Unmute alerts**. Only `garden` alerts. `family` still counts its unread
+- In step 5 the menu lists **All messages**, **Mentions only** and **Muted** under **Alerts**, with the one in force
+  ticked. Only `garden` alerts. `family` still counts its unread
   message in the channel list.
 - In step 6 there is no alert, and the settings section says in plain words that alerts arrive only while the app is
   open.
-- In step 7 there is no alert, then or when the app opens again. The unread count shows the message.
+- In step 7 only the second message alerts: **You were mentioned** with `#family` under it, and none of its text.
+- In step 8 there is no alert, then or when the app opens again. The unread count shows the message.
 
 **Notes:**
 
 - The alert comes from the app itself, off the events socket it already holds open. Nothing goes through Google,
   Apple or a relay. A phone soon pauses an app in the background, iOS within seconds, and a paused app gets no
   alerts either.
-- A direct message's alert names the other people in place of a channel. The app never opens a message to alert.
+- A direct message's alert names the other people in place of a channel. It offers only **All messages** and
+  **Muted**.
+- At **Mentions only** the phone opens each new message itself to look for the mention, and the Quark is not told what
+  it found. When the phone can't open it, because chat is locked or the channel's key has not arrived, there is no
+  alert, and the unread count still shows the message. A check that runs while the app is closed is always such a case.
+  At the other levels no message is opened to alert.
+- `@everyone` counts as a mention from someone allowed to use it. Editing a message to add a mention raises no alert,
+  and Muted and Do Not Disturb silence mentions too.
 - Each channel has one alert: a newer message replaces it. The account's own messages, messages it already read on
   another device, and replies in side conversations it is not part of raise none.
-- Mutes and Do Not Disturb belong to the account (`mutedChatChannels` and `chatDoNotDisturb` in
-  `PUT /settings/me`), so they hold on every phone it signs in on. The phone's permission is each phone's own.
+- Levels and Do Not Disturb belong to the account (`mutedChatChannels`, `mentionsOnlyChatChannels` and
+  `chatDoNotDisturb` in `PUT /settings/me`), so they hold on every phone it signs in on. The phone's permission is each phone's own.
 - **Not now** in step 1 is remembered on that phone; **Allow alerts on this phone** in the same settings section asks
   again. When the phone refuses, the section says to allow notifications in the phone's settings.
 - The web and desktop apps show no alerts, and leave out both the settings section and the menu item.
-- Keys: `chat_alerts_ask_confirm`, `chat_alerts_ask_cancel`, `chat_channel_mute`, `settings_chat_do_not_disturb`,
+- Keys: `chat_alerts_ask_confirm`, `chat_alerts_ask_cancel`, `chat_channel_alerts_all`,
+  `chat_channel_alerts_mentions`, `chat_channel_alerts_muted`, `settings_chat_do_not_disturb`,
   `settings_chat_alerts_allow`.
 
 ---

@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
+import 'package:quark/controllers/chat_mention_finder.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/instant_chat_service_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/models/app_notification.dart';
+import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/services/app_settings.dart';
@@ -31,7 +33,10 @@ import 'package:quark/utils/app_log.dart';
 ///    comments).
 /// 3. Checks unread chat channels as a fallback when instant chat delivery is
 ///    not active, showing only channel or direct-message names (never message
-///    ciphertext) and respecting Chat Do Not Disturb and per-channel mutes.
+///    ciphertext) and following [ChatAlertChoices.reasonToAlert], as the open
+///    app does. A channel that alerts on mentions only (#5629) stays quiet
+///    unless this app process has chat unlocked, since nothing else can open
+///    its messages.
 class BackgroundNotificationsController {
   /// Creates a controller talking to the real services unless overridden.
   BackgroundNotificationsController({
@@ -50,6 +55,7 @@ class BackgroundNotificationsController {
     Future<List<ChatChannel>> Function() listChatChannels =
         ChatChannelsService.listChannels,
     Future<ChatNicknames> Function() loadChatNicknames = _appNicknames,
+    ChatMentionFinder? mentions,
     Future<Map<String, dynamic>> Function() loadMySettings =
         SettingsService.getMySettings,
     Future<void> Function() syncCalendarAlerts = _defaultSyncCalendarAlerts,
@@ -73,6 +79,7 @@ class BackgroundNotificationsController {
        _loadPreferences = loadPreferences,
        _listChatChannels = listChatChannels,
        _loadChatNicknames = loadChatNicknames,
+       _mentions = mentions ?? ChatMentionFinder(),
        _loadMySettings = loadMySettings,
        _syncCalendarAlerts = syncCalendarAlerts,
        _planMorningSummary = planMorningSummary,
@@ -107,6 +114,7 @@ class BackgroundNotificationsController {
   final Future<NotificationPreferences> Function() _loadPreferences;
   final Future<List<ChatChannel>> Function() _listChatChannels;
   final Future<ChatNicknames> Function() _loadChatNicknames;
+  final ChatMentionFinder _mentions;
   final Future<Map<String, dynamic>> Function() _loadMySettings;
   final Future<void> Function() _syncCalendarAlerts;
   final Future<void> Function() _planMorningSummary;
@@ -255,12 +263,7 @@ class BackgroundNotificationsController {
           _listChatChannels(),
         ).wait;
         reachedServer = true;
-        final dnd = settings[ChatAlertsController.doNotDisturbKey] == true;
-        final rawMuted = settings[ChatAlertsController.mutedChannelsKey];
-        final muted = <int>{
-          if (rawMuted is List)
-            for (final id in rawMuted.whereType<num>()) id.toInt(),
-        };
+        final choices = ChatAlertChoices.fromSettings(settings);
 
         final updatedChat = <int, int>{};
         ChatNicknames? cachedNicknames;
@@ -283,12 +286,13 @@ class BackgroundNotificationsController {
             continue;
           }
 
-          if (dnd || muted.contains(ch.id)) {
-            updatedChat[ch.id] = ch.lastMessageId;
-            continue;
-          }
-
-          if (allowed && !_stopped) {
+          final reason = allowed && !_stopped
+              ? await choices.reasonToAlert(
+                  ch,
+                  mentionsMe: () => _mentions.after(ch, floor, _userId()),
+                )
+              : null;
+          if (reason != null && !_stopped) {
             if (ch.isDirect && cachedNicknames == null) {
               try {
                 cachedNicknames = await _loadChatNicknames();
@@ -301,6 +305,7 @@ class BackgroundNotificationsController {
                 ch,
                 me: _userId(),
                 at: now,
+                reason: reason,
                 nicknames: cachedNicknames ?? ChatNicknames.none,
               ),
             );

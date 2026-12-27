@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
+import 'package:quark/controllers/chat_mention_finder.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_nicknames.dart';
@@ -33,7 +35,30 @@ class FakeChatAlerts {
   /// The nicknames people chose (#5386).
   ChatNicknames nicknames = ChatNicknames.none;
 
+  /// What each channel's member list answers; `ada` is account 7.
+  List<ChatMember> members = const [
+    ChatMember(userId: 7, name: 'ada', permissions: _member),
+    ChatMember(userId: 8, name: 'sam', permissions: _member),
+  ];
+
+  /// Whether chat is unlocked, and whether its messages' key is at hand.
+  bool unlocked = true;
+  bool hasKey = true;
+
+  /// How many times a message was opened.
+  int opens = 0;
+
   static const _member = {ChatPermission.readMessages};
+
+  late final mentions = ChatMentionFinder(
+    isUnlocked: () => unlocked,
+    ensureKeys: (_) async {},
+    openMessage: (m) {
+      opens++;
+      return hasKey ? utf8.decode(m.ciphertext!) : null;
+    },
+    listMembers: (_) async => members,
+  );
 
   late final unread = ChatUnreadController(
     listChannels: () async => channels,
@@ -57,6 +82,7 @@ class FakeChatAlerts {
     loadAsked: () async => asked,
     saveAsked: () async => asked = true,
     loadNicknames: () async => nicknames,
+    mentions: mentions,
     unread: unread,
     events: () => events.stream,
     session: () => session,
@@ -75,10 +101,12 @@ class FakeChatAlerts {
     int author = 8,
     int id = 99,
     int? rootId,
+    String text = 'hello',
+    String kind = 'chat_message_created',
   }) {
     events.add(
       FileEvent(
-        kind: 'chat_message_created',
+        kind: kind,
         path: '',
         data: {
           'channelId': channelId,
@@ -88,7 +116,9 @@ class FakeChatAlerts {
             'id': id,
             'channelId': channelId,
             'authorId': author,
-            'ciphertext': 'AAAA',
+            'keyVersion': 1,
+            'ciphertext': base64Encode(utf8.encode(text)),
+            'createdAt': '2026-12-22T09:00:00Z',
           },
         },
       ),

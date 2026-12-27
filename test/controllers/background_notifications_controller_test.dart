@@ -1,13 +1,18 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/background_notifications_controller.dart';
+import 'package:quark/controllers/chat_mention_finder.dart';
 import 'package:quark/models/app_notification.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/services/background_notifications_channel.dart';
 import 'package:quark/services/background_notifications_prefs.dart';
 import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/notifications_service.dart';
+import 'package:quark_widgets/quark_widgets.dart' show ChatPermission;
 
 class _FakeBridge implements BackgroundNotificationsBridge {
   @override
@@ -282,6 +287,94 @@ void main() {
       expect(shownChat, hasLength(1));
     },
   );
+
+  // #5629: the same rule as the open app, over the messages that arrived
+  // since the last alert.
+  test('a channel on mentions only alerts for a new mention it can '
+      'open', () async {
+    const read = {ChatPermission.readMessages};
+    var stored = const BackgroundNotificationsState(initialized: true);
+    final shown = <LocalAlert>[];
+    var unlocked = false;
+    var fetches = 0;
+    final messages = <ChatMessage>[];
+
+    void post(String text, {DateTime? editedAt}) => messages.add(
+      ChatMessage(
+        id: messages.length + 1,
+        channelId: 1,
+        authorId: 8,
+        keyVersion: 1,
+        ciphertext: utf8.encode(text),
+        createdAt: DateTime.utc(2026, 12, 25),
+        editedAt: editedAt,
+      ),
+    );
+
+    final controller = BackgroundNotificationsController(
+      bridge: _FakeBridge(),
+      session: () => ValueNotifier<String?>('tok'),
+      activeHost: () => ValueNotifier<String?>('https://home.local'),
+      userId: () => 7,
+      areAllowed: () async => true,
+      showNotification: (_) async {},
+      showChat: (alert) async => shown.add(alert),
+      listNotifications: () async => const NotificationList([]),
+      loadPreferences: () async => const NotificationPreferences(),
+      listChatChannels: () async => [
+        ChatChannel(
+          id: 1,
+          name: 'family',
+          unreadCount: messages.length,
+          lastMessageId: messages.length,
+        ),
+      ],
+      loadMySettings: () async => const {
+        'mentionsOnlyChatChannels': [1],
+      },
+      mentions: ChatMentionFinder(
+        isUnlocked: () => unlocked,
+        ensureKeys: (_) async {},
+        openMessage: (m) => utf8.decode(m.ciphertext!),
+        listMembers: (_) async => const [
+          ChatMember(userId: 7, name: 'ada', permissions: read),
+          ChatMember(userId: 8, name: 'sam', permissions: read),
+        ],
+        fetchMessages: (_, {limit}) async {
+          fetches++;
+          return messages;
+        },
+      ),
+      syncCalendarAlerts: () async {},
+      planMorningSummary: () async {},
+      loadState: () async => stored,
+      saveState: (s) async => stored = s,
+      clearState: () async {},
+      skipChatFallback: () => false,
+      clock: () => DateTime.utc(2026, 12, 25, 15),
+    );
+
+    // Locked, as in a check that started the app: nothing is even fetched.
+    post('@ada');
+    expect(await controller.runOnce(), isTrue);
+    expect(shown, isEmpty);
+    expect(fetches, 0);
+
+    // The mention from before is not news again.
+    unlocked = true;
+    post('hello');
+    await controller.runOnce();
+    expect(shown, isEmpty);
+
+    // An edited message is read as it stands now.
+    post('sorry, @ada', editedAt: DateTime.utc(2026, 12, 25, 1));
+    await controller.runOnce();
+    expect(shown.single.title, 'You were mentioned');
+    expect(shown.single.body, '#family');
+
+    await controller.runOnce();
+    expect(shown, hasLength(1));
+  });
 
   test('schedules on sign-in and cancels/clears on sign-out', () async {
     final session = ValueNotifier<String?>('tok');
