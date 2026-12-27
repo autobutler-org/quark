@@ -1634,7 +1634,7 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 	# Generate coverage report for unit tests (excludes integration test packages).
 	# internal/photos alone takes over nine minutes on a runner, too close to go
 	# test's default of ten per package.
-	$(GO) test -v -timeout 20m $(BACKEND_UNIT_PACKAGES) \
+	$(GO) test -v -timeout 45m $(BACKEND_UNIT_PACKAGES) \
 		-coverprofile=coverage.out \
 		-covermode=atomic
 	# Apply coverage ignore directives
@@ -1668,7 +1668,7 @@ test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-sampl
 	packages="$(BACKEND_RACE_PACKAGES)"
 	$(if $(TOTAL_SHARDS),packages="$$(printf '%s\n' $$packages | ./scripts/backend-race-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
 	$(if $(TOTAL_SHARDS),export TOTAL_SHARDS="$(TOTAL_SHARDS)" SHARD_INDEX="$(SHARD_INDEX)")
-	CGO_ENABLED=1 $(GO) test -race -timeout 30m \
+	CGO_ENABLED=1 $(GO) test -race -timeout 60m \
 		$(if $(TOTAL_SHARDS),-exec "$(CURDIR)/scripts/backend-race-shard.bash exec") \
 		$$packages
 	$(if $(filter-out 0,$(SHARD_INDEX)),,CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...)

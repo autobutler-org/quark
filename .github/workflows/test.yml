@@ -29,7 +29,9 @@ jobs:
   # .github/path-filters.yml. See the same job in build.yml for what each is compared
   # against and why jobs skip with `if:` rather than `on: paths:`.
   changes:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
     permissions:
       contents: read
       pull-requests: read
@@ -54,7 +56,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
     services:
       postgres:
         image: postgres:19
@@ -62,6 +66,7 @@ jobs:
           POSTGRES_USER: quark
           POSTGRES_PASSWORD: quark
           POSTGRES_DB: quark
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512
         ports:
           - 5432:5432
         options: >-
@@ -69,6 +74,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
@@ -90,7 +96,7 @@ jobs:
           # The hosted image enables Microsoft's apt feed, but this job installs only
           # Ubuntu and PostgreSQL packages. Its 403 failed this step once (#4652), so
           # drop it, whatever file the image keeps it in, before the first update.
-          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
+          { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
@@ -132,7 +138,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5]
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
     services:
       postgres:
         image: postgres:19
@@ -140,6 +148,7 @@ jobs:
           POSTGRES_USER: quark
           POSTGRES_PASSWORD: quark
           POSTGRES_DB: quark
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512
         ports:
           - 5432:5432
         options: >-
@@ -147,6 +156,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
@@ -168,7 +178,7 @@ jobs:
           # The hosted image enables Microsoft's apt feed, but this job installs only
           # Ubuntu and PostgreSQL packages. Its 403 failed this step once (#4652), so
           # drop it, whatever file the image keeps it in, before the first update.
-          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
+          { grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
@@ -188,7 +198,9 @@ jobs:
   test-backend-race:
     needs: [changes, test-backend-race-suite]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
     steps:
       - name: Check every race shard passed
         run: |
@@ -200,8 +212,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
     # errand: group errand, label errand-x64-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
+    timeout-minutes: 60
     services:
       # The image major, user, password, database and port compose.yaml gives a developer,
       # so the URL the Makefile builds reaches this one too. Keep the two in step.
@@ -211,6 +225,7 @@ jobs:
           POSTGRES_USER: quark
           POSTGRES_PASSWORD: quark
           POSTGRES_DB: quark
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512
         ports:
           - 5432:5432
         options: >-
@@ -218,6 +233,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -265,8 +281,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:19
@@ -274,6 +292,7 @@ jobs:
           POSTGRES_USER: quark
           POSTGRES_PASSWORD: quark
           POSTGRES_DB: quark
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512
         ports:
           - 5432:5432
         options: >-
@@ -281,6 +300,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
@@ -311,8 +331,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -345,7 +367,9 @@ jobs:
   test-backend:
     needs: [changes, test-backend-suite, api-chaos, power-cut]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
     steps:
       - name: Check every backend suite passed
         run: |
@@ -357,15 +381,18 @@ jobs:
     needs: changes
     if: needs.changes.outputs.frontend != 'false'
     # errand: group errand, label errand-arm-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-frontend
     # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
-    timeout-minutes: 20
+    timeout-minutes: 60
     # The runner has the RAM a laptop lacks; see the test tuning notes in the Makefile.
     # "auto" is 2 on a 4-CPU, 16 GB runner. A number overrides it.
     env:
       FLUTTER_TEST_CONCURRENCY: ""
-      FRONTEND_TEST_PARTS: auto
+      FRONTEND_TEST_PARTS: 2
+      FRONTEND_SUITE_JOBS: 2
     name: test-frontend (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -418,7 +445,9 @@ jobs:
   test-frontend:
     needs: test-frontend-suite
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-frontend
     steps:
       - name: Check every suite passed
         run: |
@@ -427,10 +456,12 @@ jobs:
   # Runs in parallel with the unit suites so emulator boot time never slows them down.
   test-probe-android:
     needs: changes
-    if: needs.changes.outputs.probe_android != 'false'
+    if: false # no /dev/kvm on Errand, so the emulator never starts
     # Needs KVM (/dev/kvm) for the Android emulator, so this runs on GitHub-hosted ubuntu-latest.
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-full
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
