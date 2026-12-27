@@ -36,12 +36,14 @@ class _Harness {
     String? me,
     bool isOwner = true,
     bool hasOwner = true,
+    bool isPlan = false,
   }) => CalendarEventEditor(
     draft: draft ?? _draft,
     people: people,
     me: me,
     isOwner: isOwner,
     hasOwner: hasOwner,
+    isPlan: isPlan,
     isNew: isNew,
     isSaving: isSaving,
     timeError: timeError,
@@ -1197,5 +1199,31 @@ void main() {
       expect(find.byKey(const ValueKey('event_private')), findsNothing);
       expect(find.text('Only I can see this'), findsNothing);
     });
+  });
+
+  testBothViewports('plans one event everyone sees, and posts it (#5639)', (
+    tester,
+    size,
+  ) async {
+    final harness = _Harness();
+    await pumpAt(
+      tester,
+      harness.editor(isNew: true, isPlan: true, withDelete: false),
+      size: size,
+    );
+    expect(find.text('Plan an event'), findsOneWidget);
+    expect(find.byKey(const ValueKey('event_kind_birthday')), findsNothing);
+    expect(find.byKey(const ValueKey('event_private')), findsNothing);
+    expect(find.text('Repeat'), findsNothing);
+    final post = find.byKey(const ValueKey('event_save'));
+    expect(
+      find.descendant(of: post, matching: find.text('Post')),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(post);
+    await tester.pumpAndSettle();
+    await tester.tap(post);
+    expect(harness.saves, 1);
+    expect(tester.takeException(), isNull);
   });
 }

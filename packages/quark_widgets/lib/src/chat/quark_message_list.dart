@@ -8,6 +8,7 @@ import '../core/quark_avatar.dart';
 import '../core/quark_loader.dart';
 import '../models/chat_attachment_item.dart';
 import '../models/chat_message_item.dart';
+import '../models/chat_plan_item.dart';
 import '../models/chat_poll_answer.dart';
 import '../models/chat_permission.dart';
 import '../theme/quark_tokens.dart';
@@ -123,7 +124,8 @@ import 'quark_message_list/chat_system_line.dart';
 /// which, like reacting, needs [ChatPermission.addReactions] in
 /// [permissions] (or null permissions). "Close poll" fires [onClosePoll] and
 /// is offered only on the user's own polls, and "Export" fires [onExportPoll]
-/// wherever the results are visible.
+/// wherever the results are visible. A poll about a calendar event offers
+/// "Open in Calendar", which fires [onOpenPlan].
 ///
 /// A text message's attachments are drawn under its body, each as a
 /// `ChatAttachmentTile`. An empty body with attachments shows only those.
@@ -256,6 +258,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onAnswerPoll,
     this.onClosePoll,
     this.onExportPoll,
+    this.onOpenPlan,
     this.onOpenAttachment,
     this.onPlayAttachment,
     this.onSaveAttachmentToDevice,
@@ -426,6 +429,10 @@ class QuarkMessageList extends StatefulWidget {
 
   /// Called with a poll message's id to export its results.
   final ValueChanged<String>? onExportPoll;
+
+  /// Called with the calendar event a poll message asks about, to open it.
+  /// Null leaves "Open in Calendar" out.
+  final ValueChanged<ChatPlanItem>? onOpenPlan;
 
   /// Called with a message's id and an image or a file attached to it when
   /// the tile is tapped. Null leaves those tiles inert.
@@ -719,6 +726,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
     final onAnswerPoll = reacts ? widget.onAnswerPoll : null;
     final onClosePoll = widget.onClosePoll;
     final onExportPoll = widget.onExportPoll;
+    final onOpenPlan = widget.onOpenPlan;
 
     if (permissions != null &&
         !permissions.contains(ChatPermission.readMessages)) {
@@ -923,6 +931,12 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                     onExportPoll: onExportPoll == null
                         ? null
                         : () => onExportPoll(message.id),
+                    onOpenPlan: switch (message.poll?.plan) {
+                      final plan? when onOpenPlan != null => () => onOpenPlan(
+                        plan,
+                      ),
+                      _ => null,
+                    },
                     onOpenAttachment: widget.onOpenAttachment == null
                         ? null
                         : (attachment) =>

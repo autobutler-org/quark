@@ -1077,12 +1077,22 @@ A poll with several questions carries one key per question. The question itself 
 has, from 2 to 10. The app treats a message as a poll only when its text parses as that and the
 Quark holds settings for it; anything else shows as text. It tallies the answers on the device.
 
+A poll that asks who is coming to a calendar event (#5639) has one `single` question and an `event` beside
+`questions`: `{"id":14,"title":"…","start":"…","end":"…","allDay":false,"location":"…"}`. The id names the event in
+Calendar, and the rest is how it stood when it was posted. Each reader's app reads the event from Calendar with that
+reader's own access and shows how it stands now. Calendar events are not end-to-end encrypted and every account with
+Calendar sees one that isn't private, so the app offers this only in a channel every account reads, and never in an
+anonymous one, where the event would name who planned it.
+
 ### What the Quark sees
 
 - **That a message is a poll, its settings and its close time**, and when its author closed it.
 - **Who answered which poll, and when**, and when an answer was changed. One row per account and poll. On an
   anonymous poll the row holds a voter tag in place of the account (see below).
 - Never the question, the options, or what anyone answered.
+- **For a poll about a calendar event, the event itself**, as Calendar stores it, and that an app reads that event when
+  its channel is open. The Quark is not told which message it belongs to, but the timing gives a strong hint. Who is
+  coming stays encrypted.
 - **Anonymity hides names from the members, the author included, never from the running Quark.** It knows
   which account is asking while it handles an answer, because it has to refuse a second one and serve each
   account its own. Before #3942 it also stored the account beside each anonymous answer, so a member of the

@@ -9,6 +9,7 @@ import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -1248,6 +1249,44 @@ void main() {
       expect(item.poll!.myAnswer, isNull);
       expect(pollOf(bob, 3).myAnswer, const ChatPollAnswer(choices: [1]));
       expect(pollOf(carol, 4).counts, [0, 2, 0]);
+    });
+
+    test('an event is a poll that names who is coming (#5639)', () async {
+      final alice = quark.client(keys(), crypto);
+      await alice.open();
+      await alice.sendPlan(
+        ChatPlan(
+          eventId: 14,
+          title: 'Picnic',
+          start: DateTime.utc(2026, 11, 8, 21),
+          end: DateTime.utc(2026, 11, 8, 23),
+        ),
+      );
+      final bob = quark.client(keys(), crypto, userId: 3);
+      await bob.open();
+      final id = only(alice).message.id;
+      expect(quark.polls[id]!.allowChange, isTrue);
+      expect(quark.polls[id]!.anonymous, isFalse);
+
+      await bob.answerPoll(id, const ChatPollAnswer(choices: [1]));
+      await bob.answerPoll(id, const ChatPollAnswer(choices: [0]));
+      await pumpEventQueue();
+
+      final item = ChatController.itemFor(
+        only(alice),
+        (id) => 'user$id',
+        me: 2,
+      );
+      expect(item.body, 'Picnic');
+      expect(item.poll!.prompt, 'Are you coming?');
+      expect(item.poll!.shownQuestions.single.prompt, 'Are you coming?');
+      expect(item.poll!.counts, [1, 0, 0]);
+      expect(item.poll!.plan!.title, 'Picnic');
+      expect(item.poll!.plan!.names, [
+        ['user3'],
+        isEmpty,
+        isEmpty,
+      ]);
     });
 
     test('changing an answer replaces it; a poll without that refuses '

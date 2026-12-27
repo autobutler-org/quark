@@ -11,6 +11,7 @@ import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_pins_controller.dart';
+import 'package:quark/controllers/chat_plans_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_resources_controller.dart';
@@ -20,6 +21,7 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_nicknames.dart';
@@ -27,6 +29,7 @@ import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
+import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_search_entry.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
@@ -298,6 +301,9 @@ class ChatPendingSend {
 ///   never the web app, and never for a message being read. A fetch still
 ///   out when the message is sent is dropped; it never holds the send up.
 ///
+/// - [plans] reads the calendar events the open channel's polls ask about
+///   (#5639), and [postPlan] posts one, where [canPlanEvent].
+///
 /// Every collaborator has a real default; tests pass fakes.
 class ChatController extends ChangeNotifier with SafeNotifier {
   /// Builds the controller. Call [select] with the URL's channel, then
@@ -350,6 +356,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatSearchIndexController? searchIndex,
     ChatChannelPreviewsController? previews,
     ChatPinsController? pins,
+    ChatPlansController? plans,
     ChatResourcesController? resources,
     ChatSystemNoticesController? systemNotices,
     ChatNicknamesController? nicknames,
@@ -472,6 +479,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         unreadMentions ?? ChatUnreadMentionsController(unread: _unread);
     _previews = previews ?? ChatChannelPreviewsController();
     _pins = pins ?? ChatPinsController();
+    this.plans = plans ?? ChatPlansController();
     _resources = resources ?? ChatResourcesController();
     _systemNotices = systemNotices ?? ChatSystemNoticesController(now: _now);
     _wasUnlocked = _isUnlocked();
@@ -481,6 +489,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unreadMentions.addListener(notifyListeners);
     _previews.addListener(notifyListeners);
     _pins.addListener(notifyListeners);
+    this.plans.addListener(notifyListeners);
     _resources.addListener(notifyListeners);
     _systemNotices.addListener(notifyListeners);
     _nicknameSource.addListener(notifyListeners);
@@ -683,6 +692,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Each channel's newest message, opened on this device, for the channel
   /// list (#4675).
   late final ChatChannelPreviewsController _previews;
+
+  /// The calendar events the open channel's polls ask about (#5639).
+  late final ChatPlansController plans;
 
   /// The open channel's shared pinned messages (#5498).
   late final ChatPinsController _pins;
@@ -1051,6 +1063,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             nicknames: _nicknames,
             namesInBody: true,
             labelOf: labelOf,
+            planItemOf: plans.itemFor,
           );
   }
 
@@ -1318,6 +1331,23 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       selectedPermissions.contains(ChatPermission.sendMessages) &&
       !isWaitingForKey;
 
+  /// Whether an event can be planned in the open channel (#5639): a poll can
+  /// be posted, this account has Calendar, and every account reads the
+  /// channel, because every account sees the event in Calendar. Never in an
+  /// anonymous channel, where the event would name who planned it.
+  bool get canPlanEvent {
+    final channel = _selected;
+    return canPostPoll &&
+        plans.hasCalendar &&
+        channel != null &&
+        !channel.isDirect &&
+        !channel.anonymous &&
+        _members.any(
+          (m) =>
+              m.builtin && m.permissions.contains(ChatPermission.readMessages),
+        );
+  }
+
   /// Whether the signed-in member may pin or unpin messages in the open
   /// channel (#5498): any Member, Moderator, or Owner who reads the channel.
   bool get canPinSelected =>
@@ -1551,6 +1581,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           me: me,
           nicknames: _nicknames,
           labelOf: labelOf,
+          planItemOf: plans.itemFor,
           isSaved: messages.isSaved,
           isPinned: _pins.isPinned,
           hasReminder: (id) => _reminders.hasReminder(channel.id, id),
@@ -3115,6 +3146,21 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       }) ??
       false;
 
+  /// Posts the poll that asks who is coming to [event] in the open channel,
+  /// through [isSaving] and [saveError]. False when it wasn't posted, the
+  /// channel no longer being one [canPlanEvent] allows included.
+  Future<bool> postPlan(CalendarEvent event) async =>
+      await _save(() async {
+        final messages = _messages;
+        if (messages == null || !canPlanEvent) {
+          throw StateError('no channel to plan in');
+        }
+        await messages.sendPlan(ChatPlan.of(event));
+        _postedAt[messages.channelId] = _now();
+        return true;
+      }) ??
+      false;
+
   /// Creates channel [name] with [topic], owned by this account, sets up its
   /// first key, and lists it. The Quark makes every channel private;
   /// `everyone` then gets the set [audience] gives it, if any, signed like any
@@ -3506,7 +3552,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// which messages are on this account's saved list (#3562). [nicknames] name
   /// people in a system line and in a quote, and with [namesInBody], for a
   /// message shown without its mentions marked, in the text too. [labelOf] is
-  /// the author's label in the chat (#5386).
+  /// the author's label in the chat (#5386). [planItemOf] says how the event a
+  /// poll asks about stands (#5639).
   static ChatMessageItem itemFor(
     ChatTimelineEntry entry,
     String Function(int userId) nameOf, {
@@ -3521,6 +3568,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatNicknames nicknames = ChatNicknames.none,
     bool namesInBody = false,
     String? Function(int userId)? labelOf,
+    ChatPlanItem Function(ChatPlan plan)? planItemOf,
   }) => switch (entry) {
     ChatTimelineMessage(
       :final message,
@@ -3577,7 +3625,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             : null,
         poll: question == null
             ? null
-            : ChatMessagesController.pollItemFor(entry, me: me, now: now),
+            : ChatMessagesController.pollItemFor(
+                entry,
+                me: me,
+                now: now,
+                planItemOf: planItemOf,
+                nameOf: nameOf,
+              ),
         branch: _branchItemFor(
           message.branch,
           mentionsMe: mentionsMeIn?.call(message.id) ?? false,
@@ -3753,6 +3807,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unreadMentions.dispose();
     _previews.dispose();
     _pins.dispose();
+    plans.dispose();
     _resources.dispose();
     _systemNotices.dispose();
     _nicknameSource.removeListener(notifyListeners);
@@ -4090,11 +4145,20 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   void _onMessagesChanged() {
+    _showPlans();
     _saveForSearch();
     _checkSaved();
     _markRead();
     notifyListeners();
   }
+
+  /// Reads the calendar events the loaded polls ask about (#5639).
+  void _showPlans() => plans.show({
+    for (final entry
+        in _messages?.entries.whereType<ChatTimelineMessage>() ??
+            const <ChatTimelineMessage>[])
+      ?entry.question?.plan?.eventId,
+  });
 
   /// Moves the open channel's read marker to its newest loaded message while
   /// that message is the one in view. [ChatUnreadController] sends each
@@ -4223,6 +4287,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           notifyListeners();
         }
         return;
+      case 'calendar_changed':
+        unawaited(plans.refresh());
+        return;
       case 'chat_areas_changed':
         unawaited(_loadChannels());
         return;
@@ -4241,6 +4308,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         // (#2763), and saved ones (#2429).
         _checkTried = false;
         unawaited(refresh());
+        unawaited(plans.refresh());
         return;
       default:
         return;

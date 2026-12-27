@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:quark/models/chat_plan.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A poll message's settings and state as the Quark stores them (#3893),
@@ -186,6 +187,10 @@ final class ChatOpenPollAnswer {
 /// `{"q1":[0,2]}` for choices, `{"q1":"text"}` for text, `{"q1":3}` for a
 /// number or a rating, and `{"q1":"2026-11-04"}` for a date
 /// ([encodeAnswer], [decodeAnswer]).
+///
+/// With a [plan] the poll asks who is coming to a calendar event (#5639), and
+/// the payload carries it as `event`. An app from before that ignores the
+/// field and shows an ordinary poll.
 final class ChatPollQuestion {
   /// Builds a question. [more] are the questions after this one; their own
   /// [more] is not read.
@@ -196,6 +201,7 @@ final class ChatPollQuestion {
     this.options = const [],
     this.scale = ChatPollType.defaultRating,
     this.more = const [],
+    this.plan,
   });
 
   /// The questions from [draft], trimmed, a choice question's blank options
@@ -216,6 +222,15 @@ final class ChatPollQuestion {
     );
   }
 
+  /// The poll that asks who is coming to [plan]'s event.
+  ChatPollQuestion.forPlan(ChatPlan this.plan)
+    : id = 'q1',
+      prompt = plan.title,
+      type = ChatPollType.single,
+      options = ChatPlan.answers,
+      scale = ChatPollType.defaultRating,
+      more = const [];
+
   /// Question [index] of a draft, id `q<index+1>`.
   ChatPollQuestion._from(int index, ChatPollQuestionDraft question)
     : id = 'q${index + 1}',
@@ -227,7 +242,8 @@ final class ChatPollQuestion {
       scale = question.type == ChatPollType.rating
           ? question.scale
           : ChatPollType.defaultRating,
-      more = const [];
+      more = const [],
+      plan = null;
 
   /// The payload's marker and version.
   static const marker = 'poll/1';
@@ -250,6 +266,9 @@ final class ChatPollQuestion {
   /// The questions after the first, in order.
   final List<ChatPollQuestion> more;
 
+  /// The calendar event the poll asks about, or null for an ordinary poll.
+  final ChatPlan? plan;
+
   /// Every question, the first one first.
   List<ChatPollQuestion> get questions => [this, ...more];
 
@@ -266,6 +285,7 @@ final class ChatPollQuestion {
           if (question.type == ChatPollType.rating) 'scale': question.scale,
         },
     ],
+    'event': ?plan?.toJson(),
   });
 
   /// The questions [text] carries, or null when it isn't a poll payload: no
@@ -317,6 +337,9 @@ final class ChatPollQuestion {
         options: first.options,
         scale: first.scale,
         more: List.unmodifiable(questions.skip(1)),
+        plan: questions.length == 1 && first.type == ChatPollType.single
+            ? ChatPlan.parse(json['event'])
+            : null,
       );
     } on Object {
       return null;

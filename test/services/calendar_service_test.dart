@@ -38,6 +38,19 @@ void main() {
     'mine': true,
   };
 
+  test('reads one event, and says when it is gone (#5639)', () async {
+    answer(200, vet);
+    final event = await CalendarService.getEvent(14);
+    expect(requests.single.url.path, '$apiBasePath/calendar/events/14');
+    expect(event.title, 'Vet');
+
+    answer(404, {'error': 'not found'});
+    await expectLater(
+      CalendarService.getEvent(14),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
+    );
+  });
+
   test('lists a range as UTC and reads the events', () async {
     answer(200, {
       'events': [vet],

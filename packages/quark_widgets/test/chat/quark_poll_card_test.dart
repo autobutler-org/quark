@@ -347,4 +347,105 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('poll_close_m1')));
     expect(closed, ['m1']);
   });
+
+  group('an event (#5639)', () {
+    ChatPollItem planned({bool moved = false, bool canceled = false}) =>
+        ChatPollItem(
+          prompt: 'Are you coming?',
+          options: const ['Coming', 'Maybe', "Can't"],
+          counts: const [2, 0, 1],
+          responseCount: 3,
+          allowChange: true,
+          plan: ChatPlanItem(
+            title: 'Picnic',
+            time: (
+              start: DateTime(2026, 11, 8, 13),
+              end: DateTime(2026, 11, 8, 15),
+              allDay: false,
+            ),
+            location: 'Riverside Park',
+            movedFrom: moved
+                ? (
+                    start: DateTime(2026, 11, 7),
+                    end: DateTime(2026, 11, 8),
+                    allDay: true,
+                  )
+                : null,
+            isCanceled: canceled,
+            names: const [
+              ['ada', 'bob'],
+              [],
+              ['cy'],
+            ],
+          ),
+        );
+
+    testBothViewports('shows when, where, and who is coming', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, _card(planned()), size: size);
+
+      expect(find.text('Event'), findsOneWidget);
+      expect(find.text('Poll'), findsNothing);
+      expect(find.text('Picnic'), findsOneWidget);
+      expect(find.text('Sun, Nov 8, 2026 · 1:00 – 3:00 PM'), findsOneWidget);
+      expect(find.text('Riverside Park'), findsOneWidget);
+      expect(find.text('Coming: ada, bob'), findsOneWidget);
+      expect(find.text("Can't: cy"), findsOneWidget);
+      expect(find.textContaining('Maybe:'), findsNothing);
+      expect(find.byKey(const ValueKey('poll_plan_moved_p1')), findsNothing);
+      expect(find.byKey(const ValueKey('poll_plan_open_p1')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testLargeText('fits when it has moved', (tester, size) async {
+      await pumpAt(tester, _card(planned(moved: true)), size: size);
+      expect(find.text('Moved'), findsOneWidget);
+      expect(find.text('Was Sat, Nov 7, 2026'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a canceled one takes no answers and opens nothing', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: QuarkPollCard(
+            id: 'p1',
+            poll: planned(canceled: true),
+            onAnswer: _answers.add,
+            onOpenPlan: () {},
+          ),
+        ),
+      );
+      expect(find.text('Canceled'), findsOneWidget);
+      expect(find.byKey(const ValueKey('poll_answer_p1')), findsNothing);
+      expect(find.byKey(const ValueKey('poll_plan_open_p1')), findsNothing);
+    });
+
+    testWidgets('opens in the calendar and still answers', (tester) async {
+      var opened = 0;
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: QuarkPollCard(
+            id: 'p1',
+            poll: planned(),
+            onAnswer: _answers.add,
+            onOpenPlan: () => opened++,
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('poll_plan_open_p1')));
+      expect(opened, 1);
+      await tester.tap(find.byKey(const ValueKey('poll_option_p1_0')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('poll_answer_p1')));
+      expect(_answers, [
+        const ChatPollAnswer(choices: [0]),
+      ]);
+    });
+  });
 }

@@ -303,7 +303,10 @@ class ChatChannelPreviewsController extends ChangeNotifier with SafeNotifier {
       return null;
     }
     final question = message.poll == null ? null : ChatPollQuestion.parse(text);
-    if (question != null) return _cut('Poll: ${question.prompt}');
+    if (question != null) {
+      final kind = question.plan == null ? 'Poll' : 'Event';
+      return _cut('$kind: ${question.prompt}');
+    }
     final line = ChatMarkdown.oneLine(text);
     if (line.isNotEmpty) return _cut(line);
     final files = decoded?.attachments ?? const [];

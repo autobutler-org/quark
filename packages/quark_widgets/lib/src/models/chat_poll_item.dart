@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'chat_plan_item.dart';
 import 'chat_poll_answer.dart';
 import 'chat_poll_question_item.dart';
 import 'chat_poll_type.dart';
@@ -29,6 +30,7 @@ class ChatPollItem {
     this.anonymous = false,
     this.resultsAfterClose = false,
     this.resultsVisible = true,
+    this.plan,
   });
 
   /// The first question. A poll with several questions repeats it as
@@ -92,6 +94,10 @@ class ChatPollItem {
   /// draws a placeholder in place of the results.
   final bool resultsVisible;
 
+  /// The calendar event the poll asks who is coming to (#5639), or null for
+  /// an ordinary poll.
+  final ChatPlanItem? plan;
+
   /// The count for the option at [index], zero when [counts] has none.
   int countAt(int index) => index < counts.length ? counts[index] : 0;
 
@@ -133,7 +139,8 @@ class ChatPollItem {
           other.allowChange == allowChange &&
           other.anonymous == anonymous &&
           other.resultsAfterClose == resultsAfterClose &&
-          other.resultsVisible == resultsVisible;
+          other.resultsVisible == resultsVisible &&
+          other.plan == plan;
 
   @override
   int get hashCode => Object.hash(
@@ -153,5 +160,6 @@ class ChatPollItem {
     anonymous,
     resultsAfterClose,
     resultsVisible,
+    plan,
   );
 }

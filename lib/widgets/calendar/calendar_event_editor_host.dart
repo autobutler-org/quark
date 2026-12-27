@@ -37,6 +37,7 @@ class CalendarEventEditorHost extends StatelessWidget {
     this.alerts,
     this.people = const [],
     this.me,
+    this.isPlan = false,
     super.key,
   });
 
@@ -59,6 +60,9 @@ class CalendarEventEditorHost extends StatelessWidget {
 
   /// The signed-in account's username, or null when unknown.
   final String? me;
+
+  /// Whether the form plans an event from a chat channel (#5639).
+  final bool isPlan;
 
   Future<void> _save(BuildContext context) async {
     CalendarSeriesScope? scope;
@@ -153,6 +157,7 @@ class CalendarEventEditorHost extends StatelessWidget {
         },
         draft: editor.draft,
         isNew: editor.isNew,
+        isPlan: isPlan,
         isOwner: editor.isOwner,
         hasOwner: editor.hasOwner,
         isSaving: editor.isSaving,

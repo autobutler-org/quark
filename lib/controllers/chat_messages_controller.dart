@@ -7,11 +7,13 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
+import 'package:quark/controllers/chat_plans_controller.dart';
 import 'package:quark/models/chat_cached_window.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_attachment_save.dart';
@@ -85,6 +87,8 @@ typedef UploadChatAttachmentFn =
 ///   `chat_poll_answers_changed` with no answer, and the answers are read
 ///   again. `chat_poll_closed` closes it here, and [pollItemFor] tallies one
 ///   on this device.
+/// - [sendPlan] posts the poll that asks who is coming to a calendar event
+///   (#5639).
 /// - A message under a key version this account has no grant of yet is
 ///   [ChatMessageState.waiting], and opens by itself once the grant lands
 ///   (the keys controller notifies).
@@ -747,6 +751,14 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     tooLong: Errors.chatPollTooLong,
   );
 
+  /// Posts a poll that asks who is coming to [plan]'s event (#5639). It names
+  /// who answered, and an answer can be changed. Throws like [send].
+  Future<void> sendPlan(ChatPlan plan) => _post(
+    _plaintext(ChatPollQuestion.forPlan(plan).toPayload()),
+    poll: const ChatPoll(allowChange: true),
+    tooLong: Errors.chatPollTooLong,
+  );
+
   Future<void> _post(
     Uint8List plaintext, {
     required String tooLong,
@@ -1110,12 +1122,19 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   /// ratings, and account [me]'s own. Its results are visible unless it
   /// shows them after it closes, is still open at [now], and [me] isn't its
   /// author. Call it only for an entry with a [ChatTimelineMessage.question].
+  ///
+  /// A poll about a calendar event (#5639) carries the event as [planItemOf]
+  /// says it stands, or as it was planned without one, and who picked what by
+  /// [nameOf].
   static ChatPollItem pollItemFor(
     ChatTimelineMessage entry, {
     int? me,
     DateTime? now,
+    ChatPlanItem Function(ChatPlan plan)? planItemOf,
+    String Function(int userId)? nameOf,
   }) {
     final root = entry.question!;
+    final plan = root.plan;
     final poll = entry.message.poll!;
     final isClosed = poll.isClosedAt(now ?? DateTime.now());
     final questions = root.questions;
@@ -1142,14 +1161,14 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     final items = [for (final tally in tallies) tally.item];
     final first = items.first;
     return ChatPollItem(
-      prompt: first.prompt,
+      prompt: plan == null ? first.prompt : ChatPlan.prompt,
       type: first.type,
       options: first.options,
       counts: first.counts,
       textAnswers: first.textAnswers,
       scale: first.scale,
       ratingCounts: first.ratingCounts,
-      questions: items,
+      questions: plan == null ? items : const [],
       responseCount: responses,
       myAnswer: mine,
       isClosed: isClosed,
@@ -1161,8 +1180,39 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           !poll.resultsAfterClose ||
           isClosed ||
           (me != null && entry.message.authorId == me),
+      plan: plan == null
+          ? null
+          : _planItem(
+              (planItemOf ?? ChatPlansController.plannedItem)(plan),
+              entry,
+              nameOf,
+            ),
     );
   }
+
+  /// [item] with who picked each of [entry]'s options.
+  static ChatPlanItem _planItem(
+    ChatPlanItem item,
+    ChatTimelineMessage entry,
+    String Function(int userId)? nameOf,
+  ) => ChatPlanItem(
+    title: item.title,
+    time: item.time,
+    location: item.location,
+    movedFrom: item.movedFrom,
+    isCanceled: item.isCanceled,
+    names: [
+      if (nameOf != null)
+        for (var option = 0; option < entry.question!.options.length; option++)
+          [
+            for (final ChatOpenPollAnswer(:response, :answer)
+                in entry.pollAnswers)
+              if (response.userId case final userId?
+                  when answer?.choices.contains(option) ?? false)
+                nameOf(userId),
+          ],
+    ],
+  );
 
   /// Replaces the text of this account's message [messageId] with [text],
   /// encrypted afresh under the channel's current key (#2426). The files it
