@@ -22,7 +22,8 @@ down (`Media/Movies`, or the account's own `users/<name>/Movies`), with `Heist (
 - The page opens on its **Movies** tab, at `/videos/movies`.
 - There is one tile per film, in title order: **Heist** with **2019** under it and the `poster.jpg` as its
   picture, and **The Matrix** with **1999**, whose picture is a frame of the video.
-- A tile opens the film in the video viewer; closing the viewer comes back to `/videos/movies`.
+- A tile opens the film in the video viewer; closing the viewer comes back to `/videos/movies` at the same scroll
+  position, with how far the film was watched (#5728).
 
 **Notes:**
 

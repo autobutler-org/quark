@@ -87,6 +87,16 @@ void main() {
       expect(controller.hasMore, isFalse);
       expect(calls[1].offset, 2);
       expect(calls[1].seed, 98765);
+
+      // #5728: a refresh keeps what was loaded, in the order it was in.
+      await controller.refresh();
+      expect(controller.tracks.map((t) => t.track.title), [
+        'Alpha',
+        'Beta',
+        'Gamma',
+      ]);
+      expect(calls[2], (offset: 0, limit: 2, seed: 98765));
+      expect(calls[3].offset, 2);
     },
   );
 

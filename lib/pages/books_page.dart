@@ -19,6 +19,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/book_offline_text.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/widgets/books/add_to_collection_sheet.dart';
@@ -281,7 +282,8 @@ class _BooksPageState extends State<BooksPage>
     }
     final book = _controller.bookFor(item);
     if (book != null) {
-      context.go(
+      openFilePage(
+        GoRouter.of(context),
         book.isText
             ? AppRoutes.bookReaderPath(
                 book.path,
@@ -304,7 +306,8 @@ class _BooksPageState extends State<BooksPage>
     }
     final finished = _insights.finishedEntryFor(item);
     if (finished == null) return;
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         finished.relPath,
         serial: finished.deviceSerial,
@@ -585,7 +588,8 @@ class _BooksPageState extends State<BooksPage>
     final marked = _notes.bookFor(item);
     if (marked == null) return;
     final from = AppRoutes.booksTab(BooksTab.notes);
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       marked.isPdf
           ? AppRoutes.viewFilePath(
               marked.relPath,

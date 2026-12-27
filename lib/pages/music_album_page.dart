@@ -8,6 +8,7 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
 import 'package:quark/widgets/music/classical_album_track_list.dart';
@@ -67,7 +68,8 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
         id: widget.albumKey,
       ),
     );
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         track.relPath,
         serial: track.serial,
@@ -89,7 +91,8 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
         id: first.workKey,
       ),
     );
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.viewFilePath(
         first.relPath,
         serial: first.serial,

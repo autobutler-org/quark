@@ -21,6 +21,11 @@ import 'package:quark/services/app_settings.dart';
 /// }
 /// ```
 ///
+/// A page opened over this one, a file or a drill-down, leaves this State alive
+/// underneath. Until it closes the timer does nothing, and then the page
+/// refreshes once more, so it shows what changed in there (#5728), unless
+/// [refreshesWhenUncovered] says it finds out by itself.
+///
 /// In the widget tree, use [isInitialLoad] for full-screen spinners and
 /// [isRefreshing] for the in-progress indicator on the refresh button.
 mixin AutoRefreshMixin<T extends StatefulWidget>
@@ -38,6 +43,23 @@ mixin AutoRefreshMixin<T extends StatefulWidget>
   /// A [manualRefresh] was turned away by the guards and still has to run.
   bool _refreshOwed = false;
   Timer? _owedRefreshTimer;
+
+  /// Runs while another page slides over this one or off it.
+  Animation<double>? _coverAnimation;
+  bool _isCovered = false;
+
+  /// A refresh came due under another page, and waits for it to close.
+  bool _refreshMissed = false;
+
+  /// True while another page is over this one, from the moment it starts to
+  /// slide in until it is gone. A dialog or a sheet does not count.
+  bool get isCovered => _isCovered;
+
+  /// Whether to refresh once the page over this one closes. A page that hears
+  /// from what it opens whether anything changed, and refreshes then, says no:
+  /// browsing photos would otherwise reload the library after each one. A
+  /// refresh that came due meanwhile still runs.
+  bool get refreshesWhenUncovered => true;
 
   /// How often to auto-refresh. Reads from [AppSettings.refreshInterval] by
   /// default, and the timer restarts when that changes, as on signing in to
@@ -74,6 +96,10 @@ mixin AutoRefreshMixin<T extends StatefulWidget>
   /// sets another widget's state has to wait for the frame.
   void didChangeRefreshing() {}
 
+  /// Called after the frame in which [isCovered] changed, for a page with more
+  /// to stop or restart than its refreshes.
+  void didChangeCovered() {}
+
   @override
   void initState() {
     super.initState();
@@ -84,7 +110,43 @@ mixin AutoRefreshMixin<T extends StatefulWidget>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (identical(animation, _coverAnimation)) return;
+    _coverAnimation?.removeStatusListener(_onCoverChanged);
+    _coverAnimation = animation?..addStatusListener(_onCoverChanged);
+    _isCovered = !(animation?.isDismissed ?? true);
+  }
+
+  /// The animation tells of every way a page above can close: a pop, and a
+  /// browser's own Back, which completes no `push` future.
+  void _onCoverChanged(AnimationStatus status) {
+    final covered = !status.isDismissed;
+    if (covered == _isCovered) return;
+    _isCovered = covered;
+    // The navigator can report this mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || covered != _isCovered) return;
+      didChangeCovered();
+      if (covered) return;
+      final missed = _refreshMissed;
+      _refreshMissed = false;
+      if (!refreshesWhenUncovered) {
+        if (missed) unawaited(manualRefresh());
+        return;
+      }
+      // The first shows a rename or a delete at once. A reader or a player
+      // saves its place only as it is disposed, which was this frame; the
+      // second is owed, so it runs a second later and shows that too.
+      unawaited(manualRefresh());
+      unawaited(manualRefresh());
+    });
+  }
+
+  @override
   void dispose() {
+    _coverAnimation?.removeStatusListener(_onCoverChanged);
     AppSettings.instance.refreshInterval.removeListener(_startTimer);
     _refreshTimer?.cancel();
     _owedRefreshTimer?.cancel();
@@ -116,14 +178,22 @@ mixin AutoRefreshMixin<T extends StatefulWidget>
     // first, whichever was registered first.
     await Future<void>.value();
     await whenConnectionSettled();
-    if (mounted) unawaited(_triggerRefresh());
+    if (mounted) _refreshUnlessCovered();
   }
 
   void _startTimer() {
     _refreshTimer?.cancel();
     final interval = refreshInterval;
     if (interval == null || interval == Duration.zero) return;
-    _refreshTimer = Timer.periodic(interval, (_) => _triggerRefresh());
+    _refreshTimer = Timer.periodic(interval, (_) => _refreshUnlessCovered());
+  }
+
+  void _refreshUnlessCovered() {
+    if (_isCovered) {
+      _refreshMissed = true;
+    } else {
+      unawaited(_triggerRefresh());
+    }
   }
 
   Future<void> _triggerRefresh({bool initial = false, bool owe = false}) async {

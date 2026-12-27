@@ -7,6 +7,7 @@ import 'package:quark/router.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart' show showMessage;
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/rename_author_dialog.dart';
@@ -79,7 +80,8 @@ class _BookGroupPageState extends State<BookGroupPage>
   void _open(BookItem item) {
     final book = _controller.bookFor(item);
     if (book == null) return;
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       book.isAudiobook
           ? AppRoutes.audiobookPath(
               book.path,
@@ -138,7 +140,8 @@ class _BookGroupPageState extends State<BookGroupPage>
   ) async {
     try {
       await _controller.undoRename(done);
-      final here = router.routerDelegate.currentConfiguration.uri.toString();
+      // Not when a book is open over it.
+      final here = router.state.uri.toString();
       if (here == AppRoutes.bookAuthor(to)) router.go(_here);
     } catch (e) {
       if (messenger.mounted) {

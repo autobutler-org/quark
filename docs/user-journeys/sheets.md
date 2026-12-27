@@ -33,7 +33,8 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 - Spreadsheet editor opens (`SpreadsheetEditorPage`) with the file contents loaded.
 - URL updates to `/sheets/<path-to-file>?from=/sheets`.
 - The editor's back arrow, or a system back, returns to the Sheets list. A spreadsheet opened from Files returns to
-  its folder, as a deep link does (#2403).
+  its folder, as a deep link does (#2403). The list keeps its search and scroll position, and shows what changed: a
+  new spreadsheet, a new name (#5728).
 
 ---
 

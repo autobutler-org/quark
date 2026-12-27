@@ -703,6 +703,11 @@ violation. Decouple it with the `page-decoupler` agent instead of patching aroun
   - Implement `Future<void> refresh()` with the data-fetching logic.
   - Do NOT override `initState` for initial data loads — the mixin calls `refresh()` on startup automatically.
   - Use `manualRefresh()` for button/pull-to-refresh wiring.
+  - A page stays alive under a file opened from it. The mixin stops its timer while it `isCovered` and refreshes it
+    when it is back (#5728), so do not refresh from `openFilePage`'s future. A page that hears whether what it
+    opened changed anything, as Photos does, overrides `refreshesWhenUncovered` to false. Override
+    `didChangeCovered` for anything else to stop or restart, and keep every loaded page of a paged list on a refresh
+    (`reloadPages`).
 - **An app bar's refresh is a slot, never an action.** Pass `onRefresh: manualRefresh` and
   `isRefreshing: isRefreshing` to `QuarkAppBar` or `QuarkPageScaffold` and the button lands beside the brand
   button, where Files has always kept it (#2254). A refresh button in `actions:` fails

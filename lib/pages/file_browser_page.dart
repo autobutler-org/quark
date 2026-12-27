@@ -117,7 +117,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   // FAB visibility — hidden when the user scrolls down, restored on scroll up.
   bool _fabVisible = true;
   double _lastScrollOffset = 0.0;
-  Animation<double>? _coveredAnimation;
 
   /// Sentinel for "no listing has been issued yet". Deliberately never
   /// completes: a pre-resolved empty list here reads as a loaded, empty folder,
@@ -799,30 +798,16 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   List<String>? _serialsForActiveDevices() =>
       FileBrowserController.serialFilter(_allDevices, _activeDevicePaths);
 
+  /// Every viewer and editor opens as a route on top of this page, and the
+  /// scroll listener — the only thing that flips [_fabVisible] — cannot fire
+  /// while that route is up (#1811).
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Every viewer and editor opens as a route on top of this page, and the
-    // scroll listener — the only thing that flips [_fabVisible] — cannot fire
-    // while that route is up. secondaryAnimation is the notification that this
-    // page has been covered and uncovered again (#1811).
-    final covered = ModalRoute.of(context)?.secondaryAnimation;
-    if (identical(covered, _coveredAnimation)) {
-      return;
-    }
-    _coveredAnimation?.removeStatusListener(_onCoveredChanged);
-    _coveredAnimation = covered?..addStatusListener(_onCoveredChanged);
-  }
-
-  void _onCoveredChanged(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed) {
-      _resetFabVisibility();
-    }
+  void didChangeCovered() {
+    if (!isCovered) _resetFabVisibility();
   }
 
   @override
   void dispose() {
-    _coveredAnimation?.removeStatusListener(_onCoveredChanged);
     _events.dispose();
     _tagEventSub?.cancel();
     _fileTags.dispose();
@@ -2125,12 +2110,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
         )) {
       Router.neglect(context, () => context.go(route, extra: extra));
     } else {
-      unawaited(
-        openFilePage(GoRouter.of(context), route, extra: extra).then((_) {
-          // The file may have been edited, renamed or deleted in there.
-          if (mounted) unawaited(_refreshFileState());
-        }),
-      );
+      unawaited(openFilePage(GoRouter.of(context), route, extra: extra));
     }
   }
 
@@ -2791,7 +2771,11 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                   )
                 : DropTarget(
                     key: _dropRegionKey,
-                    enable: kIsWeb && !_isSearchMode && !_isUploading,
+                    enable:
+                        kIsWeb &&
+                        !_isSearchMode &&
+                        !_isUploading &&
+                        (ModalRoute.isCurrentOf(context) ?? true),
                     onDragEntered: (_) {
                       if (!mounted) {
                         return;

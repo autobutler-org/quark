@@ -15,6 +15,7 @@ import 'package:quark/widgets/slides/toolbar/slide_toolbar_actions.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/close_file.dart';
 import '../support/tap_target_guidelines.dart' as tap;
 import '../support/text_scale.dart';
 
@@ -147,10 +148,7 @@ void main() {
 
       await tester.tap(find.text('Pitch'));
       await tester.pumpAndSettle();
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/slides/talks/Pitch.qslide',
-      );
+      expect(router.state.uri.toString(), '/slides/talks/Pitch.qslide');
       expect(find.text('editor talks/Pitch.qslide'), findsOneWidget);
     });
   }
@@ -177,10 +175,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(created, ['Pitch']);
-    expect(
-      router.routerDelegate.currentConfiguration.uri.toString(),
-      '/slides/home/ann/Pitch.qslide',
-    );
+    expect(router.state.uri.toString(), '/slides/home/ann/Pitch.qslide');
   });
 
   testWidgets('a failed listing says so and retries', (tester) async {
@@ -255,10 +250,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(imports, ['import home/ann/Talk.pptx']);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/slides/home/ann/Talk.qslide',
-      );
+      expect(router.state.uri.toString(), '/slides/home/ann/Talk.qslide');
     });
 
     testWidgets('from this device uploads, imports, shows what was left out '
@@ -297,7 +289,7 @@ void main() {
       expect(find.text('Slides 2 and 5'), findsOneWidget);
       expect(find.text('Whole presentation'), findsOneWidget);
       expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
+        router.state.uri.toString(),
         '/slides',
         reason: 'the summary comes before the presentation opens',
       );
@@ -306,10 +298,7 @@ void main() {
         find.byKey(const ValueKey('slides_import_summary_open')),
       );
       await tester.pumpAndSettle();
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/slides/home/ann/Talk.qslide',
-      );
+      expect(router.state.uri.toString(), '/slides/home/ann/Talk.qslide');
     });
 
     testWidgets('shows progress while the Quark imports', (tester) async {
@@ -360,10 +349,7 @@ void main() {
         findsNothing,
       );
       expect(find.text(Errors.unreadablePowerPoint), findsOneWidget);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/slides',
-      );
+      expect(router.state.uri.toString(), '/slides');
     });
 
     testWidgets('canceling either picker imports nothing', (tester) async {
@@ -444,10 +430,7 @@ void main() {
       await tester.tap(find.text('Create'));
       await tester.pumpAndSettle();
       expect(created, ['Pitch']);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/slides/home/ann/Pitch.qslide',
-      );
+      expect(router.state.uri.toString(), '/slides/home/ann/Pitch.qslide');
     });
 
     testWidgets('a row shows its folder and when it changed', (tester) async {
@@ -530,4 +513,29 @@ void main() {
       },
     );
   });
+
+  // #5728: closing the presentation rebuilt the page with its search gone.
+  testWidgets(
+    'closing a presentation keeps the search and shows its new name',
+    (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      listing = [_node('Pitch.qslide'), _node('Roadmap.qslide')];
+      final router = await visit(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('slides_search')),
+        'road',
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('Roadmap'));
+      await tester.pumpAndSettle();
+      expect(find.text('editor Roadmap.qslide'), findsOneWidget);
+      listing = [_node('Pitch.qslide'), _node('Roads.qslide')];
+
+      await closeFile(tester, router);
+      expect(router.state.uri.toString(), AppRoutes.slides);
+      expect(find.text('road'), findsOneWidget);
+      expect(find.text('Roads'), findsOneWidget);
+      expect(find.text('Pitch'), findsNothing);
+    },
+  );
 }

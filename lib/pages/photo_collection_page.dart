@@ -71,6 +71,10 @@ class _PhotoCollectionPageState extends State<PhotoCollectionPage>
     }
   }
 
+  /// The viewer says when it changed something.
+  @override
+  bool get refreshesWhenUncovered => false;
+
   @override
   Future<void> refresh() {
     if (_controller.isPrivate && _controller.isLocked) {

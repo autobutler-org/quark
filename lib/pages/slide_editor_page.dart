@@ -216,7 +216,8 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
     unawaited(_controller.save());
     final presentation = _controller.presentation;
     if (presentation == null) return;
-    context.go(
+    replaceFilePage(
+      GoRouter.of(context),
       AppRoutes.slidePresent(
         widget.filePath,
         serial: widget.deviceSerial,

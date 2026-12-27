@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/google_drive_import_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -102,7 +103,8 @@ class _GoogleDriveImportPageState extends State<GoogleDriveImportPage>
               onCancelJob: _controller.cancelJob,
               onOpenDestinationFolder: (serial, relPath) =>
                   context.go(AppRoutes.filesPath(relPath, serial: serial)),
-              onOpenReportFile: (serial, reportPath) => context.go(
+              onOpenReportFile: (serial, reportPath) => openFilePage(
+                GoRouter.of(context),
                 AppRoutes.viewFilePath(reportPath, serial: serial),
               ),
             ),

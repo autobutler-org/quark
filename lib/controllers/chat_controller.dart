@@ -735,6 +735,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   bool _isBranchAtBottom = false;
   bool _isLoadingOlder = false;
   bool _isAtBottom = false;
+  bool _isOnScreen = true;
   bool _isSearching = false;
   String _searchQuery = '';
 
@@ -1875,6 +1876,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   void setAtBottom(bool isAtBottom) {
     if (isAtBottom == _isAtBottom) return;
     _isAtBottom = isAtBottom;
+    _markRead();
+  }
+
+  /// Records whether the page is on screen, rather than under a file opened
+  /// from it. What arrives in between stays unread until it is back (#5728).
+  void setOnScreen(bool isOnScreen) {
+    _isOnScreen = isOnScreen;
     _markRead();
   }
 
@@ -4095,6 +4103,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final messages = _messages;
     final newest = messages?.newestMessageId;
     if (!_isAtBottom ||
+        !_isOnScreen ||
         messages == null ||
         newest == null ||
         isLocked ||

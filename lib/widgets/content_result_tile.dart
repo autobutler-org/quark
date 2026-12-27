@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/content_search_service.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/doc_sheet_tile.dart';
 
 /// One full-text search hit in the docs, sheets or slides list, drawn as the same
@@ -67,7 +70,9 @@ class ContentResultTile extends StatelessWidget {
           result,
           from: GoRouterState.of(context).matchedLocation,
         );
-        if (route != null) context.go(route);
+        if (route != null) {
+          unawaited(openFilePage(GoRouter.of(context), route));
+        }
       },
     );
   }

@@ -7,6 +7,7 @@ import 'package:quark/utils/document_properties_files.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/utils/workbook_viewer_files.dart';
 import 'package:quark/widgets/document_properties_sheet.dart';
@@ -80,7 +81,8 @@ class _WorkbookViewerPageState extends State<WorkbookViewerPage> {
       embedded!.onSelectFilePath!(path, widget.deviceSerial);
       return;
     }
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       AppRoutes.sheetFile(
         path,
         serial: widget.deviceSerial,

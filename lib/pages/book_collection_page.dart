@@ -6,6 +6,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/books/book_collection_header.dart';
 import 'package:quark/widgets/books/book_collection_name_dialog.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
@@ -74,7 +75,8 @@ class _BookCollectionPageState extends State<BookCollectionPage>
     final book = _controller.bookFor(item);
     if (book == null) return;
     final from = AppRoutes.bookCollection(widget.id);
-    context.go(
+    openFilePage(
+      GoRouter.of(context),
       book.isAudiobook
           ? AppRoutes.audiobookPath(
               book.path,

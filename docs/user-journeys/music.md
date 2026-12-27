@@ -43,7 +43,8 @@ keyed `music_track_<path>`.
 **Expected result:**
 
 - The song opens in the audio player at its `/view/<path>` URL (JN-FB-043), on the drive it is on.
-- Closing the player returns to the Music page it was opened from.
+- Closing the player returns to the Music page it was opened from, where it was left: the search, scroll position and
+  loaded songs are kept (#5728).
 
 **Notes:** The viewer's URL carries `?from=` the Music URL, and `?serial=` for a song on an attached drive. The
 songs after it in the list it was tapped in play next (JN-MU-010).

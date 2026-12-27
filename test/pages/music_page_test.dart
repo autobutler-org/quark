@@ -24,6 +24,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/close_file.dart';
 import '../support/tap_target_guidelines.dart' as tap;
 
 const _soWhat = MusicTrack(
@@ -215,7 +216,7 @@ void main() {
     return router;
   }
 
-  String at(GoRouter r) => r.routerDelegate.currentConfiguration.uri.toString();
+  String at(GoRouter r) => r.state.uri.toString();
 
   for (final (name, size) in [
     ('narrow', tap.narrowViewport),
@@ -472,4 +473,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  // #5728: closing the song rebuilt the page with its search gone.
+  testWidgets('closing a song uncovers the same list, with what is new', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    final router = await visit(tester, AppRoutes.music);
+    final page = tester.state(find.byType(MusicPage));
+    await tester.tap(find.text('Paranoid'));
+    await tester.pumpAndSettle();
+    expect(at(router), startsWith('/view/Music/Paranoid/'));
+    library = const [_soWhat];
+
+    await closeFile(tester, router);
+    expect(at(router), '/music/songs');
+    expect(tester.state(find.byType(MusicPage)), same(page));
+    expect(find.text('So What'), findsOneWidget);
+    expect(find.text('Paranoid'), findsNothing);
+  });
 }

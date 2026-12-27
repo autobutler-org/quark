@@ -142,10 +142,7 @@ void main() {
         find.byKey(const ValueKey('music_playlist_name_submit')),
       );
       await tester.pumpAndSettle();
-      expect(
-        router.routerDelegate.currentConfiguration.uri.path,
-        AppRoutes.musicPlaylist('Highway Hits'),
-      );
+      expect(router.state.uri.path, AppRoutes.musicPlaylist('Highway Hits'));
       expect(tester.takeException(), isNull);
     },
   );
@@ -161,10 +158,7 @@ void main() {
 
     expect(queue.current?.title, 'So What');
     expect(queue.upcoming().map((t) => t.title), ['Blue in Green']);
-    expect(
-      router.routerDelegate.currentConfiguration.uri.path,
-      '/view/shared/a.flac',
-    );
+    expect(router.state.uri.path, '/view/shared/a.flac');
     expect(tester.takeException(), isNull);
   });
 
@@ -181,10 +175,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      router.routerDelegate.currentConfiguration.uri.path,
-      AppRoutes.musicTab(MusicTab.playlists),
-    );
+    expect(router.state.uri.path, AppRoutes.musicTab(MusicTab.playlists));
     expect(find.text('playlists tab'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

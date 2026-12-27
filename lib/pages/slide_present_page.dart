@@ -7,6 +7,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/previews_service.dart';
 import 'package:quark/services/slides_service.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/presentation_viewer_files.dart';
 import 'package:quark/widgets/slides/present/slide_present_body.dart';
 import 'package:quark/widgets/slides/present/slide_present_shortcuts.dart';
@@ -86,7 +87,8 @@ class _SlidePresentPageState extends State<SlidePresentPage> {
   Future<void> _exit() async {
     await _controller.leaveFullscreen();
     if (!mounted) return;
-    context.go(
+    replaceFilePage(
+      GoRouter.of(context),
       opensInPresentationViewer(widget.filePath)
           ? AppRoutes.presentationViewerPath(
               widget.filePath,

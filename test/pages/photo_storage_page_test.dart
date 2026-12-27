@@ -1,13 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/photo_storage_controller.dart';
 import 'package:quark/models/paginated_photos_response.dart' as api;
 import 'package:quark/models/photo_storage_usage.dart';
 import 'package:quark/pages/photo_storage_page.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/close_file.dart';
+import '../support/fake_thumbnail_store.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
 /// #4189: the storage view shows the totals and the biggest items, asks
@@ -21,6 +26,7 @@ void main() {
     bool deleteFails = false,
     Object? loadError,
     VoidCallback? onLoad,
+    void Function(GoRouter router, void Function(String name) delete)? onRouter,
   }) async {
     final library = <api.PhotoItem>[
       const api.PhotoItem(
@@ -72,12 +78,58 @@ void main() {
     );
     addTearDown(controller.dispose);
     setViewport(tester, size);
-    await tester.pumpWidget(
-      MaterialApp(home: PhotoStoragePage(controller: controller)),
+    final router = GoRouter(
+      initialLocation: AppRoutes.photoStorage,
+      routes: [
+        GoRoute(
+          path: AppRoutes.photoStorage,
+          builder: (_, _) => PhotoStoragePage(controller: controller),
+        ),
+        GoRoute(
+          path: '${AppRoutes.viewFile}/:path(.*)',
+          builder: (_, state) => Text('viewer ${state.pathParameters['path']}'),
+        ),
+      ],
     );
+    addTearDown(router.dispose);
+    onRouter?.call(
+      router,
+      (name) => library.removeWhere((p) => p.fileName == name),
+    );
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.pump();
     await tester.pump();
   }
+
+  // #5728: closing the photo rebuilt the page with nothing marked.
+  testWidgets('closing an item uncovers the same page, without what went', (
+    tester,
+  ) async {
+    ThumbnailCacheManager.instance = FakeThumbnailStore((_) => throw 'none');
+    late final GoRouter router;
+    late final void Function(String name) delete;
+    await pumpPage(
+      tester,
+      onRouter: (r, d) {
+        router = r;
+        delete = d;
+      },
+    );
+    final page = tester.state(find.byType(PhotoStoragePage));
+    await tester.tap(find.text('party.mp4'));
+    await tester.pumpAndSettle();
+    expect(
+      router.state.uri.toString(),
+      '/view/Camera/party.mp4?from=/photos/storage',
+    );
+    delete('party.mp4');
+
+    await closeFile(tester, router);
+    expect(router.state.uri.toString(), AppRoutes.photoStorage);
+    expect(tester.state(find.byType(PhotoStoragePage)), same(page));
+    expect(find.text('party.mp4'), findsNothing);
+    expect(find.text('beach.jpg'), findsOneWidget);
+  });
 
   for (final size in const [Size(360, 640), Size(1280, 800)]) {
     testWidgets('shows the totals, the trash and the biggest items at $size', (

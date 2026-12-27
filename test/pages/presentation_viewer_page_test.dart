@@ -149,8 +149,7 @@ void main() {
     return router;
   }
 
-  String location(GoRouter router) =>
-      router.routeInformationProvider.value.uri.toString();
+  String location(GoRouter router) => router.state.uri.toString();
 
   final presentButton = find.byKey(
     const ValueKey('presentation_viewer_present'),

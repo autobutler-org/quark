@@ -122,7 +122,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('book_tile_wizard.epub')));
       await tester.pumpAndSettle();
       expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
+        router.state.uri.toString(),
         AppRoutes.viewFilePath(
           'wizard.epub',
           from: AppRoutes.bookSeries('Earthsea'),
@@ -156,8 +156,7 @@ void main() {
         authors: ['Le Guin, Ursula'],
       ),
     ];
-    String here(GoRouter router) =>
-        router.routerDelegate.currentConfiguration.uri.toString();
+    String here(GoRouter router) => router.state.uri.toString();
 
     Future<void> type(WidgetTester tester, String name) async {
       await tester.tap(find.byKey(const ValueKey('book_group_rename')));

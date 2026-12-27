@@ -163,10 +163,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(calls, ['delete 3']);
-    expect(
-      router.routerDelegate.currentConfiguration.uri.toString(),
-      '/books/collections',
-    );
+    expect(router.state.uri.toString(), '/books/collections');
   });
 
   testWidgets('a collection deleted elsewhere says so', (tester) async {

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/chat_admin_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_admin.dart';
 import 'package:quark/models/chat_channel.dart';
@@ -27,6 +28,7 @@ import 'package:quark/widgets/chat/chat_branch_pane.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/close_file.dart';
 import '../support/fake_chat.dart';
 import '../support/fake_chat_alerts.dart';
 import '../support/fake_chat_emoji.dart';
@@ -88,7 +90,7 @@ void main() {
     return (r, fake);
   }
 
-  String at(GoRouter r) => r.routerDelegate.currentConfiguration.uri.toString();
+  String at(GoRouter r) => r.state.uri.toString();
 
   const field = ValueKey('message_composer_field');
 
@@ -1938,6 +1940,17 @@ void main() {
     expect(at(r), '/sheets/Lunch.qsheet?from=/chat/1');
     expect(find.text('sheet editor Lunch.qsheet'), findsOneWidget);
     expect(find.textContaining('Exported to '), findsOneWidget);
+
+    // #5728: the channel under the sheet is not on screen, so its badge
+    // counts, and losing it does not close the sheet.
+    expect(ChatUnreadController.instance.isViewing(1), isFalse);
+    chat.controller.select('2');
+    await tester.pumpAndSettle();
+    expect(at(r), '/sheets/Lunch.qsheet?from=/chat/1');
+
+    await closeFile(tester, r);
+    expect(at(r), '/chat/2');
+    expect(ChatUnreadController.instance.isViewing(2), isTrue);
   });
 
   // #4296: a phone offers its photo picker beside the file browser.

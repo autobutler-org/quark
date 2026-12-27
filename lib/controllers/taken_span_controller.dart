@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/photos_controller.dart' show LoadedPhoto;
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/reload_pages.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -110,11 +111,20 @@ class TakenSpanController extends ChangeNotifier with SafeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final page = await _getPhotos(from, to, offset: 0, limit: pageSize);
+      var total = 0;
+      final photos = await reloadPages(
+        loaded: _items.length,
+        pageSize: pageSize,
+        fetch: (offset, limit) async {
+          final page = await _getPhotos(from, to, offset: offset, limit: limit);
+          total = page.total;
+          return page.photos;
+        },
+      );
       _items
         ..clear()
-        ..addAll(page.photos);
-      _total = page.total;
+        ..addAll({for (final p in photos) _id(p): p}.values);
+      _total = total;
       _error = null;
     } catch (e) {
       _error = e;
