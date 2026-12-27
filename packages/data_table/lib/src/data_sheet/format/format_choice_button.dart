@@ -13,17 +13,15 @@ class FormatChoiceButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: choice.label,
-      child: IconButton(
-        key: ValueKey(choice.key),
-        icon: Icon(choice.icon),
-        isSelected: choice.checked,
-        color: choice.checked ? Theme.of(context).colorScheme.primary : null,
-        onPressed: choice.onSelected,
-        iconSize: 20,
-        visualDensity: VisualDensity.compact,
-      ),
+    return IconButton(
+      key: ValueKey(choice.key),
+      tooltip: choice.label,
+      icon: Icon(choice.icon),
+      isSelected: choice.checked,
+      color: choice.checked ? Theme.of(context).colorScheme.primary : null,
+      onPressed: choice.onSelected,
+      iconSize: 20,
+      visualDensity: VisualDensity.compact,
     );
   }
 }

@@ -119,7 +119,9 @@ void main() {
         expect(c.formats, isEmpty);
       });
 
-      testWidgets('every toolbar control has a tooltip', (tester) async {
+      testWidgets('a screen reader can name every toolbar control', (
+        tester,
+      ) async {
         final c = await _pumpFormatBar(tester, size);
         c.selection.setHighlighted(0, 0);
         await tester.pump();
@@ -139,11 +141,8 @@ void main() {
                 'format_clear',
               ];
         for (final key in keys) {
-          expect(
-            find.ancestor(of: _key(key), matching: find.byType(Tooltip)),
-            findsOneWidget,
-            reason: key,
-          );
+          final data = tester.getSemantics(_key(key)).getSemanticsData();
+          expect(data.label + data.tooltip, isNotEmpty, reason: key);
         }
         expect(tester.takeException(), isNull);
       });

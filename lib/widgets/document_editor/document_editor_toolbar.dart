@@ -3,6 +3,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as quill_material;
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The formatting toolbar shown above the document in edit mode.
@@ -90,6 +91,21 @@ class DocumentEditorToolbar extends StatelessWidget {
           ),
         );
 
+    // flutter_quill wraps its on/off buttons in a Tooltip, which leaves the
+    // button itself without a name for a screen reader. The same button with
+    // the tooltip as its own has one (#5741). Untyped for the same reason as
+    // the indent slots; `state` carries what the button shows and runs.
+    Widget Function(dynamic, dynamic) toggle(String label, IconData icon) =>
+        (dynamic _, dynamic state) => QuillToolbarIconButton(
+          tooltip: label,
+          icon: Icon(icon, size: kDefaultIconSize * kDefaultIconButtonFactor),
+          isSelected: state.isToggled as bool,
+          onPressed: state.onPressed as VoidCallback?,
+          iconTheme: baseOptions.iconTheme,
+        );
+    QuillToolbarToggleStyleButtonOptions style(String label, IconData icon) =>
+        QuillToolbarToggleStyleButtonOptions(childBuilder: toggle(label, icon));
+
     return Theme(
       data: toolbarTheme,
       child: Container(
@@ -116,6 +132,27 @@ class DocumentEditorToolbar extends StatelessWidget {
                 toolbarIconAlignment: WrapAlignment.center,
                 buttonOptions: QuillSimpleToolbarButtonOptions(
                   base: baseOptions,
+                  bold: style('Bold', QuarkIcons.format_bold),
+                  italic: style('Italic', QuarkIcons.format_italic),
+                  underLine: style('Underline', QuarkIcons.format_underlined),
+                  strikeThrough: style(
+                    'Strike through',
+                    QuarkIcons.format_strikethrough,
+                  ),
+                  inlineCode: style('Inline code', QuarkIcons.code),
+                  listNumbers: style(
+                    'Numbered list',
+                    QuarkIcons.format_list_numbered,
+                  ),
+                  listBullets: style(
+                    'Bullet list',
+                    QuarkIcons.format_list_bulleted,
+                  ),
+                  toggleCheckList: QuillToolbarToggleCheckListButtonOptions(
+                    childBuilder: toggle('Checked list', QuarkIcons.check_box),
+                  ),
+                  codeBlock: style('Code block', QuarkIcons.code),
+                  quote: style('Quote', QuarkIcons.format_quote),
                   indentIncrease: indentSlot(isIncrease: false),
                   indentDecrease: indentSlot(isIncrease: true),
                   selectHeaderStyleDropdownButton:

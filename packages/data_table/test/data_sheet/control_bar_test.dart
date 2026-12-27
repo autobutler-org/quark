@@ -49,6 +49,19 @@ void main() {
     expect(exports, 1);
   });
 
+  testWidgets('a screen reader can name every button (#5741)', (tester) async {
+    final controller = sheetOf([
+      ['a', 'b'],
+      ['c', 'd'],
+    ]);
+    addTearDown(controller.dispose);
+    controller.selection.setHighlighted(0, 0);
+
+    await pumpBar(tester, controller, onExportXlsx: () {});
+
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+  });
+
   testWidgets('with no selection, row inserts anchor to the sheet edges', (
     tester,
   ) async {
@@ -137,7 +150,7 @@ void main() {
     expect(
       tester
           .widget<IconButton>(
-            find.descendant(
+            find.ancestor(
               of: find.byTooltip('Add column at end'),
               matching: find.byType(IconButton),
             ),
@@ -149,7 +162,7 @@ void main() {
     expect(
       tester
           .widget<IconButton>(
-            find.descendant(
+            find.ancestor(
               of: find.byTooltip('Add row at end'),
               matching: find.byType(IconButton),
             ),
