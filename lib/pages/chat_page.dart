@@ -11,6 +11,7 @@ import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_emoji_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
+import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_keys.dart';
@@ -1053,19 +1054,21 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
-  /// Mutes channel [id]'s alerts, or unmutes them (#2427).
-  Future<void> _toggleMute(int id) async {
-    final mute = !_alerts.isMuted(id);
+  /// Sets which of channel [id]'s messages alert the account (#2427, #5629).
+  Future<void> _setAlertLevel(int id, ChatAlertLevel level) async {
+    if (level == _alerts.levelOf(id)) return;
     try {
-      await _alerts.setMuted(id, mute);
+      await _alerts.setLevel(id, level);
       if (!mounted) return;
-      showMessage(context, mute ? 'Alerts muted' : 'Alerts back on');
+      showMessage(context, switch (level) {
+        ChatAlertLevel.all => 'Alerts on for all messages',
+        ChatAlertLevel.mentions =>
+          'While Quark is open, you get an alert when someone mentions you',
+        ChatAlertLevel.muted => 'Alerts muted',
+      });
     } catch (e) {
       if (!mounted) return;
-      showMessage(
-        context,
-        Errors.message(e, mute ? 'mute alerts' : 'unmute alerts'),
-      );
+      showMessage(context, Errors.message(e, 'change these alerts'));
     }
   }
 
@@ -1860,10 +1863,11 @@ class _ChatPageState extends State<ChatPage>
                                 onAddPeople: channel.isDirect
                                     ? _addPeople
                                     : null,
-                                isMuted: _alerts.isMuted(channel.id),
-                                onToggleMute:
+                                alertLevel: _alerts.levelOf(channel.id),
+                                onAlertLevel:
                                     _alerts.hasLoaded && channel.isMember
-                                    ? () => _toggleMute(channel.id)
+                                    ? (level) =>
+                                          _setAlertLevel(channel.id, level)
                                     : null,
                                 onDelete:
                                     c.canManageSelected && !channel.isDefault

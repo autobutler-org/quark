@@ -40,7 +40,7 @@ sequenceDiagram
 - **Scoped wake secret:** `PUT /api/v1/push/tokens` mints a random per-device wake secret and stores only its SHA-256
   hash in `push_tokens.wake_token_hash`. `NotificationServiceExtension` receives only this wake secret — never the user's
   full session token, chat keys, or vault keys. `GET /api/v1/push/wake-summary` accepts only this wake secret, enforces
-  `AppChat`, `chatDoNotDisturb`, `mutedChatChannels`, and `notificationQuietHours`, and returns only channel/DM display
+  `AppChat`, `chatDoNotDisturb`, `mutedChatChannels`, `mentionsOnlyChatChannels`, and `notificationQuietHours`, and returns only channel/DM display
   labels (never ciphertext). Signing out (`DELETE /api/v1/push/tokens/{deviceId}`) or deleting the account revokes the
   secret immediately.
 - **Zero outbound traffic by default:** Quark never calls the push relay unless at least one iOS device has registered a

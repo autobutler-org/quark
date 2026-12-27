@@ -52,7 +52,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /push/wake-summary": {
 		Summary:     "Fetch a minimal wake notification summary",
-		Description: "Authenticated solely with Authorization: Wake <wakeToken> from PUT /push/tokens (never a full session token). Called directly by the iOS NotificationServiceExtension after an empty APNs wake ping to resolve the newest unread, non-muted chat channel or direct-message label. Never returns encrypted message content.",
+		Description: "Authenticated solely with Authorization: Wake <wakeToken> from PUT /push/tokens (never a full session token). Called directly by the iOS NotificationServiceExtension after an empty APNs wake ping to resolve the newest unread chat channel or direct-message label, leaving out muted and mentions-only channels. Never returns encrypted message content.",
 		Tags:        []string{"push"},
 		Response:    WakeSummaryResult{},
 		Errors:      []int{401, 429, 500},

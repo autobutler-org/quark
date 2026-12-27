@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:quark/controllers/chat_mention_finder.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart'
     show LoadMySettingsFn, UpdateMySettingsFn;
 import 'package:quark/controllers/local_alerts_permission_controller.dart';
+import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/router.dart' show AppRoutes;
@@ -25,21 +27,24 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 /// It listens to the events socket the app already holds open, so an alert
 /// arrives only while the app is running: a closed app gets none, and nothing
 /// goes through a push service. An alert names the channel, or the people in
-/// a direct message, and never the message, which stays encrypted: nothing
-/// here opens one.
+/// a direct message, and never the message, which stays encrypted. Only for a
+/// channel at [ChatAlertLevel.mentions] is a message opened, on this device,
+/// to see whether it mentions the account (#5629).
 ///
 /// A `chat_message_created` event alerts unless
 ///
 /// - the account wrote it, under its pseudonym in an anonymous channel;
 /// - its channel is on screen, or the account has read past it elsewhere;
-/// - its channel is muted, or Do Not Disturb is on;
+/// - [ChatAlertChoices.reasonToAlert] finds no reason: its channel is muted,
+///   Do Not Disturb is on, or the channel alerts on mentions only and the
+///   message has none, or can't be opened;
 /// - it is a reply in a side conversation the account is not involved in,
 ///   which the channel's unread count leaves out too (#4349).
 ///
 /// Messages missed while the socket was down raise none: the unread counts
-/// cover those.
+/// cover those. Neither does an edit, even one that adds a mention.
 ///
-/// Mutes and Do Not Disturb are in the account's own settings, so they hold
+/// Levels and Do Not Disturb are in the account's own settings, so they hold
 /// on every phone it is signed in on. They are read again for each message,
 /// since a change made on another device sends no event, and when they can't
 /// be read there is no alert rather than one the person had turned off.
@@ -61,6 +66,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     Future<bool> Function() loadAsked = ChatAlertsPrefs.asked,
     Future<void> Function() saveAsked = ChatAlertsPrefs.setAsked,
     Future<ChatNicknames> Function() loadNicknames = _appNicknames,
+    ChatMentionFinder? mentions,
     ChatUnreadController? unread,
     Stream<FileEvent> Function() events = _appEvents,
     ValueListenable<String?> Function() session = _appSession,
@@ -81,6 +87,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
        _loadAsked = loadAsked,
        _saveAsked = saveAsked,
        _loadNicknames = loadNicknames,
+       _mentions = mentions ?? ChatMentionFinder(),
        _unread = unread ?? ChatUnreadController.instance,
        _events = events,
        _session = session,
@@ -89,12 +96,6 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
 
   /// The app's one controller.
   static final ChatAlertsController instance = ChatAlertsController();
-
-  /// The key in the account's settings of [doNotDisturb].
-  static const String doNotDisturbKey = 'chatDoNotDisturb';
-
-  /// The key in the account's settings of the muted channels' ids.
-  static const String mutedChannelsKey = 'mutedChatChannels';
 
   /// The first alert id chat uses, above the calendar's and the morning
   /// summary's. Each channel has one, so its newest message replaces the
@@ -115,6 +116,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   final Future<bool> Function() _loadAsked;
   final Future<void> Function() _saveAsked;
   final Future<ChatNicknames> Function() _loadNicknames;
+  final ChatMentionFinder _mentions;
   final ChatUnreadController _unread;
   final Stream<FileEvent> Function() _events;
   final ValueListenable<String?> Function() _session;
@@ -130,8 +132,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   bool _allowed = false;
   bool _asked = false;
   bool _refused = false;
-  bool _doNotDisturb = false;
-  Set<int> _muted = const {};
+  ChatAlertChoices _choices = const ChatAlertChoices();
   bool _hasLoaded = false;
   bool _isSaving = false;
   String? _error;
@@ -159,10 +160,13 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
       !(_permission?.hasAsked ?? false);
 
   /// Whether the account stopped every chat alert.
-  bool get doNotDisturb => _doNotDisturb;
+  bool get doNotDisturb => _choices.doNotDisturb;
 
   /// Whether the account muted channel [channelId]'s alerts.
-  bool isMuted(int channelId) => _muted.contains(channelId);
+  bool isMuted(int channelId) => levelOf(channelId) == ChatAlertLevel.muted;
+
+  /// Which of channel [channelId]'s messages alert the account.
+  ChatAlertLevel levelOf(int channelId) => _choices.levelOf(channelId);
 
   /// Whether the account's choices have been read.
   bool get hasLoaded => _hasLoaded;
@@ -231,16 +235,8 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   }
 
   void _take(Map<String, dynamic> settings) {
-    _doNotDisturb = settings[doNotDisturbKey] == true;
-    _muted = _mutedIn(settings);
+    _choices = ChatAlertChoices.fromSettings(settings);
     _hasLoaded = true;
-  }
-
-  static Set<int> _mutedIn(Map<String, dynamic> settings) {
-    final ids = settings[mutedChannelsKey];
-    return ids is List
-        ? {for (final id in ids.whereType<num>()) id.toInt()}
-        : {};
   }
 
   /// Back in the foreground the person may have changed the phone's
@@ -259,8 +255,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
 
   /// Another account, or none: its choices are not this one's.
   void _onSessionChanged() {
-    _doNotDisturb = false;
-    _muted = const {};
+    _choices = const ChatAlertChoices();
     _hasLoaded = false;
     _error = null;
     notifyListeners();
@@ -295,18 +290,36 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
       _take(settings);
       notifyListeners();
       final channel = channels.where((c) => c.id == channelId).firstOrNull;
-      if (channel == null || _doNotDisturb || isMuted(channelId)) return;
+      if (channel == null) return;
       final me = channel.anonymous ? channel.selfId ?? _userId() : _userId();
       if (authorId == me || _unread.isViewing(channelId)) return;
       final unread = isReply
           ? channel.branchUnreadCount > branchesBefore
           : messageId == null || messageId > channel.lastReadMessageId;
       if (!unread) return;
+      final reason = await _choices.reasonToAlert(
+        channel,
+        mentionsMe: () => _mentions.inEvent(channel, message, _userId()),
+      );
+      if (reason == null) return;
       final nicknames = channel.isDirect
           ? await _loadNicknames()
           : ChatNicknames.none;
+      // Opening a message can take a while, and the person may have opened
+      // the channel, or signed out, in the meantime.
+      if (isDisposed ||
+          token != _sessionToken?.value ||
+          _unread.isViewing(channelId)) {
+        return;
+      }
       await _showAlert(
-        alertFor(channel, me: _userId(), at: _clock(), nicknames: nicknames),
+        alertFor(
+          channel,
+          me: _userId(),
+          at: _clock(),
+          reason: reason,
+          nicknames: nicknames,
+        ),
       );
     } catch (e) {
       debugPrint('[chat_alerts_controller.dart] No alert: $e');
@@ -315,16 +328,21 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
 
   /// The alert for a new message in [channel]: its name, or for a direct
   /// message the other people's as [me] sees them, by nickname, and nothing
-  /// of the message.
+  /// of the message but, for [ChatAlertReason.mention], that it mentions the
+  /// account.
   static LocalAlert alertFor(
     ChatChannel channel, {
     required int? me,
     required DateTime at,
+    ChatAlertReason reason = ChatAlertReason.message,
     ChatNicknames nicknames = ChatNicknames.none,
   }) => LocalAlert(
     id: idBase + channel.id % _idCount,
     at: at,
-    title: 'New message',
+    title: switch (reason) {
+      ChatAlertReason.message => 'New message',
+      ChatAlertReason.mention => 'You were mentioned',
+    },
     body: channel.isDirect
         ? channel.directName(me, nicknames)
         : '#${channel.name}',
@@ -364,53 +382,50 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   /// Stops every chat alert for the account, or lets them through again. The
   /// switch moves at once; a failed save puts it back and sets [error].
   Future<void> setDoNotDisturb(bool on) async {
-    final before = _doNotDisturb;
-    _doNotDisturb = on;
+    final before = _choices;
+    _choices = ChatAlertChoices(
+      doNotDisturb: on,
+      muted: before.muted,
+      mentionsOnly: before.mentionsOnly,
+    );
     _isSaving = true;
     _error = null;
     notifyListeners();
     try {
       _take(
         await _updateMySettings(
-          (current) => _with(current, doNotDisturbKey, on ? true : null),
+          // Left out when off, which is how the Quark spells the default.
+          (current) => {...current, ChatAlertChoices.doNotDisturbKey: true}
+            ..removeWhere(
+              (key, _) => !on && key == ChatAlertChoices.doNotDisturbKey,
+            ),
         ),
       );
     } catch (e) {
-      _doNotDisturb = before;
+      _choices = before;
       _error = Errors.message(e, 'save your settings');
     }
     _isSaving = false;
     notifyListeners();
   }
 
-  /// Mutes channel [channelId]'s alerts for the account, or unmutes them.
-  /// Throws when the Quark can't save it. Ids of channels the account is no
-  /// longer in are dropped along the way, so the list stays short.
-  Future<void> setMuted(int channelId, bool muted) async {
+  /// Sets which of channel [channelId]'s messages alert the account. Throws,
+  /// changing nothing, when the Quark can't be read or can't save it. Ids of
+  /// channels the account is no longer in are dropped along the way.
+  Future<void> setLevel(int channelId, ChatAlertLevel level) async {
     final channels = {for (final c in await _listChannels()) c.id};
     _take(
-      await _updateMySettings((current) {
-        final ids = _mutedIn(current).intersection(channels);
-        muted ? ids.add(channelId) : ids.remove(channelId);
-        return _with(
+      await _updateMySettings(
+        (current) => ChatAlertChoices.withLevel(
           current,
-          mutedChannelsKey,
-          ids.isEmpty ? null : ids.toList(),
-        );
-      }),
+          channelId,
+          level,
+          channels: channels,
+        ),
+      ),
     );
     notifyListeners();
   }
-
-  /// [settings] with [key] set to [value], or without it when null, which is
-  /// how the Quark spells a choice at its default.
-  static Map<String, dynamic> _with(
-    Map<String, dynamic> settings,
-    String key,
-    Object? value,
-  ) =>
-      {...settings, key: ?value}
-        ..removeWhere((k, _) => k == key && value == null);
 
   static ValueListenable<String?> _appSession() =>
       AppSettings.instance.sessionTokenNotifier;

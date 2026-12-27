@@ -231,7 +231,7 @@ func (d *Dispatcher) handleChatMessage(ctx context.Context, changed eventbus.Cha
 			d.logger.Debug("push: load settings failed", "err", err)
 			continue
 		}
-		if settings.Settings.ChatDoNotDisturb || slices.Contains(settings.Settings.MutedChatChannels, changed.ChannelID) {
+		if !settings.Settings.PushesChatChannel(changed.ChannelID) {
 			continue
 		}
 

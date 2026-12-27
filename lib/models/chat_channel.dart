@@ -440,6 +440,27 @@ extension ChatMemberNames on List<ChatMember> {
   /// not among the members.
   String? nameOfUser(int? userId) => accountOf(userId)?.shownName;
 
+  /// Whether [text], a message by [authorId], mentions account [userId]:
+  /// by its name, or as `@everyone` from an author who may use it (#4293).
+  /// Both ids are the ones messages in the channel carry. False when the
+  /// account is not among the members.
+  bool mentions(String text, {required int authorId, required int? userId}) {
+    // Most messages have none, and the names are gathered on every call.
+    if (!text.contains('@')) return false;
+    final name = nameOfUser(userId);
+    return name != null &&
+        ChatMentions.mentions(
+          text,
+          ChatMentions.withEveryone(
+            mentionNames,
+            allowed: userIdsHolding(
+              ChatPermission.mentionEveryone,
+            ).contains(authorId),
+          ),
+          name,
+        );
+  }
+
   /// The id a channel event names account [userId] by: its pseudonym in an
   /// anonymous channel, the id itself elsewhere or when it isn't listed.
   int boundIdOf(int userId) => accountOf(userId)?.pseudonymId ?? userId;

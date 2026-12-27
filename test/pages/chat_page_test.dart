@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/chat_admin_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_admin.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
@@ -3174,11 +3175,9 @@ void main() {
     );
   });
 
-  // #2427: a channel's settings mute its alerts for the account, and say so
-  // when that can't be saved.
-  testWidgets('mutes a channel from its settings, and unmutes it', (
-    tester,
-  ) async {
+  // #2427, #5629: a channel's settings choose which messages alert the
+  // account, and say so when that can't be saved.
+  testWidgets('chooses a channel\'s alerts from its settings', (tester) async {
     final alerts = FakeChatAlerts();
     addTearDown(alerts.dispose);
     await alerts.controller.start();
@@ -3186,26 +3185,32 @@ void main() {
     final id = chat.controller.selectedChannel!.id;
     alerts.channels = chat.channels;
 
-    Future<void> choose(String label) async {
+    Future<void> choose(ChatAlertLevel level) async {
       await tester.tap(find.byKey(const ValueKey('chat_channel_settings')));
       await tester.pumpAndSettle();
-      expect(find.text(label), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('chat_channel_mute')));
+      await tester.tap(
+        find.byKey(ValueKey('chat_channel_alerts_${level.name}')),
+      );
       await tester.pumpAndSettle();
     }
 
-    await choose('Mute alerts');
-    expect(alerts.settings['mutedChatChannels'], [id]);
+    await choose(ChatAlertLevel.mentions);
+    expect(alerts.settings['mentionsOnlyChatChannels'], [id]);
+    expect(find.textContaining('when someone mentions you'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
     alerts.settingsError = Exception('offline');
-    await choose('Unmute alerts');
-    expect(find.textContaining("Couldn't unmute alerts"), findsOneWidget);
-    expect(alerts.controller.isMuted(id), isTrue);
+    await choose(ChatAlertLevel.muted);
+    expect(find.textContaining("Couldn't change these alerts"), findsOneWidget);
+    expect(alerts.controller.levelOf(id), ChatAlertLevel.mentions);
 
     alerts.settingsError = null;
-    await choose('Unmute alerts');
+    await choose(ChatAlertLevel.muted);
+    expect(alerts.settings['mutedChatChannels'], [id]);
+    expect(alerts.settings.containsKey('mentionsOnlyChatChannels'), isFalse);
+
+    await choose(ChatAlertLevel.all);
     expect(alerts.settings.containsKey('mutedChatChannels'), isFalse);
   });
 

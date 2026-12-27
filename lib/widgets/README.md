@@ -170,6 +170,8 @@ lib/widgets/
                                 because only ChatPage uses it
     chat_unlock_prompt.dart     the password prompt in place of chat while it
                                 is locked (web after a reload)
+    chat_alert_level_menu_item.dart
+                                one alert level in the channel's settings menu
     chat_channel_header.dart    the open channel's name and topic, and its
                                 settings menu
     chat_channel_not_found.dart a link to a channel the account can't open,

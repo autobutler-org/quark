@@ -1209,6 +1209,12 @@ in branches the account is involved in and in all the others, and the app decryp
 with unread replies to count mentions. A mention there counts toward the channel's badge even in a branch the
 account never touched. The Quark still never learns who was mentioned.
 
+A channel can alert on mentions only (#5629). The Quark stores that choice in the account's settings
+(`mentionsOnlyChatChannels`), so it knows which channels are set that way, but not which messages mention anyone. The
+device opens each new message itself and alerts when it finds the account's name, or its alias in an anonymous channel.
+The alert says **You were mentioned** and the channel, never the text. A message the device can't open raises no
+alert, and the Quark sends no push for such a channel, since it could only wake the phone for every message.
+
 ### Routes
 
 - `PUT /api/v1/chat/channels/:id/read` takes `{messageId}` and needs `read_messages`: anyone else gets 404,

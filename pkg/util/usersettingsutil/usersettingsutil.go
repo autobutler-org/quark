@@ -227,6 +227,13 @@ type Settings struct {
 	// alerts from (#2427), at most MaxMutedChatChannels of them. Unread
 	// counts are not affected. It is the account's own: Copy leaves it out.
 	MutedChatChannels []int64 `json:"mutedChatChannels,omitempty"`
+	// MentionsOnlyChatChannels is the chat channels, by id, this account gets
+	// an alert from only when a message mentions it (#5629), at most
+	// MaxMutedChatChannels of them. A channel in MutedChatChannels too is
+	// muted. Mentions are inside the encrypted text, so only the account's own
+	// devices can find one: the Quark holds the choice and sends no push for
+	// these channels. It is the account's own: Copy leaves it out.
+	MentionsOnlyChatChannels []int64 `json:"mentionsOnlyChatChannels,omitempty"`
 	// DrawerOrder is the order this account gave the apps in the drawer
 	// (#5264), by drawer row name such as "photos" or "music". The app adds
 	// one it leaves out at the end. Empty keeps the app's own order. Pinned
@@ -323,9 +330,9 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // reminders NewEventReminders.validate refuses, a calendar color outside
 // 0 through CalendarColorCount-1, reading styles validateReaderStyles refuses,
 // a daily reading goal outside 1 through MaxReadingDailyGoalMinutes, or a
-// yearly reading goal outside 1 through MaxReadingYearlyGoalBooks, muted
-// chat channels validateMutedChatChannels refuses, or a drawer order
-// validateDrawerOrder refuses.
+// yearly reading goal outside 1 through MaxReadingYearlyGoalBooks, muted or
+// mentions-only chat channels validateChatChannelIDs refuses, or a drawer
+// order validateDrawerOrder refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -354,7 +361,10 @@ func (s Settings) Validate() error {
 	if err := validateHiddenCalendars(s.HiddenCalendars); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if err := validateMutedChatChannels(s.MutedChatChannels); err != nil {
+	if err := validateChatChannelIDs("muted", s.MutedChatChannels); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := validateChatChannelIDs("mentions-only", s.MentionsOnlyChatChannels); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := validateDrawerOrder(s.DrawerOrder); err != nil {
@@ -523,8 +533,8 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 // CalendarRemindEveryone, which nobody gets unless they turn it on (#4857),
 // ReadingHistoryEnabled, which is the account's own privacy choice (#4917),
 // ReadingDailyGoalMinutes and ReadingYearlyGoalBooks, which start off for each
-// new account (#4919), and ChatDoNotDisturb and MutedChatChannels, so no
-// account starts out silenced (#2427).
+// new account (#4919), and ChatDoNotDisturb, MutedChatChannels and
+// MentionsOnlyChatChannels, so no account starts out silenced (#2427).
 func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	stored, err := params.Queries.GetUserSettings(ctx, params.FromUserID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -550,6 +560,7 @@ func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	delete(fields, "readingYearlyGoalBooks")
 	delete(fields, "chatDoNotDisturb")
 	delete(fields, "mutedChatChannels")
+	delete(fields, "mentionsOnlyChatChannels")
 	delete(fields, "photoMapEnabled")
 	copied, err := json.Marshal(fields)
 	if err != nil {
