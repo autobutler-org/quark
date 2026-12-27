@@ -149,25 +149,30 @@ class ChatChannelTile extends StatelessWidget {
             ),
       trailing: trailing.isEmpty && lastActivity == null
           ? null
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              spacing: tokens.spacingXs,
-              children: [
-                if (lastActivity != null)
-                  Text(
-                    activityLabel(lastActivity, DateTime.now()),
-                    key: ValueKey('channel_time_${channel.id}'),
-                    style: muted,
-                  ),
-                if (trailing.isNotEmpty)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: tokens.spacingSm,
-                    children: trailing,
-                  ),
-              ],
+          // A tile caps its trailing at 48 however large the text is, so
+          // past that the time and the counts shrink to fit it.
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                spacing: tokens.spacingXs,
+                children: [
+                  if (lastActivity != null)
+                    Text(
+                      activityLabel(lastActivity, DateTime.now()),
+                      key: ValueKey('channel_time_${channel.id}'),
+                      style: muted,
+                    ),
+                  if (trailing.isNotEmpty)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: tokens.spacingSm,
+                      children: trailing,
+                    ),
+                ],
+              ),
             ),
       onTap: onSelect == null ? null : () => onSelect(channel.id),
     );

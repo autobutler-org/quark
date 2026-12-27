@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -121,5 +122,40 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
+  });
+
+  testLargeText('the whole name shows beside or above the buttons', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      PendingRequestList(
+        requests: const [
+          UserAccountItem(
+            username: 'grandma.rose',
+            status: UserAccountStatus.pending,
+          ),
+        ],
+        onApprove: (_) {},
+        onDeny: (_) {},
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    final name = find.text('grandma.rose');
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: name, matching: find.byType(RichText)),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    final rect = tester.getRect(name);
+    for (final button in ['deny', 'approve']) {
+      final other = tester.getRect(
+        find.byKey(ValueKey('request_${button}_grandma.rose')),
+      );
+      expect(rect.overlaps(other), isFalse, reason: button);
+      expect(other.right, lessThanOrEqualTo(size.width), reason: button);
+    }
   });
 }

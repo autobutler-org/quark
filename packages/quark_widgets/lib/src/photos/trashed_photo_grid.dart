@@ -129,7 +129,7 @@ class TrashedPhotoGrid extends StatelessWidget {
               crossAxisCount: columns,
               crossAxisSpacing: gap,
               mainAxisSpacing: gap,
-              mainAxisExtent: cell + TrashedPhotoTile.labelsHeight,
+              mainAxisExtent: cell + TrashedPhotoTile.labelsHeight(context),
             ),
             delegate: SliverChildBuilderDelegate(childCount: photos.length, (
               context,
