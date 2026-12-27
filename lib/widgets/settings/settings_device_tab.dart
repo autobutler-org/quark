@@ -9,7 +9,9 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 /// The This device section of Settings (#5170, #5516), bucketed into
 /// **Connection** (backend hosts and this device's remote access), **Photos on
 /// this device** (phone photo backup, local photo cache, and kept albums),
-/// **Files on this computer** (folder backup, #5574, in the Linux app), and
+/// **Files on this computer** or, on any other device, **Files on your
+/// computers** (folder backup, #5574, in the Linux app, and
+/// how the account's other computers are doing, #5579), and
 /// **App** (auto-refresh interval and demo mode).
 ///
 /// Every "manage hosts" link in the app and the legacy `/settings/general`
@@ -25,6 +27,7 @@ class SettingsDeviceTab extends StatelessWidget {
     this.phoneBackup,
     this.photoCache,
     this.computerBackup,
+    this.computerStatus,
     this.thisPhone,
     this.header,
     @visibleForTesting this.runsOnDeviceNode,
@@ -57,6 +60,10 @@ class SettingsDeviceTab extends StatelessWidget {
   /// The Back up folders from this computer section (#5574); null outside the
   /// Linux app or while signed out.
   final Widget? computerBackup;
+
+  /// How the account's other computers are backing up (#5579); null when it
+  /// has none or while signed out.
+  final Widget? computerStatus;
 
   /// This device's own remote access switch and diagnostics (#4152). Null
   /// leaves the section out, as when no Quark is set. Where
@@ -114,9 +121,11 @@ class SettingsDeviceTab extends StatelessWidget {
           ),
           (
             key: 'files',
-            title: 'Files on this computer',
+            title: computerBackup == null
+                ? 'Files on your computers'
+                : 'Files on this computer',
             icon: QuarkIcons.folder,
-            items: [?computerBackup],
+            items: [?computerBackup, ?computerStatus],
           ),
           (
             key: 'app',

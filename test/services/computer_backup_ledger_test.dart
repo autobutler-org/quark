@@ -150,6 +150,7 @@ void main() {
     ComputerBackupRun run(int hour, {int backedUp = 4}) => ComputerBackupRun(
       at: DateTime(2026, 12, 26, hour),
       finished: true,
+      finishedAt: DateTime(2026, 12, 26, hour),
       total: 5,
       backedUp: backedUp,
       listed: [

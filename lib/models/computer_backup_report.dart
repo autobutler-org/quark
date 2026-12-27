@@ -50,6 +50,9 @@ abstract final class ComputerBackupSkipReason {
   /// Links, which are never followed.
   static const links = 'links';
 
+  /// Network drives inside an added folder.
+  static const networkDrives = 'networkDrives';
+
   /// Files with nothing in them.
   static const emptyFiles = 'emptyFiles';
 

@@ -5,7 +5,7 @@ import '../core/quark_loader.dart';
 import '../models/backup_status_device_item.dart';
 import '../theme/quark_tokens.dart';
 
-/// Displays one phone or computer's photo backup status in plain words (#3701):
+/// Displays one phone or computer's backup status in plain words (#3701):
 /// a calm, tone-coded headline such as `"All 4,212 photos on this phone are
 /// safe"` or `"38 not yet on your Quark"`, an optional tappable compact chip
 /// (`"38 not yet"`), supporting facts, and caller-provided action callbacks.
@@ -39,6 +39,8 @@ class BackupStatusCard extends StatelessWidget {
     this.onChangeAccess,
     this.onForget,
     this.isForgetting = false,
+    this.forgetTooltip =
+        'Stop listing this device. Its photos stay on the Quark.',
     super.key,
   });
 
@@ -66,6 +68,10 @@ class BackupStatusCard extends StatelessWidget {
 
   /// Whether removal is currently in flight, disabling the remove button.
   final bool isForgetting;
+
+  /// What **Remove from this list** says when it is pointed at. The default is
+  /// about photos.
+  final String forgetTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -199,9 +205,7 @@ class BackupStatusCard extends StatelessWidget {
                   ),
                 if (onForget != null)
                   Tooltip(
-                    message:
-                        'Stop listing this device. Its photos stay on the '
-                        'Quark.',
+                    message: forgetTooltip,
                     child: TextButton.icon(
                       key: ValueKey('backup_status_forget_${device.id}'),
                       onPressed: isForgetting ? null : onForget,

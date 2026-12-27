@@ -1402,7 +1402,7 @@ such as Documents.
 - The changed file has taken the place of the old copy, which is in its version history (JN-FB-055). The renamed file
   is moved on the Quark, not sent again. A file somebody changed on the Quark is left alone, and the computer's own
   copy lands beside it under a numbered name and is the one updated from then on.
-- A file deleted on the Quark is not sent again until it changes on the computer.
+- A file deleted on the Quark is not sent again until it changes on the computer, or the person asks (JN-ST-056).
 - A file the account already has somewhere else on the same drive is not sent. If that one goes away, it is.
 - On a USB drive, and for files over 256 MiB, a changed file is a second, numbered copy. A file over 256 MiB is sent at
   most once a day. After three copies the file is listed as **Changes too often to back up** until a copy is deleted or
@@ -1412,7 +1412,7 @@ such as Documents.
   network asks first, and goes ahead on a low battery.
 - **Stop** also keeps it from starting by itself until **Back up now** is tapped or the app is started again.
 - Hidden files, unfinished downloads and temporary files are left out. Links, empty files and folders that apps can make
-  again are counted. Files over 4 GiB and files that could not be read are listed with the reason under **Show files
+  again are counted on the status card. Files over 4 GiB and files that could not be read are listed with the reason under **Show files
   that were not copied** (`computer_backup_show_skipped`).
 - The whole home folder, a system or hidden folder, a folder that overlaps one already added, a Quark's own data and a
   network drive are refused, each with a sentence saying why.
@@ -1430,3 +1430,47 @@ such as Documents.
 (#5574). `ComputerBackupScheduler`, `ComputerFolderWatcher` and `ComputerConditions` run it by itself while the app is
 open (#5575). The record of what was sent is on the computer, one file per Quark and account. At most 100,000 files are
 backed up from one computer.
+
+### JN-ST-056: See whether a computer's folders are backed up
+
+**Preconditions:** A computer backs up at least one folder (JN-ST-055). A second device, such as a phone, is logged in to
+the same account.
+
+**Steps:**
+
+1. On the computer, open Settings › This device and read the status card (`backup_status_card_this_computer`) under
+   **Back up folders from this computer**.
+2. Make a file unreadable, or fill it with something the Quark refuses, and tap **Back up now**. Tap **Retry all**
+   (`backup_status_retry_this_computer`) after putting it right.
+3. Delete a backed-up file on the Quark in Files, then tap **Back up now** on the computer.
+4. Tap **Show files deleted on your Quark** (`computer_backup_show_deleted`) and **Back up again**
+   (`computer_backup_skipped_retry_<path>`) beside the file.
+5. Unplug a drive that holds one of the folders and tap **Back up now**.
+6. On the second device, open Settings › This device and find **Computers that back up folders**.
+7. Tap **Remove from this list** (`backup_status_forget_<id>`) and confirm (`computer_backup_forget_confirm`).
+
+**Expected result:**
+
+- The card says in one sentence what matters most, such as **All 1,200 files in these folders are safe**, **3 not yet on
+  your Quark**, **2 couldn't be backed up** or **Waiting for the storage device to be plugged in**, and when the last
+  backup finished.
+- It never says everything is safe while a folder is missing, can't be opened or was not looked into yet. A missing
+  folder reads **1 folder couldn't be checked**.
+- Before the folders were read after a start, and while the Quark is out of reach, it says how many files **were safe as
+  of** the last backup.
+- After 7 days without a finished backup it says **This computer hasn't backed up in 9 days**.
+- What was skipped is counted by reason. With files that are too large, unreadable or changing too often, or deleted on
+  the Quark, the card says how many files are safe and how many are not copied or were deleted, never **All**.
+- The deleted file is listed under **Deleted on your Quark** and is not sent again by itself. **Back up again** sends it
+  as a new file. A file that was moved or edited on the Quark is not listed.
+- The second device shows each of the account's own computers by name, how it was doing, and when it was last heard from,
+  with the date. One that has not reported for a day reads **Den hasn't checked in for 3 days**. Other accounts' computers
+  are never shown, and neither are the names of files or folders. An account with no computers sees nothing.
+- On a computer that backs up folders itself, the list is called **Your other computers** and leaves that computer out.
+- Removing a computer takes it off the list and keeps its files. It comes back when it backs up again.
+
+**Notes:** `ComputerBackupController` counts, looks for deleted files with every full look through the folders at most
+every 6 hours and on each **Back up now**, and sends the counts to `PUT /api/v1/computer-backups/{id}` after a run, at
+most once an hour while they stay the same (#5579). `computerBackupVerdict` words them for both places. The other
+devices read `GET /api/v1/computer-backups` through `ComputerBackupStatusController` and `ComputerBackupStatusSection`.
+The id is the one phone backup uses for the install.

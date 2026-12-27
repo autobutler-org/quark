@@ -3,15 +3,17 @@ import 'package:material_ui/material_ui.dart';
 import '../models/computer_backup_skipped_item.dart';
 import '../theme/quark_tokens.dart';
 
-/// Lists the files a computer's backup did not copy, each with where it is
-/// and why (#5574).
+/// Lists files of a computer's backup that need the person, each with where it
+/// is and why: those that were not copied (#5574), or those deleted on the
+/// Quark (#5579).
 ///
 /// [total] is how many there were. When it is more than [items] holds, a line
 /// says how many are not listed. It does not close itself: [onClose] fires,
 /// and the caller that pushed it pops it.
 ///
 /// Key prefixes: `computer_backup_skipped_list` on the list,
-/// `computer_backup_skipped_retry` on Retry and
+/// `computer_backup_skipped_retry_<path>` on a file's own button,
+/// `computer_backup_skipped_retry` on the one for all of them and
 /// `computer_backup_skipped_close` on Close.
 ///
 /// ```dart
@@ -28,18 +30,36 @@ class ComputerBackupSkippedDialog extends StatelessWidget {
     required this.items,
     required this.total,
     required this.onClose,
+    this.title = 'Files that were not copied',
     this.onRetry,
+    this.retryLabel = 'Retry',
+    this.onRetryItem,
+    this.retryItemLabel = 'Retry',
     super.key,
   });
 
   /// The files.
   final List<ComputerBackupSkippedItem> items;
 
-  /// How many files were not copied, listed here or not.
+  /// How many files there are, listed here or not.
   final int total;
 
-  /// Called by Retry, which tries every file here again. Null leaves it out.
+  /// What the files have in common.
+  final String title;
+
+  /// Called by [retryLabel], which tries every file here again. Null leaves it
+  /// out.
   final VoidCallback? onRetry;
+
+  /// The label of the button for every file.
+  final String retryLabel;
+
+  /// Called with a file's path by its own [retryItemLabel]. Null leaves those
+  /// out.
+  final ValueChanged<String>? onRetryItem;
+
+  /// The label of each file's own button.
+  final String retryItemLabel;
 
   /// Called by Close.
   final VoidCallback onClose;
@@ -50,10 +70,11 @@ class ComputerBackupSkippedDialog extends StatelessWidget {
     final small = Theme.of(
       context,
     ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground);
+    final onRetryItem = this.onRetryItem;
     final unlisted = total - items.length;
 
     return AlertDialog(
-      title: const Text('Files that were not copied'),
+      title: Text(title),
       content: SizedBox(
         width: 480,
         // Not a ListView: Material's dialog measures its content before laying
@@ -74,6 +95,14 @@ class ComputerBackupSkippedDialog extends StatelessWidget {
                     ),
                     Text(item.reason),
                     Text(item.path, style: small),
+                    if (onRetryItem != null)
+                      TextButton(
+                        key: ValueKey(
+                          'computer_backup_skipped_retry_${item.path}',
+                        ),
+                        onPressed: () => onRetryItem(item.path),
+                        child: Text(retryItemLabel),
+                      ),
                   ],
                 ),
               if (unlisted > 0) Text('And $unlisted more.', style: small),
@@ -91,7 +120,7 @@ class ComputerBackupSkippedDialog extends StatelessWidget {
           TextButton(
             key: const ValueKey('computer_backup_skipped_retry'),
             onPressed: onRetry,
-            child: const Text('Retry'),
+            child: Text(retryLabel),
           ),
       ],
     );

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/computer_backup_controller.dart';
 import 'package:quark/models/computer_backup.dart';
+import 'package:quark/models/computer_backup_report.dart';
 import 'package:quark/models/known_file.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/upload_conflict.dart';
@@ -539,6 +540,10 @@ class ComputerBackupBench {
   bool isAdmin = true;
   bool isOffline = false;
 
+  /// What the Quark was told, oldest first, and what it answers instead.
+  final List<ComputerBackupReport> reports = [];
+  Object? reportError;
+
   /// Tells the time instead of [now] while set.
   DateTime Function()? clock;
   final FakeConditions conditions = FakeConditions();
@@ -585,6 +590,11 @@ class ComputerBackupBench {
     openSessions: (_) async => sessions,
     loadSettings: (_) async => settings,
     saveSettings: (_, saved) async => settings = saved,
+    sendReport: (_, report) async {
+      if (reportError case final error?) throw error;
+      reports.add(report);
+    },
+    deviceId: () async => 'this-computer',
     account: () => account,
     isAdmin: () => isAdmin,
     isSupported: () => isSupported,
@@ -595,3 +605,29 @@ class ComputerBackupBench {
     chunkRetryBackoff: Duration.zero,
   );
 }
+
+/// A computer as the Quark lists it, with 12 files backed up.
+ComputerBackup fakeComputerBackup(
+  String id, {
+  String name = 'Laptop',
+  ComputerBackupState state = ComputerBackupState.upToDate,
+  DateTime? reportedAt,
+}) => ComputerBackup(
+  id: id,
+  state: state,
+  filesTotal: 12,
+  targetDriveOnline: true,
+  reportedAt: reportedAt ?? DateTime(2026, 12, 26, 8),
+  report: ComputerBackupReport(
+    name: name,
+    backupEnabled: true,
+    filesBackedUp: 12,
+    filesLeft: 0,
+    filesFailed: 0,
+    filesDeletedOnQuark: 0,
+    folders: 1,
+    foldersMissing: 0,
+    foldersUnreadable: 0,
+    lastFinishedAt: DateTime(2026, 12, 26, 8),
+  ),
+);

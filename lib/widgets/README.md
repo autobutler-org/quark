@@ -652,6 +652,10 @@ lib/widgets/
                                 device sheet, the rename dialog and
                                 ComputerBackupSkippedDialog, and words errors
                                 with Errors
+    computer_backup_status_section.dart
+                                the account's other computers (#5579): maps
+                                ComputerBackupStatusController onto the package
+                                BackupStatusCard and asks before removing one
     phone_backup_section.dart   the General tab's Phone backup section
                                 (#4162): the switch, storage device, phone
                                 name, Wi-Fi only, and Only while charging

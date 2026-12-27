@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -6,12 +7,15 @@ import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart'
     show PhoneBackupAccount, PhoneBackupController, PhoneBackupDevicePicker;
 import 'package:quark/models/computer_backup.dart';
+import 'package:quark/models/computer_backup_report.dart';
 import 'package:quark/models/known_file.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/backup_device_identity.dart';
 import 'package:quark/services/computer_backup_files.dart';
 import 'package:quark/services/computer_backup_ledger.dart';
 import 'package:quark/services/computer_backup_prefs.dart';
+import 'package:quark/services/computer_backup_service.dart';
 import 'package:quark/services/computer_conditions.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/known_files_service.dart';
@@ -109,6 +113,9 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     Future<void> Function(String accountKey, ComputerBackupSettings settings)
         saveSettings =
         ComputerBackupPrefs.saveSettings,
+    Future<void> Function(String id, ComputerBackupReport report) sendReport =
+        ComputerBackupService.report,
+    Future<String> Function() deviceId = BackupDeviceIdentity.id,
     PhoneBackupAccount? Function() account =
         PhoneBackupController.signedInAccount,
     bool Function()? isAdmin,
@@ -134,6 +141,8 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
        _openSessions = openSessions,
        _loadSettings = loadSettings,
        _saveSettings = saveSettings,
+       _sendReport = sendReport,
+       _deviceId = deviceId,
        _account = account,
        _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
        _isSupported = isSupported,
@@ -196,6 +205,9 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     ComputerBackupSettings settings,
   )
   _saveSettings;
+  final Future<void> Function(String id, ComputerBackupReport report)
+  _sendReport;
+  final Future<String> Function() _deviceId;
   final PhoneBackupAccount? Function() _account;
   final bool Function() _isAdmin;
   final bool Function() _isSupported;
@@ -242,6 +254,34 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// The files over the limit on separate copies that were read since they
   /// last changed, with the time they had. They are not read again.
   final Map<String, int> _overLimit = {};
+
+  /// Whether the computer's whole folder was gone from the Quark when a run
+  /// last looked.
+  bool _isCopyMissing = false;
+
+  /// What [report] answers, and what the Quark was last told and when.
+  ComputerBackupReport? _report;
+  (String, DateTime)? _told;
+  Future<void> _telling = Future<void>.value();
+
+  /// Where this computer's backup stands, in the counts the Quark is told
+  /// (#5579). Null until backup is on for the signed-in account, or has been.
+  ComputerBackupReport? get report => _report;
+
+  /// The time by the clock [report] goes by.
+  DateTime get now => _now();
+
+  /// Whether [report] comes from looking through the folders, rather than
+  /// from what the last run found before the app was started.
+  bool get hasLooked => _inventory != null;
+
+  /// The files that were backed up and then deleted on the Quark, by path.
+  /// They are not sent again unless they change or the person asks.
+  Set<String> get deletedOnQuark => _inventory?.deleted ?? const {};
+
+  /// The files that were not copied, by name, each with why.
+  List<ComputerBackupSkipped> get notCopied =>
+      _inventory?.skips.listed() ?? _ledger?.lastRun?.listed ?? const [];
 
   /// Names the Quark and account whose settings are open, null before one is.
   String? get accountKey => _openKey;
@@ -318,6 +358,9 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     _overLimit.clear();
     _heldByPerson = false;
     _meteredAgreed = false;
+    _isCopyMissing = false;
+    _report = null;
+    _told = null;
   }
 
   bool _isOpen(PhoneBackupAccount account) =>
@@ -339,6 +382,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         _ledger = ledger;
         _sessions = sessions;
         _status = ComputerBackupStatus(lastRun: ledger.lastRun);
+        _report = _makeReport();
       } catch (_) {
         if (_openKey == account.key) _opening = null;
         rethrow;
@@ -368,6 +412,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     final key = _openKey;
     if (key == null) return;
     _settings = settings;
+    _report = _makeReport();
     notifyListeners();
     await _saveSettings(key, settings);
   }
@@ -385,7 +430,8 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   }) async {
     if (!enabled) {
       _requestStop();
-      return _save(_settings.copyWith(enabled: false));
+      await _save(_settings.copyWith(enabled: false));
+      return _tellQuark();
     }
     final account = _account();
     if (account == null) return;
@@ -461,7 +507,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         ],
       ),
     );
+    _inventory?.removeFolder(path);
+    _report = _makeReport();
     decline();
+    _tellQuark();
   }
 
   /// Names this computer [name]. Characters a folder name cannot hold are
@@ -501,6 +550,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       await _save(_settings.copyWith(computerName: cleaned));
     }
     decline();
+    _tellQuark();
   }
 
   /// [name] as a folder name: no separators or characters a drive cannot
@@ -523,7 +573,8 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     _heldByPerson = false;
     final current = _current;
     if (current == null) return _start(automatic: false, only: only);
-    if (!_isAutomatic) return current;
+    if (!_isAutomatic && only == null) return current;
+    // The run that is going may be past the files in [only].
     // Everything, once asked for, is not narrowed by a Retry.
     _queuedPaths = _queued == null
         ? only
@@ -574,6 +625,26 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       if (entry != null && (entry.copies.isNotEmpty || entry.sentAt != null)) {
         await ledger.record(entry.afresh());
       }
+    }
+    if (only.isNotEmpty) await _runAsked(only: only);
+  }
+
+  /// Sends the files at [paths] as new ones, though their copies were deleted
+  /// on the Quark.
+  Future<void> backUpDeleted(Iterable<String> paths) async {
+    final ledger = _ledger;
+    if (ledger == null) return;
+    await _interruptAutomatic();
+    final only = <String>{};
+    for (final path in paths) {
+      if (!deletedOnQuark.contains(path)) continue;
+      final (folder, inside) = _locate(path) ?? ('', '');
+      final entry = ledger.entry(folder, inside);
+      if (entry != null) await ledger.recordRemoved(entry);
+      _inventory
+        ?..deleted.remove(path)
+        ..left.add(path);
+      only.add(path);
     }
     if (only.isNotEmpty) await _runAsked(only: only);
   }
@@ -764,6 +835,8 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
   /// Ends the run with [phase], keeping the counts.
   void _show(ComputerBackupPhase phase, {ComputerBackupEstimate? estimate}) {
     _lastEnd = phase;
+    _report = _makeReport();
+    if (phase != ComputerBackupPhase.interrupted) _tellQuark();
     _publish(
       ComputerBackupStatus(
         phase: phase,
@@ -810,8 +883,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     if (onQuark && _settings.claimed != _claim(account)) {
       return _show(ComputerBackupPhase.nameTaken);
     }
-    if (!onQuark &&
-        ledger.all.any((entry) => entry.serial == serial && !entry.elsewhere)) {
+    _isCopyMissing =
+        !onQuark &&
+        ledger.all.any((entry) => entry.serial == serial && !entry.elsewhere);
+    if (_isCopyMissing) {
       return _show(ComputerBackupPhase.copyMissing);
     }
     try {
@@ -833,7 +908,7 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
     final scan = await _files.scan(folders, maxFiles: _maxFiles, only: only);
     if (!_isOpen(account)) return;
     final inventory = only == null
-        ? _inventory = _Inventory(scan)
+        ? _inventory = _Inventory(scan, before: _inventory)
         : (_inventory!..update(scan, only, maxFiles: _maxFiles));
     _scanned = {
       ..._scanned,
@@ -877,7 +952,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
             !(_known(run, file)?.matches(file) ?? false))
           file,
     ];
-    inventory.left.addAll([for (final file in pending) file.path]);
+    for (final file in pending) {
+      inventory.left.add(file.path);
+      inventory.deleted.remove(file.path);
+    }
     if (_shouldStop(run)) return _end(run);
 
     final unconfirmed = {
@@ -926,7 +1004,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
         worker(),
     ]);
     await _dateOlder(run, found);
-    if (only == null) inventory.isComplete = !run.stopped && !run.full;
+    if (only == null) {
+      inventory.isComplete = !run.stopped && !run.full;
+      await _checkDeleted(run, found);
+    }
     await _end(run);
   }
 
@@ -1082,12 +1163,17 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
                   ? ComputerBackupPhase.interrupted
                   : ComputerBackupPhase.finished);
     final inventory = run.inventory;
+    final now = _now();
+    final finished =
+        phase == ComputerBackupPhase.finished && inventory.isComplete;
     await run.ledger.recordRun(
       ComputerBackupRun(
-        at: _now(),
-        finished: phase == ComputerBackupPhase.finished && inventory.isComplete,
+        at: now,
+        finished: finished,
         total: inventory.total,
         backedUp: inventory.backedUp,
+        deleted: inventory.deleted.length,
+        finishedAt: finished ? now : run.ledger.lastRun?.finishedAt,
         counts: {
           ...inventory.skips.counts,
           if (_waiting.isNotEmpty) ComputerBackupSkip.waiting: _waiting.length,
@@ -1096,6 +1182,187 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
       ),
     );
     if (_isOpen(run.account)) _show(phase);
+  }
+
+  /// Notes which of [files], all of which the record says are on the Quark,
+  /// were deleted there, so that they are not counted as safe. Every
+  /// [ComputerBackupConfig.scanInterval], and each time the person asks.
+  ///
+  /// A file counts as deleted when the Quark knows its content nowhere in the
+  /// account's home and has nothing at its place. One that was edited or moved
+  /// there is not.
+  Future<void> _checkDeleted(_Run run, List<ComputerFile> files) async {
+    final inventory = run.inventory;
+    if (_isAutomatic &&
+        inventory.deletedCheckedAt != null &&
+        _now().difference(inventory.deletedCheckedAt!) <
+            ComputerBackupConfig.scanInterval -
+                ComputerBackupConfig.retryInterval) {
+      return;
+    }
+    final entries = <String, ComputerBackupEntry>{
+      for (final file in files)
+        if (_known(run, file) case final entry?
+            when !entry.elsewhere && !inventory.left.contains(file.path))
+          file.path: entry,
+    };
+    final deleted = <String>{};
+    final isThere = <String, Future<bool>>{};
+    try {
+      final paths = entries.keys.toList();
+      for (
+        var start = 0;
+        start < paths.length;
+        start += KnownFilesService.maxHashesPerRequest
+      ) {
+        if (_shouldStop(run)) return;
+        final some = paths
+            .skip(start)
+            .take(KnownFilesService.maxHashesPerRequest)
+            .toList();
+        final known = await _knownFiles({
+          for (final path in some) entries[path]!.sha256,
+        });
+        for (final path in some) {
+          final entry = entries[path]!;
+          final match = known[entry.sha256];
+          if (match != null && match.inHome && match.serial == run.serial) {
+            continue;
+          }
+          if (_shouldStop(run)) return;
+          final place = entry.quarkPath;
+          // A folder that is gone answers for everything in it.
+          final folder = place.substring(0, place.lastIndexOf('/'));
+          if (!await (isThere[folder] ??= _isOnQuark(folder, run.serial)) ||
+              !await _isOnQuark(place, run.serial)) {
+            deleted.add(path);
+          }
+        }
+      }
+    } catch (e) {
+      // What the last check found still holds.
+      debugPrint('[computer_backup_controller.dart] Not checked: $e');
+      return;
+    }
+    inventory
+      ..deleted = deleted
+      ..deletedCheckedAt = _now();
+  }
+
+  /// [report], counted anew.
+  ComputerBackupReport? _makeReport() {
+    final settings = _settings;
+    if (settings.computerName.isEmpty) return null;
+    final inventory = _inventory;
+    final last = _ledger?.lastRun;
+    final counts = inventory?.skips.counts ?? last?.counts ?? const {};
+    int count(ComputerBackupSkip reason) => counts[reason] ?? 0;
+
+    var failed = 0;
+    // Files that are listed as skipped, so not as left too.
+    var skippedLeft = 0;
+    if (inventory != null) {
+      for (final path in inventory.left) {
+        switch (inventory.skips.reasonOf(path)) {
+          case ComputerBackupSkip.refused || ComputerBackupSkip.canceled:
+            failed++;
+          case ComputerBackupSkip.unreadable ||
+              ComputerBackupSkip.tooOften ||
+              ComputerBackupSkip.tooLarge:
+            skippedLeft++;
+          default:
+        }
+      }
+    } else {
+      failed =
+          count(ComputerBackupSkip.refused) +
+          count(ComputerBackupSkip.canceled);
+    }
+    final total = inventory?.total ?? last?.total ?? 0;
+    var backedUp = inventory?.backedUp ?? last?.backedUp ?? 0;
+    var deleted = inventory?.deleted.length ?? last?.deleted ?? 0;
+    final confirmed = settings.folders.where((folder) => folder.confirmed);
+    if (confirmed.isEmpty) {
+      // After another drive was chosen, what the last run found is about the
+      // old one.
+      backedUp = deleted = 0;
+    } else if (_isCopyMissing) {
+      deleted += backedUp;
+      backedUp = 0;
+    }
+    final states = [
+      for (final folder in settings.folders) ?_scanned[folder.path]?.state,
+    ];
+    final leftOut = [
+      for (final folder in settings.folders)
+        _scanned[folder.path]?.leftOut ?? 0,
+    ].fold(0, (sum, n) => sum + n);
+    return ComputerBackupReport(
+      name: settings.computerName,
+      backupEnabled: settings.enabled,
+      targetSerial: settings.serial ?? '',
+      filesBackedUp: backedUp,
+      filesLeft: math.max(0, total - backedUp - deleted - failed - skippedLeft),
+      filesFailed: failed,
+      filesDeletedOnQuark: deleted,
+      skipped: {
+        for (final MapEntry(key: reason, value: word) in _skipWords.entries)
+          if (count(reason) > 0) word: count(reason),
+        if (leftOut > 0) ComputerBackupSkipReason.overLimit: leftOut,
+      },
+      folders: settings.folders.length,
+      foldersMissing: states
+          .where((state) => state == ComputerFolderState.missing)
+          .length,
+      foldersUnreadable: states
+          .where((state) => state == ComputerFolderState.unreadable)
+          .length,
+      // A folder nobody agreed to yet was not backed up, so neither was
+      // everything.
+      lastFinishedAt: confirmed.length == settings.folders.length
+          ? last?.finishedAt
+          : null,
+    );
+  }
+
+  static const _skipWords = {
+    ComputerBackupSkip.rebuildable: ComputerBackupSkipReason.toolFolders,
+    ComputerBackupSkip.link: ComputerBackupSkipReason.links,
+    ComputerBackupSkip.empty: ComputerBackupSkipReason.emptyFiles,
+    ComputerBackupSkip.networkDrive: ComputerBackupSkipReason.networkDrives,
+    ComputerBackupSkip.tooLarge: ComputerBackupSkipReason.tooLarge,
+    ComputerBackupSkip.unreadable: ComputerBackupSkipReason.unreadable,
+    ComputerBackupSkip.tooOften: ComputerBackupSkipReason.changesTooOften,
+  };
+
+  /// Tells the Quark where the backup stands, for the account's other devices
+  /// to show. The same news as last time waits
+  /// [ComputerBackupConfig.reportInterval]. A failure is left for the next
+  /// run: what is on the Quark says when it was reported.
+  void _tellQuark() {
+    final account = _account();
+    final report = _report;
+    if (account == null || report == null || !_isOpen(account)) return;
+    if (_conditions.isMetered && !_meteredAgreed && report.backupEnabled) {
+      return;
+    }
+    final now = _now();
+    final news = jsonEncode(report.toJson()..remove('lastFinishedAt'));
+    if (_told case (final before, final at)
+        when before == news &&
+            now.difference(at).abs() < ComputerBackupConfig.reportInterval) {
+      return;
+    }
+    _told = (news, now);
+    _telling = _telling.then((_) async {
+      if (!_isOpen(account)) return;
+      try {
+        await _sendReport(await _deviceId(), report);
+      } catch (e) {
+        debugPrint('[computer_backup_controller.dart] Not reported: $e');
+        if (_isOpen(account)) _told = null;
+      }
+    });
   }
 
   /// The device with this [serial], when it is connected and enabled.
@@ -1321,7 +1588,10 @@ class ComputerBackupController extends ChangeNotifier with SafeNotifier {
 
   void _advance(_Run run, ComputerFile file) {
     run.unreachableInARow = 0;
-    run.inventory.left.remove(file.path);
+    run.inventory
+      ..left.remove(file.path)
+      ..deleted.remove(file.path)
+      ..skips.removeWhere((path) => path == file.path);
     if (_isOpen(run.account)) _count(run);
   }
 
@@ -1678,12 +1948,16 @@ class _Run {
 /// by the runs that look at a few files, so that a changed file does not take
 /// reading every folder again to say how many there are.
 class _Inventory {
-  /// What a scan of every folder found.
-  _Inventory(ComputerBackupScan scan)
+  /// What a scan of every folder found. What was deleted on the Quark is known from [before], until it is checked
+  /// again.
+  _Inventory(ComputerBackupScan scan, {_Inventory? before})
     : folders = {for (final folder in scan.folders) folder.path: folder},
-      skips = scan.skips {
+      skips = scan.skips,
+      deletedCheckedAt = before?.deletedCheckedAt {
+    final gone = before?.deleted ?? const <String>{};
     for (final file in scan.files) {
       (_files[file.folder] ??= {}).add(file.relativePath);
+      if (gone.isNotEmpty && gone.contains(file.path)) deleted.add(file.path);
     }
   }
 
@@ -1696,6 +1970,11 @@ class _Inventory {
   /// The files that are not on the Quark as they are now, by path.
   final Set<String> left = {};
 
+  /// The files whose copy was deleted on the Quark, by path, and when that
+  /// was last checked.
+  Set<String> deleted = {};
+  DateTime? deletedCheckedAt;
+
   /// Whether a run has got through everything since [folders] were read.
   bool isComplete = false;
 
@@ -1705,7 +1984,7 @@ class _Inventory {
   int get total => _files.values.fold(0, (sum, files) => sum + files.length);
 
   /// How many of them the Quark holds.
-  int get backedUp => total - left.length;
+  int get backedUp => total - left.length - deleted.length;
 
   /// Whether [file] is one of them.
   bool holds(ComputerFile file) =>
@@ -1756,6 +2035,16 @@ class _Inventory {
     }
   }
 
+  /// Drops everything in [folder], which is not backed up any more.
+  void removeFolder(String folder) {
+    bool isInside(String path) => isWithin(path, folder);
+    folders.remove(folder);
+    _files.remove(folder);
+    left.removeWhere(isInside);
+    deleted.removeWhere(isInside);
+    skips.removeWhere(isInside);
+  }
+
   /// Drops what was known of [paths] in [folder] and of everything inside
   /// them, except the files in [found].
   void _forget(String folder, Set<String> paths, Set<String> found) {
@@ -1791,6 +2080,7 @@ class _Inventory {
         path != folder &&
         isUnder(path.substring(folder.length + 1));
     left.removeWhere(isUnderPath);
+    deleted.removeWhere((path) => !found.contains(path) && isUnderPath(path));
     skips.removeWhere(isUnderPath);
   }
 }

@@ -76,7 +76,10 @@ void main() {
       expect(bench.quark.files, isEmpty);
 
       await tap(tester, key('accept'));
-      expect(find.text('All done. 2 files are on your Quark.'), findsOneWidget);
+      expect(
+        find.text('All 2 files in these folders are safe'),
+        findsOneWidget,
+      );
       expect(bench.quark.files, hasLength(2));
       expect(tester.takeException(), isNull);
     });
@@ -199,7 +202,68 @@ void main() {
     await tap(tester, key('skipped_retry'));
     expect(key('skipped_list'), findsNothing);
     expect(bench.quark.files, hasLength(1));
-    expect(find.text('All done. 1 file is on your Quark.'), findsOneWidget);
+    expect(find.text('The 1 file in these folders is safe'), findsOneWidget);
+  });
+
+  testWidgets('says how many failed, and tries them again', (tester) async {
+    bench.backUp([docs]);
+    bench.computer
+      ..put('$docs/a.txt', 'a')
+      ..put('$docs/b.txt', 'b');
+    bench.quark.damaged = 100;
+    await pump(tester);
+    await tap(tester, key('now'));
+    expect(find.text("2 couldn't be backed up"), findsOneWidget);
+
+    bench.quark.damaged = 0;
+    await tap(
+      tester,
+      find.byKey(const ValueKey('backup_status_retry_this_computer')),
+    );
+    expect(find.text('All 2 files in these folders are safe'), findsOneWidget);
+  });
+
+  testWidgets('lists what was deleted on the Quark, and backs it up again', (
+    tester,
+  ) async {
+    bench.backUp([docs]);
+    bench.computer
+      ..put('$docs/a.txt', 'a')
+      ..put('$docs/b.txt', 'b')
+      ..put('$docs/c.txt', 'c');
+    await pump(tester);
+    await tap(tester, key('now'));
+    expect(key('show_deleted'), findsNothing);
+
+    const root = 'users/ada/Computer backup/Ada-Laptop/Documents';
+    bench.quark.files
+      ..remove('$root/a.txt')
+      ..remove('$root/b.txt');
+    await tap(tester, key('now'));
+    expect(
+      find.text('1 file is safe · 2 deleted on your Quark'),
+      findsOneWidget,
+    );
+
+    await tap(tester, key('show_deleted'));
+    await tap(tester, key('skipped_retry_$docs/a.txt'));
+    expect(find.text('a.txt'), findsNothing);
+    expect(find.text('b.txt'), findsOneWidget);
+    expect(bench.quark.files, contains('$root/a.txt'));
+    await tap(tester, key('skipped_retry_$docs/b.txt'));
+    expect(key('skipped_list'), findsNothing);
+    expect(find.text('All 3 files in these folders are safe'), findsOneWidget);
+  });
+
+  testWidgets('never says up to date with a folder missing', (tester) async {
+    bench.backUp([docs, '/home/ada/Music']);
+    bench.computer
+      ..put('$docs/a.txt', 'a')
+      ..states['/home/ada/Music'] = ComputerFolderState.missing;
+    await pump(tester);
+    await tap(tester, key('now'));
+    expect(find.text("1 folder couldn't be checked"), findsOneWidget);
+    expect(find.textContaining('safe'), findsOneWidget); // the folder's note
   });
 
   testWidgets('asks before it uses a metered network', (tester) async {

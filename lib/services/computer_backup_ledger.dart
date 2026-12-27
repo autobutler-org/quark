@@ -73,6 +73,13 @@ class ComputerBackupLedger {
         'fromPath': from.relativePath,
       });
 
+  /// Forgets [entry], so that its file is sent as a new one.
+  Future<void> recordRemoved(ComputerBackupEntry entry) => _keep({
+    'kind': _removed,
+    'folder': entry.folder,
+    'path': entry.relativePath,
+  });
+
   /// Records that the folder [from] on the device [serial] is now [to], with
   /// everything in it, as renaming the computer does.
   Future<void> recordFolderMove(
@@ -87,6 +94,7 @@ class ComputerBackupLedger {
 
   static const _again = 'again';
   static const _moved = 'moved';
+  static const _removed = 'removed';
   static const _folderMoved = 'folderMoved';
   static const _forgotten = 'forgotten';
 
@@ -114,6 +122,8 @@ class ComputerBackupLedger {
       case _moved:
         _folders[line['fromFolder']]?.remove(line['fromPath']);
         _put(ComputerBackupEntry.fromJson(line));
+      case _removed:
+        _folders[line['folder']]?.remove(line['path']);
       case _folderMoved:
         final from = line['from'];
         final to = line['to'];
