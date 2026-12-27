@@ -265,6 +265,10 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The packages take their version from the most recent tag.
+          fetch-tags: true
+          fetch-depth: 0
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
       - name: Setup go
@@ -277,6 +281,13 @@ jobs:
       - name: Check the bundle [windows]
         run: |
           make check/frontend/windows/bundle
+      # The packaging release-windows.yml does, without its certificate.
+      - name: Package [windows]
+        run: |
+          make build/frontend/windows/msix WINDOWS_SKIP_BUILD=1
+          make check/frontend/windows/msix
+          make build/frontend/windows/installer WINDOWS_SKIP_BUILD=1 WINDOWS_UNSIGNED=1
+          make check/frontend/windows/installer WINDOWS_UNSIGNED=1
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

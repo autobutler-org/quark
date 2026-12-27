@@ -17,6 +17,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [iOS Dev Setup](./ios-dev/README.md) — running the app on your own iPhone
 - [iOS App Store Release](./ios-release.md) — building and publishing to the App Store
 - [macOS Release](./macos-release.md) — building the Mac App Store package and the notarized disk image
+- [Windows Release](./windows-release.md) — building the Microsoft Store package and the signed installer
 - [Android Play Store Release](./android-release.md) — building and publishing to Google Play
 
 ## Features

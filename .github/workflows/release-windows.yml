@@ -1,0 +1,143 @@
+name: Windows Release
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to the Microsoft Store. Uncheck to build and verify only."
+        required: false
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      upload:
+        required: false
+        type: boolean
+        default: true
+    # None is required: scripts/windows-ci-signing.bash skips what has no secrets.
+    secrets:
+      WINDOWS_STORE_PRODUCT_ID:
+        required: false
+      WINDOWS_STORE_IDENTITY_NAME:
+        required: false
+      WINDOWS_STORE_PUBLISHER:
+        required: false
+      PARTNER_CENTER_TENANT_ID:
+        required: false
+      PARTNER_CENTER_SELLER_ID:
+        required: false
+      PARTNER_CENTER_CLIENT_ID:
+        required: false
+      PARTNER_CENTER_CLIENT_SECRET:
+        required: false
+      WINDOWS_SIGNING_ENDPOINT:
+        required: false
+      WINDOWS_SIGNING_ACCOUNT:
+        required: false
+      WINDOWS_SIGNING_PROFILE:
+        required: false
+      WINDOWS_SIGNING_TENANT_ID:
+        required: false
+      WINDOWS_SIGNING_CLIENT_ID:
+        required: false
+      WINDOWS_SIGNING_CLIENT_SECRET:
+        required: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release-windows:
+    # The runner build-windows in build.yml uses. It also carries the Windows SDK and Inno Setup.
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The version comes from the most recent tag, and the default checkout has none.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+
+      # packages/tailnet_flutter's build hook needs Go and fails without it.
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Prepare signing
+        id: signing
+        env:
+          WINDOWS_STORE_PRODUCT_ID: ${{ secrets.WINDOWS_STORE_PRODUCT_ID }}
+          WINDOWS_STORE_IDENTITY_NAME: ${{ secrets.WINDOWS_STORE_IDENTITY_NAME }}
+          WINDOWS_STORE_PUBLISHER: ${{ secrets.WINDOWS_STORE_PUBLISHER }}
+          PARTNER_CENTER_TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          PARTNER_CENTER_SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          PARTNER_CENTER_CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          PARTNER_CENTER_CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ secrets.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ secrets.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ secrets.WINDOWS_SIGNING_PROFILE }}
+          WINDOWS_SIGNING_TENANT_ID: ${{ secrets.WINDOWS_SIGNING_TENANT_ID }}
+          WINDOWS_SIGNING_CLIENT_ID: ${{ secrets.WINDOWS_SIGNING_CLIENT_ID }}
+          WINDOWS_SIGNING_CLIENT_SECRET: ${{ secrets.WINDOWS_SIGNING_CLIENT_SECRET }}
+        run: ./scripts/windows-ci-signing.bash
+
+      - name: Build the app
+        run: make build/frontend/windows
+
+      # Without a Store identity this still proves the app packages.
+      - name: Build the Microsoft Store package
+        env:
+          WINDOWS_STORE_IDENTITY_NAME: ${{ secrets.WINDOWS_STORE_IDENTITY_NAME }}
+          WINDOWS_STORE_PUBLISHER: ${{ secrets.WINDOWS_STORE_PUBLISHER }}
+        run: |
+          make build/frontend/windows/msix WINDOWS_SKIP_BUILD=1
+          make check/frontend/windows/msix
+
+      - name: Build the installer
+        env:
+          WINDOWS_UNSIGNED: ${{ steps.signing.outputs.signing != 'true' && '1' || '' }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ secrets.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ secrets.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ secrets.WINDOWS_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.WINDOWS_SIGNING_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.WINDOWS_SIGNING_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.WINDOWS_SIGNING_CLIENT_SECRET }}
+        run: |
+          make build/frontend/windows/installer WINDOWS_SKIP_BUILD=1
+          make check/frontend/windows/installer
+
+      # Not attached to the GitHub release: the Microsoft Store is how the app reaches
+      # everyone else, and an installed copy has no updater (docs/design/desktop-app.md).
+      - name: Upload the packages
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: build/windows-release/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Setup the Microsoft Store CLI
+        if: inputs.upload && steps.signing.outputs.store == 'true'
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.5
+
+      - name: Publish to the Microsoft Store
+        if: inputs.upload && steps.signing.outputs.store == 'true'
+        env:
+          WINDOWS_STORE_PRODUCT_ID: ${{ secrets.WINDOWS_STORE_PRODUCT_ID }}
+          PARTNER_CENTER_TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          PARTNER_CENTER_SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          PARTNER_CENTER_CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          PARTNER_CENTER_CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+        run: make publish/frontend/windows

@@ -658,6 +658,45 @@ build/frontend/windows: FLUTTER_BUILD_MODE = release
 build/frontend/windows: check/frontend/windows generate/frontend/sbom ## Build the Windows x64 desktop bundle, on Windows (build/windows/x64/runner/<Mode>)
 	flutter build windows --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
 
+# The Windows release. Two packages come out of one build: an .msix for the Microsoft Store and
+# an installer. Set WINDOWS_SKIP_BUILD=1 to package the bundle already built.
+WINDOWS_DIST_DIR ?= build/windows-release
+WINDOWS_APP := build/windows/x64/runner/Release
+WINDOWS_MSIX ?= $(WINDOWS_DIST_DIR)/quark-v$(BUILD_NAME)-windows-x64.msix
+WINDOWS_INSTALLER ?= $(WINDOWS_DIST_DIR)/quark-v$(BUILD_NAME)-windows-x64-setup$(if $(WINDOWS_UNSIGNED),-unsigned,).exe
+
+.PHONY: build/frontend/windows/msix
+build/frontend/windows/msix: check/frontend/windows check/build-name ## Build the Microsoft Store package
+	./scripts/windows-package.bash check msix
+	if [ -z "$(WINDOWS_SKIP_BUILD)" ]; then
+		$(MAKE) build/frontend/windows
+	fi
+	./scripts/windows-package.bash msix "$(WINDOWS_APP)" "$(BUILD_NAME)" "$(WINDOWS_MSIX)"
+
+.PHONY: build/frontend/windows/installer
+build/frontend/windows/installer: check/frontend/windows check/build-name ## Build a signed Windows installer (WINDOWS_UNSIGNED=1 needs no certificate)
+	./scripts/windows-package.bash check installer $(if $(WINDOWS_UNSIGNED),--unsigned,)
+	if [ -z "$(WINDOWS_SKIP_BUILD)" ]; then
+		$(MAKE) build/frontend/windows
+	fi
+	./scripts/windows-package.bash installer $(if $(WINDOWS_UNSIGNED),--unsigned,) "$(WINDOWS_APP)" "$(BUILD_NAME)" "$(WINDOWS_INSTALLER)"
+
+.PHONY: check/frontend/windows/msix
+check/frontend/windows/msix: ## Verify a Microsoft Store package holds the real remote access library (WINDOWS_MSIX=path)
+	./scripts/check-windows-package.bash "$(WINDOWS_MSIX)"
+
+.PHONY: check/frontend/windows/installer
+check/frontend/windows/installer: ## Verify a Windows installer by installing and uninstalling it (WINDOWS_INSTALLER=path)
+	./scripts/check-windows-package.bash $(if $(WINDOWS_UNSIGNED),--unsigned,) "$(WINDOWS_INSTALLER)"
+
+.PHONY: publish/frontend/windows
+publish/frontend/windows: check/frontend/windows/msix ## Upload the Windows package to a draft Microsoft Store submission
+	./scripts/windows-publish.bash "$(WINDOWS_MSIX)" "$(BUILD_NAME)"
+
+.PHONY: test/frontend/windows/distribution
+test/frontend/windows/distribution: ## Test the Windows signing and packaging scripts against stubbed Windows tools
+	./scripts/test-windows-distribution.bash
+
 .PHONY: build/frontend/ios
 build/frontend/ios: generate/frontend/sbom ## Build iOS app
 	flutter build ios --$(FLUTTER_BUILD_MODE) --no-codesign \
@@ -1134,25 +1173,8 @@ check/frontend/windows: ## Check that this machine can build the Windows app
 	fi
 
 .PHONY: check/frontend/windows/bundle
-check/frontend/windows/bundle: ## Check that the Windows bundle holds the real remote access library
-	dll=build/windows/x64/runner/Release/tsnetbridge.dll
-	if [ ! -f "$$dll" ]; then
-		echo "Error: no $$dll. Run 'make build/frontend/windows' first."
-		exit 1
-	fi
-	# Only a Go build carries this record.
-	info="$$(go version -m "$$dll")" || { echo "Error: $$dll is not the Go library."; exit 1; }
-	for want in GOOS=windows GOARCH=amd64 -buildmode=c-shared -tags=ts_omit_logtail; do
-		grep -qF -- "$$want" <<<"$$info" || { echo "Error: $$dll was not built with $$want."; exit 1; }
-	done
-	# MinGW's own DLLs are not on anybody else's PC.
-	imports="$$(objdump -p "$$dll" | sed -n 's/.*DLL Name: //p')"
-	if [ -z "$$imports" ] || grep -qi '^lib' <<<"$$imports"; then
-		echo "Error: $$dll must import Windows' own DLLs only, but imports:"
-		echo "$$imports"
-		exit 1
-	fi
-	echo "OK: $$dll is the Go library and needs no MinGW DLL."
+check/frontend/windows/bundle: ## Check that the Windows bundle is a release build with the real remote access library
+	./scripts/check-windows-app.bash "$(WINDOWS_APP)"
 
 .PHONY: build/docker
 build/docker: check/build-name check/docker ## Build the container image for a released version
