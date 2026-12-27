@@ -272,7 +272,8 @@ void main() {
 
     test('neither file names nor contents nor key names give anything '
         'away', () async {
-      await open().write(_host, 'ada', _draft(serial: 'USB1'));
+      // Not a name hex digits can spell: the random file names are hex.
+      await open().write(_host, 'marisol', _draft(serial: 'USB1'));
 
       final onDisk = files().single;
       final seen = [
@@ -280,7 +281,7 @@ void main() {
         String.fromCharCodes(onDisk.readAsBytesSync()),
         ...keystore.keys,
       ].join(' ');
-      for (final secret in ['Resignation', 'ada', 'quark.local', 'USB1']) {
+      for (final secret in ['Resignation', 'marisol', 'quark.local', 'USB1']) {
         expect(seen, isNot(contains(secret)));
       }
       expect(seen, isNot(contains('dear all')));
