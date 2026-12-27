@@ -7,9 +7,9 @@ import 'package:quark/controllers/phone_backup_controller.dart'
 import 'package:quark/models/computer_backup.dart';
 import 'package:quark/services/computer_backup_files.dart';
 import 'package:quark/utils/computer_backup_config.dart';
+import 'package:quark/utils/computer_backup_verdict.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
-import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -19,7 +19,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// App-coupled: it reads and drives the controller, asks before backup is
 /// turned off or a folder is removed, opens the **Upload to device** sheet,
-/// the rename dialog and the list of files that were not copied, and words
+/// the rename dialog and the lists of files that were not copied and of those
+/// deleted on the Quark, and words
 /// a failure with [Errors]. Shown in the Linux app only.
 ///
 /// Keys: the panel's, `computer_backup_off_confirm` and
@@ -234,6 +235,62 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
     ),
   );
 
+  /// Lists the files deleted on the Quark (#5579) until none is left, since
+  /// one that is backed up again leaves the list.
+  Future<void> _showDeleted() => QuarkWidget.showDialog<void>(
+    context,
+    builder: (dialogContext) => ListenableBuilder(
+      listenable: _controller,
+      builder: (_, _) {
+        final paths = _controller.deletedOnQuark.toList()..sort();
+        void close() => Navigator.of(dialogContext).pop();
+        void backUp(List<String> some) {
+          if (some.length == paths.length) close();
+          unawaited(_controller.backUpDeleted(some));
+        }
+
+        return ComputerBackupSkippedDialog(
+          title: ComputerBackupText.deletedTitle,
+          items: [
+            for (final path in paths.take(ComputerBackupConfig.maxListedSkips))
+              ComputerBackupSkippedItem(
+                path: path,
+                reason: ComputerBackupText.deletedReason,
+              ),
+          ],
+          total: paths.length,
+          retryItemLabel: 'Back up again',
+          onRetryItem: (path) => backUp([path]),
+          retryLabel: 'Back up all again',
+          onRetry: paths.length < 2 ? null : () => backUp(paths),
+          onClose: close,
+        );
+      },
+    ),
+  );
+
+  /// How the backup stands, null before there is anything to say.
+  BackupStatusDeviceItem? _summary(ComputerBackupStatus status) {
+    final report = _controller.report;
+    if (report == null || (status.lastRun == null && !_controller.hasLooked)) {
+      return null;
+    }
+    final now = _controller.now;
+    return computerBackupVerdict(
+      report: report,
+      state: computerBackupStateOf(
+        report,
+        now: now,
+        isDriveOnline: status.phase != ComputerBackupPhase.needsDevice,
+      ),
+      now: now,
+      isThisDevice: true,
+      isCurrent:
+          _controller.hasLooked &&
+          status.phase != ComputerBackupPhase.interrupted,
+    ).asDevice(id: 'this_computer', name: report.name, isThisDevice: true);
+  }
+
   static const _shortcutLabels = {
     ComputerFolderShortcut.downloads: 'Downloads',
     ComputerFolderShortcut.documents: 'Documents',
@@ -284,10 +341,11 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
           onChooseDevice: status.isBusy
               ? null
               : () => _change(() => _controller.chooseDevice(pick: _pick)),
-          status: ComputerBackupText.status(
-            status,
-            ago: PhoneBackupText.ago(run?.at),
-          ),
+          summary: _summary(status),
+          onRetryAll: () => _controller.retry([
+            for (final item in _controller.notCopied) item.path,
+          ]),
+          status: ComputerBackupText.status(status),
           isBusy: status.isBusy,
           progress:
               status.phase == ComputerBackupPhase.running && status.total > 0
@@ -297,10 +355,16 @@ class ComputerBackupSectionState extends State<ComputerBackupSection> {
           onAnswer: _answer,
           onBackUpNow: _controller.run,
           onStop: _controller.stop,
-          skipped: ComputerBackupText.skipped(run?.counts ?? const {}),
+          skipped: [
+            if (run != null && run.waiting > 0)
+              ComputerBackupText.waiting(run.waiting),
+          ],
           onShowSkipped: run == null || run.listed.isEmpty
               ? null
               : () => _showSkipped(run),
+          onShowDeleted: _controller.deletedOnQuark.isEmpty
+              ? null
+              : _showDeleted,
           error: _error,
         ),
       );

@@ -10455,9 +10455,25 @@ final List<GalleryEntry> registry = [
         onRename: () => log('ComputerBackupPanel.onRename'),
         deviceName: 'Built-in storage',
         onChooseDevice: () => log('ComputerBackupPanel.onChooseDevice'),
-        status: "Backed up 1,199 of 1,200 files. 1 file couldn't be copied.",
-        skipped: const ['3 folders of files that apps can make again skipped.'],
+        summary: const BackupStatusDeviceItem(
+          id: 'this_computer',
+          name: 'Ada-Laptop',
+          isThisDevice: true,
+          headline: "2 couldn't be backed up",
+          detail: '1,198 files are on your Quark.',
+          tone: BackupStatusTone.error,
+          facts: [
+            'Last backed up 2 hours ago',
+            '3 folders of files that apps can make again skipped.',
+          ],
+          canRetryAll: true,
+        ),
+        onRetryAll: () => log('ComputerBackupPanel.onRetryAll'),
+        skipped: const [
+          '1 file changed a short while ago and will be copied by itself.',
+        ],
         onShowSkipped: () => log('ComputerBackupPanel.onShowSkipped'),
+        onShowDeleted: () => log('ComputerBackupPanel.onShowDeleted'),
         onBackUpNow: () => log('ComputerBackupPanel.onBackUpNow'),
       ),
     ),
@@ -10556,6 +10572,26 @@ final List<GalleryEntry> registry = [
       ],
       total: 12,
       onRetry: () => log('ComputerBackupSkippedDialog.onRetry'),
+      onClose: () => log('ComputerBackupSkippedDialog.onClose'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ComputerBackupSkippedDialog (deleted on the Quark)',
+    group: 'Settings',
+    build: (context, log) => ComputerBackupSkippedDialog(
+      title: 'Deleted on your Quark',
+      items: const [
+        ComputerBackupSkippedItem(
+          path: '/home/ada/Documents/old-letter.odt',
+          reason:
+              'Its copy was deleted on your Quark. The file on this computer '
+              'is still here.',
+        ),
+      ],
+      total: 1,
+      retryItemLabel: 'Back up again',
+      onRetryItem: (path) =>
+          log('ComputerBackupSkippedDialog.onRetryItem($path)'),
       onClose: () => log('ComputerBackupSkippedDialog.onClose'),
     ),
   ),

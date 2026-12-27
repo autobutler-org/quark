@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/computer_backup_controller.dart';
 import 'package:quark/models/computer_backup.dart';
+import 'package:quark/models/computer_backup_report.dart';
 import 'package:quark/models/known_file.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/upload_conflict.dart';
@@ -838,10 +839,7 @@ void main() {
       expect(quark.files, hasLength(1));
       expect(early.status.lastRun!.waiting, 1);
       expect(early.status.backedUp, 0);
-      expect(
-        ComputerBackupText.status(early.status),
-        startsWith('Backed up 0 of 1 file.'),
-      );
+      expect(early.report!.filesLeft, 1);
 
       await next('two!', const Duration(hours: 2));
       await next('three', const Duration(days: 1, hours: 1));
@@ -985,7 +983,7 @@ void main() {
       }
       await run();
 
-      expect(quark.knownAsked.single, hasLength(51));
+      expect(quark.knownAsked.first, hasLength(51));
     });
   });
 
@@ -1261,6 +1259,240 @@ void main() {
         quark.files.keys.where((path) => !path.contains('/Kitchen/')),
         isEmpty,
       );
+    });
+  });
+
+  group('telling the Quark (#5579)', () {
+    late ComputerBackupReport last;
+
+    /// Waits for what the Quark is told, which no run waits for.
+    Future<void> settle() async {
+      await pumpEventQueue();
+      last = bench.reports.last;
+    }
+
+    test('how many files are safe, once a run is over', () async {
+      bench.backUp([docs]);
+      computer
+        ..put('$docs/a.txt', 'a')
+        ..put('$docs/b.txt', 'b')
+        ..put('$docs/big.iso', 'big')
+        ..skipped['$docs/big.iso'] = ComputerBackupSkip.tooLarge;
+      final controller = await run();
+      await settle();
+
+      expect(last.toJson(), {
+        'name': 'Ada-Laptop',
+        'backupEnabled': true,
+        'targetSerial': '',
+        'filesBackedUp': 2,
+        'filesLeft': 0,
+        'filesFailed': 0,
+        'filesDeletedOnQuark': 0,
+        'skipped': {'tooLarge': 1},
+        'folders': 1,
+        'foldersMissing': 0,
+        'foldersUnreadable': 0,
+        'lastFinishedAt': bench.now.toUtc().toIso8601String(),
+      });
+      expect(controller.report, last);
+    });
+
+    test('that nothing is finished while a folder waits for a yes', () async {
+      bench.backUp([docs], confirmed: false);
+      computer.put('$docs/a.txt', 'a');
+      final controller = await run();
+      await settle();
+      expect(last.filesLeft, 1);
+      expect(last.lastFinishedAt, isNull);
+
+      await controller.confirmCopy();
+      await settle();
+      expect(last.filesLeft, 0);
+      expect(last.lastFinishedAt, isNotNull);
+    });
+
+    test('what failed, apart from what is left', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      quark.damaged = 100;
+      final controller = await run();
+      await settle();
+      expect((last.filesFailed, last.filesLeft), (1, 0));
+
+      // A computer started again knows it from its record.
+      final again = bench.build();
+      addTearDown(again.dispose);
+      await again.load();
+      expect(again.hasLooked, isFalse);
+      expect(again.report!.filesFailed, 1);
+
+      quark.damaged = 0;
+      await controller.retry(['$docs/a.txt']);
+      await settle();
+      expect((last.filesFailed, last.filesBackedUp), (0, 1));
+    });
+
+    test('which folders could not be looked into', () async {
+      bench.backUp([docs, downloads]);
+      computer
+        ..states[docs] = ComputerFolderState.missing
+        ..states[downloads] = ComputerFolderState.unreadable;
+      await run();
+      await settle();
+      expect((last.foldersMissing, last.foldersUnreadable), (1, 1));
+    });
+
+    test('the same news at most once an hour', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      final controller = await run();
+      await settle();
+      final told = bench.reports.length;
+      bench.now = bench.now.add(const Duration(minutes: 59));
+      await controller.run();
+      await pumpEventQueue();
+      expect(bench.reports, hasLength(told));
+      bench.now = bench.now.add(const Duration(minutes: 1));
+      await controller.run();
+      await pumpEventQueue();
+      expect(bench.reports, hasLength(told + 1));
+    });
+
+    test('again after it was not heard', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      bench.reportError = Exception('no route');
+      final controller = await run();
+      expect(controller.status.phase, ComputerBackupPhase.finished);
+      await pumpEventQueue();
+      bench.reportError = null;
+      await controller.run();
+      await pumpEventQueue();
+      expect(bench.reports, hasLength(1));
+    });
+
+    test('nothing over a network nobody agreed to use', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      bench.conditions.set(isMetered: true);
+      await run();
+      await pumpEventQueue();
+      expect(bench.reports, isEmpty);
+    });
+
+    test('when it is turned off, renamed or a folder is removed', () async {
+      bench.backUp([docs, downloads]);
+      computer
+        ..put('$docs/a.txt', 'a')
+        ..put('$downloads/b.txt', 'b');
+      final controller = await run();
+      await controller.removeFolder(downloads);
+      await settle();
+      expect((last.folders, last.filesBackedUp), (1, 1));
+      await controller.setComputerName('Kitchen');
+      await settle();
+      expect(last.name, 'Kitchen');
+      await controller.setEnabled(false, pick: (_, _, _) async => null);
+      await settle();
+      expect(last.backupEnabled, isFalse);
+    });
+
+    test('that nothing is safe on a drive that was just chosen', () async {
+      bench.backUp([docs]);
+      computer.put('$docs/a.txt', 'a');
+      final controller = await run();
+      bench.picked = const UploadTarget(
+        serial: 'usb',
+        name: 'USB',
+        mountPoint: '/usb',
+        isInternal: false,
+      );
+      await controller.chooseDevice(pick: (_, _, _) async => bench.picked);
+      expect(controller.report!.filesBackedUp, 0);
+      expect(controller.report!.filesLeft, 1);
+      expect(controller.report!.lastFinishedAt, isNull);
+    });
+  });
+
+  group('what was deleted on the Quark (#5579)', () {
+    const copy = '$root/Documents/a.txt';
+    late ComputerBackupController controller;
+
+    setUp(() async {
+      bench.backUp([docs]);
+      computer
+        ..put('$docs/a.txt', 'a')
+        ..put('$docs/b.txt', 'b');
+      controller = await run();
+      quark.files.remove(copy);
+    });
+
+    test('is listed, and not counted as safe', () async {
+      await controller.run();
+      expect(controller.deletedOnQuark, {'$docs/a.txt'});
+      expect(controller.report!.filesDeletedOnQuark, 1);
+      expect(controller.report!.filesBackedUp, 1);
+      expect(controller.status.backedUp, 1);
+      expect(quark.files, isNot(contains(copy)));
+
+      final again = bench.build();
+      addTearDown(again.dispose);
+      await again.load();
+      expect(again.report!.filesDeletedOnQuark, 1);
+    });
+
+    test('is sent again when the person asks', () async {
+      await controller.run();
+      await controller.backUpDeleted(['$docs/a.txt']);
+      expect(quark.files, contains(copy));
+      expect(controller.deletedOnQuark, isEmpty);
+      expect(controller.report!.filesBackedUp, 2);
+
+      final again = bench.build();
+      addTearDown(again.dispose);
+      await again.run();
+      expect(again.deletedOnQuark, isEmpty);
+    });
+
+    test('does not count a file that was moved or changed there', () async {
+      quark.known.add(
+        KnownFile(
+          hash: fakeHash('a'),
+          path: 'users/ada/Kept/a.txt',
+          serial: '',
+          inHome: true,
+        ),
+      );
+      quark.files['$root/Documents/b.txt'] = 'edited there';
+      await controller.run();
+      expect(controller.deletedOnQuark, isEmpty);
+    });
+
+    test('is looked for every few hours, and stays known between', () async {
+      await controller.run();
+      quark.files.remove('$root/Documents/b.txt');
+      quark.files['$root/other.txt'] = 'x';
+      await controller.runAutomatic();
+      expect(controller.deletedOnQuark, {'$docs/a.txt'});
+      bench.now = bench.now.add(ComputerBackupConfig.scanInterval);
+      await controller.runAutomatic();
+      expect(controller.deletedOnQuark, {'$docs/a.txt', '$docs/b.txt'});
+    });
+
+    test('keeps what it knew when the Quark cannot say', () async {
+      await controller.run();
+      quark.knownError = Exception('no route');
+      await controller.run();
+      expect(controller.deletedOnQuark, {'$docs/a.txt'});
+    });
+
+    test('is everything when the whole folder is gone', () async {
+      quark.files.clear();
+      await controller.run();
+      expect(controller.status.phase, ComputerBackupPhase.copyMissing);
+      expect(controller.report!.filesBackedUp, 0);
+      expect(controller.report!.filesDeletedOnQuark, 2);
     });
   });
 

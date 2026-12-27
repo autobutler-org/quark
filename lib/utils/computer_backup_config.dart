@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:quark/models/computer_backup.dart';
+import 'package:quark/models/computer_backup_report.dart';
 import 'package:quark/services/storage_service.dart' show StorageDevice;
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark_widgets/quark_widgets.dart' show ComputerBackupQuestion;
@@ -68,6 +69,14 @@ abstract final class ComputerBackupConfig {
   /// the Quark comes back in reach sooner.
   static const Duration retryInterval = Duration(minutes: 15);
 
+  /// How long backup may go without finishing before it says so. The Quark
+  /// says so after as long for the account's other devices.
+  static const Duration stalledAfter = Duration(days: 7);
+
+  /// How often the Quark is told where the backup stands while nothing about
+  /// it changes (#5579). It calls a computer offline after 24 hours.
+  static const Duration reportInterval = Duration(hours: 1);
+
   /// How many changes may be waiting before reading every folder is the
   /// lesser work.
   static const int maxQueuedChanges = 5000;
@@ -120,32 +129,14 @@ abstract final class ComputerBackupText {
       'New files in this folder will no longer be copied. Everything already '
       'copied stays on your Quark, and nothing on this computer changes.';
 
-  /// Where the backup stands, in one sentence. Empty when there is nothing
-  /// to say, as before the first run.
-  static String status(ComputerBackupStatus status, {String ago = ''}) {
-    final run = status.lastRun;
+  /// What the backup is doing or waiting for, in one sentence. Empty when it
+  /// is doing nothing: how it stands is then the summary's to say.
+  static String status(ComputerBackupStatus status) {
     return switch (status.phase) {
-      ComputerBackupPhase.idle =>
-        run == null
-            ? ''
-            : run.notCopied > 0
-            ? 'Last backup $ago. ${_notCopied(run.notCopied)}'
-            : 'Last backup $ago.',
       ComputerBackupPhase.counting => 'Looking through your folders…',
       ComputerBackupPhase.running =>
         'Backing up. ${count(status.backedUp)} of '
             '${files(status.total)} done.',
-      ComputerBackupPhase.finished when status.total == 0 =>
-        'There are no files to back up in these folders.',
-      ComputerBackupPhase.finished when (run?.notCopied ?? 0) > 0 =>
-        'Backed up ${count(status.backedUp)} of ${files(status.total)}. '
-            '${_notCopied(run!.notCopied)}',
-      ComputerBackupPhase.finished when (run?.waiting ?? 0) > 0 =>
-        'Backed up ${count(status.backedUp)} of ${files(status.total)}. The '
-            'rest changed a short while ago and will be copied by themselves.',
-      ComputerBackupPhase.finished =>
-        'All done. ${files(status.backedUp)} '
-            '${status.backedUp == 1 ? 'is' : 'are'} on your Quark.',
       ComputerBackupPhase.stopped =>
         'Stopped. Choose Back up now to carry on where it left off.',
       ComputerBackupPhase.interrupted =>
@@ -163,16 +154,14 @@ abstract final class ComputerBackupText {
       ComputerBackupPhase.needsDevice =>
         'The drive this backup goes to is not connected to your Quark. Plug '
             'it in, or choose another drive.',
+      ComputerBackupPhase.idle ||
+      ComputerBackupPhase.finished ||
       ComputerBackupPhase.confirmCopy ||
       ComputerBackupPhase.confirmMetered ||
       ComputerBackupPhase.nameTaken ||
       ComputerBackupPhase.copyMissing => '',
     };
   }
-
-  static String _notCopied(int count) => count == 1
-      ? "1 file couldn't be copied."
-      : "${ComputerBackupText.count(count)} files couldn't be copied.";
 
   /// What a first copy would take: "12,400 files, 38 GB. Your Quark has
   /// 410 GB free."
@@ -254,27 +243,90 @@ abstract final class ComputerBackupText {
         ComputerFolderState.read => null,
       };
 
-  /// What a run passed over on purpose, one sentence per reason that has
-  /// any. Files listed by name are not among them.
-  static List<String> skipped(Map<ComputerBackupSkip, int> counts) => [
+  /// What was left out of the backup, one sentence per reason in [counts],
+  /// which are keyed as [ComputerBackupReport.skipped] is.
+  static List<String> skipped(Map<String, int> counts) => [
     for (final MapEntry(key: reason, value: n) in counts.entries)
       if (n > 0)
-        ?switch (reason) {
-          ComputerBackupSkip.rebuildable =>
+        switch (reason) {
+          ComputerBackupSkipReason.toolFolders =>
             '${_n(n, 'folder', 'folders')} of files that apps can make again '
                 'skipped.',
-          ComputerBackupSkip.link =>
+          ComputerBackupSkipReason.links =>
             '${_n(n, 'shortcut', 'shortcuts')} to other places skipped.',
-          ComputerBackupSkip.empty =>
+          ComputerBackupSkipReason.emptyFiles =>
             '${_n(n, 'empty file', 'empty files')} skipped.',
-          ComputerBackupSkip.networkDrive =>
+          ComputerBackupSkipReason.networkDrives =>
             '${_n(n, 'network drive', 'network drives')} skipped.',
-          ComputerBackupSkip.waiting =>
-            '${_n(n, 'file', 'files')} changed a short while ago and will be '
-                'copied by ${n == 1 ? 'itself' : 'themselves'}.',
-          _ => null,
+          ComputerBackupSkipReason.tooLarge =>
+            '${files(n)} too large to back up.',
+          ComputerBackupSkipReason.unreadable =>
+            "${files(n)} Quark couldn't open.",
+          ComputerBackupSkipReason.cloudOnly =>
+            '${files(n)} only in the cloud, not on the computer.',
+          ComputerBackupSkipReason.changesTooOften =>
+            '${files(n)} changing too often to keep backing up.',
+          ComputerBackupSkipReason.overLimit =>
+            '${files(n)} left out. Quark backs up at most '
+                '${count(ComputerBackupConfig.maxFiles)} files from one '
+                'computer.',
+          _ => '${files(n)} left out.',
         },
   ];
+
+  /// How many of [counts] the person may expect to be backed up: everything
+  /// but what apps make again, shortcuts, empty files and network drives.
+  static int unexpectedlySkipped(Map<String, int> counts) => [
+    for (final MapEntry(key: reason, value: n) in counts.entries)
+      if (!const {
+        ComputerBackupSkipReason.toolFolders,
+        ComputerBackupSkipReason.links,
+        ComputerBackupSkipReason.emptyFiles,
+        ComputerBackupSkipReason.networkDrives,
+      }.contains(reason))
+        n,
+  ].fold(0, (sum, n) => sum + n);
+
+  /// The files that changed too recently to be sent yet.
+  static String waiting(int n) =>
+      '${files(n)} changed a short while ago and will be copied by '
+      '${n == 1 ? 'itself' : 'themselves'}.';
+
+  /// [n] files were backed up and then deleted on the Quark.
+  static String deletedOnQuark(int n) =>
+      '${files(n)} deleted on your Quark. '
+      '${n == 1 ? "It isn't" : "They aren't"} copied again unless '
+      '${n == 1 ? 'it changes' : 'they change'}.';
+
+  /// The title of the list of files deleted on the Quark.
+  static const String deletedTitle = 'Deleted on your Quark';
+
+  /// The reason each file in that list gives.
+  static const String deletedReason =
+      'Its copy was deleted on your Quark. The file on this computer is still '
+      'here.';
+
+  /// The title over the account's computers on a device that is not one of
+  /// them, and on one that is.
+  static const String computersTitle = 'Computers that back up folders';
+
+  /// See [computersTitle].
+  static const String otherComputersTitle = 'Your other computers';
+
+  /// The title asking before the computer [name] is taken off the list.
+  static String forgetTitle(String name) => 'Remove $name from the list?';
+
+  /// What taking a computer off the list does, under [forgetTitle].
+  static const String forgetBody =
+      'The files it copied stay on your Quark. If it backs up again, it comes '
+      'back to this list.';
+
+  /// What the button that does it says when it is pointed at.
+  static const String forgetTooltip =
+      'Stop listing this computer. Its files stay on the Quark.';
+
+  /// [n] folders, as "1 folder" or "3 folders".
+  static String folders(int n) => _n(n, 'folder', 'folders');
 
   /// [n] files, as "1 file" or "12,400 files".
   static String files(int n) => _n(n, 'file', 'files');

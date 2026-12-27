@@ -785,21 +785,7 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
         newestSafeAt: local.newestSafeAt,
         isQuarkUnverified: local.isQuarkUnverified,
       );
-      items.add(
-        BackupStatusDeviceItem(
-          id: id,
-          name: name,
-          headline: verdict.headline,
-          tone: verdict.tone,
-          isThisDevice: true,
-          detail: verdict.detail,
-          pendingLabel: verdict.pendingLabel,
-          facts: verdict.facts,
-          canBackUpNow: verdict.canBackUpNow,
-          canRetryAll: verdict.canRetryAll,
-          canChangeAccess: verdict.canChangeAccess,
-        ),
-      );
+      items.add(verdict.asDevice(id: id, name: name, isThisDevice: true));
     }
 
     for (final mine in [true, false]) {

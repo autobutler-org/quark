@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_loader.dart';
+import '../models/backup_status_device_item.dart';
 import '../models/computer_backup_folder_item.dart';
 import '../models/computer_backup_question.dart';
+import '../photos/backup_status_card.dart';
 import '../theme/quark_tokens.dart';
 import 'computer_backup_panel/computer_backup_folder_row.dart';
 import 'computer_backup_panel/computer_backup_question_card.dart';
@@ -14,7 +16,7 @@ import 'settings_row.dart';
 /// storage device, how the backup stands and Back up now.
 ///
 /// Every value is the caller's, and so is every sentence about how a backup
-/// went: [status], [skipped], [error], a folder's note and the [question].
+/// went: [summary], [status], [skipped], [error], a folder's note and the [question].
 /// While [question] is set the panel shows it in place of Back up now.
 ///
 /// Key prefixes: `computer_backup_enabled` on the switch,
@@ -24,7 +26,8 @@ import 'settings_row.dart';
 /// and `computer_backup_device` on those rows, `computer_backup_status` on
 /// the status, `computer_backup_question`, `computer_backup_accept` and
 /// `computer_backup_decline` on the question, `computer_backup_now`,
-/// `computer_backup_stop`, `computer_backup_show_skipped` and
+/// `computer_backup_stop`, `computer_backup_show_skipped`,
+/// `computer_backup_show_deleted`, those of [BackupStatusCard] and
 /// `computer_backup_error`.
 ///
 /// ```dart
@@ -37,7 +40,6 @@ import 'settings_row.dart';
 ///   onAddFolder: addFolder,
 ///   computerName: settings.computerName,
 ///   onRename: rename,
-///   status: 'Last backup 2 hours ago.',
 ///   onBackUpNow: controller.run,
 /// );
 /// ```
@@ -54,6 +56,8 @@ class ComputerBackupPanel extends StatelessWidget {
     this.onRename,
     this.deviceName,
     this.onChooseDevice,
+    this.summary,
+    this.onRetryAll,
     this.status = '',
     this.isBusy = false,
     this.progress,
@@ -63,6 +67,7 @@ class ComputerBackupPanel extends StatelessWidget {
     this.onStop,
     this.skipped = const [],
     this.onShowSkipped,
+    this.onShowDeleted,
     this.error,
     super.key,
   });
@@ -100,7 +105,15 @@ class ComputerBackupPanel extends StatelessWidget {
   /// Called when the storage device's row is tapped. Null leaves it inert.
   final VoidCallback? onChooseDevice;
 
-  /// How the backup stands, in a sentence or two. Empty shows nothing.
+  /// How the backup stands (#5579), as a card above [status]. Null, and while
+  /// [isBusy] or a [question] is asked, shows none.
+  final BackupStatusDeviceItem? summary;
+
+  /// Called by the [summary]'s **Retry all**.
+  final VoidCallback? onRetryAll;
+
+  /// What the backup is doing or waiting for, in a sentence or two. Empty
+  /// shows nothing.
   final String status;
 
   /// Whether a backup is going, which offers Stop in place of Back up now.
@@ -123,12 +136,16 @@ class ComputerBackupPanel extends StatelessWidget {
   /// Called by Stop. Null disables it.
   final VoidCallback? onStop;
 
-  /// What the last backup passed over on purpose, one sentence each.
+  /// What else to say about the last backup, one sentence each.
   final List<String> skipped;
 
   /// Called by the button that lists the files that were not copied. Null
   /// leaves it out.
   final VoidCallback? onShowSkipped;
+
+  /// Called by the button that lists the files deleted on the Quark. Null
+  /// leaves it out.
+  final VoidCallback? onShowDeleted;
 
   /// A sentence about what went wrong, such as a folder that can't be added.
   /// Null when nothing did.
@@ -144,6 +161,7 @@ class ComputerBackupPanel extends StatelessWidget {
     final onRemoveFolder = this.onRemoveFolder;
     final deviceName = this.deviceName;
     final question = this.question;
+    final summary = this.summary;
     final error = this.error;
     final gap = SizedBox(height: tokens.spacingSm);
 
@@ -227,6 +245,10 @@ class ComputerBackupPanel extends StatelessWidget {
           ],
           const Divider(height: 1),
           gap,
+          if (summary != null && !isBusy && question == null) ...[
+            BackupStatusCard(device: summary, onRetryAll: onRetryAll),
+            gap,
+          ],
           if (status.isNotEmpty) ...[
             Row(
               spacing: tokens.spacingSm,
@@ -262,6 +284,15 @@ class ComputerBackupPanel extends StatelessWidget {
                 key: const ValueKey('computer_backup_show_skipped'),
                 onPressed: onShowSkipped,
                 child: const Text('Show files that were not copied'),
+              ),
+            ),
+          if (!isBusy && onShowDeleted != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const ValueKey('computer_backup_show_deleted'),
+                onPressed: onShowDeleted,
+                child: const Text('Show files deleted on your Quark'),
               ),
             ),
           if (question != null)

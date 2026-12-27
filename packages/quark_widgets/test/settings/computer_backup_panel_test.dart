@@ -198,4 +198,46 @@ void main() {
     await tap(tester, key('decline'));
     expect(events, ['answer true', 'answer false']);
   });
+
+  testBothViewports('the summary card says how the backup stands', (
+    tester,
+    size,
+  ) async {
+    const summary = BackupStatusDeviceItem(
+      id: 'this_computer',
+      name: 'Ada-Laptop',
+      isThisDevice: true,
+      headline: "2 couldn't be backed up",
+      tone: BackupStatusTone.error,
+      canRetryAll: true,
+    );
+    final events = <String>[];
+    Future<void> show({bool isBusy = false}) => pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: ComputerBackupPanel(
+          enabled: true,
+          computerName: 'Ada-Laptop',
+          summary: summary,
+          isBusy: isBusy,
+          onRetryAll: () => events.add('retry'),
+          onShowDeleted: () => events.add('deleted'),
+        ),
+      ),
+      size: size,
+    );
+    await show();
+    expect(find.text(summary.headline), findsOneWidget);
+    await tap(
+      tester,
+      find.byKey(const ValueKey('backup_status_retry_this_computer')),
+    );
+    await tap(tester, key('show_deleted'));
+    expect(events, ['retry', 'deleted']);
+    expect(tester.takeException(), isNull);
+
+    await show(isBusy: true);
+    expect(find.text(summary.headline), findsNothing);
+    expect(key('show_deleted'), findsNothing);
+  });
 }

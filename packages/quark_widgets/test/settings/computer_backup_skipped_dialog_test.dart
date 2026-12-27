@@ -59,6 +59,36 @@ void main() {
     );
   });
 
+  testBothViewports('lists files deleted on the Quark, each with a button', (
+    tester,
+    size,
+  ) async {
+    final asked = <String>[];
+    await pumpAt(
+      tester,
+      ComputerBackupSkippedDialog(
+        title: 'Deleted on your Quark',
+        items: items,
+        total: 2,
+        retryLabel: 'Back up all again',
+        onRetry: () => asked.add('all'),
+        retryItemLabel: 'Back up again',
+        onRetryItem: asked.add,
+        onClose: () {},
+      ),
+      size: size,
+    );
+
+    expect(find.text('Deleted on your Quark'), findsOneWidget);
+    expect(find.text('Back up again'), findsNWidgets(2));
+    await tester.tap(
+      find.byKey(ValueKey('computer_backup_skipped_retry_${items.first.path}')),
+    );
+    await tester.tap(find.text('Back up all again'));
+    expect(asked, [items.first.path, 'all']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('offers to try them again', (tester) async {
     var retried = 0;
     await pumpAt(

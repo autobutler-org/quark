@@ -286,6 +286,10 @@ class ComputerBackupSkips {
   /// counted here already, so that waits for the next full scan.
   void addNamed(ComputerBackupSkips other) => _named.addAll(other._named);
 
+  /// Why the file at [path] was not copied, null when it is not one of those
+  /// listed by name.
+  ComputerBackupSkip? reasonOf(String path) => _named[path];
+
   /// Drops every one listed by name that [test] holds for.
   void removeWhere(bool Function(String path) test) =>
       _named.removeWhere((path, _) => test(path));
@@ -540,6 +544,8 @@ class ComputerBackupRun {
     required this.finished,
     required this.total,
     required this.backedUp,
+    this.deleted = 0,
+    this.finishedAt,
     this.counts = const {},
     this.listed = const [],
   });
@@ -552,12 +558,18 @@ class ComputerBackupRun {
     final counts = json['counts'];
     final listed = json['listed'];
     if (at is! int || total is! int || backedUp is! int) return null;
+    final deleted = json['deleted'];
+    final finishedAt = json['finishedAt'];
     final reasons = ComputerBackupSkip.values.asNameMap();
     return ComputerBackupRun(
       at: DateTime.fromMillisecondsSinceEpoch(at),
       finished: json['finished'] == true,
       total: total,
       backedUp: backedUp,
+      deleted: deleted is int ? deleted : 0,
+      finishedAt: finishedAt is int
+          ? DateTime.fromMillisecondsSinceEpoch(finishedAt)
+          : null,
       counts: {
         if (counts is Map<String, dynamic>)
           for (final MapEntry(:key, :value) in counts.entries)
@@ -585,6 +597,14 @@ class ComputerBackupRun {
   /// How many of them the Quark holds.
   final int backedUp;
 
+  /// How many of them were deleted on the Quark since, and are not sent
+  /// again.
+  final int deleted;
+
+  /// When a run last got through every file, this one or one before it. Null
+  /// when none has.
+  final DateTime? finishedAt;
+
   /// How many were passed over, by reason.
   final Map<ComputerBackupSkip, int> counts;
 
@@ -597,6 +617,8 @@ class ComputerBackupRun {
     finished: finished,
     total: total,
     backedUp: backedUp,
+    deleted: deleted,
+    finishedAt: finished ? at : finishedAt,
     counts: counts,
     listed: listed,
   );
@@ -618,6 +640,8 @@ class ComputerBackupRun {
     'finished': finished,
     'total': total,
     'backedUp': backedUp,
+    if (deleted > 0) 'deleted': deleted,
+    'finishedAt': ?finishedAt?.millisecondsSinceEpoch,
     'counts': {for (final e in counts.entries) e.key.name: e.value},
     'listed': [for (final skipped in listed) skipped.toJson()],
   };

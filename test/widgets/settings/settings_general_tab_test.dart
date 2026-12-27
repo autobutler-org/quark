@@ -280,4 +280,36 @@ void main() {
       expect(group, section == null ? findsNothing : findsOneWidget);
     }
   });
+
+  testWidgets('names the group for where the computers are (#5579)', (
+    tester,
+  ) async {
+    for (final section in [null, const Text('Folder backup')]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SettingsDeviceTab(
+              refreshIntervalSeconds: 15,
+              onRefreshIntervalChanged: (_) {},
+              demoMode: false,
+              onDemoModeChanged: (_) {},
+              onHostsChanged: () {},
+              computerBackup: section,
+              computerStatus: const Text('Other computers'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Other computers'), findsOneWidget);
+      expect(
+        find.text(
+          section == null
+              ? 'Files on your computers'
+              : 'Files on this computer',
+        ),
+        findsOneWidget,
+      );
+    }
+  });
 }

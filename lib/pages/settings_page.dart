@@ -16,6 +16,7 @@ import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/computer_backup_controller.dart';
+import 'package:quark/controllers/computer_backup_status_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/settings_hub_controller.dart';
 import 'package:quark/controllers/totp_controller.dart';
@@ -64,6 +65,7 @@ import 'package:quark/widgets/settings/morning_summary_section.dart';
 import 'package:quark/widgets/settings/phone_alerts_permission_banner_section.dart';
 import 'package:quark/widgets/settings/photo_folders_setting.dart';
 import 'package:quark/widgets/settings/computer_backup_section.dart';
+import 'package:quark/widgets/settings/computer_backup_status_section.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
 import 'package:quark/widgets/settings/settings_about_tab.dart';
@@ -278,6 +280,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _pinnedAppsError;
 
   final _totpController = TotpController();
+  final _computersController = ComputerBackupStatusController();
   late final SettingsHubController _hubController =
       widget.hubController ?? SettingsHubController();
   bool get _ownsHubController => widget.hubController == null;
@@ -327,6 +330,7 @@ class _SettingsPageState extends State<SettingsPage> {
     AppSettings.instance.demoMode,
     _totpController,
     _hubController,
+    _computersController,
     JobsController.instance,
     UploadSessionsController.instance,
     ConnectionController.instance,
@@ -364,8 +368,10 @@ class _SettingsPageState extends State<SettingsPage> {
         AppSettings.instance.sessionToken != null) {
       unawaited(_totpController.loadStatus());
       unawaited(_hubController.load());
+      unawaited(_computersController.load());
     } else {
       _hubController.clear();
+      _computersController.clear();
     }
   }
 
@@ -504,6 +510,7 @@ class _SettingsPageState extends State<SettingsPage> {
             connectionMode: ConnectionController.instance.mode,
             appVersion: appBuildName,
             supportsPhoneBackup: PhoneBackupController.instance.isSupported,
+            hasComputers: _computersController.computers.isNotEmpty,
             supportsComputerBackup:
                 ComputerBackupController.instance.isSupported,
             supportsPhotoCache: !kIsWeb,
@@ -610,6 +617,14 @@ class _SettingsPageState extends State<SettingsPage> {
                       key: ValueKey(
                         PhoneBackupController.signedInAccount()?.key,
                       ),
+                    )
+                  : null,
+              computerStatus:
+                  hasHost && signedIn && !_computersController.isEmpty
+                  ? ComputerBackupStatusSection(
+                      controller: _computersController,
+                      isOnComputer:
+                          ComputerBackupController.instance.isSupported,
                     )
                   : null,
               photoCache: kIsWeb
@@ -1291,6 +1306,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _hubState.removeListener(_onHubStateChanged);
     if (_ownsHubController) _hubController.dispose();
     _totpController.dispose();
+    _computersController.dispose();
     super.dispose();
   }
 }

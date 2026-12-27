@@ -3,8 +3,8 @@
 <!-- cspell:ignore crdownload opdownload inotify UPower venv pycache CACHEDIR pyvenv rebuildable -->
 
 **Status: Accepted, partly built** (#5573, part of #5562): the Linux app backs up chosen folders on **Back up now**
-(#5574) and by itself while it runs (#5575). A status across devices (#5579), running with the window closed (#5578),
-and macOS and Windows (#5580) do not exist yet. The owner answered the three
+(#5574) and by itself while it runs (#5575), and every device shows how it stands (#5579). Running with the window
+closed (#5578), and macOS and Windows (#5580) do not exist yet. The owner answered the three
 [questions](#what-the-owner-decided) on 2026-12-26. The work is in the tickets under [Tickets](#tickets).
 
 ## The problem
@@ -212,6 +212,16 @@ timeline, and every PDF invoice shows up in Books. So backed-up files show only 
 - **Books and Music** have no such setting. #5586 leaves `Computer backup` out of both. Videos only
   shows folders named Movies and TV, so most backups never reach it.
 - **Files and search** show everything, as they should.
+
+## How it stands
+
+The computer keeps the counts and sends them to the Quark after a run (#5579), at most once an hour while they stay the
+same: how many files are safe, left, failed or deleted on the Quark, how many were skipped and why, and how many folders
+could not be read. No name of a file or folder is sent. The Quark decides what matters most, by its own clock, for the
+account's other devices. The computer decides the same for itself, since it also knows whether it has looked yet.
+
+A file counts as deleted on the Quark when the Quark has nothing at its place and does not know its content anywhere in
+the account's home. Each **Back up now** checks that, and so does a full scan every 6 hours.
 
 ## Turning it off
 

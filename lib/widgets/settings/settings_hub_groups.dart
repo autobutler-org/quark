@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/settings_summary.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/storage_service.dart' show StorageDevice;
+import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -67,6 +68,7 @@ List<SettingsHubGroup> settingsHubGroups({
   String appVersion = '',
   bool supportsPhoneBackup = true,
   bool supportsComputerBackup = false,
+  bool hasComputers = false,
   bool supportsPhotoCache = true,
   bool supportsPhoneAlerts = true,
   bool supportsAutofill = true,
@@ -204,6 +206,10 @@ List<SettingsHubGroup> settingsHubGroups({
             if (supportsPhoneBackup && accountOnline) 'Phone backup',
             if (supportsComputerBackup && accountOnline)
               'Back up folders from this computer',
+            if (hasComputers && accountOnline)
+              supportsComputerBackup
+                  ? ComputerBackupText.otherComputersTitle
+                  : ComputerBackupText.computersTitle,
             if (supportsPhotoCache) ...['Photo cache', 'Kept albums'],
             'Auto-refresh interval',
             'Demo mode',

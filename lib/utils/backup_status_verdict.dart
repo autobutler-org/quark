@@ -49,6 +49,25 @@ class BackupStatusVerdict {
 
   /// Whether **Change which photos** applies on this phone.
   final bool canChangeAccess;
+
+  /// This verdict as the card of the device [id], called [name].
+  BackupStatusDeviceItem asDevice({
+    required String id,
+    required String name,
+    bool isThisDevice = false,
+  }) => BackupStatusDeviceItem(
+    id: id,
+    name: name,
+    isThisDevice: isThisDevice,
+    headline: headline,
+    tone: tone,
+    detail: detail,
+    pendingLabel: pendingLabel,
+    facts: facts,
+    canBackUpNow: canBackUpNow,
+    canRetryAll: canRetryAll,
+    canChangeAccess: canChangeAccess,
+  );
 }
 
 /// Evaluates the 13-priority honesty decision table from
@@ -91,7 +110,8 @@ BackupStatusVerdict photoBackupDeviceVerdict({
       'Last copied ${PhoneBackupText.ago(lastUploadAt, now: now)}',
     if (!isThisDevice && checkedAt != null)
       'Checked ${PhoneBackupText.ago(checkedAt, now: now)}',
-    if (newestSafeAt != null) 'Newest safe photo: ${_shortDate(newestSafeAt)}',
+    if (newestSafeAt != null)
+      'Newest safe photo: ${shortBackupDate(newestSafeAt)}',
     if (safeCount != null &&
         safeCount > 0 &&
         access != BackupLibraryAccess.unsupported)
@@ -284,7 +304,7 @@ BackupStatusVerdict photoBackupDeviceVerdict({
   if (access == BackupLibraryAccess.unsupported) {
     final copiedNote = lastUploadAt == null
         ? ''
-        : 'Last copied ${_shortDate(lastUploadAt)}. ';
+        : 'Last copied ${shortBackupDate(lastUploadAt)}. ';
     return BackupStatusVerdict(
       tone: BackupStatusTone.neutral,
       headline: isThisDevice
@@ -475,8 +495,8 @@ BackupStatusVerdict _legacyVerdict({
                 : '$name: no photos copied yet')
           : (isThisDevice
                 ? 'No photos copied from this device since '
-                      '${_shortDate(lastUploadAt)}'
-                : '$name: no photos copied since ${_shortDate(lastUploadAt)}'),
+                      '${shortBackupDate(lastUploadAt)}'
+                : '$name: no photos copied since ${shortBackupDate(lastUploadAt)}'),
       detail: 'Open Photos on this device to check and back them up.',
       facts: facts,
     );
@@ -521,7 +541,8 @@ const List<String> _months = [
   'Dec',
 ];
 
-String _shortDate(DateTime date) =>
+/// [date] as a backup status says it, such as `Dec 26, 2026`.
+String shortBackupDate(DateTime date) =>
     '${_months[date.month - 1]} ${date.day}, ${date.year}';
 
 /// Plain-English progress sentence while verifying a large library in bounded
