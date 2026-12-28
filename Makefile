@@ -1979,29 +1979,42 @@ test/chaos/local: check/db build/backend ## Run the API stress suite against a t
 	fi
 	QUARK_BASE_URL=$(PERF_BASE_URL) $(MAKE) test/chaos
 
-.PHONY: test/chaos/powercut/base
-test/chaos/powercut/base: ## Prove the power-cut base image falls through a mirror that answers 429
-	./test/chaos/powercut/pull-base_test.bash
+# powercut-image.yml publishes the amd64 image under this tag, made from the content of
+# the two files it is built from. The architecture is in the tag because docker only
+# warns when it pulls an image for another one.
+POWERCUT_IMAGE = ghcr.io/autobutler-org/quark/powercut:$(shell cat test/chaos/powercut/Dockerfile test/chaos/powercut/lazyfs.patch | git hash-object --stdin)-$(shell $(GO) env GOARCH)
+
+.PHONY: build/docker/powercut
+build/docker/powercut: check/docker ## Build the power-cut suite's LazyFS image for this machine
+	docker build --tag $(POWERCUT_IMAGE) test/chaos/powercut
+
+.PHONY: publish/docker/powercut
+publish/docker/powercut: build/docker/powercut ## Push the power-cut suite's image and check that anybody can pull it (CI, after docker login ghcr.io)
+	docker push $(POWERCUT_IMAGE)
+	docker logout ghcr.io
+	if ! docker manifest inspect $(POWERCUT_IMAGE); then
+		echo "error: $(POWERCUT_IMAGE) is not public; set its visibility in the package's settings on GitHub" >&2
+		exit 1
+	fi
+
+.PHONY: test/chaos/powercut/image
+test/chaos/powercut/image: ## Prove the power-cut suite builds its image only when it cannot pull it
+	MAKE="$(MAKE)" ./test/chaos/powercut/image_test.bash
 
 .PHONY: test/chaos/powercut
-test/chaos/powercut: check/docker test/chaos/powercut/base ## Cut the power under the upload write paths on LazyFS (see test/chaos/powercut/README.md)
+test/chaos/powercut: check/docker ## Cut the power under the upload write paths on LazyFS (see test/chaos/powercut/README.md)
 	mkdir -p build test-results
-	# A published power-cut job still pins public.ecr.aws. ci-pull.bash points
-	# that FROM at the next mirror that answers. A Dockerfile that already
-	# takes BASE_IMAGE is left alone.
-	./test/chaos/powercut/ci-pull_test.bash
-	./test/chaos/powercut/ci-pull.bash
 	CGO_ENABLED=0 GOOS=linux $(GO) build -o build/powercut ./test/chaos/powercut
-	# pull-base.bash tries the next mirror when a registry answers 429.
-	base="$$(./test/chaos/powercut/pull-base.bash)"
-	echo "powercut base image: $$base"
-	docker build --build-arg BASE_IMAGE="$$base" -t quark-powercut test/chaos/powercut
+	if ! docker pull $(POWERCUT_IMAGE); then
+		echo "Could not pull $(POWERCUT_IMAGE); building it"
+		$(MAKE) build/docker/powercut
+	fi
 	docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
 		-v "$(PWD)/build/powercut:/usr/local/bin/powercut:ro" \
 		-v "$(PWD)/test/chaos/powercut/run.bash:/usr/local/bin/run-powercut:ro" \
 		-v "$(PWD)/test-results:/results" \
 		-e POWERCUT_ROUNDS -e WORK_DIR=/results/powercut \
-		quark-powercut run-powercut
+		$(POWERCUT_IMAGE) run-powercut
 
 .PHONY: test/integration
 test/integration: test/integration/backend ## Run integration tests
@@ -2225,7 +2238,7 @@ test/check/fast: node_modules ## Prove check/fast reads the index and names the 
 	./scripts/check-fast-test.bash
 
 .PHONY: check/backend
-check/backend: generate/backend check/format/go check/lint/go check/lint/sqlc check/migrations check/backend/race-shards test/chaos/powercut/base ## Check backend code
+check/backend: generate/backend check/format/go check/lint/go check/lint/sqlc check/migrations check/backend/race-shards test/chaos/powercut/image ## Check backend code
 
 .PHONY: check/frontend
 check/frontend: check/format/flutter check/lint/flutter check/frontend/test-shards check/frontend/android/foss ## Check frontend code

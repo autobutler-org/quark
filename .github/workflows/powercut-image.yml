@@ -1,0 +1,40 @@
+name: Power-cut image
+
+# Publishes the LazyFS image of the power-cut suite as a public package, so the
+# power-cut job in test.yml does not compile LazyFS in every run (#5814).
+# `make test/chaos/powercut` pulls it.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - test/chaos/powercut/Dockerfile
+      - test/chaos/powercut/lazyfs.patch
+      - .github/workflows/powercut-image.yml
+
+concurrency:
+  group: powercut-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A private package would make every job build the image again without failing any.
+      - name: Publish, and check anybody can pull it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "${GH_TOKEN}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+          make publish/docker/powercut
