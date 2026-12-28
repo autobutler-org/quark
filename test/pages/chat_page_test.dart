@@ -1981,7 +1981,7 @@ void main() {
       try {
         await pumpChat(tester, narrow);
         await tester.enterText(find.byKey(field), 'look at this');
-        await tester.tap(find.byKey(attach));
+        await tester.tap(find.byKey(const ValueKey('message_composer_more')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(media));
         await tester.pumpAndSettle();

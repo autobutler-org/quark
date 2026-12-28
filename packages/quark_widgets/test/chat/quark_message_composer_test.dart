@@ -34,6 +34,8 @@ void main() {
     Map<String, String> mentionLabels = const {},
     VoidCallback? onAttach,
     VoidCallback? onAttachMedia,
+    VoidCallback? onNewPoll,
+    VoidCallback? onPlanEvent,
     bool? alsoToChannel,
     ValueChanged<bool>? onAlsoToChannelChanged,
     DateTime? slowModeUntil,
@@ -69,6 +71,8 @@ void main() {
       mentionLabels: mentionLabels,
       onAttach: onAttach,
       onAttachMedia: onAttachMedia,
+      onNewPoll: onNewPoll,
+      onPlanEvent: onPlanEvent,
       alsoToChannel: alsoToChannel,
       onAlsoToChannelChanged: onAlsoToChannelChanged,
       slowModeUntil: slowModeUntil,
@@ -704,15 +708,11 @@ void main() {
     });
   });
 
-  testBothViewports('the attach button fits beside the field', (
-    tester,
-    size,
-  ) async {
+  testWidgets('the attach button lines up with the field', (tester) async {
     await pumpComposer(
       tester,
       onAttach: () {},
       permissions: ChatPermissionPreset.member.permissions,
-      size: size,
     );
 
     expect(find.byKey(attach), findsOneWidget);
@@ -721,6 +721,155 @@ void main() {
     final attachBox = tester.getRect(find.byKey(attach));
     final fieldBox = tester.getRect(find.byKey(field));
     expect((attachBox.bottom - fieldBox.bottom).abs(), lessThan(1));
+  });
+
+  group('beside a narrow field (#5853)', () {
+    const more = ValueKey('message_composer_more');
+    const buttons = [
+      'chat_ask',
+      'message_composer_attach',
+      'message_composer_emoji',
+      'message_composer_deliver_later',
+    ];
+
+    Future<List<String>> pumpAll(WidgetTester tester, double width) async {
+      final log = <String>[];
+      await pumpComposer(
+        tester,
+        initialText: 'hello',
+        onAttach: () => log.add('file'),
+        onAttachMedia: () => log.add('media'),
+        onNewPoll: () => log.add('poll'),
+        onPlanEvent: () => log.add('event'),
+        onScheduleSend: (text) {
+          log.add('later $text');
+          return false;
+        },
+        size: Size(width, 800),
+      );
+      return log;
+    }
+
+    // A phone, a narrow window, and a window with both side panels open.
+    for (final width in [360.0, 390.0, 434.0, 480.0, 540.0, 600.0, 720.0]) {
+      testWidgets('the field stays wide enough to write in at $width', (
+        tester,
+      ) async {
+        await pumpAll(tester, width);
+
+        expect(
+          tester.getSize(find.byKey(field)).width,
+          greaterThan(width < 390 ? 230 : 250),
+        );
+        expect(
+          tester.getSize(find.byKey(field)).height,
+          QuarkMessageComposer.fieldHeight,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the menu holds every action by name', (tester) async {
+      final log = await pumpAll(tester, 390);
+      for (final button in buttons) {
+        expect(find.byKey(ValueKey(button)), findsNothing);
+      }
+
+      for (final (key, label) in const [
+        ('message_composer_attach_file', 'File'),
+        ('message_composer_attach_media', 'Photo or video'),
+        ('chat_new_poll', 'Poll'),
+        ('chat_plan_event', 'Event'),
+        ('message_composer_deliver_later', 'Deliver later'),
+      ]) {
+        await tester.tap(find.byKey(more));
+        await tester.pumpAndSettle();
+        final row = find.byKey(ValueKey(key));
+        expect(
+          find.descendant(of: row, matching: find.text(label)),
+          findsOneWidget,
+        );
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+      }
+      expect(log, ['file', 'media', 'poll', 'event', 'later hello']);
+
+      await tester.tap(find.byKey(more));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Emoji'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatEmojiPicker), findsOneWidget);
+    });
+
+    testWidgets('Deliver later in the menu waits for a message', (
+      tester,
+    ) async {
+      final later = find.byKey(
+        const ValueKey('message_composer_deliver_later'),
+      );
+      await pumpComposer(
+        tester,
+        onScheduleSend: (_) => true,
+        size: narrowViewport,
+      );
+      await tester.tap(find.byKey(more));
+      await tester.pumpAndSettle();
+      expect(tester.widget<MenuItemButton>(later).onPressed, isNull);
+      await tester.tap(find.byKey(more));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(field), 'Good morning!');
+      await tester.pump();
+      await tester.tap(find.byKey(more));
+      await tester.pumpAndSettle();
+      await tester.tap(later);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byKey(field)).controller!.text,
+        isEmpty,
+      );
+      await expectTapTargetGuidelines(tester);
+    });
+
+    testWidgets('with room, each action keeps its button', (tester) async {
+      await pumpAll(tester, 1280);
+
+      for (final button in buttons) {
+        expect(find.byKey(ValueKey(button)), findsOneWidget);
+      }
+      expect(find.byKey(more), findsNothing);
+    });
+
+    testWidgets('one button is not put in a menu', (tester) async {
+      await pumpComposer(tester, size: narrowViewport);
+
+      expect(find.byKey(more), findsNothing);
+      expect(
+        find.byKey(const ValueKey('message_composer_emoji')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a poll alone is a plain button', (tester) async {
+      var polls = 0;
+      await pumpComposer(tester, onNewPoll: () => polls++);
+
+      await tester.tap(find.byKey(const ValueKey('chat_new_poll')));
+      expect(polls, 1);
+    });
+
+    testWidgets('narrowing keeps the focus and the draft', (tester) async {
+      await pumpAll(tester, 1280);
+      await tester.tap(find.byKey(field));
+      await tester.pump();
+      final before = tester.state(find.byType(EditableText));
+
+      await pumpAll(tester, 390);
+
+      expect(find.byKey(more), findsOneWidget);
+      expect(tester.state(find.byType(EditableText)), same(before));
+      expect(find.text('hello'), findsOneWidget);
+    });
   });
 
   testWidgets('the attach button is absent without attachFiles', (
@@ -981,10 +1130,7 @@ void main() {
     const emojiButton = ValueKey('message_composer_emoji');
     const suggestions = ValueKey('emoji_suggestions');
 
-    testBothViewports('lays out the emoji button beside attach', (
-      tester,
-      size,
-    ) async {
+    testWidgets('lays out the emoji button beside attach', (tester) async {
       await pumpAt(
         tester,
         Padding(
@@ -998,7 +1144,7 @@ void main() {
             ),
           ),
         ),
-        size: size,
+        size: wideViewport,
       );
 
       expect(find.byKey(emojiButton), findsOneWidget);
@@ -1541,9 +1687,9 @@ void main() {
   group('deliver later (#5499)', () {
     const scheduleButton = ValueKey('message_composer_deliver_later');
 
-    testBothViewports(
+    testWidgets(
       'enables Deliver later with draft, keeps text on cancel, and clears on schedule',
-      (tester, size) async {
+      (tester) async {
         final scheduled = <String>[];
         var shouldConfirm = false;
         await pumpComposer(
@@ -1553,7 +1699,6 @@ void main() {
             return shouldConfirm;
           },
           alignBottom: true,
-          size: size,
         );
 
         // Disabled while blank.
