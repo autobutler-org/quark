@@ -262,6 +262,36 @@ func TestInteractiveLogin_StaysUpForTheAdmin(t *testing.T) {
 	}
 }
 
+// TestOwnTailnet_ReportsAFailedLogin verifies a join tailscaled cannot finish
+// says so instead of reading as connecting, and recovers with the node (#5865).
+func TestOwnTailnet_ReportsAFailedLogin(t *testing.T) {
+	h := newRemoteHarness(t)
+	h.put(`{"mode":"custom_tailnet","authKey":"tskey-mistyped"}`, http.StatusOK)
+	h.mock.setStatus(localStatus{
+		BackendState: stateNeedsLogin,
+		Health:       []string{"You are logged out. The last login error was: invalid key: tskey-mistyped"},
+	})
+	if got := h.get(h.admin); !got.Enabled || got.Connected || got.Error != errKeyRejected {
+		t.Errorf("GET = %+v; want on, not connected, with the key refused", got)
+	}
+	if got := h.mgr.Status(); got.State != NodeFailed || got.Problem != ProblemKeyRejected || got.LastFailure.IsZero() {
+		t.Errorf("Status() = %+v; want failed, keyRejected, with a failure time", got)
+	}
+
+	// Try again starts over without the refused key, which leads to a login URL.
+	if w := testkit.DoJSON(h.admin, http.MethodPost, "/api/v1/settings/remote-access", `{}`); w.Code != http.StatusOK {
+		t.Fatalf("POST = %d: %s", w.Code, w.Body.String())
+	}
+	if got := h.get(h.admin); got.Error != "" || got.AuthURL != "https://login.example/a/1" {
+		t.Errorf("GET after trying again = %+v; want a login URL and no error", got)
+	}
+
+	h.mock.setStatus(runningStatus())
+	if got := h.get(h.admin); !got.Connected || got.Error != "" {
+		t.Errorf("GET once joined = %+v; want connected with no error", got)
+	}
+}
+
 // TestConfigure_Validation verifies a refused choice changes nothing, and that
 // the provisioning service cannot be a private address.
 func TestConfigure_Validation(t *testing.T) {

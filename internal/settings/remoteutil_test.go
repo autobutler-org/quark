@@ -67,6 +67,9 @@ func TestIsRunning_FalseByDefault(t *testing.T) {
 // waiting on login can already hold an IP. "NeedsLogin" is reported as a
 // rejected or expired key only once control sends an auth URL (#1876, #2466).
 func TestConnectionFromStatus(t *testing.T) {
+	needsLogin := func(reason string) *localStatus {
+		return &localStatus{BackendState: stateNeedsLogin, Health: []string{"Another warning.", "You are logged out. The last login error was: " + reason}}
+	}
 	ip := []netip.Addr{netip.MustParseAddr("100.64.0.7")}
 	cases := []struct {
 		name string
@@ -77,7 +80,11 @@ func TestConnectionFromStatus(t *testing.T) {
 		{"no state yet", &localStatus{BackendState: stateNoState}, StatusResult{}},
 		{"starting", &localStatus{BackendState: stateStarting, TailscaleIPs: ip}, StatusResult{}},
 		{"needs login, awaiting network map", &localStatus{BackendState: stateNeedsLogin, TailscaleIPs: ip}, StatusResult{}},
-		{"needs interactive login", &localStatus{BackendState: stateNeedsLogin, AuthURL: "https://control/register/x", TailscaleIPs: ip}, StatusResult{Error: errKeyRejected}},
+		{"needs interactive login", &localStatus{BackendState: stateNeedsLogin, AuthURL: "https://control/register/x", TailscaleIPs: ip}, StatusResult{Error: errKeyRejected, Problem: ProblemKeyRejected}},
+		{"key refused", needsLogin(`handling register with auth key: failed to parse auth-key: hskey-auth-secret`), StatusResult{Error: errKeyRejected, Problem: ProblemKeyRejected}},
+		{"service not found", needsLogin(`fetch control key: Get "https://gone.example.org/key?v=148": failed to resolve "gone.example.org"`), StatusResult{Error: errServiceUnreachable, Problem: ProblemServiceUnreachable}},
+		{"service not answering", needsLogin(`register request: Post "https://hs.example.org/machine/register": EOF`), StatusResult{Error: errServiceUnreachable, Problem: ProblemServiceUnreachable}},
+		{"logged out with no error", &localStatus{BackendState: stateNeedsLogin, Health: []string{"You are logged out."}}, StatusResult{}},
 		{"running without an IP yet", &localStatus{BackendState: stateRunning}, StatusResult{Connected: true}},
 		{"running", &localStatus{BackendState: stateRunning, TailscaleIPs: ip}, StatusResult{Connected: true, RemoteURL: "https://100.64.0.7:443"}},
 		{"running with MagicDNS name", &localStatus{BackendState: stateRunning, TailscaleIPs: ip, Self: &localPeerStatus{DNSName: "Quark-Abcd1234.Tailnet.TS.NET."}}, StatusResult{Connected: true, RemoteURL: "https://100.64.0.7:443", DNSName: "quark-abcd1234.tailnet.ts.net"}},

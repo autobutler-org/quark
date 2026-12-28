@@ -89,5 +89,9 @@ void main() {
       Errors.quarkRemoteAccessProblem(d.problem),
       contains('Turn remote access off and on again'),
     );
+    expect(
+      Errors.quarkRemoteAccessProblem('serviceUnreachable'),
+      contains("couldn't reach its remote access service"),
+    );
   });
 }

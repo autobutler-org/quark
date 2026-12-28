@@ -514,6 +514,10 @@ abstract final class Errors {
     'keyRejected' =>
       'Remote access stopped accepting your Quark. Turn remote access off '
           'and on again to fix it.',
+    'serviceUnreachable' =>
+      "Your Quark couldn't reach its remote access service. It keeps "
+          "trying. Check your home internet and, if you use a service of "
+          'your own, its address.',
     'needsReconnect' =>
       'Your Quark stopped trying to connect. Turn remote access off and on '
           'again to try again.',
