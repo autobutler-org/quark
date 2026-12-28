@@ -149,8 +149,8 @@ func createChannelWithMessage(t *testing.T, h pushHarness, owner, name string, a
 }
 
 func TestResolveRelayURL(t *testing.T) {
-	if got := push.ResolveRelayURL(""); got != push.DefaultRelayURL {
-		t.Errorf("empty = %q, want %q", got, push.DefaultRelayURL)
+	if got, want := push.ResolveRelayURL(""), "https://quark.push.autobutler.org"; got != want {
+		t.Errorf("empty = %q, want %q", got, want)
 	}
 	for _, off := range []string{"off", "OFF", "disabled", "none", "false"} {
 		if got := push.ResolveRelayURL(off); got != "" {
@@ -163,7 +163,7 @@ func TestResolveRelayURL(t *testing.T) {
 }
 
 func TestPushTokensRegisterTransferStatusUnregister(t *testing.T) {
-	h := newPushHarness(t, "https://push.autobutler.org")
+	h := newPushHarness(t, push.DefaultRelayURL)
 	apnsToken := strings.Repeat("AB", 32)
 
 	// Invalid platform and token rejected.
@@ -204,7 +204,7 @@ func TestPushTokensRegisterTransferStatusUnregister(t *testing.T) {
 }
 
 func TestPushWakeSummaryFilteringAndDirectMessageNicknames(t *testing.T) {
-	h := newPushHarness(t, "https://push.autobutler.org")
+	h := newPushHarness(t, push.DefaultRelayURL)
 	ctx := context.Background()
 
 	// Missing or malformed Authorization rejected.
