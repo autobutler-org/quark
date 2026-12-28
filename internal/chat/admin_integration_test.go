@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +12,6 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/chat"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 func findAdminChannel(t *testing.T, channels []chat.AdminChannelOverview, id int64) chat.AdminChannelOverview {
@@ -65,8 +62,6 @@ func TestChatAdmin_NonAdminForbidden(t *testing.T) {
 // health (#5244), and flags channels left without an owner after account deletion (#5552).
 func TestChatAdmin_OverviewStorageKeyHealthAndOwnerlessAfterDeletion(t *testing.T) {
 	h := newHarness(t)
-	dataDir := storageutil.GetDataDir()
-	t.Cleanup(func() { _ = os.RemoveAll(filepath.Join(dataDir, "chat-attachments")) })
 
 	for name, fill := range map[string]byte{"admin": 'a', "bob": 'b', "carol": 'c', "dave": 'd'} {
 		h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", name, keysBody(fill, false), nil)

@@ -26,7 +26,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,24 +36,26 @@ const emojiSecret = "GPS-47.6205N-122.3493W"
 // does not use, over a data directory of its own. A request acts as an admin
 // when its ?as= is admin.
 type emojiHarness struct {
-	engine *gin.Engine
-	events <-chan eventbus.Event
-	dir    string
+	engine  *gin.Engine
+	events  <-chan eventbus.Event
+	dataDir string
+	dir     string
 }
 
 func newEmojiHarness(t *testing.T) emojiHarness {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
 	bus, events := testkit.NewEventBus(t)
+	dataDir := t.TempDir()
 	return emojiHarness{
 		engine: testkit.NewTestEngine(
 			testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
 				return accessutil.Principal{UserID: 7, IsAdmin: c.Query("as") == "admin"}
 			}),
-			testkit.WithRouter(chat.NewRouter(chat.Deps{EventBus: bus})),
+			testkit.WithRouter(chat.NewRouter(chat.Deps{EventBus: bus, DataDir: dataDir})),
 		),
-		events: events,
-		dir:    chat.EmojiDir(storageutil.GetDataDir()),
+		events:  events,
+		dataDir: dataDir,
+		dir:     chat.EmojiDir(dataDir),
 	}
 }
 
@@ -479,7 +480,7 @@ func TestEmoji_RacingAddsStopAtTheLimit(t *testing.T) {
 func TestRemoveAllEmoji(t *testing.T) {
 	h := newEmojiHarness(t)
 	h.seed(t, 2)
-	if err := chat.RemoveAllEmoji(storageutil.GetDataDir()); err != nil {
+	if err := chat.RemoveAllEmoji(h.dataDir); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.list(t); len(got) != 0 {

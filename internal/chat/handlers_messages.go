@@ -4,7 +4,6 @@ import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"strconv"
@@ -29,7 +28,7 @@ func (r *router) listMessages(c *gin.Context) *serverutil.Response {
 	limit := apiutil.ParseLimit(c)
 	result, err := ListMessages(ListMessagesParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, Principal: principal, ChannelID: id,
-		Before: before, After: afterID, Forward: forward, Limit: limit, DataDir: storageutil.GetDataDir(),
+		Before: before, After: afterID, Forward: forward, Limit: limit, DataDir: r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
@@ -68,7 +67,7 @@ func (r *router) postMessage(c *gin.Context) *serverutil.Response {
 	result, err := PostMessage(PostMessageParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal,
 		ChannelID: id, KeyVersion: body.KeyVersion, Ciphertext: body.Ciphertext, ClientMessageID: body.ClientMessageID,
-		Poll: body.Poll, AttachmentIDs: body.AttachmentIDs, RootID: body.RootID, DataDir: storageutil.GetDataDir(),
+		Poll: body.Poll, AttachmentIDs: body.AttachmentIDs, RootID: body.RootID, DataDir: r.dataDir(),
 	})
 	if slow := new(SlowModeError); errors.As(err, &slow) {
 		c.Header("Retry-After", retryAfter(slow.NextPostAt))
@@ -130,7 +129,7 @@ func (r *router) deleteMessage(c *gin.Context) *serverutil.Response {
 	}
 	result, err := DeleteMessage(DeleteMessageParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal, MessageID: id,
-		DataDir: storageutil.GetDataDir(),
+		DataDir: r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
@@ -348,7 +347,7 @@ func (r *router) getAttachment(c *gin.Context) *serverutil.Response {
 	}
 	opened, err := OpenAttachment(OpenAttachmentParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, Principal: principal,
-		ChannelID: id, ID: c.Param("attachmentId"), DataDir: storageutil.GetDataDir(),
+		ChannelID: id, ID: c.Param("attachmentId"), DataDir: r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
@@ -375,7 +374,7 @@ func (r *router) putAttachment(c *gin.Context) *serverutil.Response {
 	}
 	result, err := PutAttachment(PutAttachmentParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, Principal: principal,
-		ChannelID: id, ID: c.Param("attachmentId"), DataDir: storageutil.GetDataDir(), Body: c.Request.Body,
+		ChannelID: id, ID: c.Param("attachmentId"), DataDir: r.dataDir(), Body: c.Request.Body,
 	})
 	if err != nil {
 		return chatError(err)
@@ -402,7 +401,7 @@ func (r *router) answerPoll(c *gin.Context) *serverutil.Response {
 	}
 	result, err := AnswerPoll(AnswerPollParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal,
-		MessageID: id, KeyVersion: body.KeyVersion, Ciphertext: body.Ciphertext, DataDir: storageutil.GetDataDir(),
+		MessageID: id, KeyVersion: body.KeyVersion, Ciphertext: body.Ciphertext, DataDir: r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
@@ -445,7 +444,7 @@ func (r *router) listPollAnswers(c *gin.Context) *serverutil.Response {
 	}
 	result, err := ListPollAnswers(ListPollAnswersParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, Principal: principal, MessageID: id,
-		DataDir: storageutil.GetDataDir(),
+		DataDir: r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
