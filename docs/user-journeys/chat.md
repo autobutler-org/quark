@@ -2354,3 +2354,137 @@ messages from `bob`. She has never opened `garden` on this device.
   any other.
 - Keys: `chat_ask`, `chat_plan_event`, `poll_plan_title_<id>`, `poll_plan_when_<id>`, `poll_plan_was_<id>`,
   `poll_plan_moved_<id>`, `poll_plan_canceled_<id>`, `poll_plan_open_<id>`, `poll_plan_names_<id>_<option>`.
+
+---
+
+### JN-CHAT-077: Record a voice message and send it
+
+**Preconditions:** `ada` and `bob` are both in `general`, with chat unlocked. The device has a microphone.
+
+**Steps:**
+
+1. As `ada`, play a song in Music, then open `general`. The message field is empty.
+2. Tap the microphone button where Send usually is. Allow the microphone if asked.
+3. Speak for a few seconds, then tap **Send**.
+4. Tap the microphone button again, speak, and tap **Discard**.
+5. Type a letter in the message field, then delete it.
+
+**Expected result:**
+
+- In step 2 the song pauses, and the composer shows that it is recording, the running time and how loud it is.
+- After step 3 the message appears with a play button, a waveform and its length. There is no file name and there are
+  no save buttons. The channel list says "Voice message", as do the pinned and saved lists and a reply that quotes it.
+- After step 4 nothing is sent.
+- In step 5 Send is there while the field holds text, and the microphone comes back once it is empty.
+- If the microphone is refused, a message says how to allow it, and nothing is recorded.
+
+**Notes:**
+
+- A keyboard and a screen reader do all of this with the same buttons. Focus goes to **Send** when recording starts.
+- The Linux app has no microphone button. It plays voice messages like the others.
+- A sound file somebody attaches stays an ordinary file.
+- The song stays paused afterwards.
+- The recording is encrypted like any file ([`docs/chat-security.md`](../chat-security.md#voice-messages)). It is not
+  transcribed, and search does not cover it.
+- Keys: `message_composer_record`, `message_composer_recording`, `message_composer_record_time`,
+  `message_composer_record_level`, `message_composer_record_discard`, `message_composer_send`.
+
+---
+
+### JN-CHAT-078: Hold the microphone to record on a touch screen
+
+**Preconditions:** Signed in as `ada` on a phone, with `general` open and the message field empty.
+
+**Steps:**
+
+1. Press and hold the microphone button, speak, and let go.
+2. Hold it again, speak, and slide the finger away to the side.
+3. Hold it again, slide the finger up, and let go. Keep speaking, then tap **Send**.
+
+**Expected result:**
+
+- Step 1 sends the voice message as the finger lifts.
+- Step 2 sends nothing and keeps nothing.
+- In step 3 recording carries on after the finger lifts, with **Discard** and **Send** in the composer.
+
+**Notes:**
+
+- While the finger is down, the composer says what letting go and sliding do.
+- Letting go after less than half a second sends nothing.
+
+---
+
+### JN-CHAT-079: Come back to a recording that was interrupted
+
+**Preconditions:** Signed in as `ada`, with `general` open and the message field empty. Another channel, `random`, exists.
+
+**Steps:**
+
+1. Tap the microphone button and speak.
+2. Open `random` without sending.
+3. Go back to `general`.
+4. Tap **Send**.
+
+**Expected result:**
+
+- After step 2 recording has stopped, and `random`'s composer is empty.
+- In step 3 the recording waits in `general`'s composer, with its length and a button that discards it.
+- Step 4 sends it.
+
+**Notes:**
+
+- The same happens on starting a reply or an edit, on opening another page, when a phone call comes in, and when the app
+  goes to the background or the browser tab is hidden.
+- A recording that was not sent is gone once the app closes or the browser tab reloads.
+
+---
+
+### JN-CHAT-080: Record a voice message without a connection
+
+**Preconditions:** Signed in as `ada`, with `general` open. The Quark can't be reached.
+
+**Steps:**
+
+1. Record a short voice message and tap **Send**.
+2. In a browser, record one of more than about four minutes and tap **Send**.
+3. Bring the connection back.
+4. In the browser, tap **Send** again.
+
+**Expected result:**
+
+- After step 1 the message is shown as waiting to send.
+- After step 2 a message says the file is too large to wait in the browser, and the recording stays in the composer.
+- In step 3 the message from step 1 is sent, once.
+- Step 4 sends the long one.
+
+**Notes:**
+
+- A browser tab keeps files of up to 2 MiB until it is back online. A browser that can't record AAC, such as Firefox,
+  records WAV, which reaches that in about a minute.
+
+---
+
+### JN-CHAT-081: Listen to a voice message
+
+**Preconditions:** `bob` is signed in, and `general` holds two voice messages from `ada`.
+
+**Steps:**
+
+1. Tap play on the first one.
+2. Drag along its waveform.
+3. Tap play on the second one, then on the first again.
+4. Open the first message's menu and choose **Save to device**.
+5. Play one, then open another channel.
+
+**Expected result:**
+
+- In step 1 it plays, the waveform fills as it goes, and the button turns into pause. Music that was playing pauses.
+- Step 2 moves playback to where the finger is.
+- In step 3 the first one stops as the second starts, and later carries on from where it was.
+- Step 4 saves a sound file named with the date and time it was recorded.
+- In step 5 playback stops.
+
+**Notes:**
+
+- On an app from before voice messages, the message is a sound file that can be saved.
+- Keys: `voice_message_<id>`, `voice_message_play_<id>`, `voice_message_wave_<id>`, `voice_message_time_<id>`.

@@ -24,7 +24,9 @@ const RecordConfig voiceMemoConfig = RecordConfig(
 );
 
 /// record_web keeps the recording in memory, so it takes no path.
-Future<String> voiceMemoTempPath() async => '';
+Future<String> voiceMemoTempPath([
+  String extension = voiceMemoExtension,
+]) async => '';
 
 /// The recording behind the object URL [location] as an upload called
 /// [name]. `package:http`'s browser client sends a body whole either way.

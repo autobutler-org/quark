@@ -291,8 +291,8 @@ class ChatChannelPreviewsController extends ChangeNotifier with SafeNotifier {
 
   /// The line for [message], whose plaintext is [plain]: a poll's question,
   /// otherwise its text without Markdown on one line, otherwise its files'
-  /// names. Null when there is nothing to show. The saved list (#3562)
-  /// shows its messages the same way.
+  /// names, a voice message's being "Voice message" (#5837). Null when there is
+  /// nothing to show. The saved list (#3562) shows its messages the same way.
   static String? lineOf(Uint8List plain, ChatMessage message) {
     final DecodedAttachmentMessage? decoded;
     final String text;
@@ -312,8 +312,8 @@ class ChatChannelPreviewsController extends ChangeNotifier with SafeNotifier {
     final files = decoded?.attachments ?? const [];
     return switch (files.length) {
       0 => null,
-      1 => _cut(files.first.name),
-      final n => _cut('${files.first.name} and ${n - 1} more'),
+      1 => _cut(files.first.label),
+      final n => _cut('${files.first.label} and ${n - 1} more'),
     };
   }
 

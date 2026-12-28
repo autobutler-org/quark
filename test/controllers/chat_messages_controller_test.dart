@@ -172,6 +172,54 @@ void main() {
     expect((item.width, item.height), (6, 4));
   });
 
+  test('a voice message stays one when edited and forwarded', () async {
+    const voice = ChatVoiceItem(
+      duration: Duration(seconds: 3),
+      levels: [0.5, 1],
+    );
+    final sender = quark.client(
+      FakeChatChannelKeysController()..grant(1, crypto.newChannelKey()),
+      crypto,
+    );
+    await sender.open();
+    ChatTimelineMessage last() =>
+        sender.entries.whereType<ChatTimelineMessage>().last;
+
+    await sender.sendAttachment(
+      name: 'Voice message.m4a',
+      mime: 'audio/mp4',
+      bytes: Uint8List.fromList(const [1, 2, 3]),
+      voice: voice,
+    );
+    expect(last().attachments.single.voice, voice);
+
+    await sender.edit(last().message.id, 'listen to this');
+    expect(last().text, 'listen to this');
+    expect(last().attachments.single.voice, voice);
+
+    await sender.forward(
+      text: '',
+      files: last().attachments,
+      plaintextOf: (file) => sender.openAttachmentPlaintext(file.id),
+    );
+    expect(last().forwarded, isTrue);
+    final item = ChatController.itemFor(
+      last(),
+      (_) => 'Ada',
+    ).attachments.single;
+    expect((item.kind, item.voice), (ChatAttachmentKind.voice, voice));
+
+    await sender.sendAttachment(
+      name: 'song.m4a',
+      mime: 'audio/mp4',
+      bytes: Uint8List.fromList(const [1, 2, 3]),
+    );
+    expect(
+      ChatController.itemFor(last(), (_) => 'Ada').attachments.single.kind,
+      ChatAttachmentKind.file,
+    );
+  });
+
   test('an older message takes the size its picture decoded at', () async {
     final key = crypto.newChannelKey();
     final alice = FakeChatChannelKeysController()..grant(1, key);

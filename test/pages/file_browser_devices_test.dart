@@ -82,7 +82,8 @@ void main() {
     Future<void> pumpPage(WidgetTester tester) => pumpApp(
       tester,
       const FileBrowserPage(),
-      size: const Size(1700, 1000),
+      // Room for both drives' chips and Record in the wide test font.
+      size: const Size(1900, 1000),
       brightness: Brightness.light,
       settle: true,
     );

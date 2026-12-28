@@ -78,6 +78,9 @@ class FakeChatMessages extends ChatMessagesController {
   /// Every `name|caption` [sendAttachment] was called with.
   final List<String> sentAttachments = [];
 
+  /// The voice messages among them.
+  final List<ChatVoiceItem> sentVoices = [];
+
   /// Runs on every [sendAttachment]; throw from it to fail the upload.
   Future<void> Function()? onSendAttachment;
 
@@ -267,8 +270,10 @@ class FakeChatMessages extends ChatMessagesController {
     required Uint8List bytes,
     String caption = '',
     String? clientMessageId,
+    ChatVoiceItem? voice,
   }) async {
     sentAttachments.add('$name|$caption');
+    if (voice != null) sentVoices.add(voice);
     await onSendAttachment?.call();
   }
 

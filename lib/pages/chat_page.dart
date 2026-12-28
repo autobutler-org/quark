@@ -21,6 +21,8 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
+import 'package:quark/controllers/chat_voice_recorder_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/router.dart';
@@ -124,6 +126,13 @@ import 'package:url_launcher/url_launcher.dart';
 /// in the image viewer. A video is decrypted to a temporary file and played.
 /// Both save from the message's menu, from a hold on the picture and from
 /// full screen (#5836); any other file saves from its card.
+///
+/// While the field is empty its send button is a microphone (#5837). A
+/// recording is sent like a file, and one that ends any other way (another
+/// channel, a reply, a page opened on top, the app in the background, a phone
+/// call) waits in that channel's composer. [ChatVoicePlayerController] plays
+/// voice messages in the thread until the channel is left.
+///
 /// Saving an attachment decrypts it on this device. A picture or video on a
 /// phone goes to the photo library, and anything else through the save
 /// dialog. Saving to my files asks for a folder and uploads the plaintext
@@ -172,6 +181,7 @@ class ChatPage extends StatefulWidget {
     this.listFilesForResources,
     this.listAlbumsForResources,
     this.createAdminController,
+    this.voiceRecorder,
     super.key,
   });
 
@@ -220,6 +230,11 @@ class ChatPage extends StatefulWidget {
   @visibleForTesting
   final ChatAdminController Function()? createAdminController;
 
+  /// The voice message recorder to use instead of one with the real
+  /// microphone; the page disposes it.
+  @visibleForTesting
+  final ChatVoiceRecorderController? voiceRecorder;
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -260,6 +275,15 @@ class _ChatPageState extends State<ChatPage>
   late final ChatRemindersController _reminders =
       widget.reminders ?? ChatRemindersController.instance;
 
+  /// Records voice messages (#5837).
+  late final ChatVoiceRecorderController _recorder =
+      widget.voiceRecorder ?? ChatVoiceRecorderController();
+
+  final _voicePlayer = ChatVoicePlayerController.instance;
+
+  /// The channel whose voice messages [_voicePlayer] plays.
+  int? _voiceChannelId;
+
   /// This account's saved messages (#3562), made when the list first opens
   /// and read afresh each time.
   ChatSavedController? _saved;
@@ -298,6 +322,11 @@ class _ChatPageState extends State<ChatPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
+    // Not `inactive`, which asking for the microphone causes.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      unawaited(_recorder.finish());
+    }
     final focused = state == AppLifecycleState.resumed;
     if (focused == _windowFocused) return;
     setState(() => _windowFocused = focused);
@@ -309,6 +338,7 @@ class _ChatPageState extends State<ChatPage>
   @override
   void didChangeCovered() {
     _controller.setOnScreen(!isCovered);
+    if (isCovered) _voicePlayer.pause();
     _followController();
   }
 
@@ -329,6 +359,8 @@ class _ChatPageState extends State<ChatPage>
             branchId: widget.branchId,
             messageId: widget.messageId,
           );
+          // Back on the list, which leaves the channel selected.
+          if (widget.channelId == null) _leaveVoiceChannel();
         }
       });
     }
@@ -336,6 +368,9 @@ class _ChatPageState extends State<ChatPage>
 
   @override
   void dispose() {
+    // Keeps what is being recorded, so before the controller goes.
+    _recorder.dispose();
+    unawaited(_voicePlayer.stop());
     _controller
       ..removeListener(_followController)
       ..dispose();
@@ -362,6 +397,7 @@ class _ChatPageState extends State<ChatPage>
   /// [didUpdateWidget], mid-build.
   void _followController() {
     _syncViewing();
+    _followVoice();
     // Moving the URL would close the file open over the page (#5728).
     if (isCovered) return;
     bool behind() {
@@ -382,6 +418,40 @@ class _ChatPageState extends State<ChatPage>
         ),
       );
     });
+  }
+
+  /// Whether the composer takes a file: a channel is open, and nothing is
+  /// being edited or replied to.
+  // ponytail: a reply is text; attaching while replying waits until the
+  // attachment format carries the quote too.
+  bool get _canAttach {
+    final c = _controller;
+    return c.selectedChannel != null &&
+        (c.editingMessageId == null || c.isEditingInBranch) &&
+        (c.editingOutboxId == null || c.isEditingOutboxInBranch) &&
+        c.replyingTo == null;
+  }
+
+  /// Keeps a recording the composer has no place for any more, and stops a
+  /// voice message from the channel left.
+  void _followVoice() {
+    final channelId = _controller.selectedChannel?.id;
+    if (channelId != _voiceChannelId) {
+      _voiceChannelId = channelId;
+      unawaited(_voicePlayer.stop());
+    }
+    if (_recorder.channelId != null &&
+        (_recorder.channelId != channelId ||
+            !_canAttach ||
+            _controller.isLocked ||
+            isCovered)) {
+      unawaited(_recorder.finish());
+    }
+  }
+
+  void _leaveVoiceChannel() {
+    unawaited(_recorder.finish());
+    unawaited(_voicePlayer.stop());
   }
 
   /// Opens the side conversation of message [id] beside the open channel.
@@ -859,6 +929,58 @@ class _ChatPageState extends State<ChatPage>
     setState(() => _composerEpoch++);
   }
 
+  /// Records a voice message for [channelId], which waits in its composer
+  /// once it ends.
+  void _startRecording(int channelId) => unawaited(
+    _recorder.start(
+      channelId,
+      onRecorded: _controller.stageRecordingFor(channelId),
+      onFailed: (message) {
+        if (mounted) showMessage(context, message);
+      },
+    ),
+  );
+
+  /// Stops recording and sends it. A failure leaves it in the composer.
+  Future<void> _sendRecording() async {
+    final channelId = _recorder.channelId;
+    if (channelId == null || !await _recorder.finish() || !mounted) return;
+    final error = await _controller.sendStagedAttachment(
+      '',
+      channelId: channelId,
+    );
+    if (error == null || !mounted) return;
+    showMessage(context, Errors.message(error, 'send the voice message'));
+  }
+
+  /// The player of voice message [item] in the thread.
+  Widget _voiceMessage(BuildContext context, ChatAttachmentItem item) =>
+      ListenableBuilder(
+        listenable: _voicePlayer,
+        builder: (context, _) => QuarkVoiceMessage(
+          id: item.id,
+          voice: item.voice!,
+          position: _voicePlayer.positionOf(item.id),
+          isPlaying: _voicePlayer.isPlaying(item.id),
+          isLoading: _voicePlayer.isLoading(item.id),
+          onTogglePlay: () => unawaited(_toggleVoice(item)),
+          onSeek: (position) => _voicePlayer.seek(item.id, position),
+        ),
+      );
+
+  /// Plays or pauses voice message [item]. What is being recorded would pick
+  /// it up, so that ends, and waits in the composer.
+  Future<void> _toggleVoice(ChatAttachmentItem item) async {
+    await _recorder.finish();
+    if (!mounted) return;
+    final error = await _voicePlayer.toggle(
+      item,
+      () => _controller.openAttachmentPlaintext(item.id),
+    );
+    if (error == null || !mounted) return;
+    showMessage(context, Errors.message(error, 'play the voice message'));
+  }
+
   Future<void> _openAttachment(ChatAttachmentItem item) async {
     if (item.kind != ChatAttachmentKind.image) return;
     try {
@@ -968,6 +1090,7 @@ class _ChatPageState extends State<ChatPage>
       );
       return;
     }
+    _voicePlayer.pause();
     try {
       await playChatAttachmentVideo(
         context: context,
@@ -1811,13 +1934,13 @@ class _ChatPageState extends State<ChatPage>
         final isEditingAny = editing != null || editingWaiting != null;
         final replying = c.replyingTo;
         final branchSuggestion = c.branchSuggestion;
-        // ponytail: a reply is text; attaching while replying waits until
-        // the attachment format carries the quote too.
-        final canAttach = channel != null && !isEditingAny && replying == null;
+        final canAttach = _canAttach;
         // A picked file waits in the composer for send (#5198). Like attach,
         // it sits out an edit or a reply and comes back after.
-        final staged = canAttach ? c.stagedAttachmentItem(channel.id) : null;
-        final stagedBytes = canAttach
+        final staged = canAttach && channel != null
+            ? c.stagedAttachmentItem(channel.id)
+            : null;
+        final stagedBytes = canAttach && channel != null
             ? c.stagedAttachmentFor(channel.id)?.bytes
             : null;
         // A phone's bar has no room for the create chips: a + button over
@@ -2123,6 +2246,7 @@ class _ChatPageState extends State<ChatPage>
                                             )
                                           : null,
                                       thumbnailBuilder: _attachmentPicture,
+                                      voiceBuilder: _voiceMessage,
                                       avatarBuilder: _messageAvatar,
                                     ),
                             ),
@@ -2232,135 +2356,156 @@ class _ChatPageState extends State<ChatPage>
                                           showChatPollEditor(context, chat: c),
                                     ),
                                   Expanded(
-                                    child: QuarkMessageComposer(
-                                      // A new state per channel. The text is that
-                                      // channel's draft, kept for this app session.
-                                      // While editing, the field holds the
-                                      // message, not the draft, which waits.
-                                      key: ValueKey(
-                                        'chat_composer_${channel?.id}_'
-                                        '${editing ?? editingWaiting ?? ''}'
-                                        '_$_composerEpoch',
-                                      ),
-                                      initialText: editing != null
-                                          ? c.editingText
-                                          : editingWaiting != null
-                                          ? c.editingOutboxText
-                                          : channel == null
-                                          ? ''
-                                          : c.draftFor(channel.id),
-                                      onChanged: channel == null || isEditingAny
-                                          ? null
-                                          : (text) => c.composerChanged(
-                                              channel.id,
-                                              text,
-                                            ),
-                                      hintText: editingWaiting != null
-                                          ? 'Edit waiting message'
-                                          : editing != null
-                                          ? 'Edit message'
-                                          : channel == null
-                                          ? 'Message'
-                                          : 'Message ${c.titleOf(channel)}',
-                                      // Editing is authorship, not send_messages
-                                      // (#2426): a read-only author still edits.
-                                      permissions: channel == null
-                                          ? null
-                                          : isEditingAny
-                                          ? {
-                                              ...c.selectedPermissions,
-                                              ChatPermission.sendMessages,
-                                            }
-                                          : c.selectedPermissions,
-                                      isWaitingForKey: c.isWaitingForKey,
-                                      disabledReason: c.composerDisabledReason,
-                                      maxLength: ChatConfig.maxMessageLength,
-                                      mentionNames: c.mentionNames,
-                                      mentionLabels: c.mentionLabels,
-                                      householdEmoji: _emoji.emoji,
-                                      onAddEmoji: onAddEmoji,
-                                      onRemoveEmoji: onRemoveEmoji,
-                                      onSend: editing != null
-                                          ? _submitEdit
-                                          : editingWaiting != null
-                                          ? _submitEditWaiting
-                                          : staged != null
-                                          ? _sendStaged
-                                          : _sendMessage,
-                                      onScheduleSend:
-                                          channel == null || isEditingAny
-                                          ? null
-                                          : (text) => _scheduleMessage(
-                                              text,
-                                              hasStaged: staged != null,
-                                            ),
-                                      attachment: staged,
-                                      isSendingAttachment:
-                                          channel != null &&
-                                          c.isSendingAttachment(channel.id),
-                                      attachmentThumbnailBuilder: (context, item) =>
-                                          item.kind ==
-                                                  ChatAttachmentKind.image &&
-                                              stagedBytes != null
-                                          ? Image.memory(
-                                              stagedBytes,
-                                              fit: BoxFit.cover,
-                                              // Decoded at the size drawn,
-                                              // not the photo's own.
-                                              cacheHeight:
-                                                  (ChatAttachmentTile
-                                                              .previewHeight *
-                                                          MediaQuery.devicePixelRatioOf(
-                                                            context,
-                                                          ))
-                                                      .round(),
-                                              // A photo this platform can't
-                                              // decode, such as HEIC on the
-                                              // web, shows the glyph.
-                                              errorBuilder: (_, _, _) =>
-                                                  const Center(
-                                                    child: Icon(
-                                                      QuarkIcons.image_outlined,
+                                    child: ListenableBuilder(
+                                      listenable: _recorder,
+                                      builder: (context, _) => QuarkMessageComposer(
+                                        // A new state per channel. The text is that
+                                        // channel's draft, kept for this app session.
+                                        // While editing, the field holds the
+                                        // message, not the draft, which waits.
+                                        key: ValueKey(
+                                          'chat_composer_${channel?.id}_'
+                                          '${editing ?? editingWaiting ?? ''}'
+                                          '_$_composerEpoch',
+                                        ),
+                                        initialText: editing != null
+                                            ? c.editingText
+                                            : editingWaiting != null
+                                            ? c.editingOutboxText
+                                            : channel == null
+                                            ? ''
+                                            : c.draftFor(channel.id),
+                                        onChanged:
+                                            channel == null || isEditingAny
+                                            ? null
+                                            : (text) => c.composerChanged(
+                                                channel.id,
+                                                text,
+                                              ),
+                                        hintText: editingWaiting != null
+                                            ? 'Edit waiting message'
+                                            : editing != null
+                                            ? 'Edit message'
+                                            : channel == null
+                                            ? 'Message'
+                                            : 'Message ${c.titleOf(channel)}',
+                                        // Editing is authorship, not send_messages
+                                        // (#2426): a read-only author still edits.
+                                        permissions: channel == null
+                                            ? null
+                                            : isEditingAny
+                                            ? {
+                                                ...c.selectedPermissions,
+                                                ChatPermission.sendMessages,
+                                              }
+                                            : c.selectedPermissions,
+                                        isWaitingForKey: c.isWaitingForKey,
+                                        disabledReason:
+                                            c.composerDisabledReason,
+                                        maxLength: ChatConfig.maxMessageLength,
+                                        mentionNames: c.mentionNames,
+                                        mentionLabels: c.mentionLabels,
+                                        householdEmoji: _emoji.emoji,
+                                        onAddEmoji: onAddEmoji,
+                                        onRemoveEmoji: onRemoveEmoji,
+                                        onSend: editing != null
+                                            ? _submitEdit
+                                            : editingWaiting != null
+                                            ? _submitEditWaiting
+                                            : staged != null
+                                            ? _sendStaged
+                                            : _sendMessage,
+                                        onScheduleSend:
+                                            channel == null || isEditingAny
+                                            ? null
+                                            : (text) => _scheduleMessage(
+                                                text,
+                                                hasStaged: staged != null,
+                                              ),
+                                        attachment: staged,
+                                        isSendingAttachment:
+                                            channel != null &&
+                                            c.isSendingAttachment(channel.id),
+                                        attachmentThumbnailBuilder: (context, item) =>
+                                            item.kind ==
+                                                    ChatAttachmentKind.image &&
+                                                stagedBytes != null
+                                            ? Image.memory(
+                                                stagedBytes,
+                                                fit: BoxFit.cover,
+                                                // Decoded at the size drawn,
+                                                // not the photo's own.
+                                                cacheHeight:
+                                                    (ChatAttachmentTile
+                                                                .previewHeight *
+                                                            MediaQuery.devicePixelRatioOf(
+                                                              context,
+                                                            ))
+                                                        .round(),
+                                                // A photo this platform can't
+                                                // decode, such as HEIC on the
+                                                // web, shows the glyph.
+                                                errorBuilder: (_, _, _) =>
+                                                    const Center(
+                                                      child: Icon(
+                                                        QuarkIcons
+                                                            .image_outlined,
+                                                      ),
                                                     ),
-                                                  ),
-                                            )
-                                          : null,
-                                      onRemoveAttachment: channel == null
-                                          ? null
-                                          : () => c.clearStagedAttachment(
-                                              channel.id,
-                                            ),
-                                      // The sender's device makes the preview
-                                      // (#4637); an edit keeps or drops the one the
-                                      // message has, and makes none.
-                                      onLinkChanged:
-                                          channel == null || isEditingAny
-                                          ? null
-                                          : c.composerLinkChanged,
-                                      linkPreview: isEditingAny
-                                          ? null
-                                          : c.composerLinkPreview,
-                                      onRemoveLinkPreview:
-                                          c.removeComposerLinkPreview,
-                                      // A sticker is a post of its own (#4410),
-                                      // never an edit.
-                                      onSendSticker:
-                                          channel == null || isEditingAny
-                                          ? null
-                                          : c.sendSticker,
-                                      // An edit is not a post (#4434).
-                                      slowModeUntil: isEditingAny
-                                          ? null
-                                          : c.slowModeUntil,
-                                      onAttach: !canAttach
-                                          ? null
-                                          : () => unawaited(_attachFile()),
-                                      onAttachMedia:
-                                          !canAttach || !_offersMediaPicker
-                                          ? null
-                                          : () => unawaited(
-                                              _attachFile(type: FileType.media),
-                                            ),
+                                              )
+                                            : null,
+                                        onRemoveAttachment: channel == null
+                                            ? null
+                                            : () => c.clearStagedAttachment(
+                                                channel.id,
+                                              ),
+                                        // The sender's device makes the preview
+                                        // (#4637); an edit keeps or drops the one the
+                                        // message has, and makes none.
+                                        onLinkChanged:
+                                            channel == null || isEditingAny
+                                            ? null
+                                            : c.composerLinkChanged,
+                                        linkPreview: isEditingAny
+                                            ? null
+                                            : c.composerLinkPreview,
+                                        onRemoveLinkPreview:
+                                            c.removeComposerLinkPreview,
+                                        // A sticker is a post of its own (#4410),
+                                        // never an edit.
+                                        onSendSticker:
+                                            channel == null || isEditingAny
+                                            ? null
+                                            : c.sendSticker,
+                                        // An edit is not a post (#4434).
+                                        slowModeUntil: isEditingAny
+                                            ? null
+                                            : c.slowModeUntil,
+                                        onAttach: !canAttach
+                                            ? null
+                                            : () => unawaited(_attachFile()),
+                                        onAttachMedia:
+                                            !canAttach || !_offersMediaPicker
+                                            ? null
+                                            : () => unawaited(
+                                                _attachFile(
+                                                  type: FileType.media,
+                                                ),
+                                              ),
+                                        recording: channel == null
+                                            ? null
+                                            : _recorder.itemFor(channel.id),
+                                        onStartRecording:
+                                            channel == null ||
+                                                !canAttach ||
+                                                !_recorder.isSupported
+                                            ? null
+                                            : () => _startRecording(channel.id),
+                                        onSendRecording: () =>
+                                            unawaited(_sendRecording()),
+                                        onDiscardRecording: () =>
+                                            unawaited(_recorder.discard()),
+                                      ),
                                     ),
                                   ),
                                 ],

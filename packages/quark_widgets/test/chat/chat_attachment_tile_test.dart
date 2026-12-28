@@ -18,6 +18,7 @@ ChatAttachmentItem _item({
       switch (kind) {
         ChatAttachmentKind.image => 'image/png',
         ChatAttachmentKind.video => 'video/mp4',
+        ChatAttachmentKind.voice => 'audio/mp4',
         ChatAttachmentKind.file => 'application/pdf',
       },
   size: size,

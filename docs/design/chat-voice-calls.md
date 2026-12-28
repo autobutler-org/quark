@@ -41,7 +41,7 @@ Checked against `main` when this was written.
 | Channel keys and identities (`docs/chat-security.md`) | X-Wing grants, a versioned key per channel, Ed25519 identity keys, local pins and safety numbers (#2748). | All reused. Nothing new is stored or wrapped. |
 | Remote access on the Quark (`nix/modules/appliance.nix`) | The host's `tailscaled` owns `tailscale0`, which the appliance firewall trusts. | A UDP port on the Quark is already reachable through the tunnel, if the household's grant allows UDP (to confirm in the spike). |
 | Remote access in the app (`packages/tailnet_flutter/cmd/tsnetbridge`) | A userspace node with **no system network interface**, reached only through an HTTP proxy on `127.0.0.1`. iOS, Android, Linux, macOS and Windows all have it, the last two since #5676 and #5677. | WebRTC opens its own UDP sockets and cannot see the tunnel. See [Away from home](#away-from-home). |
-| Microphone | `RECORD_AUDIO` on Android, `NSMicrophoneUsageDescription` on iOS and a `microphone` capability on Windows, for voice memos (#4930). | The iOS text says the recording is saved on the Quark, which is wrong for a room and has to change. The macOS app has neither the usage text nor the sandbox entitlement. |
+| Microphone | `RECORD_AUDIO` on Android, `NSMicrophoneUsageDescription` on iOS and a `microphone` capability on Windows, for voice memos (#4930), and the same text and a sandbox entitlement on macOS, for voice messages (#5837). | The iOS and macOS text says the recording is kept on the Quark, which is wrong for a room and has to change. |
 | Background audio | iOS declares the `audio` background mode. Android has a `mediaPlayback` service for music. | iOS needs nothing declared. Android needs a service of type `microphone`. |
 
 ## What a room is
@@ -461,7 +461,7 @@ leave, and their gallery entries.
 
 **Difficulty: hard (new native dependency).** `flutter_webrtc`, a room controller with the media engine injected, frame
 encryption with the [settings above](#settings-that-have-to-be-right), rejoining, the bar on every page, and the
-microphone texts and entitlement on iOS and macOS.
+microphone texts on iOS and macOS.
 
 ### 7. feat: encrypt room audio in the browser
 

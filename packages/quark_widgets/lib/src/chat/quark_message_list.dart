@@ -266,6 +266,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onSaveAttachmentsToDevice,
     this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
+    this.voiceBuilder,
     this.onEncryptionHelp,
     this.onAtBottomChanged,
     this.avatarBuilder,
@@ -463,6 +464,12 @@ class QuarkMessageList extends StatefulWidget {
   /// so does a video.
   final Widget? Function(BuildContext context, ChatAttachmentItem attachment)?
   thumbnailBuilder;
+
+  /// Builds the player of a voice message (#5837), usually a
+  /// `QuarkVoiceMessage` the caller rebuilds as it plays. Null draws a card
+  /// with its length.
+  final Widget Function(BuildContext context, ChatAttachmentItem item)?
+  voiceBuilder;
 
   /// Called when an encryption or unverified system line's "(?)" is tapped,
   /// for the caller to explain. Null draws no "(?)".
@@ -965,6 +972,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                             attachments,
                           ),
                     thumbnailBuilder: widget.thumbnailBuilder,
+                    voiceBuilder: widget.voiceBuilder,
                     mentionNames: ChatMentions.withEveryone(
                       widget.mentionNames,
                       allowed: widget.mentionEveryoneAuthorIds.contains(

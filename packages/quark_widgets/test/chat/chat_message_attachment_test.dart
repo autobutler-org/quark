@@ -312,4 +312,55 @@ void main() {
     }
     semantics.dispose();
   });
+
+  group('a voice message (#5837)', () {
+    const voice = ChatAttachmentItem(
+      id: 'voice',
+      name: 'Voice message 2026-12-28 10-00-00.m4a',
+      mime: 'audio/mp4',
+      size: 4096,
+      kind: ChatAttachmentKind.voice,
+      voice: ChatVoiceItem(duration: Duration(seconds: 12)),
+    );
+
+    testWidgets('is a card with its length where nothing plays it', (
+      tester,
+    ) async {
+      await pumpMessage(tester, [voice]);
+      expect(find.text('Voice message'), findsOneWidget);
+      expect(find.text('0:12'), findsOneWidget);
+      expect(find.textContaining('.m4a'), findsNothing);
+      expect(find.text('Save to device'), findsNothing);
+    });
+
+    testWidgets('saves from the message menu', (tester) async {
+      final events = await pumpMessage(tester, [voice]);
+      await tester.tap(key('message_menu_m'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('message_save_device_m'));
+      await tester.pumpAndSettle();
+      expect(events, ['device m voice']);
+    }, variant: desktop);
+
+    testWidgets('is what the caller builds, with no card', (tester) async {
+      await pumpAt(
+        tester,
+        QuarkMessageList(
+          messages: [
+            ChatMessageItem(
+              id: 'm',
+              authorId: 'ada',
+              authorName: 'Ada',
+              sentAt: DateTime(2026),
+              body: '',
+              attachments: const [voice],
+            ),
+          ],
+          voiceBuilder: (_, item) => Text('player of ${item.id}'),
+        ),
+      );
+      expect(find.text('player of voice'), findsOneWidget);
+      expect(key('chat_attachment_voice'), findsNothing);
+    });
+  });
 }

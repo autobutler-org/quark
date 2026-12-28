@@ -31,7 +31,8 @@ class ChatOutboxPreview {
   /// Quoted message id if this entry is a quote-reply, or null.
   final int? replyTo;
 
-  /// Attachment file names decoded from the encrypted payload, in order.
+  /// What to call each attachment in the encrypted payload, in order: its file
+  /// name, or "Voice message".
   final List<String> attachmentNames;
 }
 
@@ -241,6 +242,7 @@ abstract final class ChatOutboxCodec {
         size: dropped.size,
         width: dropped.width,
         height: dropped.height,
+        voice: dropped.voice,
       );
     }
   }
@@ -327,7 +329,7 @@ abstract final class ChatOutboxCodec {
           text: sticker != null ? 'Sticker: ${sticker.name}' : decoded.text,
           isSticker: sticker != null,
           replyTo: decoded.replyTo,
-          attachmentNames: [for (final a in decoded.attachments) a.name],
+          attachmentNames: [for (final a in decoded.attachments) a.label],
         );
       }
     } on FormatException {
