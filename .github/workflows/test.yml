@@ -21,10 +21,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
-# A fetch from GitHub sometimes gets no data for two to four minutes. Git gives up after 20
-# seconds, and actions/checkout tries again.
+# A fetch from GitHub is sometimes so slow that it takes two to seven minutes. Git gives up on one that
+# stays below 1 MB/s for 20 seconds, and actions/checkout tries again.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
   GIT_HTTP_LOW_SPEED_TIME: 20
   # The node's own directory, shared by the jobs on it. See iac#183.
   GOCACHE: /cache/go-build
@@ -49,8 +49,18 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       probe_android: ${{ steps.filter.outputs.probe_android }}
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       - name: Filter paths
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -95,8 +105,18 @@ jobs:
       # A test whose program is missing fails here instead of skipping (testkit.LookTool).
       QUARK_REQUIRE_TEST_TOOLS: true
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       # errand: remove on errand-x64-quark-backend; ci-backend carries Go.
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -168,8 +188,18 @@ jobs:
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       # errand: remove on errand-x64-quark-backend; ci-backend carries Go.
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -231,8 +261,18 @@ jobs:
           --health-retries 30
           --tmpfs /var/lib/postgresql
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       # errand: remove on errand-x64-medium-quark-backend; ci-backend carries Go.
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -302,8 +342,18 @@ jobs:
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       # errand: remove on errand-arm-medium-quark-backend; ci-backend carries Go.
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -335,8 +385,18 @@ jobs:
       labels: errand-x64-quark-backend
     timeout-minutes: 60
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       # errand: remove on errand-arm-medium-quark-backend; ci-backend carries Go.
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -417,8 +477,18 @@ jobs:
             suite: test/unit/frontend/packages/unsplit
             hooks: packages
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       # errand: remove on errand-arm-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
@@ -480,8 +550,18 @@ jobs:
       labels: errand-x64-quark-full
     timeout-minutes: 60
     steps:
+      - name: Watch the network
+        working-directory: /
+        run: |
+          (while sleep 1; do echo "$(date -u +%T) $(cat /sys/class/net/eth0/statistics/rx_bytes)"; done > /tmp/net.log) > /dev/null 2>&1 &
+          echo $! > /tmp/net.pid
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the traffic of a slow checkout
+        working-directory: /
+        run: |
+          kill "$(cat /tmp/net.pid)"
+          [ "$(wc -l < /tmp/net.log)" -lt 14 ] || awk '{ print $1, int(($2 - last) / 1000), "kB"; last = $2 }' /tmp/net.log
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
