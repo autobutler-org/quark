@@ -71,7 +71,7 @@ func (r *router) postMessage(c *gin.Context) *serverutil.Response {
 		Poll: body.Poll, AttachmentIDs: body.AttachmentIDs, RootID: body.RootID, DataDir: storageutil.GetDataDir(),
 	})
 	if slow := new(SlowModeError); errors.As(err, &slow) {
-		c.Header("Retry-After", retryAfter(slow.NextPostAt))
+		c.Header("Retry-After", retryAfter(slow.Wait))
 	}
 	if err != nil {
 		return chatError(err)
