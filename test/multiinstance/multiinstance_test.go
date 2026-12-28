@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
@@ -31,6 +32,7 @@ const home = "users/" + adminUser
 // and signing out on one ends it on both. Sessions are rows in the shared
 // database, so this holds today.
 func TestSessionsAreShared(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	a, b := c.instances[0].url(), c.instances[1].url()
 
@@ -56,6 +58,7 @@ func TestSessionsAreShared(t *testing.T) {
 // the target, and each instance stages in its own data directory, so this
 // holds today.
 func TestSharedFileWrites(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	a, b := c.instances[0].url(), c.instances[1].url()
 
@@ -176,6 +179,7 @@ func multipartUpload(t *testing.T, method, rawURL, token, field, fileName string
 // instance A is stored on the shared files mount and readable from instance B,
 // while remaining hidden from user file listings.
 func TestSharedAvatarsAcrossInstances(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	a, b := c.instances[0].url(), c.instances[1].url()
 
@@ -216,6 +220,7 @@ func TestSharedAvatarsAcrossInstances(t *testing.T) {
 // thumbnail uploaded via instance A is stored on the shared files mount and
 // served by instance B without appearing in user file listings.
 func TestSharedClientThumbnailsAcrossInstances(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	a, b := c.instances[0].url(), c.instances[1].url()
 
@@ -250,6 +255,7 @@ func TestSharedClientThumbnailsAcrossInstances(t *testing.T) {
 // reaps stale (>24h) sibling directories, leaving instance A's active staged
 // upload and transcode files intact.
 func TestSharedTmpRestartPreservesSiblingStaging(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 1, binary(t))
 	instA := c.instances[0]
 	sharedDataDir := dataDirForHome(instA.home)
@@ -298,6 +304,7 @@ func TestSharedTmpRestartPreservesSiblingStaging(t *testing.T) {
 // TestStateDirsOverOneDataDir (#5627): two instances share one data directory
 // and keep their derived caches in state directories of their own.
 func TestStateDirsOverOneDataDir(t *testing.T) {
+	t.Parallel()
 	bin := binary(t)
 	c := newCluster(t, 1, bin)
 	sharedHome := c.instances[0].home
@@ -334,6 +341,7 @@ func TestStateDirsOverOneDataDir(t *testing.T) {
 // instance's id neither serves nor clears that instance's staged files, and the
 // id is free again as soon as its holder is killed.
 func TestDuplicateInstanceIDIsRefused(t *testing.T) {
+	t.Parallel()
 	bin := binary(t)
 	c := newCluster(t, 1, bin)
 	first := c.instances[0]
@@ -401,6 +409,7 @@ func getJob(base, token string, id int64) (job, error) {
 // blocks until a writer opens it too, so the job stays running for as long as
 // the test needs it to and cannot finish before either check.
 func TestJobOwnership(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 1, binary(t))
 	owner := c.instances[0]
 
@@ -507,6 +516,7 @@ func TestJobOwnership(t *testing.T) {
 // instance appears live on a socket held by the other, and an access change
 // made through one takes effect on both.
 func TestEventsCrossInstances(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	a, b := c.instances[0].url(), c.instances[1].url()
 	memberID, key := c.member(a, "bob", "bob-password")
@@ -569,6 +579,7 @@ func eventsCrossInstances(c *cluster, a, b string, memberID int64, memberToken s
 // TestChunkedUploadSplitAcrossInstances (#2967's done-when): a resumable
 // upload whose chunks land on alternating instances completes.
 func TestChunkedUploadSplitAcrossInstances(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	if err := chunkedUploadSplit(c, c.instances[0].url(), c.instances[1].url()); err != nil {
 		t.Fatal(err)
@@ -605,6 +616,7 @@ func chunkedUploadSplit(c *cluster, a, b string) error {
 // issued by one instance is honored by the other, as a browser link behind a
 // load balancer needs.
 func TestDownloadTokenAcrossInstances(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	a, b := c.instances[0].url(), c.instances[1].url()
 	content := []byte("downloaded through a token")
@@ -631,6 +643,7 @@ func TestDownloadTokenAcrossInstances(t *testing.T) {
 // two instances lock an account out after as many as one instance allows
 // (ratelimitutil.DefaultPairThreshold).
 func TestLoginLockoutAcrossInstances(t *testing.T) {
+	t.Parallel()
 	const threshold = 5
 	c := newCluster(t, 2, binary(t))
 	a, b := c.instances[0].url(), c.instances[1].url()
@@ -663,7 +676,8 @@ func TestRollingUpgrade(t *testing.T) {
 		t.Skip("QUARK_PREVIOUS_BINARY is unset: point it at the previous release's quark binary " +
 			"(CI downloads it from the latest GitHub release)")
 	}
-	c := newCluster(t, 2, previous)
+	// The previous build runs its own migrations, so it needs an empty schema.
+	c := newClusterOn(t, dbtest.PostgresURL(t), 2, previous)
 	next := binary(t)
 	if err := rollingUpgrade(c, next); err != nil {
 		t.Fatal(err)
@@ -675,6 +689,7 @@ func TestRollingUpgrade(t *testing.T) {
 // zero errors, exercising /api/v0/health/ready and graceful drain even when
 // QUARK_PREVIOUS_BINARY is unset.
 func TestRollingRestart(t *testing.T) {
+	t.Parallel()
 	bin := binary(t)
 	c := newCluster(t, 2, bin)
 	if err := rollingUpgrade(c, bin); err != nil {
@@ -721,6 +736,7 @@ func rollingUpgrade(c *cluster, next string) error {
 // requests through the balancer reach every instance, so the rolling upgrade
 // loads both.
 func TestBalancerSpreadsRequests(t *testing.T) {
+	t.Parallel()
 	c := newCluster(t, 2, binary(t))
 	for range 10 {
 		r, err := call(http.MethodGet, c.lb.url()+"/api/v0/auth/status", "", nil, nil)
