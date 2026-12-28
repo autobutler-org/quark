@@ -514,9 +514,27 @@ jobs:
         if: strategy.job-index == 0
         run: |
           make check/frontend/test-shards
+      # flutter test starts from its last compile when it finds it, and compiles again only what differs.
+      - name: Take the last test compile from the machine
+        run: |
+          kind="${{ matrix.name }}"
+          kept="/cache/flutter-test/${kind%% *}-$(basename "$(dirname "${FLUTTER_ROOT}")").tar.zst"
+          echo "COMPILE_KEPT=${kept}" >> "${GITHUB_ENV}"
+          if [ -e "${kept}" ]; then
+            zstd -dc "${kept}" | tar -x
+            ls -lh "${kept}"
+          fi
       - name: Run unit tests
         run: |
           make ${{ matrix.suite }}
+      # The last job to finish leaves its own, so the entry follows the code.
+      - name: Keep the last test compile on the machine
+        run: |
+          mkdir -p /cache/flutter-test
+          new="$(mktemp /cache/flutter-test/new.XXXXXX)"
+          find . -path '*/build/test_cache' -type d -prune -print0 | tar --null -T - -c | zstd -q -1 -f -o "${new}"
+          ls -lh "${new}"
+          mv "${new}" "${COMPILE_KEPT}"
       # Two jobs on one machine may both get here. The first to finish its copy wins.
       - name: Keep the build hooks' output on the machine
         if: matrix.hooks
