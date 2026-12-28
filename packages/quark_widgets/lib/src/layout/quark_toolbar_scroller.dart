@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import 'quark_bar_icon_button.dart';
+import 'quark_toolbar_scroller/toolbar_edge_clipper.dart';
 
 /// Keeps a toolbar one row high: a [child] wider than the space it is given
 /// scrolls sideways instead of wrapping onto a second row (#2770).
@@ -15,10 +16,11 @@ import 'quark_bar_icon_button.dart';
 /// - Mouse wheel: a vertical wheel over the toolbar scrolls it sideways. The
 ///   wheel is only taken while the toolbar can still move that way, so the
 ///   page behind it scrolls again once the toolbar reaches its end.
-/// - No wheel: once a mouse is connected, a chevron button sits over each
+/// - No wheel: once a mouse is connected, a chevron button sits at each
 ///   edge that has more behind it, and scrolls most of a viewport that way.
-///   An edge with nothing behind it has no chevron. A touch-only device never
-///   shows them, since they would only cover the controls a drag reaches.
+///   The toolbar is cut off before a chevron, so no control shows through
+///   behind it. An edge with nothing behind it has no chevron. A touch-only
+///   device never shows them, since a drag already reaches every control.
 ///
 /// The chevron's scroll is animated, and jumps instead under reduced motion
 /// (`MediaQuery.disableAnimationsOf`, or the platform's
@@ -131,34 +133,44 @@ class _QuarkToolbarScrollerState extends State<QuarkToolbarScroller> {
     final ltr = Directionality.of(context) == TextDirection.ltr;
     return ListenableBuilder(
       listenable: mouseTracker,
-      builder: (context, scroller) => Stack(
-        children: [
-          scroller!,
-          if (mouseTracker.mouseIsConnected)
-            for (final left in const [true, false])
-              // Scrolling back moves toward the left edge only when reading
-              // left to right.
-              if (left == ltr ? _canScrollBack : _canScrollForward)
-                Positioned(
-                  left: left ? 0 : null,
-                  right: left ? null : 0,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: QuarkBarIconButton(
-                      key: ValueKey(
-                        left ? 'toolbar_scroll_left' : 'toolbar_scroll_right',
-                      ),
-                      icon: left
-                          ? QuarkIcons.chevron_left
-                          : QuarkIcons.chevron_right,
-                      tooltip: left ? 'Scroll left' : 'Scroll right',
-                      onPressed: () => _scrollBy(left == ltr ? -1 : 1),
+      builder: (context, scroller) {
+        // Scrolling back moves toward the left edge only when reading left to
+        // right.
+        final hasMouse = mouseTracker.mouseIsConnected;
+        final showLeft = hasMouse && (ltr ? _canScrollBack : _canScrollForward);
+        final showRight =
+            hasMouse && (ltr ? _canScrollForward : _canScrollBack);
+        return Stack(
+          children: [
+            ClipRect(
+              clipper: ToolbarEdgeClipper(
+                left: showLeft ? QuarkBarIconButton.tapTargetSize : 0,
+                right: showRight ? QuarkBarIconButton.tapTargetSize : 0,
+              ),
+              child: scroller,
+            ),
+            for (final left in [if (showLeft) true, if (showRight) false])
+              Positioned(
+                left: left ? 0 : null,
+                right: left ? null : 0,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: QuarkBarIconButton(
+                    key: ValueKey(
+                      left ? 'toolbar_scroll_left' : 'toolbar_scroll_right',
                     ),
+                    icon: left
+                        ? QuarkIcons.chevron_left
+                        : QuarkIcons.chevron_right,
+                    tooltip: left ? 'Scroll left' : 'Scroll right',
+                    onPressed: () => _scrollBy(left == ltr ? -1 : 1),
                   ),
                 ),
-        ],
-      ),
+              ),
+          ],
+        );
+      },
       child: Listener(
         onPointerSignal: _onPointerSignal,
         child: NotificationListener<Notification>(
