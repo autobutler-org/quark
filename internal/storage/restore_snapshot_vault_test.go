@@ -49,7 +49,7 @@ func vaultQuark(t *testing.T, vaults map[string]bool) *db.DatabaseSqlc {
 		t.Fatal(err)
 	}
 	if err := database.Queries.UpsertDeviceRole(context.Background(),
-		db.UpsertDeviceRoleParams{DeviceSerial: backupSerial, Role: "snapshot-backup"}); err != nil {
+		db.UpsertDeviceRoleParams{DeviceSerial: backupSerial(t), Role: "snapshot-backup"}); err != nil {
 		t.Fatal(err)
 	}
 	for username, withVault := range vaults {
@@ -106,13 +106,12 @@ func newRestoreEngine(t *testing.T, live *db.DatabaseSqlc, driveDir string) rest
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", t.TempDir())
-	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	reg := vfs.NewRegistry()
-	for serial, fsys := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), backupSerial: drive} {
+	for serial, fsys := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), backupSerial(t): drive} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
 			t.Fatal(err)
 		}
@@ -126,6 +125,7 @@ func newRestoreEngine(t *testing.T, live *db.DatabaseSqlc, driveDir string) rest
 			Database:    live,
 			EventBus:    bus,
 			VFSRegistry: reg,
+			DataDir:     t.TempDir(),
 		})),
 	)
 	return restoreEngine{Engine: engine, events: events}
@@ -136,7 +136,7 @@ func newRestoreEngine(t *testing.T, live *db.DatabaseSqlc, driveDir string) rest
 func exportRun(t *testing.T, source *db.DatabaseSqlc, driveDir string) backup.Run {
 	t.Helper()
 	ctx := context.Background()
-	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func exportRun(t *testing.T, source *db.DatabaseSqlc, driveDir string) backup.Ru
 func bindRun(t *testing.T, live *db.DatabaseSqlc, driveDir string) {
 	t.Helper()
 	ctx := context.Background()
-	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +211,7 @@ func restoreVaultBody(engine restoreEngine, body string) *httptest.ResponseRecor
 // vault tables (#3614), notifying each restored account's sessions and refusing
 // a second restore while vault items exist.
 func TestRestoreSnapshotVault_RoundTrip(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	live := vaultQuark(t, map[string]bool{"alice": true, "bob": true, "carol": false})
 	exportRun(t, live, driveDir)
@@ -220,7 +221,7 @@ func TestRestoreSnapshotVault_RoundTrip(t *testing.T) {
 	exec(t, live, `DELETE FROM vault_keys`)
 
 	engine := newRestoreEngine(t, live, driveDir)
-	w := restoreVault(engine, backupSerial)
+	w := restoreVault(engine, backupSerial(t))
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -244,19 +245,20 @@ func TestRestoreSnapshotVault_RoundTrip(t *testing.T) {
 	}
 
 	// A second restore finds the vaults full.
-	if w := restoreVault(newRestoreEngine(t, live, driveDir), backupSerial); w.Code != http.StatusConflict {
+	if w := restoreVault(newRestoreEngine(t, live, driveDir), backupSerial(t)); w.Code != http.StatusConflict {
 		t.Errorf("second restore = %d %s, want 409", w.Code, w.Body.String())
 	}
 }
 
 func TestRestoreSnapshotVault_Refusals(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	source := vaultQuark(t, map[string]bool{"carol": true})
 	exportRun(t, source, driveDir)
 
 	// A drive with a run that holds no vault backup, and one with no run.
 	emptyRun := t.TempDir()
-	emptyDrive, err := vfstest.NewLocalVFS(emptyRun, vfs.FilesNamespace(backupSerial))
+	emptyDrive, err := vfstest.NewLocalVFS(emptyRun, vfs.FilesNamespace(backupSerial(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,29 +279,29 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 	}{
 		{name: "drive not attached", dir: driveDir, body: withPassword("GONE", dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusNotFound},
-		{name: "run holds no vault backup", dir: emptyRun, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "run holds no vault backup", dir: emptyRun, body: withPassword(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusNotFound, wantBody: "not found on device"},
-		{name: "drive holds no run", dir: noRun, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "drive holds no run", dir: noRun, body: withPassword(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusNotFound, wantBody: "holds no snapshot"},
 		{name: "no such run", dir: driveDir,
-			body: `{"deviceSerial":"` + backupSerial + `","run":"../` + testRun + `","password":"` + dbtest.AuthKey(adminPassword) + `"}`,
+			body: `{"deviceSerial":"` + backupSerial(t) + `","run":"../` + testRun + `","password":"` + dbtest.AuthKey(adminPassword) + `"}`,
 			live: map[string]bool{"carol": false}, want: http.StatusNotFound, wantBody: "no complete backup of that name"},
 		{name: "built-in storage without the role", dir: driveDir, body: withPassword("", dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusBadRequest},
-		{name: "no password", dir: driveDir, body: `{"deviceSerial":"` + backupSerial + `"}`,
+		{name: "no password", dir: driveDir, body: `{"deviceSerial":"` + backupSerial(t) + `"}`,
 			live: map[string]bool{"carol": false}, want: http.StatusForbidden},
-		{name: "wrong password", dir: driveDir, body: withPassword(backupSerial, dbtest.AuthKey("not-the-password")),
+		{name: "wrong password", dir: driveDir, body: withPassword(backupSerial(t), dbtest.AuthKey("not-the-password")),
 			live: map[string]bool{"carol": false}, want: http.StatusForbidden},
-		{name: "raw password", dir: driveDir, body: withPassword(backupSerial, "admin-password"),
+		{name: "raw password", dir: driveDir, body: withPassword(backupSerial(t), "admin-password"),
 			live: map[string]bool{"carol": false}, want: http.StatusUpgradeRequired},
-		{name: "body over 1 KiB", dir: driveDir, body: withPassword(backupSerial, strings.Repeat("a", 2<<10)),
+		{name: "body over 1 KiB", dir: driveDir, body: withPassword(backupSerial(t), strings.Repeat("a", 2<<10)),
 			live: map[string]bool{"carol": false}, want: http.StatusRequestEntityTooLarge},
-		{name: "drive without the snapshot-backup role", dir: driveDir, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "drive without the snapshot-backup role", dir: driveDir, body: withPassword(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusBadRequest, wantBody: "snapshot-backup role",
 			setup: func(t *testing.T, live *db.DatabaseSqlc) {
-				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial)
+				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial(t))
 			}},
-		{name: "vault already has items", dir: driveDir, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "vault already has items", dir: driveDir, body: withPassword(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": true}, want: http.StatusConflict, wantBody: "already has items", wantKeys: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -337,14 +339,15 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 // Another Quark's snapshot is refused as one this Quark did not write
 // (#4010), and nothing changes.
 func TestRestoreSnapshotVault_RefusesAnotherQuarksSnapshot(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	source := vaultQuark(t, map[string]bool{"carol": true})
-	target, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	target, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := backup.SnapshotBackup(context.Background(), backup.SnapshotBackupParams{
-		TargetDeviceSerial: backupSerial,
+		TargetDeviceSerial: backupSerial(t),
 		Job:                &backup.BackupJob{ID: "bind"},
 		LiveDB:             source.Db,
 		Queries:            source.Queries,
@@ -353,7 +356,7 @@ func TestRestoreSnapshotVault_RefusesAnotherQuarksSnapshot(t *testing.T) {
 	}
 
 	live := vaultQuark(t, map[string]bool{"carol": false})
-	w := restoreVault(newRestoreEngine(t, live, driveDir), backupSerial)
+	w := restoreVault(newRestoreEngine(t, live, driveDir), backupSerial(t))
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "did not write") {
 		t.Errorf("restore = %d %s, want 400 saying this Quark did not write it", w.Code, w.Body.String())
 	}
@@ -367,11 +370,12 @@ func TestRestoreSnapshotVault_RefusesAnotherQuarksSnapshot(t *testing.T) {
 // a snapshot to the drive, as a new install has not (quark-project#267), and
 // nothing changes.
 func TestRestoreSnapshotVault_RefusesAnUnboundFile(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	exportRun(t, vaultQuark(t, map[string]bool{"carol": true}), driveDir)
 
 	live := vaultQuark(t, map[string]bool{"carol": false})
-	w := restoreVault(newRestoreEngine(t, live, driveDir), backupSerial)
+	w := restoreVault(newRestoreEngine(t, live, driveDir), backupSerial(t))
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "did not write") {
 		t.Errorf("restore = %d %s, want 400 saying this Quark did not write it", w.Code, w.Body.String())
 	}
@@ -382,6 +386,7 @@ func TestRestoreSnapshotVault_RefusesAnUnboundFile(t *testing.T) {
 }
 
 func TestRestoreSnapshotVault_RefusesItemsWithoutBackupKey(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	source := vaultQuark(t, map[string]bool{"bob": true})
 	exec(t, source, `DELETE FROM vault_keys WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`)
@@ -393,7 +398,7 @@ func TestRestoreSnapshotVault_RefusesItemsWithoutBackupKey(t *testing.T) {
 		bindRun(t, live, driveDir)
 
 		engine := newRestoreEngine(t, live, driveDir)
-		w := restoreVault(engine, backupSerial)
+		w := restoreVault(engine, backupSerial(t))
 		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "bob") {
 			t.Errorf("restore = %d %s, want 409 naming bob", w.Code, w.Body.String())
 		}
@@ -411,7 +416,7 @@ func TestRestoreSnapshotVault_RefusesItemsWithoutBackupKey(t *testing.T) {
 		bindRun(t, live, driveDir)
 
 		engine := newRestoreEngine(t, live, driveDir)
-		w := restoreVault(engine, backupSerial)
+		w := restoreVault(engine, backupSerial(t))
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bob") {
 			t.Errorf("restore = %d %s, want 400 naming bob", w.Code, w.Body.String())
 		}

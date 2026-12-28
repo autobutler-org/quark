@@ -49,13 +49,14 @@ func (e runsEngine) withQueue(t *testing.T) runsEngine {
 // A drive with no schedule is off; a weekly one on a drive with a fresh run
 // reads back, not due, and publishes backup_schedule_changed.
 func TestBackupSchedule_SetAndGet(t *testing.T) {
+	t.Parallel()
 	e := newRunsEngine(t, twoRunDrive(t)).withQueue(t)
-	w := e.getSchedule("?deviceSerial=" + backupSerial)
+	w := e.getSchedule("?deviceSerial=" + backupSerial(t))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"cadence":"off"`) || !strings.Contains(w.Body.String(), `"sourceSerials":[]`) {
 		t.Fatalf("get = %d %s, want 200 and off", w.Code, w.Body.String())
 	}
 
-	w = e.putSchedule(`{"deviceSerial":"` + backupSerial + `","cadence":"weekly"}`)
+	w = e.putSchedule(`{"deviceSerial":"` + backupSerial(t) + `","cadence":"weekly"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("put = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -66,7 +67,7 @@ func TestBackupSchedule_SetAndGet(t *testing.T) {
 	if got.Cadence != "weekly" || got.Due || got.JobID != "" || len(got.SourceSerials) != 0 {
 		t.Errorf("put = %s, want weekly of every data drive, not due, nothing started", w.Body.String())
 	}
-	if w := e.getSchedule("?deviceSerial=" + backupSerial); !strings.Contains(w.Body.String(), `"cadence":"weekly"`) {
+	if w := e.getSchedule("?deviceSerial=" + backupSerial(t)); !strings.Contains(w.Body.String(), `"cadence":"weekly"`) {
 		t.Errorf("get after put = %s, want weekly", w.Body.String())
 	}
 	select {
@@ -82,12 +83,13 @@ func TestBackupSchedule_SetAndGet(t *testing.T) {
 // A schedule that is due on an attached drive starts the backup at once; one
 // on a drive that is away is saved and waits for the drive.
 func TestBackupSchedule_DueStartsOrWaits(t *testing.T) {
-	e := newRunsEngine(t, vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))).withQueue(t)
-	w := e.putSchedule(`{"deviceSerial":"` + backupSerial + `","cadence":"daily"}`)
+	t.Parallel()
+	e := newRunsEngine(t, vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial(t)))).withQueue(t)
+	w := e.putSchedule(`{"deviceSerial":"` + backupSerial(t) + `","cadence":"daily"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"jobId":"`) {
 		t.Fatalf("put on an attached drive with no run = %d %s, want 200 and a job", w.Code, w.Body.String())
 	}
-	if _, err := e.database.Queries.GetActiveBackupJob(t.Context(), backupSerial); err != nil {
+	if _, err := e.database.Queries.GetActiveBackupJob(t.Context(), backupSerial(t)); err != nil {
 		t.Errorf("no backup pending onto the drive: %v", err)
 	}
 
@@ -100,11 +102,12 @@ func TestBackupSchedule_DueStartsOrWaits(t *testing.T) {
 // An unknown cadence, a drive without the role, a source that is a backup
 // drive, and a body that is not JSON are 400.
 func TestBackupSchedule_BadRequests(t *testing.T) {
+	t.Parallel()
 	e := newRunsEngine(t, twoRunDrive(t))
 	for _, body := range []string{
-		`{"deviceSerial":"` + backupSerial + `","cadence":"hourly"}`,
+		`{"deviceSerial":"` + backupSerial(t) + `","cadence":"hourly"}`,
 		`{"deviceSerial":"DATA","cadence":"daily"}`,
-		`{"deviceSerial":"` + backupSerial + `","cadence":"daily","sourceSerials":["GONE"]}`,
+		`{"deviceSerial":"` + backupSerial(t) + `","cadence":"daily","sourceSerials":["GONE"]}`,
 		`not json`,
 	} {
 		if w := e.putSchedule(body); w.Code != http.StatusBadRequest {

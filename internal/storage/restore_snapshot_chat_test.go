@@ -92,12 +92,12 @@ func dumpChatState(t *testing.T, database *db.DatabaseSqlc) []string {
 // its chat and vault backups to source, as a scheduled backup does.
 func snapshot(t *testing.T, source *db.DatabaseSqlc, driveDir string) {
 	t.Helper()
-	target, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	target, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := backup.SnapshotBackup(context.Background(), backup.SnapshotBackupParams{
-		TargetDeviceSerial: backupSerial,
+		TargetDeviceSerial: backupSerial(t),
 		Job:                &backup.BackupJob{ID: "chat"},
 		LiveDB:             source.Db,
 		Queries:            source.Queries,
@@ -146,6 +146,7 @@ func wipeChat(t *testing.T, database *db.DatabaseSqlc) {
 // wipe the chat, restore through the route, and the same ciphertext and
 // grants come back.
 func TestRestoreSnapshotChat_RoundTrip(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	live := chatQuark(t)
 	want := dumpChatState(t, live)
@@ -156,7 +157,7 @@ func TestRestoreSnapshotChat_RoundTrip(t *testing.T) {
 	}
 
 	engine := newRestoreEngine(t, live, driveDir)
-	w := restoreChat(engine, backupSerial)
+	w := restoreChat(engine, backupSerial(t))
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -188,7 +189,7 @@ func TestRestoreSnapshotChat_RoundTrip(t *testing.T) {
 
 	// A second restore finds the chat full, and changes nothing.
 	again := newRestoreEngine(t, live, driveDir)
-	if w := restoreChat(again, backupSerial); w.Code != http.StatusConflict {
+	if w := restoreChat(again, backupSerial(t)); w.Code != http.StatusConflict {
 		t.Errorf("second restore = %d %s, want 409", w.Code, w.Body.String())
 	}
 	if got := dumpChatState(t, live); !slices.Equal(got, want) {
@@ -200,6 +201,7 @@ func TestRestoreSnapshotChat_RoundTrip(t *testing.T) {
 }
 
 func TestRestoreSnapshotChat_Refusals(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	source := chatQuark(t)
 	snapshot(t, source, driveDir)
@@ -214,22 +216,22 @@ func TestRestoreSnapshotChat_Refusals(t *testing.T) {
 		want     int
 		wantBody string
 	}{
-		{name: "another Quark's snapshot", dir: driveDir, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "another Quark's snapshot", dir: driveDir, body: body(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			want: http.StatusBadRequest, wantBody: "did not write"},
 		{name: "drive not attached", dir: driveDir, body: body("GONE", dbtest.AuthKey(adminPassword)),
 			want: http.StatusNotFound},
-		{name: "drive holds no run", dir: noRun, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "drive holds no run", dir: noRun, body: body(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			want: http.StatusNotFound, wantBody: "holds no snapshot"},
-		{name: "drive without the snapshot-backup role", dir: driveDir, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "drive without the snapshot-backup role", dir: driveDir, body: body(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			want: http.StatusBadRequest, wantBody: "snapshot-backup role",
 			setup: func(t *testing.T, live *db.DatabaseSqlc) {
-				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial)
+				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial(t))
 			}},
-		{name: "wrong password", dir: driveDir, body: body(backupSerial, dbtest.AuthKey("not-the-password")),
+		{name: "wrong password", dir: driveDir, body: body(backupSerial(t), dbtest.AuthKey("not-the-password")),
 			want: http.StatusForbidden},
-		{name: "raw password", dir: driveDir, body: body(backupSerial, adminPassword),
+		{name: "raw password", dir: driveDir, body: body(backupSerial(t), adminPassword),
 			want: http.StatusUpgradeRequired},
-		{name: "body over 1 KiB", dir: driveDir, body: body(backupSerial, strings.Repeat("a", 2<<10)),
+		{name: "body over 1 KiB", dir: driveDir, body: body(backupSerial(t), strings.Repeat("a", 2<<10)),
 			want: http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,6 +263,7 @@ func TestRestoreSnapshotChat_Refusals(t *testing.T) {
 // nothing (#5150): bob was renamed mallory since the backup, so bob's id is
 // another person's.
 func TestRestoreSnapshotChat_RefusesMismatchedAccounts(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	live := chatQuark(t)
 	snapshot(t, live, driveDir)
@@ -268,7 +271,7 @@ func TestRestoreSnapshotChat_RefusesMismatchedAccounts(t *testing.T) {
 	exec(t, live, `UPDATE users SET username = 'mallory' WHERE username = 'bob'`)
 	before := dumpChatState(t, live)
 
-	w := restoreChat(newRestoreEngine(t, live, driveDir), backupSerial)
+	w := restoreChat(newRestoreEngine(t, live, driveDir), backupSerial(t))
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "bob") {
 		t.Errorf("restore = %d %s, want 409 naming bob", w.Code, w.Body.String())
 	}
@@ -280,6 +283,7 @@ func TestRestoreSnapshotChat_RefusesMismatchedAccounts(t *testing.T) {
 // A backup with a channel shared with a group whose id names another group
 // here is a 409 that changes nothing (#5182).
 func TestRestoreSnapshotChat_RefusesMismatchedGroups(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	live := chatQuark(t)
 	exec(t, live, `INSERT INTO groups (name) VALUES ('family')`)
@@ -290,7 +294,7 @@ func TestRestoreSnapshotChat_RefusesMismatchedGroups(t *testing.T) {
 	exec(t, live, `UPDATE groups SET name = 'work' WHERE name = 'family'`)
 	before := dumpChatState(t, live)
 
-	w := restoreChat(newRestoreEngine(t, live, driveDir), backupSerial)
+	w := restoreChat(newRestoreEngine(t, live, driveDir), backupSerial(t))
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "family is a different group") {
 		t.Errorf("restore = %d %s, want 409 naming family", w.Code, w.Body.String())
 	}

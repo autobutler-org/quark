@@ -12,10 +12,7 @@ import (
 )
 
 func TestStorage_MultiInstanceRefusesHardwareMutations(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	if err := storageutil.SetupFilesDir(); err != nil {
-		t.Fatalf("SetupFilesDir: %v", err)
-	}
+	t.Parallel()
 	svc := storageutil.NewStorageService(storageutil.NewSingleRootDetector())
 	t.Cleanup(svc.WaitForProbes)
 

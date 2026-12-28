@@ -26,16 +26,16 @@ func newRestoreFilesEngine(t *testing.T, role string) *gin.Engine {
 	t.Helper()
 	database := dbtest.NewDB(t)
 	if err := database.Queries.UpsertDeviceRole(context.Background(),
-		db.UpsertDeviceRoleParams{DeviceSerial: backupSerial, Role: role}); err != nil {
+		db.UpsertDeviceRoleParams{DeviceSerial: backupSerial(t), Role: role}); err != nil {
 		t.Fatal(err)
 	}
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial(t)))
 	putRun(t, drive, testRun, []backup.ManifestDrive{
 		{Folder: "Built-in storage", Serial: "", Name: "Pi"},
 		{Folder: "Gone (USB GONE1234)", Serial: "GONE12345678", Name: "Gone"},
 	}, map[string]string{"Built-in storage/a.txt": "x", "Gone (USB GONE1234)/b.txt": "x"})
 	reg := vfs.NewRegistry()
-	for serial, fsys := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), backupSerial: drive} {
+	for serial, fsys := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), backupSerial(t): drive} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
 			t.Fatal(err)
 		}
@@ -56,8 +56,9 @@ func restoreFiles(engine *gin.Engine, body string) *httptest.ResponseRecorder {
 }
 
 func TestRestoreSnapshotFiles_QueuesTheRestore(t *testing.T) {
+	t.Parallel()
 	engine := newRestoreFilesEngine(t, "snapshot-backup")
-	w := restoreFiles(engine, `{"deviceSerial":"`+backupSerial+`"}`)
+	w := restoreFiles(engine, `{"deviceSerial":"`+backupSerial(t)+`"}`)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("restore = %d %s, want 202", w.Code, w.Body.String())
 	}
@@ -70,22 +71,23 @@ func TestRestoreSnapshotFiles_QueuesTheRestore(t *testing.T) {
 		t.Errorf("result = %+v, want built-in queued from %s and the gone drive missing", result, testRun)
 	}
 
-	w = restoreFiles(engine, `{"deviceSerial":"`+backupSerial+`","missingToBuiltIn":true}`)
+	w = restoreFiles(engine, `{"deviceSerial":"`+backupSerial(t)+`","missingToBuiltIn":true}`)
 	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"toBuiltIn":true`) {
 		t.Errorf("restore to built-in = %d %s, want 202 with the gone drive going to built-in", w.Code, w.Body.String())
 	}
 }
 
 func TestRestoreSnapshotFiles_Refusals(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, role, body string
 		want             int
 	}{
 		{"built-in storage without the role", "snapshot-backup", `{}`, http.StatusBadRequest},
-		{"not the snapshot drive", "default-storage", `{"deviceSerial":"` + backupSerial + `"}`, http.StatusBadRequest},
+		{"not the snapshot drive", "default-storage", `{"deviceSerial":"` + backupSerial(t) + `"}`, http.StatusBadRequest},
 		{"drive not attached", "snapshot-backup", `{"deviceSerial":"NOPE"}`, http.StatusBadRequest},
-		{"no such run", "snapshot-backup", `{"deviceSerial":"` + backupSerial + `","run":"nope"}`, http.StatusNotFound},
-		{"a path out of backups", "snapshot-backup", `{"deviceSerial":"` + backupSerial + `","run":"../../x"}`, http.StatusNotFound},
+		{"no such run", "snapshot-backup", `{"deviceSerial":"` + backupSerial(t) + `","run":"nope"}`, http.StatusNotFound},
+		{"a path out of backups", "snapshot-backup", `{"deviceSerial":"` + backupSerial(t) + `","run":"../../x"}`, http.StatusNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if w := restoreFiles(newRestoreFilesEngine(t, tc.role), tc.body); w.Code != tc.want {
@@ -98,6 +100,7 @@ func TestRestoreSnapshotFiles_Refusals(t *testing.T) {
 // Built-in storage is the drive with serial "": it reaches the restore, which
 // checks its role.
 func TestRestoreSnapshotFiles_BuiltInStorage(t *testing.T) {
+	t.Parallel()
 	w := restoreFiles(newRestoreFilesEngine(t, "snapshot-backup"), `{"deviceSerial":""}`)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "snapshot-backup role") {
 		t.Errorf("restore from built-in storage = %d %s, want 400 naming the role", w.Code, w.Body.String())
