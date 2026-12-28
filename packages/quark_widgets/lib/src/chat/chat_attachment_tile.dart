@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../layout/quark_bar_chip.dart';
 import '../layout/quark_bar_icon_button.dart';
 import '../models/chat_attachment_item.dart';
+import '../models/chat_voice_item.dart';
 import '../theme/quark_tokens.dart';
 import '../core/quark_tappable.dart';
 
@@ -17,7 +18,8 @@ import '../core/quark_tappable.dart';
 /// An image or a video asks [thumbnailBuilder] for a preview. An image with
 /// none shows its name. A video is a frame either way: the preview when there
 /// is one, and a play control on top. This package does not play the video
-/// itself. A file shows its name and its size in B, KiB, or MiB. A tap on an
+/// itself. A file shows its name and its size in B, KiB, or MiB, and a voice
+/// message (#5837) "Voice message" and its length. A tap on an
 /// image or a file fires [onOpen]. The play control fires [onPlay].
 /// [onSaveToDevice] and [onSaveToFiles], when set, are actions under the
 /// preview. Either may be null, and then its action is absent.
@@ -79,17 +81,21 @@ class ChatAttachmentTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final item = this.item;
-    final preview = item.kind == ChatAttachmentKind.file
-        ? null
-        : thumbnailBuilder?.call(context, item);
+    final voice = item.voice;
+    final preview = switch (item.kind) {
+      ChatAttachmentKind.file || ChatAttachmentKind.voice => null,
+      _ => thumbnailBuilder?.call(context, item),
+    };
     final name = Text(
-      item.name,
+      voice == null ? item.name : ChatVoiceItem.label,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(color: tokens.foreground),
     );
     final size = Text(
-      _formatSize(item.size),
+      voice == null
+          ? _formatSize(item.size)
+          : ChatVoiceItem.clock(voice.duration),
       style: TextStyle(color: tokens.mutedForeground, fontSize: 12),
     );
 
@@ -152,9 +158,11 @@ class ChatAttachmentTile extends StatelessWidget {
       body = Row(
         children: [
           Icon(
-            item.kind == ChatAttachmentKind.image
-                ? QuarkIcons.image_outlined
-                : QuarkIcons.insert_drive_file_outlined,
+            switch (item.kind) {
+              ChatAttachmentKind.image => QuarkIcons.image_outlined,
+              ChatAttachmentKind.voice => QuarkIcons.mic,
+              _ => QuarkIcons.insert_drive_file_outlined,
+            },
             size: 20,
             color: tokens.mutedForeground,
           ),

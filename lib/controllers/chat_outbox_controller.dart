@@ -51,6 +51,7 @@ class ChatOutboxAttachmentInput {
     required this.mime,
     required this.bytes,
     this.thumbnail,
+    this.voice,
   });
 
   /// Original file name.
@@ -66,6 +67,9 @@ class ChatOutboxAttachmentInput {
   /// Optional pre-rendered thumbnail bytes (omitted or auto-generated for
   /// video when null).
   final Uint8List? thumbnail;
+
+  /// What makes this a voice message (#5837), or null for any other file.
+  final ChatVoiceItem? voice;
 }
 
 /// Result of sealing one attachment input into its descriptor and ciphertext
@@ -638,10 +642,10 @@ class ChatOutboxController extends ChangeNotifier
             ? 'Written ${_formatLocalClock(entry.writtenAt.toLocal())}'
             : null);
     final attachmentBadges = [
-      for (final att in entry.attachments)
+      for (final (index, att) in entry.attachments.indexed)
         ChatOutboxAttachmentBadge(
           id: att.id,
-          name: att.name,
+          name: preview?.attachmentNames.elementAtOrNull(index) ?? att.name,
           sizeLabel: _formatByteSize(att.size),
           progress: att.sealedSize > 0 && att.uploadedBytes > 0 && !att.uploaded
               ? (att.uploadedBytes / att.sealedSize).clamp(0.0, 1.0)
@@ -961,6 +965,7 @@ class ChatOutboxController extends ChangeNotifier
       thumbnail: thumbnail,
       width: size?.width,
       height: size?.height,
+      voice: input.voice,
     );
 
     Stream<List<int>> openSealedStream() async* {

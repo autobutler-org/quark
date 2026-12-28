@@ -1,7 +1,9 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:quark/services/chat_attachment_playback_stub.dart'
     if (dart.library.io) 'package:quark/services/chat_attachment_playback_io.dart'
     if (dart.library.js_interop) 'package:quark/services/chat_attachment_playback_web.dart';
+import 'package:quark/services/decrypted_media.dart';
+import 'package:quark/widgets/chat/chat_local_video_page.dart';
 
 /// Whether a decrypted chat video can be played on this device.
 ///
@@ -25,11 +27,25 @@ Future<void> playChatAttachmentVideo({
   String mime = 'video/mp4',
   VoidCallback? onSaveToDevice,
   VoidCallback? onSaveToFiles,
-}) => playChatAttachmentVideoPlatform(
-  context: context,
-  name: name,
-  mime: mime,
-  plaintext: plaintext,
-  onSaveToDevice: onSaveToDevice,
-  onSaveToFiles: onSaveToFiles,
-);
+}) async {
+  final media = await openDecryptedMedia(
+    name: name,
+    mime: mime,
+    plaintext: plaintext,
+  );
+  try {
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatLocalVideoPage(
+          name: name,
+          onSaveToDevice: onSaveToDevice,
+          onSaveToFiles: onSaveToFiles,
+          open: () => chatVideoPlayerPlatform(media.uri),
+        ),
+      ),
+    );
+  } finally {
+    await media.release();
+  }
+}

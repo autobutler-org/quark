@@ -1742,12 +1742,27 @@ abstract final class Errors {
       ? "Quark can't hear you yet. To record, allow the microphone for this "
             'page: click the microphone or lock symbol next to the web '
             'address, choose Allow, then try again.'
-      : "Quark can't hear you yet. To record, open your phone's Settings, "
-            'find Quark, turn on Microphone, then come back and try again.';
+      : "Quark can't hear you yet. To record, open Settings on this "
+            'device, turn on the microphone for Quark, then come back and '
+            'try again.';
 
   /// A voice memo stopped with nothing in it, so there is nothing to save.
   static const String voiceMemoEmpty =
       'Nothing was recorded, so there is nothing to save. Try again.';
+
+  /// [microphoneDenied] for a voice message in chat (#5837), which records on
+  /// a computer too, where there is nothing to press but the microphone.
+  static String voiceMessageMicrophoneDenied({required bool web}) => web
+      ? "Quark can't hear you yet. To record, allow the microphone for this "
+            'page: click the microphone or lock symbol next to the web '
+            'address, choose Allow, then press the microphone again.'
+      : "Quark can't hear you yet. To record, open Settings on this "
+            'device, turn on the microphone for Quark, then press the '
+            'microphone again.';
+
+  /// A voice message stopped with nothing in it.
+  static const String voiceMessageEmpty =
+      'Nothing was recorded, so there is nothing to send. Try again.';
 
   /// A PowerPoint file the Quark could not read: damaged, not really a
   /// PowerPoint file, or past the import's size limits (#1171).

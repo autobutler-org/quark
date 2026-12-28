@@ -161,6 +161,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onSaveAttachmentsToDevice,
     this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
+    this.voiceBuilder,
     this.mentionNames = const [],
     this.mentionLabels = const {},
     this.selfName,
@@ -280,6 +281,10 @@ class ChatMessageRow extends StatefulWidget {
   final Widget? Function(BuildContext context, ChatAttachmentItem item)?
   thumbnailBuilder;
 
+  /// Builds the player of a voice message (#5837). Null draws a card.
+  final Widget Function(BuildContext context, ChatAttachmentItem item)?
+  voiceBuilder;
+
   /// The names an `@mention` in the message can resolve to. Empty draws none.
   final List<String> mentionNames;
 
@@ -312,8 +317,8 @@ class ChatMessageRow extends StatefulWidget {
       );
 
   /// The files the menu's save actions are for: every one of them when the
-  /// message has a photo or a video, whose picture has no buttons, and none
-  /// otherwise.
+  /// message has a photo, a video or a voice message, which have no buttons of
+  /// their own, and none otherwise.
   List<ChatAttachmentItem> get _savedFromMenu =>
       message.attachments.any((a) => a.kind != ChatAttachmentKind.file)
       ? message.attachments
@@ -549,6 +554,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         avatarSize: row.avatarSize,
         onOpenLink: row.onOpenLink,
         thumbnailBuilder: row.thumbnailBuilder,
+        voiceBuilder: row.voiceBuilder,
         mentionNames: row.mentionNames,
         mentionLabels: row.mentionLabels,
         selfName: row.selfName,
@@ -872,6 +878,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                             item: attachment,
                                             thumbnailBuilder:
                                                 widget.thumbnailBuilder,
+                                            voiceBuilder: widget.voiceBuilder,
                                             onOpen: _calling(
                                               widget.onOpenAttachment,
                                               attachment,

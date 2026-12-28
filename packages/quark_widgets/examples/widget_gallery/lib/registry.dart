@@ -9901,6 +9901,36 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkVoiceMessage',
+    group: 'Chat',
+    build: (context, log) {
+      const voice = ChatVoiceItem(
+        duration: Duration(seconds: 65),
+        levels: [0.2, 0.6, 1, 0.7, 0.3, 0.5, 0.9, 0.4, 0.1, 0.8, 0.6, 0.2],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
+        children: [
+          for (final (id, position, isPlaying, isLoading) in const [
+            ('new', Duration.zero, false, false),
+            ('loading', Duration.zero, false, true),
+            ('playing', Duration(seconds: 20), true, false),
+          ])
+            QuarkVoiceMessage(
+              id: id,
+              voice: voice,
+              position: position,
+              isPlaying: isPlaying,
+              isLoading: isLoading,
+              onTogglePlay: () => log('QuarkVoiceMessage.onTogglePlay($id)'),
+              onSeek: (to) => log('QuarkVoiceMessage.onSeek($id, $to)'),
+            ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkMessageComposer',
     group: 'Chat',
     build: (context, log) => Column(
@@ -9941,6 +9971,26 @@ final List<GalleryEntry> registry = [
           ),
           onRemoveAttachment: () =>
               log('QuarkMessageComposer.onRemoveAttachment'),
+        ),
+        const SizedBox(height: 16),
+        QuarkMessageComposer(
+          hintText: 'The microphone records a voice message',
+          permissions: ChatPermissionPreset.member.permissions,
+          onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
+          onStartRecording: () => log('QuarkMessageComposer.onStartRecording'),
+        ),
+        const SizedBox(height: 16),
+        QuarkMessageComposer(
+          permissions: ChatPermissionPreset.member.permissions,
+          onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
+          recording: const ChatVoiceRecordingItem(
+            elapsed: Duration(seconds: 42),
+            level: 0.6,
+          ),
+          onStartRecording: () => log('QuarkMessageComposer.onStartRecording'),
+          onSendRecording: () => log('QuarkMessageComposer.onSendRecording'),
+          onDiscardRecording: () =>
+              log('QuarkMessageComposer.onDiscardRecording'),
         ),
         const SizedBox(height: 16),
         QuarkMessageComposer(

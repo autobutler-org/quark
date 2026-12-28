@@ -1,17 +1,18 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 /// The `dart:io` half of `VoiceMemoRecorder`: an AAC `.m4a` in a temporary
-/// file, recorded on iOS and Android.
+/// file, recorded everywhere but on Linux.
 ///
-/// Both write an ordinary MP4, not a fragmented one (AVAudioFile as an M4A on
-/// iOS, MediaMuxer on Android), which the Quark's trim job cuts. Desktop
-/// platforms would need a command-line recorder installed, so they do not
-/// offer Record.
-bool get voiceMemoSupported => Platform.isIOS || Platform.isAndroid;
+/// Each writes an ordinary MP4, not a fragmented one (AVAudioFile as an M4A on
+/// iOS and macOS, MediaMuxer on Android, Media Foundation on Windows), which
+/// the Quark's trim job cuts. On Linux `record` needs command-line
+/// tools installed, so it does not offer Record.
+bool get voiceMemoSupported => defaultTargetPlatform != TargetPlatform.linux;
 
 /// The extension of a memo recorded here.
 const String voiceMemoExtension = 'm4a';
@@ -24,10 +25,12 @@ const RecordConfig voiceMemoConfig = RecordConfig(
 );
 
 /// A new temporary file for the recording to be written to.
-Future<String> voiceMemoTempPath() async {
+Future<String> voiceMemoTempPath([
+  String extension = voiceMemoExtension,
+]) async {
   final dir = await getTemporaryDirectory();
   final stamp = DateTime.now().microsecondsSinceEpoch;
-  return '${dir.path}/quark_voice_memo_$stamp.$voiceMemoExtension';
+  return '${dir.path}/quark_voice_memo_$stamp.$extension';
 }
 
 /// The recording at [location] as an upload called [name], read from disk as

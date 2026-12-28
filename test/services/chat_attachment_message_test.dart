@@ -532,4 +532,94 @@ void main() {
       }
     });
   });
+
+  group('a voice message (#5837)', () {
+    const voice = ChatVoiceItem(
+      duration: Duration(milliseconds: 4200),
+      levels: [0.1, 1, 0],
+    );
+
+    test('carries its length and waveform beside an ordinary file', () async {
+      final key = channelKey();
+      final prepared = await prepareAttachmentMessage(
+        crypto: crypto,
+        channelId: channelId,
+        keyVersion: keyVersion,
+        channelKey: key,
+        text: '',
+        files: [
+          AttachmentPlaintext(
+            name: 'Voice message.m4a',
+            mime: 'audio/mp4',
+            bytes: Uint8List.fromList([1, 2]),
+            voice: voice,
+          ),
+        ],
+      );
+      final plain = decrypt(prepared.ciphertext, key);
+      final file =
+          ((jsonDecode(utf8.decode(plain)) as Map)['attachments'] as List)
+                  .single
+              as Map;
+
+      expect(file['voice'], {
+        'durationMs': 4200,
+        'levels': [10, 100, 0],
+      });
+      // What an app from before voice messages needs to show a file.
+      expect(file['name'], 'Voice message.m4a');
+      expect(file['mime'], 'audio/mp4');
+      final read = decodeAttachmentMessage(plain)!.attachments.single;
+      expect(read.voice, voice);
+      expect(read.label, 'Voice message');
+    });
+
+    test('one that does not read opens as a file', () {
+      AttachmentDescriptor read(Object? voice, {String mime = 'audio/mp4'}) =>
+          decodeAttachmentMessage(
+            utf8.encode(
+              jsonEncode({
+                'v': 1,
+                'text': '',
+                'attachments': [
+                  {
+                    'id': 'a' * 64,
+                    'key': base64Encode(Uint8List(32)),
+                    'nonce': base64Encode(Uint8List(16)),
+                    'name': 'a.m4a',
+                    'mime': mime,
+                    'size': 2,
+                    'voice': ?voice,
+                  },
+                ],
+              }),
+            ),
+          )!.attachments.single;
+
+      expect(read({'durationMs': 1}).voice, isNotNull);
+      expect(read({'durationMs': 1}, mime: 'image/png').voice, isNull);
+      for (final bad in <Object?>[
+        null,
+        'yes',
+        <String, Object>{},
+        {'durationMs': 0},
+        {'durationMs': 1.5},
+        {'durationMs': 1 << 40},
+        {'durationMs': 1, 'levels': 3},
+        {
+          'durationMs': 1,
+          'levels': [101],
+        },
+        {
+          'durationMs': 1,
+          'levels': ['a'],
+        },
+        {'durationMs': 1, 'levels': List.filled(65, 1)},
+      ]) {
+        final file = read(bad);
+        expect(file.voice, isNull, reason: '$bad');
+        expect(file.label, 'a.m4a');
+      }
+    });
+  });
 }

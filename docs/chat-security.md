@@ -428,6 +428,17 @@ source opens it, no whole file is held in memory, and the Quark never sees the s
 Forwarding needs `send_messages` on the destination, and `attach_files` for a message with files. The
 destination's slow mode applies. The copy is its own message: editing or deleting the original leaves it alone.
 
+### Voice messages
+
+A voice message (#5837) is an attachment with one more field in its encrypted record:
+`"voice":{"durationMs":4200,"levels":[10,100,0]}`, its length and up to 64 loudness percentages for the waveform. The
+recording itself is sealed and uploaded like any file, so the Quark can't tell a voice message from one, except by
+guessing from its size. An app from before voice messages ignores the field and shows a sound file that can be saved.
+A `voice` that does not read, or on a file that is not audio, is dropped and the message shows the file. Nothing is
+transcribed. A recording not sent yet is held in memory only, for the account that
+made it, and is gone when the app closes. To play one, the app
+decrypts it to a temporary file on the device, or a blob in a browser, and deletes that when it lets go of the message.
+
 ### Stickers
 
 A sticker (#4410) is a message that names a picture bundled with the app, never the picture itself:

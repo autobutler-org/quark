@@ -21,6 +21,9 @@ import '../../chat_attachment_tile.dart';
 /// [onHold]. A screen reader hears the kind and the file name, and finds
 /// [onSaveToDevice] and [onSaveToFiles] as custom actions.
 ///
+/// A voice message (#5837) is what [voiceBuilder] builds, or a card without
+/// buttons when there is no builder.
+///
 /// Any other file is a `ChatAttachmentTile` with its buttons, and so are a
 /// photo [thumbnailBuilder] returns null for and a video with no builder.
 ///
@@ -43,6 +46,7 @@ class ChatMessageAttachment extends StatelessWidget {
   const ChatMessageAttachment({
     required this.item,
     this.thumbnailBuilder,
+    this.voiceBuilder,
     this.onOpen,
     this.onPlay,
     this.onSaveToDevice,
@@ -57,6 +61,10 @@ class ChatMessageAttachment extends StatelessWidget {
   /// Builds the picture, which fills the box it is given.
   final Widget? Function(BuildContext context, ChatAttachmentItem item)?
   thumbnailBuilder;
+
+  /// Builds the player of a voice message, usually a `QuarkVoiceMessage`.
+  final Widget Function(BuildContext context, ChatAttachmentItem item)?
+  voiceBuilder;
 
   /// Called when a photo or a file is tapped. Null leaves it inert.
   final VoidCallback? onOpen;
@@ -104,6 +112,10 @@ class ChatMessageAttachment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = this.item;
+    if (item.kind == ChatAttachmentKind.voice) {
+      return voiceBuilder?.call(context, item) ??
+          ChatAttachmentTile(item: item);
+    }
     final isVideo = item.kind == ChatAttachmentKind.video;
     final picture = item.kind == ChatAttachmentKind.file
         ? null

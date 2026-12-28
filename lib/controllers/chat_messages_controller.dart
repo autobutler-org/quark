@@ -785,7 +785,8 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
 
   /// Seals [bytes] as one attachment, uploads it, and posts the message.
   ///
-  /// [caption] may be empty: a file with no caption is still a message. The
+  /// [caption] may be empty: a file with no caption is still a message.
+  /// [voice] makes it a voice message (#5837). The
   /// stored row is opened again so the timeline carries the file's name and
   /// key, the same way a message loaded later does. Throws like [send] when
   /// the channel key is missing, and whatever the upload or the post throws.
@@ -795,6 +796,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     required Uint8List bytes,
     String caption = '',
     String? clientMessageId,
+    ChatVoiceItem? voice,
   }) async {
     final (crypto, version, key) = await _currentKey();
     final thumbnail = await _thumbnailForSend(name, mime, bytes);
@@ -813,6 +815,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           thumbnail: thumbnail,
           width: size?.width,
           height: size?.height,
+          voice: voice,
         ),
       ],
     );
@@ -873,6 +876,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
             thumbnail: file.thumbnail,
             width: file.width,
             height: file.height,
+            voice: file.voice,
           );
           await _putAttachment(
             channelId,
@@ -1336,6 +1340,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
                 thumbnail: f.thumbnail,
                 width: f.width,
                 height: f.height,
+                voice: f.voice,
               ),
           ],
           replyTo: replyTo,
@@ -1828,6 +1833,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
                 thumbnail: file.thumbnail,
                 width: file.width,
                 height: file.height,
+                voice: file.voice,
               ),
           ],
         );
