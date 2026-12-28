@@ -121,6 +121,9 @@ jobs:
           ./scripts/check-ci-image-ubuntu-test.bash
           ./scripts/ci-image-base-test.bash
           ./scripts/ci-image-tag-test.bash
+      - name: RAW sample download script test
+        run: |
+          ./scripts/fetch-raw-samples-test.bash
       - name: Microsoft apt feed removal test
         run: |
           ./.github/actions/remove-microsoft-apt-feed/remove-test.bash
