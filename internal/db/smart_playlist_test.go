@@ -573,6 +573,7 @@ func pagesRead(t *testing.T, plan string) int {
 // stays fast on a 100,000-track PostgreSQL library using the indexes installed
 // by 122_smart_playlists.
 func TestSmartPlaylistPerformance100k(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("skipping 100k-track performance test in -short mode")
 	}
