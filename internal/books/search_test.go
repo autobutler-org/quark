@@ -64,6 +64,7 @@ func checkSnippet(t *testing.T, hit books.SearchHit, want string) {
 }
 
 func TestSearchMobyDickPages(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("library/moby-dick.epub", readFixture(t))
 
@@ -113,6 +114,7 @@ func TestSearchMobyDickPages(t *testing.T) {
 }
 
 func TestSearchFoldsAccentsCaseAndSpacing(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("cafe.epub", oneChapterEPUB(t, `<h1>Café</h1><p>A CAFE&#x301; crème, the captain’s<br/>cup.</p><p>cafe creme</p>`))
 
@@ -142,6 +144,7 @@ func TestSearchFoldsAccentsCaseAndSpacing(t *testing.T) {
 }
 
 func TestSearchRefusesBadRequests(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("library/moby-dick.epub", readFixture(t))
 	h.write("protected.epub", smallEPUB(t, "", "META-INF/rights.xml", "<rights/>"))
@@ -188,6 +191,7 @@ func TestSearchRefusesBadRequests(t *testing.T) {
 }
 
 func TestSearchRefusesABookTheCallerCannotRead(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("shared/small.epub", smallEPUB(t, ""))
 	h.write("private/small.epub", smallEPUB(t, ""))
@@ -207,7 +211,8 @@ func TestSearchRefusesABookTheCallerCannotRead(t *testing.T) {
 }
 
 func TestSearchIsRateLimited(t *testing.T) {
-	store := testkit.NewSystemStorage(t)
+	t.Parallel()
+	store := testkit.NewTempStorage(t)
 	h := &readerHarness{t: t, filesDir: store.FilesPath, database: dbtest.NewDB(t), principal: accessutil.System}
 	h.engine = testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return h.principal }),
@@ -234,6 +239,7 @@ func TestSearchIsRateLimited(t *testing.T) {
 // A book of many small chapters is searched over several requests, each
 // opening a bounded number of them, and every hit is found once.
 func TestSearchBoundsTheChaptersOneRequestReads(t *testing.T) {
+	t.Parallel()
 	const chapters = 150
 	h := newReaderHarness(t)
 	h.write("many.epub", manyChapterEPUB(t, chapters))
@@ -254,6 +260,7 @@ func TestSearchBoundsTheChaptersOneRequestReads(t *testing.T) {
 // A request canceled before the scan starts answers nothing rather than
 // reading the book.
 func TestSearchHonorsCancellation(t *testing.T) {
+	t.Parallel()
 	data := readFixture(t)
 	book, err := epubutil.Open(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -268,6 +275,7 @@ func TestSearchHonorsCancellation(t *testing.T) {
 }
 
 func TestSearchFiftyMegabyteChapterHeap(t *testing.T) {
+	// Not parallel: it measures the whole process's heap.
 	if testing.Short() {
 		t.Skip("builds a 50 MB book")
 	}

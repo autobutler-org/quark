@@ -16,10 +16,9 @@ import (
 )
 
 // newBooksEngine creates a gin engine with the books routes registered.
-// It points HOME at a temp dir so GetFilesDir() resolves to a controlled location.
 func newBooksEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
-	store := testkit.NewSystemStorage(t)
+	store := testkit.NewTempStorage(t)
 	engine := testkit.NewTestEngine(
 		testkit.WithSystemPrincipal(),
 		testkit.WithRouter(books.NewRouter(books.Deps{VFSRegistry: store.Registry})),
@@ -34,6 +33,7 @@ func doGet(engine *gin.Engine, path string) *httptest.ResponseRecorder {
 // TestListBooks_WithEpub verifies that an .epub file in the files directory
 // appears in the response with the correct fields populated.
 func TestListBooks_WithEpub(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newBooksEngine(t)
 
 	// Create a minimal .epub placeholder.
@@ -82,21 +82,13 @@ func (u serialUsb) GetSerial() string { return u.serial }
 // A PDF on a USB drive is a book too, and its entry names that drive. A
 // non-book on the same drive is not (#3712).
 func TestListBooks_SecondNamespace(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	internalFiles, err := storageutil.GetFilesDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(internalFiles, "shelf.pdf"), []byte("internal"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
+	t.Parallel()
 	usbMount := t.TempDir()
 	const serial = "STICK"
-	svc := storageutil.NewStorageService(testkit.StaticDetector{Devices: []storageutil.Device{
-		{Name: "Internal", MountPoint: "/", IsInternal: true},
-		{Name: "USB", MountPoint: usbMount, UsbInfo: serialUsb{serial: serial}},
-	}})
+	store := testkit.NewTempStorage(t, storageutil.Device{Name: "USB", MountPoint: usbMount, UsbInfo: serialUsb{serial: serial}})
+	if err := os.WriteFile(filepath.Join(store.FilesPath, "shelf.pdf"), []byte("internal"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	usbFiles, err := storageutil.GetFilesDirForDevice(usbMount)
 	if err != nil {
 		t.Fatal(err)
@@ -111,19 +103,11 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc}); err != nil {
-		t.Fatal(err)
-	}
-
 	engine := testkit.NewTestEngine(
 		testkit.WithSystemPrincipal(),
 		testkit.WithRouter(books.NewRouter(books.Deps{
-			Storage:     svc,
-			VFSRegistry: registry,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
 		})),
 	)
 
@@ -157,6 +141,7 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 
 // A server with no internal files namespace is misconfigured: 500, not a panic.
 func TestListBooks_NoNamespace(t *testing.T) {
+	t.Parallel()
 	engine := testkit.NewTestEngine(
 		testkit.WithSystemPrincipal(),
 		testkit.WithRouter(books.NewRouter(books.Deps{VFSRegistry: vfs.NewRegistry()})),
@@ -170,6 +155,7 @@ func TestListBooks_NoNamespace(t *testing.T) {
 // Books inside backups/ are skipped while nested user folders named backups
 // still appear (#4372).
 func TestListBooks_SkipsBackups(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newBooksEngine(t)
 	for rel, body := range map[string]string{
 		"book.epub":                                "keep",

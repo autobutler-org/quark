@@ -146,6 +146,7 @@ var fellowship = Details{
 }
 
 func TestBookEdits_CorrectsEveryViewAndNotTheFile(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	data := epub3(t)
 	h.write("", "ring.epub", data)
@@ -218,6 +219,7 @@ func TestBookEdits_CorrectsEveryViewAndNotTheFile(t *testing.T) {
 }
 
 func TestBookEdits_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	h.write("", "shared/ring.epub", epub3(t))
 	h.write("", "notes.txt", []byte("not a book"))
@@ -275,6 +277,7 @@ func TestBookEdits_Refusals(t *testing.T) {
 // library, a rename, a folder move and a move to another drive, for a book
 // that is a folder too, and replaces one stored at the destination.
 func TestBookEdits_SurviveARebuildAndAMove(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	ctx := context.Background()
 	h.write("", "a/ring.epub", epub3(t))
@@ -331,6 +334,7 @@ func TestBookEdits_SurviveARebuildAndAMove(t *testing.T) {
 // waits, a restore brings it back before anything reads the book, and
 // deleting the book for good drops it.
 func TestBookEdits_SurviveTheTrash(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	h.write("", "shelf/ring.epub", epub3(t))
 	h.write("", "shelf/deep/ring.epub", epub3(t))
@@ -399,6 +403,7 @@ func TestBookEdits_SurviveTheTrash(t *testing.T) {
 // TestBookEdits_AScanCannotUndoASave saves while the same book is being
 // scanned, when it has a row and when it does not.
 func TestBookEdits_AScanCannotUndoASave(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	h.write("", "ring.epub", epub3(t))
 	ctx := context.Background()

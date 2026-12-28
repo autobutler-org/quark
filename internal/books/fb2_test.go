@@ -79,6 +79,7 @@ func zipFB2(t *testing.T, entry string, raw []byte) []byte {
 }
 
 func TestFB2MetadataCoverAndListing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mem := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	pngBytes := samplePNG(t)
@@ -141,6 +142,7 @@ func TestFB2MetadataCoverAndListing(t *testing.T) {
 }
 
 func TestReaderFB2EndpointsAndAppGrant(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	pngBytes := samplePNG(t)
 	raw := sampleFB2(t, "The Snowstorm", pngBytes)

@@ -131,6 +131,7 @@ func read(t *testing.T, fsys vfs.VFS, p string) Metadata {
 }
 
 func TestReadMetadataEPUB3(t *testing.T) {
+	t.Parallel()
 	data := epub3(t)
 	wantHash, err := PartialMD5(bytes.NewReader(data))
 	if err != nil {
@@ -159,6 +160,7 @@ func TestReadMetadataEPUB3(t *testing.T) {
 }
 
 func TestReadMetadataEPUB2(t *testing.T) {
+	t.Parallel()
 	data := buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf", epub2OPF, "cover.png", "PNG")
 	wantHash, err := PartialMD5(bytes.NewReader(data))
 	if err != nil {
@@ -183,6 +185,7 @@ func TestReadMetadataEPUB2(t *testing.T) {
 
 // TestReadMetadataMobyDickFixture reads the repository's sample EPUB.
 func TestReadMetadataMobyDickFixture(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../datalinks/example/data/files/books/moby-dick.epub")
 	if err != nil {
 		t.Fatal("fixture missing:", err)
@@ -196,6 +199,7 @@ func TestReadMetadataMobyDickFixture(t *testing.T) {
 // TestReadMetadataCalibreFolder takes the sidecar over the book, and the
 // sidecar cover, in a folder that holds one book in two formats.
 func TestReadMetadataCalibreFolder(t *testing.T) {
+	t.Parallel()
 	dir := "Calibre/Charlotte Bronte/Jane Eyre (12)/"
 	fsys := put(t, map[string][]byte{
 		dir + "Jane Eyre - Charlotte Bronte.epub": epub3(t),
@@ -226,6 +230,7 @@ func TestReadMetadataCalibreFolder(t *testing.T) {
 // TestReadMetadataSidecarIgnoredInASharedFolder passes over a metadata.opf
 // in a folder of several books: it cannot say which one it describes.
 func TestReadMetadataSidecarIgnoredInASharedFolder(t *testing.T) {
+	t.Parallel()
 	fsys := put(t, map[string][]byte{
 		"Downloads/fellowship.epub": epub3(t),
 		"Downloads/other.pdf":       infoPDF("<< /Title (Other) >>"),
@@ -239,6 +244,7 @@ func TestReadMetadataSidecarIgnoredInASharedFolder(t *testing.T) {
 }
 
 func TestReadMetadataPDF(t *testing.T) {
+	t.Parallel()
 	files := map[string][]byte{
 		"a.pdf":         infoPDF("<< /Title (The Old Man and the Sea) /Author (Ernest Hemingway; Someone Else) >>"),
 		"no-info.pdf":   buildPDF([]string{"<< /Pages 2 0 R >>", "<< /Count 2 >>"}, ""),
@@ -279,6 +285,7 @@ func TestReadMetadataPDF(t *testing.T) {
 // TestReadMetadataFallsBackToTheFileName covers books whose content is not
 // what their name says, or that are damaged.
 func TestReadMetadataFallsBackToTheFileName(t *testing.T) {
+	t.Parallel()
 	entityBomb := `<?xml version="1.0"?><!DOCTYPE package [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]>
 <package><metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">&b;</dc:title></metadata></package>`
 	epub := epub3(t)
@@ -304,6 +311,7 @@ func TestReadMetadataFallsBackToTheFileName(t *testing.T) {
 }
 
 func TestReadMetadataErrors(t *testing.T) {
+	t.Parallel()
 	fsys := put(t, map[string][]byte{"notes.txt": []byte("hi")})
 	if _, err := ReadMetadata(context.Background(), fsys, "notes.txt"); !errors.Is(err, ErrNotABook) {
 		t.Fatalf("txt: %v", err)
@@ -317,6 +325,7 @@ func TestReadMetadataErrors(t *testing.T) {
 }
 
 func TestReadCoverTooLarge(t *testing.T) {
+	t.Parallel()
 	big := make([]byte, MaxCoverBytes+1)
 	fsys := put(t, map[string][]byte{
 		"b.epub":    buildEPUB(t, "cover.jpg", string(big)),
@@ -330,6 +339,7 @@ func TestReadCoverTooLarge(t *testing.T) {
 }
 
 func TestFieldsAreCapped(t *testing.T) {
+	t.Parallel()
 	long := string(bytes.Repeat([]byte("é"), maxFieldBytes))
 	opf := `<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` + long + `</dc:title><dc:language>` + long + `</dc:language></metadata></package>`
 	got := read(t, put(t, map[string][]byte{"x.epub": buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf", opf)}), "x.epub")
@@ -339,6 +349,7 @@ func TestFieldsAreCapped(t *testing.T) {
 }
 
 func TestSortForms(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"The Hobbit": "Hobbit, The", "An Essay": "Essay, An", "a tale": "tale, a", "Theory": "Theory", "The": "The", "Anna": "Anna",
 	} {
@@ -359,6 +370,7 @@ func TestSortForms(t *testing.T) {
 // TestReadMetadataPublication reads the publisher, publication date,
 // description and identifiers from an OPF.
 func TestReadMetadataPublication(t *testing.T) {
+	t.Parallel()
 	opf := `<?xml version="1.0"?>
 <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="2.0">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -408,6 +420,7 @@ func (r *scriptedReader) Read(p []byte) (int, error) {
 }
 
 func TestReadBounded(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("boom")
 
 	t.Run("exact and under limit", func(t *testing.T) {

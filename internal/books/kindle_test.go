@@ -96,6 +96,7 @@ func buildTestKindleMOBI(title, author string, encryptionType uint16) []byte {
 }
 
 func TestKindleMetadataCoverAndFindBooks(t *testing.T) {
+	t.Parallel()
 	mobi := buildTestKindleMOBI("The Kindle Chronicle", "Ursula K. Le Guin", 0)
 	locked := buildTestKindleMOBI("Locked Kindle", "Store DRM", 2)
 
@@ -154,6 +155,7 @@ func TestKindleMetadataCoverAndFindBooks(t *testing.T) {
 }
 
 func TestReaderKindleEndpointsAndProtection(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("library/tale.mobi", buildTestKindleMOBI("Kindle Tale", "Jane Austen", 0))
 	h.write("library/tale.azw3", buildTestKindleMOBI("AZW3 Tale", "Jane Austen", 0))
