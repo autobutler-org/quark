@@ -30,6 +30,10 @@ backend: &backend
   - scripts/coverage-excluded-packages.txt
   # test/chaos/powercut builds its image from these.
   - test/chaos/powercut/**
+  # Test data outside internal/.
+  - pkg/**
+  # internal/server/openapi_test.go reads the app's addresses.
+  - lib/router.dart
 # performance.yml: the server under load, and the harness that loads it.
 performance:
   - *backend
@@ -121,6 +125,18 @@ frontend:
   - web/**
   # test/utils/calendar_recurrence_test.dart reads the shared recurrence fixture.
   - internal/calendar/testdata/recurrence_cases.json
+  # The vault autofill tests and test/macos_project_test.dart read the phone apps' sources.
+  - android/app/src/main/**
+  - ios/**
+  # test/pages/privacy_page_test.dart and test/utils/slide_shortcuts_test.dart.
+  - docs/privacy-policy.md
+  - docs/slides-keyboard-shortcuts.md
+  # test/utils/recovery_phrase_test.dart compares the word lists.
+  - pkg/util/authutil/wordlist.go
+  # test/scripts/generate_api_explorer_registry_test.dart imports it.
+  - scripts/generate_api_explorer_registry.dart
+  # Chooses the test files each job runs.
+  - scripts/frontend-test-shard.bash
 # ci-image.yml: the CI job images and the versions they read.
 ci_image:
   - ci/**
