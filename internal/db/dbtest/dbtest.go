@@ -68,7 +68,7 @@ func sharedAdminPool(rawURL string) (*sql.DB, error) {
 // dropped when the test ends.
 func NewDB(t testing.TB) *db.DatabaseSqlc {
 	t.Helper()
-	database, err := db.ConnectToPostgres(migratedURL(t))
+	database, err := db.ConnectToPostgres(MigratedURL(t))
 	if err != nil {
 		t.Fatalf("dbtest: connect to PostgreSQL: %v", err)
 	}
@@ -85,7 +85,7 @@ func NewDB(t testing.TB) *db.DatabaseSqlc {
 // one database.
 func NewDBPair(t testing.TB) (*db.DatabaseSqlc, *db.DatabaseSqlc) {
 	t.Helper()
-	u := migratedURL(t)
+	u := MigratedURL(t)
 	first, err := db.ConnectToPostgres(u)
 	if err != nil {
 		t.Fatalf("dbtest: connect first PostgreSQL pool: %v", err)
@@ -106,8 +106,8 @@ func NewDBPair(t testing.TB) (*db.DatabaseSqlc, *db.DatabaseSqlc) {
 // PostgresURL returns the URL of an empty PostgreSQL schema of the test's own
 // (on QUARK_DATABASE_URL, or the default local dev PostgreSQL when unset), and
 // drops the schema when the test ends. Open it with db.ConnectToPostgres, which
-// migrates it. A test that only needs the migrated result uses NewDB, which is
-// faster.
+// migrates it. The schemas of all tests are in one database. A test that only
+// needs the migrated result uses NewDB or MigratedURL, which are faster.
 func PostgresURL(t testing.TB) string {
 	t.Helper()
 	server, admin := testServer(t)
@@ -126,9 +126,9 @@ func PostgresURL(t testing.TB) string {
 	return server.String()
 }
 
-// migratedURL returns the URL of a migrated database of the test's own, and
-// drops the database when the test ends.
-func migratedURL(t testing.TB) string {
+// MigratedURL returns the URL of a migrated database of the test's own, for a
+// test that opens it itself, and drops the database when the test ends.
+func MigratedURL(t testing.TB) string {
 	t.Helper()
 	server, admin := testServer(t)
 	digest, err := db.MigrationsDigest()

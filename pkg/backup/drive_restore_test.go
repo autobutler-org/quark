@@ -40,7 +40,7 @@ type driveRestoreFixture struct {
 
 func openRestoreDB(t *testing.T) (*db.DatabaseSqlc, db.Config) {
 	t.Helper()
-	url := dbtest.PostgresURL(t)
+	url := dbtest.MigratedURL(t)
 	database, err := db.ConnectToPostgres(url)
 	if err != nil {
 		t.Fatalf("ConnectToPostgres: %v", err)

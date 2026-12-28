@@ -51,7 +51,7 @@ func countRows(t *testing.T, sqlDB *sql.DB, table string) int64 {
 
 func TestDriveRestore_InspectsAndAppliesADump(t *testing.T) {
 	ctx := context.Background()
-	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.PostgresURL(t)
+	sourceURL, targetURL := dbtest.MigratedURL(t), dbtest.MigratedURL(t)
 	source := connectToPostgres(t, sourceURL)
 	seedDriveRestoreSource(t, source.Db)
 	want := bundleRows(t, source.Db)
@@ -117,7 +117,7 @@ func TestDriveRestore_InspectsAndAppliesADump(t *testing.T) {
 
 func TestDriveRestore_RefusesADumpFromANewerQuark(t *testing.T) {
 	ctx := context.Background()
-	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.PostgresURL(t)
+	sourceURL, targetURL := dbtest.MigratedURL(t), dbtest.MigratedURL(t)
 	source := connectToPostgres(t, sourceURL)
 	seedDriveRestoreSource(t, source.Db)
 	if _, err := source.Db.Exec(`INSERT INTO quark_migrations (version) VALUES (99999)`); err != nil {
@@ -139,7 +139,7 @@ func TestDriveRestore_RefusesADumpFromANewerQuark(t *testing.T) {
 
 func TestDriveRestore_MigratesAnOlderDumpForward(t *testing.T) {
 	ctx := context.Background()
-	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.PostgresURL(t)
+	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.MigratedURL(t)
 	older, err := db.MigrateBelowLatestForTest(ctx, sourceURL, 3)
 	if err != nil {
 		t.Fatal(err)
