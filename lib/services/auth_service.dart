@@ -233,6 +233,19 @@ http.Client Function(String hostAddress) hostProbeHttpClientFactory =
 Future<bool> Function(String hostAddress) hostReachabilityProbe =
     AuthService.isReachable;
 
+/// Whether an address that failed [hostReachabilityProbe] is a Quark too old
+/// for this app (#5792). A `var` for the same reasons.
+Future<bool> Function(String hostAddress) hostAgeProbe = AuthService.isTooOld;
+
+/// Why none of [addresses] answered, for the user: [Errors.quarkTooOldForApp]
+/// when one of them is a Quark too old for this app, else [otherwise].
+Future<String> unreachableMessage(
+  Iterable<String> addresses, {
+  required String otherwise,
+}) async => (await Future.wait(addresses.map(hostAgeProbe))).contains(true)
+    ? Errors.quarkTooOldForApp
+    : otherwise;
+
 /// What a sign-in does with chat keys once it has the password (#2416):
 /// unwrap them, or make them when the account has none. Overridable in tests.
 ///
@@ -647,9 +660,12 @@ class AuthService {
   }
 
   /// Whether the Quark at [hostAddress] is from before [apiBasePath] existed
-  /// (#5792), so this app can't use it until it is updated: it has nothing
-  /// there, and still answers at [oldApiBasePath]. Never throws; false when
+  /// (#5792), so this app can't use it until it is updated: it has no status
+  /// there, and still gives one at [oldApiBasePath]. Never throws; false when
   /// nothing answers.
+  ///
+  /// v0.74.0 refuses an unknown API path with a 401, not a 404, and an even
+  /// older one that is not set up answers it with its web app.
   ///
   /// api: none
   static Future<bool> isTooOld(String hostAddress) async {
@@ -658,13 +674,23 @@ class AuthService {
         .get(Uri.parse(hostAddress).resolve('$basePath/auth/status'))
         .timeout(kAuthRequestTimeout);
     try {
-      if ((await ask(apiBasePath)).statusCode != 404) return false;
+      final response = await ask(apiBasePath);
+      if (response.statusCode >= 500 || _isStatus(response)) return false;
       _readStatus(await ask(oldApiBasePath));
       return true;
     } catch (_) {
       return false;
     } finally {
       client.close();
+    }
+  }
+
+  static bool _isStatus(http.Response response) {
+    try {
+      _readStatus(response);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

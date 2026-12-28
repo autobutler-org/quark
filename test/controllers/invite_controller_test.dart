@@ -222,28 +222,32 @@ void main() {
       },
     );
 
-    test('unreachable Quark fails with invitationUnreachable', () async {
-      final controller = InviteController(
-        uri: deepLinkUri,
-        isWeb: false,
-        isReachable: (_) async => false,
-        useQuark: (_, _) async {},
-        phoneBackupListenable: ChangeNotifier(),
-        connectionListenable: ChangeNotifier(),
-        readBackupEnabled: () => false,
-        readBackupRunning: () => false,
-        readBackupAccessDenied: () => false,
-        readBackupStatusText: () => null,
-        readRemoteAccessReady: () => false,
-      );
-      addTearDown(controller.dispose);
+    test('an unreachable Quark fails and says whether it is too old', () async {
+      addTearDown(() => hostAgeProbe = AuthService.isTooOld);
+      for (final tooOld in [false, true]) {
+        hostAgeProbe = (_) async => tooOld;
+        final controller = InviteController(
+          uri: deepLinkUri,
+          isWeb: false,
+          isReachable: (_) async => false,
+          useQuark: (_, _) async {},
+          phoneBackupListenable: ChangeNotifier(),
+          connectionListenable: ChangeNotifier(),
+          readBackupEnabled: () => false,
+          readBackupRunning: () => false,
+          readBackupAccessDenied: () => false,
+          readBackupStatusText: () => null,
+          readRemoteAccessReady: () => false,
+        );
+        addTearDown(controller.dispose);
 
-      await controller.start();
-      expect(controller.step, InvitationOnboardingStep.failed);
-      expect(
-        Errors.message(controller.error, 'open your invitation'),
-        Errors.invitationUnreachable,
-      );
+        await controller.start();
+        expect(controller.step, InvitationOnboardingStep.failed);
+        expect(
+          Errors.message(controller.error, 'open your invitation'),
+          tooOld ? Errors.quarkTooOldForApp : Errors.invitationUnreachable,
+        );
+      }
     });
 
     test(

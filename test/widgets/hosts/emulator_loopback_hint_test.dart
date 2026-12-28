@@ -20,8 +20,14 @@ void main() {
   const wide = Size(1280, 800);
   final hint = find.byKey(const ValueKey('emulator_loopback_hint'));
 
-  setUp(() => hostReachabilityProbe = (_) async => false);
-  tearDown(() => hostReachabilityProbe = AuthService.isReachable);
+  setUp(() {
+    hostReachabilityProbe = (_) async => false;
+    hostAgeProbe = (_) async => false;
+  });
+  tearDown(() {
+    hostReachabilityProbe = AuthService.isReachable;
+    hostAgeProbe = AuthService.isTooOld;
+  });
 
   Future<void> pumpConnectForm(WidgetTester tester) => tester.pumpWidget(
     MaterialApp(

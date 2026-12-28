@@ -82,29 +82,37 @@ void main() {
     expect(await AuthService.isReachable('http://192.168.1.1'), isFalse);
   });
 
-  /// A client that answers each path from [byPath], 404 for the rest.
-  MockClient paths(Map<String, String> byPath) => MockClient((request) async {
-    final body = byPath[request.url.path];
-    return body == null
-        ? http.Response('{"error":"not found"}', 404)
-        : http.Response(body, 200);
-  });
+  /// A client that answers each path from [byPath], and the rest with [other].
+  MockClient paths(Map<String, String> byPath, http.Response other) =>
+      MockClient((request) async {
+        final body = byPath[request.url.path];
+        return body == null ? other : http.Response(body, 200);
+      });
 
   test('only a Quark that has just the old API is too old', () async {
     const status = '{"setup":true}';
     const current = '$apiBasePath/auth/status';
     const old = '$oldApiBasePath/auth/status';
-    for (final (served, tooOld) in [
-      ({old: status}, true),
-      ({current: status, old: status}, false),
-      ({old: '<html>router login</html>'}, false),
-      (<String, String>{}, false),
+    // What v0.74.0 answers to a path it does not have.
+    final refused = http.Response('{"error":"authentication required"}', 401);
+    final missing = http.Response('{"error":"not found"}', 404);
+    final webApp = http.Response('<html>app</html>', 200);
+    final failing = http.Response('bad gateway', 502);
+    for (final (served, other, tooOld) in [
+      ({old: status}, refused, true),
+      ({old: status}, missing, true),
+      ({old: status}, webApp, true),
+      ({old: status}, failing, false),
+      ({current: status, old: status}, missing, false),
+      ({old: '<html>router login</html>'}, refused, false),
+      (<String, String>{}, missing, false),
+      (<String, String>{}, webApp, false),
     ]) {
-      hostProbeHttpClientFactory = (_) => paths(served);
+      hostProbeHttpClientFactory = (_) => paths(served, other);
       expect(
         await AuthService.isTooOld('http://quark.local'),
         tooOld,
-        reason: '$served',
+        reason: '$served, otherwise ${other.statusCode}',
       );
     }
     serve(_FakeClient(error: const SocketExceptionStub()));
