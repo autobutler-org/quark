@@ -8,8 +8,10 @@ fails when a listed file is missing, when its size or SHA-256 differs, or when a
 row.
 
 The RAW camera samples under `raw/` are about 286 MB, so git ignores them. `make setup/raw-samples` downloads
-each one from the URL in its row and fails when its SHA-256 differs. The Makefile targets that test
-`internal/photos` run it first. `TestFormatCorpus` fails, naming that target, when a sample has not been
+them from our own copy, the public package `ghcr.io/autobutler-org/quark/raw-samples`, and takes a sample that is
+not there yet from the URL in its row. It fails when a SHA-256 differs. `.github/workflows/raw-samples.yml`
+publishes the package when this file changes on `main`. The Makefile targets that test `internal/photos` run
+`make setup/raw-samples` first. `TestFormatCorpus` fails, naming that target, when a sample has not been
 fetched.
 
 Rules for adding a file:
