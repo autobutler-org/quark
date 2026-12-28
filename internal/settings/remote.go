@@ -30,6 +30,14 @@ const defaultControlURL = "https://quark.ts.autobutler.org"
 // errKeyRejected is Status's error for a node stuck in NeedsLogin.
 const errKeyRejected = "the tailnet rejected the auth key, or it expired"
 
+// errServiceUnreachable is Status's error for a node that cannot reach its
+// coordination service to sign in.
+const errServiceUnreachable = "the coordination service could not be reached"
+
+// lastLoginErrorPrefix is how tailscaled's health text introduces the reason
+// its last sign-in failed (the not-logged-in warning in tailscale.com/health).
+const lastLoginErrorPrefix = "You are logged out. The last login error was: "
+
 // Manager controls the host's tailscaled daemon over its Unix-socket LocalAPI
 // and reads the settings store to check remote-access enrollment.
 type Manager struct {
@@ -331,6 +339,9 @@ const (
 	ProblemCouldNotStart = "couldNotStart"
 	// ProblemKeyRejected: the coordination service refused the node's key.
 	ProblemKeyRejected = "keyRejected"
+	// ProblemServiceUnreachable: the node could not reach its coordination
+	// service to sign in. It keeps trying.
+	ProblemServiceUnreachable = "serviceUnreachable"
 	// ProblemNeedsReconnect: the Quark gave up re-enrolling; turning remote
 	// access off and on again is the way out.
 	ProblemNeedsReconnect = "needsReconnect"
@@ -478,7 +489,7 @@ func (m *Manager) Status() StatusResult {
 			}
 		} else if result.Error == "" && conn.Error != "" {
 			result.Error = conn.Error
-			result.Problem = ProblemKeyRejected
+			result.Problem = conn.Problem
 			failingNow = true
 		}
 	}
@@ -1241,8 +1252,9 @@ func needsInteractiveLogin(st *localStatus) bool {
 //
 // "NeedsLogin" with an auth URL is a failure: login cannot continue without a
 // human (#1876), which for a node given a pre-auth key means control rejected
-// the key or it expired. Without an auth URL it is the brief wait before a
-// fresh key's first network map, and counts as connecting.
+// the key or it expired. Without an auth URL it is a failure only once
+// tailscaled reports one (loginFailure); until then it is the brief wait before
+// a fresh key's first network map, and counts as connecting.
 func connectionFromStatus(st *localStatus) StatusResult {
 	if st == nil {
 		return StatusResult{}
@@ -1261,12 +1273,32 @@ func connectionFromStatus(st *localStatus) StatusResult {
 		// A fresh pre-auth key also sits in NeedsLogin until its first network
 		// map; only an auth URL means control wants a human.
 		if needsInteractiveLogin(st) {
-			return StatusResult{Error: errKeyRejected}
+			return StatusResult{Error: errKeyRejected, Problem: ProblemKeyRejected}
 		}
-		return StatusResult{}
+		return loginFailure(st.Health)
 	default:
 		return StatusResult{}
 	}
+}
+
+// loginFailure is why tailscaled's last sign-in failed, from its health text,
+// or empty when it reports no failure. Without it a mistyped key or address
+// reads as connecting forever (#5865). The text can quote the key, so none of
+// it is passed on.
+func loginFailure(health []string) StatusResult {
+	for _, text := range health {
+		reason, found := strings.CutPrefix(text, lastLoginErrorPrefix)
+		if !found {
+			continue
+		}
+		// The daemon's names for a request that got no usable answer;
+		// anything else is the service's own refusal.
+		if strings.Contains(reason, "fetch control key") || strings.Contains(reason, "register request") {
+			return StatusResult{Error: errServiceUnreachable, Problem: ProblemServiceUnreachable}
+		}
+		return StatusResult{Error: errKeyRejected, Problem: ProblemKeyRejected}
+	}
+	return StatusResult{}
 }
 
 // tailnetURL is the URL peers reach the Quark at on its tailnet address ip:

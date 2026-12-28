@@ -237,6 +237,13 @@ func (m *Manager) Connect(authKey string) error {
 
 // connectLocked is Connect's body. m.switchMu must be held.
 func (m *Manager) connectLocked(authKey string) error {
+	if m.IsRunning() && m.Status().State == NodeFailed {
+		// The node is up but cannot sign in, and would retry the same key
+		// forever. Turning it on again is asking for a fresh try.
+		if err := m.Disable(); err != nil {
+			return err
+		}
+	}
 	if !m.IsRunning() {
 		provision := func() (string, error) {
 			result, err := Enroll(m.settings)

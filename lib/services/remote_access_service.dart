@@ -201,7 +201,8 @@ class RemoteAccessDiagnostics {
   final QuarkNodeState state;
 
   /// The last failure's kind: `couldNotGetKey`, `couldNotStart`,
-  /// `keyRejected`, `needsReconnect` or `unknown`, or null.
+  /// `keyRejected`, `serviceUnreachable`, `needsReconnect` or `unknown`, or
+  /// null.
   final String? problem;
 
   /// Whether the node has a remote address.

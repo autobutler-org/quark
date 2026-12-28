@@ -48,6 +48,9 @@ type localStatus struct {
 	TailscaleIPs []netip.Addr                `json:"TailscaleIPs"`
 	Self         *localPeerStatus            `json:"Self"`
 	Peer         map[string]*localPeerStatus `json:"Peer"`
+	// Health is what tailscaled finds wrong, in English. It is the only place
+	// a failed sign-in is reported; see loginFailure.
+	Health []string `json:"Health"`
 }
 
 // localPeerStatus is the subset of a peer entry from /localapi/v0/status.
