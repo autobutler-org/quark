@@ -1548,6 +1548,8 @@ type Querier interface {
 	// of the given SHA-256 content hashes or preserved pre-edit hashes (#3701).
 	// Hashes travel as a JSON array in TEXT (db.MarshalStringList) rather than
 	// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+	// ANY (ARRAY(...)) rather than IN (SELECT ...) lets PostgreSQL use both hash
+	// indexes; with IN, the OR makes it read the whole table (#5805).
 	ListPhotosByContentHashes(ctx context.Context, hashes string) ([]ListPhotosByContentHashesRow, error)
 	// ListPlaybackBookmarks returns an account's bookmarks in one file, in the
 	// order they come in the file (#4931).
