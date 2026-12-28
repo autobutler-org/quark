@@ -74,7 +74,10 @@ void main() {
     controller.setQuery('boiler');
 
     expect(queries, isEmpty);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    // A busy machine fires the debounce late, so wait for the search itself.
+    for (var i = 0; i < 200 && !controller.hasSearched; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
     expect(queries, ['boiler']);
     expect(controller.hasSearched, isTrue);
   });

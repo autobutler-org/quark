@@ -362,7 +362,7 @@ jobs:
     if: needs.changes.outputs.frontend != 'false'
     # errand: group errand, label errand-arm-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-latest
-    # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
+    # The slowest app leg takes about 6 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
     timeout-minutes: 20
     # The runner has the RAM a laptop lacks; see the test tuning notes in the Makefile.
