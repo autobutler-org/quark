@@ -6,7 +6,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -547,6 +549,28 @@ func TestSmartPlaylistValidationRejectsUnsafeSpecs(t *testing.T) {
 	}
 }
 
+// maxPlaylistPages is how many 8 KiB pages one evaluation may read from a library
+// of 100,000 tracks. The tracks fill 3,900 pages, and the workloads below read 900
+// to 7,900, because an index scan can visit a page more than once.
+const maxPlaylistPages = 10_000
+
+// sharedPages matches the first counts in a plan. They are those of its top node,
+// which include every node below it.
+var sharedPages = regexp.MustCompile(`Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?`)
+
+// pagesRead is how many pages a query read, whether PostgreSQL had them in memory
+// or not. Unlike the time it took, that does not depend on the machine.
+func pagesRead(t *testing.T, plan string) int {
+	t.Helper()
+	counts := sharedPages.FindStringSubmatch(plan)
+	if counts == nil {
+		t.Fatalf("no page counts in the plan:\n%s", plan)
+	}
+	hit, _ := strconv.Atoi(counts[1])
+	read, _ := strconv.Atoi(counts[2])
+	return hit + read
+}
+
 // TestSmartPlaylistPerformance100k verifies that smart playlist evaluation
 // stays fast on a 100,000-track PostgreSQL library using the indexes installed
 // by 122_smart_playlists.
@@ -657,7 +681,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 		roots          []db.SmartPlaylistPathRoot
 		forbidTrackSeq bool
 		wantIndex      string
-		budget         time.Duration
 	}{
 		{
 			name: "favorites",
@@ -669,7 +692,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			},
 			unrestricted:   true,
 			forbidTrackSeq: true,
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "recently_added",
@@ -682,7 +704,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			unrestricted:   true,
 			forbidTrackSeq: true,
 			wantIndex:      "idx_music_tracks_added_at",
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "1970s_jazz",
@@ -696,7 +717,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			},
 			unrestricted:   true,
 			forbidTrackSeq: true,
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "forgotten_favorites",
@@ -710,7 +730,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			},
 			unrestricted:   true,
 			forbidTrackSeq: true,
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "played_last_month",
@@ -722,7 +741,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			},
 			unrestricted:   true,
 			forbidTrackSeq: true,
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "unplayed_songs",
@@ -735,7 +753,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			unrestricted:   true,
 			forbidTrackSeq: true,
 			wantIndex:      "idx_music_tracks_added_at",
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "contains_trgm",
@@ -747,7 +764,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			unrestricted:   true,
 			forbidTrackSeq: true,
 			wantIndex:      "idx_music_tracks_search_trgm",
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "non_admin_prefix_pushdown",
@@ -760,7 +776,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 			unrestricted:   false,
 			roots:          []db.SmartPlaylistPathRoot{{Serial: "", Prefix: "users/member/Music"}},
 			forbidTrackSeq: true,
-			budget:         250 * time.Millisecond,
 		},
 		{
 			name: "random_100",
@@ -770,7 +785,6 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 				Limit: db.SmartPlaylistLimit{Tracks: 100},
 			},
 			unrestricted: true,
-			budget:       500 * time.Millisecond,
 		},
 	}
 
@@ -785,34 +799,28 @@ func TestSmartPlaylistPerformance100k(t *testing.T) {
 				Seed:          7,
 				Now:           now,
 			}
-			// Warm once, then measure.
 			res, err := db.EvaluateSmartPlaylist(ctx, database.Db, params)
 			if err != nil {
-				t.Fatalf("warm eval: %v", err)
+				t.Fatalf("eval: %v", err)
 			}
 			if res.Total == 0 || len(res.Rows) == 0 {
 				t.Fatalf("expected matches on 100k library, got total=%d rows=%d", res.Total, len(res.Rows))
 			}
 
-			start := time.Now()
-			res, err = db.EvaluateSmartPlaylist(ctx, database.Db, params)
-			elapsed := time.Since(start)
-			if err != nil {
-				t.Fatalf("measured eval: %v", err)
-			}
 			plan, err := db.ExplainSmartPlaylist(ctx, database.Db, params)
 			if err != nil {
 				t.Fatalf("explain: %v", err)
 			}
-			t.Logf("%s: total=%d rows=%d elapsed=%v", w.name, res.Total, len(res.Rows), elapsed)
+			pages := pagesRead(t, plan)
+			t.Logf("%s: total=%d rows=%d pages=%d", w.name, res.Total, len(res.Rows), pages)
 			if w.forbidTrackSeq && strings.Contains(plan, "Seq Scan on music_tracks") {
 				t.Errorf("%s: unexpected full sequential scan on 100k music_tracks:\n%s", w.name, plan)
 			}
 			if w.wantIndex != "" && !strings.Contains(plan, w.wantIndex) {
 				t.Errorf("%s: expected plan to use %s, got:\n%s", w.name, w.wantIndex, plan)
 			}
-			if elapsed > w.budget {
-				t.Errorf("%s: elapsed %v exceeded budget %v\nplan:\n%s", w.name, elapsed, w.budget, plan)
+			if pages > maxPlaylistPages {
+				t.Errorf("%s: read %d pages, more than %d\nplan:\n%s", w.name, pages, maxPlaylistPages, plan)
 			}
 		})
 	}
