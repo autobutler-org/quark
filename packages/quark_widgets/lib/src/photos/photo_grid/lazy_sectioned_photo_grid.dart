@@ -68,10 +68,16 @@ class _LazySectionedPhotoGridState extends State<LazySectionedPhotoGrid> {
   bool _cachedHadWindow = false;
   double? _cachedSliverExtent;
 
+  /// The built sections of [_cachedWindow] by index. A section that stays in
+  /// the window keeps its widget, so scrolling another one in does not rebuild
+  /// its tiles (#5785).
+  Map<int, Widget> _cachedSections = const {};
+
   @override
   void didUpdateWidget(LazySectionedPhotoGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
     _cachedSliver = null;
+    _cachedSections = const {};
     if (oldWidget.crossAxisCount != widget.crossAxisCount ||
         oldWidget.gap != widget.gap ||
         oldWidget.headerExtent != widget.headerExtent ||
@@ -86,6 +92,7 @@ class _LazySectionedPhotoGridState extends State<LazySectionedPhotoGrid> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _cachedSliver = null;
+    _cachedSections = const {};
   }
 
   static bool _sameSectionCounts(
@@ -147,6 +154,12 @@ class _LazySectionedPhotoGridState extends State<LazySectionedPhotoGrid> {
     _cachedHadWindow = hasWindow;
     _cachedWindow = window;
 
+    final sections = _cachedSections = {
+      if (window != null)
+        for (var s = window.first; s <= window.last; s++)
+          s: _cachedSections[s] ?? _buildSection(widget.sections[s]),
+    };
+
     final slivers = <Widget>[
       if (window == null) ...[
         if (totalExtent > 0)
@@ -160,8 +173,7 @@ class _LazySectionedPhotoGridState extends State<LazySectionedPhotoGrid> {
             key: const ValueKey('photo_grid_leading_spacer'),
             extent: math.max(0.0, geometry.sectionStart(window.first)),
           ),
-        for (var s = window.first; s <= window.last; s++)
-          _buildSection(widget.sections[s]),
+        ...sections.values,
         if (math.max(0.0, totalExtent - geometry.sectionEnd(window.last)) > 0)
           _SliverSpacer(
             key: const ValueKey('photo_grid_trailing_spacer'),

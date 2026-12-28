@@ -31,10 +31,12 @@ import '../support/photos_scale_scroll_harness.dart';
 import '../support/platform_channels.dart';
 import '../support/pump.dart';
 
-/// How many photos the synthetic library holds. CI runs 2,000; the full
-/// 10,000 the ticket names runs with
+/// How many photos the synthetic library holds. CI runs 500: five times what
+/// the image cache keeps, and more pages than the first screen may load. The
+/// time goes to building tiles, so it grows with this (#5785). The nightly
+/// Chrome and iOS runs scroll 10,000, and so does
 /// `flutter test --dart-define=PHOTOS_SCALE_COUNT=10000 <this file>`.
-const _count = int.fromEnvironment('PHOTOS_SCALE_COUNT', defaultValue: 2000);
+const _count = int.fromEnvironment('PHOTOS_SCALE_COUNT', defaultValue: 500);
 
 const _scrollMonthCount = 120;
 
@@ -266,7 +268,7 @@ void main() {
     });
   });
 
-  // #3484: a library thousands of photos deep, flung to the bottom and back
+  // #3484: a library many screens deep, flung to the bottom and back
   // three times while the image cache is held too small to keep what leaves
   // the screen, shows every tile its own picture.
   group('scale scroll', () {
@@ -373,7 +375,9 @@ void main() {
           '${PhotosScaleScrollHarness.defaultRounds} times show every tile its '
           'own picture', (tester) async {
         await harness.run(tester, label: label, viewportSize: size);
-      });
+        // No check reads the semantics tree, and keeping it up to date is a
+        // seventh of the run.
+      }, semanticsEnabled: false);
     }
   });
 
