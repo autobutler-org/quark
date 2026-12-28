@@ -11,6 +11,8 @@ Future<void> playChatAttachmentVideoPlatform({
   required String name,
   required Stream<List<int>> plaintext,
   String mime = 'video/mp4',
+  VoidCallback? onSaveToDevice,
+  VoidCallback? onSaveToFiles,
 }) async {
   throw UnsupportedError('This platform cannot play a chat video');
 }

@@ -28,6 +28,8 @@ class ChatAttachmentItem {
     required this.mime,
     required this.size,
     required this.kind,
+    this.width,
+    this.height,
   });
 
   /// The attachment's id, and what keys and callbacks carry.
@@ -46,6 +48,14 @@ class ChatAttachmentItem {
   /// How the tile draws this file.
   final ChatAttachmentKind kind;
 
+  /// The picture's width in pixels as displayed, after any rotation, or null
+  /// while it is not known. The thread shapes a photo or a video by it, so a
+  /// row keeps its height while the picture loads. Set with [height].
+  final int? width;
+
+  /// The picture's height in pixels as displayed, or null with [width].
+  final int? height;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -54,8 +64,10 @@ class ChatAttachmentItem {
           other.name == name &&
           other.mime == mime &&
           other.size == size &&
-          other.kind == kind;
+          other.kind == kind &&
+          other.width == width &&
+          other.height == height;
 
   @override
-  int get hashCode => Object.hash(id, name, mime, size, kind);
+  int get hashCode => Object.hash(id, name, mime, size, kind, width, height);
 }

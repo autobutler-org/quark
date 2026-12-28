@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -937,6 +938,12 @@ class ChatOutboxController extends ChangeNotifier
       }
     }
 
+    final size = await ChatMessagesController.sizeForSend(
+      input.mime,
+      input.bytes,
+      thumbnail,
+    );
+
     final fileKey = crypto.newAttachmentKey();
     final nonce = crypto.newAttachmentNoncePrefix();
     final id = newChatAttachmentId(crypto);
@@ -952,6 +959,8 @@ class ChatOutboxController extends ChangeNotifier
       mime: input.mime,
       size: input.bytes.length,
       thumbnail: thumbnail,
+      width: size?.width,
+      height: size?.height,
     );
 
     Stream<List<int>> openSealedStream() async* {

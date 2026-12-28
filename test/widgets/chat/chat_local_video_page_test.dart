@@ -26,10 +26,13 @@ void main() {
 
   Future<void> open(
     WidgetTester tester,
-    FakeVideoPlayerPlatform platform,
-  ) async {
+    FakeVideoPlayerPlatform platform, {
+    Size size = const Size(412, 915),
+    VoidCallback? onSaveToDevice,
+    VoidCallback? onSaveToFiles,
+  }) async {
     VideoPlayerPlatform.instance = platform;
-    setViewport(tester, const Size(412, 915));
+    setViewport(tester, size);
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       MaterialApp(
@@ -41,6 +44,8 @@ void main() {
       MaterialPageRoute<void>(
         builder: (_) => ChatLocalVideoPage(
           name: 'clip.mp4',
+          onSaveToDevice: onSaveToDevice,
+          onSaveToFiles: onSaveToFiles,
           open: () => VideoPlayerController.networkUrl(
             Uri.parse('http://quark.test/clip.mp4'),
           ),
@@ -96,4 +101,25 @@ void main() {
     await swipe(tester, page, 300);
     expect(page, findsNothing);
   });
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    testWidgets('the bar saves the video at ${size.width}', (tester) async {
+      final saved = <String>[];
+      await open(
+        tester,
+        FakeVideoPlayerPlatform(duration: const Duration(minutes: 1)),
+        size: size,
+        onSaveToDevice: () => saved.add('device'),
+        onSaveToFiles: () => saved.add('files'),
+      );
+
+      await tester.tap(find.byTooltip('Save to device'));
+      await tester.tap(find.byTooltip('Save to my files'));
+
+      expect(saved, ['device', 'files']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await letPlayerGo(tester);
+    });
+  }
 }

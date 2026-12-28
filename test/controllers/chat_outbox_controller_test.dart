@@ -5,11 +5,13 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_attachment_message.dart';
+import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/utils/chat_outbox_engine.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -17,6 +19,53 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/memory_outbox_storage.dart';
 
 void main() {
+  test('a queued photo carries its size in the message (#5836)', () async {
+    final crypto = await ChatCrypto.load();
+    final reconnects = StreamController<void>.broadcast();
+    final changes = ChangeNotifier();
+    final controller = ChatOutboxController(
+      storage: MemoryOutboxStorage(),
+      connectionMode: () => ConnectionMode.offline,
+      connectionChanges: changes,
+      keyChanges: changes,
+      sessionChanges: changes,
+      sessionToken: () => 'tok',
+      reconnects: reconnects.stream,
+      ensureKeys: (_) async => false,
+      currentVersion: (_) => 1,
+      crypto: () => crypto,
+      sealPlaintext:
+          ({
+            required channelId,
+            required keyVersion,
+            required plaintext,
+            rootId,
+          }) => Uint8List.fromList(plaintext),
+      observeLifecycle: false,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      changes.dispose();
+      await reconnects.close();
+    });
+    controller.start();
+
+    final entry = await controller.enqueueAttachments(
+      channelId: 1,
+      caption: 'the beach',
+      files: [
+        ChatOutboxAttachmentInput(
+          name: 'beach.png',
+          mime: 'image/png',
+          bytes: img.encodePng(img.Image(width: 6, height: 4)),
+        ),
+      ],
+    );
+
+    final file = decodeAttachmentMessage(entry.ciphertext)!.attachments.single;
+    expect((file.width, file.height), (6, 4));
+  });
+
   test(
     'queues offline with Waiting to send, edits while waiting, cancels, and records Sent delivery marks',
     () async {

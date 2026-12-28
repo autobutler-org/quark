@@ -81,6 +81,36 @@ class FakeChatMessages extends ChatMessagesController {
   /// Runs on every [sendAttachment]; throw from it to fail the upload.
   Future<void> Function()? onSendAttachment;
 
+  /// What [readImageAttachment] returns.
+  Future<Uint8List> Function(String attachmentId) onReadImage = (_) async =>
+      Uint8List(0);
+
+  /// Every attachment id [saveAttachmentToDevice] was called with.
+  final List<String> savedToDevice = [];
+
+  /// Every `id folder` [saveAttachmentToFolder] was called with.
+  final List<String> savedToFolder = [];
+
+  @override
+  Future<Uint8List> readImageAttachment(String attachmentId) =>
+      onReadImage(attachmentId);
+
+  @override
+  Stream<List<int>> openAttachmentPlaintext(String attachmentId) =>
+      Stream.value(const [1, 2, 3]);
+
+  @override
+  Future<String?> saveAttachmentToDevice(String attachmentId) async {
+    savedToDevice.add(attachmentId);
+    return attachmentId;
+  }
+
+  @override
+  Future<void> saveAttachmentToFolder(
+    String attachmentId, {
+    required String folder,
+  }) async => savedToFolder.add('$attachmentId $folder');
+
   /// The client message id of each [send], in step with [sent].
   final List<String?> sentClientIds = [];
 
@@ -665,6 +695,7 @@ class FakeChat {
         return principals;
       },
       messagesFor: (id) => opened[id] = FakeChatMessages(id)
+        ..onReadImage = readImage
         ..fakeEntries = entries[id] ?? const []
         ..fakeBranches = branchLists[id] ?? const [],
       branchFor: (id, rootId) =>
@@ -1113,6 +1144,10 @@ class FakeChat {
 
   /// How many times the controller asked who is online.
   int presenceFetches = 0;
+
+  /// What each timeline's `readImageAttachment` returns.
+  Future<Uint8List> Function(String attachmentId) readImage = (_) async =>
+      Uint8List(0);
 
   /// The newest timeline made for each channel.
   final Map<int, FakeChatMessages> opened = {};

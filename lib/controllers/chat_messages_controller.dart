@@ -25,6 +25,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/picture_size.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -797,6 +798,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   }) async {
     final (crypto, version, key) = await _currentKey();
     final thumbnail = await _thumbnailForSend(name, mime, bytes);
+    final size = await sizeForSend(mime, bytes, thumbnail);
     final prepared = await prepareAttachmentMessage(
       crypto: crypto,
       channelId: channelId,
@@ -809,6 +811,8 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           mime: mime,
           bytes: bytes,
           thumbnail: thumbnail,
+          width: size?.width,
+          height: size?.height,
         ),
       ],
     );
@@ -867,6 +871,8 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
             mime: file.mime,
             size: file.size,
             thumbnail: file.thumbnail,
+            width: file.width,
+            height: file.height,
           );
           await _putAttachment(
             channelId,
@@ -915,6 +921,55 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     final thumb = _described(attachmentId)?.thumbnail;
     if (thumb == null || thumb.isEmpty) return null;
     return thumb;
+  }
+
+  /// The size of each picture whose message carried none, by attachment id,
+  /// as [notePictureSize] was told it. Kept so its row has its shape when it
+  /// is scrolled back to.
+  final Map<String, ({int width, int height})> _pictureSizes = {};
+
+  /// The photos [noteDecodeFailed] was told of.
+  final Set<String> _decodeFailures = {};
+
+  /// The size [notePictureSize] was told for [attachmentId], or null.
+  ({int width, int height})? pictureSizeOf(String attachmentId) =>
+      _pictureSizes[attachmentId];
+
+  /// Remembers that the picture of [attachmentId] decoded at [size] (#5836),
+  /// for a message sent before attachments carried one.
+  void notePictureSize(String attachmentId, ({int width, int height}) size) {
+    if (_pictureSizes[attachmentId] == size) return;
+    _pictureSizes[attachmentId] = size;
+    notifyListeners();
+  }
+
+  /// Whether photo [attachmentId] turned out to be in a format this device
+  /// can't decode, so it is shown as a file.
+  bool decodeFailed(String attachmentId) =>
+      _decodeFailures.contains(attachmentId);
+
+  /// Remembers that this device can't decode photo [attachmentId].
+  void noteDecodeFailed(String attachmentId) {
+    if (_decodeFailures.add(attachmentId)) notifyListeners();
+  }
+
+  /// The size to send with a photo or a video of type [mime] (#5836): the
+  /// photo's as displayed, or that of a video's frame, [thumbnail]. Null for
+  /// any other file, a photo too large to be drawn in the thread, and one
+  /// this device can't decode.
+  static Future<({int width, int height})?> sizeForSend(
+    String mime,
+    Uint8List bytes,
+    Uint8List? thumbnail,
+  ) async {
+    final type = mime.trim().toLowerCase();
+    if (type.startsWith('video/')) {
+      return thumbnail == null ? null : pictureSize(thumbnail);
+    }
+    if (!type.startsWith('image/') || bytes.length > maxInlineImageBytes) {
+      return null;
+    }
+    return pictureSize(bytes);
   }
 
   /// A JPEG frame for video [attachmentId].
@@ -1279,6 +1334,8 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
                 mime: f.mime,
                 size: f.size,
                 thumbnail: f.thumbnail,
+                width: f.width,
+                height: f.height,
               ),
           ],
           replyTo: replyTo,
@@ -1769,6 +1826,8 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
                 key: file.key,
                 nonce: file.nonce,
                 thumbnail: file.thumbnail,
+                width: file.width,
+                height: file.height,
               ),
           ],
         );

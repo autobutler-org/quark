@@ -123,6 +123,84 @@ void main() {
     expect(opened.attachments.single.descriptor.key, described.key);
   });
 
+  group('picture size (#5836)', () {
+    AttachmentDescriptor file({int? width, int? height}) =>
+        AttachmentDescriptor(
+          id: 'a' * 64,
+          key: Uint8List(32),
+          nonce: Uint8List(16),
+          name: 'beach.jpg',
+          mime: 'image/jpeg',
+          size: 5,
+          width: width,
+          height: height,
+        );
+
+    Map<String, dynamic> jsonOf(Uint8List plain) =>
+        jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+
+    test('travels as two extra fields an older app ignores', () {
+      final plain = encodeAttachmentMessage('hi', [
+        file(width: 3000, height: 4000),
+      ]);
+      final decoded = decodeAttachmentMessage(plain)!.attachments.single;
+      expect((decoded.width, decoded.height), (3000, 4000));
+
+      // Without them it is byte for byte what an older app writes and reads.
+      final json = jsonOf(plain);
+      final item = (json['attachments'] as List).single as Map
+        ..remove('width')
+        ..remove('height');
+      expect(item, hasLength(6));
+      expect(json, jsonOf(encodeAttachmentMessage('hi', [file()])));
+    });
+
+    test('a sealed message carries it', () async {
+      final key = channelKey();
+      final prepared = await prepareAttachmentMessage(
+        crypto: crypto,
+        channelId: channelId,
+        keyVersion: keyVersion,
+        channelKey: key,
+        files: [
+          AttachmentPlaintext(
+            name: 'beach.jpg',
+            mime: 'image/jpeg',
+            bytes: Uint8List(3),
+            width: 30,
+            height: 40,
+          ),
+        ],
+      );
+      final got = decodeAttachmentMessage(
+        decrypt(prepared.ciphertext, key),
+      )!.attachments.single;
+      expect((got.width, got.height), (30, 40));
+    });
+
+    test('one that does not read is dropped, not the message', () {
+      for (final (width, height) in <(Object?, Object?)>[
+        (null, 40),
+        (30, null),
+        (0, 40),
+        (30, -1),
+        ('30', '40'),
+        (30, 1 << 30),
+        (1.5, 40),
+      ]) {
+        final json = jsonOf(encodeAttachmentMessage('hi', [file()]));
+        ((json['attachments'] as List).single as Map)
+          ..['width'] = width
+          ..['height'] = height;
+        final got = decodeAttachmentMessage(
+          utf8.encode(jsonEncode(json)),
+        )!.attachments.single;
+        expect((got.width, got.height), (null, null));
+        expect(got.name, 'beach.jpg');
+      }
+    });
+  });
+
   test('a swapped chunk fails to open', () async {
     final key = channelKey();
     final plain = Uint8List(ChatCrypto.attachmentChunkBytes * 2);

@@ -7,7 +7,12 @@ import '../models/chat_attachment_item.dart';
 import '../theme/quark_tokens.dart';
 import '../core/quark_tappable.dart';
 
-/// One file attached to a chat message: a photo, a video, or any other file.
+/// One file attached to a chat message, as a card: a photo, a video, or any
+/// other file.
+///
+/// The composer draws every waiting file this way. In the thread it is for a
+/// file, and for a photo or a video there is no picture of; `ChatMessageRow`
+/// draws the rest as the picture alone, with no card.
 ///
 /// An image or a video asks [thumbnailBuilder] for a preview. An image with
 /// none shows its name. A video is a frame either way: the preview when there

@@ -11,6 +11,9 @@ bool get chatVideoPlaybackSupported => chatVideoPlaybackSupportedPlatform;
 
 /// Plays [plaintext] and returns when the player route is popped.
 ///
+/// The player's bar saves the video with [onSaveToDevice] and
+/// [onSaveToFiles]; a null one is left out.
+///
 /// [mime] is the blob type on the web. The temporary file, or the blob URL,
 /// is released after the route pops. Throws [UnsupportedError] where
 /// [chatVideoPlaybackSupported] is false; check that before opening
@@ -20,9 +23,13 @@ Future<void> playChatAttachmentVideo({
   required String name,
   required Stream<List<int>> plaintext,
   String mime = 'video/mp4',
+  VoidCallback? onSaveToDevice,
+  VoidCallback? onSaveToFiles,
 }) => playChatAttachmentVideoPlatform(
   context: context,
   name: name,
   mime: mime,
   plaintext: plaintext,
+  onSaveToDevice: onSaveToDevice,
+  onSaveToFiles: onSaveToFiles,
 );

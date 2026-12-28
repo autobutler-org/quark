@@ -239,6 +239,8 @@ abstract final class ChatOutboxCodec {
         name: dropped.name,
         mime: dropped.mime,
         size: dropped.size,
+        width: dropped.width,
+        height: dropped.height,
       );
     }
   }

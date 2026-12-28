@@ -122,6 +122,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// The attach button on the composer sends one file from this device. The
 /// caption is whatever is in the field, and it may be empty. A photo opens
 /// in the image viewer. A video is decrypted to a temporary file and played.
+/// Both save from the message's menu, from a hold on the picture and from
+/// full screen (#5836); any other file saves from its card.
 /// Saving an attachment decrypts it on this device. A picture or video on a
 /// phone goes to the photo library, and anything else through the save
 /// dialog. Saving to my files asks for a folder and uploads the plaintext
@@ -864,7 +866,12 @@ class _ChatPageState extends State<ChatPage>
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => ImageViewerPage(bytes: bytes, name: item.name),
+          builder: (_) => ImageViewerPage(
+            bytes: bytes,
+            name: item.name,
+            onSaveToDevice: () => unawaited(_saveAttachmentsToDevice([item])),
+            onSaveToFiles: _savingToFiles(item),
+          ),
         ),
       );
     } catch (e) {
@@ -873,12 +880,15 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
-  Future<void> _saveAttachmentToDevice(ChatAttachmentItem item) async {
+  Future<void> _saveAttachmentsToDevice(List<ChatAttachmentItem> items) async {
     if (_savingAttachment) return;
     _savingAttachment = true;
     try {
-      final saved = await _controller.saveAttachmentToDevice(item.id);
-      if (saved == null || !mounted) return;
+      for (final item in items) {
+        // Canceling one save dialog cancels the rest.
+        final saved = await _controller.saveAttachmentToDevice(item.id);
+        if (saved == null || !mounted) return;
+      }
       showMessage(context, 'Saved');
     } catch (error) {
       if (!mounted) return;
@@ -888,13 +898,16 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
-  Future<void> _saveAttachmentToFiles(ChatAttachmentItem item) async {
+  Future<void> _saveAttachmentsToFiles(List<ChatAttachmentItem> items) async {
     if (_savingAttachment || !AppSettings.instance.hasApp(AppId.files)) return;
     _savingAttachment = true;
     try {
       final folder = await showChatSaveFolderPicker(context);
-      if (folder == null || !mounted) return;
-      await _controller.saveAttachmentToFolder(item.id, folder);
+      if (folder == null) return;
+      for (final item in items) {
+        if (!mounted) return;
+        await _controller.saveAttachmentToFolder(item.id, folder);
+      }
       if (!mounted) return;
       showMessage(context, 'Saved to my files');
     } catch (error) {
@@ -903,6 +916,48 @@ class _ChatPageState extends State<ChatPage>
     } finally {
       _savingAttachment = false;
     }
+  }
+
+  /// Saves [item] to the reader's files from its full screen, or null for an
+  /// account without them.
+  VoidCallback? _savingToFiles(ChatAttachmentItem item) =>
+      AppSettings.instance.hasApp(AppId.files)
+      ? () => unawaited(_saveAttachmentsToFiles([item]))
+      : null;
+
+  /// The picture of [item] for the thread, or null for one that keeps its
+  /// card: a photo too large to open here, or that this device can't decode.
+  /// A video with no frame is an empty one under its play mark.
+  Widget? _attachmentPicture(BuildContext context, ChatAttachmentItem item) {
+    final c = _controller;
+    final thumbnail = c.thumbnailFor(item.id);
+    final isImage = item.kind == ChatAttachmentKind.image;
+    final Future<Uint8List?> Function() load;
+    if (isImage && c.decodeFailed(item.id)) {
+      return null;
+    } else if (thumbnail != null) {
+      load = () async => thumbnail;
+    } else if (isImage &&
+        item.size <= ChatMessagesController.maxInlineImageBytes) {
+      load = () => c.readAttachmentImage(item.id);
+    } else if (item.kind == ChatAttachmentKind.video &&
+        item.size <= ChatMessagesController.maxVideoPreviewBytes) {
+      load = () => c.videoPreview(item.id);
+    } else {
+      return null;
+    }
+    final width = item.width;
+    final height = item.height;
+    return ChatAttachmentPreview(
+      key: ValueKey('chat_attachment_preview_${item.id}'),
+      load: load,
+      size: width == null || height == null
+          ? null
+          : (width: width, height: height),
+      onSize: (size) => c.notePictureSize(item.id, size),
+      onDecodeFailed: isImage ? () => c.noteDecodeFailed(item.id) : null,
+      reportFailure: isImage,
+    );
   }
 
   Future<void> _playAttachment(ChatAttachmentItem item) async {
@@ -919,6 +974,8 @@ class _ChatPageState extends State<ChatPage>
         name: item.name,
         mime: item.mime,
         plaintext: _controller.openAttachmentPlaintext(item.id),
+        onSaveToDevice: () => unawaited(_saveAttachmentsToDevice([item])),
+        onSaveToFiles: _savingToFiles(item),
       );
     } catch (e) {
       if (!mounted) return;
@@ -2056,49 +2113,16 @@ class _ChatPageState extends State<ChatPage>
                                           unawaited(_openAttachment(item)),
                                       onPlayAttachment: (_, item) =>
                                           unawaited(_playAttachment(item)),
-                                      onSaveAttachmentToDevice: (_, item) =>
+                                      onSaveAttachmentsToDevice: (_, items) =>
                                           unawaited(
-                                            _saveAttachmentToDevice(item),
+                                            _saveAttachmentsToDevice(items),
                                           ),
-                                      onSaveAttachmentToFiles: canSaveToFiles
-                                          ? (_, item) => unawaited(
-                                              _saveAttachmentToFiles(item),
+                                      onSaveAttachmentsToFiles: canSaveToFiles
+                                          ? (_, items) => unawaited(
+                                              _saveAttachmentsToFiles(items),
                                             )
                                           : null,
-                                      thumbnailBuilder: (context, item) {
-                                        final bytes = c.thumbnailFor(item.id);
-                                        if (bytes != null && bytes.isNotEmpty) {
-                                          return Image.memory(
-                                            bytes,
-                                            fit: BoxFit.cover,
-                                            gaplessPlayback: true,
-                                          );
-                                        }
-                                        // A message can carry no thumbnail: the
-                                        // picture still belongs in the bubble when
-                                        // it is small enough to open.
-                                        if (item.kind ==
-                                                ChatAttachmentKind.image &&
-                                            item.size <=
-                                                ChatMessagesController
-                                                    .maxInlineImageBytes) {
-                                          return ChatAttachmentPreview(
-                                            load: () =>
-                                                c.readAttachmentImage(item.id),
-                                          );
-                                        }
-                                        if (item.kind ==
-                                                ChatAttachmentKind.video &&
-                                            item.size <=
-                                                ChatMessagesController
-                                                    .maxVideoPreviewBytes) {
-                                          return ChatAttachmentPreview(
-                                            load: () => c.videoPreview(item.id),
-                                            reportFailure: false,
-                                          );
-                                        }
-                                        return null;
-                                      },
+                                      thumbnailBuilder: _attachmentPicture,
                                       avatarBuilder: _messageAvatar,
                                     ),
                             ),

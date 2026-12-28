@@ -152,6 +152,8 @@ final List<ChatMessageItem> galleryChatMessages = [
         mime: 'image/jpeg',
         size: 240 * 1024,
         kind: ChatAttachmentKind.image,
+        width: 1200,
+        height: 900,
       ),
       ChatAttachmentItem(
         id: 'clip',
@@ -159,6 +161,8 @@ final List<ChatMessageItem> galleryChatMessages = [
         mime: 'video/mp4',
         size: 12 * 1024 * 1024,
         kind: ChatAttachmentKind.video,
+        width: 225,
+        height: 400,
       ),
       ChatAttachmentItem(
         id: 'note',
