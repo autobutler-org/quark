@@ -202,14 +202,23 @@ install_go_tools() {
 	rm -rf /tmp/gopath /tmp/gocache /root/.cache
 }
 
+# The release the production image has. jammy's own restic is 0.12.1.
+install_restic() {
+	export GOBIN=/usr/local/bin
+	export GOPATH=/tmp/gopath
+	export GOCACHE=/tmp/gocache
+	go install "github.com/restic/restic/cmd/restic@${RESTIC_VERSION}"
+}
+
 install_yq() {
 	curl -fsSL -o /usr/local/bin/yq \
 		"https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${goarch}"
 	chmod +x /usr/local/bin/yq
 }
 
+# The backend tests run exiftool and zbarimg.
 install_backend_packages() {
-	install_packages wrk
+	install_packages libimage-exiftool-perl wrk zbar-tools
 	cleanup_packages
 }
 
@@ -256,6 +265,12 @@ check_backend() {
 	command -v swag
 	swag --version
 	command -v wrk
+	command -v exiftool
+	exiftool -ver
+	command -v restic
+	restic version
+	command -v zbarimg
+	zbarimg --version
 }
 
 check_frontend() {

@@ -6,17 +6,18 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 // Against the real restic binary: a drive given a Backup Key slot opens with
 // only those words, from a repository nothing can write to, and its files
 // and database dump stream out without a lock or a temp copy.
 func TestExecResticReader_ReadsAReadOnlyRepositoryWithRestic(t *testing.T) {
-	bin, err := exec.LookPath("restic")
-	if err != nil {
+	bin := testkit.LookTool(t, "restic", "make setup/test-tools")
+	if bin == "" {
 		t.Skip("restic not on PATH; skipping the real-binary Backup Key test")
 	}
 	ctx := context.Background()

@@ -79,6 +79,9 @@ YQ_VERSION := v4.55.1
 # The Android command-line tools in the CI images, by Google's build number. Renovate has no
 # datasource for the Android SDK, so this is bumped by hand.
 ANDROID_CMDLINE_TOOLS_VERSION := 13114758
+# The restic the production image gets from Debian 13, for the tests that run it (#5768). No
+# `# renovate:` line: bump it by hand when that image's restic changes.
+RESTIC_VERSION := v0.18.0
 # The mermaid build the Markdown viewer draws diagrams with (#4523), committed under
 # assets/mermaid/. Bumped by hand: change it, run `make generate/frontend/mermaid` and commit.
 MERMAID_VERSION := 12.4.1
@@ -196,6 +199,18 @@ else ifeq ($(UNAME_S),Darwin)
 else
 	$(error "Unsupported OS: $(UNAME_S)")
 endif
+
+.PHONY: setup/test-tools
+setup/test-tools: ## Install the programs the backend tests check Quark against: restic, zbarimg, exiftool
+ifeq ($(UNAME_S),Linux)
+	sudo apt-get update -y
+	sudo apt-get install -y --no-install-recommends libimage-exiftool-perl zbar-tools
+else ifeq ($(UNAME_S),Darwin)
+	brew install exiftool zbar
+else
+	$(error "Unsupported OS: $(UNAME_S)")
+endif
+	$(GO) install github.com/restic/restic/cmd/restic@$(RESTIC_VERSION)
 
 .PHONY: setup/air
 setup/air: ## Install air tool

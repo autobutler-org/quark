@@ -141,11 +141,12 @@ jobs:
           ANDROID_CMDLINE_TOOLS_VERSION=$(sed -n 's/^ANDROID_CMDLINE_TOOLS_VERSION := //p' Makefile)
           DOCKER_VERSION=$(sed -n 's/^DOCKER_VERSION := //p' Makefile)
           RUNNER_VERSION=$(sed -n 's/^RUNNER_VERSION := //p' Makefile)
+          RESTIC_VERSION=$(sed -n 's/^RESTIC_VERSION := //p' Makefile)
           YQ_VERSION=$(sed -n 's/^YQ_VERSION := //p' Makefile)
           # Flutter pins the NDK in its own source, so read it from the release.
           ANDROID_NDK_VERSION=$(curl -fsSL --retry 5 "https://raw.githubusercontent.com/flutter/flutter/${FLUTTER_VERSION}/packages/flutter_tools/lib/src/android/gradle_utils.dart" \
             | sed -n "s/.*const ndkVersion = '\([^']*\)'.*/\1/p")
-          for name in GO_VERSION FLUTTER_VERSION NODE_VERSION GOLANGCI_LINT_VERSION GOVULNCHECK_VERSION SQLC_VERSION SWAG_VERSION ANDROID_PLATFORM ANDROID_BUILD_TOOLS_VERSION ANDROID_CMDLINE_TOOLS_VERSION ANDROID_NDK_VERSION DOCKER_VERSION RUNNER_VERSION YQ_VERSION; do
+          for name in GO_VERSION FLUTTER_VERSION NODE_VERSION GOLANGCI_LINT_VERSION GOVULNCHECK_VERSION SQLC_VERSION SWAG_VERSION ANDROID_PLATFORM ANDROID_BUILD_TOOLS_VERSION ANDROID_CMDLINE_TOOLS_VERSION ANDROID_NDK_VERSION DOCKER_VERSION RUNNER_VERSION RESTIC_VERSION YQ_VERSION; do
             value="${!name}"
             if [ -z "${value}" ]; then
               echo "${name} is empty. Check go.mod, pubspec.yaml, .nvmrc, the Makefile, android/app/build.gradle.kts, and the Flutter release."
@@ -184,6 +185,7 @@ jobs:
             --build-arg "ANDROID_NDK_VERSION=${ANDROID_NDK_VERSION}" \
             --build-arg "DOCKER_VERSION=${DOCKER_VERSION}" \
             --build-arg "RUNNER_VERSION=${RUNNER_VERSION}" \
+            --build-arg "RESTIC_VERSION=${RESTIC_VERSION}" \
             --build-arg "YQ_VERSION=${YQ_VERSION}" \
             --cache-from "type=registry,ref=${IMAGE}:${TAG}" \
             --cache-from "type=registry,ref=${IMAGE}:latest" \

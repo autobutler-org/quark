@@ -261,6 +261,9 @@ The first `make test/unit/backend` downloads the RAW camera samples the photo te
 raw.pixls.us (`make setup/raw-samples`). They stay in `internal/photos/testdata/formats/raw/`, which git ignores, so
 later runs download nothing.
 
+A few Go tests check Quark against `restic`, `zbarimg` and `exiftool`, and do without the ones you do not have.
+`make setup/test-tools` installs all three. CI sets `QUARK_REQUIRE_TEST_TOOLS`, so there a missing one fails the test.
+
 Run `make check` before pushing. CI runs it and will fail if the linter is unhappy. After `make setup/hooks`,
 the pre-commit hook runs the shorter `make check/fast` on the staged files.
 

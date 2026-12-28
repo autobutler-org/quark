@@ -48,6 +48,8 @@ linters:
             - "!**/pkg/backup/restic.go"
             # restic reading a backup drive without locking or writing to it.
             - "!**/pkg/backup/drive_restore_restic.go"
+            # Finds the programs tests check Quark against.
+            - "!**/internal/testkit/tools.go"
           deny:
             - pkg: os/exec
               desc: "shelling out is restricted to host/storage/decoder packages"
