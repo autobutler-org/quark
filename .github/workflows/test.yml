@@ -394,14 +394,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: app 1/3
-            suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=0
+          - name: app 1/5
+            suite: test/unit/frontend/app TOTAL_SHARDS=5 SHARD_INDEX=0
             hooks: app
-          - name: app 2/3
-            suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=1
+          - name: app 2/5
+            suite: test/unit/frontend/app TOTAL_SHARDS=5 SHARD_INDEX=1
             hooks: app
-          - name: app 3/3
-            suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=2
+          - name: app 3/5
+            suite: test/unit/frontend/app TOTAL_SHARDS=5 SHARD_INDEX=2
+            hooks: app
+          - name: app 4/5
+            suite: test/unit/frontend/app TOTAL_SHARDS=5 SHARD_INDEX=3
+            hooks: app
+          - name: app 5/5
+            suite: test/unit/frontend/app TOTAL_SHARDS=5 SHARD_INDEX=4
             hooks: app
           - name: quark_widgets 1/2
             suite: test/unit/frontend/packages/quark_widgets TOTAL_SHARDS=2 SHARD_INDEX=0
