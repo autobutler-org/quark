@@ -24,6 +24,7 @@ func (q *countingQuerier) ListChatBranchSummariesBetween(_ context.Context, arg 
 // TestAttachBranchesOneQueryPerPage attaches the branches of a 200-message
 // page with a single query, and only to the messages that have one (#4346).
 func TestAttachBranchesOneQueryPerPage(t *testing.T) {
+	t.Parallel()
 	messages := make([]Message, 200)
 	for i := range messages {
 		messages[i].ID = int64(i*2 + 1)

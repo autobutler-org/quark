@@ -34,6 +34,7 @@ func (h harness) drainPinEvents() []eventbus.ChatPinsChanged {
 // sealed ciphertext and pinner attribution, checks idempotent re-pin and
 // re-unpin, and verifies event audience scoping (#5497).
 func TestPin_LifecycleAndIdempotency(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], member...), nil)
@@ -118,6 +119,7 @@ func TestPin_LifecycleAndIdempotency(t *testing.T) {
 // and verifies both unpinning and soft-deleting a pinned message free a slot
 // and remove the deleted message from everyone's pin list (#5497).
 func TestPin_CapAndDeleteFreesSlot(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 
@@ -167,6 +169,7 @@ func TestPin_CapAndDeleteFreesSlot(t *testing.T) {
 // non-joined admin 404s, custom Moderator/Owner roles without send_messages,
 // and cross-channel message refusals (#5497).
 func TestPin_PermissionsAndRefusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 
@@ -211,6 +214,7 @@ func TestPin_PermissionsAndRefusals(t *testing.T) {
 // once granted the channel key), hidden-history channels withhold pre-join
 // pins, and anonymous channels serve pseudonyms and aliases for pinnedBy.
 func TestPin_LateJoinerAndAnonymous(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 

@@ -20,6 +20,7 @@ const lastAdminRaceRounds = 100
 // Exactly one may succeed, the other is refused with ErrLastAdmin, and an
 // active admin remains (#3171).
 func TestLastAdminGuard_HoldsUnderConcurrentRequests(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	changes := map[string]func(username string) error{
 		"disable": func(username string) error {

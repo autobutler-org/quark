@@ -49,6 +49,8 @@ func countRows(t *testing.T, sqlDB *sql.DB, table string) int64 {
 	return n
 }
 
+// Not parallel: it looks for staging schemas in the whole database, where
+// another test's restore would leave one for a moment.
 func TestDriveRestore_InspectsAndAppliesADump(t *testing.T) {
 	ctx := context.Background()
 	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.PostgresURL(t)
@@ -116,6 +118,7 @@ func TestDriveRestore_InspectsAndAppliesADump(t *testing.T) {
 }
 
 func TestDriveRestore_RefusesADumpFromANewerQuark(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.PostgresURL(t)
 	source := connectToPostgres(t, sourceURL)
@@ -138,6 +141,7 @@ func TestDriveRestore_RefusesADumpFromANewerQuark(t *testing.T) {
 }
 
 func TestDriveRestore_MigratesAnOlderDumpForward(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.PostgresURL(t)
 	older, err := db.MigrateBelowLatestForTest(ctx, sourceURL, 3)

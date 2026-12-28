@@ -70,6 +70,7 @@ func repair(t *testing.T, f createUserFixture) authutil.RepairHomesResult {
 // which left an active account owning no path at all, so every upload it tried
 // was refused (#1908).
 func TestApproveRequest_MakesTheHomeAndItsGrant(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 
@@ -125,6 +126,7 @@ func seedHome(t *testing.T, filesDir, username string) string {
 // the users table decides whether a name is taken, and the account takes over
 // the folder with its contents intact.
 func TestNewAccounts_AdoptAnExistingHome(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var seeded string
 	f := newCreateUserFixtureWith(t, func(filesDir string) {
@@ -180,6 +182,7 @@ func TestNewAccounts_AdoptAnExistingHome(t *testing.T) {
 // TestCreateUser_NonFolderHomeLeavesItAlone checks a file sitting where the
 // home would go fails the create with no account, and the file stays.
 func TestCreateUser_NonFolderHomeLeavesItAlone(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	file := homeOf(f.filesDir, "bob")
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
@@ -201,6 +204,7 @@ func TestCreateUser_NonFolderHomeLeavesItAlone(t *testing.T) {
 // over. A users parent that is a file is the cheapest way to make the mkdir
 // fail.
 func TestCreateUser_HomeThatCannotBeMadeLeavesNoAccount(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	if err := os.RemoveAll(filepath.Join(f.filesDir, "users")); err != nil {
 		t.Fatal(err)
@@ -232,6 +236,7 @@ func TestCreateUser_HomeThatCannotBeMadeLeavesNoAccount(t *testing.T) {
 // repaired too: admins bypass the table only while they are admins, and one can
 // be demoted.
 func TestRepairHomes_GivesEveryActiveAccountItsHome(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 
@@ -281,6 +286,7 @@ func TestRepairHomes_GivesEveryActiveAccountItsHome(t *testing.T) {
 // TestRepairHomes_DoesNothingTwice checks the repair is idempotent, and leaves
 // alone the accounts that should not have a home yet.
 func TestRepairHomes_DoesNothingTwice(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 	if _, err := f.create("bob"); err != nil {
@@ -316,6 +322,7 @@ func TestRepairHomes_DoesNothingTwice(t *testing.T) {
 // TestSetup_FoundingAdminGetsAHome checks the founder is given a home like
 // everyone else, and can still write to it once they are no longer an admin.
 func TestSetup_FoundingAdminGetsAHome(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 
@@ -362,6 +369,7 @@ func assertNoHome(t *testing.T, filesDir, username string) {
 }
 
 func TestSetup_FailedGrantRemovesItsHome(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	files := vfstest.NewMemVFS("files")
 	refuseUserGrants(t, database)
@@ -382,6 +390,7 @@ func TestSetup_FailedGrantRemovesItsHome(t *testing.T) {
 }
 
 func TestCreateUser_FailedGrantRemovesItsHome(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	refuseUserGrants(t, f.database)
 
@@ -395,6 +404,7 @@ func TestCreateUser_FailedGrantRemovesItsHome(t *testing.T) {
 }
 
 func TestCreateUser_FailedGrantKeepsAnAdoptedHome(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	kept := filepath.Join(homeOf(f.filesDir, "bob"), "notes.txt")
 	if err := os.MkdirAll(filepath.Dir(kept), 0o755); err != nil {
@@ -414,6 +424,7 @@ func TestCreateUser_FailedGrantKeepsAnAdoptedHome(t *testing.T) {
 }
 
 func TestApproveRequest_FailedGrantRemovesItsHome(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 	if _, err := request(f.database, "bob", "bob-password"); err != nil {
@@ -442,6 +453,7 @@ func TestApproveRequest_FailedGrantRemovesItsHome(t *testing.T) {
 // folder a failed creation made only while it is still empty, and never an
 // adopted one.
 func TestRemoveMadeFolder_KeepsWhatLandedInIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	files := vfstest.NewMemVFS("files")
 	for _, rel := range []string{"users/empty", "users/filled"} {
@@ -469,6 +481,7 @@ func TestRemoveMadeFolder_KeepsWhatLandedInIt(t *testing.T) {
 }
 
 func TestInternalFiles_RefusesARegistryWithoutIt(t *testing.T) {
+	t.Parallel()
 	if _, err := authutil.InternalFiles(nil); err == nil {
 		t.Error("InternalFiles(nil) succeeded")
 	}

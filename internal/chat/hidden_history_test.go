@@ -50,6 +50,7 @@ func (f fixture) listedMessages(t *testing.T, as string, channelID int64) []int6
 // messages sealed under it, and turning hiding off makes them pending for
 // the earlier versions too.
 func TestHiddenHistoryKeepsEarlierVersionsFromNewMembers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	f.publishKeys(t, "bob", "carol", "dave")
@@ -134,6 +135,7 @@ func TestHiddenHistoryKeepsEarlierVersionsFromNewMembers(t *testing.T) {
 // that hides its history, and comes back after a key version was made, is
 // not owed the versions made while they were away.
 func TestHiddenHistoryRejoinStartsLater(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	f.publishKeys(t, "bob", "carol", "dave")
@@ -173,6 +175,7 @@ func TestHiddenHistoryRejoinStartsLater(t *testing.T) {
 // TestHiddenHistoryIsNotForDirectMessages checks a direct message, which
 // takes no new members, can't be given the setting.
 func TestHiddenHistoryIsNotForDirectMessages(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	dm := f.dm(t, "bob", "carol")
 	if _, err := f.hideHistory("bob", dm.Channel.ID, true); !errors.Is(err, chat.ErrDirectMessage) {

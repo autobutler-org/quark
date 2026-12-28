@@ -117,6 +117,7 @@ func TestConnectToPostgresMigratesAnEmptyDatabase(t *testing.T) {
 // Multiple servers starting at once on one empty database all come up cleanly:
 // the PostgreSQL advisory lock serializes migrations across sessions.
 func TestConnectToPostgresTwiceAtOnce(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	const starts = 4
 	errs := make([]error, starts)
@@ -146,6 +147,7 @@ func TestConnectToPostgresTwiceAtOnce(t *testing.T) {
 // (carrying schema_migrations with dirty = false and no quark_migrations)
 // bridges seamlessly onto quark_migrations without re-running applied SQL.
 func TestConnectToPostgresBridgesLegacySchemaMigrations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	databaseURL := dbtest.PostgresURL(t)
 	database := connectToPostgres(t, databaseURL)
@@ -189,6 +191,7 @@ func TestConnectToPostgresBridgesLegacySchemaMigrations(t *testing.T) {
 // What startup cannot carry forward it refuses, saying what it found, and
 // leaves exactly as it was.
 func TestConnectToPostgresRefusesWhatItCannotCarryForward(t *testing.T) {
+	t.Parallel()
 	state := func(t *testing.T, conn *sql.DB) string {
 		t.Helper()
 		var tables, version sql.NullString
@@ -254,6 +257,7 @@ func TestConnectToPostgresRefusesWhatItCannotCarryForward(t *testing.T) {
 // connects cleanly without resetting, dropping, or altering any table or row
 // (#2970).
 func TestConnectToPostgresAllowsNewerSchemaVersion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	databaseURL := dbtest.PostgresURL(t)
 	database := connectToPostgres(t, databaseURL)
@@ -295,6 +299,7 @@ func TestConnectToPostgresAllowsNewerSchemaVersion(t *testing.T) {
 // A session that would acknowledge a commit before its WAL is flushed is
 // refused before anything is migrated.
 func TestConnectToPostgresRefusesSynchronousCommitOff(t *testing.T) {
+	t.Parallel()
 	databaseURL, err := url.Parse(dbtest.PostgresURL(t))
 	if err != nil {
 		t.Fatal(err)
@@ -326,6 +331,7 @@ func TestConnectToPostgresRefusesSynchronousCommitOff(t *testing.T) {
 // Nothing listening is an error that names the address and the fix, within
 // the ping timeout, and never repeats the password.
 func TestConnectToPostgresWithNothingListening(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

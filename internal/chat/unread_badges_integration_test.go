@@ -136,6 +136,7 @@ func (h harness) readMarkers() []eventbus.ChatReadMarkerChanged {
 // from the newest finds the same set a scan from the marker does, reading to
 // the end clears it on every session, and one more message counts exactly 1.
 func TestChatUnread_DeepPageMention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.setRateLimiter(ratelimitutil.NewWithRate(0, 1000))
 	roomID, room := h.badgeRoom(t, "deep")
@@ -190,6 +191,7 @@ func TestChatUnread_DeepPageMention(t *testing.T) {
 // clears C alone, reading A halfway leaves what is after the marker, and a new
 // message re-increments only its own channel by 1.
 func TestChatUnread_ConversationsAgree(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := &poster{h: h}
 	aID, a := h.badgeRoom(t, "alpha")
@@ -268,6 +270,7 @@ func TestChatUnread_ConversationsAgree(t *testing.T) {
 // before and after bob does: the count is bob's message alone, and the
 // response to reading, the event and the list all agree on it.
 func TestChatUnread_OwnMessagesNeverCount(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := &poster{h: h}
 	roomID, room := h.badgeRoom(t, "own")
@@ -301,6 +304,7 @@ func TestChatUnread_OwnMessagesNeverCount(t *testing.T) {
 // back skips its tombstone, and a deletion after she has read changes
 // nothing.
 func TestChatUnread_DeletedMention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := &poster{h: h}
 	roomID, room := h.badgeRoom(t, "deleted")

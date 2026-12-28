@@ -34,6 +34,7 @@ func (f fixture) openDM(as string, with ...string) (chat.OpenDirectMessageResult
 // TestDirectMessageIsReusedForTheSameSet opens the same conversation from
 // either side and in any order, and a different one for a different set.
 func TestDirectMessageIsReusedForTheSameSet(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.dm(t, "bob", "carol")
 	if !first.Created || first.Channel.Kind != chat.KindDirect || first.Channel.Name != "" ||
@@ -74,6 +75,7 @@ func TestDirectMessageIsReusedForTheSameSet(t *testing.T) {
 // TestDirectMessageRefusesBadSets turns away an empty set, the caller alone,
 // a missing account and too many people.
 func TestDirectMessageRefusesBadSets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if _, err := f.openDM("bob"); !errors.Is(err, chat.ErrDirectMessageMembers) {
 		t.Errorf("no one = %v, want ErrDirectMessageMembers", err)
@@ -101,6 +103,7 @@ func TestDirectMessageRefusesBadSets(t *testing.T) {
 // has to a channel and finds no trace of a direct message they are not in
 // (#2423).
 func TestDirectMessageIsHiddenFromANonMemberAdmin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	heard, stop := f.bus.Subscribe("test")
 	defer stop()
@@ -157,6 +160,7 @@ func TestDirectMessageIsHiddenFromANonMemberAdmin(t *testing.T) {
 // TestDirectMessageKeepsItsPeople refuses every change to a direct
 // message's name or members to the people in it, an admin among them.
 func TestDirectMessageKeepsItsPeople(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	dm := f.dm(t, "admin", "bob").Channel
 	ctx := context.Background()
@@ -185,6 +189,7 @@ func TestDirectMessageKeepsItsPeople(t *testing.T) {
 // TestDirectMessageOutlivesADeletedAccount keeps the conversation for the
 // people left in it, and a new one between them is a fresh start.
 func TestDirectMessageOutlivesADeletedAccount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	group := f.dm(t, "bob", "carol", "dave").Channel
 	pair := f.dm(t, "bob", "carol").Channel
@@ -205,6 +210,7 @@ const directMessageRaceRounds = 50
 // TestDirectMessage_OpensOnceUnderConcurrentRequests has both people open a
 // conversation at the same moment: they land in one.
 func TestDirectMessage_OpensOnceUnderConcurrentRequests(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	pairs := [][2]string{{"bob", "carol"}, {"carol", "dave"}, {"dave", "bob"}}
 	for round := range directMessageRaceRounds {
@@ -244,6 +250,7 @@ func TestDirectMessage_OpensOnceUnderConcurrentRequests(t *testing.T) {
 // edit in it or say they are typing, and hears neither the edit nor the
 // typing of its members.
 func TestDirectMessageEditAndTypingSkipANonMemberAdmin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol")
 	dm := f.dm(t, "bob", "carol").Channel
@@ -308,6 +315,7 @@ func TestDirectMessageEditAndTypingSkipANonMemberAdmin(t *testing.T) {
 // refuses a fork that drops someone or comes from a conversation the caller
 // isn't in (#2423).
 func TestDirectMessageForkIsMarked(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	pair := f.dm(t, "bob", "carol").Channel
 	fork := func(as string, from int64, with ...string) (chat.OpenDirectMessageResult, error) {

@@ -16,6 +16,7 @@ import (
 )
 
 func TestAttachmentSweepRemovesExpiredUnboundFiles(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	dir := t.TempDir()
 	channel := f.create(t, "bob", "drops")
@@ -58,6 +59,7 @@ func TestAttachmentSweepRemovesExpiredUnboundFiles(t *testing.T) {
 }
 
 func TestAttachment_PutGetAndDelete(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	var listed chat.ListChannelsResult
@@ -152,6 +154,7 @@ func messageWithAttachments(fill byte, n int, ids []string) string {
 // TestAttachment_BindAndDelete binds an uploaded file to a message, lets
 // another reader fetch it, and removes the file when the message is deleted.
 func TestAttachment_BindAndDelete(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	roomID, room := roomWithKey(t, h)
@@ -212,6 +215,7 @@ func TestAttachment_BindAndDelete(t *testing.T) {
 // of cross-channel attachment binding, and denial after member removal and
 // channel key rotation (#3480).
 func TestAttachment_AccessControlRotationCrossChannelAndRetry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	roomID, room := roomWithKey(t, h)

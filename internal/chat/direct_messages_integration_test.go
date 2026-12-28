@@ -11,6 +11,7 @@ import (
 // TestDirectMessageRoutes opens a direct message over HTTP, reuses it, and
 // keeps it from an admin outside it on every channel route (#2423).
 func TestDirectMessageRoutes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	body := `{"userIds":[` + strconv.FormatInt(h.users["carol"], 10) + `]}`
 	status, created := h.do(t, http.MethodPost, "/chat/dms", "bob", body)
@@ -63,6 +64,7 @@ func TestDirectMessageRoutes(t *testing.T) {
 // TestDirectMessageForkRoute adds someone to a direct message over HTTP: a
 // new conversation marked forked, and a 404 from one the caller isn't in.
 func TestDirectMessageForkRoute(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := func(name string) string { return strconv.FormatInt(h.users[name], 10) }
 	_, pair := h.do(t, http.MethodPost, "/chat/dms", "bob", `{"userIds":[`+id("carol")+`]}`)

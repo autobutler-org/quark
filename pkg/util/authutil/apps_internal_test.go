@@ -49,6 +49,7 @@ func (s *stubLandingAppQuerier) SetUserPinnedApps(_ context.Context, arg db.SetU
 }
 
 func TestSetUserLandingAppTx(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	strPtr := func(s string) *string { return &s }
 
@@ -129,6 +130,7 @@ func TestSetUserLandingAppTx(t *testing.T) {
 }
 
 func TestSetUserAppPrefsTx(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	strPtr := func(s string) *string { return &s }
 

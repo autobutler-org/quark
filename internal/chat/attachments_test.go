@@ -14,6 +14,7 @@ import (
 )
 
 func TestAttachmentPathRejectsTraversal(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, id := range []string{"", "..", "../" + strings.Repeat("a", 61), strings.Repeat("A", 64), strings.Repeat("a", 63), strings.Repeat("g", 64)} {
 		if _, err := AttachmentPath(dir, 1, id); !errors.Is(err, ErrInvalidAttachment) {
@@ -69,6 +70,7 @@ func TestWriteAttachmentWithoutHardLinks(t *testing.T) {
 // mid-stream leaves no partial or temporary file on disk and lets a retry write
 // the full body cleanly (#3480).
 func TestWriteAttachmentInterruptedLeavesNoFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path, err := AttachmentPath(dir, 1, strings.Repeat("cd", 32))
 	if err != nil {

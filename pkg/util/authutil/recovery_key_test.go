@@ -36,6 +36,7 @@ func setupWithKeys(t *testing.T) *db.DatabaseSqlc {
 // TestCheckRecovery_Keys pins which key recovers which account: only the
 // stored key, and nothing for an account that has none.
 func TestCheckRecovery_Keys(t *testing.T) {
+	t.Parallel()
 	queries := setupWithKeys(t).Queries
 	addLegacy(t, queries)
 	if row := userRow(t, queries, "ada"); row.RecoveryPhraseHash != "" || row.RecoveryKeyHash == "" {
@@ -65,6 +66,7 @@ func TestCheckRecovery_Keys(t *testing.T) {
 // recovery key yet (#2430): it recovers "old", and nothing for an account that
 // has a key, even one that still holds a phrase hash.
 func TestCheckRecovery_Phrase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := setupWithKeys(t).Queries
 	addLegacy(t, queries)
@@ -104,6 +106,7 @@ func TestCheckRecovery_Phrase(t *testing.T) {
 // both raw-secret hashes are cleared, and the phrase never recovers again. A
 // phrase without both new keys is an old app's recovery.
 func TestRecover_LegacyPhrase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupAda(t)
 	queries := database.Queries
@@ -149,6 +152,7 @@ func TestRecover_LegacyPhrase(t *testing.T) {
 // does at a sign-in that reads legacyRecovery. It needs the auth salt, refuses
 // a malformed key, and rolls back with AfterSet.
 func TestSetRecoveryKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupAda(t)
 	queries := database.Queries
@@ -197,6 +201,7 @@ func TestSetRecoveryKey(t *testing.T) {
 // TestNewAccount_RecoveryKey covers the recovery credential a new account
 // starts with: the key it was sent, or none, and never a phrase.
 func TestNewAccount_RecoveryKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupWithKeys(t)
 	if _, err := authutil.RequestAccount(ctx, database, authutil.RequestAccountParams{
@@ -231,6 +236,7 @@ func TestNewAccount_RecoveryKey(t *testing.T) {
 // TestConfirmRecoveryKey verifies an account's current recovery key without
 // replacing it, running AfterConfirm atomically only when it matches (#3530).
 func TestConfirmRecoveryKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupWithKeys(t)
 	queries := database.Queries
@@ -307,6 +313,7 @@ func TestConfirmRecoveryKey(t *testing.T) {
 // of range is refused, and GetAuthStatus calls an account short below
 // RecoveryPhraseWords or with no count, and never one with no key.
 func TestRecoveryPhraseWords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := newTestDB(t)
 	queries := database.Queries
@@ -392,6 +399,7 @@ func TestRecoveryPhraseWords(t *testing.T) {
 // TestIsShortRecoveryPhrase pins the rule GetAuthStatus and GET /admin/users
 // share (#3183).
 func TestIsShortRecoveryPhrase(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		hasKey bool
 		words  int64
@@ -416,6 +424,7 @@ func TestIsShortRecoveryPhrase(t *testing.T) {
 // 256, overstating a 6-word phrase by about a bit (#2153), and a duplicate
 // would quietly cost more.
 func TestWordlist(t *testing.T) {
+	t.Parallel()
 	if got := len(authutil.Wordlist); got != 256 {
 		t.Fatalf("wordlist has %d words, want 256", got)
 	}
@@ -438,6 +447,7 @@ func TestWordlist(t *testing.T) {
 // letters identify a word, so no two words differ only in their endings and
 // a phrase copied down by hand cannot be read as a different one (#2783).
 func TestWordlist_Unambiguous(t *testing.T) {
+	t.Parallel()
 	seen := make(map[string]string, len(authutil.Wordlist))
 	for _, w := range authutil.Wordlist {
 		prefix := w[:min(len(w), 4)]

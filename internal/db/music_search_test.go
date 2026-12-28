@@ -7,6 +7,7 @@ import (
 )
 
 func TestBuildPostgresMusicQuery(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		raw          string

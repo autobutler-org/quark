@@ -78,6 +78,7 @@ func (f fixture) readMarkerEvents(events <-chan eventbus.Event) []eventbus.ChatR
 // TestUnreadCounts counts what someone else wrote after the marker and nobody
 // deleted, per account.
 func TestUnreadCounts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	other := f.keyedOther(t)
@@ -150,6 +151,7 @@ func (f fixture) keyedOther(t *testing.T) int64 {
 // mark the channel read and count nothing in it, a message from another
 // channel moves nothing, and losing read_messages zeroes the count.
 func TestReadMarkersRespectPermissions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	other := f.keyedOther(t)
@@ -194,6 +196,7 @@ func TestReadMarkersRespectPermissions(t *testing.T) {
 // session that missed chat_read_marker_changed reads lastReadMessageId there.
 // It is the account's own, 0 before any read, and 0 without read_messages.
 func TestListedReadMarker(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	ids := f.postN(t, "bob", room, 'a', 3)
