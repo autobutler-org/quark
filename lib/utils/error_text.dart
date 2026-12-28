@@ -1770,6 +1770,19 @@ abstract final class Errors {
   static const String voiceMessageEmpty =
       'Nothing was recorded, so there is nothing to send. Try again.';
 
+  /// None of the voice messages picked could go into one file (#5839).
+  static const String voiceMessagesNoneJoined =
+      'None of these voice messages can be joined into one file. Save them '
+      'from their own menus.';
+
+  /// What saving [total] voice messages as one file came to, when only
+  /// [saved] of them could be joined (#5839).
+  static String voiceMessagesLeftOut({required int saved, required int total}) {
+    final left = total - saved;
+    return 'Saved $saved of $total. '
+        '${left == 1 ? '1 was recorded in another format. Save it from its own menu.' : '$left were recorded in another format. Save those from their own menus.'}';
+  }
+
   /// A PowerPoint file the Quark could not read: damaged, not really a
   /// PowerPoint file, or past the import's size limits (#1171).
   static const String unreadablePowerPoint =

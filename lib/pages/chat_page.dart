@@ -22,6 +22,7 @@ import 'package:quark/models/photo_album.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
+import 'package:quark/controllers/chat_voice_range_controller.dart';
 import 'package:quark/controllers/chat_voice_recorder_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/models/chat_voice_track.dart';
@@ -138,6 +139,9 @@ import 'package:url_launcher/url_launcher.dart';
 /// phone goes to the photo library, and anything else through the save
 /// dialog. Saving to my files asks for a folder and uploads the plaintext
 /// there under the file's name, beside a file that already has that name.
+/// "Save voice messages from here…" picks a range of them and saves it as one
+/// audio file (#5839), with a [ChatVoiceRangeController]; leaving the channel
+/// stops it.
 ///
 /// The poll button beside the composer opens a form for a poll (#3894). A
 /// holder of `add_reactions` answers one, and its author closes it. Each
@@ -183,6 +187,7 @@ class ChatPage extends StatefulWidget {
     this.listAlbumsForResources,
     this.createAdminController,
     this.voiceRecorder,
+    this.voiceRange,
     this.voicePlayer,
     super.key,
   });
@@ -237,6 +242,10 @@ class ChatPage extends StatefulWidget {
   @visibleForTesting
   final ChatVoiceRecorderController? voiceRecorder;
 
+  /// The range of voice messages to save (#5839) to use instead of one that
+  /// saves for real. The page disposes it.
+  final ChatVoiceRangeController? voiceRange;
+
   /// The voice message player to use instead of
   /// [ChatVoicePlayerController.instance]; tests pass their own.
   final ChatVoicePlayerController? voicePlayer;
@@ -289,6 +298,12 @@ class _ChatPageState extends State<ChatPage>
   late final _voicePlayer =
       widget.voicePlayer ?? ChatVoicePlayerController.instance;
   late final StreamSubscription<ChatVoiceTrack> _voiceOpened;
+
+  /// The voice messages being picked and saved as one file (#5839), and the
+  /// channel they are in.
+  late final ChatVoiceRangeController _voiceRange =
+      widget.voiceRange ?? ChatVoiceRangeController();
+  int? _voiceRangeChannelId;
 
   /// This account's saved messages (#3562), made when the list first opens
   /// and read afresh each time.
@@ -368,7 +383,10 @@ class _ChatPageState extends State<ChatPage>
             messageId: widget.messageId,
           );
           // Back on the list, which leaves the channel selected.
-          if (widget.channelId == null) unawaited(_recorder.finish());
+          if (widget.channelId == null) {
+            unawaited(_recorder.finish());
+            _voiceRange.close();
+          }
         }
       });
     }
@@ -379,6 +397,7 @@ class _ChatPageState extends State<ChatPage>
     // Keeps what is being recorded, so before the controller goes.
     _recorder.dispose();
     unawaited(_voiceOpened.cancel());
+    _voiceRange.dispose();
     _controller
       ..removeListener(_followController)
       ..dispose();
@@ -406,6 +425,7 @@ class _ChatPageState extends State<ChatPage>
   void _followController() {
     _syncViewing();
     _keepRecording();
+    _followVoiceRange();
     // Moving the URL would close the file open over the page (#5728).
     if (isCovered) return;
     bool behind() {
@@ -438,6 +458,18 @@ class _ChatPageState extends State<ChatPage>
         (c.editingMessageId == null || c.isEditingInBranch) &&
         (c.editingOutboxId == null || c.isEditingOutboxInBranch) &&
         c.replyingTo == null;
+  }
+
+  /// Keeps the range of voice messages current, and lets go of it when its
+  /// channel is left or chat locks.
+  void _followVoiceRange() {
+    if (!_voiceRange.isOpen) return;
+    if (_controller.isLocked ||
+        _controller.selectedChannel?.id != _voiceRangeChannelId) {
+      _voiceRange.close();
+    } else {
+      _voiceRange.follow(_controller.heldVoiceMessages);
+    }
   }
 
   /// Keeps a recording the composer has no place for any more.
@@ -951,10 +983,11 @@ class _ChatPageState extends State<ChatPage>
     showMessage(context, Errors.message(error, 'send the voice message'));
   }
 
-  /// The player of voice message [item] in the thread.
+  /// The player of voice message [item] in the thread, or what picks it while
+  /// a range is picked.
   Widget _voiceMessage(BuildContext context, ChatAttachmentItem item) =>
       ListenableBuilder(
-        listenable: _voicePlayer,
+        listenable: Listenable.merge([_voicePlayer, _voiceRange]),
         builder: (context, _) => QuarkVoiceMessage(
           id: item.id,
           voice: item.voice!,
@@ -963,8 +996,50 @@ class _ChatPageState extends State<ChatPage>
           isLoading: _voicePlayer.isLoading(item.id),
           onTogglePlay: () => unawaited(_toggleVoice(item)),
           onSeek: (position) => _voicePlayer.seek(item.id, position),
+          onPick: _voiceRange.isOpen && !_voiceRange.isSaving
+              ? () => _voiceRange.pick(item.id)
+              : null,
+          isPicked: _voiceRange.contains(item.id),
         ),
       );
+
+  /// Picks the voice messages from message [id] to the latest.
+  void _pickVoicesFrom(String id) {
+    final messageId = int.tryParse(id);
+    if (messageId == null) return;
+    _voiceRangeChannelId = _controller.selectedChannel?.id;
+    _voiceRange.start(messageId, _controller.heldVoiceMessages);
+  }
+
+  /// Runs [save] on the range picked, and says what came of it. The range
+  /// stays picked after a cancel or a failure.
+  Future<void> _saveVoices(Future<SavedVoiceRange?> Function() save) async {
+    try {
+      final result = await save();
+      if (result == null || !mounted) return;
+      _voiceRange.close();
+      showMessage(
+        context,
+        result.saved == result.total
+            ? 'Saved'
+            : Errors.voiceMessagesLeftOut(
+                saved: result.saved,
+                total: result.total,
+              ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showMessage(context, Errors.message(error, 'save the voice messages'));
+    }
+  }
+
+  Future<void> _saveVoicesToFiles() async {
+    final open = _controller.filePlaintextOpener;
+    final folder = await showChatSaveFolderPicker(context);
+    // The channel may have been left under the picker.
+    if (folder == null || !mounted || !_voiceRange.isOpen) return;
+    await _saveVoices(() => _voiceRange.saveToFolder(open, folder));
+  }
 
   /// Plays or pauses voice message [item]. What is being recorded would pick
   /// it up, so that ends, and waits in the composer.
@@ -2245,6 +2320,7 @@ class _ChatPageState extends State<ChatPage>
                                           : null,
                                       thumbnailBuilder: _attachmentPicture,
                                       voiceBuilder: _voiceMessage,
+                                      onSaveVoicesFrom: _pickVoicesFrom,
                                       avatarBuilder: _messageAvatar,
                                     ),
                             ),
@@ -2293,6 +2369,33 @@ class _ChatPageState extends State<ChatPage>
                                 onDiscard: () => c.discard(item.id),
                               ),
                             QuarkTypingIndicator(names: c.typingNames),
+                            ListenableBuilder(
+                              listenable: _voiceRange,
+                              builder: (context, _) => !_voiceRange.isOpen
+                                  ? const SizedBox.shrink()
+                                  : QuarkVoiceRangeBar(
+                                      count: _voiceRange.range.length,
+                                      duration: _voiceRange.duration,
+                                      isSaving: _voiceRange.isSaving,
+                                      progress: _voiceRange.progress,
+                                      onSaveToDevice: () => unawaited(
+                                        _saveVoices(
+                                          () => _voiceRange.saveToDevice(
+                                            c.filePlaintextOpener,
+                                          ),
+                                        ),
+                                      ),
+                                      onSaveToFiles: canSaveToFiles
+                                          ? () =>
+                                                unawaited(_saveVoicesToFiles())
+                                          : null,
+                                      onCancel: !_voiceRange.isSaving
+                                          ? _voiceRange.close
+                                          : _voiceRange.canCancel
+                                          ? _voiceRange.cancel
+                                          : null,
+                                    ),
+                            ),
                             if (branchSuggestion != null)
                               QuarkBranchSuggestionBar(
                                 householdEmoji: _emoji.emoji,

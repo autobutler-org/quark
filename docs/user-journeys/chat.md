@@ -2551,3 +2551,76 @@ and `cleo`, then a text message, then another voice message.
 
 - Playback stops, the bar goes away and the paused music doesn't pick up. No decrypted recording is left on the device.
 - Chat locking does the same.
+
+---
+
+### JN-CHAT-085: Save a range of voice messages as one audio file
+
+**Preconditions:** `bob` is signed in, and `general` holds several voice messages from `ada` and `bob` with other
+messages between them.
+
+**Steps:**
+
+1. Open the menu of an early voice message and choose **Save voice messages from here…**.
+2. Tap a later voice message.
+3. Tap **Save to device**, and pick a place if asked.
+4. Do steps 1 and 2 again, tap **Save to my files**, and pick a folder.
+
+**Expected result:**
+
+- In step 1 a bar over the message field shows the range, from that message to the latest: "14 voice messages, 1 h
+  5 min". The voice messages in it are outlined in the primary color, and tapping one picks it instead of playing it.
+- Step 2 ends the range there, and the count and length follow. Tapping one before the first runs the range back to it.
+- In steps 3 and 4 the bar shows how far it is, then the app says "Saved" and the bar closes.
+- The file is called `Voice messages 2026-12-12 to 2026-12-14.m4a`, with one date when all are from one day. It plays
+  every voice message in the range, everyone's, in the order of the thread, at the quality they were recorded in.
+
+**Notes:**
+
+- A voice message that arrives while the range runs to the latest joins it. One that is deleted leaves it.
+- Only voice messages the app has loaded can be picked: scroll back for older ones.
+- Opening another channel, locking chat or leaving Chat stops the save and closes the bar.
+- Keys: `message_save_voices_<id>`, `voice_message_pick_<id>`, `voice_range`, `voice_range_device`,
+  `voice_range_files`, `voice_range_progress`, `voice_range_cancel`.
+
+---
+
+### JN-CHAT-086: Save a range with a voice message in another format
+
+**Preconditions:** As JN-CHAT-085, and two of the voice messages were recorded in Firefox, which records WAV.
+
+**Steps:**
+
+1. Save a range of 14 with those two in it.
+2. Save a range of only those two.
+
+**Expected result:**
+
+- Step 1 saves the other 12 as one file, and the app says "Saved 12 of 14. 2 were recorded in another format. Save
+  those from their own menus."
+- Step 2 saves nothing, and the app says none of them can be joined. The range stays picked.
+
+**Notes:**
+
+- Voice messages with different sample rates can't share a file either. The largest group that match is saved.
+
+---
+
+### JN-CHAT-087: Cancel saving a range of voice messages
+
+**Preconditions:** As JN-CHAT-085, with a range long enough to take a few seconds.
+
+**Steps:**
+
+1. Tap **Save to device**, then **Cancel** while it runs.
+2. Tap **Save to my files**, pick a folder, then **Cancel** while it runs.
+3. Tap **Cancel** again.
+
+**Expected result:**
+
+- Steps 1 and 2 stop at once and the range stays picked. No file is left where it was going, or in temporary storage.
+- Step 3 closes the bar.
+
+**Notes:**
+
+- If the file reached the Quark just as **Cancel** was tapped, the app deletes it there, so it can be in Trash.

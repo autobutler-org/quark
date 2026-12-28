@@ -53,7 +53,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 ///
 /// A text message's actions are "Copy text" with [onCopy], "Reply" with
 /// [onReply], "Forward" with [onForward], "Save to device" and "Save to my
-/// files" for a photo or a video, "Save message" with [onToggleSaved]
+/// files" for a photo or a video, "Save voice messages from here…" for a
+/// voice message with [onSaveVoicesFrom], "Save message" with [onToggleSaved]
 /// ("Remove from saved" once [ChatMessageItem.isSaved]), "Pin message" with
 /// [onTogglePinned] ("Unpin message" once [ChatMessageItem.isPinned]),
 /// "Remind me…" with [onRemind] ("Cancel reminder" once
@@ -113,7 +114,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// mentions the reader, `message_body_<id>` on a text message's body,
 /// `message_menu_<id>` on the menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`,
-/// `message_save_device_<id>`, `message_save_files_<id>`, `message_save_<id>`,
+/// `message_save_device_<id>`, `message_save_files_<id>`,
+/// `message_save_voices_<id>`, `message_save_<id>`,
 /// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
 /// `message_remind_<id>`, `message_start_branch_<id>`, `message_menu_react_<id>`, `message_edit_<id>`
 /// and `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
@@ -162,6 +164,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
     this.voiceBuilder,
+    this.onSaveVoicesFrom,
     this.mentionNames = const [],
     this.mentionLabels = const {},
     this.selfName,
@@ -285,6 +288,11 @@ class ChatMessageRow extends StatefulWidget {
   final Widget Function(BuildContext context, ChatAttachmentItem item)?
   voiceBuilder;
 
+  /// Starts picking the voice messages from this one on, to save as one file
+  /// (#5839). Null leaves "Save voice messages from here…" out of a voice
+  /// message's menu.
+  final VoidCallback? onSaveVoicesFrom;
+
   /// The names an `@mention` in the message can resolve to. Empty draws none.
   final List<String> mentionNames;
 
@@ -324,6 +332,10 @@ class ChatMessageRow extends StatefulWidget {
       ? message.attachments
       : const [];
 
+  /// Whether this is a voice message.
+  bool get _isVoice =>
+      message.attachments.any((a) => a.kind == ChatAttachmentKind.voice);
+
   /// The actions of a text message, as menu entries; empty for anything
   /// else. The save actions are for [saving], or for every attachment when
   /// it is null. [reactionMenuAt] is where "Add reaction" opens its emoji, read
@@ -339,6 +351,7 @@ class ChatMessageRow extends StatefulWidget {
     final saved = saving == null ? _savedFromMenu : [saving];
     final onSaveToDevice = onSaveAttachmentsToDevice;
     final onSaveToFiles = onSaveAttachmentsToFiles;
+    final onSaveVoicesFrom = this.onSaveVoicesFrom;
     final onCopy = this.onCopy;
     final onReply = this.onReply;
     final onForward = this.onForward;
@@ -386,6 +399,14 @@ class ChatMessageRow extends StatefulWidget {
           label: 'Save to my files',
           icon: QuarkIcons.folder,
           onSelected: () => onSaveToFiles(saved),
+        ),
+      if (onSaveVoicesFrom != null && _isVoice)
+        QuarkMenuEntry(
+          key: ValueKey('message_save_voices_${message.id}'),
+          label: 'Save voice messages from here…',
+          tooltip: 'Save several voice messages as one audio file',
+          icon: QuarkIcons.download_outlined,
+          onSelected: onSaveVoicesFrom,
         ),
       if (onToggleSaved != null)
         QuarkMenuEntry(
@@ -610,6 +631,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             onReact != null ||
             onEdit != null ||
             onDelete != null ||
+            (widget.onSaveVoicesFrom != null && widget._isVoice) ||
             ((widget.onSaveAttachmentsToDevice != null ||
                     widget.onSaveAttachmentsToFiles != null) &&
                 widget._savedFromMenu.isNotEmpty));

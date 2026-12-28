@@ -29,6 +29,17 @@ class ChatVoiceItem {
         : '${d.inMinutes}:$seconds';
   }
 
+  /// [d] in short, for the length of several together: `42 s`, `5 min`,
+  /// `1 h 5 min`.
+  static String brief(Duration d) {
+    if (d.inMinutes == 0) return '${d.inSeconds} s';
+    final minutes = d.inMinutes % 60;
+    return [
+      if (d.inHours > 0) '${d.inHours} h',
+      if (minutes > 0) '$minutes min',
+    ].join(' ');
+  }
+
   /// [d] as a screen reader says it: `1 minute 5 seconds`.
   static String spoken(Duration d) {
     String unit(int n, String name) => '$n $name${n == 1 ? '' : 's'}';

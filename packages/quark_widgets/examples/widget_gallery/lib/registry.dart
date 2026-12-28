@@ -9645,6 +9645,7 @@ final List<GalleryEntry> registry = [
         onSaveAttachmentsToFiles: (id, items) => log(
           'QuarkMessageList.onSaveAttachmentsToFiles($id, ${items.length})',
         ),
+        onSaveVoicesFrom: (id) => log('QuarkMessageList.onSaveVoicesFrom($id)'),
         thumbnailBuilder: (context, item) => ColoredBox(
           color: QuarkTokens.of(context).primary,
           child: const SizedBox(width: 120, height: 80),
@@ -9944,9 +9945,43 @@ final List<GalleryEntry> registry = [
               onTogglePlay: () => log('QuarkVoiceMessage.onTogglePlay($id)'),
               onSeek: (to) => log('QuarkVoiceMessage.onSeek($id, $to)'),
             ),
+          for (final (id, isPicked) in const [('in', true), ('out', false)])
+            QuarkVoiceMessage(
+              id: id,
+              voice: voice,
+              onTogglePlay: () => log('QuarkVoiceMessage.onTogglePlay($id)'),
+              onSeek: (to) => log('QuarkVoiceMessage.onSeek($id, $to)'),
+              onPick: () => log('QuarkVoiceMessage.onPick($id)'),
+              isPicked: isPicked,
+            ),
         ],
       );
     },
+  ),
+  GalleryEntry(
+    name: 'QuarkVoiceRangeBar',
+    group: 'Chat',
+    build: (context, log) => Column(
+      spacing: 16,
+      children: [
+        for (final (isSaving, progress) in const [
+          (false, null),
+          (true, 0.4),
+          (true, null),
+        ])
+          QuarkVoiceRangeBar(
+            count: 14,
+            duration: const Duration(hours: 1, minutes: 5),
+            isSaving: isSaving,
+            progress: progress,
+            onSaveToDevice: () => log('QuarkVoiceRangeBar.onSaveToDevice'),
+            onSaveToFiles: () => log('QuarkVoiceRangeBar.onSaveToFiles'),
+            onCancel: isSaving && progress == null
+                ? null
+                : () => log('QuarkVoiceRangeBar.onCancel'),
+          ),
+      ],
+    ),
   ),
   GalleryEntry(
     name: 'QuarkMessageComposer',

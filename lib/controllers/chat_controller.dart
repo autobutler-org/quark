@@ -21,6 +21,7 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/chat_voice_range_controller.dart';
 import 'package:quark/controllers/chat_voice_recorder_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/chat_channel.dart';
@@ -2791,6 +2792,36 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       return Stream<List<int>>.error(StateError('no channel'));
     }
     return messages.openAttachmentPlaintext(attachmentId);
+  }
+
+  /// The voice messages the open channel's timeline holds, oldest first, and
+  /// the id of the oldest message of any kind it holds, for
+  /// [ChatVoiceRangeController].
+  HeldVoiceMessages get heldVoiceMessages {
+    final messages = [...?_messages?.entries.whereType<ChatTimelineMessage>()];
+    return (
+      oldestId: messages.isEmpty
+          ? null
+          : messages.map((entry) => entry.message.id).reduce(min),
+      messages: [
+        for (final entry in messages)
+          for (final file in entry.attachments)
+            if (file.voice != null)
+              (
+                messageId: entry.message.id,
+                sentAt: entry.createdAt,
+                file: file,
+              ),
+      ],
+    );
+  }
+
+  /// What decrypts a file of the open channel, for as long as chat stays
+  /// unlocked, whatever is open by then. Throws when no channel is open.
+  Stream<List<int>> Function(ChatOpenAttachment file) get filePlaintextOpener {
+    final messages = _messages;
+    if (messages == null) throw StateError('no channel');
+    return messages.openFilePlaintext;
   }
 
   /// Voice message [attachmentId] on the open channel and the ones played

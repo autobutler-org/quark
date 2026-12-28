@@ -1110,19 +1110,24 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     return base;
   }
 
-  /// Decrypts [attachmentId] one chunk at a time; see [openChatAttachment].
+  /// Decrypts [attachmentId] one chunk at a time; see [openFilePlaintext].
   Stream<List<int>> openAttachmentPlaintext(String attachmentId) {
     final described = _described(attachmentId);
     if (described == null) {
       return Stream.error(StateError('no attachment $attachmentId'));
     }
-    return openChatAttachment(
-      described,
-      channelId: channelId,
-      crypto: _crypto(),
-      getAttachment: _getAttachment,
-    );
+    return openFilePlaintext(described);
   }
+
+  /// Decrypts [file], from a message here that may have been let go of since,
+  /// one chunk at a time; see [openChatAttachment].
+  Stream<List<int>> openFilePlaintext(ChatOpenAttachment file) =>
+      openChatAttachment(
+        file,
+        channelId: channelId,
+        crypto: _crypto(),
+        getAttachment: _getAttachment,
+      );
 
   /// Voice message [attachmentId] and the ones that follow it with no other
   /// message in between, whoever sent them, in the order they play (#5838).

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
+import 'package:quark/services/chat_save_canceled.dart';
 import 'package:quark/services/file_save.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
@@ -28,10 +29,13 @@ Future<String?> saveChatAttachmentToDevicePlatform({
 /// is a resumable session, the same split the file browser uses for a local
 /// file. Either way a taken name is kept and this file lands beside it. The
 /// temporary file is removed when the upload finishes or fails.
+///
+/// [isCanceled] is asked before each request and after the last one.
 Future<void> uploadChatAttachmentToFolderPlatform({
   required Stream<List<int>> plaintext,
   required String folder,
   required String fileName,
+  required bool Function() isCanceled,
 }) => _withPlaintextFile(plaintext, fileName, (file) async {
   final rootDir = toRootDir(folder);
   final length = await file.length();
@@ -39,12 +43,13 @@ Future<void> uploadChatAttachmentToFolderPlatform({
     final source = await FileUploadChunkSource.open(file.path);
     if (source != null) {
       try {
-        await _uploadChunked(
+        final landed = await _uploadChunked(
           source: source,
           rootDir: rootDir,
           fileName: fileName,
+          isCanceled: isCanceled,
         );
-        return;
+        return await undoCanceledUpload([?landed], isCanceled);
       } finally {
         source.release();
       }
@@ -55,7 +60,11 @@ Future<void> uploadChatAttachmentToFolderPlatform({
     file.path,
     filename: fileName,
   );
-  await FilesService.uploadFilesFromFormData(rootDir, [part], keepBoth: true);
+  if (isCanceled()) throw const ChatSaveCanceled();
+  final landed = await FilesService.uploadFilesFromFormData(rootDir, [
+    part,
+  ], keepBoth: true);
+  await undoCanceledUpload(landed, isCanceled);
 });
 
 /// A name safe to put in a temporary directory. [fileName] is what the save
@@ -95,10 +104,13 @@ Future<T> _withPlaintextFile<T>(
   }
 }
 
-Future<void> _uploadChunked({
+/// Uploads [source] in chunks and returns where it landed, or null from a
+/// Quark that doesn't say.
+Future<String?> _uploadChunked({
   required UploadChunkSource source,
   required String rootDir,
   required String fileName,
+  required bool Function() isCanceled,
 }) async {
   final client = ResumableUploadService.instance;
   final total = source.size;
@@ -112,6 +124,7 @@ Future<void> _uploadChunked({
   var stalled = 0;
   try {
     while (offset < total) {
+      if (isCanceled()) throw const ChatSaveCanceled();
       final end = math.min(offset + UploadConfig.chunkSizeBytes, total);
       final outcome = await client.putChunk(
         sessionId: session.sessionId,
@@ -121,8 +134,12 @@ Future<void> _uploadChunked({
         totalSize: total,
       );
       switch (outcome) {
-        case ChunkAccepted(offset: final committed, complete: final complete):
-          if (complete) return;
+        case ChunkAccepted(
+          offset: final committed,
+          complete: final complete,
+          :final path,
+        ):
+          if (complete) return path;
           stalled = _countStall(stalled, committed, offset, fileName);
           offset = committed;
         case ChunkOffsetMismatch(offset: final committed):
