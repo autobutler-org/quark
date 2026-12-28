@@ -1338,10 +1338,12 @@ func TestUploadWithThumbnails(t *testing.T) {
 // its thumbnail (#4470). A photo the device decodes takes none.
 func TestUploadWithPreviews(t *testing.T) {
 	t.Parallel()
+	// A folder of its own: the tests share one thumbnail cache, and
+	// TestUploadWithThumbnails uploads the same names to album (#5868).
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
-			code := uploadParts(t, env.engine, env.target.on("/api/v1/files/upload/album"),
+			code := uploadParts(t, env.engine, env.target.on("/api/v1/files/upload/previewed"),
 				uploadPart{"files", "clip.mov", []byte("video")},
 				uploadPart{"thumbnail", "clip.mov", sidecarJPEG(t, 400, 225)},
 				uploadPart{"preview", "clip.mov", sidecarJPEG(t, 2048, 1152)},
@@ -1356,10 +1358,10 @@ func TestUploadWithPreviews(t *testing.T) {
 				t.Fatalf("upload = %d", code)
 			}
 			for rel, want := range map[string][2]bool{
-				"album/clip.mov":   {true, true},
-				"album/photo.heic": {false, true},
-				"album/big.heic":   {false, false},
-				"album/plain.jpg":  {false, false},
+				"previewed/clip.mov":   {true, true},
+				"previewed/photo.heic": {false, true},
+				"previewed/big.heic":   {false, false},
+				"previewed/plain.jpg":  {false, false},
 			} {
 				if got := env.hasThumbnail(t, rel); got != want[0] {
 					t.Errorf("%s thumbnail stored = %v, want %v", rel, got, want[0])
