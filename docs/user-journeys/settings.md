@@ -203,6 +203,9 @@ The admin-only sections under **This Quark** that this file covers:
 
 - Update process begins with a progress indicator.
 - On completion, the installed version reflects the new version.
+- An app newer than its Quark can't use it when the Quark is older than v0.75.0, at home or away. Every page then says
+  that the Quark needs an update and that an admin can do it from a web browser (`quark_too_old_banner`), not that the
+  Quark is out of reach. It goes away once the Quark is updated (#5792).
 
 ---
 

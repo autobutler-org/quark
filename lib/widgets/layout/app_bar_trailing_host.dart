@@ -173,7 +173,8 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
         final onDevice = _onDevice;
         final paused = onDevice && connection.remoteAccessPaused;
         QuarkPageScaffold.pauseBanner = (context) =>
-            onDevice && RemoteAccessBanner.isNeeded(connection)
+            (onDevice || connection.quarkTooOld) &&
+                RemoteAccessBanner.isNeeded(connection)
             ? RemoteAccessBanner(controller: connection)
             : null;
         QuarkDisconnectedView.turnOnRemoteAccess = paused
@@ -181,6 +182,7 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
             : null;
         QuarkDisconnectedView.reason = quarkUnreachableReason(
           onDevice: onDevice,
+          tooOld: connection.quarkTooOld,
           paused: connection.remoteAccessPaused,
           phone: connection.phoneRemoteAccess,
           quark: connection.quarkStatus,
@@ -200,7 +202,9 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
                 phoneStatus: onDevice
                     ? connection.phoneRemoteAccessDetail
                     : null,
-                offlineReason: onDevice ? connection.offlineReason : null,
+                offlineReason: onDevice || connection.quarkTooOld
+                    ? connection.offlineReason
+                    : null,
                 onPause: onDevice ? connection.pause : null,
                 onResume: onDevice ? connection.resumeRemoteAccess : null,
                 onNavigate: widget.onNavigate,
@@ -242,7 +246,8 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
 }
 
 /// Which away-screen reason a phone already knows, or null when this device
-/// is not a phone.
+/// is not a phone. A Quark that is [tooOld] for the app is the reason on any
+/// device.
 ///
 /// A browser cannot use remote access, so it keeps the checklist. A phone
 /// never does (#3881): a page can fail while the connection still reads
@@ -258,8 +263,10 @@ QuarkUnreachableReason? quarkUnreachableReason({
   required bool onDevice,
   required bool paused,
   required PhoneRemoteAccess phone,
+  bool tooOld = false,
   RemoteAccessStatus? quark,
 }) {
+  if (tooOld) return QuarkUnreachableReason.needsUpdate;
   if (!onDevice) return null;
   if (paused) return QuarkUnreachableReason.paused;
   if (quark != null && !quark.enabled) {

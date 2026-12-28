@@ -412,6 +412,12 @@ const List<(QuarkUnreachableReason, String, String)> _phoneReasons = [
         "We'll reconnect by ourselves.",
   ),
   (
+    QuarkUnreachableReason.needsUpdate,
+    'Your Quark needs an update.',
+    "It's too old for this app. At home, an admin can open your Quark in a "
+        'web browser and update it in Settings.',
+  ),
+  (
     QuarkUnreachableReason.noInternet,
     'No internet on this phone.',
     "Quark will reconnect as soon as you're back online.",

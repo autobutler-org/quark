@@ -11,11 +11,15 @@ class _FakeConnection extends ConnectionController {
 
   bool ready = false;
   bool unreachable = false;
+  bool tooOld = false;
   String? failure;
   int updates = 0;
 
   @override
   bool get remoteAccessUpdateReady => ready;
+
+  @override
+  bool get quarkTooOld => tooOld;
 
   @override
   bool get connectionServiceUnreachable => unreachable;
@@ -71,6 +75,14 @@ void main() {
       await pump(tester, size, (c) => c.unreachable = true);
       expect(tester.takeException(), isNull);
       expect(find.text(Errors.connectionServiceUnreachable), findsOneWidget);
+    });
+
+    testWidgets('says a Quark too old for the app needs an update '
+        '(${size.width})', (tester) async {
+      final connection = await pump(tester, size, (c) => c.tooOld = true);
+      expect(tester.takeException(), isNull);
+      expect(RemoteAccessBanner.isNeeded(connection), isTrue);
+      expect(find.text(Errors.quarkTooOldForApp), findsOneWidget);
     });
   }
 
