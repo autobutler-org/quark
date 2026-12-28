@@ -61,3 +61,5 @@
 23 quark_widgets 17
 22 quark_widgets 11
 15 quark_widgets 7
+# The last shard of quark_widgets also runs the packages without shards.
+217 quark_widgets last

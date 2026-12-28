@@ -92,6 +92,7 @@ shard_entries() {
         -v seed="${FRONTEND_TEST_SEED:-0}" '
         function deal(turn, i, slowest, least) {
             for (i = 0; i < entries; i++) if (!(i in weight)) weight[i] = known ? sum / known : 1
+            load[total - 1] = extra
             for (turn = 0; turn < entries; turn++) {
                 slowest = -1
                 for (i = 0; i < entries; i++)
@@ -107,6 +108,7 @@ shard_entries() {
             for (i = 32; i < 127; i++) code[sprintf("%c", i)] = i
         }
         NR == FNR {
+            if ($2 == suite && $3 == "last") { extra = $1; next }
             if ($2 == suite && $1 + 0 > 0) { weight[$3 + 0] = $1; sum += $1; known++ }
             next
         }
@@ -297,7 +299,7 @@ check_packages() {
     local workflow="$1"
 
     local legs targets
-    legs="$(grep -oE 'suite: test/unit/frontend/packages.*' "${workflow}" || true)"
+    legs="$(grep -oE '(suite|also): test/unit/frontend/packages.*' "${workflow}" || true)"
     targets="$(
         awk '/TOTAL_SHARDS=/ { print $2 }' <<<"${legs}" | sort -u
         awk '!/TOTAL_SHARDS=/ { print $2 }' <<<"${legs}"
