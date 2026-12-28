@@ -54,6 +54,9 @@ class InlineVideoPlayer extends StatelessWidget {
   /// Passed to [VideoSurfaceWithControls.pull].
   final ValueNotifier<PhotoPull>? pull;
 
+  /// Passed to [VideoSurfaceWithControls.onSmallWindow].
+  final VoidCallback? onSmallWindow;
+
   const InlineVideoPlayer({
     super.key,
     required this.controller,
@@ -75,6 +78,7 @@ class InlineVideoPlayer extends StatelessWidget {
     this.onCropChanged,
     this.onSwipeDown,
     this.pull,
+    this.onSmallWindow,
   });
 
   @override
@@ -102,6 +106,7 @@ class InlineVideoPlayer extends StatelessWidget {
         onCropChanged: onCropChanged,
         onSwipeDown: onSwipeDown,
         pull: pull,
+        onSmallWindow: onSmallWindow,
       ),
     );
   }

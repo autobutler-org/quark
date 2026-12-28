@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/video_session.dart';
 import 'package:quark/widgets/chat/chat_local_video_page.dart';
 import 'package:quark_widgets/quark_widgets.dart' show QuarkLoader;
 import 'package:video_player/video_player.dart';
@@ -43,12 +44,15 @@ void main() {
     navigator.currentState!.push(
       MaterialPageRoute<void>(
         builder: (_) => ChatLocalVideoPage(
-          name: 'clip.mp4',
+          session: VideoSession(
+            id: 'clip',
+            name: 'clip.mp4',
+            player: VideoPlayerController.networkUrl(
+              Uri.parse('http://quark.test/clip.mp4'),
+            ),
+          ),
           onSaveToDevice: onSaveToDevice,
           onSaveToFiles: onSaveToFiles,
-          open: () => VideoPlayerController.networkUrl(
-            Uri.parse('http://quark.test/clip.mp4'),
-          ),
         ),
       ),
     );

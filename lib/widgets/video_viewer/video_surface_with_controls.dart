@@ -93,6 +93,9 @@ class VideoSurfaceWithControls extends StatefulWidget {
   /// with; null when nothing outside this widget does.
   final ValueNotifier<PhotoPull>? pull;
 
+  /// Passed to [PlayerControls.onSmallWindow].
+  final VoidCallback? onSmallWindow;
+
   const VideoSurfaceWithControls({
     super.key,
     required this.controller,
@@ -116,6 +119,7 @@ class VideoSurfaceWithControls extends StatefulWidget {
     this.onCropChanged,
     this.onSwipeDown,
     this.pull,
+    this.onSmallWindow,
   });
 
   @override
@@ -392,6 +396,7 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
                         position: () => widget.controller.value.position,
                         onSeek: widget.controller.seekTo,
                       ),
+                onSmallWindow: widget.onSmallWindow,
                 isFullscreen: widget.isFullscreen,
                 onToggleFullscreen: () {
                   _onControlsInteraction();

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
@@ -28,6 +29,7 @@ class MusicPlayerBarHost extends StatelessWidget {
     required this.onOpen,
     required this.voice,
     required this.onOpenVoice,
+    required this.video,
     required this.child,
     super.key,
   });
@@ -43,6 +45,9 @@ class MusicPlayerBarHost extends StatelessWidget {
 
   /// Goes to a voice message in its channel.
   final ValueChanged<ChatVoiceTrack> onOpenVoice;
+
+  /// The app's video, whose small window [child] shows (#5840).
+  final VideoWindowController video;
 
   /// The app's pages.
   final Widget child;
@@ -107,7 +112,7 @@ class MusicPlayerBarHost extends StatelessWidget {
                 skipTraversal: true,
                 includeSemantics: false,
                 onKeyEvent: (pages, _) {
-                  _letTabLeave(pages, visible);
+                  _letTabLeave(pages, visible || video.windowed != null);
                   return KeyEventResult.ignored;
                 },
                 child: child,
@@ -127,9 +132,9 @@ class MusicPlayerBarHost extends StatelessWidget {
     },
   );
 
-  /// Lets Tab go on from the last control of the page to the bar while it is
-  /// [visible]. The navigator under [pages] otherwise keeps focus to itself,
-  /// and has no setting for it.
+  /// Lets Tab go on from the last control of the page to the bar, or a video's
+  /// small window, while one is [visible]. The navigator under [pages]
+  /// otherwise keeps focus to itself, and has no setting for it.
   static void _letTabLeave(FocusNode pages, bool visible) {
     final navigator = FocusManager.instance.primaryFocus?.ancestors
         .takeWhile((node) => node != pages)

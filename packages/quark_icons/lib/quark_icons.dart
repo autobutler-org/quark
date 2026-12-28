@@ -478,6 +478,15 @@ class QuarkIcons {
 
   static const IconData fullscreen = Icons.fullscreen;
   static const IconData fullscreen_exit = Icons.fullscreen_exit;
+
+  /// Shrinks a video into the small window that floats over the app (#5840).
+  static const IconData picture_in_picture = Icons.picture_in_picture_alt;
+
+  /// Takes the small window back to its full page (#5840).
+  static const IconData open_in_full = Icons.open_in_full;
+
+  /// Moves the small window to another corner (#5840).
+  static const IconData open_with = Icons.open_with;
   static const IconData zoom_in = Icons.zoom_in;
   static const IconData zoom_out = Icons.zoom_out;
   static const IconData fit_screen = Icons.fit_screen;

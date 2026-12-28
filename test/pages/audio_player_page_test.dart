@@ -9,6 +9,7 @@ import 'package:quark/controllers/audio_waveform_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/models/job.dart';
@@ -156,6 +157,7 @@ void main() {
           onOpen: (_) {},
           voice: ChatVoicePlayerController.instance,
           onOpenVoice: (_) {},
+          video: VideoWindowController.instance,
           child: child!,
         ),
         home: Builder(

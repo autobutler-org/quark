@@ -44,6 +44,7 @@ import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
 import 'package:quark/controllers/vault_autofill_save_controller.dart';
 import 'package:quark/controllers/vault_controller.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -67,6 +68,7 @@ import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
 import 'package:quark/widgets/layout/demo_mode_banner_host.dart';
 import 'package:quark/widgets/layout/dismiss_keyboard_on_tap_outside.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
+import 'package:quark/widgets/layout/small_video_host.dart';
 import 'package:quark/widgets/layout/startup_loader.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/probe_bootstrap.dart';
@@ -321,8 +323,8 @@ Future<void> _startServices() async {
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
-/// The app's root: the theme, the router, and the job announcements, jobs badge, notifications bell, connection indicator and
-/// mini music player that sit above every page.
+/// The app's root: the theme, the router, and the job announcements, jobs badge, notifications bell, connection indicator,
+/// mini music player and small video window that sit above every page.
 class QuarkApp extends StatelessWidget {
   const QuarkApp({super.key});
 
@@ -394,6 +396,7 @@ class QuarkApp extends StatelessWidget {
                           child: MusicPlayerBarHost(
                             player: MusicPlayerController.instance,
                             voice: ChatVoicePlayerController.instance,
+                            video: VideoWindowController.instance,
                             onOpenVoice: (message) {
                               router.go(
                                 AppRoutes.chatChannel(
@@ -422,7 +425,11 @@ class QuarkApp extends StatelessWidget {
                                       ),
                               );
                             },
-                            child: child ?? const SizedBox.shrink(),
+                            // A video's small window over every page (#5840).
+                            child: SmallVideoHost(
+                              video: VideoWindowController.instance,
+                              child: child ?? const SizedBox.shrink(),
+                            ),
                           ),
                         ),
                       ),
