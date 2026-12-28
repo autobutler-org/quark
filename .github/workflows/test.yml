@@ -375,22 +375,36 @@ jobs:
         include:
           - name: app 1/3
             suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=0
+            hooks: app
           - name: app 2/3
             suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=1
+            hooks: app
           - name: app 3/3
             suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=2
+            hooks: app
           - name: quark_widgets 1/2
             suite: test/unit/frontend/packages/quark_widgets TOTAL_SHARDS=2 SHARD_INDEX=0
           - name: quark_widgets 2/2
             suite: test/unit/frontend/packages/quark_widgets TOTAL_SHARDS=2 SHARD_INDEX=1
           - name: other packages
             suite: test/unit/frontend/packages/unsplit
+            hooks: packages
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # errand: remove on errand-arm-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
+      # Flutter runs the packages' build hooks before the first test, and two of them compile
+      # libsodium and the tailnet library from source. It skips a hook whose inputs have not
+      # changed. The packages leg needs fewer hooks and finishes first, so it has its own key
+      # (#5775).
+      - name: Cache the build hooks' output
+        if: matrix.hooks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .dart_tool/hooks_runner
+          key: build-hooks-${{ runner.os }}-${{ runner.arch }}-${{ matrix.hooks }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'packages/*/pubspec.yaml', 'packages/tailnet_flutter/go.*', 'packages/tailnet_flutter/cmd/**', 'packages/tailnet_flutter/hook/**') }}
       # The only generated file the tests need that is not in git. The rest takes Go and
       # Node, and check-frontend fails when a committed one is stale (#5756).
       - name: Get packages and generate the SBOM
