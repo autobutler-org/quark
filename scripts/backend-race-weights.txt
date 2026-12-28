@@ -2,14 +2,15 @@
 # 2026-12-28, four packages at a time on a GitHub-hosted runner. scripts/backend-race-shard.bash
 # balances the race shards with it. A package under 10 seconds, or missing here, counts as 5.
 # internal/photos is absent because its tests are split across every shard.
-116 internal/files
+# internal/files and internal/books are scaled to a race run with -short (#5832).
 101 internal/chat
 81 internal/db
+67 internal/files
 61 pkg/backup
-49 internal/books
 47 pkg/util/authutil
 43 internal/thumbnails
 37 internal/storage
+36 internal/books
 34 internal/server
 32 internal/calendar
 28 internal/albums
@@ -22,10 +23,8 @@
 21 pkg/util/settingsutil
 20 internal/admin
 19 pkg/util/txtbookutil
-17 internal/takeout
 16 internal/settings
 16 pkg/util/accessutil
-16 pkg/util/epubutil
 14 internal/notifications
 14 internal/system
 13 pkg/util/pptxutil
