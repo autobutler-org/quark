@@ -123,7 +123,13 @@ var quads = []NormRect{{0, 0, 0.5, 0.5}, {0.5, 0, 0.5, 0.5}, {0, 0.5, 0.5, 0.5},
 // saves as one JPEG of the chosen size with every photo where it was put,
 // leaves the sources alone, and costs about one source of heap at a time
 // rather than all four.
+//
+// It skips under -race: one goroutine draws the collage, and the tests below
+// run the same code with small photos (#5807).
 func TestRenderCollage_FourLargeSourcesBoundedMemory(t *testing.T) {
+	if raceEnabled {
+		t.Skip("draws large photos on one goroutine; the run without -race measures its memory")
+	}
 	const srcW, srcH = 4000, 3000
 	colors := []color.RGBA{red, green, blue, yellow}
 	files := map[string][]byte{}
