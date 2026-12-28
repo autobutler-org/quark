@@ -39,6 +39,8 @@ import UserNotifications
     PhoneCalendarChannel.shared.attach(messenger: messenger)
     GyroscopeChannel.shared.attach(messenger: messenger)
     ScreenBrightnessChannel.shared.attach(messenger: messenger)
+    // A video in the system's own small window (#5841).
+    PictureInPictureChannel.shared.attach(messenger: messenger)
     AudioPeaks.attach(messenger: messenger)
     VaultKeystoreChannel.attach(messenger: messenger)
     // Opt-in QuickType suggestions (#3599): bound dynamically so CI stays green

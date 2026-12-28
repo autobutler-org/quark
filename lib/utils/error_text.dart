@@ -606,6 +606,11 @@ abstract final class Errors {
       "This video won't play here. It may be damaged, or in a format this "
       "browser can't play.";
 
+  /// The browser or the phone would not open its picture-in-picture window
+  /// (#5841).
+  static const String pictureInPictureRefused =
+      "Couldn't open picture-in-picture. Play the video and try again.";
+
   /// Why the video inside a motion photo will not play, under the photo's
   /// badge (#3502). [reason] is the Quark's code for a video it could not
   /// read; null is a video the Quark read and this device's player refused.

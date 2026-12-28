@@ -22,6 +22,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
+import 'package:quark/services/picture_in_picture.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_page_navigation.dart';
@@ -260,6 +261,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       _session = session;
       _loading = false;
     });
+    _passOnEdits();
     session.player.addListener(_onPlayer);
     VideoWindowController.instance.own(session);
     // It may have failed in the small window.
@@ -402,7 +404,12 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     await _initializePlayer();
   }
 
+  /// The windows the video plays in show it edited too.
+  void _passOnEdits() =>
+      _session?.edits = _videoEdit?.displayedEdits ?? VideoPlaybackEdits.none;
+
   void _onVideoEditChanged() {
+    _passOnEdits();
     if (mounted) setState(() {});
   }
 
@@ -427,6 +434,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       controller = VideoPlayerController.networkUrl(
         proxy?.localUrl ?? mediaUrl,
         formatHint: _formatHintFromFileName(widget.name),
+        videoPlayerOptions: pictureInPictureOptions,
       );
       await controller.initialize();
     } catch (e) {
@@ -561,16 +569,14 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     _letGo();
     // It goes on saving the place.
     setState(() => _playback = null);
-    session
-      ..edits = _videoEdit?.displayedEdits ?? VideoPlaybackEdits.none
-      ..expand = () => openFilePage(
-        router,
-        AppRoutes.viewFilePath(
-          params['filePath']!,
-          serial: params['serial'],
-          from: router.state.uri.toString(),
-        ),
-      );
+    session.expand = () => openFilePage(
+      router,
+      AppRoutes.viewFilePath(
+        params['filePath']!,
+        serial: params['serial'],
+        from: router.state.uri.toString(),
+      ),
+    );
     VideoWindowController.instance.shrink(session);
     _close();
   }
