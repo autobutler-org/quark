@@ -21,9 +21,13 @@ import 'music_cover_art.dart';
 /// own; the progress bar only moves as [progress] does. The bar keeps clear
 /// of the bottom safe area itself.
 ///
+/// Chat's voice messages use the same bar (#5838): [openLabel] and
+/// [coverLabel] say what the bar opens and shows when that is no track, and
+/// [onSpeed] adds a button that reads [speed].
+///
 /// Key prefixes: `music_mini_player` on the tap target that opens the full
-/// player, and `music_mini_player_play`, `music_mini_player_next` and
-/// `music_mini_player_close` on the buttons.
+/// player, and `music_mini_player_play`, `music_mini_player_next`,
+/// `music_mini_player_speed` and `music_mini_player_close` on the buttons.
 ///
 /// ```dart
 /// MusicMiniPlayer(
@@ -51,6 +55,10 @@ class MusicMiniPlayer extends StatelessWidget {
     this.coverBuilder,
     this.onNext,
     this.onClose,
+    this.openLabel = 'Open player',
+    this.coverLabel,
+    this.speed = 1,
+    this.onSpeed,
     super.key,
   });
 
@@ -88,8 +96,22 @@ class MusicMiniPlayer extends StatelessWidget {
   /// out.
   final VoidCallback? onClose;
 
+  /// What a screen reader says a tap on the bar does.
+  final String openLabel;
+
+  /// What a screen reader calls the cover; null for "Cover for [title]".
+  final String? coverLabel;
+
+  /// How fast it plays, on the speed button.
+  final double speed;
+
+  /// Called to change the speed. Null leaves the button out.
+  final VoidCallback? onSpeed;
+
   @override
   Widget build(BuildContext context) {
+    final speedLabel =
+        '${speed == speed.roundToDouble() ? speed.round() : speed}×';
     final tokens = QuarkTokens.of(context);
     final theme = Theme.of(context);
     final error = this.error;
@@ -114,7 +136,7 @@ class MusicMiniPlayer extends StatelessWidget {
                 Expanded(
                   child: Semantics(
                     button: true,
-                    label: 'Open player',
+                    label: openLabel,
                     child: InkWell(
                       mouseCursor: WidgetStateMouseCursor.clickable,
                       key: const ValueKey('music_mini_player'),
@@ -127,7 +149,7 @@ class MusicMiniPlayer extends StatelessWidget {
                               dimension: 40,
                               child: MusicCoverArt(
                                 coverBuilder: coverBuilder,
-                                semanticLabel: 'Cover for $title',
+                                semanticLabel: coverLabel ?? 'Cover for $title',
                               ),
                             ),
                             SizedBox(width: tokens.spacingSm),
@@ -143,16 +165,21 @@ class MusicMiniPlayer extends StatelessWidget {
                                     style: theme.textTheme.bodyMedium,
                                   ),
                                   if (line.isNotEmpty)
-                                    Text(
-                                      line,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: error != null
-                                                ? tokens.error
-                                                : tokens.mutedForeground,
-                                          ),
+                                    Semantics(
+                                      liveRegion: error != null,
+                                      child: Text(
+                                        line,
+                                        // An error is worth a second line on
+                                        // a phone, where little fits on one.
+                                        maxLines: error != null ? 2 : 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: error != null
+                                                  ? tokens.error
+                                                  : tokens.mutedForeground,
+                                            ),
+                                      ),
                                     ),
                                 ],
                               ),
@@ -183,6 +210,21 @@ class MusicMiniPlayer extends StatelessWidget {
                   icon: const Icon(QuarkIcons.skip_next),
                   onPressed: onNext,
                 ),
+                if (onSpeed != null)
+                  Tooltip(
+                    message: 'Playback speed',
+                    child: TextButton(
+                      key: const ValueKey('music_mini_player_speed'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size.square(
+                          kMinInteractiveDimension,
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                      onPressed: onSpeed,
+                      child: Text(speedLabel),
+                    ),
+                  ),
                 if (onClose != null)
                   IconButton(
                     key: const ValueKey('music_mini_player_close'),

@@ -439,6 +439,11 @@ transcribed. A recording not sent yet is held in memory only, for the account th
 made it, and is gone when the app closes. To play one, the app
 decrypts it to a temporary file on the device, or a blob in a browser, and deletes that when it lets go of the message.
 
+Voice messages that follow each other play one after another, on any page of the app (#5838). For that the app keeps the
+ids, sender names and file keys of the messages still to play in memory, and decrypts one message ahead. All of it is
+dropped when the last one ends, when the player bar is closed, on sign-out, on a switch to another Quark, and when chat
+locks. The lock screen and media keys are told "Voice message" and the times, never the sender or the channel.
+
 ### Stickers
 
 A sticker (#4410) is a message that names a picture bundled with the app, never the picture itself:
