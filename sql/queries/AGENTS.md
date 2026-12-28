@@ -23,6 +23,8 @@ and emits Go code directly into `internal/db/` (`package db`, `sql_package: "dat
 - **String-slice `IN` filters:** pass a JSON-encoded array string via `db.MarshalStringList` and expand it
   with `jsonb_array_elements_text(CAST(CAST(sqlc.arg(kinds) AS TEXT) AS JSONB))` so sqlc's `database/sql`
   output does not import `github.com/lib/pq` (`ListJobs` and `ListUserJobs` in `sql/queries/jobs.sql`).
+  Between two such filters joined with `OR`, write `= ANY (ARRAY(SELECT ...))` instead of `IN (SELECT ...)`:
+  PostgreSQL cannot use an index for the `IN` form there (`ListPhotosByContentHashes`).
 - **Job claiming:** `ClaimJob` uses PostgreSQL's `FOR UPDATE SKIP LOCKED` to avoid lock contention and
   double-claiming across concurrent instances.
 - **sqlc traps:** sqlc never deletes stale `*.sql.go` files when a `.sql` file is renamed or removed — delete
