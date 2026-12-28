@@ -1102,9 +1102,9 @@ func (r *router) rateLimited(principal accessutil.Principal, route string) *serv
 	return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(errTooManyRequests)
 }
 
-// retryAfter is a Retry-After header's whole seconds until next, at least 1.
-func retryAfter(next time.Time) string {
-	return strconv.FormatInt(max(1, int64(math.Ceil(time.Until(next).Seconds()))), 10)
+// retryAfter is a Retry-After header's whole seconds for wait, at least 1.
+func retryAfter(wait time.Duration) string {
+	return strconv.FormatInt(max(1, int64(math.Ceil(wait.Seconds()))), 10)
 }
 
 // bindPostMessage reads a post. The poll object, when set, rejects a field of
