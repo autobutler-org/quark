@@ -58,7 +58,7 @@ func sharedAdminPool(rawURL string) (*sql.DB, error) {
 		return nil, err
 	}
 	pool.SetMaxOpenConns(2)
-	pool.SetMaxIdleConns(0)
+	pool.SetMaxIdleConns(1)
 	adminPools[rawURL] = pool
 	return pool, nil
 }
@@ -150,6 +150,12 @@ func MigratedURL(t testing.TB) string {
 // copies one shares it, and a test that makes or drops one holds it alone.
 const templateLock = 5761
 
+// copyStrategyEnv names the way PostgreSQL copies the template. CI sets it to
+// FILE_COPY, which is five times faster there: the server is in memory, and eight
+// tests at once make a copy. On a disk it is slower than the server's own choice,
+// because each copy waits for two checkpoints.
+const copyStrategyEnv = "QUARK_TEST_COPY_STRATEGY"
+
 // copyTemplate makes the database name a copy of template, and makes template
 // first if the server does not have it.
 func copyTemplate(server *url.URL, admin *sql.DB, template, name string) (err error) {
@@ -184,7 +190,11 @@ func copyTemplate(server *url.URL, admin *sql.DB, template, name string) (err er
 	if err != nil {
 		return err
 	}
-	_, err = conn.ExecContext(ctx, "CREATE DATABASE "+name+" TEMPLATE "+template)
+	statement := "CREATE DATABASE " + name + " TEMPLATE " + template
+	if strategy := os.Getenv(copyStrategyEnv); strategy != "" {
+		statement += " STRATEGY " + strategy
+	}
+	_, err = conn.ExecContext(ctx, statement)
 	return err
 }
 

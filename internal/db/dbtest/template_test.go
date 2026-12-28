@@ -1,6 +1,7 @@
 package dbtest
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -43,4 +44,20 @@ func TestCopyTemplateMakesItOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// PostgreSQL refuses a strategy that it does not know, so the variable that CI sets
+// arrives there.
+func TestCopyTemplatePassesTheStrategyOn(t *testing.T) {
+	MigratedURL(t) // makes the template
+	digest, err := db.MigrationsDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, admin := testServer(t)
+	t.Setenv(copyStrategyEnv, "nonsense")
+	err = copyTemplate(server, admin, "quark_test_template_"+digest, randomName())
+	if err == nil || !strings.Contains(err.Error(), "nonsense") {
+		t.Errorf("copy with a strategy that does not exist = %v, want PostgreSQL's error", err)
+	}
 }
