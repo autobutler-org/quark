@@ -102,6 +102,22 @@ func (s *equivState) writeFile(dir, rel string) bool {
 	return os.WriteFile(full, nil, 0o644) == nil
 }
 
+// isParentFolder reports whether dst is a folder above src, below dir. Such a
+// rename fails, so Quark never announces one. It compares the folders on disk,
+// because a disk that ignores case finds one under several spellings.
+func isParentFolder(dir, src, dst string) bool {
+	target, err := os.Stat(dst)
+	if err != nil {
+		return false
+	}
+	for p := filepath.Dir(src); p != dir; p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil && os.SameFile(info, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // step changes the disk at random and tells both indexes what the watcher
 // would, sometimes with an event that disagrees with the disk.
 func (s *equivState) step() string {
@@ -140,10 +156,13 @@ func (s *equivState) step() string {
 		if s.rng.IntN(5) == 0 {
 			to = ".trash/" + to
 		}
-		dst := filepath.Join(dir, filepath.FromSlash(to))
+		src, dst := filepath.Join(dir, filepath.FromSlash(from)), filepath.Join(dir, filepath.FromSlash(to))
+		if isParentFolder(dir, src, dst) {
+			return "move blocked"
+		}
 		if os.MkdirAll(filepath.Dir(dst), 0o755) == nil {
 			_ = os.RemoveAll(dst)
-			_ = os.Rename(filepath.Join(dir, filepath.FromSlash(from)), dst)
+			_ = os.Rename(src, dst)
 		}
 		both(func(i nameIndex) { i.HandleMove(ctx, fsys, serial, from, to) })
 		return "move " + from + " -> " + to
