@@ -66,6 +66,7 @@ func sendPattern(
 // run covers the hash and stops before the in-memory test namespace would
 // take its own copy of the file.
 func TestChecksumIsVerifiedWithoutBufferingTheFile(t *testing.T) {
+	// Not parallel: it measures the whole process's heap.
 	const (
 		size       = int64(64 << 20)
 		chunkSize  = int64(1 << 20)

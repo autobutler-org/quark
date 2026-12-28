@@ -48,8 +48,6 @@ type photoUploadHarness struct {
 
 func newPhotoUploadHarness(t *testing.T) photoUploadHarness {
 	t.Helper()
-	// Nothing here should reach the real ~/quark/data.
-	t.Setenv("HOME", t.TempDir())
 	deps, filesDir := newStorageVFSDeps(t)
 	deps.Database = dbtest.NewDB(t)
 	events, unsubscribe := deps.EventBus.Subscribe(t.Name())
@@ -303,6 +301,7 @@ var seattle = cameraExif{
 // rest, the clients are told to refresh, and the library lists every photo
 // once (the text file is not a photo).
 func TestPhotoUploadAcceptance_BulkMixedBatch(t *testing.T) {
+	t.Parallel()
 	h := newPhotoUploadHarness(t)
 
 	var parts []photoPart
@@ -358,6 +357,7 @@ func TestPhotoUploadAcceptance_BulkMixedBatch(t *testing.T) {
 // bytes differ, and nothing is overwritten. The same bytes again are the
 // photo already there: the upload answers with it and adds no copy (#4212).
 func TestPhotoUploadAcceptance_DuplicateNameKeepsBoth(t *testing.T) {
+	t.Parallel()
 	h := newPhotoUploadHarness(t)
 	original := plainJPEG(t, 1)
 	different := plainJPEG(t, 120)
@@ -393,6 +393,7 @@ func TestPhotoUploadAcceptance_DuplicateNameKeepsBoth(t *testing.T) {
 // clients still hear about the two, and the failure names them. Sending the
 // third again completes the batch without a renamed copy of anything.
 func TestPhotoUploadAcceptance_InterruptedBatch(t *testing.T) {
+	t.Parallel()
 	h := newPhotoUploadHarness(t)
 	parts := []photoPart{
 		{"a.jpg", plainJPEG(t, 1)},
@@ -442,6 +443,7 @@ func TestPhotoUploadAcceptance_InterruptedBatch(t *testing.T) {
 // (#3356), even late on the last night of a month; and the info sheet reads
 // its location as signed decimal degrees (#3364).
 func TestPhotoUploadAcceptance_MetadataSurvives(t *testing.T) {
+	t.Parallel()
 	h := newPhotoUploadHarness(t)
 	trip := seattle
 	trip.taken = "2021:03:31 23:30:00"
@@ -491,6 +493,7 @@ func TestPhotoUploadAcceptance_MetadataSurvives(t *testing.T) {
 // A RAW and the JPEG the camera wrote beside it are two photos in the
 // library, each listed once, and each dated by its own EXIF where it has one.
 func TestPhotoUploadAcceptance_RawJPEGPair(t *testing.T) {
+	t.Parallel()
 	h := newPhotoUploadHarness(t)
 	shot := seattle
 	shot.taken = "2020:07:04 12:00:00"
@@ -541,6 +544,7 @@ func (h photoUploadHarness) queryKnownHashes(t *testing.T, hashes ...string) []s
 // immediately makes their SHA-256 hashes available via POST /photos/known-hashes
 // without waiting for a backfill pass; trashing one drops it immediately (#4736).
 func TestPhotoUploadAcceptance_KnownHashesRecordsVideosAndDropsDeleted(t *testing.T) {
+	t.Parallel()
 	h := newPhotoUploadHarness(t)
 
 	photoBytes := plainJPEG(t, 7)

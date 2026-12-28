@@ -65,6 +65,7 @@ func pptxParts(t *testing.T, w *httptest.ResponseRecorder) []string {
 }
 
 func TestExportPptx_StreamsThePresentationAsADownload(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writeQslide(t, h.filesDir, "shared/Talk.qslide")
 
@@ -103,6 +104,7 @@ func TestExportPptx_StreamsThePresentationAsADownload(t *testing.T) {
 }
 
 func TestExportPptx_RejectsBadRequests(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writeFixture(t, h.filesDir, "notes.txt")
 	writeFixture(t, h.filesDir, "Broken.qslide")
@@ -133,6 +135,7 @@ func TestExportPptx_RejectsBadRequests(t *testing.T) {
 }
 
 func TestExportPptx_NeedsReadAccessAndEmbedsOnlyReadablePictures(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writeQslide(t, h.filesDir, "shared/Talk.qslide")
 	h.grant(t, "shared", accessutil.Read)

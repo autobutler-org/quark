@@ -61,6 +61,7 @@ func writeDocx(t *testing.T, filesDir, rel string) {
 }
 
 func TestConvertDocument_WritesAQdocTheCallerOwns(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writeDocx(t, h.filesDir, "shared/minutes.docx")
 	h.grant(t, "shared", accessutil.Write)
@@ -99,6 +100,7 @@ func TestConvertDocument_WritesAQdocTheCallerOwns(t *testing.T) {
 }
 
 func TestConvertDocument_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writeDocx(t, h.filesDir, "shared/minutes.docx")
 	writeDocx(t, h.filesDir, "other/secret.docx")
@@ -124,6 +126,7 @@ func TestConvertDocument_Refusals(t *testing.T) {
 }
 
 func TestConvertDocument_ConcurrentConversionsDoNotCollide(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writeDocx(t, h.filesDir, "shared/minutes.docx")
 	h.grant(t, "shared", accessutil.Write)
@@ -204,6 +207,7 @@ func convertDocumentParams(registry vfs.Registry) files.ConvertDocumentParams {
 }
 
 func TestConvertDocumentToQdocWritesASiblingDoc(t *testing.T) {
+	t.Parallel()
 	root, registry := newDocumentFixture(t, documentParts(helloBody))
 
 	result, err := files.ConvertDocumentToQdoc(convertDocumentParams(registry))
@@ -238,6 +242,7 @@ func TestConvertDocumentToQdocWritesASiblingDoc(t *testing.T) {
 }
 
 func TestConvertDocumentToQdocRefusesToClobberUnlessAsked(t *testing.T) {
+	t.Parallel()
 	root, registry := newDocumentFixture(t, documentParts(helloBody))
 	existing := filepath.Join(root, "report.qdoc")
 	if err := os.WriteFile(existing, []byte(`{"ops":[{"insert":"mine\n"}]}`), 0o600); err != nil {
@@ -264,6 +269,7 @@ func TestConvertDocumentToQdocRefusesToClobberUnlessAsked(t *testing.T) {
 }
 
 func TestConvertDocumentToQdocRejectsOtherExtensions(t *testing.T) {
+	t.Parallel()
 	_, registry := newDocumentFixture(t, documentParts(helloBody))
 	params := convertDocumentParams(registry)
 	params.FilePath = "notes.txt"
@@ -274,6 +280,7 @@ func TestConvertDocumentToQdocRejectsOtherExtensions(t *testing.T) {
 }
 
 func TestConvertDocumentToQdocLeavesNothingBehindWhenTheDocumentIsBroken(t *testing.T) {
+	t.Parallel()
 	root, registry := newDocumentFixture(t, documentParts(`<w:p><w:r><w:t>unclosed`))
 
 	_, err := files.ConvertDocumentToQdoc(convertDocumentParams(registry))
@@ -290,6 +297,7 @@ func TestConvertDocumentToQdocLeavesNothingBehindWhenTheDocumentIsBroken(t *test
 }
 
 func TestPreviewDocumentStreamsBlocks(t *testing.T) {
+	t.Parallel()
 	_, registry := newDocumentFixture(t, documentParts(helloBody))
 	var out bytes.Buffer
 
@@ -310,6 +318,7 @@ func TestPreviewDocumentStreamsBlocks(t *testing.T) {
 }
 
 func TestPreviewDocumentWritesNothingForAFileThatIsNotADocument(t *testing.T) {
+	t.Parallel()
 	root, registry := newDocumentFixture(t, documentParts(helloBody))
 	if err := os.WriteFile(filepath.Join(root, "fake.docx"), []byte("plain text"), 0o600); err != nil {
 		t.Fatal(err)
@@ -329,6 +338,7 @@ func TestPreviewDocumentWritesNothingForAFileThatIsNotADocument(t *testing.T) {
 }
 
 func TestOpenDocumentPart(t *testing.T) {
+	t.Parallel()
 	_, registry := newDocumentFixture(t, documentParts(helloBody))
 	open := func(part string) (files.OpenDocumentPartResult, error) {
 		return files.OpenDocumentPart(files.OpenDocumentPartParams{
@@ -367,6 +377,7 @@ func TestOpenDocumentPart(t *testing.T) {
 }
 
 func TestOpenDocumentPartServesODTPictures(t *testing.T) {
+	t.Parallel()
 	root, registry := newDocumentFixture(t, documentParts(helloBody))
 	seedParts(t, root, "notes.odt", map[string]string{
 		"mimetype":         "application/vnd.oasis.opendocument.text",
@@ -424,6 +435,7 @@ func extract(t *testing.T, name string, data []byte) (files.Properties, error) {
 }
 
 func TestExtract_OOXML(t *testing.T) {
+	t.Parallel()
 	data := zipOf(t, map[string]string{
 		"docProps/core.xml": `<cp:coreProperties xmlns:cp="c" xmlns:dc="d" xmlns:dcterms="t">` +
 			`<dc:title>Quarterly</dc:title><dc:creator>Ada</dc:creator><dc:subject>Money</dc:subject>` +
@@ -450,6 +462,7 @@ func TestExtract_OOXML(t *testing.T) {
 }
 
 func TestExtract_OOXMLWithoutMetadataIsEmpty(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"a.docx", "a.pptx", "a.xlsx"} {
 		got, err := extract(t, name, zipOf(t, map[string]string{"word/document.xml": "<x/>"}))
 		if err != nil {
@@ -462,6 +475,7 @@ func TestExtract_OOXMLWithoutMetadataIsEmpty(t *testing.T) {
 }
 
 func TestExtract_OOXMLOddValues(t *testing.T) {
+	t.Parallel()
 	data := zipOf(t, map[string]string{
 		"docProps/core.xml": `<coreProperties><created>last tuesday</created><title>  padded  </title></coreProperties>`,
 		"docProps/app.xml":  `<Properties><Pages>-4</Pages><Words>many</Words></Properties>`,
@@ -476,6 +490,7 @@ func TestExtract_OOXMLOddValues(t *testing.T) {
 }
 
 func TestExtract_ODF(t *testing.T) {
+	t.Parallel()
 	meta := func(stat string) string {
 		return `<office:document-meta xmlns:office="o" xmlns:meta="m" xmlns:dc="d"><office:meta>` +
 			`<dc:title>Notes</dc:title><dc:subject>S</dc:subject><meta:initial-creator>Grace</meta:initial-creator>` +
@@ -503,6 +518,7 @@ func TestExtract_ODF(t *testing.T) {
 }
 
 func TestExtract_ODFFallsBackToLastModifierAndToEmpty(t *testing.T) {
+	t.Parallel()
 	got, err := extract(t, "a.odt", zipOf(t, map[string]string{
 		"meta.xml": `<document-meta><meta><creator>Only Me</creator></meta></document-meta>`,
 	}))
@@ -516,6 +532,7 @@ func TestExtract_ODFFallsBackToLastModifierAndToEmpty(t *testing.T) {
 }
 
 func TestExtract_RTF(t *testing.T) {
+	t.Parallel()
 	rtf := `{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}{\*\generator Msftedit 5.41;}` +
 		`{\info{\title Ren\'e9 \{plan\}}{\author Ada}{\subject Q1}{\*\company Acme}` +
 		`{\creatim\yr2022\mo4\dy9\hr13\min5}{\revtim\yr2022\mo5\dy1\hr0\min0}` +
@@ -535,6 +552,7 @@ func TestExtract_RTF(t *testing.T) {
 }
 
 func TestExtract_RTFWithoutInfoIsEmpty(t *testing.T) {
+	t.Parallel()
 	got, err := extract(t, "a.rtf", []byte(`{\rtf1 hello \nofpages9}`))
 	if err != nil || got != (files.Properties{CountsSource: "saved"}) {
 		t.Errorf("got %+v, %v", got, err)
@@ -542,6 +560,7 @@ func TestExtract_RTFWithoutInfoIsEmpty(t *testing.T) {
 }
 
 func TestExtract_RTFScansOnlyItsHeader(t *testing.T) {
+	t.Parallel()
 	// An \info group placed after the cap is never reached, and the scan
 	// does not read the filler into memory to look for it.
 	pad := strings.Repeat("x", files.MaxRTFHeaderBytes+10)
@@ -552,6 +571,7 @@ func TestExtract_RTFScansOnlyItsHeader(t *testing.T) {
 }
 
 func TestExtract_RTFDeepNestingIsMalformed(t *testing.T) {
+	t.Parallel()
 	_, err := extract(t, "a.rtf", []byte(`{\rtf1`+strings.Repeat("{", 1000)))
 	if !errors.Is(err, files.ErrMalformed) {
 		t.Errorf("err = %v, want ErrMalformed", err)
@@ -559,6 +579,7 @@ func TestExtract_RTFDeepNestingIsMalformed(t *testing.T) {
 }
 
 func TestExtract_Refusals(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		file string
 		data []byte

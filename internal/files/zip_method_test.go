@@ -27,6 +27,7 @@ import (
 // Formats that are already compressed are stored, as are files too small for
 // deflate to pay off; everything else is deflated (#2757).
 func TestZipMethod(t *testing.T) {
+	t.Parallel()
 	const big = 64 << 10
 	stored := []string{
 		"a.jpg", "a.JPEG", "a.png", "a.webp", "a.heic", "a.gif",
@@ -59,6 +60,7 @@ func TestZipMethod(t *testing.T) {
 // Both folder zips pick each entry's method by ZipMethod, and the archive
 // still reads back byte for byte.
 func TestZipDirsStoreCompressedEntries(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("compressible text ", 4096)
 	jpeg := strings.Repeat("\xff\xd8 not really a jpeg ", 4096)
 	want := map[string]uint16{
@@ -193,6 +195,7 @@ func makeSmallFiles(tb testing.TB, n, size int) vfs.VFS {
 // A 5,000-file folder streams: the heap stays a small fraction of the
 // archive, so nothing accumulates the archive or its entries' contents.
 func TestZipVFSDirStreamsManySmallFiles(t *testing.T) {
+	// Not parallel: it measures the whole process's heap.
 	if testing.Short() {
 		t.Skip("zips 5,000 files")
 	}
@@ -279,6 +282,7 @@ func (r *tailRecorder) ReadAt(p []byte, off int64) (int, error) {
 // An entry past 4 GiB, stored now that it is a video, still gets the zip64
 // records that let a reader find and size it.
 func TestZipVFSDirWritesZip64ForAnEntryOver4GiB(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("streams 4 GiB")
 	}

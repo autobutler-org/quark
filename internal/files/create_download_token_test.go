@@ -31,6 +31,7 @@ func newDownloadTokenEngine(deps files.Deps, username string, viaToken bool) *gi
 }
 
 func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
+	t.Parallel()
 	tokens := downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
 	deps := files.Deps{DownloadTokens: tokens}
 	engine := newDownloadTokenEngine(deps, "alice", false)
@@ -56,6 +57,7 @@ func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
 }
 
 func TestCreateDownloadToken_NeedsACaller(t *testing.T) {
+	t.Parallel()
 	engine := newDownloadTokenEngine(files.Deps{}, "", false)
 
 	w := testkit.DoRequest(engine, http.MethodPost,
@@ -70,6 +72,7 @@ func TestCreateDownloadToken_NeedsACaller(t *testing.T) {
 // opening it in the tab, while every other request keeps its disposition —
 // the video player relies on inline (#2226).
 func TestDownload_TokenMakesAnAttachment(t *testing.T) {
+	t.Parallel()
 	deps, filesDir := newStorageVFSDeps(t)
 	for _, name := range []string{"video.mp4", "café.mp4", "album/a.jpg"} {
 		testkit.WriteFile(t, filesDir, name, []byte("content"))

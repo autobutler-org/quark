@@ -52,6 +52,7 @@ func newSharedDBStores(t *testing.T) (*files.SessionStore, *files.SessionStore, 
 }
 
 func TestDBSessionStore_ChunkedUploadAcrossInstances(t *testing.T) {
+	t.Parallel()
 	storeA, storeB, dest, root, clock := newSharedDBStores(t)
 	content := bytes.Repeat([]byte("abcdefgh"), 24)
 	total := int64(len(content))
@@ -143,6 +144,7 @@ func TestDBSessionStore_ChunkedUploadAcrossInstances(t *testing.T) {
 }
 
 func TestDBSessionStore_CapsEnforcedAcrossInstances(t *testing.T) {
+	t.Parallel()
 	storeA, storeB, dest, _, _ := newSharedDBStores(t)
 	half := files.MaxSessionsPerUser / 2
 	var ids []string
@@ -182,6 +184,7 @@ func TestDBSessionStore_CapsEnforcedAcrossInstances(t *testing.T) {
 }
 
 func TestDBSessionStore_SweepReapsOnlyOrphanedAndExpiredFiles(t *testing.T) {
+	t.Parallel()
 	storeA, storeB, dest, _, clock := newSharedDBStores(t)
 
 	live, err := storeA.CreateSession(files.CreateSessionParams{
@@ -225,6 +228,7 @@ func TestDBSessionStore_SweepReapsOnlyOrphanedAndExpiredFiles(t *testing.T) {
 }
 
 func TestDBSessionStore_ListReportsCommittingAndFinishedOrder(t *testing.T) {
+	t.Parallel()
 	storeA, storeB, dest, root, _ := newSharedDBStores(t)
 	if err := os.WriteFile(filepath.Join(root, "doc.qdoc"), []byte("v1"), 0o644); err != nil {
 		t.Fatalf("seed: %v", err)
@@ -282,6 +286,7 @@ func TestDBSessionStore_ListReportsCommittingAndFinishedOrder(t *testing.T) {
 // The base a session names (#5576) is in its row, so the instance that takes
 // the last chunk keeps the old copy, or refuses, whoever opened the session.
 func TestDBSessionStore_BaseIsHonoredByAnotherInstance(t *testing.T) {
+	t.Parallel()
 	storeA, storeB, dest, root, _ := newSharedDBStores(t)
 	fsys, err := vfs.FilesFS(dest.Registry, "")
 	if err != nil {

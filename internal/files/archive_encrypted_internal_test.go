@@ -13,6 +13,7 @@ import (
 // for a missing password are checked here, wrapped the way archiver hands
 // them back, rather than through a fixture.
 func TestEncryptedOrRecognizesEveryFormatsPasswordError(t *testing.T) {
+	t.Parallel()
 	for _, err := range []error{
 		rardecode.ErrArchiveEncrypted,
 		rardecode.ErrArchivedFileEncrypted,

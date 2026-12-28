@@ -156,6 +156,7 @@ func writeZip(t *testing.T, filesDir, rel string) {
 }
 
 func TestAccess_ReadOnlyAndVisibility(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	bob := *h.principal
 
@@ -434,6 +435,7 @@ func (h accessHarness) uploadInOneChunk(t *testing.T, dir, name string) {
 }
 
 func TestAccess_WriteAndOwnership(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	bob := *h.principal
 
@@ -532,6 +534,7 @@ func TestAccess_WriteAndOwnership(t *testing.T) {
 }
 
 func TestAccess_MultiUserOwnership(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	bob := *h.principal
 	eve := testkit.CreateUser(t, h.database, "eve")
@@ -589,6 +592,7 @@ func TestAccess_MultiUserOwnership(t *testing.T) {
 // The single-admin regressions: admin requests see everything, behave as
 // before, and never write a path_access row.
 func TestAccess_Admin(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	admin := *h.principal
 

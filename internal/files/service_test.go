@@ -22,6 +22,7 @@ import (
 // --- ParseRecentLimit ---
 
 func TestParseRecentLimit(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		raw  string
 		want int
@@ -46,6 +47,7 @@ func TestParseRecentLimit(t *testing.T) {
 // FilesVFS picks the namespace by serial, and never answers an unknown serial
 // with the internal drive (#2642).
 func TestFilesVFSLooksUpTheDevice(t *testing.T) {
+	t.Parallel()
 	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	usb := vfstest.NewMemVFS(vfs.FilesNamespace("USB-1"))
 	registry := registryWith(t, internal)
@@ -73,6 +75,7 @@ func TestFilesVFSLooksUpTheDevice(t *testing.T) {
 // --- JPEGFileName ---
 
 func TestJPEGFileName(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"photos/img.heic": "img.jpg",
 		"img.png":         "img.jpg",
@@ -88,6 +91,7 @@ func TestJPEGFileName(t *testing.T) {
 // --- ListRecent, VFS path ---
 
 func TestListRecentThroughVFS(t *testing.T) {
+	t.Parallel()
 	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "a.txt", "a")
 	writeMem(t, fsys, "docs/b.txt", "b")
@@ -122,6 +126,7 @@ func TestListRecentThroughVFS(t *testing.T) {
 // --- ListArchive, VFS path ---
 
 func TestListArchiveThroughVFS(t *testing.T) {
+	t.Parallel()
 	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "bundle.zip", zipWith(t, map[string]string{
 		"top.txt":            "top",
@@ -178,6 +183,7 @@ func TestListArchiveThroughVFS(t *testing.T) {
 // The entries sit under one folder named after the archive, so extracting it
 // makes that folder instead of spilling the contents into the current one.
 func TestZipVFSDirWrapsEntriesInTheFolder(t *testing.T) {
+	t.Parallel()
 	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "folder/one.txt", "one")
 	writeMem(t, fsys, "folder/sub/two.txt", "two")
@@ -202,6 +208,7 @@ func TestZipVFSDirWrapsEntriesInTheFolder(t *testing.T) {
 // base path spelled "/folder/" must still be trimmed off every entry rather
 // than nest the whole tree under the archive folder a second time (#2640).
 func TestZipVFSDirTrimsABasePathInAnySpelling(t *testing.T) {
+	t.Parallel()
 	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "folder/one.txt", "one")
 
@@ -228,6 +235,7 @@ func TestZipVFSDirTrimsABasePathInAnySpelling(t *testing.T) {
 // before made it. Whether a link's target goes in is the access check's call,
 // which TestDownloadDeviceFolderKeepsToWhatTheCallerReads covers.
 func TestZipVFSDirOnADevice(t *testing.T) {
+	t.Parallel()
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
 	if err := os.MkdirAll(filepath.Join(filesDir, "folder", "sub"), 0o755); err != nil {

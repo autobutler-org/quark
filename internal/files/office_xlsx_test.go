@@ -56,6 +56,7 @@ func workbookSheets(t *testing.T, w *httptest.ResponseRecorder) string {
 }
 
 func TestExportXlsx_StreamsEveryTabAsADownload(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writeQsheet(t, h.filesDir, "money/Budget.qsheet")
 
@@ -80,6 +81,7 @@ func TestExportXlsx_StreamsEveryTabAsADownload(t *testing.T) {
 }
 
 func TestExportXlsx_RejectsBadRequests(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writeFixture(t, h.filesDir, "notes.txt")
 	writeFixture(t, h.filesDir, "Broken.qsheet")
@@ -106,6 +108,7 @@ func TestExportXlsx_RejectsBadRequests(t *testing.T) {
 }
 
 func TestExportXlsx_NeedsOnlyReadAccess(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writeQsheet(t, h.filesDir, "shared/Budget.qsheet")
 	writeQsheet(t, h.filesDir, "other/Budget.qsheet")
@@ -245,6 +248,7 @@ func leftovers(t *testing.T, root string) []string {
 }
 
 func TestConvertXlsxToQsheetWritesASiblingSheet(t *testing.T) {
+	t.Parallel()
 	f := newXlsxFixture(t, "books/budget.xlsx")
 
 	result, err := files.ConvertXlsxToQsheet(f.params)
@@ -273,6 +277,7 @@ func TestConvertXlsxToQsheetWritesASiblingSheet(t *testing.T) {
 }
 
 func TestConvertXlsxToQsheetRefusesToClobber(t *testing.T) {
+	t.Parallel()
 	f := newXlsxFixture(t, "budget.xlsx")
 	existing := filepath.Join(f.root, "budget.qsheet")
 	if err := os.WriteFile(existing, []byte(`{"tabs":[{"name":"Mine","data":{"rows":[["keep me"]]}}]}`), 0o600); err != nil {
@@ -294,6 +299,7 @@ func TestConvertXlsxToQsheetRefusesToClobber(t *testing.T) {
 }
 
 func TestConvertXlsxToQsheetOverwritesWhenAsked(t *testing.T) {
+	t.Parallel()
 	f := newXlsxFixture(t, "budget.xlsx")
 	if err := os.WriteFile(filepath.Join(f.root, "budget.qsheet"),
 		[]byte(`{"tabs":[{"name":"Old","data":{"rows":[["replace me"]]}}]}`), 0o600); err != nil {
@@ -312,6 +318,7 @@ func TestConvertXlsxToQsheetOverwritesWhenAsked(t *testing.T) {
 }
 
 func TestConvertXlsxToQsheetRejectsOtherExtensions(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"template.ots", "notes.txt", "sheet.csv"} {
 		t.Run(name, func(t *testing.T) {
 			f := newXlsxFixture(t, "budget.xlsx")
@@ -327,6 +334,7 @@ func TestConvertXlsxToQsheetRejectsOtherExtensions(t *testing.T) {
 }
 
 func TestConvertXlsxToQsheetLeavesNothingBehindWhenTheWorkbookIsBroken(t *testing.T) {
+	t.Parallel()
 	// The conversion streams into the destination, so a workbook that fails
 	// has already had bytes written for it. Nothing may survive that: no
 	// .qsheet, and no temporary file either.
@@ -351,6 +359,7 @@ func TestConvertXlsxToQsheetLeavesNothingBehindWhenTheWorkbookIsBroken(t *testin
 }
 
 func TestConvertXlsxToQsheetLeavesNothingBehindWhenALaterSheetFails(t *testing.T) {
+	t.Parallel()
 	// The failure that actually strands a partial document: the first sheet
 	// measures, converts and is written, and only then does the second turn
 	// out to be malformed. Whatever reached the destination has to go.
@@ -401,6 +410,7 @@ func (b bluntVFS) Write(_ context.Context, name string, r io.Reader, _ vfs.Write
 }
 
 func TestConvertXlsxToQsheetSurvivesANonAtomicNamespace(t *testing.T) {
+	t.Parallel()
 	f := newXlsxFixture(t, "two_sheets.xlsx")
 	parts := workbookParts()
 	parts["xl/workbook.xml"] = `<?xml version="1.0"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
@@ -443,6 +453,7 @@ func TestConvertXlsxToQsheetSurvivesANonAtomicNamespace(t *testing.T) {
 }
 
 func TestIsWorkbookPath(t *testing.T) {
+	t.Parallel()
 	tests := map[string]bool{
 		"budget.xlsx":       true,
 		"macros.xlsm":       true,

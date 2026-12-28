@@ -81,6 +81,7 @@ func firstTab(t *testing.T, body []byte) (int, [][]string) {
 }
 
 func TestPreviewSheet_EachFormat(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	seedParts(t, h.filesDir, "shared/budget.xlsx", workbookParts())
 	seedParts(t, h.filesDir, "shared/macros.xlsm", workbookParts())
@@ -108,6 +109,7 @@ func TestPreviewSheet_EachFormat(t *testing.T) {
 }
 
 func TestPreviewSheet_RefusesOdsAndXls(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	seedWorkbookFormats(t, h.filesDir, "shared")
 	seedWorkbookFormats(t, h.filesDir, "other")
@@ -138,6 +140,7 @@ func TestPreviewSheet_RefusesOdsAndXls(t *testing.T) {
 }
 
 func TestConvertXlsx_AcceptsOdsAndXls(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	seedWorkbookFormats(t, h.filesDir, "books")
 
@@ -171,6 +174,7 @@ func TestConvertXlsx_AcceptsOdsAndXls(t *testing.T) {
 }
 
 func TestConvertXlsx_OdsNeedsAccess(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	seedWorkbookFormats(t, h.filesDir, "shared")
 	seedWorkbookFormats(t, h.filesDir, "other")
@@ -185,6 +189,7 @@ func TestConvertXlsx_OdsNeedsAccess(t *testing.T) {
 }
 
 func TestConvertXlsxToQsheetPublishesTheNewSheetForAnOds(t *testing.T) {
+	t.Parallel()
 	f := newXlsxFixture(t, "budget.xlsx")
 	f.params.FilePath = seedParts(t, f.root, "calc.ods", odsParts(""))
 	events, cancel := f.params.EventBus.Subscribe("test")

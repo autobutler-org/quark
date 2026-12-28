@@ -89,6 +89,7 @@ func startStalledZip(t *testing.T, engine *gin.Engine, url string) (cancel func(
 // download is turned away with 503 and a Retry-After rather than starting a
 // second deflate on a busy board (#2757).
 func TestDownloadFolder_BusyZipSlotsAnswer503(t *testing.T) {
+	t.Parallel()
 	for name, serial := range zipLimitTargets {
 		t.Run(name, func(t *testing.T) {
 			engine, _ := newZipLimitEngine(t, serial)
@@ -112,6 +113,7 @@ func TestDownloadFolder_BusyZipSlotsAnswer503(t *testing.T) {
 // A download whose client goes away gives its slot back, so the next one
 // runs.
 func TestDownloadFolder_CanceledZipReleasesItsSlot(t *testing.T) {
+	t.Parallel()
 	for name, serial := range zipLimitTargets {
 		t.Run(name, func(t *testing.T) {
 			engine, slots := newZipLimitEngine(t, serial)

@@ -131,6 +131,7 @@ func contains(names []string, target string) bool {
 // --- Tests ---
 
 func TestFiles_EmptyAndInvalidRequests(t *testing.T) {
+	t.Parallel()
 	engine, _ := newTestEngine(t)
 
 	for _, tc := range []struct {
@@ -177,6 +178,7 @@ func TestFiles_EmptyAndInvalidRequests(t *testing.T) {
 }
 
 func TestUploadAndList(t *testing.T) {
+	t.Parallel()
 	// An upload needs the files namespace it lands in (#2643).
 	engine, _ := newStorageVFSTestEngine(t)
 
@@ -203,6 +205,7 @@ func TestUploadAndList(t *testing.T) {
 }
 
 func TestUploadToSubdirectory(t *testing.T) {
+	t.Parallel()
 	// An upload needs the files namespace it lands in (#2643).
 	engine, _ := newStorageVFSTestEngine(t)
 
@@ -230,6 +233,7 @@ func TestUploadToSubdirectory(t *testing.T) {
 // The Files page reads modifiedAt off every listing, not only the recent one
 // (#1565).
 func TestListings_ReportModifiedAt(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 	notes := filepath.Join(filesDir, "notes.txt")
 	if err := os.WriteFile(notes, []byte("notes"), 0644); err != nil {
@@ -256,6 +260,7 @@ func TestListings_ReportModifiedAt(t *testing.T) {
 }
 
 func TestDownloadFile(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 
 	// Write file directly to disk (bypasses upload multipart parsing in test env)
@@ -274,6 +279,7 @@ func TestDownloadFile(t *testing.T) {
 }
 
 func TestDeleteFile(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 
 	for _, name := range []string{"todelete.txt", "a.txt", "b.txt"} {
@@ -298,6 +304,7 @@ func TestDeleteFile(t *testing.T) {
 }
 
 func TestMoveFile(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 
 	if err := os.WriteFile(filepath.Join(filesDir, "original.txt"), []byte("move me"), 0644); err != nil {
@@ -324,6 +331,7 @@ func TestMoveFile(t *testing.T) {
 }
 
 func TestCreateFolder(t *testing.T) {
+	t.Parallel()
 	engine, _ := newTestEngine(t)
 
 	w := testkit.DoMultipart(t, engine, http.MethodPost, "/api/v1/files/folder//", "", "", nil, map[string]string{"folderName": "myfolder"})
@@ -346,6 +354,7 @@ func TestCreateFolder(t *testing.T) {
 }
 
 func TestSearchFiles(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 
 	for _, name := range []string{"apple.txt", "apricot.txt", "banana.txt"} {
@@ -376,6 +385,7 @@ func TestSearchFiles(t *testing.T) {
 }
 
 func TestFileSize(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 
 	content := "exact content"
@@ -400,6 +410,7 @@ func TestFileSize(t *testing.T) {
 // A batch over fileutil.MaxDeleteFiles is refused with 400 before any path
 // is checked or trashed (#2574).
 func TestDeleteOversizedBatchIsBadRequest(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 
 	if err := os.WriteFile(filepath.Join(filesDir, "keep.txt"), []byte("keep"), 0644); err != nil {

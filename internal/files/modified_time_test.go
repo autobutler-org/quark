@@ -45,6 +45,7 @@ func newDatedRegistry(t *testing.T) (vfs.Registry, vfs.VFS) {
 }
 
 func TestSetModifiedTimeDatesTheFileAndAnnouncesIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, fsys := newDatedRegistry(t)
 	bus := eventbus.New()
@@ -79,6 +80,7 @@ func TestSetModifiedTimeDatesTheFileAndAnnouncesIt(t *testing.T) {
 }
 
 func TestSetModifiedTimeNormalizesPathAndAllowsNilEventBus(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, fsys := newDatedRegistry(t)
 	bus := eventbus.New()
@@ -116,6 +118,7 @@ func TestSetModifiedTimeNormalizesPathAndAllowsNilEventBus(t *testing.T) {
 }
 
 func TestSetModifiedTimeRefusals(t *testing.T) {
+	t.Parallel()
 	registry, _ := newDatedRegistry(t)
 	memRegistry := vfs.NewRegistry()
 	if err := memRegistry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfstest.NewMemVFS(vfs.FilesNamespace(""))); err != nil {
@@ -178,6 +181,7 @@ func hostModTime(t *testing.T, filesDir, rel string) time.Time {
 // A file on the internal drive or a USB device takes the date it is given,
 // and the listing reports it (#3973).
 func TestSetModifiedTime_DatesAFileOnEachDevice(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	taken := time.Date(2016, 8, 14, 17, 5, 0, 0, time.UTC)
 
@@ -220,6 +224,7 @@ func TestSetModifiedTime_DatesAFileOnEachDevice(t *testing.T) {
 }
 
 func TestSetModifiedTime_RefusesBadRequests(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeFixture(t, h.internalDir, "a.jpg")
 	if err := os.MkdirAll(filepath.Join(h.internalDir, "folder"), 0o755); err != nil {
@@ -253,6 +258,7 @@ func TestSetModifiedTime_RefusesBadRequests(t *testing.T) {
 // Dating a file is a change: a read share is refused and a path outside every
 // share reads as missing.
 func TestSetModifiedTime_NeedsWriteAccess(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writeFixture(t, h.filesDir, "shared/f.jpg")
 	writeFixture(t, h.filesDir, "other/o.jpg")

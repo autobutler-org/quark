@@ -70,6 +70,7 @@ func allShared(paths []string) bool {
 }
 
 func TestSearchAccess_NonAdminSeesOnlyReadableAndFullPages(t *testing.T) {
+	t.Parallel()
 	h := searchHarness(t)
 	byType := "/api/v1/files/by-type?fileType=" + url.QueryEscape(string(storageutil.DetermineFileTypeFromPath("x.txt")))
 
@@ -87,6 +88,7 @@ func TestSearchAccess_NonAdminSeesOnlyReadableAndFullPages(t *testing.T) {
 }
 
 func TestSearchAccess_AdminUnchanged(t *testing.T) {
+	t.Parallel()
 	h := searchHarness(t)
 	*h.principal = accessutil.System
 	byType := "/api/v1/files/by-type?fileType=" + url.QueryEscape(string(storageutil.DetermineFileTypeFromPath("x.txt")))

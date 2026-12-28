@@ -58,7 +58,6 @@ type harness struct {
 
 func newHarness(t *testing.T) harness {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
 	store := testkit.NewTempStorage(t)
 	database := dbtest.NewDB(t)
 	user := testkit.CreateUser(t, database, "bob")
@@ -147,6 +146,7 @@ func lines(t *testing.T, body string) []map[string]any {
 }
 
 func TestPreviewDocument_StreamsBlocks(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeDocx(t, "shared/report.docx", pictureBody)
 
@@ -173,6 +173,7 @@ func TestPreviewDocument_StreamsBlocks(t *testing.T) {
 }
 
 func TestPreviewDocument_TruncatedStreamStillEnds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	body := strings.Repeat(`<w:p><w:r><w:t>x</w:t></w:r></w:p>`, docreadutil.DefaultMaxBlocks+10)
 	h.writeDocx(t, "shared/long.docx", body)
@@ -193,6 +194,7 @@ func TestPreviewDocument_TruncatedStreamStillEnds(t *testing.T) {
 }
 
 func TestPreviewDocument_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeDocx(t, "other/secret.docx", pictureBody)
 	h.writeFile(t, "shared/fake.docx", []byte("this is plain text"))
@@ -219,6 +221,7 @@ func TestPreviewDocument_Refusals(t *testing.T) {
 }
 
 func TestGetPart_ServesAMediaImage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeDocx(t, "shared/report.docx", pictureBody)
 
@@ -235,6 +238,7 @@ func TestGetPart_ServesAMediaImage(t *testing.T) {
 }
 
 func TestGetPart_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeDocx(t, "shared/report.docx", pictureBody)
 	h.writeDocx(t, "other/secret.docx", pictureBody)
@@ -303,6 +307,7 @@ func (h harness) writePackage(t *testing.T, rel string, parts map[string]string)
 }
 
 func TestGetProperties_EachFormat(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writePackage(t, "shared/a.docx", map[string]string{
 		"docProps/core.xml": `<coreProperties><title>Report</title><creator>Ada</creator></coreProperties>`,
@@ -338,6 +343,7 @@ func TestGetProperties_EachFormat(t *testing.T) {
 }
 
 func TestGetProperties_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writePackage(t, "other/secret.docx", map[string]string{"docProps/core.xml": `<a><title>x</title></a>`})
 	h.writeFile(t, "shared/fake.docx", []byte("this is plain text"))
@@ -386,6 +392,7 @@ func snapshotThenReplace(t *testing.T, root string, registry vfs.Registry, store
 }
 
 func TestPreviewDocumentReadsAVersion(t *testing.T) {
+	t.Parallel()
 	root, registry := newDocumentFixture(t, documentParts(helloBody))
 	store := versions.NewStore(versions.NewStoreParams{})
 	id := snapshotThenReplace(t, root, registry, store, "report.docx", nil)
@@ -418,6 +425,7 @@ func TestPreviewDocumentReadsAVersion(t *testing.T) {
 }
 
 func TestPreviewSlidesReadsAVersion(t *testing.T) {
+	t.Parallel()
 	root, registry := newSlidesFixture(t)
 	store := versions.NewStore(versions.NewStoreParams{})
 	id := snapshotThenReplace(t, root, registry, store, "talk.pptx", []byte("not a presentation any more"))
@@ -437,6 +445,7 @@ func TestPreviewSlidesReadsAVersion(t *testing.T) {
 }
 
 func TestPreviewVersionRefusals(t *testing.T) {
+	t.Parallel()
 	_, registry := newDocumentFixture(t, documentParts(helloBody))
 	store := versions.NewStore(versions.NewStoreParams{})
 	preview := func(source files.DocumentSource) error {
@@ -480,6 +489,7 @@ func qsheetRows(t *testing.T, body []byte) (string, [][]string) {
 }
 
 func TestPreviewSheet_StreamsQsheetAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	seedParts(t, h.filesDir, "shared/budget.xlsx", workbookParts())
 
@@ -512,6 +522,7 @@ func TestPreviewSheet_StreamsQsheetAndWritesNothing(t *testing.T) {
 }
 
 func TestPreviewSheet_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	seedParts(t, h.filesDir, "other/secret.xlsx", workbookParts())
 	h.writeFile(t, "shared/fake.xlsx", []byte("this is plain text"))
@@ -535,6 +546,7 @@ func TestPreviewSheet_Refusals(t *testing.T) {
 }
 
 func TestPreviewSheetReadsAVersion(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	seedWorkbook(t, root, "budget.xlsx")
 	fsys, err := vfstest.NewLocalVFS(root, "files")
@@ -676,6 +688,7 @@ func (h harness) writePptx(t *testing.T, rel string) {
 }
 
 func TestPreviewSlides_StreamsQslideWithPartReferences(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writePptx(t, "shared/talk.pptx")
 
@@ -714,6 +727,7 @@ func TestPreviewSlides_StreamsQslideWithPartReferences(t *testing.T) {
 }
 
 func TestPreviewSlides_StreamsOdpWithPartReferencesAndWarnings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeOdp(t, "shared/talk.odp", true)
 
@@ -761,6 +775,7 @@ func TestPreviewSlides_StreamsOdpWithPartReferencesAndWarnings(t *testing.T) {
 }
 
 func TestPreviewSlides_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writePptx(t, "other/secret.pptx")
 	h.writeOdp(t, "other/secret.odp", false)

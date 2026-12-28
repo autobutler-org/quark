@@ -80,6 +80,7 @@ func newHomesFixture(t *testing.T, aliceFiles, bobFiles int) homesFixture {
 // An index match alice cannot read is never passed to stat, so its size and time
 // are not even read on her behalf, and none of it comes back (#2758).
 func TestSearchFilesNeverStatsUnreadableMatches(t *testing.T) {
+	// Not parallel: it swaps the package's statFile.
 	f := newHomesFixture(t, 2, 3)
 	var statCalls []string
 	stat := statFile
@@ -113,6 +114,7 @@ func TestSearchFilesNeverStatsUnreadableMatches(t *testing.T) {
 // An empty query matches every file on the appliance; it answers nothing
 // rather than walking all of them (#2758).
 func TestSearchFilesEmptyQueryFindsNothing(t *testing.T) {
+	t.Parallel()
 	f := newHomesFixture(t, 2, 0)
 	for name, params := range f.branches {
 		t.Run(name, func(t *testing.T) {
@@ -133,6 +135,7 @@ func TestSearchFilesEmptyQueryFindsNothing(t *testing.T) {
 // A search returns at most MaxSearchResults, and the cap counts only files
 // the caller can read: bob's many matches do not crowd out alice's (#2758).
 func TestSearchFilesCapsReadableMatches(t *testing.T) {
+	t.Parallel()
 	f := newHomesFixture(t, MaxSearchResults+5, MaxSearchResults+5)
 	for name, params := range f.branches {
 		t.Run(name, func(t *testing.T) {
@@ -166,6 +169,7 @@ func TestSearchFilesCapsReadableMatches(t *testing.T) {
 // can take, the index, the VFS listing and the disk walk, as a non-admin with
 // read on one folder of a USB drive (#1907).
 func TestSearchFilesKeepsOnlyReadableMatches(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-1907"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
