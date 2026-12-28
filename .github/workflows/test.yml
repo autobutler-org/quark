@@ -21,10 +21,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
-# A fetch from GitHub sometimes gets no data for two to four minutes. Git gives up after 20
-# seconds, and actions/checkout tries again.
+# A fetch from GitHub is sometimes so slow that it takes two to seven minutes. Git gives up on one that
+# stays below 1 MB/s for 20 seconds, and actions/checkout tries again.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
   GIT_HTTP_LOW_SPEED_TIME: 20
 defaults:
   run:
