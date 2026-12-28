@@ -47,9 +47,6 @@ func (u *serialOnlyUsbDevice) GetSerial() string { return u.serial }
 // drive as "files" and one namespace per other device.
 func newDeviceRegistry(t testing.TB, svc *storageutil.StorageService) vfs.Registry {
 	t.Helper()
-	// The internal drive lives under $HOME, so a developer's real files would
-	// otherwise reach the index.
-	t.Setenv("HOME", t.TempDir())
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
@@ -63,6 +60,7 @@ func newDeviceRegistry(t testing.TB, svc *storageutil.StorageService) vfs.Regist
 // TestVFSListingsCarryTheDevice is the regression for #1867: every listing
 // served through the VFS registry dropped the device name, path and serial.
 func TestVFSListingsCarryTheDevice(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-1867"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
@@ -184,6 +182,7 @@ func listAsSystem(t *testing.T, registry vfs.Registry, rootDir string) ([]FileNo
 }
 
 func TestListFiles(t *testing.T) {
+	t.Parallel()
 	t.Run("empty device", func(t *testing.T) {
 		registry, _ := listOnUSBDevices(t, "test-device")
 		result, err := listAsSystem(t, registry, "")
@@ -317,6 +316,7 @@ func TestListFiles(t *testing.T) {
 // search and the VFS fallback left Size and FullPath empty, so every result
 // showed as 0 bytes.
 func TestSearchResultsCarrySizeAndPath(t *testing.T) {
+	t.Parallel()
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
 	if err := os.MkdirAll(filepath.Join(filesDir, "docs"), 0755); err != nil {
@@ -370,6 +370,7 @@ func TestSearchResultsCarrySizeAndPath(t *testing.T) {
 // by-type listings reported when a file was last modified, so the file browser
 // had nothing to put in a Modified column.
 func TestListingsCarryModifiedAt(t *testing.T) {
+	t.Parallel()
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
 	if err := os.MkdirAll(filesDir, 0755); err != nil {
@@ -425,6 +426,7 @@ func TestListingsCarryModifiedAt(t *testing.T) {
 // say: an entry's own time is reported, while an entry written without one and
 // a folder the archive only implies are left without (#1565).
 func TestArchiveListingsCarryModifiedAt(t *testing.T) {
+	t.Parallel()
 	mtime := time.Date(2021, time.March, 4, 5, 6, 8, 0, time.UTC)
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -491,6 +493,7 @@ func (d devicesDetector) DetectDevices() ([]storageutil.Device, error) { return 
 // The reported symptom (#3338): a new doc on the internal drive, mirrored
 // onto the default-storage drive, was listed once per drive.
 func TestListByType_HidesTheDefaultStorageMirror(t *testing.T) {
+	t.Parallel()
 	const ssd, other = "USB-SSD", "USB-OTHER"
 	var devices devicesDetector
 	filesDirs := map[string]string{}
@@ -563,6 +566,7 @@ func TestListByType_HidesTheDefaultStorageMirror(t *testing.T) {
 // the ones Serials names; a file gone from the disk without an event is still
 // listed, which only a listing that did not walk can do (#2759).
 func TestRecentAndByTypeFromTheIndex(t *testing.T) {
+	t.Parallel()
 	registry, dirs := listOnUSBDevices(t, "one", "two")
 	files := map[string]string{
 		"a.jpg": dirs[0], "docs/b.pdf": dirs[0], "c.txt": dirs[0], "d.jpg": dirs[1], "x/e.jpg": dirs[1],
@@ -632,6 +636,7 @@ func TestRecentAndByTypeFromTheIndex(t *testing.T) {
 // each folder from memory, and reports what the walk would, at the root and a
 // level down, a folder on two devices included (#2759).
 func TestListFilesFolderSizesFromTheIndex(t *testing.T) {
+	t.Parallel()
 	registry, dirs := listOnUSBDevices(t, "one", "two")
 	for _, f := range []struct{ dir, rel string }{
 		{dirs[0], "docs/a.txt"}, {dirs[0], "docs/deep/b.txt"}, {dirs[0], "top.txt"},
@@ -680,6 +685,7 @@ func TestListFilesFolderSizesFromTheIndex(t *testing.T) {
 // SearchFiles, ListRecent, and ListByType while keeping user folders named
 // backups and allowing direct root browsing of backups/.
 func TestListAndSearch_SkipBackups(t *testing.T) {
+	t.Parallel()
 	registry, dirs := listOnUSBDevices(t, "one")
 	for _, rel := range []string{
 		"keep-photo.jpg",

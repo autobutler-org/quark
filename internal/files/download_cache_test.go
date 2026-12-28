@@ -16,6 +16,7 @@ import (
 // without asking, which is how a .qsheet saved from the editor reopened
 // showing its pre-save contents.
 func TestDownload_CacheControlNoCache(t *testing.T) {
+	t.Parallel()
 	engine, vfsRoot := newVFSTestEngine(t)
 
 	testkit.WriteFile(t, vfsRoot, "sheet.qsheet", []byte("v1"))
@@ -34,6 +35,7 @@ func TestDownload_CacheControlNoCache(t *testing.T) {
 // an unchanged file still answers a conditional request with 304 and no body,
 // so forbidding blind reuse does not mean re-sending every file every time.
 func TestDownload_RevalidatesTo304(t *testing.T) {
+	t.Parallel()
 	engine, vfsRoot := newVFSTestEngine(t)
 
 	testkit.WriteFile(t, vfsRoot, "sheet.qsheet", []byte("v1"))

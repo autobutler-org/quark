@@ -1285,7 +1285,6 @@ func (e sidecarEnv) hasPreview(t *testing.T, rel string) bool {
 // its file on either (#2643).
 func sidecarEnvs(t *testing.T) map[string]func() sidecarEnv {
 	build := func(target uploadTarget) sidecarEnv {
-		t.Setenv("HOME", t.TempDir())
 		deps, filesDir := newStorageVFSDeps(t)
 		if target.serial != "" {
 			deps, _, filesDir = newDeviceUploadDeps(t)
@@ -1306,6 +1305,7 @@ func sidecarEnvs(t *testing.T) map[string]func() sidecarEnv {
 // TestUploadWithThumbnails: a client sends each file's thumbnail right after
 // it, as a part named thumbnail whose filename names the file.
 func TestUploadWithThumbnails(t *testing.T) {
+	t.Parallel()
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
@@ -1337,6 +1337,7 @@ func TestUploadWithThumbnails(t *testing.T) {
 // rendition right after it, as a part named preview, beside or instead of
 // its thumbnail (#4470). A photo the device decodes takes none.
 func TestUploadWithPreviews(t *testing.T) {
+	t.Parallel()
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
@@ -1374,6 +1375,7 @@ func TestUploadWithPreviews(t *testing.T) {
 // TestUploadThumbnailFollowsKeepBothRename: the thumbnail names the file as
 // the client sent it, and lands on wherever keepBoth put it.
 func TestUploadThumbnailFollowsKeepBothRename(t *testing.T) {
+	t.Parallel()
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
@@ -1399,6 +1401,7 @@ func TestUploadThumbnailFollowsKeepBothRename(t *testing.T) {
 // confused one sends them for a file not in the upload or not a JPEG, or
 // sends only a preview, which is not a thumbnail; the files land either way.
 func TestUploadIgnoresUnpairedOrBadThumbnails(t *testing.T) {
+	t.Parallel()
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {
 			env := build()
@@ -1452,6 +1455,7 @@ func listSessions(t *testing.T, engine *gin.Engine) listedSessions {
 // GET /files/upload-sessions is what the Jobs page shows for uploads (#3971):
 // a session in flight with what it has committed, and then how it ended.
 func TestListUploadSessionsFollowsAnUpload(t *testing.T) {
+	t.Parallel()
 	deps, _ := newStorageVFSDeps(t)
 	engine := newEngineForDeps(deps)
 	events, unsubscribe := deps.EventBus.Subscribe("test")
@@ -1511,6 +1515,7 @@ func TestListUploadSessionsFollowsAnUpload(t *testing.T) {
 }
 
 func TestDeletingAnUploadSessionListsItAsCanceled(t *testing.T) {
+	t.Parallel()
 	engine, _, _ := newUploadSessionEngine(t)
 	id := openSessionOK(t, engine, "", "gone.bin", 1024)
 	if w := doRequest(engine, http.MethodDelete, "/api/v1/files/upload-session/"+id, nil, ""); w.Code != http.StatusOK {

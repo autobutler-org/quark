@@ -34,6 +34,7 @@ import (
 // makes a JPEG copy itself, with the photo's EXIF (#4188). Any other image is
 // converted.
 func TestOpenVFSDownload_ServesHEICAsStored(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := vfstest.NewMemVFS("files")
 	cases := map[string]struct {
@@ -88,6 +89,7 @@ func oversizeJXLHeader() []byte {
 // via ?format=jpeg, and one over the 24 MP decode cap is refused with 422
 // before pixel decoding so the client can fall back to the original (#4653).
 func TestDownloadFile_JXL(t *testing.T) {
+	t.Parallel()
 	corpusDir := filepath.Join("..", "photos", "testdata", "formats", "jxl")
 	upright, err := os.ReadFile(filepath.Join(corpusDir, "photo.jxl"))
 	if err != nil {
@@ -261,6 +263,7 @@ func downloadURL(filePath string) string {
 // for a file, headers and no body, which pdfrx needs to read a PDF in ranges
 // in a browser (#4901).
 func TestDownloadHead_SendsTheHeadersOfAGet(t *testing.T) {
+	t.Parallel()
 	h := newHeadHarness(t)
 	get := h.do(http.MethodGet, downloadURL("shared/doc.pdf"), true)
 	head := h.do(http.MethodHead, downloadURL("shared/doc.pdf"), true)
@@ -287,6 +290,7 @@ func TestDownloadHead_SendsTheHeadersOfAGet(t *testing.T) {
 // TestDownloadHead_FolderDoesNotZip verifies a folder's HEAD names the zip
 // a GET would send without building it.
 func TestDownloadHead_FolderDoesNotZip(t *testing.T) {
+	t.Parallel()
 	h := newHeadHarness(t)
 	w := h.do(http.MethodHead, downloadURL("shared/album"), true)
 	if w.Code != http.StatusOK {
@@ -303,6 +307,7 @@ func TestDownloadHead_FolderDoesNotZip(t *testing.T) {
 // TestDownloadHead_AuthenticatesAsGetDoes verifies HEAD takes the same
 // credentials as GET and refuses what GET refuses.
 func TestDownloadHead_AuthenticatesAsGetDoes(t *testing.T) {
+	t.Parallel()
 	h := newHeadHarness(t)
 	for _, tc := range []struct {
 		name   string
@@ -333,6 +338,7 @@ func TestDownloadHead_AuthenticatesAsGetDoes(t *testing.T) {
 // TestDownloadHead_LeavesTheDownloadToken verifies a HEAD authenticated by a
 // download token leaves it for the GET that follows.
 func TestDownloadHead_LeavesTheDownloadToken(t *testing.T) {
+	t.Parallel()
 	h := newHeadHarness(t)
 	for _, path := range []string{"shared/doc.pdf", "shared/album"} {
 		t.Run(path, func(t *testing.T) {

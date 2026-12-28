@@ -82,6 +82,7 @@ var archiveFormats = map[string]func(t *testing.T, entries map[string]string) st
 // Every format lists, reads and extracts through the namespace of the device
 // the request names, and nothing lands on the other one (#2644).
 func TestArchivesListReadAndExtractOnEveryDevice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, target := range archiveTargets {
 		for name, build := range archiveFormats {
@@ -143,6 +144,7 @@ func TestArchivesListReadAndExtractOnEveryDevice(t *testing.T) {
 // A .gz that holds no tar is one file: it lists as the archive's stem, reads
 // as the decompressed stream, and extracts to a file beside the archive.
 func TestBareGzipIsOneFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, target := range archiveTargets {
 		t.Run(target.name, func(t *testing.T) {
@@ -196,6 +198,7 @@ func TestBareGzipIsOneFile(t *testing.T) {
 // A serial with no namespace is a drive that is not attached: every entry
 // point answers 404 and never falls back to the internal drive.
 func TestArchivesOnAnUnattachedDeviceAreNotFound(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, internal, _ := archiveRegistry(t, archiveTargets[0])
 	writeMem(t, internal, "bundle.zip", zipWith(t, archiveEntries))
@@ -223,6 +226,7 @@ func TestArchivesOnAnUnattachedDeviceAreNotFound(t *testing.T) {
 // What is missing or not an archive gets a typed error, which the handler
 // maps to 404 and 400 rather than matching message text.
 func TestArchiveErrorsAreTyped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, fsys, _ := archiveRegistry(t, archiveTargets[1])
 	writeMem(t, fsys, "notes.txt", "plain")
@@ -269,6 +273,7 @@ func TestArchiveErrorsAreTyped(t *testing.T) {
 // numbered, and the folder that had it is left alone. The new folder is
 // announced with the serial of the device it is on.
 func TestExtractArchiveTakesAFreeNameAndPublishes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, fsys, _ := archiveRegistry(t, archiveTargets[1])
 	writeMem(t, fsys, "bundle.zip", zipWith(t, archiveEntries))
@@ -303,6 +308,7 @@ func TestExtractArchiveTakesAFreeNameAndPublishes(t *testing.T) {
 // An extraction that fails partway leaves nothing a user would see: not the
 // entries already written, not the half-filled folder.
 func TestExtractArchiveThatFailsLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	limits := files.ArchiveLimits{MaxEntryBytes: 4}
 
@@ -344,6 +350,7 @@ func TestExtractArchiveThatFailsLeavesNothingBehind(t *testing.T) {
 // lands inside the extraction folder rather than at the root it names. A name
 // that climbs out refuses the archive outright (TestArchiveRefusesEscapingNames).
 func TestExtractArchiveSkipsLinksAndRootsAbsoluteNames(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, fsys, _ := archiveRegistry(t, archiveTargets[1])
 
@@ -383,6 +390,7 @@ func TestExtractArchiveSkipsLinksAndRootsAbsoluteNames(t *testing.T) {
 
 // An archive over the entry limit is refused before it is written out.
 func TestExtractArchiveRefusesTooManyEntries(t *testing.T) {
+	t.Parallel()
 	registry, fsys, _ := archiveRegistry(t, archiveTargets[1])
 	writeMem(t, fsys, "many.zip", zipWith(t, map[string]string{"a": "1", "b": "2", "c": "3"}))
 	_, err := files.ExtractArchive(files.ExtractArchiveParams{
@@ -403,6 +411,7 @@ func TestExtractArchiveRefusesTooManyEntries(t *testing.T) {
 // The archives are zeros, which compress to almost nothing, so the test costs
 // disk only for the extracted copy.
 func TestLargeArchiveEntriesStream(t *testing.T) {
+	// Not parallel: it measures the whole process's heap.
 	if testing.Short() {
 		t.Skip("writes a large extracted file")
 	}
@@ -465,6 +474,7 @@ func TestLargeArchiveEntriesStream(t *testing.T) {
 // change: the entry reader reads out of the archive file rather than a buffer,
 // so the archive has to stay open until the entry is closed.
 func TestOpenArchiveEntryVFSOutlivesTheCall(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "bundle.zip"), []byte(zipWith(t, map[string]string{
 		"nested/inner.txt": "inner",
@@ -486,6 +496,7 @@ func TestOpenArchiveEntryVFSOutlivesTheCall(t *testing.T) {
 // "zip: unsupported compression algorithm" behind a 500; it is now a 400 that
 // names the method and the way out.
 func TestExtractArchiveRejectsUnsupportedCompression(t *testing.T) {
+	t.Parallel()
 	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "bundle.zip", zipWithMethod(t, "audio.mp3", "payload", 9))
 
@@ -724,6 +735,7 @@ func compressed(t *testing.T, c archiver.Compressor, content string) string {
 // before it: compressed tars under their long and short names, comic book
 // archives, and the packages that are zips underneath.
 func TestMoreContainersListReadAndExtract(t *testing.T) {
+	t.Parallel()
 	sevenZip, err := os.ReadFile(filepath.Join("testdata", "archive", "bundle.7z"))
 	if err != nil {
 		t.Fatal(err)
@@ -786,6 +798,7 @@ func TestMoreContainersListReadAndExtract(t *testing.T) {
 // A bare .zst, .xz or .bz2 is one compressed file, like a bare .gz: it lists
 // as that file and decompresses beside itself.
 func TestBareCompressedStreamsAreOneFile(t *testing.T) {
+	t.Parallel()
 	formats := map[string]archiver.Compressor{
 		"notes.txt.zst": archiver.Zstd{},
 		"notes.txt.xz":  archiver.Xz{},
@@ -825,6 +838,7 @@ func TestBareCompressedStreamsAreOneFile(t *testing.T) {
 // The new containers obey the same limits: a jar is refused for a name that
 // climbs out exactly as a .zip is.
 func TestMoreContainersKeepTheSafetyLimits(t *testing.T) {
+	t.Parallel()
 	ops := newArchiveOps(t, "evil.jar", zipWith(t, map[string]string{"../evil.class": "x"}), files.ArchiveLimits{})
 	var unsafe *files.UnsafeArchiveEntryError
 	if err := ops.list(); !errors.As(err, &unsafe) {
@@ -969,6 +983,7 @@ func tarOf(t *testing.T, entries ...[2]string) string {
 
 // One entry more than MaxEntries refuses the archive for every operation.
 func TestArchiveRefusesTooManyEntries(t *testing.T) {
+	t.Parallel()
 	ops := newArchiveOps(t, "many.zip", zipWith(t, map[string]string{"a": "1", "b": "2", "c": "3"}),
 		files.ArchiveLimits{MaxEntries: 2})
 	wantLimit(t, "list", ops.list(), files.ArchiveLimitEntries)
@@ -984,6 +999,7 @@ func TestArchiveRefusesTooManyEntries(t *testing.T) {
 // so reading or extracting the entry is refused before a byte is inflated,
 // while listing it, which inflates nothing, still works.
 func TestArchiveRefusesAnEntryOverItsSize(t *testing.T) {
+	t.Parallel()
 	bomb := zeroZip(t, 1<<20, "zeros.bin")
 	if len(bomb) > 8<<10 {
 		t.Fatalf("the fixture is %d bytes; it should be a small file that inflates", len(bomb))
@@ -999,6 +1015,7 @@ func TestArchiveRefusesAnEntryOverItsSize(t *testing.T) {
 // A bare gzip says nothing of its size, so the cap is only found by reading:
 // the served stream stops at it, and so does the extraction.
 func TestArchiveCapsAStreamThatDeclaresNothing(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	gw := gzip.NewWriter(&buf)
 	if _, err := io.Copy(gw, io.LimitReader(zeroReader{}, 1<<20)); err != nil {
@@ -1022,6 +1039,7 @@ func TestArchiveCapsAStreamThatDeclaresNothing(t *testing.T) {
 // refuse the archive, listing included: the shape of 42.zip, or of a bomb
 // whose entries all point at the same compressed bytes.
 func TestArchiveRefusesMoreThanItsTotal(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"bomb.zip":    zeroZip(t, 40<<10, "a.bin", "b.bin"),
 		"bomb.tar.gz": gzipped(t, tarOf(t, [2]string{"a.bin", string(make([]byte, 40<<10))}, [2]string{"b.bin", string(make([]byte, 40<<10))})),
@@ -1038,6 +1056,7 @@ func TestArchiveRefusesMoreThanItsTotal(t *testing.T) {
 // A header claiming more than an int64 holds is not taken for an unknown
 // size: the default limits refuse it, with nothing lowered for the test.
 func TestArchiveRefusesAnImpossibleDeclaredSize(t *testing.T) {
+	t.Parallel()
 	archive := rawZip(t, zip.FileHeader{Name: "huge.bin", Method: zip.Store, UncompressedSize64: 1<<64 - 1}, "tiny")
 	ops := newArchiveOps(t, "huge.zip", archive, files.ArchiveLimits{})
 	wantLimit(t, "list", ops.list(), files.ArchiveLimitTotalBytes)
@@ -1045,6 +1064,7 @@ func TestArchiveRefusesAnImpossibleDeclaredSize(t *testing.T) {
 
 // An entry nested deeper than MaxDepth refuses the archive.
 func TestArchiveRefusesTooDeepANesting(t *testing.T) {
+	t.Parallel()
 	archive := zipWith(t, map[string]string{"a/b/c/d.txt": "deep"})
 	ops := newArchiveOps(t, "deep.zip", archive, files.ArchiveLimits{MaxDepth: 3})
 	wantLimit(t, "list", ops.list(), files.ArchiveLimitDepth)
@@ -1060,6 +1080,7 @@ func TestArchiveRefusesTooDeepANesting(t *testing.T) {
 // A name that climbs out of the archive refuses the whole archive, so nothing
 // lands beside the extraction folder (Zip Slip), whichever separator it uses.
 func TestArchiveRefusesEscapingNames(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"parent.zip":    zipWith(t, map[string]string{"../evil.txt": "evil", "ok.txt": "ok"}),
 		"inner.zip":     zipWith(t, map[string]string{"a/../../evil.txt": "evil"}),
@@ -1085,6 +1106,7 @@ func TestArchiveRefusesEscapingNames(t *testing.T) {
 // An encrypted entry still lists, since its name is not encrypted, but
 // reading or extracting it is a typed error rather than ciphertext.
 func TestArchiveReportsEncryptedEntries(t *testing.T) {
+	t.Parallel()
 	archive := rawZip(t, zip.FileHeader{Name: "secret.txt", Method: zip.Store, Flags: 0x1}, "ciphertext")
 	ops := newArchiveOps(t, "secret.zip", archive, files.ArchiveLimits{})
 	if err := ops.list(); err != nil {

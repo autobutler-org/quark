@@ -100,6 +100,7 @@ func assertStoredUnchanged(t *testing.T, dir string) {
 }
 
 func TestDownload_StripLocationRemovesGPS(t *testing.T) {
+	t.Parallel()
 	engine, dir := stripEngine(t, false)
 	for name, format := range map[string]imagemeta.ImageFormat{"gps.jpg": imagemeta.JPEG, "gps.png": imagemeta.PNG} {
 		t.Run(name, func(t *testing.T) {
@@ -124,6 +125,7 @@ func TestDownload_StripLocationRemovesGPS(t *testing.T) {
 // The app reads files through the same endpoint to show and edit them. With
 // no choice in the request and no token, it gets the stored bytes.
 func TestDownload_NoChoiceOutsideATokenIsByteIdentical(t *testing.T) {
+	t.Parallel()
 	engine, _ := stripEngine(t, false)
 	for _, query := range []string{"", "&stripLocation=false"} {
 		w := get(engine, "/api/v1/files/download?filePath=trip/gps.jpg"+query)
@@ -139,6 +141,7 @@ func TestDownload_NoChoiceOutsideATokenIsByteIdentical(t *testing.T) {
 // A browser saving through a download token is a copy leaving the Quark, so
 // it follows the account setting, on by default.
 func TestDownload_TokenDownloadStripsByDefault(t *testing.T) {
+	t.Parallel()
 	engine, dir := stripEngine(t, true)
 	w := get(engine, "/api/v1/files/download?filePath=trip/gps.jpg")
 	if w.Code != http.StatusOK {
@@ -155,6 +158,7 @@ func TestDownload_TokenDownloadStripsByDefault(t *testing.T) {
 }
 
 func TestDownload_StrippedCopyServesRanges(t *testing.T) {
+	t.Parallel()
 	engine, _ := stripEngine(t, false)
 	full := get(engine, "/api/v1/files/download?stripLocation=true&filePath=trip/gps.jpg").Body.Bytes()
 	// 10-400 crosses the EXIF and XMP segments the strip rewrote.
@@ -168,6 +172,7 @@ func TestDownload_StrippedCopyServesRanges(t *testing.T) {
 }
 
 func TestDownload_UnsupportedTypeGoesOutUnchangedAndSaysSo(t *testing.T) {
+	t.Parallel()
 	engine, _ := stripEngine(t, false)
 	w := get(engine, "/api/v1/files/download?stripLocation=true&filePath=trip/phone.heic")
 	if w.Code != http.StatusOK {
@@ -182,6 +187,7 @@ func TestDownload_UnsupportedTypeGoesOutUnchangedAndSaysSo(t *testing.T) {
 }
 
 func TestDownload_StripChoiceMustBeABoolean(t *testing.T) {
+	t.Parallel()
 	engine, _ := stripEngine(t, false)
 	if w := get(engine, "/api/v1/files/download?stripLocation=yes&filePath=trip/gps.jpg"); w.Code != http.StatusBadRequest {
 		t.Errorf("status %d, want 400", w.Code)
@@ -243,6 +249,7 @@ func assertStrippedZip(t *testing.T, files map[string]*zip.File, prefix string) 
 }
 
 func TestDownloadFolder_StripsPhotosByDefault(t *testing.T) {
+	t.Parallel()
 	engine, dir := stripEngine(t, false)
 	w := get(engine, "/api/v1/files/download?filePath=trip")
 	if w.Code != http.StatusOK {
@@ -253,6 +260,7 @@ func TestDownloadFolder_StripsPhotosByDefault(t *testing.T) {
 }
 
 func TestDownloadFolder_KeepsLocationWhenAsked(t *testing.T) {
+	t.Parallel()
 	engine, _ := stripEngine(t, false)
 	files := zipFiles(t, get(engine, "/api/v1/files/download?stripLocation=false&filePath=trip").Body.Bytes())
 	if !bytes.Equal(readZipStripEntry(t, files["trip/gps.jpg"]), fixture(t, "gps.jpg")) {
@@ -264,6 +272,7 @@ func TestDownloadFolder_KeepsLocationWhenAsked(t *testing.T) {
 }
 
 func TestDownloadSelection_StripsPhotosByDefault(t *testing.T) {
+	t.Parallel()
 	engine, dir := stripEngine(t, true)
 	paths := []filespkg.Path{
 		{FilePath: "trip/gps.jpg"}, {FilePath: "trip/gps.png"}, {FilePath: "trip/phone.heic"},

@@ -67,6 +67,7 @@ func importResponse(t *testing.T, w *httptest.ResponseRecorder) files.ImportPptx
 }
 
 func TestImportPptx_WritesAQslideBesideThePresentation(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "shared/Talk.pptx")
 
@@ -90,6 +91,7 @@ func TestImportPptx_WritesAQslideBesideThePresentation(t *testing.T) {
 }
 
 func TestImportPptx_WritesIntoTheFolderAskedFor(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "inbox/Talk.pptx")
 
@@ -108,6 +110,7 @@ func TestImportPptx_WritesIntoTheFolderAskedFor(t *testing.T) {
 }
 
 func TestImportPptx_CountsTheFontsItCarried(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "Talk.pptx")
 	if got := importResponse(t, h.post("/api/v1/files/import/pptx?filePath=Talk.pptx")); got.Fonts != 0 {
@@ -123,6 +126,7 @@ func TestImportPptx_CountsTheFontsItCarried(t *testing.T) {
 }
 
 func TestImportPptx_ReportsWhatItLeftOut(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "Talk.pptx")
 	// Swap the picture for a format the editor cannot show.
@@ -135,6 +139,7 @@ func TestImportPptx_ReportsWhatItLeftOut(t *testing.T) {
 }
 
 func TestImportPptx_RejectsBadRequests(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writeFixture(t, h.filesDir, "notes.txt")
 	seedFile(t, h.filesDir, "Broken.pptx", []byte("not a zip"))
@@ -154,6 +159,7 @@ func TestImportPptx_RejectsBadRequests(t *testing.T) {
 }
 
 func TestImportPptx_NeedsReadOnThePresentationAndWriteOnTheFolder(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writePptx(t, h.filesDir, "shared/Talk.pptx")
 	writePptx(t, h.filesDir, "other/Talk.pptx")
@@ -297,6 +303,7 @@ func (f importFixture) tree(t *testing.T) []string {
 }
 
 func TestImportPptxToQslideWritesThePresentationAndItsPictures(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	seedPptx(t, f.root, "decks/Talk.pptx")
 	events, unsubscribe := f.bus.Subscribe("test")
@@ -397,6 +404,7 @@ func TestImportPptxToQslideWritesThePresentationAndItsPictures(t *testing.T) {
 }
 
 func TestImportPptxToQslideKeepsBoth(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	seedPptx(t, f.root, "Talk.pptx")
 	params := f.params
@@ -421,6 +429,7 @@ func TestImportPptxToQslideKeepsBoth(t *testing.T) {
 }
 
 func TestImportPptxToQslideLeavesNothingBehindWhenALaterSlideFails(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	seedPptx(t, f.root, "Talk.pptx")
 	// Slide 2 inflates past the XML cap, after slide 1's picture is stored.
@@ -464,6 +473,7 @@ func TestImportPptxToQslideLeavesNothingBehindWhenALaterSlideFails(t *testing.T)
 }
 
 func TestImportPptxToQslideRejectsOtherFiles(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	writeTestFile(t, f.root, "notes.txt", []byte("hello"))
 	writeTestFile(t, f.root, "Broken.pptx", []byte("not a zip"))
@@ -492,6 +502,7 @@ func TestImportPptxToQslideRejectsOtherFiles(t *testing.T) {
 }
 
 func TestIsPptxPath(t *testing.T) {
+	t.Parallel()
 	for p, want := range map[string]bool{
 		"a.pptx": true, "b.PPTX": true, "c.pptm": true, "d.ppsx": true, "e.ppt": false, "f.qslide": false,
 	} {
@@ -585,6 +596,7 @@ func minimalInstallableTTF() []byte {
 }
 
 func TestImportPptxToQslideStoresAnInstallableEmbeddedFontBesideItsPictures(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	seedPptx(t, f.root, "decks/Talk.pptx")
 	font := minimalInstallableTTF()

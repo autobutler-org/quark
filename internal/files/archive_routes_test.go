@@ -57,6 +57,7 @@ func writeZipWithBMP(t *testing.T, dir string) []byte {
 // back as a JPEG when the client asks for one, and as its original bytes when
 // it does not, on the internal drive and on a device alike (#2644).
 func TestDownloadArchiveFile_FormatJPEG(t *testing.T) {
+	t.Parallel()
 	for _, target := range uploadTargets {
 		t.Run(target.name, func(t *testing.T) {
 			engine, dir := target.engine(t)
@@ -92,6 +93,7 @@ func TestDownloadArchiveFile_FormatJPEG(t *testing.T) {
 // internal drive's archive of the same name is not consulted, and a drive that
 // is not attached is a 404 rather than the internal drive (#2644).
 func TestDownloadArchiveFile_ReadsTheNamedDevice(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeArchive(t, h.usbDir, "bundle.tar.gz", tarGzWith(t, map[string]string{"docs/a.txt": "on the device"}))
 	writeArchive(t, h.internalDir, "bundle.tar.gz", tarGzWith(t, map[string]string{"docs/a.txt": "internal"}))
@@ -114,6 +116,7 @@ func TestDownloadArchiveFile_ReadsTheNamedDevice(t *testing.T) {
 // An archive on a device extracts on that device, through its namespace, and
 // the new folder is announced with the device's serial (#2644).
 func TestExtract_ExtractsOnTheNamedDevice(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeArchive(t, h.usbDir, "in/bundle.tar.gz", tarGzWith(t, map[string]string{
 		"docs/a.txt": "a",
@@ -141,6 +144,7 @@ func TestExtract_ExtractsOnTheNamedDevice(t *testing.T) {
 // archive that cannot be read is the caller's 400 — both decided from typed
 // errors, not by matching message text.
 func TestExtract_StatusCodes(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeArchive(t, h.internalDir, "bundle.zip", []byte("internal"))
 	writeArchive(t, h.usbDir, "broken.zip", []byte("not a zip"))
@@ -179,6 +183,7 @@ func assertNoStagingDir(t *testing.T, dir string) {
 // A device's archive is listed from that device, in every format, and an
 // unattached drive is a 404 (#2644).
 func TestListArchive_ListsTheNamedDevice(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeArchive(t, h.usbDir, "bundle.tar.gz", tarGzWith(t, map[string]string{
 		"docs/a.txt": "a",
@@ -217,6 +222,7 @@ func TestListArchive_ListsTheNamedDevice(t *testing.T) {
 // An archive that is unsafe to open is a 400 whose message says why, not a
 // listing with the bad entry quietly left out, and not a 500 (#2990).
 func TestListArchive_RefusesAnEscapingName(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeArchive(t, h.usbDir, "evil.tar.gz", tarGzWith(t, map[string]string{
 		"../evil.txt": "evil",

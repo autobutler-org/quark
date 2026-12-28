@@ -141,6 +141,7 @@ func (h knownHarness) expectUnknown(t *testing.T, content string) {
 }
 
 func TestKnownFiles_SaysWhereAReadableFileIs(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	h.grant(t, "groups/family", accessutil.Read)
 	h.write(t, "users/bob/tax.pdf", "tax")
@@ -174,6 +175,7 @@ func TestKnownFiles_SaysWhereAReadableFileIs(t *testing.T) {
 }
 
 func TestKnownFiles_ALinkOutOfTheHomeIsNotInIt(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	h.grant(t, "groups/family", accessutil.Read)
 	h.write(t, "groups/family/recipe.pdf", "recipe")
@@ -201,6 +203,7 @@ func TestKnownFiles_ALinkOutOfTheHomeIsNotInIt(t *testing.T) {
 }
 
 func TestKnownFiles_TrashMoveAndRemoval(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	h.write(t, "users/bob/old/a.pdf", "a")
 	h.write(t, "users/bob/old/sub/b.pdf", "b")
@@ -237,6 +240,7 @@ func TestKnownFiles_TrashMoveAndRemoval(t *testing.T) {
 }
 
 func TestKnownFiles_AChangedFileIsHashedAgain(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	h.write(t, "users/bob/letter.txt", "first")
 	h.pass(t)
@@ -264,6 +268,7 @@ func TestKnownFiles_AChangedFileIsHashedAgain(t *testing.T) {
 }
 
 func TestKnownFiles_UploadsAreKnownAtOnce(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	if w := h.upload(t, "users/bob", "direct.pdf", false); w.Code != http.StatusOK {
 		t.Fatalf("upload = %d: %s", w.Code, w.Body.String())
@@ -288,6 +293,7 @@ func TestKnownFiles_UploadsAreKnownAtOnce(t *testing.T) {
 // The photo library must not notice documents, and photo_hashes answers for
 // photos without a second read.
 func TestKnownFiles_PhotosStayInTheirOwnTable(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	ctx := context.Background()
 	h.write(t, "users/bob/pic.jpg", "pic")
@@ -330,6 +336,7 @@ func TestKnownFiles_PhotosStayInTheirOwnTable(t *testing.T) {
 }
 
 func TestHashFiles_SkipsEmptyFilesAndBackups(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	h.write(t, "users/bob/empty.txt", "")
 	h.write(t, "backups/data/pack", "pack")
@@ -342,6 +349,7 @@ func TestHashFiles_SkipsEmptyFilesAndBackups(t *testing.T) {
 }
 
 func TestHashFiles_StopsAndCarriesOn(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	for _, name := range []string{"a", "b", "c"} {
 		h.write(t, "users/bob/"+name+".txt", name)
@@ -371,6 +379,7 @@ func TestHashFiles_StopsAndCarriesOn(t *testing.T) {
 }
 
 func TestKnownFiles_RefusesBadRequests(t *testing.T) {
+	t.Parallel()
 	h := newKnownHarness(t)
 	many := make([]string, files.MaxKnownFileHashes+1)
 	for i := range many {

@@ -20,6 +20,7 @@ import (
 // TestDownloadFolder_ZipFileName verifies a folder download names its archive
 // after the folder with a .zip extension, quoted so a space survives.
 func TestDownloadFolder_ZipFileName(t *testing.T) {
+	t.Parallel()
 	engine, vfsRoot := newVFSTestEngine(t)
 
 	testkit.WriteFile(t, vfsRoot, "my photos/a.txt", []byte("a"))
@@ -43,6 +44,7 @@ func TestDownloadFolder_ZipFileName(t *testing.T) {
 // token store reads that header to decide a response cannot be resumed, so a
 // folder's token ends with its first response (#2270).
 func TestDownloadFolder_IgnoresRange(t *testing.T) {
+	t.Parallel()
 	engine, vfsRoot := newVFSTestEngine(t)
 
 	testkit.WriteFile(t, vfsRoot, "album/a.txt", []byte("a"))
@@ -78,6 +80,7 @@ func (w *failingWriter) Write(p []byte) (int, error) {
 // token alive for a retry (#2270), and answers nothing more, while a zip that
 // completes leaves no mark.
 func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
+	t.Parallel()
 	deps, filesDir := newStorageVFSDeps(t)
 	// Two incompressible entries larger than the zip writer's buffer, so the
 	// archive is written in more than one piece.
@@ -118,6 +121,7 @@ func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
 // file only on a USB drive truncated the archive and a file on both drives
 // went in twice, both times with the internal bytes (#2638).
 func TestDownloadFolder_InternalDriveOnly(t *testing.T) {
+	t.Parallel()
 	usbMount := t.TempDir()
 	h := newAccessHarness(t, true, storageutil.Device{
 		Name: "USB", MountPoint: usbMount, UsbInfo: fakeUsb{serial: "USB1"},
