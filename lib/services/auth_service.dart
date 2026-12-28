@@ -646,6 +646,28 @@ class AuthService {
     }
   }
 
+  /// Whether the Quark at [hostAddress] is from before [apiBasePath] existed
+  /// (#5792), so this app can't use it until it is updated: it has nothing
+  /// there, and still answers at [oldApiBasePath]. Never throws; false when
+  /// nothing answers.
+  ///
+  /// api: none
+  static Future<bool> isTooOld(String hostAddress) async {
+    final client = hostProbeHttpClientFactory(hostAddress);
+    Future<http.Response> ask(String basePath) => client
+        .get(Uri.parse(hostAddress).resolve('$basePath/auth/status'))
+        .timeout(kAuthRequestTimeout);
+    try {
+      if ((await ask(apiBasePath)).statusCode != 404) return false;
+      _readStatus(await ask(oldApiBasePath));
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  }
+
   /// What [apps] opens on a Quark from before Music, Videos and Feeds were
   /// grantable (#5325), when other apps' grants showed them.
   static Set<String> _withFormerlyImpliedApps(Set<String> apps) =>

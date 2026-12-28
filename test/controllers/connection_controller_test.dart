@@ -43,6 +43,7 @@ void main() {
   late int backgroundStops;
   late Set<String> silentServices;
   late List<String> serviceProbes;
+  late Set<String> tooOld;
 
   const paired = PairedDevice(
     authKey: 'key',
@@ -82,6 +83,7 @@ void main() {
             probed.add(address);
             return answering.contains(address);
           },
+      isTooOld: (address) async => tooOld.contains(address),
       readRemoteAccess: () async {
         statusReads++;
         return status;
@@ -206,6 +208,7 @@ void main() {
     backgroundStops = 0;
     silentServices = {};
     serviceProbes = [];
+    tooOld = {};
   });
 
   void connectedAtHome() {
@@ -1854,6 +1857,31 @@ void main() {
       await c.check();
       await pumpEventQueue();
       expect(c.connectionServiceUnreachable, isFalse);
+    });
+
+    test('a Quark too old for the app says so until it is updated', () async {
+      for (final address in [_lan, _remote]) {
+        host = HostEntry(name: 'Q', hostAddress: _lan, remoteAddress: _remote);
+        answering = {};
+        tooOld = {address};
+        final c = build();
+        await c.check();
+        await pumpEventQueue();
+        expect(c.quarkTooOld, isTrue, reason: address);
+        expect(c.offlineReason, Errors.quarkTooOldForApp);
+
+        answering = {address};
+        await c.check();
+        expect(c.quarkTooOld, isFalse);
+        expect(c.offlineReason, isNull);
+
+        // Switched off after the update.
+        answering = {};
+        tooOld = {};
+        await c.check();
+        await pumpEventQueue();
+        expect(c.quarkTooOld, isFalse);
+      }
     });
 
     test('a service that answers is not blamed for a silent Quark', () async {
