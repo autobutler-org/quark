@@ -71,6 +71,43 @@ void main() {
     );
   });
 
+  testWidgets('the row ends before a chevron (#5871)', (tester) async {
+    await pumpAt(
+      tester,
+      QuarkToolbarScroller(child: _content),
+      size: narrowViewport,
+    );
+    Rect visible() {
+      final clip = find.descendant(
+        of: find.byType(QuarkToolbarScroller),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ClipRect && widget.clipper != null,
+        ),
+      );
+      final clipper = tester.widget<ClipRect>(clip).clipper!;
+      return clipper
+          .getClip(tester.getSize(clip))
+          .shift(tester.getTopLeft(clip));
+    }
+
+    expect(visible().left, 0);
+    expect(visible().right, 360, reason: 'no mouse, so no chevron');
+
+    await _connectMouse(tester);
+    expect(visible().left, 0);
+    expect(visible().right, tester.getRect(find.byKey(_right)).left);
+
+    await tester.tap(find.byKey(_right));
+    await tester.pumpAndSettle();
+    expect(visible().left, tester.getRect(find.byKey(_left)).right);
+    expect(visible().right, tester.getRect(find.byKey(_right)).left);
+
+    await tester.tap(find.byKey(_right));
+    await tester.pumpAndSettle();
+    expect(visible().left, tester.getRect(find.byKey(_left)).right);
+    expect(visible().right, 360, reason: 'the far end has no chevron');
+  });
+
   testWidgets('a child that wraps is held to one row', (tester) async {
     await pumpAt(
       tester,
