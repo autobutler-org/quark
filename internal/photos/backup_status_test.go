@@ -986,14 +986,33 @@ func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) 
 	}
 }
 
+// countingDB counts the statements sent to the database.
+type countingDB struct {
+	db.DBTX
+	statements int
+}
+
+func (c *countingDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	c.statements++
+	return c.DBTX.ExecContext(ctx, query, args...)
+}
+
+func (c *countingDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	c.statements++
+	return c.DBTX.QueryContext(ctx, query, args...)
+}
+
+func (c *countingDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	c.statements++
+	return c.DBTX.QueryRowContext(ctx, query, args...)
+}
+
 // Verifies that checking a 100,000-hash library in bounded batches of
-// MaxKnownHashes (1,000) stays within the design document's time budget
-// (docs/design/phone-backup-status.md: 50k hashes in ~0.5-2s warm cache).
-func TestCheckBackupHashes_100000HashesWithinTimeBudget(t *testing.T) {
-	const (
-		totalHashes = 100000
-		timeBudget  = 15 * time.Second
-	)
+// MaxKnownHashes (1,000) reads the hash epoch and looks up all of a batch's
+// hashes in one statement each (docs/design/phone-backup-status.md). It counts
+// statements because a time limit fails on a busy machine (#5803).
+func TestCheckBackupHashes_100000HashesInTwoStatementsPerBatch(t *testing.T) {
+	const totalHashes = 100000
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 
@@ -1025,14 +1044,15 @@ func TestCheckBackupHashes_100000HashesWithinTimeBudget(t *testing.T) {
 		}
 	}
 
-	start := time.Now()
+	counted := &countingDB{DBTX: database.Db}
+	queries := db.New(counted)
 	totalKnown := 0
 	batches := 0
 	for offset := 0; offset < len(allHashes); offset += photos.MaxKnownHashes {
 		end := min(offset+photos.MaxKnownHashes, len(allHashes))
 		res, err := photos.CheckBackupHashes(photos.CheckBackupHashesParams{
 			Ctx:     ctx,
-			Queries: database.Queries,
+			Queries: queries,
 			Hashes:  allHashes[offset:end],
 			Access:  systemAccess(t),
 			Stat:    stat,
@@ -1043,8 +1063,6 @@ func TestCheckBackupHashes_100000HashesWithinTimeBudget(t *testing.T) {
 		totalKnown += len(res.Known)
 		batches++
 	}
-	elapsed := time.Since(start)
-	t.Logf("checked %d hashes in %d batches in %v", totalHashes, batches, elapsed)
 
 	if batches != totalHashes/photos.MaxKnownHashes {
 		t.Errorf("batches = %d, want %d", batches, totalHashes/photos.MaxKnownHashes)
@@ -1052,7 +1070,7 @@ func TestCheckBackupHashes_100000HashesWithinTimeBudget(t *testing.T) {
 	if totalKnown != totalHashes {
 		t.Errorf("totalKnown = %d, want %d", totalKnown, totalHashes)
 	}
-	if elapsed > timeBudget {
-		t.Errorf("100,000-hash check took %v, exceeding budget %v", elapsed, timeBudget)
+	if want := 2 * batches; counted.statements != want {
+		t.Errorf("%d batches ran %d statements, want %d", batches, counted.statements, want)
 	}
 }
