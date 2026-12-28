@@ -22,7 +22,7 @@ packages="$(printf "${MODULE}/%s\n" internal/photos internal/chat internal/files
 seen="$(for i in 0 1 2; do "${SCRIPT}" 3 "${i}" <<<"${packages}"; done | sort | uniq -c | awk '{ print $1, $2 }')"
 for package in ${packages}; do
     want=1
-    if [[ "${package}" == */internal/photos ]]; then want=3; fi
+    if [[ "${package}" =~ /(internal/photos|internal/files|pkg/backup)$ ]]; then want=3; fi
     grep -qx "${want} ${package}" <<<"${seen}" || fail "${package} is not in ${want} shard(s): ${seen}"
 done
 

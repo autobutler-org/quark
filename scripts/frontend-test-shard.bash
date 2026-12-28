@@ -34,7 +34,7 @@ Splits a suite, the app's or one package's (every test/**/*_test.dart), by file.
                             once.
 
 A file's path decides its entry file, so adding a test file moves no other.
-FRONTEND_TEST_SEED=<n> (default 0) deals the files into other entry files, in
+FRONTEND_TEST_SEED=<n> deals the files into other entry files, in
 another order. Run a suite with a few seeds to find a test that depends on its
 neighbors.
 
@@ -78,12 +78,21 @@ entry_count() {
     esac
 }
 
+# The seed that dealt a suite's files most evenly over its jobs, by their times of 2026-12-28.
+default_seed() {
+    case "$1" in
+    app) echo 24 ;;
+    quark_widgets) echo 296 ;;
+    *) echo 0 ;;
+    esac
+}
+
 # Prints "<entry><TAB><test file>" for shard $3 of $2, in the order an entry runs them.
 # A file's entry is a hash of its path, so it depends on no other file, nor on the
 # shards, and a group that passes on a laptop is the group CI runs.
 shard_entries() {
     list_files "$1" | awk -v total="$2" -v index_="$3" -v entries="$(entry_count "$1")" \
-        -v seed="${FRONTEND_TEST_SEED:-0}" '
+        -v seed="${FRONTEND_TEST_SEED:-$(default_seed "$1")}" '
         BEGIN {
             for (i = 32; i < 127; i++) code[sprintf("%c", i)] = i
         }

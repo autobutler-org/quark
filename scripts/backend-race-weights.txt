@@ -1,34 +1,54 @@
-# Mean seconds each package took under -race in two test-backend-race runs with the fixes of
-# 2026-12-28, four packages at a time on a GitHub-hosted runner. scripts/backend-race-shard.bash
-# balances the race shards with it. A package under 10 seconds, or missing here, counts as 5.
-# internal/photos is absent because its tests are split across every shard.
-116 internal/files
-101 internal/chat
-81 internal/db
-61 pkg/backup
-49 internal/books
-47 pkg/util/authutil
-43 internal/thumbnails
-37 internal/storage
-34 internal/server
-32 internal/calendar
-28 internal/albums
-26 internal/auth
-25 pkg/util/indexutil
-24 internal/music
-23 internal/videos
-22 internal/camera
-22 pkg/util/docreadutil
-21 pkg/util/settingsutil
-20 internal/admin
-19 pkg/util/txtbookutil
-17 internal/takeout
-16 internal/settings
-16 pkg/util/accessutil
-16 pkg/util/epubutil
-14 internal/notifications
-14 internal/system
-13 pkg/util/pptxutil
-11 internal/playback
-11 internal/server/frame
-10 internal/feeds
+# Median seconds each package took under -race in rounds 23 and 24 of Errand's load tests, eight packages
+# at a time and three jobs on a machine. scripts/backend-race-shard.bash balances the race shards with it.
+# A package under 10 seconds, or missing here, counts as 5. internal/photos, internal/files and pkg/backup
+# are absent because their tests are split across every shard.
+139 internal/thumbnails
+126 internal/books
+123 internal/calendar
+121 internal/albums
+121 internal/storage
+115 pkg/util/settingsutil
+110 pkg/util/indexutil
+107 internal/server
+106 internal/db
+99 pkg/util/accessutil
+97 internal/chat
+90 internal/videos
+89 internal/music
+80 internal/auth
+77 pkg/util/authutil
+75 internal/admin
+74 pkg/util/docreadutil
+71 internal/notifications
+70 internal/camera
+68 internal/playback
+67 internal/system
+62 pkg/util/txtbookutil
+61 internal/takeout
+60 internal/settings
+58 internal/feeds
+58 internal/server/frame
+53 internal/reading
+47 pkg/util/epubutil
+46 internal/opds
+37 internal/webdav
+36 pkg/util/pptxutil
+31 internal/opensubsonic
+28 internal/shares
+27 pkg/util/searchutil
+26 internal/sharedlibrary
+24 internal/server/middleware
+23 pkg/util/odputil
+21 internal/computers
+20 internal/kosync
+19 internal/vault
+18 internal/trash
+17 pkg/util/usersettingsutil
+16 pkg/util/deviceutil
+16 pkg/util/jobutil
+15 internal/favorites
+15 internal/versions
+14 internal/audit
+13 internal/sites
+11 internal/access
+10 pkg/util/bundleutil

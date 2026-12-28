@@ -31,7 +31,7 @@ WEIGHTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backend-race-weights.txt"
 
 # Packages too slow for one shard, as a regexp on the end of the import path and of
 # the directory. go test runs a test binary in its package's directory.
-SPLIT='/internal/photos$'
+SPLIT='/(internal/photos|internal/files|pkg/backup)$'
 
 require_shard() {
     if [[ ! "$1" =~ ^[1-9][0-9]*$ || ! "$2" =~ ^(0|[1-9][0-9]*)$ || "$2" -ge "$1" ]]; then
