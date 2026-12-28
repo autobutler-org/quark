@@ -94,7 +94,7 @@ jobs:
           POSTGRES_PASSWORD: quark
           POSTGRES_DB: quark
           # As in compose.yaml, which says why.
-          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512 -c max_connections=400
         ports:
           - 5432:5432
         options: >-
@@ -179,7 +179,7 @@ jobs:
           POSTGRES_PASSWORD: quark
           POSTGRES_DB: quark
           # As in compose.yaml, which says why.
-          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512 -c max_connections=400
         ports:
           - 5432:5432
         options: >-
