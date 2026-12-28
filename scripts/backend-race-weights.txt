@@ -7,7 +7,6 @@
 222 internal/files
 222 pkg/backup
 169 internal/calendar
-131 pkg/util/fb2util
 128 internal/auth
 115 internal/db
 111 internal/albums

@@ -1,3 +1,5 @@
+//go:build !race
+
 package fb2util_test
 
 import (
@@ -20,6 +22,8 @@ import (
 // file in a temp directory containing a 100 MiB base64-encoded <binary>
 // picture, and asserts that Open, streaming OpenImage over all 100 MiB, and
 // enforcing the default MaxImageBytes cap all keep peak heap strictly bounded.
+// It is left out under -race: the reader starts no goroutines, so the detector
+// finds nothing and takes over a minute (#5786).
 func TestHundredMegabyteBinaryStreamsWithoutBuffering(t *testing.T) {
 	if testing.Short() {
 		t.Skip("generates a 100 MiB synthetic FB2 fixture")
