@@ -1813,6 +1813,10 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 # keeps the alarm a hang guard for the largest package rather than a budget it
 # runs into.
 #
+# -short leaves out the tests that skip in short mode. They work through very large
+# inputs on one goroutine, where the detector finds nothing and takes minutes, and
+# test/unit/backend runs them (#5832).
+#
 # TOTAL_SHARDS=<n> SHARD_INDEX=<i> runs one slice, which is how CI splits it (#5547):
 # whole packages, and internal/photos by test. Shard 0 also runs the tailnet module.
 .PHONY: test/unit/backend/race
@@ -1820,7 +1824,7 @@ test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-sampl
 	packages="$(BACKEND_RACE_PACKAGES)"
 	$(if $(TOTAL_SHARDS),packages="$$(printf '%s\n' $$packages | ./scripts/backend-race-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
 	$(if $(TOTAL_SHARDS),export TOTAL_SHARDS="$(TOTAL_SHARDS)" SHARD_INDEX="$(SHARD_INDEX)")
-	CGO_ENABLED=1 $(GO) test -race -timeout 30m \
+	CGO_ENABLED=1 $(GO) test -race -short -timeout 30m \
 		$(if $(TOTAL_SHARDS),-exec "$(CURDIR)/scripts/backend-race-shard.bash exec") \
 		$$packages
 	$(if $(filter-out 0,$(SHARD_INDEX)),,CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...)

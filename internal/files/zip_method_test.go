@@ -193,6 +193,9 @@ func makeSmallFiles(tb testing.TB, n, size int) vfs.VFS {
 // A 5,000-file folder streams: the heap stays a small fraction of the
 // archive, so nothing accumulates the archive or its entries' contents.
 func TestZipVFSDirStreamsManySmallFiles(t *testing.T) {
+	if testing.Short() {
+		t.Skip("zips 5,000 files")
+	}
 	const files, size = 5000, 16 << 10
 	fsys := makeSmallFiles(t, files, size)
 
