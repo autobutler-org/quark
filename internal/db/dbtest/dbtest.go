@@ -1,8 +1,10 @@
 // Package dbtest opens a real Quark PostgreSQL database for a test.
 //
-// Each test gets its own isolated PostgreSQL schema with the real embedded
-// migration set applied, dropped when the test ends, so tests run against the
-// exact schema, constraints, and triggers production runs with.
+// Each test gets its own PostgreSQL database with the real embedded migration
+// set applied, dropped when the test ends, so tests run against the exact
+// schema, constraints, and triggers production runs with. The database is a copy
+// of a template: running every migration for each test took most of the time of
+// the backend tests (#5763).
 package dbtest
 
 import (
@@ -12,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -60,12 +63,12 @@ func sharedAdminPool(rawURL string) (*sql.DB, error) {
 	return pool, nil
 }
 
-// NewDB returns a PostgreSQL database in an isolated per-test schema with the
-// real embedded migration set applied. The connection pool is closed and the
-// schema is dropped when the test ends.
+// NewDB returns a PostgreSQL database of the test's own with the real embedded
+// migration set applied. The connection pool is closed and the database is
+// dropped when the test ends.
 func NewDB(t testing.TB) *db.DatabaseSqlc {
 	t.Helper()
-	database, err := db.ConnectToPostgres(PostgresURL(t))
+	database, err := db.ConnectToPostgres(MigratedURL(t))
 	if err != nil {
 		t.Fatalf("dbtest: connect to PostgreSQL: %v", err)
 	}
@@ -78,11 +81,11 @@ func NewDB(t testing.TB) *db.DatabaseSqlc {
 }
 
 // NewDBPair returns two independent connection pools pointed at the same
-// isolated per-test PostgreSQL schema, modeling two Quark instances sharing one
-// database.
+// PostgreSQL database of the test's own, modeling two Quark instances sharing
+// one database.
 func NewDBPair(t testing.TB) (*db.DatabaseSqlc, *db.DatabaseSqlc) {
 	t.Helper()
-	u := PostgresURL(t)
+	u := MigratedURL(t)
 	first, err := db.ConnectToPostgres(u)
 	if err != nil {
 		t.Fatalf("dbtest: connect first PostgreSQL pool: %v", err)
@@ -103,32 +106,12 @@ func NewDBPair(t testing.TB) (*db.DatabaseSqlc, *db.DatabaseSqlc) {
 // PostgresURL returns the URL of an empty PostgreSQL schema of the test's own
 // (on QUARK_DATABASE_URL, or the default local dev PostgreSQL when unset), and
 // drops the schema when the test ends. Open it with db.ConnectToPostgres, which
-// migrates it.
+// migrates it. The schemas of all tests are in one database. A test that only
+// needs the migrated result uses NewDB or MigratedURL, which are faster.
 func PostgresURL(t testing.TB) string {
 	t.Helper()
-	rawURL := strings.TrimSpace(os.Getenv(db.DatabaseURLEnv))
-	if rawURL == "" {
-		rawURL = defaultPostgresURL
-	}
-	databaseURL, err := url.Parse(rawURL)
-	if err != nil || databaseURL.Host == "" {
-		t.Fatalf("%s is not a valid PostgreSQL URL (%v). Start PostgreSQL with `make serve/postgres` or set %s",
-			db.DatabaseURLEnv, err, db.DatabaseURLEnv)
-	}
-	admin, err := sharedAdminPool(databaseURL.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := admin.PingContext(ctx); err != nil {
-		t.Fatalf("no PostgreSQL answers at %s (%v). Start PostgreSQL with `make serve/postgres` or set %s",
-			databaseURL.Host, err, db.DatabaseURLEnv)
-	}
-
-	var suffix [8]byte
-	_, _ = rand.Read(suffix[:])
-	schema := "quark_test_" + hex.EncodeToString(suffix[:])
+	server, admin := testServer(t)
+	schema := randomName()
 	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatalf("dbtest: create schema %s: %v", schema, err)
 	}
@@ -137,10 +120,156 @@ func PostgresURL(t testing.TB) string {
 			t.Errorf("dbtest: drop schema %s: %v", schema, err)
 		}
 	})
-	query := databaseURL.Query()
+	query := server.Query()
 	query.Set("search_path", schema)
-	databaseURL.RawQuery = query.Encode()
-	return databaseURL.String()
+	server.RawQuery = query.Encode()
+	return server.String()
+}
+
+// MigratedURL returns the URL of a migrated database of the test's own, for a
+// test that opens it itself, and drops the database when the test ends.
+func MigratedURL(t testing.TB) string {
+	t.Helper()
+	server, admin := testServer(t)
+	digest, err := db.MigrationsDigest()
+	if err != nil {
+		t.Fatalf("dbtest: read the migrations: %v", err)
+	}
+	name := randomName()
+	if err := copyTemplate(server, admin, "quark_test_template_"+digest, name); err != nil {
+		t.Fatalf("dbtest: copy the migrated template database: %v. The user in %s must be allowed to create databases",
+			err, db.DatabaseURLEnv)
+	}
+	t.Cleanup(func() { dropDatabase(t, admin, name) })
+	return databaseURL(server, name)
+}
+
+// cspell:ignore datistemplate
+
+// templateLock is the advisory lock on the template databases. A test that
+// copies one shares it, and a test that makes or drops one holds it alone.
+const templateLock = 5761
+
+// copyTemplate makes the database name a copy of template, and makes template
+// first if the server does not have it.
+func copyTemplate(server *url.URL, admin *sql.DB, template, name string) (err error) {
+	ctx := context.Background()
+	conn, err := admin.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_, unlockErr := conn.ExecContext(ctx, "SELECT pg_advisory_unlock_all()")
+		err = errors.Join(err, unlockErr, conn.Close())
+	}()
+	find := func(lock string) (found bool, err error) {
+		if _, err := conn.ExecContext(ctx, "SELECT "+lock+"($1)", templateLock); err != nil {
+			return false, err
+		}
+		err = conn.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1 AND datistemplate)", template).Scan(&found)
+		return found, err
+	}
+
+	found, err := find("pg_advisory_lock_shared")
+	if err == nil && !found {
+		// Let go of the shared lock first, or two tests here would wait for each other.
+		if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_unlock_all()"); err != nil {
+			return err
+		}
+		if found, err = find("pg_advisory_lock"); err == nil && !found {
+			err = makeTemplate(ctx, conn, server, template)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, "CREATE DATABASE "+name+" TEMPLATE "+template)
+	return err
+}
+
+// makeTemplate makes the migrated database name and marks it as a template. The
+// caller holds templateLock alone.
+func makeTemplate(ctx context.Context, conn *sql.Conn, server *url.URL, name string) error {
+	// Killed runs and older migrations leave databases behind, about 14 MB each.
+	// Only a superuser can see their age, so for anyone else they stay.
+	var old string
+	_ = conn.QueryRowContext(ctx, `
+		SELECT coalesce(string_agg(datname, ' '), '') FROM pg_database
+		WHERE datname LIKE 'quark\_test\_%' AND
+			(pg_stat_file('base/' || oid || '/PG_VERSION', true)).modification < now() - interval '1 day'`).Scan(&old)
+	for _, database := range strings.Fields(old) {
+		if _, err := conn.ExecContext(ctx, "ALTER DATABASE "+database+" WITH IS_TEMPLATE false"); err != nil {
+			return err
+		}
+		if _, err := conn.ExecContext(ctx, "DROP DATABASE "+database+" WITH (FORCE)"); err != nil {
+			return err
+		}
+	}
+	// A killed run also leaves a template half made.
+	if _, err := conn.ExecContext(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+		return err
+	}
+
+	if _, err := conn.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
+		return err
+	}
+	database, err := db.ConnectToPostgres(databaseURL(server, name))
+	if err != nil {
+		return err
+	}
+	if err := database.Db.Close(); err != nil {
+		return err
+	}
+	// PostgreSQL does not copy a database while anyone is connected to it.
+	_, err = conn.ExecContext(ctx, "ALTER DATABASE "+name+" WITH IS_TEMPLATE true ALLOW_CONNECTIONS false")
+	return err
+}
+
+func dropDatabase(t testing.TB, admin *sql.DB, name string) {
+	t.Helper()
+	// FORCE, because a test may leave a connection open.
+	if _, err := admin.Exec("DROP DATABASE " + name + " WITH (FORCE)"); err != nil {
+		t.Errorf("dbtest: drop database %s: %v", name, err)
+	}
+}
+
+func databaseURL(server *url.URL, name string) string {
+	u := *server
+	u.Path = "/" + name
+	return u.String()
+}
+
+func randomName() string {
+	var suffix [8]byte
+	_, _ = rand.Read(suffix[:])
+	return "quark_test_" + hex.EncodeToString(suffix[:])
+}
+
+// testServer returns the URL of the PostgreSQL server the tests use and a pool
+// of connections to it.
+func testServer(t testing.TB) (*url.URL, *sql.DB) {
+	t.Helper()
+	rawURL := strings.TrimSpace(os.Getenv(db.DatabaseURLEnv))
+	if rawURL == "" {
+		rawURL = defaultPostgresURL
+	}
+	server, err := url.Parse(rawURL)
+	if err != nil || server.Host == "" {
+		t.Fatalf("%s is not a valid PostgreSQL URL (%v). Start PostgreSQL with `make serve/postgres` or set %s",
+			db.DatabaseURLEnv, err, db.DatabaseURLEnv)
+	}
+	admin, err := sharedAdminPool(server.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := admin.PingContext(ctx); err != nil {
+		t.Fatalf("no PostgreSQL answers at %s (%v). Start PostgreSQL with `make serve/postgres` or set %s",
+			server.Host, err, db.DatabaseURLEnv)
+	}
+	return server, admin
 }
 
 // AuthKey is the auth key a test's account signs in with in place of secret
