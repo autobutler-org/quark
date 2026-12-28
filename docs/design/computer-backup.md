@@ -279,7 +279,8 @@ Both back up folders: macOS since #5683, Windows since #5684.
   - **Network and battery.** Windows says whether the network costs money, whether the battery is low and whether battery
     saver is on. It is asked once a minute.
   - **Network drives** are all refused.
-  - **With the window closed** is not offered yet.
+  - **With the window closed** is not offered. The owner decided on 2026-12-27 that backing up while Quark is open is
+    enough on Windows. Settings says that closing Quark pauses backup, and the scan at start finds what changed.
 
 ## Tickets
 
