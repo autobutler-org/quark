@@ -272,9 +272,13 @@ func takenUnix(p scalePhoto) int64 {
 func runScaleInvariants(t *testing.T, n int) {
 	h := newScaleHarness(t, n)
 	h.settleTakenDates(t)
+	limits := []int{50, 75, 200}
+	if photos.RaceEnabled {
+		limits = []int{200} // the fewest requests that run every query (#5807)
+	}
 	for _, sort := range []string{"added", "taken", "name"} {
 		for _, order := range []string{"desc", "asc"} {
-			for _, limit := range []int{50, 75, 200} {
+			for _, limit := range limits {
 				t.Run(fmt.Sprintf("%s_%s_%d", sort, order, limit), func(t *testing.T) {
 					h.assertPagesCoverLibrary(t, sort, order, limit)
 				})

@@ -90,6 +90,11 @@ func TestDetailVectorsOnPreviewAndSave(t *testing.T) {
 		sources[name] = adjustEncodePNG(t, testPattern(size.Width, size.Height))
 	}
 	for _, v := range vf.Vectors {
+		// This one turns on every effect, so the race detector sees all the
+		// code. All vectors take most of a minute there (#5807).
+		if raceEnabled && v.Name != "everything" {
+			continue
+		}
 		t.Run(v.Name, func(t *testing.T) {
 			src := sources[v.Image]
 			size := vf.Images[v.Image]
@@ -195,6 +200,9 @@ func TestDetailPreviewShowsWhatTheSaveWrites(t *testing.T) {
 		{"grain", Adjustments{GrainAmount: 1, GrainSize: 1}},
 		{"everything", everyDetail},
 	} {
+		if raceEnabled && tc.name != "everything" {
+			continue
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			full := adjustRender(prepareFull(p, tc.adj))
 			preview := adjustRender(preparePreview(p, tc.adj, side))

@@ -958,8 +958,8 @@ func exportPhotoRefs(rels ...string) []map[string]string {
 // 2048 px JPEG with the location removed is a new file, 2048 on its long
 // edge, with no GPS tags, and the original's SHA-256 is unchanged.
 func TestPhotoExport_24MPToEmailSize(t *testing.T) {
-	if testing.Short() {
-		t.Skip("encodes a 24 MP photo")
+	if testing.Short() || photos.RaceEnabled {
+		t.Skip("encodes and scales a 24 MP photo; other tests export small ones under -race (#5807)")
 	}
 	h := newPhotoHarness(t)
 	src := image.NewYCbCr(image.Rect(0, 0, 6000, 4000), image.YCbCrSubsampleRatio420)

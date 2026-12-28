@@ -430,8 +430,8 @@ const renderLargeAllocLimit = 200 << 20
 // A 64 MP photo, the most a decode admits, exports to 2048 px within
 // renderLargeAllocLimit, like #1705's 4 GiB zip.
 func TestRenderLargePhotoHeap(t *testing.T) {
-	if testing.Short() {
-		t.Skip("encodes a 64 MP photo")
+	if testing.Short() || photos.RaceEnabled {
+		t.Skip("encodes and scales a 64 MP photo, which takes most of a minute under -race (#5807)")
 	}
 	const side = 8000
 	src := image.NewYCbCr(image.Rect(0, 0, side, side), image.YCbCrSubsampleRatio420)
