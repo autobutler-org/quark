@@ -7,3 +7,7 @@ func SetTakenDatesPerList(n int) (restore func()) {
 	takenDatesPerList = n
 	return func() { takenDatesPerList = was }
 }
+
+// RaceEnabled reports whether the tests were built with -race, for the tests in
+// photos_test.
+const RaceEnabled = raceEnabled
