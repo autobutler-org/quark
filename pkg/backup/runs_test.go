@@ -42,14 +42,15 @@ func onlyRun(t *testing.T, fsys vfs.VFS) Run {
 
 func snapshot(t *testing.T, target vfs.VFS, sources ...SourceDevice) *BackupJob {
 	t.Helper()
-	job := newJob("TARGET")
-	if err := SnapshotBackup(context.Background(), SnapshotBackupParams{TargetDeviceSerial: "TARGET", Job: job}, sources, target); err != nil {
+	job := newJob(targetSerial(t))
+	if err := SnapshotBackup(context.Background(), SnapshotBackupParams{TargetDeviceSerial: targetSerial(t), Job: job}, sources, target); err != nil {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
 	return job
 }
 
 func TestSnapshotBackup_WritesADatedRun(t *testing.T) {
+	t.Parallel()
 	builtIn := makeSource(t, "Pi", "", map[string]string{"data.txt": "internal"})
 	usb := makeSource(t, "Quark", "90C82C65ABCD", map[string]string{"photos/a.jpg": "photo"})
 	target := makeTarget(t)
@@ -74,6 +75,7 @@ func TestSnapshotBackup_WritesADatedRun(t *testing.T) {
 }
 
 func TestNewRunFolder_SuffixesASharedMinute(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := vfstest.NewMemVFS(vfs.FilesNamespace("B"))
 	at := time.Date(2026, 11, 7, 21, 57, 30, 0, time.Local)
@@ -88,12 +90,13 @@ func TestNewRunFolder_SuffixesASharedMinute(t *testing.T) {
 }
 
 func TestSnapshotBackup_LeavesOutEverySourcesBackups(t *testing.T) {
+	t.Parallel()
 	builtIn := memWith(t, "", map[string]string{
 		"docs/a.txt": "a",
 		"backups/2026-01-01 00.00/Built-in storage/x.txt": "old run",
 		"photos/backups/keep.txt":                         "keep",
 	})
-	target := vfstest.NewMemVFS(vfs.FilesNamespace("TARGET"))
+	target := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	job := snapshot(t, target, SourceDevice{Name: "Pi", Files: builtIn})
 	if job.TotalFiles != 2 || job.FilesCopied != 2 {
 		t.Errorf("counted %d and copied %d files, want 2 and 2", job.TotalFiles, job.FilesCopied)
@@ -107,6 +110,7 @@ func TestSnapshotBackup_LeavesOutEverySourcesBackups(t *testing.T) {
 }
 
 func TestListRuns(t *testing.T) {
+	t.Parallel()
 	mem := vfstest.NewMemVFS(vfs.FilesNamespace("B"))
 	older := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	newer := older.Add(24 * time.Hour)
@@ -133,16 +137,17 @@ func TestListRuns(t *testing.T) {
 }
 
 func TestVerifyBackup_ChoosesARun(t *testing.T) {
-	mem := vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP"))
+	t.Parallel()
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	at := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	olderRun := putRun(t, mem, "2026-11-01 08.00", at, nil, map[string]string{"Built-in storage/a.txt": "aaa"})
 	putRun(t, mem, "2026-11-02 08.00", at.Add(24*time.Hour), nil, map[string]string{"Built-in storage/a.txt": "bbb"})
 	putRun(t, mem, ".2026-11-03 08.00.partial", at.Add(48*time.Hour), nil, map[string]string{"Built-in storage/a.txt": "ccc"})
 	// Corrupt the older run's archived file.
 	putFile(t, mem, path.Join(fakeDataDir, olderRun.SnapshotID, "Built-in storage/a.txt"), "xyz")
-	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP": slashVFS{mem}})
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), targetSerial(t): slashVFS{mem}})
 	verify := func(run string) (*VerifyResult, error) {
-		return VerifyBackup(VerifyBackupParams{Ctx: context.Background(), Registry: reg, DeviceSerial: "BACKUP", Full: true, Run: run})
+		return VerifyBackup(VerifyBackupParams{Ctx: context.Background(), Registry: reg, DeviceSerial: targetSerial(t), Full: true, Run: run})
 	}
 
 	result, err := verify("")
@@ -159,13 +164,14 @@ func TestVerifyBackup_ChoosesARun(t *testing.T) {
 		}
 	}
 
-	empty := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP": vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP"))})
-	if _, err := VerifyBackup(VerifyBackupParams{Ctx: context.Background(), Registry: empty, DeviceSerial: "BACKUP"}); !errors.Is(err, ErrNoManifest) {
+	empty := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), targetSerial(t): vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))})
+	if _, err := VerifyBackup(VerifyBackupParams{Ctx: context.Background(), Registry: empty, DeviceSerial: targetSerial(t)}); !errors.Is(err, ErrNoManifest) {
 		t.Errorf("verify of a drive with no run = %v, want ErrNoManifest", err)
 	}
 }
 
 func TestRestoreVault_ReadsTheChosenRun(t *testing.T) {
+	t.Parallel()
 	sourceDB := dbtest.NewDB(t)
 	source := sourceDB.Db
 	addTestUsers(t, source, "alice", "bob")
@@ -173,7 +179,7 @@ func TestRestoreVault_ReadsTheChosenRun(t *testing.T) {
 	target := makeTarget(t)
 	snap := func() {
 		if err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-			TargetDeviceSerial: "BACKUP-1", Job: newJob("BACKUP-1"), LiveDB: source, Queries: sourceDB.Queries,
+			TargetDeviceSerial: targetSerial(t), Job: newJob(targetSerial(t)), LiveDB: source, Queries: sourceDB.Queries,
 		}, nil, target.VFS); err != nil {
 			t.Fatal(err)
 		}
@@ -183,14 +189,14 @@ func TestRestoreVault_ReadsTheChosenRun(t *testing.T) {
 	seedTestVault(t, source, testVaultOwner{"bob", randomBytes(t, 32), []string{"c"}})
 	snap()
 
-	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": target.VFS})
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), targetSerial(t): target.VFS})
 	restore := func(run string) (VaultImportResult, error) {
 		live := dbtest.NewDB(t)
 		addTestUsers(t, live.Db, "alice", "bob")
 		shareSaltSecret(t, sourceDB.Queries, live.Queries)
-		setRole(t, live, "BACKUP-1", "snapshot-backup")
+		setRole(t, live, targetSerial(t), "snapshot-backup")
 		return RestoreVault(RestoreVaultParams{
-			Ctx: context.Background(), LiveDB: live.Db, Queries: live.Queries, Registry: reg, DeviceSerial: "BACKUP-1", Run: run,
+			Ctx: context.Background(), LiveDB: live.Db, Queries: live.Queries, Registry: reg, DeviceSerial: targetSerial(t), Run: run,
 		})
 	}
 

@@ -17,7 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
-// restoreFixture is a backup drive BACKUP-1 holding two runs, each a
+// restoreFixture is a backup drive holding two runs, each a
 // snapshot of the internal drive, of USB-ABCDEFGH-1 and of a drive that is
 // gone, and a newer partial run; and the two attached drives, empty. The
 // drive lists folder names ending in "/", as a real drive does (#4043).
@@ -37,17 +37,17 @@ func newRestoreFixture(t *testing.T) restoreFixture {
 		database: database,
 		registry: vfs.NewRegistry(),
 		queue:    jobutil.NewQueue(jobutil.NewQueueParams{Database: database}),
-		backup:   slashVFS{vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP-1"))},
+		backup:   slashVFS{vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))},
 		internal: vfstest.NewMemVFS(vfs.FilesNamespace("")),
 		usb:      vfstest.NewMemVFS(vfs.FilesNamespace("USB-ABCDEFGH-1")),
 	}
-	for serial, fsys := range map[string]vfs.VFS{"BACKUP-1": f.backup, "": f.internal, "USB-ABCDEFGH-1": f.usb} {
+	for serial, fsys := range map[string]vfs.VFS{targetSerial(t): f.backup, "": f.internal, "USB-ABCDEFGH-1": f.usb} {
 		if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.queue.Register(jobutil.RegisterParams{Kind: RestoreKind, Handler: NewRestoreHandler(NewRestoreHandlerParams{Registry: f.registry})})
-	setRole(t, database, "BACKUP-1", "snapshot-backup")
+	setRole(t, database, targetSerial(t), "snapshot-backup")
 
 	// Folder names a restore could not parse a serial out of: the manifest
 	// says which drive each came from.
@@ -114,35 +114,37 @@ func readFile(t *testing.T, fsys vfs.VFS, p string) string {
 	return string(b)
 }
 
-func (f restoreFixture) start(missingToBuiltIn bool) (StartRestoreFilesResult, error) {
-	return f.startRun("", missingToBuiltIn)
+func (f restoreFixture) start(t *testing.T, missingToBuiltIn bool) (StartRestoreFilesResult, error) {
+	return f.startRun(t, "", missingToBuiltIn)
 }
 
-func (f restoreFixture) startRun(run string, missingToBuiltIn bool) (StartRestoreFilesResult, error) {
+func (f restoreFixture) startRun(t *testing.T, run string, missingToBuiltIn bool) (StartRestoreFilesResult, error) {
 	return StartRestoreFiles(StartRestoreFilesParams{
 		Ctx:              context.Background(),
 		Queries:          f.database.Queries,
 		Registry:         f.registry,
 		Queue:            f.queue,
-		BackupSerial:     "BACKUP-1",
+		BackupSerial:     targetSerial(t),
 		MissingToBuiltIn: missingToBuiltIn,
 		Run:              run,
 	})
 }
 
 func TestStartRestoreFiles_RefusesADriveWithoutTheSnapshotRole(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
 	for _, role := range []string{"unassigned", "default-storage"} {
-		setRole(t, f.database, "BACKUP-1", role)
-		if _, err := f.start(true); !errors.Is(err, ErrRestoreRoleRequired) {
+		setRole(t, f.database, targetSerial(t), role)
+		if _, err := f.start(t, true); !errors.Is(err, ErrRestoreRoleRequired) {
 			t.Errorf("restore from a %q drive = %v, want ErrRestoreRoleRequired", role, err)
 		}
 	}
 }
 
 func TestStartRestoreFiles_PlansEachFolderOntoItsDevice(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
-	result, err := f.start(false)
+	result, err := f.start(t, false)
 	if err != nil {
 		t.Fatalf("StartRestoreFiles: %v", err)
 	}
@@ -167,21 +169,23 @@ func TestStartRestoreFiles_PlansEachFolderOntoItsDevice(t *testing.T) {
 // A restore takes the run it is asked for, and only a complete run the drive
 // lists: never a partial one or a path out of backups/.
 func TestStartRestoreFiles_ChoosesARun(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
-	result, err := f.startRun(olderRun, false)
+	result, err := f.startRun(t, olderRun, false)
 	if err != nil || result.Run != olderRun {
 		t.Fatalf("restore of %s = %+v, %v", olderRun, result, err)
 	}
 	for _, run := range []string{".2026-11-03 08.00.partial", "../backups/" + olderRun, "../../etc", "nope"} {
-		if _, err := f.startRun(run, false); !errors.Is(err, ErrRunNotFound) {
+		if _, err := f.startRun(t, run, false); !errors.Is(err, ErrRunNotFound) {
 			t.Errorf("restore of %q = %v, want ErrRunNotFound", run, err)
 		}
 	}
 }
 
 func TestStartRestoreFiles_PutsAGoneDevicesFilesOnBuiltInStorage(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
-	result, err := f.start(true)
+	result, err := f.start(t, true)
 	if err != nil {
 		t.Fatalf("StartRestoreFiles: %v", err)
 	}
@@ -192,6 +196,7 @@ func TestStartRestoreFiles_PutsAGoneDevicesFilesOnBuiltInStorage(t *testing.T) {
 }
 
 func TestStartRestoreFiles_NothingToRestore(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
 	empty := vfstest.NewMemVFS(vfs.FilesNamespace("EMPTY"))
 	if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("EMPTY")}, empty); err != nil {
@@ -222,6 +227,7 @@ func TestStartRestoreFiles_NothingToRestore(t *testing.T) {
 }
 
 func TestStartRestoreFiles_UnknownDrive(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
 	setRole(t, f.database, "NOPE", "snapshot-backup")
 	_, err := StartRestoreFiles(StartRestoreFilesParams{
@@ -233,6 +239,7 @@ func TestStartRestoreFiles_UnknownDrive(t *testing.T) {
 }
 
 func TestRestoreFiles_CopiesBackAndKeepsWhatIsThere(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
 	// A file that changed since the snapshot stays as it is now.
 	putFile(t, f.internal, "docs/a.txt", "edited")
@@ -244,7 +251,7 @@ func TestRestoreFiles_CopiesBackAndKeepsWhatIsThere(t *testing.T) {
 	result, err := RestoreFiles(RestoreFilesParams{
 		Ctx:          context.Background(),
 		Registry:     f.registry,
-		BackupSerial: "BACKUP-1",
+		BackupSerial: targetSerial(t),
 		Run:          newestRun,
 		Folders: []RestoreFolder{
 			{Folder: "Old Drive (USB GONE1234)", ToBuiltIn: true},
@@ -287,12 +294,13 @@ func TestRestoreFiles_CopiesBackAndKeepsWhatIsThere(t *testing.T) {
 }
 
 func TestRestoreFiles_ACanceledRestoreLeavesTheTarget(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
 	putFile(t, f.internal, "docs/live.txt", "live")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := RestoreFiles(RestoreFilesParams{
-		Ctx: ctx, Registry: f.registry, BackupSerial: "BACKUP-1", Run: newestRun,
+		Ctx: ctx, Registry: f.registry, BackupSerial: targetSerial(t), Run: newestRun,
 		Folders: []RestoreFolder{{Folder: "Built-in storage"}},
 	})
 	if !errors.Is(err, context.Canceled) {
@@ -305,9 +313,10 @@ func TestRestoreFiles_ACanceledRestoreLeavesTheTarget(t *testing.T) {
 
 // The queued job restores the run it was started on, here the older one.
 func TestRestoreFiles_RestoresTheChosenRun(t *testing.T) {
+	t.Parallel()
 	f := newRestoreFixture(t)
 	result, err := RestoreFiles(RestoreFilesParams{
-		Ctx: context.Background(), Registry: f.registry, BackupSerial: "BACKUP-1", Run: olderRun,
+		Ctx: context.Background(), Registry: f.registry, BackupSerial: targetSerial(t), Run: olderRun,
 		Folders: []RestoreFolder{{Folder: "Built-in storage"}, {Folder: "Photos (USB USB-ABCD)", TargetSerial: "USB-ABCDEFGH-1"}},
 	})
 	if err != nil {

@@ -3,6 +3,7 @@ package backup
 import "testing"
 
 func TestBackupJobName(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		names  map[string]string

@@ -24,6 +24,7 @@ func utc(month time.Month, day, hour, minute int) time.Time {
 }
 
 func TestExpiredRuns(t *testing.T) {
+	t.Parallel()
 	// fourteen daily runs of drive A in December, plus one in November and
 	// one in October.
 	daily := []Run{retRun("A-10-10", utc(10, 10, 10, 0), "A"), retRun("A-11-20", utc(11, 20, 10, 0), "A")}
@@ -185,6 +186,7 @@ func TestExpiredRuns(t *testing.T) {
 
 // A clock that is wrong makes every age meaningless, so nothing is judged.
 func TestExpiredRuns_ClockGuard(t *testing.T) {
+	t.Parallel()
 	now := utc(12, 10, 12, 0)
 	tests := []struct {
 		name  string

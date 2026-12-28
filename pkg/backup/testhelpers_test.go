@@ -19,15 +19,32 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
-const (
-	targetSerial = "USB-TARGET"
-	otherSerial  = "USB-OTHER"
-)
+// testDrive is a serial starting with name that no other test uses. The lock
+// of a drive and the folder its database dump is staged in go by the serial,
+// so tests that run side by side need drives of their own. A test inside
+// another gets the drive of the outer one.
+//
+// A test is parallel unless it shares something else: it replaces pgRunner or
+// the restic runner, sets an environment variable, copies to the off-site
+// bucket, whose serial is always [OffsiteSerial], or puts files in the fake
+// runner's data directory. Go runs those before the parallel ones.
+func testDrive(t testing.TB, name string) string {
+	test, _, _ := strings.Cut(t.Name(), "/")
+	return name + "-" + test
+}
+
+func targetSerial(t testing.TB) string { return testDrive(t, "USB-TARGET") }
+
+func otherSerial(t testing.TB) string { return testDrive(t, "USB-OTHER") }
 
 var testFakeRestic = NewFakeResticRunner()
 
 func TestMain(m *testing.M) {
 	restore := SetResticRunner(testFakeRestic)
+	// Made here, so that no test reads the file while another writes it.
+	if _, err := EnsureBackupKey(testFakeRestic.dataDir()); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	restore()
 	os.Exit(code)

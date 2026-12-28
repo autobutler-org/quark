@@ -19,6 +19,7 @@ func newRolesQueries(t *testing.T) db.Querier {
 }
 
 func TestStartSnapshotBackup_RejectsDeviceWithoutRole(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-001"
 	ctx := context.Background()
 	queries := newRolesQueries(t)
@@ -40,6 +41,7 @@ func TestStartSnapshotBackup_RejectsDeviceWithoutRole(t *testing.T) {
 }
 
 func TestStartSnapshotBackup_RejectsUnknownDevice(t *testing.T) {
+	t.Parallel()
 	_, err := StartSnapshotBackup(StartSnapshotBackupParams{
 		Ctx:                context.Background(),
 		Queries:            newRolesQueries(t),
@@ -53,8 +55,9 @@ func TestStartSnapshotBackup_RejectsUnknownDevice(t *testing.T) {
 // Built-in storage can be the snapshot target (#3999). The external data
 // drive's files land on it, and its own files are not copied onto itself.
 func TestStartSnapshotBackup_InternalTargetCopiesOtherDrivesOnly(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
-	for serial, role := range map[string]string{"": "snapshot-backup", targetSerial: "default-storage"} {
+	for serial, role := range map[string]string{"": "snapshot-backup", targetSerial(t): "default-storage"} {
 		if err := f.database.Queries.UpsertDeviceRole(context.Background(), db.UpsertDeviceRoleParams{
 			DeviceSerial: serial,
 			Role:         role,
@@ -84,7 +87,7 @@ func TestStartSnapshotBackup_InternalTargetCopiesOtherDrivesOnly(t *testing.T) {
 			t.Fatalf("the run holds %+v, want the USB drives and not built-in storage", run.Drives)
 		}
 	}
-	assertSnapshotFile(t, internalFS, run, driveDirName("USB "+targetSerial, targetSerial)+"/docs/usb.txt", "from-usb")
+	assertSnapshotFile(t, internalFS, run, driveDirName("USB "+targetSerial(t), targetSerial(t))+"/docs/usb.txt", "from-usb")
 
 	// A second run onto built-in storage does not copy the first into itself.
 	if jobID, err = f.start(inst, ""); err != nil {
@@ -108,13 +111,14 @@ func TestStartSnapshotBackup_InternalTargetCopiesOtherDrivesOnly(t *testing.T) {
 // data drive and none of the other backup drives, and the job names both
 // sides for the progress card.
 func TestStartSnapshotBackup_SkipsOtherBackupDrives(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	writeTestFile(t, f.internal, "docs/live.txt", "live")
 	writeTestFile(t, f.other, "docs/other-backup.txt", "backup")
 
 	inst := f.instance(nil)
 	inst.run(t)
-	jobID, err := f.start(inst, targetSerial)
+	jobID, err := f.start(inst, targetSerial(t))
 	if err != nil {
 		t.Fatalf("StartSnapshotBackup: %v", err)
 	}
@@ -124,15 +128,15 @@ func TestStartSnapshotBackup_SkipsOtherBackupDrives(t *testing.T) {
 	run := onlyRun(t, targetFS)
 	assertSnapshotFile(t, targetFS, run, builtInFolder+"/docs/live.txt", "live")
 	for _, d := range run.Drives {
-		if d.Serial == otherSerial {
+		if d.Serial == otherSerial(t) {
 			t.Fatalf("another backup drive was copied onto the target: %+v", run.Drives)
 		}
 	}
 	if len(job.SourceDevices) != 1 || job.SourceDevices[0].DeviceSerial != "" {
 		t.Errorf("sources = %+v, want built-in storage only", job.SourceDevices)
 	}
-	if job.TargetName != "USB "+targetSerial {
-		t.Errorf("target name = %q, want %q", job.TargetName, "USB "+targetSerial)
+	if job.TargetName != "USB "+targetSerial(t) {
+		t.Errorf("target name = %q, want %q", job.TargetName, "USB "+targetSerial(t))
 	}
 	if len(job.SourceNames) != 1 || job.SourceNames[0] != "Built-in storage" {
 		t.Errorf("source names = %q, want built-in storage only", job.SourceNames)
@@ -141,7 +145,7 @@ func TestStartSnapshotBackup_SkipsOtherBackupDrives(t *testing.T) {
 		t.Errorf("current source = %q after completion, want none", job.CurrentSource)
 	}
 
-	copies, err := cachedRunCopies(context.Background(), f.database.Queries, targetSerial)
+	copies, err := cachedRunCopies(context.Background(), f.database.Queries, targetSerial(t))
 	if err != nil || len(copies) != 1 || copies[0].Serial != "" {
 		t.Errorf("the target's cached copies = %+v, %v; want built-in storage only", copies, err)
 	}
@@ -150,10 +154,11 @@ func TestStartSnapshotBackup_SkipsOtherBackupDrives(t *testing.T) {
 // A backup given sources copies those drives and no other data drive, and the
 // job is named after them alone (#3984).
 func TestStartSnapshotBackup_CopiesOnlyTheChosenSources(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
-	// otherSerial becomes a second data drive beside built-in storage.
+	// otherSerial(t) becomes a second data drive beside built-in storage.
 	if err := f.database.Queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{
-		DeviceSerial: otherSerial,
+		DeviceSerial: otherSerial(t),
 		Role:         "default-storage",
 	}); err != nil {
 		t.Fatal(err)
@@ -168,8 +173,8 @@ func TestStartSnapshotBackup_CopiesOnlyTheChosenSources(t *testing.T) {
 		Queries:            f.database.Queries,
 		Registry:           f.registry,
 		Queue:              inst.queue,
-		TargetDeviceSerial: targetSerial,
-		SourceSerials:      []string{otherSerial, otherSerial},
+		TargetDeviceSerial: targetSerial(t),
+		SourceSerials:      []string{otherSerial(t), otherSerial(t)},
 		Storage:            f.storage,
 	})
 	if err != nil {
@@ -179,25 +184,26 @@ func TestStartSnapshotBackup_CopiesOnlyTheChosenSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "Back up USB " + otherSerial + " onto USB " + targetSerial; row.Name != want {
+	if want := "Back up USB " + otherSerial(t) + " onto USB " + targetSerial(t); row.Name != want {
 		t.Errorf("job name = %q, want %q", row.Name, want)
 	}
 	job := f.waitStatus(t, result.JobID, BackupStatusCompleted)
-	if len(job.SourceDevices) != 1 || job.SourceDevices[0].DeviceSerial != otherSerial {
-		t.Errorf("sources = %+v, want %s only", job.SourceDevices, otherSerial)
+	if len(job.SourceDevices) != 1 || job.SourceDevices[0].DeviceSerial != otherSerial(t) {
+		t.Errorf("sources = %+v, want %s only", job.SourceDevices, otherSerial(t))
 	}
 	targetFS := localFS(t, f.target)
 	run := onlyRun(t, targetFS)
-	if len(run.Drives) != 1 || run.Drives[0].Serial != otherSerial {
-		t.Errorf("the run holds %+v, want %s only", run.Drives, otherSerial)
+	if len(run.Drives) != 1 || run.Drives[0].Serial != otherSerial(t) {
+		t.Errorf("the run holds %+v, want %s only", run.Drives, otherSerial(t))
 	}
-	assertSnapshotFile(t, targetFS, run, driveDirName("USB "+otherSerial, otherSerial)+"/docs/photos.txt", "photos")
+	assertSnapshotFile(t, targetFS, run, driveDirName("USB "+otherSerial(t), otherSerial(t))+"/docs/photos.txt", "photos")
 }
 
 // A source must be an attached data drive: not the target, not another
 // backup drive, and not a drive with no files namespace. Built-in storage is
 // the serial "".
 func TestStartSnapshotBackup_RejectsASourceThatIsNotADataDrive(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	inst := f.instance(nil)
 	for _, tc := range []struct {
@@ -205,8 +211,8 @@ func TestStartSnapshotBackup_RejectsASourceThatIsNotADataDrive(t *testing.T) {
 		source string
 		ok     bool
 	}{
-		{"the target", targetSerial, false},
-		{"another backup drive", otherSerial, false},
+		{"the target", targetSerial(t), false},
+		{"another backup drive", otherSerial(t), false},
 		{"a drive that is not attached", "GONE-1", false},
 		// Last: it queues a job, which holds the target.
 		{"built-in storage", "", true},
@@ -217,7 +223,7 @@ func TestStartSnapshotBackup_RejectsASourceThatIsNotADataDrive(t *testing.T) {
 				Queries:            f.database.Queries,
 				Registry:           f.registry,
 				Queue:              inst.queue,
-				TargetDeviceSerial: targetSerial,
+				TargetDeviceSerial: targetSerial(t),
 				SourceSerials:      []string{tc.source},
 			})
 			if tc.ok {
