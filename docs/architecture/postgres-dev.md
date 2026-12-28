@@ -89,9 +89,10 @@ prune` clears those.
 
 ## Tests
 
-Every backend suite runs on PostgreSQL. `dbtest.NewDB` gives each test a schema of its own on
-`QUARK_DATABASE_URL`, migrated the way the server migrates, and drops it when the test ends, so your data is
-left alone. `make test/unit/backend` and `make test/integration/backend` need the database up; if no database
+Every backend suite runs on PostgreSQL. `dbtest.NewDB` gives each test a database of its own on the server at
+`QUARK_DATABASE_URL`, and drops it when the test ends, so your data is left alone. The databases are copies of
+`quark_test_template_<digest>`, which the first test migrates the way the server migrates. There is one for
+each set of migrations. Making a new one also drops the test databases that are more than a day old. `make test/unit/backend` and `make test/integration/backend` need the database up; if no database
 answers they stop and tell you to run `make serve/postgres`.
 
 ```bash

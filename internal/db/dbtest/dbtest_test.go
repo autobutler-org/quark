@@ -40,3 +40,29 @@ func TestNewDBEnforcesForeignKeys(t *testing.T) {
 		t.Fatalf("ON DELETE CASCADE did not run: %d sessions left", sessions)
 	}
 }
+
+// Tests share one server, so what one of them writes must not reach the next.
+func TestNewDBIsTheTestsOwn(t *testing.T) {
+	var name string
+	t.Run("first", func(t *testing.T) {
+		database := dbtest.NewDB(t)
+		if _, err := database.Db.Exec(
+			`INSERT INTO users (username, password_hash, recovery_phrase_hash) VALUES ('u', 'h', 'r')`,
+		); err != nil {
+			t.Fatalf("insert user: %v", err)
+		}
+		if err := database.Db.QueryRow(`SELECT current_database()`).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	var users, left int
+	if err := dbtest.NewDB(t).Db.QueryRow(
+		`SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM pg_database WHERE datname = $1)`, name,
+	).Scan(&users, &left); err != nil {
+		t.Fatal(err)
+	}
+	if users != 0 || left != 0 {
+		t.Fatalf("found %d users of the test before, and %d databases named %s", users, left, name)
+	}
+}

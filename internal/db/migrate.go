@@ -32,6 +32,20 @@ func embeddedMigrations() ([]migration, error) {
 	return loadMigrations(migrationsFS, "migrations")
 }
 
+// MigrationsDigest identifies the embedded migrations by their content. dbtest
+// names its template database after it.
+func MigrationsDigest() (string, error) {
+	migrations, err := embeddedMigrations()
+	if err != nil {
+		return "", err
+	}
+	digest := fnv.New64a()
+	for _, m := range migrations {
+		fmt.Fprintf(digest, "%d %s\n%s\n", m.Version, m.Name, m.UpSQL)
+	}
+	return strconv.FormatUint(digest.Sum64(), 16), nil
+}
+
 // loadMigrations reads all NNN_name.(up|down).sql files in dir from fsys,
 // validates that every version has an up migration and consistent naming, and
 // returns them sorted in ascending version order.
