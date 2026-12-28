@@ -222,6 +222,15 @@ install_backend_packages() {
 	cleanup_packages
 }
 
+# PostgreSQL's own apt repository: jammy's client is 14, and pg_dump rejects a newer server.
+install_postgres_client() {
+	curl -fsSL -o /usr/share/keyrings/postgresql.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+	echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release; echo "${VERSION_CODENAME}")-pgdg main" \
+		> /etc/apt/sources.list.d/pgdg.list
+	install_packages "postgresql-client-${POSTGRES_CLIENT_VERSION}"
+	cleanup_packages
+}
+
 install_desktop_packages() {
 	local linux_packages
 	mapfile -t linux_packages < /tmp/apt-packages.txt
@@ -267,6 +276,9 @@ check_backend() {
 	command -v wrk
 	command -v exiftool
 	exiftool -ver
+	pg_dump --version | grep -F "(PostgreSQL) ${POSTGRES_CLIENT_VERSION}"
+	pg_restore --version
+	psql --version
 	command -v restic
 	restic version
 	command -v zbarimg

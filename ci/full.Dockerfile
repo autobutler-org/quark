@@ -28,6 +28,11 @@ RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     source /tmp/common.sh; install_backend_packages
 
+# No default: ci-image.yml passes the major of test.yml's postgres service containers.
+ARG POSTGRES_CLIENT_VERSION
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_postgres_client
+
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     --mount=type=bind,source=apt-packages.txt,target=/tmp/apt-packages.txt \
     source /tmp/common.sh; install_desktop_packages
