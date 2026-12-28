@@ -874,8 +874,8 @@ widgets and reads in one screen.
   `lib/` (`test/pages/`, `test/services/`, `test/utils/`, `test/widgets/`); a package's tests live under that
   package's own `test/`. `make test/unit/frontend` runs both.
 - Use `flutter analyze` and relevant tests to validate changes when possible.
-- **A test file shares its process with others (#5770).** `make test/unit/frontend` runs the app and
-  `quark_widgets` suites through generated entry files of about 25 test files each. A test puts back every global
+- **A test file shares its process with others (#5770).** `make test/unit/frontend` runs the app,
+  `quark_widgets` and `quark_slides` suites through generated entry files of about 25 test files each. A test puts back every global
   it changes in a `tearDown`. In the app, `test/support/reset_app_state.dart` runs after each file and restores
   the shared singletons and client factories; add a hook there when several files replace it.
   `FRONTEND_TEST_SEED=<n>` groups the files differently, which finds a test that depends on its neighbors.

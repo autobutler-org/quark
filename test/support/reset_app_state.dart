@@ -1,7 +1,10 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:file_picker/file_picker.dart';
+// flutter_quill reads Flutter's own Theme, not material_ui's.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as flutter_material;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/chat_emoji_controller.dart';
@@ -34,6 +37,10 @@ import 'secure_storage.dart';
 final Future<void> Function() resetAppState = _captureAppState();
 
 Future<void> Function() _captureAppState() {
+  // Flutter keeps its fallback theme, platform included, from the first time one is
+  // read. flutter_quill reads it, so read it before a test pretends to be on a Mac.
+  flutter_material.Theme.of(_BareContext());
+
   final restoreHooks = <VoidCallback>[
     _restore(() => sharedHttpClientFactory, (v) => sharedHttpClientFactory = v),
     _restore(() => authHttpClientFactory, (v) => authHttpClientFactory = v),
@@ -126,4 +133,16 @@ class _SilentThumbnails extends Fake implements BaseCacheManager {
 
   @override
   Future<void> emptyCache() async {}
+}
+
+/// A place in the tree with nothing above it.
+class _BareContext extends Fake implements BuildContext {
+  @override
+  T? dependOnInheritedWidgetOfExactType<T extends InheritedWidget>({
+    Object? aspect,
+  }) => null;
+
+  @override
+  InheritedElement?
+  getElementForInheritedWidgetOfExactType<T extends InheritedWidget>() => null;
 }

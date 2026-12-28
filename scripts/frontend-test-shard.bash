@@ -206,6 +206,25 @@ run_suite() {
     flutter test "$@" "${ENTRY_DIR}"/entry_*_test.dart
 }
 
+check_entries() {
+    # Read back what the entry files import and run, not what the split says they should.
+    local suite="$1" total="$2" covered index quote="'"
+    scratch="$(mktemp -d "${TMPDIR:-/tmp}/frontend-test-shard.XXXXXX")"
+    trap 'rm -rf "${scratch}"' EXIT
+    for ((index = 0; index < total; index++)); do
+        write_entries "${suite}" "${total}" "${index}" "${scratch}/${index}"
+    done
+    for covered in "s|^import ${quote}\\.\\./\\.\\./(.*)${quote} as t[0-9]+;$|\\1|p" "s|^  group\\(${quote}(.*)${quote}, .*$|\\1|p"; do
+        if ! diff <(list_files "${suite}") \
+            <(find "${scratch}" -name 'entry_*' -exec sed -nE "${covered}" {} + | LC_ALL=C sort) >&2; then
+            echo "error: the entry files of the ${total} ${suite} shards do not run the suite exactly once ('<' is missing, '>' runs twice)." >&2
+            echo "  Fix the split in scripts/frontend-test-shard.bash." >&2
+            exit 1
+        fi
+    done
+    rm -rf "${scratch}"
+}
+
 check_suite() {
     local workflow="$1" suite="$2" target
     target="$(suite_target "${suite}")"
@@ -236,23 +255,9 @@ check_suite() {
         exit 1
     fi
 
-    # Read back what the entry files import and run, not what the split says they should.
-    local covered index quote="'"
-    scratch="$(mktemp -d "${TMPDIR:-/tmp}/frontend-test-shard.XXXXXX")"
-    trap 'rm -rf "${scratch}"' EXIT
-    for index in ${have}; do
-        write_entries "${suite}" "${total}" "${index}" "${scratch}/${index}"
-    done
-    for covered in "s|^import ${quote}\\.\\./\\.\\./(.*)${quote} as t[0-9]+;$|\\1|p" "s|^  group\\(${quote}(.*)${quote}, .*$|\\1|p"; do
-        if ! diff <(list_files "${suite}") \
-            <(find "${scratch}" -name 'entry_*' -exec sed -nE "${covered}" {} + | LC_ALL=C sort) >&2; then
-            echo "error: the entry files of the ${total} ${suite} shards do not run the suite exactly once ('<' is missing, '>' runs twice)." >&2
-            echo "  Fix the split in scripts/frontend-test-shard.bash." >&2
-            exit 1
-        fi
-    done
-    rm -rf "${scratch}"
+    check_entries "${suite}" "${total}"
 
+    local index
     echo "${suite}: ${total} shards cover all $(list_files "${suite}" | wc -l) test files exactly once:"
     for index in ${have}; do
         echo "  shard ${index}: $(shard_files "${suite}" "${total}" "${index}" | wc -l) files"
@@ -298,6 +303,7 @@ check() {
     for suite in ${SPLIT_SUITES}; do
         check_suite "${workflow}" "${suite}"
     done
+    check_entries quark_slides 1
     check_packages "${workflow}"
 }
 

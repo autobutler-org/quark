@@ -1695,8 +1695,8 @@ check/backend/race-shards: ## Check every backend package is in a race shard (TO
 #                            default, from the core count).
 # FRONTEND_SUITE_JOBS takes "auto", which fits the count to the machine's CPUs and memory.
 # TOTAL_SHARDS and SHARD_INDEX (0-based) split the app and quark_widgets suites, by file.
-# Those two run about 25 test files per entry file, which share a compile and a process
-# (#5770). FRONTEND_TEST_SEED=<n> groups them differently; see the script's --help.
+# Those two and quark_slides run about 25 test files per entry file, which share a compile
+# and a process (#5770). FRONTEND_TEST_SEED=<n> groups them differently; see the script's --help.
 FRONTEND_SUITE_JOBS ?=
 FLUTTER_TEST_CONCURRENCY ?= 2
 TOTAL_SHARDS ?=
@@ -1755,15 +1755,15 @@ test/unit/frontend/packages/unsplit: ## Run unit tests for every package but qua
 	$(MAKE) -j"$$jobs" --output-sync=target --keep-going $(FRONTEND_UNSPLIT_PACKAGE_TESTS)
 
 .PHONY: $(FRONTEND_PACKAGE_TESTS)
-$(FRONTEND_UNSPLIT_PACKAGE_TESTS): test/unit/frontend/packages/%:
+$(filter-out %/quark_slides,$(FRONTEND_UNSPLIT_PACKAGE_TESTS)): test/unit/frontend/packages/%:
 	echo "Testing packages/$*..."
 	$(MAKE) -C packages/$* test/unit FLUTTER_TEST_CONCURRENCY=$(FLUTTER_TEST_CONCURRENCY)
 
 # No recursive make in this recipe: make would run it even under -n, which is how
 # check/frontend/test-shards reads what a leg runs.
-test/unit/frontend/packages/quark_widgets:
-	echo "Testing packages/quark_widgets..."
-	$(call FRONTEND_SPLIT_TEST,quark_widgets)
+test/unit/frontend/packages/quark_widgets test/unit/frontend/packages/quark_slides:
+	echo "Testing packages/$(@F)..."
+	$(call FRONTEND_SPLIT_TEST,$(@F))
 
 .PHONY: test/chaos
 test/chaos: ## Run API stress/chaos suite against a running backend (QUARK_BASE_URL)

@@ -29,6 +29,9 @@ env:
   GOCACHE: /cache/go-build
   GOMODCACHE: /cache/go-mod
   PUB_CACHE: /cache/pub
+  # See quark#5781.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
 jobs:
   # Works out which areas a pull request or a merge-queue entry touches, from
   # .github/path-filters.yml. See the same job in build.yml for what each is compared
@@ -394,7 +397,7 @@ jobs:
     runs-on:
       group: errand
       labels: errand-x64-quark-frontend
-    # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
+    # The slowest app leg takes about 6 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
     timeout-minutes: 60
     # The runner has the RAM a laptop lacks; see the test tuning notes in the Makefile.
