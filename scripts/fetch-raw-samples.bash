@@ -29,23 +29,32 @@ if [[ "$listed" -eq 0 || "$(wc -l <<<"$rows")" -ne "$listed" ]]; then
   exit 1
 fi
 
-mkdir -p "$corpus/raw"
+mkdir -p "$corpus/raw" "$tmp/raw"
 while read -r path url want; do
-  dest="$corpus/$path"
-  if [[ -f "$dest" && "$(sha256_of "$dest")" == "$want" ]]; then
+  if [[ -f "$corpus/$path" && "$(sha256_of "$corpus/$path")" == "$want" ]]; then
     continue
   fi
   echo "fetching $path"
-  # -g: the URLs hold characters curl would otherwise expand.
-  if ! curl -gsSfL --connect-timeout 30 --retry 4 --retry-all-errors -o "$tmp/sample" "$url"; then
-    echo "error: could not download $path from $url; run 'make setup/raw-samples' again when the site is reachable" >&2
-    exit 1
-  fi
-  got="$(sha256_of "$tmp/sample")"
-  if [[ "$got" != "$want" ]]; then
-    echo "error: $path from $url has SHA-256 $got, SOURCE.md says $want; the file was not kept" >&2
-    exit 1
-  fi
-  mv "$tmp/sample" "$dest"
+  printf 'url = "%s"\noutput = "%s"\n' "$url" "$tmp/$path" >>"$tmp/curl.conf"
+  echo "$path $url $want" >>"$tmp/missing"
 done <<<"$rows"
+
+if [[ -f "$tmp/missing" ]]; then
+  # Four at a time over one process. What did not arrive is named below.
+  # -g: the URLs hold characters curl would otherwise expand.
+  curl -gsSfL --connect-timeout 30 --retry 4 --retry-all-errors \
+    --parallel --parallel-max 4 --config "$tmp/curl.conf" || true
+  while read -r path url want; do
+    if [[ ! -f "$tmp/$path" ]]; then
+      echo "error: could not download $path from $url; run 'make setup/raw-samples' again when the site is reachable" >&2
+      exit 1
+    fi
+    got="$(sha256_of "$tmp/$path")"
+    if [[ "$got" != "$want" ]]; then
+      echo "error: $path from $url has SHA-256 $got, SOURCE.md says $want; the file was not kept" >&2
+      exit 1
+    fi
+    mv "$tmp/$path" "$corpus/$path"
+  done <"$tmp/missing"
+fi
 echo "$listed RAW samples in $corpus/raw"

@@ -1798,7 +1798,12 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 	# internal/photos alone takes over nine minutes on a runner, too close to go
 	# test's default of ten per package.
 	# Atomic counters make loops over pixels up to 40 times slower (#5765).
-	$(GO) test -v -timeout 20m $(BACKEND_UNIT_PACKAGES) \
+	packages="$(BACKEND_UNIT_PACKAGES)"
+	$(if $(TOTAL_SHARDS),packages="$$(printf '%s\n' $$packages | ./scripts/backend-race-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
+	$(if $(TOTAL_SHARDS),export TOTAL_SHARDS="$(TOTAL_SHARDS)" SHARD_INDEX="$(SHARD_INDEX)")
+	$(GO) test -v -timeout 20m \
+		$(if $(TOTAL_SHARDS),-exec "$(CURDIR)/scripts/backend-race-shard.bash exec") \
+		$$packages \
 		-coverprofile=coverage.out \
 		-covermode=set
 	# Apply coverage ignore directives
@@ -1813,7 +1818,7 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 		$(GO) tool cover \
 			-func=coverage.out.ignored
 	fi
-	$(GO) -C $(TAILNET_FLUTTER_MOD) test ./...
+	$(if $(filter-out 0,$(SHARD_INDEX)),,$(GO) -C $(TAILNET_FLUTTER_MOD) test ./...)
 
 # A separate target rather than a flag on test/unit/backend: -race needs cgo and makes
 # the suite several times slower, so CI runs it as a job of its own beside the

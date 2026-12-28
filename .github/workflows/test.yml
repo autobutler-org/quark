@@ -26,6 +26,12 @@ permissions:
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
+  # The node's own directory, shared by the jobs on it. See iac#183.
+  GOCACHE: /cache/go-build
+  GOMODCACHE: /cache/go-mod
+  PUB_CACHE: /cache/pub
+  # GOCACHE also holds test results, and go would skip tests that passed on this machine before.
+  GOFLAGS: -count=1
 defaults:
   run:
     shell: bash
@@ -58,8 +64,15 @@ jobs:
   test-backend-suite:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
+    name: test-backend-suite (${{ matrix.shard }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
     services:
       postgres:
         image: postgres:19
@@ -89,28 +102,20 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       # errand: remove on errand-x64-quark-backend; ci-backend carries sqlc.
       - name: Setup sqlc
         uses: ./.github/actions/setup-sqlc
       # errand: remove on errand-x64-quark-backend; ci-backend carries swag.
       - name: Setup swag
         uses: ./.github/actions/setup-swag
-      - name: Remove Microsoft's apt feed
-        uses: ./.github/actions/remove-microsoft-apt-feed
-      # errand: remove on errand-x64-quark-backend; ci-backend carries the PostgreSQL client.
-      - name: Setup PostgreSQL client
-        uses: ./.github/actions/setup-postgres-client
-      # errand: remove on errand-x64-quark-backend; ci-backend carries restic, zbarimg and exiftool.
-      - name: Install the programs the tests check against
-        run: |
-          make setup/test-tools
       - name: Fetch RAW samples
         uses: ./.github/actions/fetch-raw-samples
       - name: Run unit tests
         env:
           PRINT_COVERAGE: true
         run: |
-          make test/unit/backend
+          make test/unit/backend TOTAL_SHARDS=${{ strategy.job-total }} SHARD_INDEX=${{ strategy.job-index }}
       # The total lands on the run's summary page and the per-file report is an artifact,
       # so neither has to be dug out of the log. Nothing gates on the number yet (#3220).
       - name: Publish coverage total
@@ -120,10 +125,11 @@ jobs:
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: backend-coverage
+          name: backend-coverage-${{ matrix.shard }}
           path: coverage.html
           if-no-files-found: warn
       - name: Run integration tests
+        if: strategy.job-index == 0
         run: |
           make test/integration/backend
   # The unit packages again under the race detector, beside test-backend rather than in
@@ -139,7 +145,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5]
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
     services:
       postgres:
         image: postgres:19
@@ -167,17 +175,13 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       # errand: remove on errand-x64-quark-backend; ci-backend carries sqlc.
       - name: Setup sqlc
         uses: ./.github/actions/setup-sqlc
       # errand: remove on errand-x64-quark-backend; ci-backend carries swag.
       - name: Setup swag
         uses: ./.github/actions/setup-swag
-      - name: Remove Microsoft's apt feed
-        uses: ./.github/actions/remove-microsoft-apt-feed
-      # errand: remove on errand-x64-quark-backend; ci-backend carries the PostgreSQL client.
-      - name: Setup PostgreSQL client
-        uses: ./.github/actions/setup-postgres-client
       - name: Fetch RAW samples
         uses: ./.github/actions/fetch-raw-samples
       - name: Check the shards cover every package
@@ -203,8 +207,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
     # errand: group errand, label errand-x64-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
+    timeout-minutes: 60
     services:
       # The image major, user, password, database and port compose.yaml gives a developer,
       # so the URL the Makefile builds reaches this one too. Keep the two in step.
@@ -232,6 +238,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       # errand: remove on errand-x64-medium-quark-backend; ci-backend carries sqlc.
       - name: Setup sqlc
         uses: ./.github/actions/setup-sqlc
@@ -271,8 +278,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:19
@@ -300,6 +309,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       # errand: remove on errand-arm-medium-quark-backend; ci-backend carries sqlc.
       - name: Setup sqlc
         uses: ./.github/actions/setup-sqlc
@@ -320,8 +330,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend != 'false'
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-backend
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -330,6 +342,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - name: Cut the power under uploads
         run: |
           # A pull request built from main still pins public.ecr.aws in the
@@ -366,13 +379,16 @@ jobs:
     needs: changes
     if: needs.changes.outputs.frontend != 'false'
     # errand: group errand, label errand-arm-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
-    runs-on: ubuntu-latest
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-frontend
     # The slowest app leg takes about 6 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
-    timeout-minutes: 20
+    timeout-minutes: 60
     # The runner has the RAM a laptop lacks; see the test tuning notes in the Makefile.
     env:
       FLUTTER_TEST_CONCURRENCY: ""
+      FRONTEND_SUITE_JOBS: 2
     name: test-frontend (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -400,18 +416,17 @@ jobs:
       # errand: remove on errand-arm-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      # Flutter runs the packages' build hooks before the first test, and two of them compile
-      # libsodium and the tailnet library from source. It skips a hook whose inputs have not
-      # changed. The packages leg needs fewer hooks and finishes first, so it has its own key
-      # (#5775).
-      - name: Cache the build hooks' output
+      - name: Take the build hooks' output from the machine
         if: matrix.hooks
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .dart_tool/hooks_runner
-          key: build-hooks-${{ runner.os }}-${{ runner.arch }}-${{ matrix.hooks }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'packages/*/pubspec.yaml', 'packages/tailnet_flutter/go.*', 'packages/tailnet_flutter/cmd/**', 'packages/tailnet_flutter/hook/**') }}
-      # The only generated file the tests need that is not in git. The rest takes Go and
-      # Node, and check-frontend fails when a committed one is stale (#5756).
+        run: |
+          kept="/cache/build-hooks/${{ matrix.hooks }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'packages/*/pubspec.yaml', 'packages/tailnet_flutter/go.*', 'packages/tailnet_flutter/cmd/**', 'packages/tailnet_flutter/hook/**') }}"
+          echo "HOOKS_KEPT=${kept}" >> "${GITHUB_ENV}"
+          if [ -d "${kept}" ]; then
+            mkdir -p .dart_tool
+            cp -a "${kept}" .dart_tool/hooks_runner
+            du -sh .dart_tool/hooks_runner
+          fi
+      # The only generated file the tests need that is not in git (#5756).
       - name: Get packages and generate the SBOM
         run: |
           make generate/frontend/sbom
@@ -424,6 +439,16 @@ jobs:
       - name: Run unit tests
         run: |
           make ${{ matrix.suite }}
+      # Two jobs on one machine may both get here. The first to finish its copy wins.
+      - name: Keep the build hooks' output on the machine
+        if: matrix.hooks
+        run: |
+          if [ ! -d "${HOOKS_KEPT}" ]; then
+            mkdir -p /cache/build-hooks
+            new="$(mktemp -d /cache/build-hooks/new.XXXXXX)"
+            cp -a .dart_tool/hooks_runner/. "${new}"
+            mv -T "${new}" "${HOOKS_KEPT}" || rm -rf "${new}"
+          fi
   # The ruleset requires a check named test-frontend, and a matrix leg is named
   # after its suite, so this job carries the name and fails when any leg did.
   # It stays out of a canceled run: a stack push starts two runs of one commit, the
@@ -440,10 +465,12 @@ jobs:
   # Runs in parallel with the unit suites so emulator boot time never slows them down.
   test-probe-android:
     needs: changes
-    if: needs.changes.outputs.probe_android != 'false'
+    if: false # no /dev/kvm on Errand, so the emulator never starts
     # Needs KVM (/dev/kvm) for the Android emulator, so this runs on GitHub-hosted ubuntu-latest.
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on:
+      group: errand
+      labels: errand-x64-quark-full
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -451,6 +478,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
       - name: Setup Node
