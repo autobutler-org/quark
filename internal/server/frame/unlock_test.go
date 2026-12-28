@@ -1,9 +1,7 @@
 package frame_test
 
 import (
-	"encoding/json"
 	"net/url"
-	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,10 +26,6 @@ type unlockRun struct {
 // button, and then lets the phone's claim answer claimStatus.
 func tapOnSlideshow(t *testing.T, button string, claimStatus int) unlockRun {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	script := `
 const els = {};
 const node = () => ({ style: {}, children: [], hidden: true, focus() {}, removeAttribute() {}, setAttribute(k, v) { this[k] = v; }, appendChild(c) { this.children.push(c); } });
@@ -82,17 +76,8 @@ later(() => {
   });
 });`
 	script = strings.NewReplacer("BUTTON", button, "CLAIM", strconv.Itoa(claimStatus)).Replace(script)
-	out, err := exec.Command(node, "-e", script).Output()
-	if exitErr, ok := err.(*exec.ExitError); ok {
-		t.Fatalf("node failed: %v\n%s", err, exitErr.Stderr)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
 	var got unlockRun
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	runNode(t, script, &got)
 	return got
 }
 

@@ -3,7 +3,6 @@ package frame_test
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -11,31 +10,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// runNode runs script with node in America/Los_Angeles, so dates and wall-clock times do not depend on the machine,
-// and decodes what it writes into got.
-func runNode(t *testing.T, script string, got any) {
-	t.Helper()
-	runNodeInZone(t, "America/Los_Angeles", script, got)
-}
-
-// runNodeInZone runs script with node in the given IANA time zone and decodes what it writes into got.
-func runNodeInZone(t *testing.T, tz, script string, got any) {
-	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	cmd := exec.Command(node, "-e", script)
-	cmd.Env = append(os.Environ(), "TZ="+tz)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
-	if err := json.Unmarshal(out, got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-}
 
 // fakeDocument is a stand-in for the browser's document, enough for frame.js and agenda.js: elements are made on
 // first use, and an element's text is its textContent or its children's.
@@ -184,12 +158,12 @@ global.window = {
 global.window.QuarkAgenda = require('./assets/agenda.js');
 global.document = document;
 require('./assets/frame.js');
-setTimeout(() => {
+setImmediate(() => {
   process.stdout.write(JSON.stringify({
     class: els.show.className, agenda: !els.agenda.hidden, clock: !els.clock.hidden,
     menuCalendar: !els['menu-calendar'].hidden, today: els.today ? items('today') : [], asked,
   }));
-}, 20);`
+});`
 	runNode(t, strings.ReplaceAll(script, "HOUR", strconv.Itoa(hour)), &got)
 	return got
 }
