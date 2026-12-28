@@ -40,10 +40,11 @@ func backupRegistry(t *testing.T, serial string, fsys vfs.VFS) vfs.Registry {
 // run naming it. A partial run does not count, and deleting a run changes
 // the next read (#4037).
 func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := dbtest.NewDB(t).Queries
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
-	reg := backupRegistry(t, "BK", drive)
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
+	reg := backupRegistry(t, targetSerial(t), drive)
 	older := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	newer := older.Add(48 * time.Hour)
 	putRun(t, drive, "2026-11-01 09.00", older, []ManifestDrive{
@@ -60,7 +61,7 @@ func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
 		{Serial: "", Name: "Pi", CompletedAt: newer},
 		{Serial: "PHOTOS", Name: "Photos", CompletedAt: older},
 	}
-	if got := driveCopies(t, queries, reg, "BK"); !reflect.DeepEqual(got, want) {
+	if got := driveCopies(t, queries, reg, targetSerial(t)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("copies = %+v, want %+v", got, want)
 	}
 
@@ -71,7 +72,7 @@ func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
 		{Serial: "", Name: "Pi", CompletedAt: older},
 		{Serial: "PHOTOS", Name: "Photos", CompletedAt: older},
 	}
-	if got := driveCopies(t, queries, reg, "BK"); !reflect.DeepEqual(got, want) {
+	if got := driveCopies(t, queries, reg, targetSerial(t)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("copies after deleting the newest run = %+v, want %+v", got, want)
 	}
 }
@@ -79,23 +80,24 @@ func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
 // A drive that is away answers from its last scan, and every scan rewrites
 // that, down to empty once its runs are gone. A drive never scanned has none.
 func TestDriveCopies_AwayUsesLastScan(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := dbtest.NewDB(t).Queries
 	away := backupRegistry(t, "OTHER", vfstest.NewMemVFS(vfs.FilesNamespace("OTHER")))
-	if got := driveCopies(t, queries, away, "BK"); len(got) != 0 {
+	if got := driveCopies(t, queries, away, targetSerial(t)); len(got) != 0 {
 		t.Fatalf("never-scanned away drive = %+v, want no copies", got)
 	}
 
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	putRun(t, drive, "2026-11-01 09.00", at, []ManifestDrive{{Folder: builtInFolder, Serial: "", Name: "Pi"}}, nil)
-	driveCopies(t, queries, backupRegistry(t, "BK", drive), "BK")
+	driveCopies(t, queries, backupRegistry(t, targetSerial(t), drive), targetSerial(t))
 
 	want := []RunCopy{{Serial: "", Name: "Pi", CompletedAt: at}}
-	if got := driveCopies(t, queries, away, "BK"); !reflect.DeepEqual(got, want) {
+	if got := driveCopies(t, queries, away, targetSerial(t)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("away drive = %+v, want its last scan %+v", got, want)
 	}
-	value, err := queries.GetSetting(ctx, "backupRuns:BK")
+	value, err := queries.GetSetting(ctx, "backupRuns:"+targetSerial(t))
 	if err != nil || value != `[{"serial":"","name":"Pi","completedAt":"2026-11-01T09:00:00Z"}]` {
 		t.Errorf("cache row = %s, %v", value, err)
 	}
@@ -103,13 +105,13 @@ func TestDriveCopies_AwayUsesLastScan(t *testing.T) {
 	if err := drive.Delete(ctx, BackupsDir, vfs.DeleteOptions{Recursive: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := RefreshRunCache(ctx, queries, "BK", drive); err != nil || len(got) != 0 {
+	if got, err := RefreshRunCache(ctx, queries, targetSerial(t), drive); err != nil || len(got) != 0 {
 		t.Fatalf("RefreshRunCache of an empty drive = %+v, %v; want none", got, err)
 	}
-	if got := driveCopies(t, queries, away, "BK"); len(got) != 0 {
+	if got := driveCopies(t, queries, away, targetSerial(t)); len(got) != 0 {
 		t.Fatalf("away drive after an empty scan = %+v, want no copies", got)
 	}
-	if value, err := queries.GetSetting(ctx, "backupRuns:BK"); err != nil || value != "[]" {
+	if value, err := queries.GetSetting(ctx, "backupRuns:"+targetSerial(t)); err != nil || value != "[]" {
 		t.Errorf("cache row after an empty scan = %s, %v; want []", value, err)
 	}
 }
@@ -127,22 +129,23 @@ func (f failingBackupsVFS) List(ctx context.Context, p string, filter *vfs.ListF
 // An attached drive whose runs cannot be read answers from its last scan, and
 // the failed scan leaves that scan's row as it was.
 func TestDriveCopies_FailedScanUsesLastScan(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := dbtest.NewDB(t).Queries
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	putRun(t, drive, "2026-11-01 09.00", at, []ManifestDrive{{Folder: builtInFolder, Serial: "", Name: "Pi"}}, nil)
-	driveCopies(t, queries, backupRegistry(t, "BK", drive), "BK")
-	before, err := queries.GetSetting(ctx, "backupRuns:BK")
+	driveCopies(t, queries, backupRegistry(t, targetSerial(t), drive), targetSerial(t))
+	before, err := queries.GetSetting(ctx, "backupRuns:"+targetSerial(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	want := []RunCopy{{Serial: "", Name: "Pi", CompletedAt: at}}
-	if got := driveCopies(t, queries, backupRegistry(t, "BK", failingBackupsVFS{drive}), "BK"); !reflect.DeepEqual(got, want) {
+	if got := driveCopies(t, queries, backupRegistry(t, targetSerial(t), failingBackupsVFS{drive}), targetSerial(t)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("copies after a failed scan = %+v, want the last scan %+v", got, want)
 	}
-	if after, err := queries.GetSetting(ctx, "backupRuns:BK"); err != nil || after != before {
+	if after, err := queries.GetSetting(ctx, "backupRuns:"+targetSerial(t)); err != nil || after != before {
 		t.Errorf("cache row after a failed scan = %s, %v; want %s untouched", after, err, before)
 	}
 }
@@ -150,17 +153,18 @@ func TestDriveCopies_FailedScanUsesLastScan(t *testing.T) {
 // A completed snapshot rewrites its target's run cache, so the new run counts
 // while the drive is away.
 func TestSnapshotBackup_RefreshesTheRunCache(t *testing.T) {
+	t.Parallel()
 	src := makeSource(t, "Drive", "SER1", map[string]string{"file.txt": "data"})
-	job := newJob("TARGET")
+	job := newJob(targetSerial(t))
 	queries := dbtest.NewDB(t).Queries
 	if err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 		Queries:            queries,
 	}, []SourceDevice{src}, makeTarget(t)); err != nil {
 		t.Fatalf("SnapshotBackup failed: %v", err)
 	}
-	copies, err := cachedRunCopies(context.Background(), queries, "TARGET")
+	copies, err := cachedRunCopies(context.Background(), queries, targetSerial(t))
 	if err != nil || len(copies) != 1 || copies[0].Serial != "SER1" || !copies[0].CompletedAt.Equal(*job.CompletedAt) {
 		t.Errorf("cached copies = %+v, %v; want SER1 at the job's completion time %v", copies, err, job.CompletedAt)
 	}
@@ -168,18 +172,19 @@ func TestSnapshotBackup_RefreshesTheRunCache(t *testing.T) {
 
 // A snapshot that fails leaves no run, and so nothing in the cache.
 func TestSnapshotBackup_FailedBackupCachesNothing(t *testing.T) {
+	t.Parallel()
 	src := makeSource(t, "Drive", "SER1", map[string]string{"file.txt": "data"})
 	queries := dbtest.NewDB(t).Queries
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := SnapshotBackup(ctx, SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
-		Job:                newJob("TARGET"),
+		TargetDeviceSerial: targetSerial(t),
+		Job:                newJob(targetSerial(t)),
 		Queries:            queries,
 	}, []SourceDevice{src}, makeTarget(t)); err == nil {
 		t.Fatal("SnapshotBackup succeeded with a canceled context")
 	}
-	if copies, err := cachedRunCopies(context.Background(), queries, "TARGET"); err != nil || len(copies) != 0 {
+	if copies, err := cachedRunCopies(context.Background(), queries, targetSerial(t)); err != nil || len(copies) != 0 {
 		t.Errorf("cached copies = %+v, %v after a failed backup, want none", copies, err)
 	}
 }

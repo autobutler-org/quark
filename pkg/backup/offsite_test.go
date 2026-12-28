@@ -27,6 +27,7 @@ const (
 )
 
 func TestValidateOffsiteTarget(t *testing.T) {
+	t.Parallel()
 	valid := func() []string {
 		return []string{OffsiteProviderB2, "s3.us-west-004.backblazeb2.com", "smith-family-quark", "", OffsiteScheduleOvernight, "", "America/Chicago"}
 	}
@@ -91,6 +92,7 @@ func TestValidateOffsiteTarget(t *testing.T) {
 }
 
 func TestNormalizeOffsiteRecoveryKey(t *testing.T) {
+	t.Parallel()
 	got, err := normalizeOffsiteRecoveryKey("  Abandon ability\table about above absent absorb abstract\nabsurd abuse access accident account accuse achieve ACID ")
 	if err != nil || got != testRecoveryKey {
 		t.Fatalf("normalized = %q, %v; want the 16 words one space apart", got, err)
@@ -110,6 +112,7 @@ func TestNormalizeOffsiteRecoveryKey(t *testing.T) {
 // The access keys are stored sealed under a 0600 machine key beside the other
 // machine secrets, open again on this Quark, and open nowhere else.
 func TestOffsiteCredentials_SealedUnderTheMachineKey(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	creds := offsiteCredentials{AccessKeyID: testAccessKeyID, SecretAccessKey: testSecretKey}
 	sealed, err := sealOffsiteCredentials(dataDir, creds)
@@ -189,6 +192,7 @@ func testOffsiteRepository(dataDir string) OffsiteRepository {
 // Key reaches it on standard input only: it is in no argument, no
 // environment variable and no file on the Quark.
 func TestOpenOffsiteRepository_KeysNeverOnTheCommandLineOrDisk(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	runner, calls := recordingOffsite(t, testOffsiteRepository(dataDir), func(args []string) ([]byte, error) {
 		if slices.Contains(args, "cat") {
@@ -268,6 +272,7 @@ func TestOpenOffsiteRepository_KeysNeverOnTheCommandLineOrDisk(t *testing.T) {
 // A bucket already holding a repository this Quark's key does not open is
 // another Quark's: it is refused, and nothing is initialized over it.
 func TestOpenOffsiteRepository_AnotherQuarksBucketIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	runner, calls := recordingOffsite(t, testOffsiteRepository(t.TempDir()), func([]string) ([]byte, error) {
 		return []byte("Fatal: wrong password or no key found"), errors.New("exit status 12")
 	})
@@ -281,6 +286,7 @@ func TestOpenOffsiteRepository_AnotherQuarksBucketIsLeftAlone(t *testing.T) {
 }
 
 func TestClassifyOffsiteFailure(t *testing.T) {
+	t.Parallel()
 	cases := map[string]OffsiteFailure{
 		"restic init failed: Fatal: create repository at s3:... failed: client.BucketExists: The AWS Access Key Id you provided does not exist in our records.": OffsiteFailureSignIn,
 		"restic backup failed: Save(<data/1234>) returned error: SignatureDoesNotMatch":                                                                         OffsiteFailureSignIn,
@@ -316,6 +322,7 @@ func TestClassifyOffsiteFailure(t *testing.T) {
 }
 
 func TestOffsiteSchedule(t *testing.T) {
+	t.Parallel()
 	chicago, err := time.LoadLocation("America/Chicago")
 	if err != nil {
 		t.Fatal(err)
@@ -379,6 +386,7 @@ func TestOffsiteSchedule(t *testing.T) {
 }
 
 func TestOffsiteStatus_States(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	day := 24 * time.Hour

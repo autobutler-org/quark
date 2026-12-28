@@ -45,6 +45,7 @@ func newJob(targetSerial string) *BackupJob {
 }
 
 func TestSnapshotBackup_MultiSource(t *testing.T) {
+	t.Parallel()
 	src1 := makeSource(t, "Drive A", "SERIAL-A", map[string]string{
 		"photos/a.jpg": "photo-a",
 		"docs/a.txt":   "doc-a",
@@ -53,10 +54,10 @@ func TestSnapshotBackup_MultiSource(t *testing.T) {
 		"photos/b.jpg": "photo-b",
 	})
 	target := makeTarget(t)
-	job := newJob("TARGET")
+	job := newJob(targetSerial(t))
 
 	err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 	}, []SourceDevice{src1, src2}, target.VFS)
 	if err != nil {
@@ -80,14 +81,15 @@ func TestSnapshotBackup_MultiSource(t *testing.T) {
 }
 
 func TestSnapshotBackup_InternalDevice(t *testing.T) {
+	t.Parallel()
 	src := makeSource(t, "Pi Storage", "", map[string]string{
 		"data.txt": "internal-data",
 	})
 	target := makeTarget(t)
-	job := newJob("TARGET")
+	job := newJob(targetSerial(t))
 
 	err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 	}, []SourceDevice{src}, target.VFS)
 	if err != nil {
@@ -99,6 +101,7 @@ func TestSnapshotBackup_InternalDevice(t *testing.T) {
 }
 
 func TestSnapshotBackup_IncludesSavedEditOriginals(t *testing.T) {
+	t.Parallel()
 	src := makeSource(t, "Pi Storage", "", map[string]string{
 		"beach.jpg": "edited at the root",
 		storageutil.OriginalsDirName + "/beach.jpg":                 "original at the root",
@@ -108,10 +111,10 @@ func TestSnapshotBackup_IncludesSavedEditOriginals(t *testing.T) {
 		"trip/" + storageutil.VersionsDirName + "/plain.jpg/1.snap": "old version",
 	})
 	target := makeTarget(t)
-	job := newJob("TARGET")
+	job := newJob(targetSerial(t))
 
 	if err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 	}, []SourceDevice{src}, target.VFS); err != nil {
 		t.Fatalf("SnapshotBackup failed: %v", err)
@@ -126,12 +129,13 @@ func TestSnapshotBackup_IncludesSavedEditOriginals(t *testing.T) {
 }
 
 func TestSnapshotBackup_EmptySource(t *testing.T) {
+	t.Parallel()
 	src := makeSource(t, "Empty", "SER1", map[string]string{})
 	target := makeTarget(t)
-	job := newJob("TARGET")
+	job := newJob(targetSerial(t))
 
 	err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 	}, []SourceDevice{src}, target.VFS)
 	if err != nil {
@@ -147,19 +151,20 @@ func TestSnapshotBackup_EmptySource(t *testing.T) {
 }
 
 func TestSnapshotBackup_Cancellation(t *testing.T) {
+	t.Parallel()
 	src := makeSource(t, "Drive", "SER1", map[string]string{
 		"a.txt": "a",
 		"b.txt": "b",
 		"c.txt": "c",
 	})
 	target := makeTarget(t)
-	job := newJob("TARGET")
+	job := newJob(targetSerial(t))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	err := SnapshotBackup(ctx, SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 	}, []SourceDevice{src}, target.VFS)
 
@@ -172,18 +177,19 @@ func TestSnapshotBackup_Cancellation(t *testing.T) {
 }
 
 func TestSnapshotBackup_EventBusPublish(t *testing.T) {
+	t.Parallel()
 	src := makeSource(t, "Drive", "SER1", map[string]string{
 		"file.txt": "data",
 	})
 	target := makeTarget(t)
-	job := newJob("TARGET")
+	job := newJob(targetSerial(t))
 
 	bus := eventbus.New()
 	ch, unsub := bus.Subscribe("test")
 	defer unsub()
 
 	err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 		EventBus:           bus,
 	}, []SourceDevice{src}, target.VFS)
@@ -216,6 +222,7 @@ done:
 }
 
 func TestDriveDirName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, serial, want string
 	}{
@@ -235,6 +242,7 @@ func TestDriveDirName(t *testing.T) {
 }
 
 func TestSanitizeName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input, want string
 	}{

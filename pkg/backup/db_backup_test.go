@@ -160,6 +160,7 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 }
 
 func TestChatTables_ForeignKeyDependencyOrder(t *testing.T) {
+	t.Parallel()
 	live := dbtest.NewDB(t)
 	if !slices.Contains(chatTables, "chat_channel_areas") {
 		t.Fatalf("chatTables missing chat_channel_areas: %v", chatTables)
@@ -198,15 +199,16 @@ func TestChatTables_ForeignKeyDependencyOrder(t *testing.T) {
 }
 
 func TestRestoreChatVaultLibrary_RefusesAnotherQuarkBinding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := dbtest.NewDB(t)
 	addTestUsers(t, src.Db, "alice")
 	seedTestVault(t, src.Db, testVaultOwner{"alice", randomBytes(t, 32), []string{"a"}})
 
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	if err := SnapshotBackup(ctx, SnapshotBackupParams{
-		TargetDeviceSerial: "BK",
-		Job:                newJob("BK"),
+		TargetDeviceSerial: targetSerial(t),
+		Job:                newJob(targetSerial(t)),
 		LiveDB:             src.Db,
 		Queries:            src.Queries,
 	}, nil, drive); err != nil {
@@ -215,10 +217,10 @@ func TestRestoreChatVaultLibrary_RefusesAnotherQuarkBinding(t *testing.T) {
 
 	other := dbtest.NewDB(t)
 	addTestUsers(t, other.Db, "alice")
-	setRole(t, other, "BK", "snapshot-backup")
-	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BK": drive})
+	setRole(t, other, targetSerial(t), "snapshot-backup")
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), targetSerial(t): drive})
 
-	params := RestoreVaultParams{Ctx: ctx, LiveDB: other.Db, Queries: other.Queries, Registry: reg, DeviceSerial: "BK"}
+	params := RestoreVaultParams{Ctx: ctx, LiveDB: other.Db, Queries: other.Queries, Registry: reg, DeviceSerial: targetSerial(t)}
 	if _, err := RestoreVault(params); !errors.Is(err, ErrBackupNotFromThisQuark) {
 		t.Errorf("RestoreVault from another Quark = %v, want ErrBackupNotFromThisQuark", err)
 	}
@@ -252,6 +254,7 @@ func countTableRows(t *testing.T, sqlDB *sql.DB, table string) int {
 // key collision is refused on restore, naming the offending account, and
 // nothing is written (#5151).
 func TestImportVault_Refusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := dbtest.NewDB(t)
 	addTestUsers(t, src.Db, "alice", "bob", "carol", "ghost")
@@ -402,6 +405,7 @@ func TestImportVault_Refusals(t *testing.T) {
 }
 
 func TestImportVault_PreservesUnrelatedLiveKeyAndReportsOnlyRestoredAccounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := dbtest.NewDB(t)
 	addTestUsers(t, src.Db, "alice")
@@ -433,6 +437,7 @@ func TestImportVault_PreservesUnrelatedLiveKeyAndReportsOnlyRestoredAccounts(t *
 // A restore that fails partway leaves the chat and library that were there
 // (#5133): the clear and the restore commit together or not at all.
 func TestImportChatLibrary_FailedRestoreKeepsExistingRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	live := dbtest.NewDB(t)
 	addTestUsers(t, live.Db, "alice")
@@ -565,6 +570,7 @@ func resetChatAndLibrary(t *testing.T, sqlDB *sql.DB) {
 // skipped (including grant recipients), disabled accounts restore, and
 // colliding live rows yield to the backup except phone backup uploads.
 func TestImportChatLibrary_AccountMapping(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := dbtest.NewDB(t)
 	addTestUsers(t, src.Db, "alice", "bob", "ghost")
@@ -789,6 +795,7 @@ func TestImportChatLibrary_AccountMapping(t *testing.T) {
 // UnattachedDriveItems counts the restored favorites, album items and
 // visibility marks whose drive is not attached (#5150).
 func TestRestoreLibrary_CountsUnattachedDriveItems(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	live := dbtest.NewDB(t)
 	addTestUsers(t, live.Db, "alice")
@@ -800,16 +807,16 @@ func TestRestoreLibrary_CountsUnattachedDriveItems(t *testing.T) {
 		INSERT INTO photo_visibility (user_id, device_serial, rel_path, state) SELECT id, 'GONE', 'd.jpg', 'archived' FROM users`); err != nil {
 		t.Fatal(err)
 	}
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	if err := SnapshotBackup(ctx, SnapshotBackupParams{
-		TargetDeviceSerial: "BK", Job: newJob("BK"), LiveDB: live.Db, Queries: live.Queries,
+		TargetDeviceSerial: targetSerial(t), Job: newJob(targetSerial(t)), LiveDB: live.Db, Queries: live.Queries,
 	}, nil, drive); err != nil {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
 	if _, err := live.Db.Exec(`DELETE FROM photo_albums; DELETE FROM photo_favorites; DELETE FROM photo_visibility`); err != nil {
 		t.Fatal(err)
 	}
-	setRole(t, live, "BK", "snapshot-backup")
+	setRole(t, live, targetSerial(t), "snapshot-backup")
 
 	var devices drivesDetector
 	for _, serial := range []string{"", "USB-A"} {
@@ -825,8 +832,8 @@ func TestRestoreLibrary_CountsUnattachedDriveItems(t *testing.T) {
 	}
 	res, err := RestoreLibrary(RestoreLibraryParams{
 		RestoreVaultParams: RestoreVaultParams{
-			Ctx: ctx, LiveDB: live.Db, Queries: live.Queries, DeviceSerial: "BK",
-			Registry: memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BK": drive}),
+			Ctx: ctx, LiveDB: live.Db, Queries: live.Queries, DeviceSerial: targetSerial(t),
+			Registry: memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), targetSerial(t): drive}),
 		},
 		Storage: storageutil.NewStorageService(devices),
 	})
@@ -866,6 +873,7 @@ func seedGroupChannel(t *testing.T, sqlDB *sql.DB, groups []string, channel stri
 // not have loses its membership, and a group no restored row names does
 // not matter (#5150).
 func TestImportChat_MatchesGroups(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := dbtest.NewDB(t)
 	addTestUsers(t, src.Db, "alice")
@@ -1064,6 +1072,7 @@ func importBlockedBy(t *testing.T, live *sql.DB, write string, restore func() er
 // seen by them: a renamed account receives nothing, and a chat message or
 // vault item sent meanwhile refuses the restore and survives it (#5182).
 func TestImport_ChecksSeeWritesInFlight(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := dbtest.NewDB(t)
 	addTestUsers(t, src.Db, "alice", "carol")
@@ -1122,6 +1131,7 @@ func TestImport_ChecksSeeWritesInFlight(t *testing.T) {
 // database, does not stop a restore, and this role's own leftovers still go
 // (#5182).
 func TestLockStagedRestore_SkipsAnotherRolesLeftover(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	admin, err := sql.Open("pgx", databaseURL)
 	if err != nil {
@@ -1175,6 +1185,7 @@ func TestLockStagedRestore_SkipsAnotherRolesLeftover(t *testing.T) {
 
 // A refusal names a few accounts and counts the rest (#5182).
 func TestNameList(t *testing.T) {
+	t.Parallel()
 	for want, names := range map[string][]string{
 		"a":                        {"a"},
 		"a and b":                  {"a", "b"},
@@ -1190,6 +1201,7 @@ func TestNameList(t *testing.T) {
 // A restore brings back the computers an account had, and one that reported
 // here since keeps its newer report (#5579).
 func TestImportLibrary_ComputerBackups(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const add = `INSERT INTO computer_backups (user_id, client_id, name, backup_enabled, target_serial, files_backed_up,
 			files_left, files_failed, files_deleted_on_quark, folders, folders_missing, folders_unreadable, reported_at, created_at)
