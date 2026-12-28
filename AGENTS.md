@@ -236,11 +236,14 @@ image makes the step unnecessary. To move back, set each marked `runs-on:` to th
 delete each marked step; `grep -rn "# errand:" .github` lists them all.
 
 - `errand-x64-quark-backend` / `errand-arm-quark-backend` run `quark/ci-backend`: Go, Node, Docker, sqlc, swag,
-  golangci-lint, and govulncheck. Backend jobs and GoReleaser use it.
-- `errand-x64-quark-frontend` / `errand-arm-quark-frontend` run `quark/ci-frontend`: Flutter, Node, and
-  `linux/apt-packages.txt`. Frontend checks and the web build use it.
-- `errand-x64-quark-full` / `errand-arm-quark-full` run `quark/ci-full`: both images together. Android and Linux builds
-  (including the AppImage) use it, because the build hook compiles the Go tailnet library for Android and Linux.
+  golangci-lint, and govulncheck. Backend checks, tests and builds and GoReleaser use it.
+- `errand-x64-quark-frontend` / `errand-arm-quark-frontend` run `quark/ci-frontend`: Flutter, Go, Node, and
+  `linux/apt-packages.txt`. Frontend checks and tests and the web build use it. Go is there because
+  `generate/frontend` runs `go run ./cmd/quark openapi`. It has no Android SDK.
+- `errand-x64-quark-full` / `errand-arm-quark-full` run `quark/ci-full`: both images together, plus the
+  Android SDK, NDK and Flutter's Android files on amd64. Android and Linux builds (including the AppImage) use
+  it, because the build hook compiles the Go tailnet library for Android and Linux. The Android emulator test
+  stays on GitHub's runners, because Errand's machines have no `/dev/kvm`.
 - `errand-x64` / `errand-arm` run the upstream Actions runner image, which has Docker but no `make` or Node. The image
   builds and the Docker release use them.
 
@@ -271,7 +274,7 @@ moves down once a run shows its peak.
 The x64 and arm pools are the same size, so jobs are split between them. The Flutter checks and tests,
 and the chaos and power-cut tests run on arm. The backend checks, tests and builds, and the web
 build stay on x64, along with three groups that have to:
-Android, whose SDK the image carries only for amd64; the performance suites, whose numbers are only
+Android, whose SDK `ci-full` carries only for amd64; the performance suites, whose numbers are only
 comparable on one architecture; and the releases. The Linux build and the image builds run once per
 architecture.
 

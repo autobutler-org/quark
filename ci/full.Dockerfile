@@ -1,5 +1,5 @@
 # The errand-x64-quark-full / errand-arm-quark-full runner: the backend and frontend images
-# together, plus the Actions runner. The workflow copies
+# together, plus Android and the Actions runner. The workflow copies
 # linux/apt-packages.txt into this directory before the build.
 
 # Ubuntu 22.04, the release linux/AppImageBuilder.yml bundles libraries from. The
@@ -79,6 +79,6 @@ RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
 WORKDIR /home/runner
 USER runner
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    export HOME=/tmp/check; mkdir "$HOME"; source /tmp/common.sh; check_backend; check_frontend; check_runner; rm -rf "$HOME"
+    export HOME=/tmp/check; mkdir "$HOME"; source /tmp/common.sh; check_backend; check_frontend; check_android; check_runner; rm -rf "$HOME"
 
 CMD ["/home/runner/run.sh"]

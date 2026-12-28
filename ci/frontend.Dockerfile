@@ -1,5 +1,6 @@
-# The errand-x64-quark-frontend / errand-arm-quark-frontend runner. Flutter, Node, the
-# Linux desktop packages, the Docker client, and the Actions runner.
+# The errand-x64-quark-frontend / errand-arm-quark-frontend runner. Flutter, Go, Node, the
+# Linux desktop packages, the Docker client, and the Actions runner. Android is only in
+# full.Dockerfile.
 
 # Ubuntu 22.04, the release linux/AppImageBuilder.yml bundles libraries from. The
 # Linux bundle links against the build host's glibc and GTK, so it has to be built on
@@ -8,12 +9,10 @@ FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
-    PATH=/opt/flutter/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PATH=/opt/flutter/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PUB_CACHE=/home/runner/.pub-cache \
     RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
-    FLUTTER_HOME=/opt/flutter \
-    ANDROID_HOME=/opt/android-sdk \
-    ANDROID_SDK_ROOT=/opt/android-sdk
+    FLUTTER_HOME=/opt/flutter
 
 SHELL ["/bin/bash", "-c"]
 ARG TARGETARCH
@@ -28,19 +27,6 @@ RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     --mount=type=bind,source=apt-packages.txt,target=/tmp/apt-packages.txt \
     source /tmp/common.sh; install_desktop_packages
 
-# Android SDK, no defaults: ci-image.yml passes compileSdk and buildToolsVersion from
-# android/app/build.gradle.kts, the command-line tools from the Makefile, and the NDK
-# from the Flutter release.
-ARG ANDROID_PLATFORM
-ARG ANDROID_BUILD_TOOLS_VERSION
-ARG ANDROID_CMDLINE_TOOLS_VERSION
-RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    source /tmp/common.sh; install_android_sdk
-
-ARG ANDROID_NDK_VERSION
-RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    source /tmp/common.sh; install_android_ndk
-
 ARG NODE_VERSION=24.22.2
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     source /tmp/common.sh; install_node
@@ -53,8 +39,9 @@ ARG FLUTTER_VERSION=3.47.8
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     source /tmp/common.sh; install_runner_flutter
 
+ARG GO_VERSION=1.27.5
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    source /tmp/common.sh; install_flutter_android
+    source /tmp/common.sh; install_go
 
 ARG DOCKER_VERSION
 ARG RUNNER_VERSION
