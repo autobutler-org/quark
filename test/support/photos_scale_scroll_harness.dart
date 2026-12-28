@@ -493,7 +493,7 @@ class PhotosScaleScrollHarness {
     final position = tester.state<ScrollableState>(scrollableFinder).position;
     final effectiveSize =
         viewportSize ?? tester.getSize(find.byType(PhotosPage));
-    final minExtent = count >= 2000 ? effectiveSize.height * 20 : 0.0;
+    final minExtent = effectiveSize.height * math.min(20, count / 100);
     expect(position.maxScrollExtent, greaterThan(minExtent));
 
     var tilesVerified = 0;
@@ -658,10 +658,9 @@ class PhotosScaleScrollHarness {
     final area = _visibleGridArea(tester, scrollable);
     return [
       for (final element in find.byType(PhotoGridTile).evaluate())
-        if (area.contains(tester.getTopLeft(_of(element))) &&
-            area.contains(
-              tester.getBottomRight(_of(element)) - const Offset(1, 1),
-            ))
+        if (_rectOf(element) case final rect
+            when area.contains(rect.topLeft) &&
+                area.contains(rect.bottomRight - const Offset(1, 1)))
           element,
     ];
   }
@@ -669,9 +668,12 @@ class PhotosScaleScrollHarness {
   /// What a tile is painting: null while it shows its placeholder, else the
   /// sampled colors of its picture.
   Future<List<Color>?> _painted(WidgetTester tester, Element tile) async {
-    final raw = find.descendant(of: _of(tile), matching: find.byType(RawImage));
-    if (raw.evaluate().isEmpty) return null;
-    final image = tester.widget<RawImage>(raw).image;
+    final raw = collectAllElementsFrom(
+      tile,
+      skipOffstage: true,
+    ).map((element) => element.widget).whereType<RawImage>();
+    if (raw.isEmpty) return null;
+    final image = raw.single.image;
     if (image == null) return null;
     return liveEngine
         ? samplesOf(image)
@@ -739,7 +741,7 @@ class PhotosScaleScrollHarness {
   ) {
     final headers = find.byWidgetPredicate(_isSectionHeader);
     final scrollTop = tester.getTopLeft(scrollable).dy;
-    double top(Element e) => tester.getTopLeft(_of(e)).dy;
+    double top(Element e) => _rectOf(e).top;
     final inViewport =
         headers.evaluate().where((h) => top(h) >= scrollTop - 1).toList()
           ..sort((a, b) => top(a).compareTo(top(b)));
@@ -748,11 +750,11 @@ class PhotosScaleScrollHarness {
         : (headers.evaluate().where((h) => top(h) >= 0).toList()
                 ..sort((a, b) => top(a).compareTo(top(b))))
               .first;
-    final edge = tester.getBottomLeft(_of(pinned)).dy + 1;
+    final edge = _rectOf(pinned).bottom + 1;
     final under = [
       for (final element in find.byType(PhotoGridTile).evaluate())
-        if (top(element) <= edge &&
-            tester.getBottomLeft(_of(element)).dy > edge)
+        if (_rectOf(element) case final rect
+            when rect.top <= edge && rect.bottom > edge)
           element,
     ];
     // Another header right under it, pushing it out: nothing to compare.
@@ -832,6 +834,13 @@ class PhotosScaleScrollHarness {
     }
     expect(there(), isTrue, reason: 'the grid never got to the end');
   }
+}
+
+/// Where [element] is on screen, read off its own render box: a finder would
+/// search the whole widget tree for it, once per tile per look (#5785).
+Rect _rectOf(Element element) {
+  final box = element.renderObject! as RenderBox;
+  return box.localToGlobal(Offset.zero) & box.size;
 }
 
 Finder _of(Element element) => find.byElementPredicate((e) => e == element);

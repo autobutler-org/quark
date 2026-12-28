@@ -413,6 +413,49 @@ void main() {
     }
   });
 
+  testWidgets('scrolling a section in does not rebuild the tiles of the ones '
+      'still on screen (#5785)', (tester) async {
+    final photos = [
+      for (var i = 0; i < 300; i++) PhotoItem(id: '$i', name: '$i.jpg'),
+    ];
+    final built = <String, int>{};
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await pumpAt(
+      tester,
+      CustomScrollView(
+        controller: controller,
+        slivers: [
+          PhotoGrid(
+            photos: photos,
+            sections: [
+              for (var s = 0; s < 100; s++)
+                PhotoGridSection(id: '$s', label: 'Day $s', count: 3),
+            ],
+            crossAxisCount: 3,
+            emptyState: const SizedBox.shrink(),
+            thumbnailBuilder: (context, photo) {
+              built.update(photo.id, (n) => n + 1, ifAbsent: () => 1);
+              return Text(photo.name);
+            },
+            onTap: (_) {},
+            onLongPress: (_) {},
+          ),
+        ],
+      ),
+      size: narrowViewport,
+    );
+
+    final before = built.length;
+    for (var i = 1; i <= 4; i++) {
+      controller.jumpTo(i * 50);
+      await tester.pump();
+    }
+
+    expect(built.length, greaterThan(before), reason: 'no section came in');
+    expect(built.values, everyElement(1));
+  });
+
   group('range and drag select (#4171)', () {
     List<PhotoItem> many(int n) => [
       for (var i = 0; i < n; i++) PhotoItem(id: 'p$i', name: 'p$i.jpg'),
