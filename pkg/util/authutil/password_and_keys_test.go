@@ -71,6 +71,7 @@ func addLegacy(t *testing.T, queries db.Querier) {
 // TestCheckPassword_EmptyHashNeverMatches pins the fail-closed behavior an
 // account without an auth key or a recovery key depends on.
 func TestCheckPassword_EmptyHashNeverMatches(t *testing.T) {
+	t.Parallel()
 	for _, secret := range []string{"", "long-enough", authKeyOf(1)} {
 		if authutil.CheckPassword(secret, "") {
 			t.Errorf("CheckPassword(%q, \"\") = true, want false", secret)
@@ -81,6 +82,7 @@ func TestCheckPassword_EmptyHashNeverMatches(t *testing.T) {
 // TestRefuseRawSecrets pins the shared refusal: any set legacy field is a 426
 // carrying the update-the-app sentence, and none set passes.
 func TestRefuseRawSecrets(t *testing.T) {
+	t.Parallel()
 	if err := authutil.RefuseRawSecrets("", ""); err != nil {
 		t.Errorf("no raw secret: %v", err)
 	}
@@ -99,6 +101,7 @@ func TestRefuseRawSecrets(t *testing.T) {
 // first-login recovery key. Unknown and keyed accounts read false for both
 // legacy flags so GET /auth/salt cannot fingerprint modern accounts (#2784).
 func TestGetSalt(t *testing.T) {
+	t.Parallel()
 	database := setupAda(t)
 	queries := database.Queries
 	addLegacy(t, queries)
@@ -159,6 +162,7 @@ func TestGetSalt(t *testing.T) {
 // TestLogin_AuthKey signs in with the key alone: the right key works, a wrong
 // or malformed one does not, and an account with no auth key takes none.
 func TestLogin_AuthKey(t *testing.T) {
+	t.Parallel()
 	database := setupAda(t)
 	queries := database.Queries
 	addLegacy(t, queries)
@@ -191,6 +195,7 @@ func TestLogin_AuthKey(t *testing.T) {
 // counting. An account that has a key is checked by it, whatever password is
 // beside it, and a password alone is ErrAppTooOld.
 func TestLogin_Upgrade(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupAda(t)
 	queries := database.Queries
@@ -235,6 +240,7 @@ func TestLogin_Upgrade(t *testing.T) {
 // TestLogin_UpgradeWriteFails refuses the sign-in when the upgrade's write
 // does not land, and leaves the account on its password with no session.
 func TestLogin_UpgradeWriteFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupAda(t)
 	queries := database.Queries
@@ -261,6 +267,7 @@ func TestLogin_UpgradeWriteFails(t *testing.T) {
 // changes no row, as when a concurrent sign-in upgraded the account first, and
 // leaves the account as it was with no session.
 func TestLogin_UpgradeLostRace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupAda(t)
 	queries := database.Queries
@@ -286,6 +293,7 @@ func TestLogin_UpgradeLostRace(t *testing.T) {
 // TestNewAccount_AuthKey makes an account each way an account is made: it
 // stores the salt GetSalt offered beforehand and no raw-secret hash.
 func TestNewAccount_AuthKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	key := authKeyOf(3)
 	database := newTestDB(t)
@@ -329,6 +337,7 @@ func TestNewAccount_AuthKey(t *testing.T) {
 // TestNewAccount_MalformedKey checks every way of making an account, and a
 // recovery, refuses a missing or malformed auth key.
 func TestNewAccount_MalformedKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, key := range map[string]string{
 		"neither":      "",
@@ -359,6 +368,7 @@ func TestNewAccount_MalformedKey(t *testing.T) {
 // HTTP Basic: the account's auth key passes, a wrong or empty one is a wrong
 // password, and a raw password is ErrAppTooOld before any lookup (#2430).
 func TestReconfirm_AuthKeyOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupAda(t)
 	queries := database.Queries
@@ -389,6 +399,7 @@ func TestReconfirm_AuthKeyOnly(t *testing.T) {
 // TestRecover_NewAuthKey checks a recovery replaces the auth key and keeps
 // the salt the account already had.
 func TestRecover_NewAuthKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupWithKeys(t)
 	queries := database.Queries
@@ -428,6 +439,7 @@ func addBcryptKeyed(t *testing.T, queries db.Querier, username string) string {
 // the key is checked (#2765). A wrong key rewrites nothing, and the same key
 // keeps working afterwards.
 func TestAuthKey_BcryptHashIsRewritten(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := setupAda(t).Queries
 	want, err := authutil.HashKey(authKeyOf(3))
@@ -476,6 +488,7 @@ func TestAuthKey_BcryptHashIsRewritten(t *testing.T) {
 // TestAuthKey_RehashFailureStillSignsIn: the rewrite is housekeeping, so a
 // write that fails leaves the bcrypt hash in place and the key still accepted.
 func TestAuthKey_RehashFailureStillSignsIn(t *testing.T) {
+	t.Parallel()
 	database := setupAda(t)
 	queries := database.Queries
 	seeded := addBcryptKeyed(t, queries, "bea")
@@ -493,6 +506,7 @@ func TestAuthKey_RehashFailureStillSignsIn(t *testing.T) {
 // TestRehashAuthKey_LeavesAChangedKeyAlone: the rewrite matches only the hash
 // that was verified, so a key changed between the check and the write stays.
 func TestRehashAuthKey_LeavesAChangedKeyAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := setupAda(t).Queries
 	ada := userRow(t, queries, "ada")
@@ -508,6 +522,7 @@ func TestRehashAuthKey_LeavesAChangedKeyAlone(t *testing.T) {
 // bcrypt verifies and is left as it is; a recovery writes fresh credentials
 // anyway (#2765).
 func TestRecoveryKey_BcryptHashStillRecovers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := setupAda(t).Queries
 	addBcryptKeyed(t, queries, "bea")
@@ -528,6 +543,7 @@ func TestRecoveryKey_BcryptHashStillRecovers(t *testing.T) {
 // Every refusal leaves the key as it was (#3022), and a change signs out every
 // session but the caller's (#3181).
 func TestChangePassword(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := setupWithKeys(t)
 	ada := userRow(t, database.Queries, "ada")
@@ -600,6 +616,7 @@ func TestChangePassword(t *testing.T) {
 // test/services/chat_crypto_test.dart pins ChatCrypto to: the salt is the
 // bytes 0 through 15. A key that differs from the app's signs nobody in.
 func TestDeriveKey_MatchesTheApp(t *testing.T) {
+	t.Parallel()
 	salt := base64.StdEncoding.EncodeToString([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
 	for _, tc := range []struct {
 		name, secret, want string
@@ -624,6 +641,7 @@ func TestDeriveKey_MatchesTheApp(t *testing.T) {
 // TestDeriveKey_RefusesABadSalt keeps a salt that is not a Quark's from
 // giving a key that looks right and signs nobody in.
 func TestDeriveKey_RefusesABadSalt(t *testing.T) {
+	t.Parallel()
 	for _, salt := range []string{"", "not base64!", base64.StdEncoding.EncodeToString([]byte("short"))} {
 		if _, err := authutil.DeriveKey(authutil.DeriveKeyParams{Secret: "a-password", Salt: salt}); err == nil {
 			t.Errorf("DeriveKey with salt %q gave no error", salt)
@@ -636,6 +654,7 @@ func TestDeriveKey_RefusesABadSalt(t *testing.T) {
 // too old to send the key (#2430), and an account that no longer exists is
 // told apart from a wrong key.
 func TestVerifyPassword(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "ada", AuthKey: dbtest.AuthKey("long-enough"), SaltSecret: dbtest.SaltSecret}); err != nil {

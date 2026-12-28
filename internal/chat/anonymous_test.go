@@ -20,6 +20,7 @@ import (
 // and the same on every read, that a group's accounts get them too, and that
 // a member without manage_members sees accounts only by alias, in alias order.
 func TestAnonymousPseudonymsAreStableAndOpaque(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	created, err := chat.CreateChannel(chat.CreateChannelParams{
@@ -128,6 +129,7 @@ func anonymousRoom(t *testing.T, f fixture) (room chat.Channel, crew int64) {
 // a group of one, or comparing which groups a pseudonym is in against a
 // channel that isn't anonymous, unmasks it.
 func TestAnonymousGroupRowsNameNoOne(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room, crew := anonymousRoom(t, f)
 	result, err := chat.ListMembers(chat.ListMembersParams{Ctx: context.Background(), Database: f.database, Principal: f.as("carol"), ChannelID: room.ID})
@@ -176,6 +178,7 @@ func TestAnonymousGroupRowsNameNoOne(t *testing.T) {
 // in its channel whatever its case, and that no alias, set or drawn, is an
 // account's username in any case.
 func TestAnonymousAliasesFoldCaseAndShunUsernames(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room, _ := anonymousRoom(t, f)
 	alias := func(who, name string) error {
@@ -213,6 +216,7 @@ func TestAnonymousAliasesFoldCaseAndShunUsernames(t *testing.T) {
 // RemoveMember show the members by the set the caller holds after the
 // change: a manager who steps down or leaves no longer sees the accounts.
 func TestAnonymousResultFollowsTheCallersNewSet(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room, _ := anonymousRoom(t, f)
 	masked := func(result chat.ListMembersResult) bool {
@@ -256,6 +260,7 @@ func TestAnonymousResultFollowsTheCallersNewSet(t *testing.T) {
 // in the result, while a member without manage_members renaming anyone else,
 // or a pseudonym nobody holds, gets ErrForbidden alike.
 func TestAnonymousMembersRenameOnlyThemselves(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room, _ := anonymousRoom(t, f)
 	ctx := context.Background()
@@ -326,6 +331,7 @@ func anonGrant(by byte, channelID, version, to int64, fill byte) chat.GrantUploa
 // may publish, that keys once published don't change, and that a new account
 // identity clears them.
 func TestAnonymousChannelKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.publishKeys(t, "bob", "carol", "dave", "admin")
@@ -506,6 +512,7 @@ func channelKeysBody(fill byte) string {
 // is behind each pseudonym and may rename one; carol may not, and she leaves
 // by her own pseudonym.
 func TestChatAnonymous_MembersSeeOnlyPseudonyms(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for name, fill := range map[string]byte{"bob": 'b', "carol": 'c', "dave": 'd', "admin": 'a'} {
 		h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", name, keysBody(fill, false), nil)
@@ -676,6 +683,7 @@ func TestChatAnonymous_MembersSeeOnlyPseudonyms(t *testing.T) {
 // alias is unique whatever its case and is never a username, and a manager
 // who leaves reads the answer as the stranger they now are.
 func TestChatAnonymous_GroupsAliasesAndSteppingDown(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var room chat.Channel
 	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"masks","anonymous":true}`, &room)

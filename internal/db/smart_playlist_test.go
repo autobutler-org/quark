@@ -189,6 +189,7 @@ func rowTitles(rows []db.SmartPlaylistRow) []string {
 }
 
 func TestSmartPlaylistRulesAndCombinations(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	aliceID, bobID := seedSmartPlaylistFixture(t, database.Db, now)
@@ -487,6 +488,7 @@ func TestSmartPlaylistRulesAndCombinations(t *testing.T) {
 }
 
 func TestSmartPlaylistValidationRejectsUnsafeSpecs(t *testing.T) {
+	t.Parallel()
 	badSpecs := []struct {
 		name string
 		spec db.SmartPlaylistSpec

@@ -33,6 +33,7 @@ func readBody(messageID int64) string {
 // names, the marker never moving backward, and the event her other sessions
 // hear.
 func TestChatReadMarkers_MarkReadClearsUnread(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], viewer...), nil)
@@ -89,6 +90,7 @@ func TestChatReadMarkers_MarkReadClearsUnread(t *testing.T) {
 // TestChatReadMarkers_Refusals checks who can't mark a channel read and what
 // isn't a marker.
 func TestChatReadMarkers_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], viewer...), nil)

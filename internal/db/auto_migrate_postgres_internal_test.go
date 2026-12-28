@@ -25,6 +25,7 @@ func writeFakeSQLiteFile(t *testing.T, dir string, content string) (string, []by
 }
 
 func TestAutoMigrateSQLiteToPostgres_NoOpWhenNoSQLiteFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	called := false
 	res, err := autoMigrateSQLiteToPostgres(context.Background(), AutoMigrateParams{
@@ -52,6 +53,7 @@ func TestAutoMigrateSQLiteToPostgres_NoOpWhenNoSQLiteFile(t *testing.T) {
 }
 
 func TestAutoMigrateSQLiteToPostgres_FreshMigrationArchivesAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sqlitePath, origBytes := writeFakeSQLiteFile(t, dir, "payload-v1")
 	walBytes := []byte("wal-payload-v1")
@@ -144,6 +146,7 @@ func TestAutoMigrateSQLiteToPostgres_FreshMigrationArchivesAndIsIdempotent(t *te
 }
 
 func TestAutoMigrateSQLiteToPostgres_CrashBeforeCommitRetriesCleanly(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sqlitePath, origBytes := writeFakeSQLiteFile(t, dir, "crash-before-commit")
 	origInfo, _ := os.Stat(sqlitePath)
@@ -198,6 +201,7 @@ func TestAutoMigrateSQLiteToPostgres_CrashBeforeCommitRetriesCleanly(t *testing.
 }
 
 func TestAutoMigrateSQLiteToPostgres_CrashAfterCommitBeforeArchiveRecoversIdempotently(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sqlitePath, origBytes := writeFakeSQLiteFile(t, dir, "committed-before-crash")
 	fingerprint, err := fingerprintSQLite(sqlitePath)
@@ -260,6 +264,7 @@ func TestAutoMigrateSQLiteToPostgres_CrashAfterCommitBeforeArchiveRecoversIdempo
 }
 
 func TestAutoMigrateSQLiteToPostgres_RefusesMismatchedCommittedFingerprint(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sqlitePath, origBytes := writeFakeSQLiteFile(t, dir, "different-db")
 
@@ -292,6 +297,7 @@ func TestAutoMigrateSQLiteToPostgres_RefusesMismatchedCommittedFingerprint(t *te
 }
 
 func TestAutoMigrateSQLiteToPostgres_DoesNotClobberExistingBackup(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sqlitePath, origBytes := writeFakeSQLiteFile(t, dir, "new-db")
 	existingBackup := filepath.Join(dir, SQLiteBackupFilename)

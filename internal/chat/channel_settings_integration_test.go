@@ -22,6 +22,7 @@ import (
 // without manage_channel gets 403 and someone outside the channel 404, and
 // every member reads the period on the channel list.
 func TestChatChannels_Retention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id, room := roomWithKey(t, h)
 	retention := room + "/retention"
@@ -101,6 +102,7 @@ func (f fixture) deletedIDs(t *testing.T, channelID int64) map[int64]bool {
 // direct message, and nobody else; every member reads it, and a change is a
 // retention_set event while repeating the period records nothing.
 func TestSetRetentionPermissions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 
@@ -148,6 +150,7 @@ func TestSetRetentionPermissions(t *testing.T) {
 // chat_message_deleted sent, one exactly at the cutoff stays, a channel with
 // auto-delete off is never touched, and an earlier tombstone is left as it is.
 func TestPurgeExpiredMessages(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	kept := f.keyedRoom(t, "kept")
@@ -230,6 +233,7 @@ func TestPurgeExpiredMessages(t *testing.T) {
 // TestPurgeExpiredMessagesBatches checks the sweep reads a channel a batch
 // at a time and still gets through all of it in one run.
 func TestPurgeExpiredMessagesBatches(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	ids := f.postN(t, "bob", room, 'n', 7)
@@ -253,6 +257,7 @@ func TestPurgeExpiredMessagesBatches(t *testing.T) {
 // post a minute with 429 and Retry-After, while the manager posts freely
 // (#4434).
 func TestChatChannels_SlowMode(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -314,6 +319,7 @@ func (f fixture) backdate(t *testing.T, messageID int64, seconds int) {
 // the stored post is still Repeated, and once the window has passed they post
 // again.
 func TestSlowModeLimitsEachMember(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	if _, err := f.setSlowMode("bob", room, 60); err != nil {
@@ -371,6 +377,7 @@ func TestSlowModeLimitsEachMember(t *testing.T) {
 // delete_messages post as often as they like, and that the channel tells them
 // so.
 func TestSlowModeExemptsManagers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	if _, err := f.setSlowMode("bob", room, 60); err != nil {
@@ -395,6 +402,7 @@ func TestSlowModeExemptsManagers(t *testing.T) {
 // TestUpdateChannelSlowMode checks only a manager sets slow mode, within 0 to
 // MaxSlowModeSeconds, and that 0 turns it off.
 func TestUpdateChannelSlowMode(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	for _, seconds := range []int64{-1, chat.MaxSlowModeSeconds + 1} {
@@ -429,6 +437,7 @@ func TestUpdateChannelSlowMode(t *testing.T) {
 // TestChatTyping_Ephemeral sends typing from senders alone, to the other
 // readers alone, stores nothing, and is rate-limited (#2426).
 func TestChatTyping_Ephemeral(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	typing := room + "/typing"
@@ -514,6 +523,7 @@ func (h harness) online(t *testing.T, as string) []int64 {
 // anonymous channel and never to an admin who reads none of them, and keeps
 // it online through a reconnect inside the grace period (#4636).
 func TestChatPresence_SharedChatsOnly(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// general reaches everyone, so take everyone out of it for this test
 	// alone: the routes refuse to.

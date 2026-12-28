@@ -447,6 +447,7 @@ func requireUnchanged(t *testing.T, path string, contents []byte, modTime time.T
 }
 
 func TestMoveToPostgres_RefusesAMissingFile(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "quark.db")
 	_, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{SQLitePath: path, PostgresURL: "postgres://x"})
 	if err == nil || !strings.Contains(err.Error(), "--sqlite") {
@@ -458,6 +459,7 @@ func TestMoveToPostgres_RefusesAMissingFile(t *testing.T) {
 }
 
 func TestMoveToPostgres_RefusesDirtyAndInvalidSQLite(t *testing.T) {
+	t.Parallel()
 	dirtyPath := sqliteFileForMove(t, `UPDATE schema_migrations SET dirty = 1`)
 	contents, modTime := fileState(t, dirtyPath)
 	_, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{SQLitePath: dirtyPath, PostgresURL: "postgres://x"})
@@ -480,6 +482,7 @@ func TestMoveToPostgres_RefusesDirtyAndInvalidSQLite(t *testing.T) {
 // fixtures used by the PostgreSQL end-to-end tests stay valid even on runs
 // without a live PostgreSQL server.
 func TestPopulatedAndLegacyFixturesAreValidSQLite(t *testing.T) {
+	t.Parallel()
 	popPath := sqliteFileForMove(t, populatedMultiUserSeed...)
 	if _, err := os.Stat(popPath); err != nil {
 		t.Fatal(err)
@@ -491,6 +494,7 @@ func TestPopulatedAndLegacyFixturesAreValidSQLite(t *testing.T) {
 }
 
 func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	path := sqliteFileForMove(t,
 		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin, created_at)
@@ -616,6 +620,7 @@ func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
 }
 
 func TestMoveToPostgres_MigratesLegacySQLiteSchema(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	dataDir := t.TempDir()
 	path := legacySQLiteFile(t, dataDir)
@@ -725,6 +730,7 @@ func TestMoveToPostgres_MigratesLegacySQLiteSchema(t *testing.T) {
 // user_app_grants as it is, an account an admin left with none included
 // (#5122).
 func TestMoveToPostgres_KeepsAppGrantsFromSQLite(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	path := sqliteFileForMove(t,
 		`CREATE TABLE user_app_grants (
@@ -784,6 +790,7 @@ func TestMoveToPostgres_KeepsAppGrantsFromSQLite(t *testing.T) {
 // playback_state as it is, and reads nothing from a vfs_metadata left beside
 // it (#5125).
 func TestMoveToPostgres_KeepsPlaybackStateFromSQLite(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	path := sqliteFileForMove(t,
 		`CREATE TABLE playback_state (
@@ -829,6 +836,7 @@ func TestMoveToPostgres_KeepsPlaybackStateFromSQLite(t *testing.T) {
 // source's schema_migrations version: SQLite's migrations 047 and 049 are the
 // PostgreSQL ones, added under the same numbers in the same commits.
 func TestMoveToPostgres_AddsChatPermissionsAnOlderSQLiteFileLacks(t *testing.T) {
+	t.Parallel()
 	// Account 7 is a Member before 047 (read, send, react), 8 a Moderator
 	// before 047 (239 without attach_files), 9 can only read, 10 holds all of
 	// Moderator's bits before 049, and 11 can send but not attach.
@@ -907,6 +915,7 @@ func TestMoveToPostgres_AddsChatPermissionsAnOlderSQLiteFileLacks(t *testing.T) 
 }
 
 func TestAutoMigrateSQLiteToPostgres_EndToEndPopulatedMultiUserAndSearch(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	ctx := context.Background()
 
@@ -996,6 +1005,7 @@ func TestAutoMigrateSQLiteToPostgres_EndToEndPopulatedMultiUserAndSearch(t *test
 }
 
 func TestAutoMigrateSQLiteToPostgres_RealPostgresCrashAfterCommitRecovery(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	ctx := context.Background()
 
@@ -1057,6 +1067,7 @@ func TestAutoMigrateSQLiteToPostgres_RealPostgresCrashAfterCommitRecovery(t *tes
 }
 
 func TestMoveToPostgres_RefusesAnAccountBeforeMigrating(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	target, err := db.ConnectToPostgres(databaseURL)
 	if err != nil {
@@ -1096,6 +1107,7 @@ func TestMoveToPostgres_RefusesAnAccountBeforeMigrating(t *testing.T) {
 // PostgreSQL transaction rollback when either verification detects a mismatch
 // or an interruption occurs immediately before COMMIT.
 func TestMoveToPostgres_SimulatedPreCommitAndChecksumRollback(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	ctx := context.Background()
 

@@ -16,12 +16,14 @@ import (
 // TestAllApps_MatchesTheAppsGrantedOnUpgrade holds the list the SQLite move
 // grants copied accounts to the grantable apps (#5122).
 func TestAllApps_MatchesTheAppsGrantedOnUpgrade(t *testing.T) {
+	t.Parallel()
 	if got := authutil.AllApps(); !slices.Equal(got, db.AppsGrantedOnUpgrade) {
 		t.Fatalf("AllApps() = %v, db.AppsGrantedOnUpgrade = %v; a new app needs both, and a migration granting it", got, db.AppsGrantedOnUpgrade)
 	}
 }
 
 func TestAllApps(t *testing.T) {
+	t.Parallel()
 	want := []string{"files", "photos", "music", "videos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault", "feeds"}
 	got := authutil.AllApps()
 	if !slices.Equal(got, want) {
@@ -35,6 +37,7 @@ func TestAllApps(t *testing.T) {
 }
 
 func TestValidateApps(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		in      []string
@@ -85,6 +88,7 @@ func (s *stubAppGrantQuerier) ListUserAppGrants(_ context.Context, _ int64) ([]s
 }
 
 func TestHasAnyApp(t *testing.T) {
+	t.Parallel()
 	dbErr := errors.New("connection lost")
 	cases := []struct {
 		name       string
@@ -162,6 +166,7 @@ func TestHasAnyApp(t *testing.T) {
 }
 
 func TestValidateLandingApp(t *testing.T) {
+	t.Parallel()
 	strPtr := func(s string) *string { return &s }
 	cases := []struct {
 		name    string
@@ -205,6 +210,7 @@ func TestValidateLandingApp(t *testing.T) {
 }
 
 func TestValidatePinnedApps(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		in      []string
@@ -274,6 +280,7 @@ func TestValidatePinnedApps(t *testing.T) {
 }
 
 func TestParseAndMarshalPinnedApps_AndFilter(t *testing.T) {
+	t.Parallel()
 	raw, err := authutil.MarshalPinnedApps(nil)
 	if err != nil {
 		t.Fatalf("MarshalPinnedApps(nil): %v", err)
@@ -331,6 +338,7 @@ func appsOf(t *testing.T, database *db.DatabaseSqlc, username string) ([]string,
 }
 
 func TestDefaultApps_EveryAppUntilSet(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	got, err := authutil.DefaultApps(context.Background(), database.Queries)
 	if err != nil || !slices.Equal(got, authutil.AllApps()) {
@@ -342,6 +350,7 @@ func TestDefaultApps_EveryAppUntilSet(t *testing.T) {
 // the default changes what a following account can open and leaves a
 // customized one alone, and a reset account follows again.
 func TestSetDefaultApps_FollowersFollowAndCustomizedKeep(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	mkStatusUser(t, database.Queries, "follower", authutil.StatusActive)
@@ -394,6 +403,7 @@ func TestSetDefaultApps_FollowersFollowAndCustomizedKeep(t *testing.T) {
 // TestGetAuthStatus_DefaultTakesAwayLandingAndPins: an account whose landing
 // and pinned apps leave the default it follows still reads its status (#5132).
 func TestGetAuthStatus_DefaultTakesAwayLandingAndPins(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	mkStatusUser(t, database.Queries, "bob", authutil.StatusActive)
@@ -432,6 +442,7 @@ func TestGetAuthStatus_DefaultTakesAwayLandingAndPins(t *testing.T) {
 // TestSetDefaultApps_SkipsPendingRequests: a pending request holds no grant
 // (#5132); approving it gives it the default.
 func TestSetDefaultApps_SkipsPendingRequests(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	mkStatusUser(t, database.Queries, "asker", authutil.StatusPending)
@@ -460,6 +471,7 @@ func TestSetDefaultApps_SkipsPendingRequests(t *testing.T) {
 // the default is AllApps(), so a new app would join the default while no
 // follower holds it.
 func TestAllApps_PinnedForTheDefault(t *testing.T) {
+	t.Parallel()
 	pinned := []string{"files", "photos", "music", "videos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault", "feeds"}
 	if got := authutil.AllApps(); !slices.Equal(got, pinned) {
 		t.Fatalf("AllApps() = %v, pinned %v. Adding a grantable app needs, in the same change: "+
@@ -495,6 +507,7 @@ func grantRaw(t *testing.T, database *db.DatabaseSqlc, username string, apps ...
 // marking it customized. A default change keeps those apps and marks the
 // account customized; a follower still holding the old default moves on.
 func TestSetDefaultApps_KeepsAppsTheOldReleaseChanged(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	for _, name := range []string{"same", "changed", "emptied", "later"} {
@@ -540,6 +553,7 @@ func TestSetDefaultApps_KeepsAppsTheOldReleaseChanged(t *testing.T) {
 // TestResetUserApps_PendingRequestHoldsNoGrant covers #5163: a reset pending
 // request follows the default but holds no grant until it is approved.
 func TestResetUserApps_PendingRequestHoldsNoGrant(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	mkStatusUser(t, database.Queries, "asker", authutil.StatusPending)
@@ -643,6 +657,7 @@ func newAccountParams(database *db.DatabaseSqlc, username string) authutil.Creat
 // TestAppWriters_TakeTheAppsLock: every writer of user_app_grants and
 // users.apps_customized waits on the apps lock (#5132).
 func TestAppWriters_TakeTheAppsLock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	writers := map[string]func(t *testing.T, database *db.DatabaseSqlc) func() error{
 		"SetDefaultApps": func(_ *testing.T, database *db.DatabaseSqlc) func() error {
@@ -700,6 +715,7 @@ func TestAppWriters_TakeTheAppsLock(t *testing.T) {
 // customizing a follower at once (#5132): the account ends up with exactly the
 // apps chosen for it, never the default's as well.
 func TestSetDefaultApps_ThenCustomize(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := newTestDB(t)
 	for _, name := range []string{"bob", "amy"} {
@@ -732,6 +748,7 @@ func TestSetDefaultApps_ThenCustomize(t *testing.T) {
 // TestResetUserApps_ThenSetDefaultApps: a reset racing a default change leaves
 // the account with the new default (#5132).
 func TestResetUserApps_ThenSetDefaultApps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := newTestDB(t)
 	mkStatusUser(t, database.Queries, "bob", authutil.StatusActive)
@@ -756,6 +773,7 @@ func TestResetUserApps_ThenSetDefaultApps(t *testing.T) {
 // TestCreateUser_RacesSetDefaultApps: an account created while the default
 // changes follows the new default, whichever goes first (#5132).
 func TestCreateUser_RacesSetDefaultApps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, createFirst := range []bool{true, false} {
 		database := newTestDB(t)
@@ -781,6 +799,7 @@ func TestCreateUser_RacesSetDefaultApps(t *testing.T) {
 // follower at once (#5164): the deletion waits for the default change, which
 // never sees the account disappear mid-write.
 func TestSetDefaultApps_ThenDeleteUser(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := newTestDB(t)
 	for _, name := range []string{"bob", "amy"} {

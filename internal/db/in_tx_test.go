@@ -48,6 +48,7 @@ func keys(t *testing.T, database *db.DatabaseSqlc) []string {
 }
 
 func TestInTx_CommitsWhenFnReturnsNil(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 
@@ -68,6 +69,7 @@ func TestInTx_CommitsWhenFnReturnsNil(t *testing.T) {
 }
 
 func TestInTx_RollsBackAndReturnsFnErrorUnwrapped(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	errSentinel := errors.New("sentinel")
@@ -116,6 +118,7 @@ func TestInTx_RollsBackWhenFnPanics(t *testing.T) {
 }
 
 func TestInTx_WrapsBeginFailure(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

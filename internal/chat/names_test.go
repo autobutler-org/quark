@@ -37,6 +37,7 @@ func (f fixture) alias(as string, channelID int64, alias string) error {
 // group of people or one of chat's own words, and nothing longer than 32
 // characters once normalized.
 func TestSetNickname_Rules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for in, want := range map[string]string{
 		"Bobby":                          "Bobby",
@@ -92,6 +93,7 @@ func TestSetNickname_Rules(t *testing.T) {
 // username, in any case or spelling of the same letters, that an account may
 // respell its own nickname or username, and that clearing it or deleting the account frees it.
 func TestSetNickname_Unique(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	if _, err := f.nickname("bob", "Bobby"); err != nil {
@@ -146,6 +148,7 @@ func TestSetNickname_Unique(t *testing.T) {
 // asks, and the refusal is the one any taken name gets, so it says nothing
 // about whose the alias is, not even to the account that goes by it.
 func TestNicknamesAndAliasesStayApart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room, _ := anonymousRoom(t, f)
 	if err := f.alias("carol", room.ID, "Night Owl"); err != nil {
@@ -174,6 +177,7 @@ func TestNicknamesAndAliasesStayApart(t *testing.T) {
 // only then: they are in different tables, so nothing but the lock stops two
 // of them, asked for at once, from both going through.
 func TestNicknamesAndAliases_WaitForEachOther(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room, _ := anonymousRoom(t, f)
 	for name, claim := range map[string]func() error{
@@ -214,6 +218,7 @@ func TestNicknamesAndAliases_WaitForEachOther(t *testing.T) {
 // TestSetLabel_Rules checks what a label (#5386) may be: a short line, freer
 // than a nickname since it names nobody, with nothing invisible in it.
 func TestSetLabel_Rules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	club := f.create(t, "bob", "book-club")
 	set := func(label string) (string, error) {
@@ -289,6 +294,7 @@ func (h harness) labels(t *testing.T, as string, channelID int64) map[int64]stri
 // that says nothing about whose or what it was, and only an admin may clear
 // somebody else's, never set one.
 func TestChatNicknames(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.drain()
 	var got chat.Nickname
@@ -340,6 +346,7 @@ func TestChatNicknames(t *testing.T) {
 // message (#5386): the label shows in that chat only, the chat's members hear
 // chat_channel_changed, and only an admin the chat is open to may clear one.
 func TestChatLabels(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var club, other chat.Channel
 	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"book-club"}`, &club)
@@ -400,6 +407,7 @@ func TestChatLabels(t *testing.T) {
 // no response or event holds a nickname, for anybody, and there are no labels
 // to set, clear or show, not even from a row that got into the table.
 func TestChatNamesNeverReachAnAnonymousChannel(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var room chat.Channel
 	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"masks","anonymous":true}`, &room)

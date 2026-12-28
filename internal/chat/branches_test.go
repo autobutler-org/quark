@@ -45,6 +45,7 @@ func nextBranchEvent(t *testing.T, events <-chan eventbus.Event) eventbus.ChatBr
 // raises the count and moves lastReplyAt, a delete lowers it, and deleting
 // the last live reply removes the branch.
 func TestBranchSummary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
@@ -108,6 +109,7 @@ func TestBranchSummary(t *testing.T) {
 // whose replies are all deleted gone, and a quiet branch back on top once it
 // gets a reply. A non-member admin of a direct message can't list its branches.
 func TestListBranches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")

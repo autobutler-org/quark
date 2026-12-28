@@ -39,6 +39,7 @@ func findAdminMember(t *testing.T, members []chat.AdminMemberOverview, userID in
 // TestChatAdmin_NonAdminForbidden verifies all four household chat admin
 // endpoints reject non-admin callers with 403 (#3555, #5552).
 func TestChatAdmin_NonAdminForbidden(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	var room chat.Channel
@@ -61,6 +62,7 @@ func TestChatAdmin_NonAdminForbidden(t *testing.T) {
 // computes live message and attachment byte totals, tracks X-Wing key-grant
 // health (#5244), and flags channels left without an owner after account deletion (#5552).
 func TestChatAdmin_OverviewStorageKeyHealthAndOwnerlessAfterDeletion(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	for name, fill := range map[string]byte{"admin": 'a', "bob": 'b', "carol": 'c', "dave": 'd'} {
@@ -200,6 +202,7 @@ func TestChatAdmin_OverviewStorageKeyHealthAndOwnerlessAfterDeletion(t *testing.
 // identity on anonymous channels, excludes direct messages, supports cursor
 // paging, and trims events older than 90 days in PurgeExpiredMessages (#5552).
 func TestChatAdmin_EventsVerificationAnonymousRedactionAndRetentionSweep(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for name, fill := range map[string]byte{"admin": 'a', "bob": 'b', "carol": 'c'} {
 		h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", name, keysBody(fill, false), nil)
@@ -301,6 +304,7 @@ func TestChatAdmin_EventsVerificationAnonymousRedactionAndRetentionSweep(t *test
 // and normal named channels, recording visible channel events, publishing
 // chat_channel_changed, and rejecting DMs or invalid accounts (#5552).
 func TestChatAdmin_TransferOwnership(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	var orphaned, activeRoom, dm chat.Channel
@@ -369,6 +373,7 @@ func TestChatAdmin_TransferOwnership(t *testing.T) {
 // key grants and history join points on removed channels, and leaving general
 // and direct messages untouched (#5552).
 func TestChatAdmin_RemoveUserFromChannels(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for name, fill := range map[string]byte{"bob": 'b', "carol": 'c', "dave": 'd'} {
 		h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", name, keysBody(fill, false), nil)

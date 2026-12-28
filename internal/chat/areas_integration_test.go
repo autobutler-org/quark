@@ -41,6 +41,7 @@ func areaNames(areas []chat.Area) []string {
 // TestAreas_LifecycleAndReorder exercises create, validation, duplicate
 // rejection, rename, atomic reorder, delete, and chat_areas_changed SSE events (#5535).
 func TestAreas_LifecycleAndReorder(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.drain()
 
@@ -118,6 +119,7 @@ func TestAreas_LifecycleAndReorder(t *testing.T) {
 // and patch, moving between areas and back to ungrouped (via clearArea, null,
 // and 0), and preserving channels ungrouped when an area is deleted (#5535).
 func TestAreas_ChannelGroupingAndDeleteSafety(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	var home, kids chat.Area
@@ -223,6 +225,7 @@ func TestAreas_ChannelGroupingAndDeleteSafety(t *testing.T) {
 // TestAreas_GeneralAndDirectMessageRejected refuses placing general or a direct
 // message in an area with 400 Bad Request (#3560, #5535).
 func TestAreas_GeneralAndDirectMessageRejected(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	var home chat.Area
@@ -269,6 +272,7 @@ func TestAreas_GeneralAndDirectMessageRejected(t *testing.T) {
 // areas from non-managers while showing all areas to managers, and verifies an
 // area never grants access to private channels inside it (#3560, #5535).
 func TestAreas_PermissionsAndVisibilityFiltering(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	// Before bob creates or manages any channel, bob and carol are ordinary readers.

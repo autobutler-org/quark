@@ -33,6 +33,7 @@ func mkUser(t *testing.T, q db.Querier, name string, admin bool) {
 }
 
 func TestIsAdmin(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -61,6 +62,7 @@ func TestIsAdmin(t *testing.T) {
 // TestIsAdmin_UnknownUser checks that an unknown username returns false and a
 // wrapped sql.ErrNoRows error.
 func TestIsAdmin_UnknownUser(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	got, err := authutil.IsAdmin(context.Background(), q, "ghost")
@@ -73,6 +75,7 @@ func TestIsAdmin_UnknownUser(t *testing.T) {
 }
 
 func TestPromoteToAdmin_Idempotent(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -97,6 +100,7 @@ func TestPromoteToAdmin_Idempotent(t *testing.T) {
 }
 
 func TestDemoteFromAdmin_RefusesLastAdmin(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -117,6 +121,7 @@ func TestDemoteFromAdmin_RefusesLastAdmin(t *testing.T) {
 }
 
 func TestDemoteFromAdmin_AllowsWhenAnotherAdminExists(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -148,6 +153,7 @@ func TestDemoteFromAdmin_AllowsWhenAnotherAdminExists(t *testing.T) {
 // an error about an account the caller did not name. The shared guard (#1909)
 // refuses only when the target itself is the only active admin.
 func TestDemoteFromAdmin_GuardChecksTheTarget(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -174,6 +180,7 @@ func TestDemoteFromAdmin_GuardChecksTheTarget(t *testing.T) {
 // username with no row reports success. Callers get 200 for a user that does
 // not exist, which is misleading for an admin UI.
 func TestDemoteFromAdmin_UnknownUserSucceedsSilently(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -236,6 +243,7 @@ func TestLogin_GuardLocksOutAfterFailures(t *testing.T) {
 // does not exist locks out exactly like guessing at one that does, so the
 // lockout reveals nothing about which accounts are real.
 func TestLogin_GuardTreatsUnknownUsernamesAlike(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := newTestDB(t)
 	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("mypassword"), SaltSecret: dbtest.SaltSecret}); err != nil {
@@ -268,6 +276,7 @@ func TestLogin_GuardTreatsUnknownUsernamesAlike(t *testing.T) {
 // lookup is not counted toward a lockout, and the session and the account are
 // as they were once the database answers again.
 func TestLookupFailureIsUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := newTestDB(t)
 	q := database.Queries

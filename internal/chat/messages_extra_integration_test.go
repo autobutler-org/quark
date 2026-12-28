@@ -19,6 +19,7 @@ import (
 // channel, tells the readers with the edited row, keeps the nonce rules, and
 // refuses deleted messages and polls (#2426).
 func TestChatMessages_Edit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -95,6 +96,7 @@ func TestChatMessages_Edit(t *testing.T) {
 // to a rotated channel key version, broadcasts the new version, refuses unknown
 // versions, and scopes nonce uniqueness per (channel_id, key_version) (#3483).
 func TestChatMessages_EditAfterKeyRotation(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -166,6 +168,7 @@ func (f fixture) lastMessage(t *testing.T, as string, channelID int64) int64 {
 // later post moves it, a side conversation's reply does not, a deletion
 // moves it back, and a channel listed without read_messages names nothing.
 func TestListChannelsNamesNewestMessage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	if got := f.lastMessage(t, "carol", room); got != 0 {
@@ -208,6 +211,7 @@ func TestListChannelsNamesNewestMessage(t *testing.T) {
 // that hides its history (#4426) is named no message from before they
 // joined, and is named the first one sealed for them.
 func TestListChannelsNewestMessageHidesHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	f.publishKeys(t, "bob", "carol", "dave")
@@ -244,6 +248,7 @@ func TestListChannelsNewestMessageHidesHistory(t *testing.T) {
 // posts than bob's budget arrive at once, exactly the budget lands, and every
 // other one is a 429, never a 5xx.
 func TestChatWrites_BurstIsLimitedNotFailed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, path := roomWithKey(t, h)
 	const budget = 4
@@ -277,6 +282,7 @@ func TestChatWrites_BurstIsLimitedNotFailed(t *testing.T) {
 // nothing is a 400 naming the signature, and it stores no key version, stores
 // no grant and tells nobody.
 func TestChatGrants_GarbageSignatureLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "carol", keysBody('c', false), nil)
@@ -328,6 +334,7 @@ func (h harness) drainReactions() []eventbus.ChatReactionChanged {
 // add_reactions and manage_reactions, delivers events to readers alone, pages
 // reactions with their messages, and drops them with a deleted message.
 func TestChatReactions_AddListRemove(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -412,6 +419,7 @@ func TestChatReactions_AddListRemove(t *testing.T) {
 // while current members react under the new key version and v1+v2 reactions list
 // with their respective key versions (#3483).
 func TestChatReactions_KeyRotationAndRemovedMember(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -484,6 +492,7 @@ func savedPath(id int64) string {
 // alone, tells only her sessions, and is read by no one else, an admin
 // included.
 func TestChatSaved_PrivateList(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], viewer...), nil)
@@ -555,6 +564,7 @@ func TestChatSaved_PrivateList(t *testing.T) {
 // TestChatSaved_Refusals checks who can't save a message: a non-member, an
 // admin outside the channel, and anyone naming a message that doesn't exist.
 func TestChatSaved_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	var posted chat.Message
@@ -569,6 +579,7 @@ func TestChatSaved_Refusals(t *testing.T) {
 // saves of an account removed from the channel leave the list (#3562), and
 // that they stay gone when the account is added back.
 func TestChatSaved_LeavesTheList(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], viewer...), nil)

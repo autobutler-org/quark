@@ -68,6 +68,7 @@ func pollRoom(t *testing.T, h harness) string {
 // answer, enforces read_messages and add_reactions, embeds the poll in a
 // page, closes it by hand, and drops its answers with its tombstone.
 func TestChatPolls_AnswerCloseTombstone(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	room := pollRoom(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["dave"], "manage_members"), nil)
@@ -158,6 +159,7 @@ func TestChatPolls_AnswerCloseTombstone(t *testing.T) {
 // with nothing having run at that time. Posting a close time already in the
 // past is refused, so this posts one ahead and backdates it in PostgreSQL.
 func TestChatPolls_ClosesByTime(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	room := pollRoom(t, h)
 	closes := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
@@ -180,6 +182,7 @@ func TestChatPolls_ClosesByTime(t *testing.T) {
 // centuries ahead (#3944). A bad message that is not about the poll still
 // says so.
 func TestChatPolls_RefusesBadSettings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	room := pollRoom(t, h)
 	messages := room + "/messages"
@@ -217,6 +220,7 @@ func TestChatPolls_RefusesBadSettings(t *testing.T) {
 // TestChatPolls_AllowChangeReplaces keeps one answer per account when a poll
 // lets an answer change.
 func TestChatPolls_AllowChangeReplaces(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	room := pollRoom(t, h)
 	var poll chat.Message
@@ -235,6 +239,7 @@ func TestChatPolls_AllowChangeReplaces(t *testing.T) {
 // TestChatPolls_AnonymousHidesUserIDs serves an anonymous poll's answers with
 // no userId to anyone, its author included, and marks the caller's own.
 func TestChatPolls_AnonymousHidesUserIDs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	room := pollRoom(t, h)
 	var poll chat.Message
@@ -293,6 +298,7 @@ func TestChatPolls_AnonymousHidesUserIDs(t *testing.T) {
 // TestChatPolls_ResultsAfterClose shows a non-author only their own answer,
 // in listings, pages and events, until the poll closes.
 func TestChatPolls_ResultsAfterClose(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	room := pollRoom(t, h)
 	var poll chat.Message
@@ -332,6 +338,7 @@ func TestChatPolls_ResultsAfterClose(t *testing.T) {
 // no timestamps and in ciphertext order, under an id that is not the row id
 // and that stays put when the answer changes (#3943).
 func TestChatPolls_AnonymousHidesArrival(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	room := pollRoom(t, h)
 	var poll chat.Message
@@ -478,6 +485,7 @@ func pollAnswerRowIDs(t *testing.T, h harness, messageID int64) []int64 {
 // same rules as in a named channel: rows name no account, one answer per
 // account, and each sees only their own as mine (#3942).
 func TestAnonymousPollInDirectMessage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -540,6 +548,7 @@ func TestAnonymousPollInDirectMessage(t *testing.T) {
 // which no cascade can find because the row names no account (#3942), and
 // leaves everyone else's.
 func TestDeleteAnonymousPollAnswers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	dir := t.TempDir()

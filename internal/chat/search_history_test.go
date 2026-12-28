@@ -114,6 +114,7 @@ func (h harness) refuseMessages(t *testing.T, path, as, secret string, want int)
 // the newest two, page 3 the oldest two, every id appears once, a repeated
 // load-older is the same page, and the page past the start is an empty list.
 func TestChatSearch_PagesCoverEveryMessageOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -173,6 +174,7 @@ func TestChatSearch_PagesCoverEveryMessageOnce(t *testing.T) {
 // TestChatSearch_NoResultIsAnEmptyList checks that an empty channel, and a
 // page past either end of one message, answer 200 with an empty list.
 func TestChatSearch_NoResultIsAnEmptyList(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -202,6 +204,7 @@ func TestChatSearch_NoResultIsAnEmptyList(t *testing.T) {
 // taken from another channel does not pull that channel's messages into
 // one they can read.
 func TestChatSearch_UnreadableRoomsStayHidden(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
