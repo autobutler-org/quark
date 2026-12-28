@@ -9,6 +9,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 	"io"
 	"log"
@@ -25,6 +26,9 @@ type Deps struct {
 	EventBus        *eventbus.Bus
 	// Presence says who is online for GET /chat/presence. Nil reports no one.
 	Presence *PresenceTracker
+	// DataDir overrides the Quark's data directory, where attachments and emoji
+	// are kept.
+	DataDir string
 }
 
 // NewRouter returns the chat routes.
@@ -33,6 +37,14 @@ func NewRouter(deps Deps) serverutil.Router {
 		deps.ChatRateLimiter = ratelimitutil.NewWithRate(10, 100)
 	}
 	return &router{deps: deps}
+}
+
+// dataDir is the Quark's data directory.
+func (r *router) dataDir() string {
+	if r.deps.DataDir != "" {
+		return r.deps.DataDir
+	}
+	return storageutil.GetDataDir()
 }
 
 var routeOps = map[string]serverutil.OperationSpec{

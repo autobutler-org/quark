@@ -11,6 +11,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/albums"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/testkit"
 )
@@ -30,6 +31,7 @@ import (
 // internal/db is.
 func TestAlbums_ConcurrentClientsSurviveCanceledNeighbors(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv(db.DatabaseURLEnv, dbtest.PostgresURL(t))
 	database, err := db.ConnectToDatabase()
 	if err != nil {
 		t.Fatal(err)

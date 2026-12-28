@@ -43,6 +43,7 @@ func (s *swappableHandler) set(h http.Handler) {
 // harness is the chat router over a migrated database. Each request acts as
 // the account its ?as= names, as an admin when that account is admin.
 type harness struct {
+	dataDir  string
 	srv      *httptest.Server
 	handler  *swappableHandler
 	users    map[string]int64
@@ -66,6 +67,7 @@ func newHarness(t *testing.T) harness {
 	}
 	bus, events := testkit.NewEventBus(t)
 	h := harness{
+		dataDir:  t.TempDir(),
 		handler:  &swappableHandler{},
 		users:    users,
 		everyone: everyone,
@@ -92,6 +94,7 @@ func (h harness) setRateLimiter(limiter *ratelimitutil.Limiter) {
 			Database:        h.database,
 			EventBus:        h.bus,
 			Presence:        h.presence,
+			DataDir:         h.dataDir,
 		})),
 	)
 	h.handler.set(engine)

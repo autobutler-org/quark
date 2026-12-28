@@ -7,14 +7,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/chat"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 func TestAttachmentSweepRemovesExpiredUnboundFiles(t *testing.T) {
@@ -61,8 +59,6 @@ func TestAttachmentSweepRemovesExpiredUnboundFiles(t *testing.T) {
 
 func TestAttachment_PutGetAndDelete(t *testing.T) {
 	h := newHarness(t)
-	dataDir := storageutil.GetDataDir()
-	t.Cleanup(func() { _ = os.RemoveAll(filepath.Join(dataDir, "chat-attachments")) })
 
 	var listed chat.ListChannelsResult
 	h.expect(t, http.StatusOK, http.MethodGet, "/chat/channels", "bob", "", &listed)
@@ -132,7 +128,7 @@ func TestAttachment_PutGetAndDelete(t *testing.T) {
 
 	other := strings.Repeat("a", 64)
 	h.expect(t, http.StatusCreated, http.MethodPut, roomPath+"/attachments/"+other, "bob", "world", nil)
-	file, err := chat.AttachmentPath(dataDir, room.ID, other)
+	file, err := chat.AttachmentPath(h.dataDir, room.ID, other)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,8 +153,6 @@ func messageWithAttachments(fill byte, n int, ids []string) string {
 // another reader fetch it, and removes the file when the message is deleted.
 func TestAttachment_BindAndDelete(t *testing.T) {
 	h := newHarness(t)
-	dataDir := storageutil.GetDataDir()
-	t.Cleanup(func() { _ = os.RemoveAll(filepath.Join(dataDir, "chat-attachments")) })
 
 	roomID, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], viewer...), nil)
@@ -174,7 +168,7 @@ func TestAttachment_BindAndDelete(t *testing.T) {
 		t.Fatalf("bound get = %d %q, want 200 hello", code, got)
 	}
 
-	file, err := chat.AttachmentPath(dataDir, roomID, id)
+	file, err := chat.AttachmentPath(h.dataDir, roomID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,8 +213,6 @@ func TestAttachment_BindAndDelete(t *testing.T) {
 // channel key rotation (#3480).
 func TestAttachment_AccessControlRotationCrossChannelAndRetry(t *testing.T) {
 	h := newHarness(t)
-	dataDir := storageutil.GetDataDir()
-	t.Cleanup(func() { _ = os.RemoveAll(filepath.Join(dataDir, "chat-attachments")) })
 
 	roomID, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "carol", keysBody('c', false), nil)

@@ -7,7 +7,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"strconv"
@@ -54,7 +53,7 @@ func (r *router) deleteChannel(c *gin.Context) *serverutil.Response {
 		EventBus:  r.deps.EventBus,
 		Principal: principal,
 		ChannelID: id,
-		DataDir:   storageutil.GetDataDir(),
+		DataDir:   r.dataDir(),
 	}); err != nil {
 		return chatError(err)
 	}
@@ -193,7 +192,7 @@ func (r *router) listMembers(c *gin.Context) *serverutil.Response {
 		Database:  r.deps.Database,
 		Principal: principal,
 		ChannelID: id,
-		DataDir:   storageutil.GetDataDir(),
+		DataDir:   r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
@@ -227,7 +226,7 @@ func (r *router) setMember(c *gin.Context) *serverutil.Response {
 		UserID:      body.UserID,
 		GroupID:     body.GroupID,
 		Permissions: permissions,
-		DataDir:     storageutil.GetDataDir(),
+		DataDir:     r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
@@ -256,7 +255,7 @@ func (r *router) removeMember(c *gin.Context) *serverutil.Response {
 		ChannelID: id,
 		UserID:    body.UserID,
 		GroupID:   body.GroupID,
-		DataDir:   storageutil.GetDataDir(),
+		DataDir:   r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
@@ -285,7 +284,7 @@ func (r *router) setMemberAlias(c *gin.Context) *serverutil.Response {
 		ChannelID: id,
 		UserID:    body.UserID,
 		Alias:     body.Alias,
-		DataDir:   storageutil.GetDataDir(),
+		DataDir:   r.dataDir(),
 	})
 	if err != nil {
 		return chatError(err)
