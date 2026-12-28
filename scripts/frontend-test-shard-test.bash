@@ -18,6 +18,8 @@ fail() {
 # The script works on the repository it sits in, so give it a small one of its own.
 mkdir -p "${FIXTURE}/scripts" "${FIXTURE}/test/sub" "${FIXTURE}/packages/pkg/test" "${FIXTURE}/bin"
 cp "${SOURCE}" "${FIXTURE}/scripts/"
+WEIGHTS="${FIXTURE}/scripts/frontend-test-weights.txt"
+echo "# <weight> <suite> <entry file>" >"${WEIGHTS}"
 SCRIPT="${FIXTURE}/scripts/frontend-test-shard.bash"
 for n in {1..120}; do touch "${FIXTURE}/test/a${n}_test.dart" "${FIXTURE}/test/sub/b${n}_test.dart"; done
 mkdir "${FIXTURE}/test/support"
@@ -71,6 +73,20 @@ diff <(all_files) <(cut -d ' ' -f 2 <<<"${whole}" | LC_ALL=C sort) || fail "the 
 seeded="$(FRONTEND_TEST_SEED=1 grouping 1)"
 [[ "${seeded}" != "${whole}" ]] || fail "a seed did not regroup the files"
 diff <(all_files) <(cut -d ' ' -f 2 <<<"${seeded}" | LC_ALL=C sort) || fail "a seeded run did not run every file exactly once"
+
+# An entry file as slow as all others together fills a shard, and a shard starts with its slowest.
+{ echo "39 app 7" && for entry in {0..6} {8..39}; do echo "1 app ${entry}"; done; } >>"${WEIGHTS}"
+[[ "$(grouping 3)" == "${whole}" ]] || fail "weights moved a file to another entry file"
+for shard in "0 1" "1 39"; do
+    read -r index want <<<"${shard}"
+    : >"${FLUTTER_LOG}"
+    "${SCRIPT}" run app 2 "${index}" >/dev/null
+    have="$(grep '^entry_' "${FLUTTER_LOG}" | cut -d ' ' -f 1 | uniq | wc -l | tr -d ' ')"
+    [[ "${have}" -eq "${want}" ]] || fail "shard ${index} has ${have} entry files, not ${want}"
+done
+: >"${FLUTTER_LOG}"
+"${SCRIPT}" run app 1 0 >/dev/null
+[[ "$(grep -m 1 '^entry_' "${FLUTTER_LOG}")" == entry_007_test.dart* ]] || fail "the slowest entry file does not start first"
 
 # Adding a file leaves every other file where it was.
 touch "${FIXTURE}/test/added_test.dart"
