@@ -69,11 +69,18 @@ void main() {
 
   testWidgets('no name answering keeps the user on the form', (tester) async {
     hostReachabilityProbe = (address) async => false;
+    addTearDown(() => hostAgeProbe = AuthService.isTooOld);
+    for (final (tooOld, message) in [
+      (false, Errors.couldNotConnect),
+      (true, Errors.quarkTooOldForApp),
+    ]) {
+      hostAgeProbe = (_) async => tooOld;
 
-    await connect(tester, 'quark.local');
+      await connect(tester, 'quark.local');
 
-    expect(settings.hosts, isEmpty);
-    expect(connected, isFalse);
-    expect(find.text(Errors.couldNotConnect), findsOneWidget);
+      expect(settings.hosts, isEmpty);
+      expect(connected, isFalse);
+      expect(find.text(message), findsOneWidget);
+    }
   });
 }

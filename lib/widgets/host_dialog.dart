@@ -205,9 +205,20 @@ class _HostDialogState extends State<HostDialog> {
       );
       if (!mounted) return;
       if (reachable == null) {
+        final message = await unreachableMessage([
+          typed,
+          ...localNameVariants(typed),
+        ], otherwise: '');
+        if (!mounted) return;
         setState(() {
           _checking = false;
-          _unreachableAddress = typed;
+          // A Quark that is too old will not start working by itself, so
+          // Save anyway is not offered for it.
+          if (message.isEmpty) {
+            _unreachableAddress = typed;
+          } else {
+            _error = message;
+          }
         });
         return;
       }

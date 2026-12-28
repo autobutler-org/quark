@@ -49,6 +49,7 @@ Future<void> Function() _captureAppState() {
       (v) => hostProbeHttpClientFactory = v,
     ),
     _restore(() => hostReachabilityProbe, (v) => hostReachabilityProbe = v),
+    _restore(() => hostAgeProbe, (v) => hostAgeProbe = v),
     _restore(() => authStatusProbe, (v) => authStatusProbe = v),
     _restore(() => vaultKeyFetch, (v) => vaultKeyFetch = v),
     _restore(() => chatKeysOnSignIn, (v) => chatKeysOnSignIn = v),

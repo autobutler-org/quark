@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/services/auth_service.dart';
 import 'package:quark/controllers/connect_controller.dart';
 import 'package:quark/models/connect_link.dart';
 import 'package:quark/utils/error_text.dart';
@@ -40,6 +41,9 @@ String? _message(ConnectController c) =>
     (c.error as MessageException?)?.message;
 
 void main() {
+  setUp(() => hostAgeProbe = (_) async => false);
+  tearDown(() => hostAgeProbe = AuthService.isTooOld);
+
   test(
     'saves the first host that answers, pinned, then redeems the code',
     () async {
@@ -106,6 +110,17 @@ void main() {
     expect(controller.step, ConnectQuarkStep.failed);
     expect(_message(controller), Errors.connectUnreachable);
     expect(fakes.calls.every((c) => c.startsWith('probe')), isTrue);
+  });
+
+  test('says when the Quark is too old for the app', () async {
+    hostAgeProbe = (address) async => address == 'https://192.168.1.20';
+    final fakes = _Fakes()..reachable = {};
+    final controller = fakes.controller(_uri());
+    addTearDown(controller.dispose);
+
+    await controller.connect();
+    expect(controller.step, ConnectQuarkStep.failed);
+    expect(_message(controller), Errors.quarkTooOldForApp);
   });
 
   test('refuses a link it cannot read, and a browser', () async {

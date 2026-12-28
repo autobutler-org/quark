@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/widgets/host_dialog.dart';
@@ -25,9 +26,13 @@ void main() {
       probed.add(address);
       return reachable;
     };
+    hostAgeProbe = (_) async => false;
   });
 
-  tearDown(() => hostReachabilityProbe = AuthService.isReachable);
+  tearDown(() {
+    hostReachabilityProbe = AuthService.isReachable;
+    hostAgeProbe = AuthService.isTooOld;
+  });
 
   Future<void> openDialog(WidgetTester tester, {HostEntry? initial}) async {
     await tester.pumpWidget(
@@ -123,6 +128,22 @@ void main() {
       find.byKey(const ValueKey('host_dialog_unreachable')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a Quark too old for the app says so, with no Save anyway', (
+    tester,
+  ) async {
+    reachable = false;
+    hostAgeProbe = (address) async => address == 'https://cabin.lan';
+    await openDialog(tester);
+    await fillIn(tester, 'cabin.local');
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isEmpty);
+    expect(find.text(Errors.quarkTooOldForApp), findsOneWidget);
+    expect(find.text('Save anyway'), findsNothing);
   });
 
   testWidgets('the second press saves the address that did not answer', (
