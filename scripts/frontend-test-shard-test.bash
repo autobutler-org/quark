@@ -1,7 +1,7 @@
 #! /usr/bin/env bash
 
-# Proves scripts/frontend-test-shard.bash runs every file of a shard in exactly one of
-# its parallel parts, and that a failing part fails the run and is named with its output.
+# Proves scripts/frontend-test-shard.bash puts every test file in exactly one entry file,
+# keeps a file's neighbors when another is added, and cleans up after itself.
 
 set -euo pipefail
 
@@ -19,67 +19,72 @@ fail() {
 mkdir -p "${FIXTURE}/scripts" "${FIXTURE}/test/sub" "${FIXTURE}/packages/pkg/test" "${FIXTURE}/bin"
 cp "${SOURCE}" "${FIXTURE}/scripts/"
 SCRIPT="${FIXTURE}/scripts/frontend-test-shard.bash"
-touch "${FIXTURE}"/test/{a,b,c,d,e,f}_test.dart "${FIXTURE}"/test/sub/{g,h,i,j,k}_test.dart
+for n in {1..120}; do touch "${FIXTURE}/test/a${n}_test.dart" "${FIXTURE}/test/sub/b${n}_test.dart"; done
+mkdir "${FIXTURE}/test/support"
+touch "${FIXTURE}/test/flutter_test_config.dart" "${FIXTURE}/test/support/reset_app_state.dart"
 touch "${FIXTURE}"/packages/pkg/test/{x,y}_test.dart
 
-# A stand-in flutter: logs its arguments, sets up under build/ as the real one does,
-# waits for EXPECT_RUNNING processes to be past that, and fails when handed FAIL_ON.
+# A stand-in flutter: logs its flags, then each entry file it is given with the test
+# files that entry imports and runs, and fails when one is FAIL_ON.
 cat >"${FIXTURE}/bin/flutter" <<'FAKE'
 #! /usr/bin/env bash
-echo "$*" >>"${FLUTTER_LOG}"
-mkdir -p build/unit_test_assets
-mkdir build/setting-up || { echo "two processes set up at once"; exit 1; }
-sleep 0.1
-rmdir build/setting-up
-touch build/unit_test_assets/NativeAssetsManifest.json
-sleep 0.3
-if [[ -d build/setting-up ]]; then echo "ran while another process set up"; exit 1; fi
-if [[ -n "${EXPECT_RUNNING:-}" ]]; then
-    touch "${RUNNING}/$$"
-    for _ in {1..50}; do
-        [[ "$(find "${RUNNING}" -type f | wc -l)" -ge "${EXPECT_RUNNING}" ]] && break
-        sleep 0.1
-    done
-    [[ "$(find "${RUNNING}" -type f | wc -l)" -ge "${EXPECT_RUNNING}" ]] || { echo "ran alone"; exit 1; }
-fi
-echo "ran $*"
-if [[ -n "${FAIL_ON:-}" && "$*" == *"${FAIL_ON}"* ]]; then echo "boom in ${FAIL_ON}"; exit 1; fi
+for arg in "$@"; do
+    if [[ "${arg}" != *_test.dart ]]; then echo "flag ${arg}" >>"${FLUTTER_LOG}"; continue; fi
+    imports="$(sed -nE "s|^import '(\.\./\.\./test/.*)' as (t[0-9]+);$|\1 \2|p" "${arg}")"
+    # A group on one line, or over four with the reset in it.
+    groups="$(tr '\n' ' ' <"${arg}" | sed -E 's/  group/\
+  group/g' | sed -nE "s/^  group\('(test[^']*)', (\(\) \{     tearDownAll\(resetAppState\);     )?(t[0-9]+)\.main.*/..\/..\/\1 \3/p")"
+    if [[ -f test/support/reset_app_state.dart ]]; then
+        [[ "$(grep -c 'tearDownAll(resetAppState)' "${arg}")" -eq "$(wc -l <<<"${imports}")" ]] || { echo "${arg} skips a reset"; exit 1; }
+    fi
+    [[ -n "${imports}" && "${imports}" == "${groups}" ]] || { echo "${arg} does not run what it imports"; exit 1; }
+    while read -r file _; do
+        [[ -f "$(dirname "${arg}")/${file}" ]] || { echo "${arg} imports a missing ${file}"; exit 1; }
+        echo "$(basename "${arg}") ${file#../../}" >>"${FLUTTER_LOG}"
+    done <<<"${imports}"
+    [[ ! -f test/flutter_test_config.dart || -f "$(dirname "${arg}")/flutter_test_config.dart" ]] || { echo "no config"; exit 1; }
+    if [[ -n "${FAIL_ON:-}" && "${imports}" == *"${FAIL_ON}"* ]]; then echo "boom in ${FAIL_ON}"; exit 1; fi
+done
 FAKE
 chmod +x "${FIXTURE}/bin/flutter"
 export PATH="${FIXTURE}/bin:${PATH}" FLUTTER_LOG="${FIXTURE}/log"
 
-ran_files() { tr ' ' '\n' <"${FLUTTER_LOG}" | grep '^test/' | LC_ALL=C sort; }
-
-for parts in 1 2 3 4; do
+all_files() { (cd "${FIXTURE}" && find test -name '*_test.dart' | LC_ALL=C sort); }
+# Runs the app in $1 shards and prints "<entry file> <test file>" for each file run.
+grouping() {
+    local index
     : >"${FLUTTER_LOG}"
-    for index in 0 1; do "${SCRIPT}" run app 2 "${index}" "${parts}" >/dev/null; done
-    diff <(cd "${FIXTURE}" && find test -name '*_test.dart' | LC_ALL=C sort) <(ran_files) ||
-        fail "${parts} part(s) did not run every file exactly once"
-done
+    for ((index = 0; index < $1; index++)); do
+        "${SCRIPT}" run app "$1" "${index}" --concurrency=2 >"${FIXTURE}/out" || fail "a run failed: $(cat "${FIXTURE}/out")"
+    done
+    grep -v '^flag ' "${FLUTTER_LOG}" | LC_ALL=C sort
+}
 
-# The parts run side by side, and flutter's own arguments reach each.
-mkdir "${FIXTURE}/running"
+whole="$(grouping 1)"
+grep -q '^flag --concurrency=2$' "${FLUTTER_LOG}" || fail "flutter arguments were dropped"
+diff <(all_files) <(cut -d ' ' -f 2 <<<"${whole}" | LC_ALL=C sort) || fail "the suite did not run every file exactly once"
+[[ "$(cut -d ' ' -f 1 <<<"${whole}" | uniq | wc -l)" -lt 60 ]] || fail "the files were not grouped"
+[[ "$(grouping 3)" == "${whole}" ]] || fail "three shards group the files differently from one run"
+[[ ! -e "${FIXTURE}/.dart_tool/test_entries" ]] || fail "the entry files were left behind"
+
+# Another seed is another grouping of the same files.
+seeded="$(FRONTEND_TEST_SEED=1 grouping 1)"
+[[ "${seeded}" != "${whole}" ]] || fail "a seed did not regroup the files"
+diff <(all_files) <(cut -d ' ' -f 2 <<<"${seeded}" | LC_ALL=C sort) || fail "a seeded run did not run every file exactly once"
+
+# Adding a file leaves every other file where it was.
+touch "${FIXTURE}/test/added_test.dart"
+[[ "$(grouping 1 | grep -v ' test/added_test.dart$')" == "${whole}" ]] || fail "adding a file regrouped others"
+
+# `flutter test` with no files runs the whole suite, so an empty shard must not start it.
 : >"${FLUTTER_LOG}"
-RUNNING="${FIXTURE}/running" EXPECT_RUNNING=3 "${SCRIPT}" run app 1 0 3 --concurrency=2 >"${FIXTURE}/out" ||
-    fail "three parts did not run side by side: $(cat "${FIXTURE}/out")"
-[[ "$(grep -c '^test --concurrency=2 test/' "${FLUTTER_LOG}")" -eq 3 ]] || fail "flutter arguments were dropped"
+for index in {0..8}; do "${SCRIPT}" run pkg 9 "${index}" >/dev/null; done
+[[ "$(grep -c '_test.dart$' "${FLUTTER_LOG}")" -eq 2 ]] || fail "nine shards did not run the two files once"
+[[ "$(grep -c '^flag test$' "${FLUTTER_LOG}")" -le 2 ]] || fail "empty shards started flutter"
 
-# `flutter test` with no files runs the whole suite, so an empty part must not start.
-: >"${FLUTTER_LOG}"
-"${SCRIPT}" run pkg 1 0 4 >/dev/null
-[[ "$(ran_files)" == $'test/x_test.dart\ntest/y_test.dart' ]] || fail "empty parts ran files"
-[[ "$(wc -l <"${FLUTTER_LOG}")" -eq 2 ]] || fail "an empty part started flutter"
-
-# a is in part 1, which streams; b is in part 2, which is printed when it ends.
-for want in "1 test/a_test.dart" "2 test/b_test.dart"; do
-    part="${want%% *}" file="${want#* }"
-    if FAIL_ON="${file}" "${SCRIPT}" run app 1 0 3 >"${FIXTURE}/out" 2>&1; then
-        fail "a failure in part ${part} passed"
-    fi
-    grep -q "boom in ${file}" "${FIXTURE}/out" || fail "part ${part}'s output is missing"
-    grep -q "error: app part(s) ${part} of 3 failed" "${FIXTURE}/out" || fail "part ${part} is not named"
-    [[ "$(grep -c '^ran test test/' "${FIXTURE}/out")" -eq 3 ]] || fail "a failure hid another part's output"
-done
+if FAIL_ON=test/sub/b7_test.dart "${SCRIPT}" run app 1 0 >"${FIXTURE}/out" 2>&1; then fail "a failing test passed"; fi
+grep -q "boom in test/sub/b7_test.dart" "${FIXTURE}/out" || fail "the failure's output is missing"
+[[ ! -e "${FIXTURE}/.dart_tool/test_entries" ]] || fail "a failed run left its entry files behind"
 
 [[ "$("${SCRIPT}" jobs 3)" == 3 ]] || fail "jobs did not keep an explicit count"
 [[ "$("${SCRIPT}" jobs auto)" =~ ^[12]$ ]] || fail "jobs auto is not 1 or 2"
@@ -88,7 +93,7 @@ for want in "4 16000000 2" "8 32000000 2" "8 16000000 2" "8 12582912 2" "4 10485
     [[ "$("${SCRIPT}" jobs auto "${cores}" "${kib}")" == "${jobs}" ]] || fail "wrong job count for ${cores} CPUs, ${kib} KiB"
 done
 
-for bad in "run app 2 2 1" "run app 1 0 0" "run app 1 0 x" "run nope 1 0 1" "run app" "jobs 0" "jobs x" "3 3" "3"; do
+for bad in "run app 2 2" "run nope 1 0" "run app" "jobs 0" "jobs x" "3 3" "3"; do
     # shellcheck disable=SC2086 # split into arguments on purpose
     if "${SCRIPT}" ${bad} >/dev/null 2>&1; then fail "accepted '${bad}'"; fi
 done

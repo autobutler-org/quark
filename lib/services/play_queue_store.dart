@@ -47,19 +47,26 @@ abstract final class PlayQueueStore {
   static const contextKey = 'play_queue_context';
 
   /// The last write asked for; each new one waits on it.
-  static Future<void> _writes = Future.value();
+  /// Idle once the last write ends: a finished future belongs to the zone that made
+  /// it, and a test's fake clock never finishes waiting for one from outside (#5770).
+  static Future<void> _writes = SynchronousFuture(null);
 
   /// Runs [write] after every write asked for before it.
   static Future<void> _inOrder(
     String what,
     Future<void> Function(SharedPreferences prefs) write,
-  ) => _writes = _writes.then((_) async {
-    try {
-      await write(await SharedPreferences.getInstance());
-    } on Object catch (e) {
-      debugPrint('[play_queue_store.dart] $what failed: $e');
-    }
-  });
+  ) {
+    late final Future<void> mine;
+    mine = _writes.then((_) async {
+      try {
+        await write(await SharedPreferences.getInstance());
+      } on Object catch (e) {
+        debugPrint('[play_queue_store.dart] $what failed: $e');
+      }
+      if (identical(_writes, mine)) _writes = SynchronousFuture(null);
+    });
+    return _writes = mine;
+  }
 
   /// The saved state and context, each null when there is none. A saved
   /// queue that cannot be read is deleted, and reads as none.

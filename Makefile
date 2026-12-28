@@ -1822,28 +1822,26 @@ check/backend/race-shards: ## Check every backend package is in a race shard (TO
 #                            One at a time peaked at 3.4 GB against 5.5 GB for all
 #                            six together, for 11% more wall time (#2931).
 #                            test/unit/frontend/packages/unsplit defaults to auto.
-#   FRONTEND_TEST_PARTS      `flutter test` processes the app and quark_widgets suites
-#                            are each split over (default 1). Each has a compiler of
-#                            its own, which is one core's work (#5653).
 #   FLUTTER_TEST_CONCURRENCY test files per suite run in parallel (default 2; set it
 #                            empty, FLUTTER_TEST_CONCURRENCY=, for the runner's own
 #                            default, from the core count).
-# The first two take "auto", which fits the count to the machine's CPUs and memory.
+# FRONTEND_SUITE_JOBS takes "auto", which fits the count to the machine's CPUs and memory.
 # TOTAL_SHARDS and SHARD_INDEX (0-based) split the app and quark_widgets suites, by file.
+# Those two run about 25 test files per entry file, which share a compile and a process
+# (#5770). FRONTEND_TEST_SEED=<n> groups them differently; see the script's --help.
 FRONTEND_SUITE_JOBS ?=
-FRONTEND_TEST_PARTS ?= 1
 FLUTTER_TEST_CONCURRENCY ?= 2
 TOTAL_SHARDS ?=
 SHARD_INDEX ?=
 FRONTEND_SHARD := ./scripts/frontend-test-shard.bash
-# $(call FRONTEND_SPLIT_TEST,<suite>) runs a suite, or its shard, in FRONTEND_TEST_PARTS parts.
-FRONTEND_SPLIT_TEST = $(FRONTEND_SHARD) run $(1) "$(or $(TOTAL_SHARDS),1)" "$(or $(SHARD_INDEX),0)" "$(FRONTEND_TEST_PARTS)" \
+# $(call FRONTEND_SPLIT_TEST,<suite>) runs a suite, or its shard.
+FRONTEND_SPLIT_TEST = $(FRONTEND_SHARD) run $(1) "$(or $(TOTAL_SHARDS),1)" "$(or $(SHARD_INDEX),0)" \
 	$(if $(FLUTTER_TEST_CONCURRENCY),--concurrency=$(FLUTTER_TEST_CONCURRENCY))
 # Every package with a test/ directory, so a new package is picked up on its own.
 FRONTEND_PACKAGE_TESTS := $(patsubst packages/%/test,test/unit/frontend/packages/%,$(wildcard packages/*/test))
 
 .PHONY: test/unit/frontend
-test/unit/frontend: generate/frontend ## Run unit tests for frontend (optional FRONTEND_SUITE_JOBS=<n> FRONTEND_TEST_PARTS=<n> FLUTTER_TEST_CONCURRENCY=<n>)
+test/unit/frontend: generate/frontend ## Run unit tests for frontend (optional FRONTEND_SUITE_JOBS=<n> FLUTTER_TEST_CONCURRENCY=<n>)
 	# generate/frontend finishes first; the suites then run FRONTEND_SUITE_JOBS at a
 	# time whatever -j the caller passed. --output-sync keeps each suite's output in
 	# one block.
@@ -1851,7 +1849,7 @@ test/unit/frontend: generate/frontend ## Run unit tests for frontend (optional F
 	$(MAKE) -j"$$jobs" --output-sync=target test/unit/frontend/app test/unit/frontend/packages
 
 .PHONY: test/unit/frontend/app
-test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i> FRONTEND_TEST_PARTS=<n>)
+test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i>)
 	echo "Testing Quark frontend..."
 	# A shard is a slice of the test files. `flutter test --total-shards` slices the
 	# tests inside each file, so every shard still compiled and loaded all of them (#3075).

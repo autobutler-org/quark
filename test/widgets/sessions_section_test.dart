@@ -11,18 +11,24 @@ import '../support/tap_target_guidelines.dart'
 /// #1663: the Sessions card marks the session in use, asks before signing
 /// anything out, and leaves the page once the session in use is gone.
 void main() {
-  final current = AuthSession(
-    id: 'current',
-    createdAt: DateTime.now().subtract(const Duration(days: 3)),
-    lastUsedAt: DateTime.now().subtract(const Duration(minutes: 5)),
-    current: true,
-  );
-  final other = AuthSession(
-    id: 'other',
-    createdAt: DateTime.now().subtract(const Duration(days: 9)),
-    lastUsedAt: DateTime.now().subtract(const Duration(hours: 2)),
-    current: false,
-  );
+  late AuthSession current;
+  late AuthSession other;
+
+  // Made for each test: this file may run minutes after its main does.
+  setUp(() {
+    current = AuthSession(
+      id: 'current',
+      createdAt: DateTime.now().subtract(const Duration(days: 3)),
+      lastUsedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      current: true,
+    );
+    other = AuthSession(
+      id: 'other',
+      createdAt: DateTime.now().subtract(const Duration(days: 9)),
+      lastUsedAt: DateTime.now().subtract(const Duration(hours: 2)),
+      current: false,
+    );
+  });
 
   final revokeOthers = find.byKey(const ValueKey('sessions_revoke_others'));
 

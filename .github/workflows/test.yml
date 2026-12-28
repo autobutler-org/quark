@@ -366,10 +366,8 @@ jobs:
     # otherwise hold the runner for the six-hour default (#2768).
     timeout-minutes: 20
     # The runner has the RAM a laptop lacks; see the test tuning notes in the Makefile.
-    # "auto" is 2 on a 4-CPU, 16 GB runner. A number overrides it.
     env:
       FLUTTER_TEST_CONCURRENCY: ""
-      FRONTEND_TEST_PARTS: auto
     name: test-frontend (${{ matrix.name }})
     strategy:
       fail-fast: false
