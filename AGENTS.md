@@ -77,9 +77,8 @@ commands. `make help` lists everything; these are the ones that matter day to da
 
 `test/unit/frontend` takes optional variables: `FLUTTER_TEST_CONCURRENCY=<n>` for every suite, and
 `TOTAL_SHARDS=<n> SHARD_INDEX=<i>` to run one slice of the app and `quark_widgets` suites.
-`FRONTEND_TEST_PARTS=<n>` (default 1) splits each of those two over that many `flutter test` processes side by
-side, each with its own one-core compiler (#5653). `FRONTEND_SUITE_JOBS=<n>` (default 1) sets how many suites run
-at once. Both cost RAM (#2931), and both take `auto`, which fits the count to the machine; CI uses it. Its
+`FRONTEND_SUITE_JOBS=<n>` (default 1) sets how many suites run at once. It costs RAM (#2931) and takes `auto`,
+which fits the count to the machine. Its
 halves are also targets of their own: `test/unit/frontend/app` and `test/unit/frontend/packages`, and so is each
 package: `test/unit/frontend/packages/<pkg>`.
 
@@ -889,6 +888,11 @@ widgets and reads in one screen.
   `lib/` (`test/pages/`, `test/services/`, `test/utils/`, `test/widgets/`); a package's tests live under that
   package's own `test/`. `make test/unit/frontend` runs both.
 - Use `flutter analyze` and relevant tests to validate changes when possible.
+- **A test file shares its process with others (#5770).** `make test/unit/frontend` runs the app,
+  `quark_widgets` and `quark_slides` suites through generated entry files of about 25 test files each. A test puts back every global
+  it changes in a `tearDown`. In the app, `test/support/reset_app_state.dart` runs after each file and restores
+  the shared singletons and client factories; add a hook there when several files replace it.
+  `FRONTEND_TEST_SEED=<n>` groups the files differently, which finds a test that depends on its neighbors.
 - Keep changes minimal, targeted, and consistent with existing patterns in the repository.
 
 ### Pull request and commit conventions (always follow this)

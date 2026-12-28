@@ -172,6 +172,15 @@ Future<HttpClientResponse> _get(Uri url, {String? range}) async {
 }
 
 void main() {
+  // The proxy needs real sockets. Flutter's test binding, which another file in the same
+  // process may have started, replaces the HTTP client with one that answers 400.
+  HttpOverrides? previousOverrides;
+  setUp(() {
+    previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+  });
+  tearDown(() => HttpOverrides.global = previousOverrides);
+
   group('mediaNeedsLocalProxy', () {
     test('engages for https on a local host', () {
       expect(

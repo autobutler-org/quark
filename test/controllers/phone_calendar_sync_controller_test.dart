@@ -133,6 +133,11 @@ void main() {
       final beforeCalls = fetchCalls;
       serverEvents.add(const FileEvent(kind: 'calendar_changed', path: ''));
       serverEvents.add(const FileEvent(kind: 'calendar_changed', path: ''));
+      // A busy machine fires the debounce late, so wait for the sync, then for
+      // a second one that must not come.
+      for (var i = 0; i < 200 && fetchCalls == beforeCalls; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       await Future<void>.delayed(const Duration(milliseconds: 60));
       // Debounced burst into a single sync pass!
       expect(fetchCalls, beforeCalls + 1);
