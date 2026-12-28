@@ -1431,7 +1431,9 @@ few files in it, such as Documents.
 - Renaming the computer renames its folder on the Quark and sends nothing again. A name another backup has is refused.
 - Removing a folder, or turning backup off, deletes nothing on the Quark or on the computer, and the confirmation says
   so.
-- Nothing is copied while the app is closed, unless the person chose that (JN-ST-057).
+- Nothing is copied while the app is closed, unless the person chose that (JN-ST-057). Where that is not offered, as on
+  Windows, the section says that closing Quark pauses backup (`computer_backup_only_open`), and what changed in the
+  meantime is copied after Quark is opened again.
 - `Computer backup` is added once to **Folders in Photos** (JN-PH-041), so these files stay out of Photos unless the
   person removes the entry.
 

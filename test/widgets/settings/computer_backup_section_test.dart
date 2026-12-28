@@ -381,5 +381,6 @@ void main() {
     await pump(tester);
     expect(key('now'), findsOneWidget);
     expect(key('keep_running'), findsNothing);
+    expect(key('only_open'), findsOneWidget);
   });
 }

@@ -170,8 +170,10 @@ void main() {
     await pump(tester);
     expect(key('keep_running'), findsNothing);
     expect(key('quit'), findsNothing);
+    expect(key('only_open'), findsOneWidget);
 
     final events = await pump(tester, keepsRunning: false);
+    expect(key('only_open'), findsNothing);
     expect(key('quit'), findsNothing);
     final toggle = find.descendant(
       of: key('keep_running'),
