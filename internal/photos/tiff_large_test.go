@@ -298,9 +298,13 @@ func TestDecodeImageUpright_OversizedTIFFOrientation(t *testing.T) {
 
 // thumbnailUnderMemoryLimit writes s to a temp file and thumbnails it under
 // a memory limit far below a full decode, failing if the thumbnail
-// allocated more than budget in total.
+// allocated more than budget in total. It skips under -race: one goroutine
+// decodes the picture, so the detector finds nothing and takes minutes (#5778).
 func thumbnailUnderMemoryLimit(t *testing.T, s testTIFF, budget uint64) {
 	t.Helper()
+	if raceEnabled {
+		t.Skip("decodes on one goroutine; the run without -race measures its memory")
+	}
 	s.repeatFirstChunk = true
 	path := filepath.Join(t.TempDir(), "scan.tif")
 	if err := os.WriteFile(path, writeTestTIFF(t, s), 0o600); err != nil {
