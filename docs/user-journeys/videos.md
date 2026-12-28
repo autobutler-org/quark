@@ -4,7 +4,8 @@ Covers the Videos page (`/videos`): a theater over the folders named **Movies** 
 film, each show's seasons and episodes in order, and the signed-in account's watched state on every tile
 (#4709). Playing a video is the video viewer's (JN-FB-016); resuming and marking watched are JN-FB-047.
 Chapters and the next episode, which the viewer shows, are JN-VID-005 and JN-VID-006 (#4711, #4742). The small window
-a video plays on in while the rest of Quark is used is JN-VID-007 to JN-VID-009 (#5840).
+a video plays on in while the rest of Quark is used is JN-VID-007 to JN-VID-009 (#5840), and the
+system's picture-in-picture is JN-VID-010 and JN-VID-011 (#5841).
 
 ---
 
@@ -272,3 +273,58 @@ CHAPTER03=00:30:00.000
 - Opening the video pauses the music. In step 2 the music pauses the video, and in step 3 the video pauses the music.
 - In step 4 the voice message pauses the video. Playing the video pauses the voice message.
 - The paused one keeps its place.
+
+---
+
+### JN-VID-010: Take a video out of Quark with picture-in-picture
+
+**Preconditions:** User is logged in. Files holds a video over a minute long. The device is one of: Chrome or Edge,
+Safari 13.1 or later, Firefox 153 or later on a computer, a phone with Android 8 or later, or an iPhone or iPad.
+
+**Steps:**
+
+1. Open the video, play it, and tap **Picture-in-picture** in the player's controls.
+2. Use another app, or another window on a computer.
+3. Bring the video back: from the system's window, or with **Exit picture-in-picture** in the player's controls.
+4. Tap **Picture-in-picture** again, let it play, and close the system's window.
+5. Open the video again.
+
+**Expected result:**
+
+- After step 1 the video plays in the system's own window, and it goes on playing through step 2.
+- On Android the whole app shrinks into the window, which shows the video alone: no buttons, bars or pages.
+- After step 3 the video's page is as it was, at the moment the window had reached.
+- After step 4 the video is paused and its place is saved. Step 5 resumes there.
+
+**Notes:**
+
+- The button is also in full screen and on a chat video. It is hidden where there is no such window: Firefox on Android,
+  Android 7, and the macOS, Windows and Linux apps.
+- When the system refuses, Quark says **Couldn't open picture-in-picture. Play the video and try again.**
+- Closing the video's page, or tapping **Small window**, ends picture-in-picture.
+- Browsers and iPhones show the video without its crop, turns and colors from **Edit video**. Android shows them.
+- Key: `video_picture_in_picture_button`.
+
+---
+
+### JN-VID-011: Go to the home screen while a video plays
+
+**Preconditions:** User is logged in on an iPhone or iPad, or on a phone with Android 12 or later. A video plays on its
+page or in the small window (JN-VID-007).
+
+**Steps:**
+
+1. Go to the home screen.
+2. Open Quark again.
+3. Pause the video and go to the home screen.
+
+**Expected result:**
+
+- After step 1 the video plays on in the system's window.
+- After step 2 it can be brought back, still playing.
+- In step 3 no window opens.
+
+**Notes:**
+
+- On Android 8 to 11, and where the user has turned picture-in-picture off for Quark, the video pauses as Quark goes to
+  the background and plays on when it is back.

@@ -2,7 +2,10 @@
 package org.autobutler
 
 import android.content.Context
+import android.content.res.Configuration
 import android.net.ConnectivityManager
+import android.os.Build
+import androidx.annotation.RequiresApi
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -62,6 +65,8 @@ class MainActivity : AudioServiceActivity() {
         GyroscopeChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // App-window reader brightness override and restore (#5482).
         ScreenBrightnessChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // A video in the system's own small window (#5841).
+        PictureInPictureChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Biometric-protected vault keystore (#3595).
         VaultKeystoreChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Android AutofillService status and chooser settings (#3600).
@@ -70,6 +75,26 @@ class MainActivity : AudioServiceActivity() {
         VaultAutofillAppLinksChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Save new logins submitted through Android autofill (#3602).
         VaultAutofillSaveBridge.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true)
+    }
+
+    private var isShown = false
+
+    override fun onStart() {
+        super.onStart()
+        isShown = true
+    }
+
+    override fun onStop() {
+        isShown = false
+        super.onStop()
+    }
+
+    // Android stops the activity before it says a closed window is gone, and
+    // keeps it started when the user expands the window (#5841).
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PictureInPictureChannel.changed(isOpen = isInPictureInPictureMode, closed = !isShown)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -92,6 +117,7 @@ class MainActivity : AudioServiceActivity() {
             PhoneCalendarChannel.detach()
             HdrPhotoChannel.detach()
             ScreenBrightnessChannel.detach()
+            PictureInPictureChannel.detach()
             VaultKeystoreChannel.detach()
             VaultAutofillSettingsChannel.detach()
             VaultAutofillAppLinksChannel.detach()

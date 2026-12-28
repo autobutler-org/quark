@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/playback_time.dart';
+import 'package:quark/widgets/video_viewer/picture_in_picture_button.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player/video_player.dart';
 
 /// The control strip overlaid on the video: progress (or the trim bar),
-/// transport buttons, volume, speed and the fullscreen toggle.
+/// transport buttons, volume, speed, picture-in-picture where the platform has
+/// it, and the fullscreen toggle.
 ///
 /// Every icon button carries a tooltip, which is also the name a screen
 /// reader announces. Play, pause and the ten-second skips include their key.
@@ -252,6 +254,11 @@ class PlayerControls extends StatelessWidget {
                           QuarkIcons.picture_in_picture,
                           color: Colors.white,
                         ),
+                      ),
+                    if (!trimMode)
+                      PictureInPictureButton(
+                        player: controller,
+                        onInteraction: onInteraction,
                       ),
                     IconButton(
                       tooltip: isFullscreen

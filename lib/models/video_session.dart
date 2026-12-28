@@ -43,7 +43,7 @@ class VideoSession {
   /// leaves the document.
   final GlobalKey pictureKey = GlobalKey();
 
-  /// How the picture was cropped, turned and colored when it left the page.
+  /// How the picture is cropped, turned and colored, wherever it shows.
   VideoPlaybackEdits edits = VideoPlaybackEdits.none;
 
   /// Opens the full page again.
@@ -66,6 +66,15 @@ class VideoSession {
       value.duration,
       isPlaying: value.isPlaying,
     );
+  }
+
+  /// Saves that the viewer is at [position] now.
+  Future<void> savePlace(Duration position) async {
+    final playback = this.playback;
+    if (playback == null || !_saving) return;
+    final value = player.value;
+    await playback.report(position, value.duration, isPlaying: value.isPlaying);
+    await playback.flush();
   }
 
   /// Stops the video and frees everything it used. The place is saved first,
