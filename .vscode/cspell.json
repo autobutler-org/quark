@@ -1354,7 +1354,9 @@
     "Introspectable",
     "ldac",
     "Pairable",
-    "wireplumber"
+    "wireplumber",
+    "zbar",
+    "zbarimg"
   ],
   "flagWords": []
 }

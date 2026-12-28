@@ -73,6 +73,8 @@ jobs:
           --health-retries 30
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
+      # A test whose program is missing fails here instead of skipping (testkit.LookTool).
+      QUARK_REQUIRE_TEST_TOOLS: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,6 +99,10 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client-19
+      # errand: remove on errand-x64-quark-backend; ci-backend carries restic, zbarimg and exiftool.
+      - name: Install the programs the tests check against
+        run: |
+          make setup/test-tools
       - name: Fetch RAW samples
         uses: ./.github/actions/fetch-raw-samples
       - name: Run unit tests

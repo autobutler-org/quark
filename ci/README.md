@@ -16,7 +16,7 @@ Jobs run on GitHub-hosted runners until Errand has a cluster off Azure. `AGENTS.
 
 | Image | Labels | Use |
 | --- | --- | --- |
-| `quark/ci-backend` | `errand-x64-quark-backend`, `errand-arm-quark-backend` | Backend checks, tests and builds: Go, Node, Docker, sqlc, swag, golangci-lint, govulncheck |
+| `quark/ci-backend` | `errand-x64-quark-backend`, `errand-arm-quark-backend` | Backend checks, tests and builds: Go, Node, Docker, sqlc, swag, golangci-lint, govulncheck, and the restic, zbarimg and exiftool the tests run |
 | `quark/ci-frontend` | `errand-x64-quark-frontend`, `errand-arm-quark-frontend` | Frontend checks and tests, the web build: Flutter, Go, Node, Linux desktop packages, Docker |
 | `quark/ci-full` | `errand-x64-quark-full`, `errand-arm-quark-full` | Android and Linux app builds: `ci-backend` and `ci-frontend` together, plus the Android SDK, NDK and Flutter's Android files (amd64 only) |
 

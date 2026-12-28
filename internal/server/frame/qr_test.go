@@ -10,14 +10,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 // pageQR runs the real qr.js under Node and returns, for each text, the grid it draws as rows of '#' and '.'. A
-// mask of -1 lets the encoder choose. It skips the test when Node is missing.
+// mask of -1 lets the encoder choose. Without Node it skips the test, except in CI.
 func pageQR(t *testing.T, mask int, texts ...string) [][]string {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
+	node := testkit.LookTool(t, "node", "make setup/node")
+	if node == "" {
 		t.Skip("node is not installed")
 	}
 	const script = `
@@ -83,10 +85,10 @@ func TestQRCodeHasTheStandardShape(t *testing.T) {
 }
 
 // The real proof: a QR reader reads back exactly what was encoded, under every mask. It needs zbarimg (the zbar
-// tools) and skips without it.
+// tools) and skips without it, except in CI (testkit.LookTool).
 func TestQRCodeReadsBack(t *testing.T) {
-	zbarimg, err := exec.LookPath("zbarimg")
-	if err != nil {
+	zbarimg := testkit.LookTool(t, "zbarimg", "make setup/test-tools")
+	if zbarimg == "" {
 		t.Skip("zbarimg is not installed")
 	}
 	texts := append([]string{"hi", "café ✓"}, signInAddresses...)

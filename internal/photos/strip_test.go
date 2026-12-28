@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/bep/imagemeta"
 )
 
@@ -238,14 +239,13 @@ func exifOf(t *testing.T, b []byte, format imagemeta.ImageFormat) *photos.ExifDa
 	return data
 }
 
-// exiftoolTags returns every tag exiftool finds in b, or skips when
-// exiftool is not installed. It is the independent check the ticket asks
-// for; DecodeExif is the one that always runs.
+// exiftoolTags returns every tag exiftool finds in b, or nil when exiftool
+// is not installed, which fails the test in CI (testkit.LookTool). It is the
+// independent check the ticket asks for; DecodeExif is the one that always runs.
 func exiftoolTags(t *testing.T, b []byte, name string) map[string]any {
 	t.Helper()
-	tool, err := exec.LookPath("exiftool")
-	if err != nil {
-		t.Log("exiftool not installed; relying on DecodeExif and the byte checks")
+	tool := testkit.LookTool(t, "exiftool", "make setup/test-tools")
+	if tool == "" {
 		return nil
 	}
 	p := filepath.Join(t.TempDir(), name)
