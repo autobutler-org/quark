@@ -35,6 +35,10 @@ env:
 defaults:
   run:
     shell: bash
+env:
+  # Every backend test copies a database. PostgreSQL is in memory in these jobs, where
+  # it copies faster this way (#5763).
+  QUARK_TEST_COPY_STRATEGY: FILE_COPY
 jobs:
   # Works out which areas a pull request or a merge-queue entry touches, from
   # .github/path-filters.yml. See the same job in build.yml for what each is compared
