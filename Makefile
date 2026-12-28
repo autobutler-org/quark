@@ -1654,7 +1654,7 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 		$(GO) tool cover \
 			-func=coverage.out.ignored
 	fi
-	$(GO) -C $(TAILNET_FLUTTER_MOD) test ./...
+	$(if $(filter-out 0,$(SHARD_INDEX)),,$(GO) -C $(TAILNET_FLUTTER_MOD) test ./...)
 
 # A separate target rather than a flag on test/unit/backend: -race needs cgo and makes
 # the suite several times slower, so CI runs it as a job of its own beside the
