@@ -41,7 +41,7 @@ func MigrationsDigest() (string, error) {
 	}
 	digest := fnv.New64a()
 	for _, m := range migrations {
-		fmt.Fprintf(digest, "%d %s\n%s\n", m.Version, m.Name, m.UpSQL)
+		_, _ = fmt.Fprintf(digest, "%d %s\n%s\n", m.Version, m.Name, m.UpSQL)
 	}
 	return strconv.FormatUint(digest.Sum64(), 16), nil
 }
