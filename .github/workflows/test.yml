@@ -422,13 +422,6 @@ jobs:
       # errand: remove on errand-arm-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      # errand: the app's tests compile the tailnet library with Go, which ci-frontend lacks.
-      # The cache holds none of it, so it is left out.
-      - name: Setup go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
       # The only generated file the tests need that is not in git (#5756).
       - name: Get packages and generate the SBOM
         run: |
