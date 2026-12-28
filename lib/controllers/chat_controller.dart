@@ -1591,6 +1591,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           deliveryLabel: entry is ChatTimelineMessage
               ? _outbox?.deliveryLabelFor(entry.message.id)
               : null,
+          pictureSizeOf: messages.pictureSizeOf,
         ),
       // A fork's line opens its timeline, under the oldest message (#2423).
       // The app draws it from the channel: it is no message, so nothing
@@ -2673,6 +2674,19 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   Uint8List? thumbnailFor(String attachmentId) =>
       _messages?.thumbnailFor(attachmentId);
 
+  /// Remembers the size picture [attachmentId] decoded at; see
+  /// [ChatMessagesController.notePictureSize].
+  void notePictureSize(String attachmentId, ({int width, int height}) size) =>
+      _messages?.notePictureSize(attachmentId, size);
+
+  /// Whether this device can't decode photo [attachmentId].
+  bool decodeFailed(String attachmentId) =>
+      _messages?.decodeFailed(attachmentId) ?? false;
+
+  /// Remembers that this device can't decode photo [attachmentId].
+  void noteDecodeFailed(String attachmentId) =>
+      _messages?.noteDecodeFailed(attachmentId);
+
   /// A JPEG frame for video [attachmentId], from the message or rendered
   /// here. Null when there is no open channel or no frame.
   Future<Uint8List?> videoPreview(String attachmentId) {
@@ -3553,7 +3567,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// people in a system line and in a quote, and with [namesInBody], for a
   /// message shown without its mentions marked, in the text too. [labelOf] is
   /// the author's label in the chat (#5386). [planItemOf] says how the event a
-  /// poll asks about stands (#5639).
+  /// poll asks about stands (#5639). [pictureSizeOf] is the size of a photo
+  /// or a video whose message carried none (#5836).
   static ChatMessageItem itemFor(
     ChatTimelineEntry entry,
     String Function(int userId) nameOf, {
@@ -3569,6 +3584,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     bool namesInBody = false,
     String? Function(int userId)? labelOf,
     ChatPlanItem Function(ChatPlan plan)? planItemOf,
+    ({int width, int height})? Function(String attachmentId)? pictureSizeOf,
   }) => switch (entry) {
     ChatTimelineMessage(
       :final message,
@@ -3617,6 +3633,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
                     mime: file.mime,
                     size: file.size,
                     kind: _attachmentKind(file.mime),
+                    width: file.width ?? pictureSizeOf?.call(file.id)?.width,
+                    height: file.height ?? pictureSizeOf?.call(file.id)?.height,
                   ),
               ]
             : const [],

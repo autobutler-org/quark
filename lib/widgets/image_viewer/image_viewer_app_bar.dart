@@ -40,6 +40,15 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onRotate;
   final VoidCallback onDownload;
 
+  /// Saves a photo that is not a file on the Quark, as one in a chat message
+  /// (#5836), to this device. Null leaves the button
+  /// out. A phone has it in [moreMenu].
+  final VoidCallback? onSaveToDevice;
+
+  /// Saves such a photo to the reader's own files. Null leaves the button
+  /// out.
+  final VoidCallback? onSaveToFiles;
+
   /// Opens the photo editor. Null leaves Edit out, as for a video or a
   /// photo only the phone has. A phone keeps Edit in the row under the
   /// photo, so only the wide bar draws it.
@@ -71,6 +80,8 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onToggleFavorite,
     required this.onRotate,
     required this.onDownload,
+    this.onSaveToDevice,
+    this.onSaveToFiles,
     this.onEdit,
     required this.onToggleSidebar,
     required this.onShowShortcuts,
@@ -182,6 +193,20 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
                   icon: QuarkIcons.download_outlined,
                   tooltip: 'Download',
                   onPressed: onDownload,
+                ),
+              if (onSaveToDevice != null)
+                QuarkBarIconButton(
+                  key: const ValueKey('image_viewer_save_to_device'),
+                  icon: QuarkIcons.download_outlined,
+                  tooltip: 'Save to device',
+                  onPressed: onSaveToDevice,
+                ),
+              if (onSaveToFiles != null)
+                QuarkBarIconButton(
+                  key: const ValueKey('image_viewer_save_to_files'),
+                  icon: QuarkIcons.folder,
+                  tooltip: 'Save to my files',
+                  onPressed: onSaveToFiles,
                 ),
               QuarkBarIconButton(
                 key: const ValueKey('image_viewer_info'),

@@ -35,14 +35,83 @@ void main() {
       SizedBox(
         width: 120,
         height: 80,
-        child: ChatAttachmentPreview(load: () async => _png),
+        child: ChatAttachmentPreview(
+          load: () async => _png,
+          size: (width: 1, height: 1),
+        ),
       ),
     );
     await tester.pump();
 
     final image = tester.widget<Image>(find.byType(Image));
-    expect((image.image as MemoryImage).bytes, _png);
+    final sized = image.image as ResizeImage;
+    expect((sized.imageProvider as MemoryImage).bytes, _png);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('decodes at the size shown, on the side that fills it', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final (size, width, height) in [
+      ((width: 8000, height: 6000), null, 200),
+      ((width: 6000, height: 8000), 200, null),
+      // Cropped to its box, so it is decoded as tall as the box.
+      ((width: 9000, height: 1000), null, 200),
+    ]) {
+      await _pump(
+        tester,
+        Center(
+          child: SizedBox.square(
+            dimension: 100,
+            child: ChatAttachmentPreview(
+              key: ValueKey(size),
+              load: () async => _png,
+              size: size,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final image =
+          tester.widget<Image>(find.byType(Image)).image as ResizeImage;
+      expect((image.width, image.height), (width, height));
+      expect(image.allowUpscaling, isFalse);
+    }
+  });
+
+  testWidgets('measures a picture of unknown size, or says it cannot', (
+    tester,
+  ) async {
+    final sizes = <({int width, int height})>[];
+    var failures = 0;
+    Future<void> show(Uint8List bytes) async {
+      await _pump(
+        tester,
+        ChatAttachmentPreview(
+          key: UniqueKey(),
+          load: () async => bytes,
+          onSize: sizes.add,
+          onDecodeFailed: () => failures++,
+        ),
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+    }
+
+    await show(_png);
+    expect(sizes, [(width: 1, height: 1)]);
+    expect(failures, 0);
+
+    await show(Uint8List.fromList(const [1, 2, 3]));
+    expect(sizes, hasLength(1));
+    expect(failures, 1);
+    expect(find.byType(Image), findsNothing);
   });
 
   testWidgets('no frame leaves the preview blank', (tester) async {

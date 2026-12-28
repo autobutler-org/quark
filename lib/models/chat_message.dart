@@ -382,6 +382,8 @@ class ChatOpenAttachment {
     required this.key,
     required this.nonce,
     this.thumbnail,
+    this.width,
+    this.height,
   });
 
   /// 64 lowercase hex characters, chosen by the sender.
@@ -404,6 +406,13 @@ class ChatOpenAttachment {
 
   /// Raw thumbnail bytes, or null when the sender omitted one.
   final Uint8List? thumbnail;
+
+  /// The width in pixels of a photo or a video as displayed (#5836), or null
+  /// when the sender gave none.
+  final int? width;
+
+  /// The height that goes with [width]; both are set or neither is.
+  final int? height;
 }
 
 /// A [ChatReaction] with its emoji, when the client could open it.

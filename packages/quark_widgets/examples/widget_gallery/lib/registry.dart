@@ -9621,10 +9621,12 @@ final List<GalleryEntry> registry = [
             log('QuarkMessageList.onOpenAttachment($id, ${item.id})'),
         onPlayAttachment: (id, item) =>
             log('QuarkMessageList.onPlayAttachment($id, ${item.id})'),
-        onSaveAttachmentToDevice: (id, item) =>
-            log('QuarkMessageList.onSaveAttachmentToDevice($id, ${item.id})'),
-        onSaveAttachmentToFiles: (id, item) =>
-            log('QuarkMessageList.onSaveAttachmentToFiles($id, ${item.id})'),
+        onSaveAttachmentsToDevice: (id, items) => log(
+          'QuarkMessageList.onSaveAttachmentsToDevice($id, ${items.length})',
+        ),
+        onSaveAttachmentsToFiles: (id, items) => log(
+          'QuarkMessageList.onSaveAttachmentsToFiles($id, ${items.length})',
+        ),
         thumbnailBuilder: (context, item) => ColoredBox(
           color: QuarkTokens.of(context).primary,
           child: const SizedBox(width: 120, height: 80),

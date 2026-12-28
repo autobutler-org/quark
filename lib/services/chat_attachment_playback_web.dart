@@ -16,6 +16,8 @@ Future<void> playChatAttachmentVideoPlatform({
   required String name,
   required Stream<List<int>> plaintext,
   String mime = 'video/mp4',
+  VoidCallback? onSaveToDevice,
+  VoidCallback? onSaveToFiles,
 }) async {
   final parts = <JSUint8Array>[];
   await for (final chunk in plaintext) {
@@ -29,6 +31,8 @@ Future<void> playChatAttachmentVideoPlatform({
       MaterialPageRoute<void>(
         builder: (_) => ChatLocalVideoPage(
           name: name,
+          onSaveToDevice: onSaveToDevice,
+          onSaveToFiles: onSaveToFiles,
           open: () => VideoPlayerController.networkUrl(Uri.parse(url)),
         ),
       ),

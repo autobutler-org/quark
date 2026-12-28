@@ -648,14 +648,19 @@ channel open.
 
 **Expected result:**
 
-- The image appears for the sender under the message. The thumbnail is inline, with the file's name.
+- The image appears for the sender under the message: the picture itself, whole and in its own shape, with no card,
+  border, file name, size or buttons.
 - After the other account opens the channel, the same image is there.
 - Tapping the image opens a larger view.
 
 **Notes:**
 
-- A file that is not an image is listed by its name and size. A video has a play control. Swiping down on the open video closes it.
-- An image larger than 20 MiB can be sent and saved. Opening that image in the viewer is refused, because the viewer reads it into memory. Saving does not use that cap.
+- The picture is at most about 400 dp wide and 480 dp tall and is never scaled up. One longer than 3:1, such as a long screenshot or a panorama, is cropped to that in the thread, and full screen shows all of it.
+- A video is its picture too, with a play mark over it, and a tap plays it. Swiping down on the open video closes it.
+- The message carries the picture's size, so the messages around it don't move while it loads. A picture in a message from before that takes its shape once it is decoded.
+- Any other file is a card with its name, its size and its save buttons. So is the file waiting in the composer, without the buttons.
+- An image larger than 20 MiB, or in a format the device can't decode, is a card as well. It can be sent and saved. Opening one over 20 MiB in the viewer is refused, because the viewer reads it into memory. Saving does not use that cap.
+- A screen reader reads out `Photo` or `Video` with the file's name, and offers both save actions on it.
 
 ---
 
@@ -665,7 +670,10 @@ channel open.
 
 **Steps:**
 
-1. Tap **Save to device** on the attachment.
+1. For a photo or a video, press and hold it (with a mouse, hold the button down on it) and choose **Save to device**.
+   The message's menu has it too, from the three-dot button or a right-click on a desktop, and so does the open photo
+   or video: in the top bar, or in the photo's **More options** menu on a phone.
+2. For any other file, tap **Save to device** on its card.
 
 **Expected result:**
 
@@ -675,6 +683,7 @@ channel open.
 **Notes:**
 
 - Canceling the save dialog leaves the file where it was.
+- In a message with several files, holding one saves that one, and the menu opened any other way saves them all.
 - The file is decrypted on this device. The Quark only stored the ciphertext.
 - This is the same save other downloads use (#3334).
 
@@ -686,7 +695,7 @@ channel open.
 
 **Steps:**
 
-1. Tap **Save to my files** on the attachment.
+1. Choose **Save to my files**, which is everywhere **Save to device** is (JN-CHAT-027).
 2. Open a folder, or stay where the picker opened, and tap **Save here**.
 
 **Expected result:**
@@ -700,6 +709,7 @@ channel open.
 - The file is decrypted on this device and uploaded as a normal file. The Quark does not decrypt it.
 - Up goes to the parent folder. It is absent at the top, which is the same place the file browser opens for this account.
 - Any kind of file can be saved this way, including an image or a video.
+- An account without the Files app is offered only **Save to device**.
 
 ---
 
@@ -1594,7 +1604,8 @@ loads first.
 **Steps:**
 
 1. As `carol`, open the menu of `dave`'s address message (long press on a phone, the three-dot button or a
-   right-click on a desktop) and choose **Save**. Do the same for the recipe after scrolling up to it.
+   right-click on a desktop) and choose **Save message**. Do the same for the recipe after scrolling
+   up to it.
 2. Open the menu of the address message again.
 3. Tap the **Saved messages** button in the top bar.
 4. Open `general`, then tap **Saved messages** again and tap the recipe.

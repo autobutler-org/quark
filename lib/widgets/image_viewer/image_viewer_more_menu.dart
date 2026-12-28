@@ -15,7 +15,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///   (#4188), the other location choice, [locationDownload] (#4496),
 ///   "Download original" for a photo an edit was saved over (#4163),
 ///   "Export…" (#4209), and "Export clip…" through [onExportClip] for a
-///   photo paired with a short clip (#3571).
+///   photo paired with a short clip (#3571). A chat photo has "Save to
+///   device" and "Save to my files" instead, through [onSaveToDevice] and
+///   [onSaveToFiles] (#5836), with [includeBarActions].
 /// - **Organize** files it: the album entry, the shared library through
 ///   [onToggleSharedLibrary] (#4181), "Archive" or "Unarchive" through
 ///   [onToggleArchived] and "Move to private" or "Remove from private"
@@ -62,6 +64,8 @@ class ImageViewerMoreMenu {
     this.onCopyEdits,
     this.onSlideshow,
     this.onSaveToPhone,
+    this.onSaveToDevice,
+    this.onSaveToFiles,
     this.archived = false,
     this.isPrivate = false,
     this.onToggleArchived,
@@ -145,6 +149,14 @@ class ImageViewerMoreMenu {
   /// "Save to phone" out.
   final VoidCallback? onSaveToPhone;
 
+  /// Saves a photo that is not a file on the Quark, as one in a chat message
+  /// (#5836), to this device. Null leaves "Save to device" out.
+  final VoidCallback? onSaveToDevice;
+
+  /// Saves such a photo to the reader's own files. Null leaves "Save to my
+  /// files" out.
+  final VoidCallback? onSaveToFiles;
+
   /// Whether the signed-in account archived the photo, which words
   /// [onToggleArchived]'s entry Unarchive.
   final bool archived;
@@ -196,6 +208,12 @@ class ImageViewerMoreMenu {
     final onQuark = relPath != null;
     return [
       ...group('Save', [
+        if (includeBarActions) ...[
+          if (onSaveToDevice != null)
+            entry('save_to_device', 'Save to device', onSaveToDevice),
+          if (onSaveToFiles != null)
+            entry('save_to_files', 'Save to my files', onSaveToFiles),
+        ],
         if (onQuark) ...[
           if (onSaveToPhone != null)
             entry('save_to_phone', 'Save to phone', onSaveToPhone),

@@ -15,6 +15,8 @@ Future<void> playChatAttachmentVideoPlatform({
   required String name,
   required Stream<List<int>> plaintext,
   String mime = 'video/mp4',
+  VoidCallback? onSaveToDevice,
+  VoidCallback? onSaveToFiles,
 }) async {
   final dir = await Directory.systemTemp.createTemp('quark-chat-');
   try {
@@ -36,6 +38,8 @@ Future<void> playChatAttachmentVideoPlatform({
       MaterialPageRoute<void>(
         builder: (_) => ChatLocalVideoPage(
           name: name,
+          onSaveToDevice: onSaveToDevice,
+          onSaveToFiles: onSaveToFiles,
           open: () => VideoPlayerController.file(File(file.path)),
         ),
       ),
