@@ -435,6 +435,8 @@ jobs:
       # The only generated file the tests need that is not in git (#5756).
       - name: Get packages and generate the SBOM
         run: |
+          # Every job on the machine uses this folder, and pub fails when two of them fetch the same package from git.
+          flock /cache/pub.lock flutter pub get
           make generate/frontend/sbom
       # A leg dropped from the matrix above would leave its slice of a suite, or a
       # package, unrun with every other leg green (#3075). One leg answers for all.
