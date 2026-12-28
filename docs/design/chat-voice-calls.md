@@ -39,7 +39,7 @@ Checked against `main` when this was written.
 | Events socket (`internal/system/events.go`) | One-way, Quark to app. Subscribers are lossy (`SubscribeLossy`), and there is no replay after a drop. | A REST read of the rooms, for the first paint and after a reconnect. |
 | Event audiences (`accessutil.FilterEvent`) | `chat_typing` reaches only a channel's readers and is never stored. | The room event follows the same rule. |
 | Channel keys and identities (`docs/chat-security.md`) | X-Wing grants, a versioned key per channel, Ed25519 identity keys, local pins and safety numbers (#2748). | All reused. Nothing new is stored or wrapped. |
-| Remote access on the Quark (`nix/modules/appliance.nix`) | The host's `tailscaled` owns `tailscale0`, which the appliance firewall trusts. | A UDP port on the Quark is already reachable through the tunnel, if the household's grant allows UDP (to confirm in the spike). |
+| Remote access on the Quark (`nix/modules/appliance.nix`) | The host's `tailscaled` owns `tailscale0`, which the appliance firewall trusts. | A UDP port on the Quark is already reachable through the tunnel, once the household's grant allows UDP. It does not today (#5844). |
 | Remote access in the app (`packages/tailnet_flutter/cmd/tsnetbridge`) | A userspace node with **no system network interface**, reached only through an HTTP proxy on `127.0.0.1`. iOS, Android, Linux, macOS and Windows all have it, the last two since #5676 and #5677. | WebRTC opens its own UDP sockets and cannot see the tunnel. See [Away from home](#away-from-home). |
 | Microphone | `RECORD_AUDIO` on Android, `NSMicrophoneUsageDescription` on iOS and a `microphone` capability on Windows, for voice memos (#4930), and the same text and a sandbox entitlement on macOS, for voice messages (#5837). | The iOS and macOS text says the recording is kept on the Quark, which is wrong for a room and has to change. |
 | Background audio | iOS declares the `audio` background mode. Android has a `mediaPlayback` service for music. | iOS needs nothing declared. Android needs a service of type `microphone`. |
@@ -204,16 +204,21 @@ away and everybody talking, the home uploads about 2.5 Mbit/s. A usual conversat
 uses a fraction of that.
 
 Delay matters more. Two people who are both away pay for the trip to the house twice, and a DERP relay runs over TCP,
-which turns lost packets into pauses. The spike has to say how that sounds.
+which turns lost packets into pauses. With 40 ms of delay and 5% loss added in the spike, the direct path lost 4.9% of
+packets and none came late. The relay lost none, but 3.5% came more than 100 ms late and the slowest nearly 900 ms. At 1%
+loss the relay was close to the direct path. That was simulated, so a real trip away from home still has to say how it
+sounds.
 
 ### The assumptions most likely to be wrong
 
 1. **WebRTC may refuse to send to `127.0.0.1`**, since it binds its sockets to a network interface and commonly skips
-   loopback. From its source, `flutter_webrtc` does not ask for loopback on Android, iOS or macOS. Nobody has tried it.
+   loopback. From its source, `flutter_webrtc` does not ask for loopback on Android, iOS or macOS. The spike found that
+   it works in the Linux app and on an Android emulator. A real Android phone, iPhone and Mac are untried.
    The fallbacks, in order: TCP on loopback, then handing the plugin's socket a tunnel address, which would mean
    changing the plugin. That last one is a fork, so work stops there and goes to the owner.
-2. **The household's tailnet grant may not allow UDP.** It is `autogroup:self` and lives in the `iac` repository,
-   which was not checked for this document.
+2. **The household's tailnet grant does not allow UDP.** Neither the one in the `iac` repository nor the published recipe
+   (`deploy/headscale/policy.hujson`) does, and the spike saw no voice packet arrive until `udp:41911` was added. Both
+   need it before anyone can talk from away.
 3. **iOS may stop the tunnel while the screen is locked.** In a room the app is running for audio, so it should not,
    but nothing in Quark has relied on that before.
 
@@ -286,7 +291,7 @@ document stay the same. LiveKit facts are from its source at 1.14.1.
 | **Voice alone** | Little to write: accept a connection, copy packets to the others, drop people who lose access. Connecting, reconnecting and adding a stream when someone joins are ours to get right in the app too. | Done, with a Flutter client that handles reconnecting. Far more than voice needs. |
 | **Adding cameras** | Much more: several sizes of each picture and choosing one per viewer, bandwidth estimates, pacing, resending lost packets, and a fresh key frame when someone joins. | Done, and used by many others. |
 | **Where it runs** | Inside `quark`, started when the first person joins. | Its `service` package can be imported and started from Go, but that is not documented as a library. It also replaces `pion/webrtc` and `pion/ice` with its own forks, and Go ignores a dependency's `replace` lines, so Quark's `go.mod` would have to carry them. Beside `quark` is the supported way: a second service on the appliance, and a second process in the container. |
-| **Size** | One module, with its dependencies. | The server alone is 56 MiB for Linux on arm64, stripped, built from source for this document. Its memory use is for the spike to measure. |
+| **Size** | One module, with its dependencies. | The server alone is 56 MiB for Linux on arm64, stripped, built from source for this document. With nobody in a room it holds 52 MB of memory, 15 MB of it private (measured on x86_64). |
 | **Membership** | Checked in the join handler. The Quark closes a connection when access changes. | The Quark checks membership and then signs a token, as below. |
 | **Reaching it away from home** | The app adds the forwarder's address itself, on any local port. | The server has to offer a loopback address (`enable_loopback_candidate`), so the forwarder needs the same port number on the phone as on the Quark. Untried. |
 | **Outside servers** | None unless we add one. | Uses Google's and Twilio's STUN servers unless told not to. |
