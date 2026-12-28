@@ -86,6 +86,7 @@ func shelf(t *testing.T) *editHarness {
 }
 
 func TestRenameAuthor_MergesAndUndoes(t *testing.T) {
+	t.Parallel()
 	h := shelf(t)
 	was := h.shown()
 
@@ -120,6 +121,7 @@ func TestRenameAuthor_MergesAndUndoes(t *testing.T) {
 // the rename lasts through a rebuild, the undo leaves no correction, and only
 // capital letters can change.
 func TestRenameAuthor_ABooksOwnAuthor(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	h.write("", "ring.epub", epub3(t))
 	h.rebuild()
@@ -146,6 +148,7 @@ func TestRenameAuthor_ABooksOwnAuthor(t *testing.T) {
 }
 
 func TestRenameAuthor_KeepsToWhatTheCallerCanWrite(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	for _, dir := range []string{"mine", "readable", "hidden"} {
 		h.write("", dir+"/ring.epub", epub3(t))
@@ -183,6 +186,7 @@ func TestRenameAuthor_KeepsToWhatTheCallerCanWrite(t *testing.T) {
 
 // TestRenameAuthor_AllOrNothing makes the last book of a rename fail.
 func TestRenameAuthor_AllOrNothing(t *testing.T) {
+	t.Parallel()
 	h := shelf(t)
 	was := h.shown()
 	if _, err := h.database.Db.Exec("ALTER TABLE book_edits ADD CONSTRAINT no_last CHECK (rel_path <> 'shared/last.epub' OR authors NOT LIKE '%Ursula K.%')"); err != nil {
@@ -198,6 +202,7 @@ func TestRenameAuthor_AllOrNothing(t *testing.T) {
 }
 
 func TestRenameAuthor_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newEditHarness(t)
 	h.write("", "ring.epub", epub3(t))
 	h.rebuild()

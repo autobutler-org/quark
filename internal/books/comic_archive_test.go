@@ -358,7 +358,7 @@ func loadFixture(t *testing.T, name string) []byte {
 
 func newCachedReaderHarness(t *testing.T, cache *books.ComicCache) *readerHarness {
 	t.Helper()
-	store := testkit.NewSystemStorage(t)
+	store := testkit.NewTempStorage(t)
 	h := &readerHarness{t: t, filesDir: store.FilesPath, database: dbtest.NewDB(t), principal: accessutil.System}
 	h.engine = testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return h.principal }),
@@ -374,6 +374,7 @@ func newCachedReaderHarness(t *testing.T, cache *books.ComicCache) *readerHarnes
 }
 
 func TestSolidRAR5FixtureIsGenuineSolidArchive(t *testing.T) {
+	t.Parallel()
 	rarBytes := buildSolidRAR5(t, []archiveEntrySpec{
 		{"page1.jpg", []byte("first-page-bytes")},
 		{"page2.jpg", []byte("second-page-bytes")},
@@ -404,6 +405,7 @@ func TestSolidRAR5FixtureIsGenuineSolidArchive(t *testing.T) {
 }
 
 func TestReadMetadataAndCoverForComicArchives(t *testing.T) {
+	t.Parallel()
 	comicInfo := []byte(`<ComicInfo>
 		<Title>The Seven Seas</Title>
 		<Series>Oceanic</Series>
@@ -505,6 +507,7 @@ func TestReadMetadataAndCoverForComicArchives(t *testing.T) {
 }
 
 func TestComicReaderArchiveFormatsManifestPagesAndGrants(t *testing.T) {
+	t.Parallel()
 	cache := books.NewComicCache(t.TempDir(), 8<<20)
 	h := newCachedReaderHarness(t, cache)
 
@@ -606,6 +609,7 @@ func TestComicReaderArchiveFormatsManifestPagesAndGrants(t *testing.T) {
 }
 
 func TestComicReaderEncryptedArchivesReturnProtectedRefusal(t *testing.T) {
+	t.Parallel()
 	cache := books.NewComicCache(t.TempDir(), 4<<20)
 	h := newCachedReaderHarness(t, cache)
 
@@ -624,6 +628,7 @@ func TestComicReaderEncryptedArchivesReturnProtectedRefusal(t *testing.T) {
 }
 
 func TestComicCacheLRUEvictionByteCapAndSingleflight(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := vfstest.NewMemVFS("files")
 
@@ -766,6 +771,7 @@ func TestComicCacheLRUEvictionByteCapAndSingleflight(t *testing.T) {
 }
 
 func TestComicReader300PageSolidForwardReadNeverReExtracts(t *testing.T) {
+	t.Parallel()
 	const numPages = 300
 
 	rarEntries := make([]archiveEntrySpec, numPages)
@@ -860,6 +866,7 @@ func TestComicReader300PageSolidForwardReadNeverReExtracts(t *testing.T) {
 }
 
 func TestListBooksIncludesAllComicFormatsAndComicFilter(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	l.write("novel.epub")
 	l.write("manual.pdf")

@@ -41,7 +41,7 @@ type readerHarness struct {
 
 func newReaderHarness(t *testing.T) *readerHarness {
 	t.Helper()
-	store := testkit.NewSystemStorage(t)
+	store := testkit.NewTempStorage(t)
 	h := &readerHarness{t: t, filesDir: store.FilesPath, database: dbtest.NewDB(t), principal: accessutil.System}
 	h.engine = testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return h.principal }),
@@ -166,6 +166,7 @@ func smallEPUB(t *testing.T, opfMeta string, extra ...string) []byte {
 }
 
 func TestReaderMobyDick(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("library/moby-dick.epub", readFixture(t))
 
@@ -244,6 +245,7 @@ func TestReaderMobyDick(t *testing.T) {
 // Only a raster picture the manifest lists is served; the zip's other
 // entries, an SVG that could run script among them, are not.
 func TestReaderPartRefusesWhatIsNotAPicture(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("small.epub", smallEPUB(t, ""))
 
@@ -262,6 +264,7 @@ func TestReaderPartRefusesWhatIsNotAPicture(t *testing.T) {
 }
 
 func TestReaderRefusesABookTheCallerCannotRead(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("shared/small.epub", smallEPUB(t, ""))
 	h.write("private/small.epub", smallEPUB(t, ""))
@@ -298,6 +301,7 @@ func TestReaderRefusesABookTheCallerCannotRead(t *testing.T) {
 }
 
 func TestReaderProtectedAndFixedLayoutBooks(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("protected.epub", smallEPUB(t, "", "META-INF/rights.xml", "<rights/>"))
 	h.write("fixed.epub", smallEPUB(t, `<meta property="rendition:layout">pre-paginated</meta>`))
@@ -321,6 +325,7 @@ func TestReaderProtectedAndFixedLayoutBooks(t *testing.T) {
 }
 
 func TestReaderUnreadableFiles(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	data := readFixture(t)
 	h.write("truncated.epub", data[:len(data)/2])
@@ -335,6 +340,7 @@ func TestReaderUnreadableFiles(t *testing.T) {
 // A book on a drive that is not plugged in answers the 404 the viewer reads
 // as a disconnected drive (#3981).
 func TestReaderUnpluggedDrive(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	w := h.get("manifest", "path", "moby-dick.epub", "serial", "GONE")
 	var body struct {

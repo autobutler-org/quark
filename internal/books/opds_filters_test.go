@@ -12,6 +12,7 @@ import (
 )
 
 func TestListLibrary_ExactFiltersSeriesSortAndExcludeAudiobooks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	storage := testkit.NewTempStorage(t)

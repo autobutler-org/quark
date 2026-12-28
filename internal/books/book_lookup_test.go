@@ -90,6 +90,7 @@ func buildTestQdict(t *testing.T, jsonl string, meta BookLookupPackMeta, outPath
 }
 
 func TestNormalizeLookupWord(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		in      string
@@ -129,6 +130,7 @@ func TestNormalizeLookupWord(t *testing.T) {
 }
 
 func TestFoldDiacriticsPossessiveAndLang(t *testing.T) {
+	t.Parallel()
 	if got := FoldLookupDiacritics("Café Naïve"); got != "cafe naive" {
 		t.Errorf("FoldLookupDiacritics = %q, want %q", got, "cafe naive")
 	}
@@ -172,6 +174,7 @@ func TestFoldDiacriticsPossessiveAndLang(t *testing.T) {
 }
 
 func TestValidateBookLookupLicense(t *testing.T) {
+	t.Parallel()
 	for _, ok := range []string{"CC-BY-SA 4.0", "cc-by-sa 3.0", "CC-BY 4.0", "CC0 1.0"} {
 		if err := ValidateBookLookupLicense(ok); err != nil {
 			t.Errorf("ValidateBookLookupLicense(%q) unexpected err: %v", ok, err)
@@ -185,6 +188,7 @@ func TestValidateBookLookupLicense(t *testing.T) {
 }
 
 func TestBuildAndQueryQdictFromRealKaikkiSample(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	outPath := filepath.Join(dir, "en.qdict")
 	stats := buildTestQdict(t, sampleKaikkiEnglishJSONL, defaultEnglishTestMeta(), outPath, true)
@@ -282,6 +286,7 @@ func TestBuildAndQueryQdictFromRealKaikkiSample(t *testing.T) {
 }
 
 func TestBuildQdictRejectsDisallowedLicenseAndOversizedLine(t *testing.T) {
+	t.Parallel()
 	badMeta := defaultEnglishTestMeta()
 	badMeta.License = "GPLv3"
 	_, err := BuildBookLookupPackFromKaikki(
@@ -309,6 +314,7 @@ func TestBuildQdictRejectsDisallowedLicenseAndOversizedLine(t *testing.T) {
 }
 
 func TestOpenQdictRejectsCorruptFiles(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		data []byte
@@ -326,6 +332,7 @@ func TestOpenQdictRejectsCorruptFiles(t *testing.T) {
 }
 
 func TestBookLookupPackSourceInstallLookupAndRemove(t *testing.T) {
+	t.Parallel()
 	buildDir := t.TempDir()
 	enPackPath := filepath.Join(buildDir, "en.qdict")
 	enStats := buildTestQdict(t, sampleKaikkiEnglishJSONL, defaultEnglishTestMeta(), enPackPath, false)
@@ -493,6 +500,7 @@ func TestBookLookupPackSourceInstallLookupAndRemove(t *testing.T) {
 }
 
 func TestLookupHTTPPrivacyNoWordInLogs(t *testing.T) {
+	// Not parallel: it swaps the process's logger.
 	dictsDir := filepath.Join(t.TempDir(), "dictionaries")
 	if err := os.MkdirAll(dictsDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)

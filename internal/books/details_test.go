@@ -14,6 +14,7 @@ import (
 )
 
 func TestGetBookDetails(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	seed(t, l)
 	ctx := context.Background()

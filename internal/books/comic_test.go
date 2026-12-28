@@ -40,6 +40,7 @@ func buildCBZ(t *testing.T, entries map[string][]byte) []byte {
 }
 
 func TestReadMetadataAndCoverForCBZ(t *testing.T) {
+	t.Parallel()
 	fsys := vfstest.NewMemVFS("files")
 	ctx := context.Background()
 	comicBytes := buildCBZ(t, map[string][]byte{
@@ -93,6 +94,7 @@ func TestReadMetadataAndCoverForCBZ(t *testing.T) {
 }
 
 func TestComicReaderManifestPagesAndHeaders(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("comics/manga.cbz", buildCBZ(t, map[string][]byte{
 		"ComicInfo.xml": []byte(`<ComicInfo><Title>Akira</Title><Series>Akira</Series><Number>1</Number><Writer>Katsuhiro Otomo</Writer><Manga>Yes</Manga></ComicInfo>`),
@@ -166,6 +168,7 @@ func TestComicReaderManifestPagesAndHeaders(t *testing.T) {
 }
 
 func TestComicReaderLimitsAndAccessGrants(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("shared/good.cbz", buildCBZ(t, map[string][]byte{"01.jpg": []byte("ok")}))
 	h.write("private/secret.cbz", buildCBZ(t, map[string][]byte{"01.jpg": []byte("secret")}))
@@ -202,6 +205,7 @@ func TestComicReaderLimitsAndAccessGrants(t *testing.T) {
 }
 
 func TestListBooksIncludesCBZAndFormatFilter(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	l.write("novel.epub")
 	l.write("manual.pdf")

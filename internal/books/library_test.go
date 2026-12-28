@@ -25,7 +25,6 @@ import (
 // libraryDB is an empty database with the schema applied.
 func libraryDB(t *testing.T) *db.DatabaseSqlc {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
 	return dbtest.NewDB(t)
 }
 
@@ -82,6 +81,7 @@ func (c *countingFS) Open(ctx context.Context, p string) (vfs.File, error) {
 }
 
 func TestIndexBook(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	fsys := &countingFS{VFS: put(t, map[string][]byte{
@@ -121,6 +121,7 @@ func TestIndexBook(t *testing.T) {
 
 // A changed book is read again, and ScannerVersion invalidates old rows.
 func TestIndexBookRereadsChanged(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	fsys := put(t, map[string][]byte{"a.pdf": infoPDF("<< /Title (First) >>")})
@@ -139,6 +140,7 @@ func TestIndexBookRereadsChanged(t *testing.T) {
 }
 
 func TestMoveAndDeletePath(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	fsys := put(t, map[string][]byte{
@@ -201,6 +203,7 @@ func TestMoveAndDeletePath(t *testing.T) {
 }
 
 func TestDropDevice(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	fsys := put(t, map[string][]byte{"a.pdf": infoPDF("<< >>")})
@@ -218,6 +221,7 @@ func TestDropDevice(t *testing.T) {
 }
 
 func TestBackfillDevice(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	files := map[string][]byte{"notes.txt": []byte("x"), "backups/old.pdf": infoPDF("<< >>")}
@@ -261,6 +265,7 @@ func TestBackfillDevice(t *testing.T) {
 
 // A walk that does not finish deletes nothing.
 func TestDeviceScanIncompleteKeepsRows(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	fsys := put(t, map[string][]byte{"a.pdf": infoPDF("<< >>")})
@@ -280,6 +285,7 @@ func TestDeviceScanIncompleteKeepsRows(t *testing.T) {
 }
 
 func TestLibraryQueries(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	q := database.Queries
@@ -356,6 +362,7 @@ func (u serialUSB) GetSerial() string { return u.serial }
 
 // A book the account cannot read is neither listed nor counted.
 func TestListLibraryAccess(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	const serial = "USB-BOOKS"
@@ -441,6 +448,7 @@ func TestListLibraryAccess(t *testing.T) {
 }
 
 func TestBookFromRow(t *testing.T) {
+	t.Parallel()
 	got := bookFromRow(db.BookLibrary{
 		RelPath: "a.epub", Format: "epub", Authors: `["A & B"]`, Identifiers: `["isbn:1"]`,
 		CoverKind: "sidecar", CoverPath: "cover.jpg", Mtime: 10,

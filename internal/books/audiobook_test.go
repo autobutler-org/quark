@@ -75,6 +75,7 @@ func writeFLACBlock(out *bytes.Buffer, kind byte, last bool, body []byte) {
 }
 
 func TestAudiobooksInLibraryAndPlaybackProgress(t *testing.T) {
+	t.Parallel()
 	database := libraryDB(t)
 	ctx := context.Background()
 	embeddedCover := []byte("\xff\xd8\xff\xe0embedded-cover")

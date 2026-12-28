@@ -24,6 +24,7 @@ import (
 const sampleNovelTXT = "THE LIGHTHOUSE\n\nBy Clara Vance\n\nCHAPTER I.\n\nIt was a cold morning by the harbor.\n\nChapter 2: The Ridge\n\nThe lantern burned bright against the mist.\n"
 
 func TestPlainTextBook_ManifestChapterSearchAndPart(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("novels/the-lighthouse.txt", []byte(sampleNovelTXT))
 	h.write("notes/readme.md", []byte("# Notes\n\nNot a txt book.\n"))
@@ -99,6 +100,7 @@ func TestPlainTextBook_ManifestChapterSearchAndPart(t *testing.T) {
 }
 
 func TestPlainTextBook_AccessChecks(t *testing.T) {
+	t.Parallel()
 	h := newReaderHarness(t)
 	h.write("shared/novel.txt", []byte(sampleNovelTXT))
 	h.write("private/diary.txt", []byte(sampleNovelTXT))
@@ -132,7 +134,8 @@ func TestPlainTextBook_AccessChecks(t *testing.T) {
 }
 
 func TestPlainTextBook_ExcludedFromLibraryAndShownInContinueReading(t *testing.T) {
-	store := testkit.NewSystemStorage(t)
+	t.Parallel()
+	store := testkit.NewTempStorage(t)
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 
