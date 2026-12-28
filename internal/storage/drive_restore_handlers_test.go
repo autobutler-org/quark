@@ -68,7 +68,7 @@ func newReplacementQuark(t *testing.T) *replacementQuark {
 		t.Fatal(err)
 	}
 
-	url := dbtest.PostgresURL(t)
+	url := dbtest.MigratedURL(t)
 	database, err := db.ConnectToPostgres(url)
 	if err != nil {
 		t.Fatal(err)

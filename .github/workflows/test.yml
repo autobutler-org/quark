@@ -76,8 +76,12 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
+      # Every backend test copies a database. PostgreSQL is in memory in this job, where
+      # it copies faster this way (#5763).
+      QUARK_TEST_COPY_STRATEGY: FILE_COPY
       # A test whose program is missing fails here instead of skipping (testkit.LookTool).
       QUARK_REQUIRE_TEST_TOOLS: true
     steps:
@@ -155,8 +159,10 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
+      QUARK_TEST_COPY_STRATEGY: FILE_COPY
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -221,6 +227,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -286,6 +293,7 @@ jobs:
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
+          --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
     steps:

@@ -1122,7 +1122,12 @@ func TestImport_ChecksSeeWritesInFlight(t *testing.T) {
 // database, does not stop a restore, and this role's own leftovers still go
 // (#5182).
 func TestLockStagedRestore_SkipsAnotherRolesLeftover(t *testing.T) {
-	admin := dbtest.NewDB(t)
+	databaseURL := dbtest.PostgresURL(t)
+	admin, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close() })
 	suffix := strings.ToLower(rand.Text())
 	role := "quark_test_role_" + suffix
 	foreign, own := "quark_restore_a"+suffix, "quark_restore_b"+suffix
@@ -1131,7 +1136,7 @@ func TestLockStagedRestore_SkipsAnotherRolesLeftover(t *testing.T) {
 		`CREATE SCHEMA ` + foreign,
 		`CREATE SCHEMA ` + own + ` AUTHORIZATION ` + role,
 	} {
-		if _, err := admin.Db.Exec(stmt); err != nil {
+		if _, err := admin.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1139,13 +1144,13 @@ func TestLockStagedRestore_SkipsAnotherRolesLeftover(t *testing.T) {
 		for _, stmt := range []string{
 			`DROP SCHEMA IF EXISTS ` + foreign + ` CASCADE`, `DROP SCHEMA IF EXISTS ` + own + ` CASCADE`, `DROP ROLE ` + role,
 		} {
-			if _, err := admin.Db.Exec(stmt); err != nil {
+			if _, err := admin.Exec(stmt); err != nil {
 				t.Error(err)
 			}
 		}
 	})
 
-	u, err := url.Parse(dbtest.PostgresURL(t))
+	u, err := url.Parse(databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1163,7 +1168,7 @@ func TestLockStagedRestore_SkipsAnotherRolesLeftover(t *testing.T) {
 		t.Fatalf("lockStagedRestore = %v, want the other role's schema skipped", err)
 	}
 	unlock()
-	if got := countTableRows(t, admin.Db, "pg_namespace WHERE nspname = '"+own+"'"); got != 0 {
+	if got := countTableRows(t, admin, "pg_namespace WHERE nspname = '"+own+"'"); got != 0 {
 		t.Errorf("the role's own leftover %s was not dropped", own)
 	}
 }
