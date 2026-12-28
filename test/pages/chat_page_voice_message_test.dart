@@ -13,6 +13,8 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_chat.dart';
+import '../support/fake_media_session.dart';
+import '../support/fake_music_engine.dart';
 import '../support/fake_voice_message_recorder.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -37,6 +39,7 @@ void main() {
     Size size = wide,
     FakeChat? chat,
     bool isSupported = true,
+    ChatVoicePlayerController? player,
   }) async {
     ChatController.clearSessionDrafts();
     addTearDown(() {
@@ -55,11 +58,13 @@ void main() {
               newRecorder: () => recorder,
               isSupported: isSupported,
             ),
+            voicePlayer: player,
           ),
         );
     final router = GoRouter(
       initialLocation: '/chat/general',
       routes: [
+        GoRoute(path: '/files', builder: (_, _) => const SizedBox()),
         GoRoute(path: AppRoutes.chat, pageBuilder: page),
         GoRoute(path: '${AppRoutes.chat}/:channelId', pageBuilder: page),
       ],
@@ -192,10 +197,98 @@ void main() {
     expect(send, findsOneWidget);
   });
 
-  testWidgets('one in the thread plays, and stops when the channel is left', (
-    tester,
-  ) async {
+  // #5838
+  testWidgets('one press plays all 20 in a row, on past the channel and out '
+      'of Chat, and stops at a text', (tester) async {
+    ChatTimelineMessage message(int id, {bool voice = true}) =>
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: id,
+            channelId: 1,
+            authorId: id.isEven ? 8 : 9,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10, id),
+          ),
+          state: ChatMessageState.ready,
+          text: voice ? '' : 'text',
+          attachments: [
+            if (voice)
+              ChatOpenAttachment(
+                id: 'v$id',
+                name: 'Voice message.m4a',
+                mime: 'audio/mp4',
+                size: 3,
+                key: Uint8List(32),
+                nonce: Uint8List(16),
+                voice: const ChatVoiceItem(
+                  duration: Duration(seconds: 65),
+                  levels: [0.2, 1],
+                ),
+              ),
+          ],
+        );
     final chat = FakeChat();
+    chat.entries[1] = [
+      for (var id = 1; id <= 20; id++) message(id),
+      message(21, voice: false),
+      message(22),
+    ];
+    final engine = FakeMusicEngine();
+    final player = ChatVoicePlayerController(
+      newEngine: () => engine,
+      mediaSession: FakeMediaSession(),
+      openTrack: (_) => const Stream.empty(),
+      openMedia:
+          ({
+            required String name,
+            required String mime,
+            required Stream<List<int>> plaintext,
+          }) async => (uri: Uri.parse('mem:$name'), release: () async {}),
+    );
+    addTearDown(player.dispose);
+    final (router, _) = await pumpChat(
+      tester,
+      chat: chat,
+      player: player,
+      size: const Size(1280, 4000),
+    );
+    expect(find.text('Voice message.m4a'), findsNothing);
+    await tester.tap(key('voice_message_play_v1'));
+    await tester.pump();
+    await tester.pump();
+    expect(player.isPlaying('v1'), isTrue);
+
+    router.go('/chat/2');
+    await tester.pumpAndSettle();
+    expect(player.isPlaying('v1'), isTrue);
+    router.go('/files');
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatPage), findsNothing);
+
+    final played = [player.track!.messageId];
+    while (player.hasNext) {
+      engine.advance();
+      await tester.pump();
+      await tester.pump();
+      expect(player.playing, isTrue);
+      played.add(player.track!.messageId);
+    }
+    expect(played, [for (var id = 1; id <= 20; id++) id]);
+    expect(engine.loads, hasLength(1));
+    engine.complete();
+    await tester.pump();
+    expect(player.track, isNull);
+  });
+
+  testWidgets('one that will not open says so', (tester) async {
+    final chat = FakeChat();
+    final player = ChatVoicePlayerController(
+      newEngine: FakeMusicEngine.new,
+      mediaSession: FakeMediaSession(),
+      openTrack: (_) => Stream.error(StateError('gone')),
+    );
+    addTearDown(player.dispose);
     chat.entries[1] = [
       ChatTimelineMessage(
         message: ChatMessage(
@@ -209,40 +302,23 @@ void main() {
         state: ChatMessageState.ready,
         attachments: [
           ChatOpenAttachment(
-            id: 'voice',
+            id: 'v',
             name: 'Voice message.m4a',
             mime: 'audio/mp4',
             size: 3,
             key: Uint8List(32),
             nonce: Uint8List(16),
-            voice: const ChatVoiceItem(
-              duration: Duration(seconds: 65),
-              levels: [0.2, 1],
-            ),
+            voice: const ChatVoiceItem(duration: Duration(seconds: 65)),
           ),
         ],
       ),
     ];
-    final (router, _) = await pumpChat(tester, chat: chat);
-    final player = ChatVoicePlayerController.instance;
-    expect(key('voice_message_voice'), findsOneWidget);
-    expect(find.text('Voice message.m4a'), findsNothing);
-
+    await pumpChat(tester, chat: chat, player: player);
     await tester.runAsync(() async {
-      await tester.tap(key('voice_message_play_voice'));
-      // The decrypted copy is a real file.
-      for (var i = 0; i < 100 && !player.isPlaying('voice'); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
+      await tester.tap(key('voice_message_play_v'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
-    expect(player.isPlaying('voice'), isTrue);
-
-    await tester.runAsync(() async {
-      router.go('/chat/2');
-      await tester.pumpAndSettle();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
-    expect(player.isPlaying('voice'), isFalse);
+    expect(find.textContaining("Couldn't play the voice message"), findsOne);
   });
 }

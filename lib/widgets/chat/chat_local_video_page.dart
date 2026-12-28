@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/widgets/layout/pull_to_dismiss.dart';
@@ -57,6 +58,10 @@ class _ChatLocalVideoPageState extends State<ChatLocalVideoPage> {
     final controller = widget.open();
     try {
       await controller.initialize();
+      ChatVoicePlayerController.instance.yieldTo(
+        controller,
+        () => controller.value.isPlaying,
+      );
       await controller.play();
     } catch (e) {
       await controller.dispose();

@@ -363,6 +363,13 @@ class AppSettings {
     ReadAloudConfig.defaultSpeed,
   );
 
+  /// How fast chat's voice messages play on this device (#5838), one of
+  /// [chatVoiceSpeeds], set with [setChatVoiceSpeed].
+  final ValueNotifier<double> chatVoiceSpeed = ValueNotifier(1.0);
+
+  /// The speeds voice messages offer, slowest first.
+  static const chatVoiceSpeeds = [1.0, 1.5, 2.0];
+
   /// How many bytes of photo previews this device keeps on disk (#4221),
   /// picked in Settings from `PhotoDiskCacheConfig.previewBudgetChoices`.
   final ValueNotifier<int> photoPreviewCacheBytes = ValueNotifier(
@@ -763,6 +770,7 @@ class AppSettings {
   static const _leftHandedKey = 'leftHanded';
   static const _replayGainModeKey = 'replayGainMode';
   static const _longAudioSpeedKey = 'longAudioSpeed';
+  static const _chatVoiceSpeedKey = 'chatVoiceSpeed';
   static const _readAloudSpeedKey = 'readAloudSpeed';
   static const _readAloudVoicesKey = 'readAloudVoices';
 
@@ -920,6 +928,10 @@ class AppSettings {
     longAudioSpeed.value = clampLongAudioSpeed(
       _prefs!.getDouble(_longAudioSpeedKey) ?? 1.0,
     );
+    final voiceSpeed = _prefs!.getDouble(_chatVoiceSpeedKey);
+    chatVoiceSpeed.value = chatVoiceSpeeds.contains(voiceSpeed)
+        ? voiceSpeed!
+        : 1.0;
     readAloudSpeed.value = ReadAloudConfig.clampSpeed(
       _prefs!.getDouble(_readAloudSpeedKey) ?? ReadAloudConfig.defaultSpeed,
     );
@@ -2568,6 +2580,13 @@ class AppSettings {
   Future<void> setLongAudioSpeed(double speed) async {
     longAudioSpeed.value = clampLongAudioSpeed(speed);
     await _prefs?.setDouble(_longAudioSpeedKey, longAudioSpeed.value);
+  }
+
+  /// Plays chat's voice messages on this device at [speed], one of
+  /// [chatVoiceSpeeds].
+  Future<void> setChatVoiceSpeed(double speed) async {
+    chatVoiceSpeed.value = speed;
+    await _prefs?.setDouble(_chatVoiceSpeedKey, speed);
   }
 
   /// Speaks books aloud on this device at [speed], kept within 0.5 to 3

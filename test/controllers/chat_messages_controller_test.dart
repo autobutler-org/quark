@@ -172,6 +172,76 @@ void main() {
     expect((item.width, item.height), (6, 4));
   });
 
+  // #5838: what plays after a voice message, worked out when play is pressed.
+  group('voiceRunFrom', () {
+    late SecureKey key;
+    late ChatMessagesController sender;
+
+    setUp(() async {
+      key = crypto.newChannelKey();
+      sender = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
+      await sender.open();
+    });
+
+    Future<void> send(String name, {bool voice = true}) =>
+        sender.sendAttachment(
+          name: name,
+          mime: 'audio/mp4',
+          bytes: Uint8List.fromList(const [1, 2, 3]),
+          voice: voice
+              ? const ChatVoiceItem(duration: Duration(seconds: 3))
+              : null,
+        );
+
+    String idOf(String name) => sender.entries
+        .whereType<ChatTimelineMessage>()
+        .expand((e) => e.attachments)
+        .firstWhere((f) => f.name == name)
+        .id;
+
+    Future<List<String>> runOf(ChatMessagesController c, String name) async => [
+      for (final found in await c.voiceRunFrom(idOf(name))) found.file.name,
+    ];
+
+    test('goes from the one pressed to the first other message', () async {
+      await send('one');
+      await send('two');
+      await send('three');
+      await sender.send('text');
+      await send('four');
+      await send('song', voice: false);
+      await send('five');
+
+      expect(await runOf(sender, 'two'), ['two', 'three']);
+      expect(await runOf(sender, 'four'), ['four']);
+      expect(await runOf(sender, 'five'), ['five']);
+      expect(await sender.voiceRunFrom('missing'), isEmpty);
+    });
+
+    test('reads the messages after the newest one loaded', () async {
+      await send('one');
+      final reader = quark.client(
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
+        crypto,
+      );
+      await reader.open();
+      quark.drop = true;
+      await send('two');
+      await send('three');
+      await sender.send('text');
+      await send('four');
+
+      expect(await runOf(reader, 'one'), ['one', 'two', 'three']);
+      expect(reader.entries.whereType<ChatTimelineMessage>(), hasLength(1));
+
+      quark.offline = true;
+      expect(await runOf(reader, 'one'), ['one']);
+    });
+  });
+
   test('a voice message stays one when edited and forwarded', () async {
     const voice = ChatVoiceItem(
       duration: Duration(seconds: 3),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
@@ -407,6 +408,11 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       _loading = false;
     });
     _watchForDecodeError(controller);
+    final started = controller;
+    ChatVoicePlayerController.instance.yieldTo(
+      started,
+      () => started.value.isPlaying,
+    );
     final upNext = _upNext;
     if (upNext != null) {
       final player = controller;

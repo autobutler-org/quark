@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/audio_bookmarks_controller.dart';
 import 'package:quark/controllers/audio_edit_controller.dart';
 import 'package:quark/controllers/audio_waveform_controller.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
@@ -150,8 +151,13 @@ void main() {
     late BuildContext context;
     await tester.pumpWidget(
       MaterialApp(
-        builder: (_, child) =>
-            MusicPlayerBarHost(player: player, onOpen: (_) {}, child: child!),
+        builder: (_, child) => MusicPlayerBarHost(
+          player: player,
+          onOpen: (_) {},
+          voice: ChatVoicePlayerController.instance,
+          onOpenVoice: (_) {},
+          child: child!,
+        ),
         home: Builder(
           builder: (home) {
             context = home;

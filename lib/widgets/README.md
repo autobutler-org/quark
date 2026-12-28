@@ -433,8 +433,11 @@ lib/widgets/
     leave_pop_scope.dart        LeavePopScope, a system back on a page opened
                                 at its own URL leaves instead of closing the
                                 app; tied to the router's history
+    chat_voice_bar.dart         ChatVoiceBar, the same bar fed by
+                                ChatVoicePlayerController
     music_player_bar_host.dart  MusicPlayerBarHost, the MusicMiniPlayer bar
-                                under every page fed by MusicPlayerController;
+                                under every page fed by MusicPlayerController,
+                                or ChatVoiceBar during a voice message;
                                 wraps the app's navigator once, so it stays
                                 with `main`
     startup_loader.dart         StartupLoader, the app `main` paints while

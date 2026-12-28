@@ -15,6 +15,7 @@ import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_poll.dart';
+import 'package:quark/services/chat_attachment_download.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_attachment_save.dart';
 import 'package:quark/services/chat_video_thumbnail.dart';
@@ -1109,29 +1110,63 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     return base;
   }
 
-  /// Decrypts [attachmentId] one chunk at a time.
-  ///
-  /// Nothing is buffered into one list. The caller writes the chunks out.
-  /// The file key stays alive until the stream finishes or is canceled.
-  Stream<List<int>> openAttachmentPlaintext(String attachmentId) async* {
+  /// Decrypts [attachmentId] one chunk at a time; see [openChatAttachment].
+  Stream<List<int>> openAttachmentPlaintext(String attachmentId) {
     final described = _described(attachmentId);
     if (described == null) {
-      throw StateError('no attachment $attachmentId');
+      return Stream.error(StateError('no attachment $attachmentId'));
     }
-    final crypto = _crypto();
-    if (crypto == null) throw StateError('chat is locked');
-    final sealed = await _getAttachment(channelId, described.id);
-    final key = crypto.sodium.secureCopy(described.key);
+    return openChatAttachment(
+      described,
+      channelId: channelId,
+      crypto: _crypto(),
+      getAttachment: _getAttachment,
+    );
+  }
+
+  /// Voice message [attachmentId] and the ones that follow it with no other
+  /// message in between, whoever sent them, in the order they play (#5838).
+  /// Empty when it isn't loaded.
+  ///
+  /// Messages after the newest one loaded are read first, without adding them
+  /// to the timeline. When that fails the run ends where the timeline does. A
+  /// deleted message, or one that doesn't open, ends it like any other that is
+  /// no voice message; a system line is no message and doesn't.
+  Future<List<({int messageId, int authorId, ChatOpenAttachment file})>>
+  voiceRunFrom(String attachmentId) async {
+    final run = <({int messageId, int authorId, ChatOpenAttachment file})>[];
+    // Whether the run may go on past [messages].
+    bool add(Iterable<ChatTimelineMessage> messages) {
+      for (final entry in messages) {
+        if (run.isNotEmpty && entry.attachments.isEmpty) return false;
+        for (final file in entry.attachments) {
+          if (run.isEmpty && file.id != attachmentId) continue;
+          if (file.voice == null) return false;
+          run.add((
+            messageId: entry.message.id,
+            authorId: entry.message.authorId,
+            file: file,
+          ));
+        }
+      }
+      return run.isNotEmpty;
+    }
+
+    var after = newestMessageId;
+    var goesOn = add(entries.whereType<ChatTimelineMessage>());
     try {
-      yield* crypto.openAttachment(
-        key: key,
-        noncePrefix: described.nonce,
-        input: sealed,
-        totalBytes: described.size,
-      );
-    } finally {
-      key.dispose();
+      while (goesOn && after != null) {
+        final page = await _page(
+          after: after,
+          limit: ChatMessagesService.maxPage,
+        );
+        goesOn = add(page.map(_open));
+        after = page.length < ChatMessagesService.maxPage ? null : page.last.id;
+      }
+    } catch (e) {
+      debugPrint('[chat_messages_controller.dart] voice run cut short: $e');
     }
+    return run;
   }
 
   ChatOpenAttachment? _described(String attachmentId) {

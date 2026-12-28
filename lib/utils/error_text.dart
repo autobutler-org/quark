@@ -1760,6 +1760,12 @@ abstract final class Errors {
             'device, turn on the microphone for Quark, then press the '
             'microphone again.';
 
+  /// Voice messages that wouldn't download or open and were passed over while
+  /// playing one after another (#5838). Short: a phone's player bar has little
+  /// room.
+  static String voiceMessagesSkipped(int count) =>
+      count == 1 ? 'Skipped a message' : 'Skipped $count messages';
+
   /// A voice message stopped with nothing in it.
   static const String voiceMessageEmpty =
       'Nothing was recorded, so there is nothing to send. Try again.';
