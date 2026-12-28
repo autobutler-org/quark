@@ -152,6 +152,35 @@ func hasCaseCollision(ctx context.Context, fsys vfs.VFS, parent, name, ignoreNam
 	return false, nil
 }
 
+// statExact is Stat for a caller that is about to give rel its name. A drive
+// that ignores case answers for projects when it holds Projects, so an entry
+// the folder lists only under another case is [vfs.ErrNotFound] here, as it is
+// on a drive that tells the two apart (#5817).
+func statExact(ctx context.Context, fsys vfs.VFS, rel string) (vfs.FileInfo, error) {
+	info, err := fsys.Stat(ctx, rel)
+	if err != nil {
+		return vfs.FileInfo{}, err
+	}
+	entries, err := fsys.List(ctx, parentDir(rel), &vfs.ListFilter{SkipFolderSizes: true})
+	if err != nil {
+		return vfs.FileInfo{}, err
+	}
+	name := path.Base(rel)
+	folded := storageutil.FoldName(name)
+	otherCase := false
+	for _, entry := range entries {
+		entryName := strings.TrimSuffix(entry.Name, "/")
+		if entryName == name {
+			return info, nil
+		}
+		otherCase = otherCase || storageutil.FoldName(entryName) == folded
+	}
+	if otherCase {
+		return vfs.FileInfo{}, vfs.ErrNotFound
+	}
+	return info, nil
+}
+
 // etagForInfo returns a strong HTTP/WebDAV ETag for info.
 func etagForInfo(info vfs.FileInfo) string {
 	if info.ContentHash != "" {

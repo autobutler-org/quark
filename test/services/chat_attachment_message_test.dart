@@ -123,6 +123,84 @@ void main() {
     expect(opened.attachments.single.descriptor.key, described.key);
   });
 
+  group('picture size (#5836)', () {
+    AttachmentDescriptor file({int? width, int? height}) =>
+        AttachmentDescriptor(
+          id: 'a' * 64,
+          key: Uint8List(32),
+          nonce: Uint8List(16),
+          name: 'beach.jpg',
+          mime: 'image/jpeg',
+          size: 5,
+          width: width,
+          height: height,
+        );
+
+    Map<String, dynamic> jsonOf(Uint8List plain) =>
+        jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+
+    test('travels as two extra fields an older app ignores', () {
+      final plain = encodeAttachmentMessage('hi', [
+        file(width: 3000, height: 4000),
+      ]);
+      final decoded = decodeAttachmentMessage(plain)!.attachments.single;
+      expect((decoded.width, decoded.height), (3000, 4000));
+
+      // Without them it is byte for byte what an older app writes and reads.
+      final json = jsonOf(plain);
+      final item = (json['attachments'] as List).single as Map
+        ..remove('width')
+        ..remove('height');
+      expect(item, hasLength(6));
+      expect(json, jsonOf(encodeAttachmentMessage('hi', [file()])));
+    });
+
+    test('a sealed message carries it', () async {
+      final key = channelKey();
+      final prepared = await prepareAttachmentMessage(
+        crypto: crypto,
+        channelId: channelId,
+        keyVersion: keyVersion,
+        channelKey: key,
+        files: [
+          AttachmentPlaintext(
+            name: 'beach.jpg',
+            mime: 'image/jpeg',
+            bytes: Uint8List(3),
+            width: 30,
+            height: 40,
+          ),
+        ],
+      );
+      final got = decodeAttachmentMessage(
+        decrypt(prepared.ciphertext, key),
+      )!.attachments.single;
+      expect((got.width, got.height), (30, 40));
+    });
+
+    test('one that does not read is dropped, not the message', () {
+      for (final (width, height) in <(Object?, Object?)>[
+        (null, 40),
+        (30, null),
+        (0, 40),
+        (30, -1),
+        ('30', '40'),
+        (30, 1 << 30),
+        (1.5, 40),
+      ]) {
+        final json = jsonOf(encodeAttachmentMessage('hi', [file()]));
+        ((json['attachments'] as List).single as Map)
+          ..['width'] = width
+          ..['height'] = height;
+        final got = decodeAttachmentMessage(
+          utf8.encode(jsonEncode(json)),
+        )!.attachments.single;
+        expect((got.width, got.height), (null, null));
+        expect(got.name, 'beach.jpg');
+      }
+    });
+  });
+
   test('a swapped chunk fails to open', () async {
     final key = channelKey();
     final plain = Uint8List(ChatCrypto.attachmentChunkBytes * 2);
@@ -451,6 +529,96 @@ void main() {
         )!;
         expect(decoded.sticker, isNull, reason: '$bad');
         expect(decoded.text, '[Sticker: waving cat]', reason: '$bad');
+      }
+    });
+  });
+
+  group('a voice message (#5837)', () {
+    const voice = ChatVoiceItem(
+      duration: Duration(milliseconds: 4200),
+      levels: [0.1, 1, 0],
+    );
+
+    test('carries its length and waveform beside an ordinary file', () async {
+      final key = channelKey();
+      final prepared = await prepareAttachmentMessage(
+        crypto: crypto,
+        channelId: channelId,
+        keyVersion: keyVersion,
+        channelKey: key,
+        text: '',
+        files: [
+          AttachmentPlaintext(
+            name: 'Voice message.m4a',
+            mime: 'audio/mp4',
+            bytes: Uint8List.fromList([1, 2]),
+            voice: voice,
+          ),
+        ],
+      );
+      final plain = decrypt(prepared.ciphertext, key);
+      final file =
+          ((jsonDecode(utf8.decode(plain)) as Map)['attachments'] as List)
+                  .single
+              as Map;
+
+      expect(file['voice'], {
+        'durationMs': 4200,
+        'levels': [10, 100, 0],
+      });
+      // What an app from before voice messages needs to show a file.
+      expect(file['name'], 'Voice message.m4a');
+      expect(file['mime'], 'audio/mp4');
+      final read = decodeAttachmentMessage(plain)!.attachments.single;
+      expect(read.voice, voice);
+      expect(read.label, 'Voice message');
+    });
+
+    test('one that does not read opens as a file', () {
+      AttachmentDescriptor read(Object? voice, {String mime = 'audio/mp4'}) =>
+          decodeAttachmentMessage(
+            utf8.encode(
+              jsonEncode({
+                'v': 1,
+                'text': '',
+                'attachments': [
+                  {
+                    'id': 'a' * 64,
+                    'key': base64Encode(Uint8List(32)),
+                    'nonce': base64Encode(Uint8List(16)),
+                    'name': 'a.m4a',
+                    'mime': mime,
+                    'size': 2,
+                    'voice': ?voice,
+                  },
+                ],
+              }),
+            ),
+          )!.attachments.single;
+
+      expect(read({'durationMs': 1}).voice, isNotNull);
+      expect(read({'durationMs': 1}, mime: 'image/png').voice, isNull);
+      for (final bad in <Object?>[
+        null,
+        'yes',
+        <String, Object>{},
+        {'durationMs': 0},
+        {'durationMs': 1.5},
+        {'durationMs': 1 << 40},
+        {'durationMs': 1, 'levels': 3},
+        {
+          'durationMs': 1,
+          'levels': [101],
+        },
+        {
+          'durationMs': 1,
+          'levels': ['a'],
+        },
+        {'durationMs': 1, 'levels': List.filled(65, 1)},
+      ]) {
+        final file = read(bad);
+        expect(file.voice, isNull, reason: '$bad');
+        expect(file.label, 'a.m4a');
       }
     });
   });

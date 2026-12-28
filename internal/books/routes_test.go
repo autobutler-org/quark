@@ -17,7 +17,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -35,21 +34,11 @@ type library struct {
 
 func newLibrary(t *testing.T) *library {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	filesDir, err := storageutil.GetFilesDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := storageutil.NewStorageService(systemDevice{})
-	fsys := vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
-		t.Fatal(err)
-	}
-	l := &library{t: t, database: dbtest.NewDB(t), fsys: fsys, registry: registry, filesDir: filesDir, principal: accessutil.System}
+	store := testkit.NewTempStorage(t)
+	l := &library{t: t, database: dbtest.NewDB(t), fsys: store.Files, registry: store.Registry, filesDir: store.FilesPath, principal: accessutil.System}
 	l.engine = testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return l.principal }),
-		testkit.WithRouter(books.NewRouter(books.Deps{Database: l.database, Storage: svc, VFSRegistry: registry})),
+		testkit.WithRouter(books.NewRouter(books.Deps{Database: l.database, Storage: store.Service, VFSRegistry: store.Registry})),
 	)
 	return l
 }
@@ -136,6 +125,7 @@ func seed(t *testing.T, l *library) {
 }
 
 func TestListBooks_SortsAndFilters(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	seed(t, l)
 	ctx := context.Background()
@@ -203,6 +193,7 @@ func TestListBooks_SortsAndFilters(t *testing.T) {
 
 // Paging with a cursor walks every book once, in order, for every sort.
 func TestListBooks_Paging(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	seed(t, l)
 	for _, sort := range []string{"title", "author", "added", "recent"} {
@@ -234,6 +225,7 @@ func TestListBooks_Paging(t *testing.T) {
 }
 
 func TestListBookGroups(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	seed(t, l)
 	var authors []books.GroupJSON
@@ -256,6 +248,7 @@ func TestListBookGroups(t *testing.T) {
 // Before the first backfill a book is listed from its file, titled from its
 // name; it has no authors or series yet.
 func TestListBooks_BeforeBackfill(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	l.write("shelf/Moby Dick.epub")
 	l.write("shelf/Notes.pdf")

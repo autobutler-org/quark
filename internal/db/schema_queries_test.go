@@ -15,6 +15,7 @@ import (
 )
 
 func TestDeleteAlbum_CascadesItems(t *testing.T) {
+	t.Parallel()
 	q := dbtest.NewDB(t).Queries
 	ctx := context.Background()
 
@@ -63,6 +64,7 @@ func jobNames(jobs []db.Job) []string {
 // runs them, with a kind that is a prefix of another to catch a filter that
 // matches by anything looser than equality.
 func TestListJobsFiltersByKindAndUser(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	q := dbtest.NewDB(t).Queries
 	users := map[string]sql.NullInt64{}
@@ -120,6 +122,7 @@ func TestListJobsFiltersByKindAndUser(t *testing.T) {
 }
 
 func TestMusicLibrarySchema(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	conn := database.Db
@@ -159,6 +162,7 @@ func TestMusicLibrarySchema(t *testing.T) {
 }
 
 func TestMusicTrackSearchFollowsWrites(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	q := database.Queries
@@ -228,6 +232,7 @@ func TestMusicTrackSearchFollowsWrites(t *testing.T) {
 // millisecond-or-better UTC timestamps so two rows written within one second
 // sort in write order (#3170).
 func TestSQLStampsMilliseconds(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 
@@ -255,6 +260,7 @@ func TestSQLStampsMilliseconds(t *testing.T) {
 // (#3458) finds, changes and deletes only the rows of the user_id it is given,
 // and that a vault key is set up once and then only re-wrapped.
 func TestVaultQueriesStayInsideTheAccount(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()

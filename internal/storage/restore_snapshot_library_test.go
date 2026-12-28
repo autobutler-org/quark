@@ -95,6 +95,7 @@ func wipeLibrary(t *testing.T, database *db.DatabaseSqlc) {
 // The issue's acceptance test (#4214): make albums, favorites and settings,
 // back up, wipe them, restore through the route, and the same rows come back.
 func TestRestoreSnapshotLibrary_RoundTrip(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	live := libraryQuark(t)
 	want := dumpLibraryState(t, live)
@@ -105,7 +106,7 @@ func TestRestoreSnapshotLibrary_RoundTrip(t *testing.T) {
 	}
 
 	engine := newRestoreEngine(t, live, driveDir)
-	w := restoreLibrary(engine, backupSerial)
+	w := restoreLibrary(engine, backupSerial(t))
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -119,7 +120,7 @@ func TestRestoreSnapshotLibrary_RoundTrip(t *testing.T) {
 	}
 
 	// A second restore finds the library full, and changes nothing.
-	if w := restoreLibrary(newRestoreEngine(t, live, driveDir), backupSerial); w.Code != http.StatusConflict {
+	if w := restoreLibrary(newRestoreEngine(t, live, driveDir), backupSerial(t)); w.Code != http.StatusConflict {
 		t.Errorf("second restore = %d %s, want 409", w.Code, w.Body.String())
 	}
 	if got := dumpLibraryState(t, live); !slices.Equal(got, want) {
@@ -128,6 +129,7 @@ func TestRestoreSnapshotLibrary_RoundTrip(t *testing.T) {
 }
 
 func TestRestoreSnapshotLibrary_Refusals(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	source := libraryQuark(t)
 	snapshot(t, source, driveDir)
@@ -142,22 +144,22 @@ func TestRestoreSnapshotLibrary_Refusals(t *testing.T) {
 		want     int
 		wantBody string
 	}{
-		{name: "another Quark's snapshot", dir: driveDir, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "another Quark's snapshot", dir: driveDir, body: body(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			want: http.StatusBadRequest, wantBody: "did not write"},
 		{name: "drive not attached", dir: driveDir, body: body("GONE", dbtest.AuthKey(adminPassword)),
 			want: http.StatusNotFound},
-		{name: "drive holds no run", dir: noRun, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "drive holds no run", dir: noRun, body: body(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			want: http.StatusNotFound, wantBody: "holds no snapshot"},
-		{name: "drive without the snapshot-backup role", dir: driveDir, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
+		{name: "drive without the snapshot-backup role", dir: driveDir, body: body(backupSerial(t), dbtest.AuthKey(adminPassword)),
 			want: http.StatusBadRequest, wantBody: "snapshot-backup role",
 			setup: func(t *testing.T, live *db.DatabaseSqlc) {
-				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial)
+				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial(t))
 			}},
-		{name: "wrong password", dir: driveDir, body: body(backupSerial, dbtest.AuthKey("not-the-password")),
+		{name: "wrong password", dir: driveDir, body: body(backupSerial(t), dbtest.AuthKey("not-the-password")),
 			want: http.StatusForbidden},
-		{name: "raw password", dir: driveDir, body: body(backupSerial, adminPassword),
+		{name: "raw password", dir: driveDir, body: body(backupSerial(t), adminPassword),
 			want: http.StatusUpgradeRequired},
-		{name: "body over 1 KiB", dir: driveDir, body: body(backupSerial, strings.Repeat("a", 2<<10)),
+		{name: "body over 1 KiB", dir: driveDir, body: body(backupSerial(t), strings.Repeat("a", 2<<10)),
 			want: http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,6 +187,7 @@ func TestRestoreSnapshotLibrary_Refusals(t *testing.T) {
 // nothing (#5150): bob was renamed mallory since the backup, so bob's id is
 // another person's.
 func TestRestoreSnapshotLibrary_RefusesMismatchedAccounts(t *testing.T) {
+	t.Parallel()
 	driveDir := t.TempDir()
 	live := libraryQuark(t)
 	snapshot(t, live, driveDir)
@@ -192,7 +195,7 @@ func TestRestoreSnapshotLibrary_RefusesMismatchedAccounts(t *testing.T) {
 	exec(t, live, `UPDATE users SET username = 'mallory' WHERE username = 'bob'`)
 	before := dumpLibraryState(t, live)
 
-	w := restoreLibrary(newRestoreEngine(t, live, driveDir), backupSerial)
+	w := restoreLibrary(newRestoreEngine(t, live, driveDir), backupSerial(t))
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "bob") {
 		t.Errorf("restore = %d %s, want 409 naming bob", w.Code, w.Body.String())
 	}

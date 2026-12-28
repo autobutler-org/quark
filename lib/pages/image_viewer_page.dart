@@ -218,6 +218,14 @@ class ImageViewerPage extends StatefulWidget {
   /// screen. Null leaves Slideshow out of the menu (#4358).
   final void Function(int startIndex)? onSlideshow;
 
+  /// Saves a photo that is not a file on the Quark, as one in a chat message
+  /// (#5836), to this device. Null leaves "Save to device" out.
+  final VoidCallback? onSaveToDevice;
+
+  /// Saves such a photo to the reader's own files. Null leaves "Save to my
+  /// files" out.
+  final VoidCallback? onSaveToFiles;
+
   /// Whether this screen can show a photo's HDR gain map; by default, reads
   /// the browser's media query or the cached mobile display capability
   /// (#4193, #4502).
@@ -283,6 +291,8 @@ class ImageViewerPage extends StatefulWidget {
     this.playVideo = pushVideoPlayer,
     this.onClose,
     this.onSlideshow,
+    this.onSaveToDevice,
+    this.onSaveToFiles,
     this.screenShowsHdr = hdr_layer.screenShowsHdr,
     this.refreshScreenShowsHdr = hdr_layer.refreshScreenShowsHdr,
     this.supportsHdrHeic = hdr_layer.supportsHdrHeic,
@@ -2030,6 +2040,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           ? null
           : () => widget.onSlideshow!(_currentIndex),
       onSaveToPhone: SaveToPhoneController.isAvailable ? _saveToPhone : null,
+      onSaveToDevice: widget.onSaveToDevice,
+      onSaveToFiles: widget.onSaveToFiles,
       // The marks are the account's own, read from the metadata; until it
       // has loaded the entries wait rather than guess (#4487).
       archived: metadata?.archived ?? false,
@@ -2295,6 +2307,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   onToggleFavorite: _toggleFavorite,
                   onRotate: _rotate,
                   onDownload: _download,
+                  onSaveToDevice: widget.onSaveToDevice,
+                  onSaveToFiles: widget.onSaveToFiles,
                   onEdit: canEdit ? _edit : null,
                   onToggleSidebar: _toggleInfo,
                   onShowShortcuts: () => _showShortcutsDialog(context),

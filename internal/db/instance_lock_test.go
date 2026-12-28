@@ -12,6 +12,7 @@ import (
 // TestLockInstanceID: one process holds an instance id at a time, other ids
 // stay free, and releasing it hands it over (#5625).
 func TestLockInstanceID(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	lock := func(id string, wait time.Duration) (*db.InstanceLock, error) {
 		return db.LockInstanceID(t.Context(), db.LockInstanceIDParams{Database: database, InstanceID: id, Wait: wait})

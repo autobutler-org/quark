@@ -5,13 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:quark_icons/quark_icons.dart';
 
-import '../core/quark_menu_label.dart';
 import '../layout/quark_bar_icon_button.dart';
-import '../layout/quark_bar_menu_button.dart';
 import '../core/quark_loader.dart';
 import '../models/chat_attachment_item.dart';
 import '../models/chat_link_preview_item.dart';
 import '../models/chat_permission.dart';
+import '../models/chat_voice_recording_item.dart';
 import '../theme/quark_tokens.dart';
 import 'chat_attachment_tile.dart';
 import 'chat_emoji.dart';
@@ -22,6 +21,10 @@ import 'chat_mentions.dart';
 import 'quark_emoji_suggestions.dart';
 import 'quark_link_preview_card.dart';
 import 'quark_mention_suggestions.dart';
+import 'quark_message_composer/composer_action.dart';
+import 'quark_message_composer/composer_action_button.dart';
+import 'quark_message_composer/voice_record_button.dart';
+import 'quark_message_composer/voice_recording_bar.dart';
 
 /// The field under a message list where a message is written and sent.
 ///
@@ -43,6 +46,23 @@ import 'quark_mention_suggestions.dart';
 /// loader and turns send off while the caller uploads it. With
 /// [onAttachMedia] as well, the attach button opens a menu of the two
 /// sources, File and Photo or video, rather than calling [onAttach] itself.
+///
+/// [onNewPoll] and [onPlanEvent] add a poll button, which opens a menu of
+/// the two where both are set (#5639).
+///
+/// Where the buttons would leave the field narrower than [minFieldWidth], as
+/// on a phone or beside a chat's side panels, all but Send and the
+/// microphone move into one More menu with their names (#5853).
+///
+/// With [onStartRecording] (#5837), a microphone takes Send's place while the
+/// field is empty, there is no [attachment], and the user may attach files. A
+/// tap fires it for a hands-free recording. While [recording] is set, a bar
+/// with the time, the level, Discard ([onDiscardRecording]) and Send
+/// ([onSendRecording]) takes the field's place. On a touch screen a finger
+/// can hold the microphone instead: letting go sends, sliding away discards,
+/// and sliding up carries on hands-free, as does letting go within
+/// [minHold]. On a keyboard, focus goes to Send when recording starts and
+/// back to the field when it ends.
 ///
 /// The field is replaced by a sentence saying why the user can't write, for
 /// two reasons of the channel's own and one of the caller's, first match
@@ -133,10 +153,20 @@ import 'quark_mention_suggestions.dart';
 /// [permissions] is null), `message_composer_attach_file` and
 /// `message_composer_attach_media` on its menu's entries when
 /// [onAttachMedia] is set,
+/// `chat_ask` on the poll button when it opens a menu, and `chat_new_poll`
+/// and `chat_plan_event` on the menu's entries; with [onNewPoll] alone,
+/// `chat_new_poll` on the button,
+/// `message_composer_more` on the More button, whose entries keep the keys
+/// their buttons have where there is room, with `message_composer_attach_file`
+/// for attaching a file,
 /// `message_composer_emoji` on the emoji button,
 /// `message_composer_deliver_later` on the schedule button when
 /// [onScheduleSend] is set (#5499),
 /// `message_composer_send` on the send button,
+/// `message_composer_record` on the microphone,
+/// `message_composer_recording`, `message_composer_record_time`,
+/// `message_composer_record_level` and `message_composer_record_discard` on
+/// the bar shown while recording,
 /// `message_composer_remove_attachment` on the x beside [attachment], whose
 /// `ChatAttachmentTile` keys use its id,
 /// `message_composer_also_channel` on the "Also send to channel" checkbox,
@@ -172,6 +202,8 @@ class QuarkMessageComposer extends StatefulWidget {
     this.mentionLabels = const {},
     this.onAttach,
     this.onAttachMedia,
+    this.onNewPoll,
+    this.onPlanEvent,
     this.alsoToChannel,
     this.onAlsoToChannelChanged,
     this.slowModeUntil,
@@ -187,6 +219,10 @@ class QuarkMessageComposer extends StatefulWidget {
     this.attachmentThumbnailBuilder,
     this.onRemoveAttachment,
     this.isSendingAttachment = false,
+    this.recording,
+    this.onStartRecording,
+    this.onSendRecording,
+    this.onDiscardRecording,
     super.key,
   });
 
@@ -272,6 +308,13 @@ class QuarkMessageComposer extends StatefulWidget {
   /// picks nothing itself.
   final VoidCallback? onAttachMedia;
 
+  /// Called to start a poll. The caller opens the form. Null leaves polls out.
+  final VoidCallback? onNewPoll;
+
+  /// Called to plan an event. The caller opens the form. Null leaves events
+  /// out.
+  final VoidCallback? onPlanEvent;
+
   /// Whether the "Also send to channel" checkbox is ticked. Null, or a null
   /// [onAlsoToChannelChanged], leaves the checkbox out.
   final bool? alsoToChannel;
@@ -330,6 +373,24 @@ class QuarkMessageComposer extends StatefulWidget {
   /// the x and send is off until the caller clears it.
   final bool isSendingAttachment;
 
+  /// The voice message being recorded, shown in place of the field. Null when
+  /// none is.
+  final ChatVoiceRecordingItem? recording;
+
+  /// Called to start recording a voice message. The caller sets [recording]
+  /// once it does. Null leaves the microphone out.
+  final VoidCallback? onStartRecording;
+
+  /// Called to stop recording and send it.
+  final VoidCallback? onSendRecording;
+
+  /// Called to stop recording and throw it away.
+  final VoidCallback? onDiscardRecording;
+
+  /// The shortest recording letting go of the microphone sends. A shorter one
+  /// was a slow tap, so it carries on hands-free as a tap does.
+  static const Duration minHold = Duration(milliseconds: 500);
+
   /// The countdown under the field and the send button's tooltip while slow
   /// mode holds the user back for [remaining], such as "Slow mode is on. You
   /// can send again in 42s." or "... in 4m 05s."
@@ -353,6 +414,10 @@ class QuarkMessageComposer extends StatefulWidget {
   /// touch target.
   static const double fieldHeight = 48;
 
+  /// The narrowest the field gets before the buttons beside it move into the
+  /// More menu: a few words to a line.
+  static const double minFieldWidth = 260;
+
   /// Said when Enter is pressed on a blank message, under the field with key
   /// `message_composer_hint`, and as the turned-off send button's tooltip.
   static const String blankHint = 'Type a message to send';
@@ -373,6 +438,48 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   late final _MentionTextController _text = _MentionTextController()
     ..names = _drawnNames;
   final FocusNode _focus = FocusNode();
+
+  /// Send's focus, which a keyboard is given when a recording starts.
+  final FocusNode _sendFocus = FocusNode();
+
+  /// Whether a finger is holding the microphone.
+  bool _isHeld = false;
+
+  void _startHold() {
+    setState(() => _isHeld = true);
+    widget.onStartRecording?.call();
+  }
+
+  void _endHold() {
+    final recording = widget.recording;
+    setState(() => _isHeld = false);
+    if (recording == null ||
+        recording.isBusy ||
+        recording.elapsed < QuarkMessageComposer.minHold) {
+      return;
+    }
+    widget.onSendRecording?.call();
+  }
+
+  void _cancelHold() {
+    setState(() => _isHeld = false);
+    widget.onDiscardRecording?.call();
+  }
+
+  void _lockHold() => setState(() => _isHeld = false);
+
+  /// Moves a keyboard's focus with what replaced what it was on. A touch
+  /// screen is left alone: focusing the field would open its keyboard.
+  void _followRecording() {
+    if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        (widget.recording == null ? _focus : _sendFocus).requestFocus();
+      }
+    });
+  }
 
   /// Whether Enter was pressed on a blank message; typing anything clears it.
   bool _showBlankHint = false;
@@ -469,6 +576,13 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
       });
     }
     _syncSlowModeTicker();
+    final wasBusy = oldWidget.recording?.isBusy ?? true;
+    final recording = widget.recording;
+    if (recording == null) _isHeld = false;
+    if ((recording == null && oldWidget.recording != null) ||
+        (recording != null && wasBusy && !recording.isBusy)) {
+      _followRecording();
+    }
   }
 
   /// [QuarkMessageComposer.mentionNames], with `everyone` first for a holder
@@ -689,6 +803,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     _household.dispose();
     _text.dispose();
     _focus.dispose();
+    _sendFocus.dispose();
     super.dispose();
   }
 
@@ -859,7 +974,10 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
           final slowMode = slowLeft > Duration.zero
               ? QuarkMessageComposer.slowModeText(slowLeft)
               : null;
-          final sendReason = widget.isSendingAttachment
+          final recording = widget.recording;
+          final sendReason = recording != null
+              ? (recording.isBusy ? 'Getting ready' : null)
+              : widget.isSendingAttachment
               ? 'Sending the file'
               : message.isEmpty && widget.attachment == null
               ? QuarkMessageComposer.blankHint
@@ -923,13 +1041,98 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
             }
           });
 
-          final onAttachMedia = widget.onAttachMedia;
           final alsoToChannel = widget.alsoToChannel;
           final onAlsoToChannelChanged = widget.onAlsoToChannelChanged;
           final canAttach =
               widget.onAttach != null &&
               (permissions == null ||
                   permissions.contains(ChatPermission.attachFiles));
+          final canRecord =
+              widget.onStartRecording != null &&
+              message.isEmpty &&
+              attachment == null &&
+              slowMode == null &&
+              (permissions == null ||
+                  permissions.contains(ChatPermission.attachFiles));
+          final onNewPoll = widget.onNewPoll;
+          final onPlanEvent = widget.onPlanEvent;
+          final attachChoices = [
+            if (canAttach) ...[
+              ComposerAction(
+                id: 'message_composer_attach_file',
+                icon: QuarkIcons.insert_drive_file_outlined,
+                label: 'File',
+                onPressed: widget.onAttach,
+              ),
+              if (widget.onAttachMedia != null)
+                ComposerAction(
+                  id: 'message_composer_attach_media',
+                  icon: QuarkIcons.photo_library,
+                  label: 'Photo or video',
+                  onPressed: widget.onAttachMedia,
+                ),
+            ],
+          ];
+          final askChoices = [
+            if (onNewPoll != null)
+              ComposerAction(
+                id: 'chat_new_poll',
+                icon: QuarkIcons.poll,
+                label: 'Poll',
+                tooltip: 'New poll',
+                onPressed: onNewPoll,
+              ),
+            if (onPlanEvent != null)
+              ComposerAction(
+                id: 'chat_plan_event',
+                icon: QuarkIcons.calendar_today_outlined,
+                label: 'Event',
+                tooltip: 'New event',
+                onPressed: onPlanEvent,
+              ),
+          ];
+          final emoji = ComposerAction(
+            id: 'message_composer_emoji',
+            icon: QuarkIcons.add_reaction_outlined,
+            label: 'Emoji',
+            onPressed: _openEmojiPicker,
+          );
+          final deliverLater = widget.onScheduleSend == null
+              ? null
+              : ComposerAction(
+                  id: 'message_composer_deliver_later',
+                  icon: QuarkIcons.schedule_rounded,
+                  label: 'Deliver later',
+                  tooltip: scheduleReason,
+                  onPressed: scheduleReason == null ? _scheduleSend : null,
+                );
+          final roomy = [
+            if (askChoices.length > 1)
+              ComposerAction(
+                id: 'chat_ask',
+                icon: QuarkIcons.poll,
+                label: 'New poll or event',
+                choices: askChoices,
+              )
+            else
+              ...askChoices,
+            if (canAttach)
+              ComposerAction(
+                id: 'message_composer_attach',
+                icon: QuarkIcons.attach_file,
+                label: 'Attach',
+                onPressed: widget.onAttach,
+                choices: attachChoices.length > 1 ? attachChoices : const [],
+              ),
+            emoji,
+          ];
+          final more = ComposerAction(
+            id: 'message_composer_more',
+            icon: QuarkIcons.add,
+            label: 'More',
+            choices: [...attachChoices, emoji, ...askChoices, ?deliverLater],
+          );
+          final buttonCount = roomy.length + (deliverLater == null ? 0 : 1);
           // A tap outside a field closes the keyboard (#4051). The send
           // button, the attach button and a mention are part of the field,
           // so tapping one does not close it only for [_send] to reopen it.
@@ -994,210 +1197,226 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                               'message_composer_remove_attachment',
                             ),
                             icon: QuarkIcons.close,
-                            tooltip: 'Remove file',
+                            tooltip: attachment.voice == null
+                                ? 'Remove file'
+                                : 'Discard the recording',
                             onPressed: onRemoveAttachment,
                           ),
                       ],
                     ),
                   ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (canAttach)
-                      if (onAttachMedia == null)
-                        QuarkBarIconButton(
-                          key: const ValueKey('message_composer_attach'),
-                          icon: QuarkIcons.attach_file,
-                          tooltip: 'Attach',
-                          onPressed: widget.onAttach,
-                        )
-                      else
-                        QuarkBarMenuButton(
-                          buttonKey: const ValueKey('message_composer_attach'),
-                          icon: QuarkIcons.attach_file,
-                          tooltip: 'Attach',
-                          menuChildren: [
-                            MenuItemButton(
-                              key: const ValueKey(
-                                'message_composer_attach_file',
-                              ),
-                              onPressed: widget.onAttach,
-                              child: quarkMenuLabel(
-                                leading: const Icon(
-                                  QuarkIcons.insert_drive_file_outlined,
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Every button is one touch target wide, Send included.
+                    final isTight =
+                        buttonCount > 1 &&
+                        constraints.maxWidth -
+                                (buttonCount + 1) *
+                                    QuarkMessageComposer.fieldHeight -
+                                2 * tokens.spacingSm <
+                            QuarkMessageComposer.minFieldWidth;
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (recording != null)
+                          Expanded(
+                            child: VoiceRecordingBar(
+                              recording: recording,
+                              isHeld: _isHeld,
+                              onDiscard: widget.onDiscardRecording,
+                            ),
+                          )
+                        else ...[
+                          for (final action in isTight ? [more] : roomy)
+                            ComposerActionButton(action: action),
+                          SizedBox(width: tokens.spacingSm),
+                          Expanded(
+                            // Keeps the keyboard up when the buttons around the
+                            // field change.
+                            key: const ValueKey('message_composer_field_slot'),
+                            child: CallbackShortcuts(
+                              bindings: {
+                                if (hasSuggestions) ...{
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.arrowDown,
+                                  ): () =>
+                                      setState(() => _highlight++),
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.arrowUp,
+                                  ): () =>
+                                      setState(() => _highlight--),
+                                  const SingleActivator(LogicalKeyboardKey.tab):
+                                      pick,
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.escape,
+                                  ): dismissSuggestions,
+                                },
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyB,
+                                  control: !apple,
+                                  meta: apple,
+                                ): () =>
+                                    _wrapSelection('**'),
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyI,
+                                  control: !apple,
+                                  meta: apple,
+                                ): () =>
+                                    _wrapSelection('*'),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.enter,
+                                  shift: true,
+                                ): () =>
+                                    onEnterKey(shift: true),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.numpadEnter,
+                                  shift: true,
+                                ): () =>
+                                    onEnterKey(shift: true),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.enter,
+                                ): () =>
+                                    onEnterKey(shift: false),
+                                const SingleActivator(
+                                  LogicalKeyboardKey.numpadEnter,
+                                ): () =>
+                                    onEnterKey(shift: false),
+                              },
+                              child: TextField(
+                                key: const ValueKey('message_composer_field'),
+                                controller: _text,
+                                focusNode: _focus,
+                                minLines: 1,
+                                maxLines: widget.maxLines,
+                                keyboardType: TextInputType.multiline,
+                                // Send's default drops focus. The caret stays so the
+                                // next message can be typed.
+                                onEditingComplete: () => _focus.requestFocus(),
+                                onSubmitted: (_) => onEnterKey(
+                                  shift:
+                                      HardwareKeyboard.instance.isShiftPressed,
                                 ),
-                                label: const Text('File'),
+                                textInputAction: TextInputAction.send,
+                                style: const TextStyle(fontSize: 16),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  constraints: const BoxConstraints(
+                                    minHeight: QuarkMessageComposer.fieldHeight,
+                                  ),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: tokens.spacingMd,
+                                    vertical: tokens.spacingSm,
+                                  ),
+                                  border: round(inputTheme.border),
+                                  enabledBorder: round(
+                                    inputTheme.enabledBorder,
+                                  ),
+                                  disabledBorder: round(
+                                    inputTheme.disabledBorder,
+                                  ),
+                                  focusedBorder: round(
+                                    inputTheme.focusedBorder,
+                                  ),
+                                  errorBorder: round(inputTheme.errorBorder),
+                                  focusedErrorBorder: round(
+                                    inputTheme.focusedErrorBorder,
+                                  ),
+                                  hintText: widget.hintText,
+                                  helper: _showBlankHint
+                                      ? const Text(
+                                          QuarkMessageComposer.blankHint,
+                                          key: ValueKey(
+                                            'message_composer_hint',
+                                          ),
+                                        )
+                                      : slowMode != null
+                                      ? Text(
+                                          slowMode,
+                                          key: const ValueKey(
+                                            'message_composer_slow_mode',
+                                          ),
+                                        )
+                                      : null,
+                                  error: over
+                                      ? Text(
+                                          QuarkMessageComposer.overLimitText(
+                                            overBy,
+                                          ),
+                                          key: const ValueKey(
+                                            'message_composer_too_long',
+                                          ),
+                                        )
+                                      : null,
+                                  counter: counter == null
+                                      ? null
+                                      : Text(
+                                          counter,
+                                          key: const ValueKey(
+                                            'message_composer_counter',
+                                          ),
+                                        ),
+                                ),
                               ),
                             ),
-                            MenuItemButton(
-                              key: const ValueKey(
-                                'message_composer_attach_media',
-                              ),
-                              onPressed: onAttachMedia,
-                              child: quarkMenuLabel(
-                                leading: const Icon(QuarkIcons.photo_library),
-                                label: const Text('Photo or video'),
-                              ),
-                            ),
-                          ],
-                        ),
-                    QuarkBarIconButton(
-                      key: const ValueKey('message_composer_emoji'),
-                      icon: QuarkIcons.add_reaction_outlined,
-                      tooltip: 'Emoji',
-                      onPressed: _openEmojiPicker,
-                    ),
-                    SizedBox(width: tokens.spacingSm),
-                    Expanded(
-                      child: CallbackShortcuts(
-                        bindings: {
-                          if (hasSuggestions) ...{
-                            const SingleActivator(
-                              LogicalKeyboardKey.arrowDown,
-                            ): () =>
-                                setState(() => _highlight++),
-                            const SingleActivator(
-                              LogicalKeyboardKey.arrowUp,
-                            ): () =>
-                                setState(() => _highlight--),
-                            const SingleActivator(LogicalKeyboardKey.tab): pick,
-                            const SingleActivator(LogicalKeyboardKey.escape):
-                                dismissSuggestions,
-                          },
-                          SingleActivator(
-                            LogicalKeyboardKey.keyB,
-                            control: !apple,
-                            meta: apple,
-                          ): () =>
-                              _wrapSelection('**'),
-                          SingleActivator(
-                            LogicalKeyboardKey.keyI,
-                            control: !apple,
-                            meta: apple,
-                          ): () =>
-                              _wrapSelection('*'),
-                          const SingleActivator(
-                            LogicalKeyboardKey.enter,
-                            shift: true,
-                          ): () =>
-                              onEnterKey(shift: true),
-                          const SingleActivator(
-                            LogicalKeyboardKey.numpadEnter,
-                            shift: true,
-                          ): () =>
-                              onEnterKey(shift: true),
-                          const SingleActivator(LogicalKeyboardKey.enter): () =>
-                              onEnterKey(shift: false),
-                          const SingleActivator(
-                            LogicalKeyboardKey.numpadEnter,
-                          ): () =>
-                              onEnterKey(shift: false),
-                        },
-                        child: TextField(
-                          key: const ValueKey('message_composer_field'),
-                          controller: _text,
-                          focusNode: _focus,
-                          minLines: 1,
-                          maxLines: widget.maxLines,
-                          keyboardType: TextInputType.multiline,
-                          // Send's default drops focus. The caret stays so the
-                          // next message can be typed.
-                          onEditingComplete: () => _focus.requestFocus(),
-                          onSubmitted: (_) => onEnterKey(
-                            shift: HardwareKeyboard.instance.isShiftPressed,
                           ),
-                          textInputAction: TextInputAction.send,
-                          style: const TextStyle(fontSize: 16),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            constraints: const BoxConstraints(
-                              minHeight: QuarkMessageComposer.fieldHeight,
-                            ),
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: tokens.spacingMd,
-                              vertical: tokens.spacingSm,
-                            ),
-                            border: round(inputTheme.border),
-                            enabledBorder: round(inputTheme.enabledBorder),
-                            disabledBorder: round(inputTheme.disabledBorder),
-                            focusedBorder: round(inputTheme.focusedBorder),
-                            errorBorder: round(inputTheme.errorBorder),
-                            focusedErrorBorder: round(
-                              inputTheme.focusedErrorBorder,
-                            ),
-                            hintText: widget.hintText,
-                            helper: _showBlankHint
-                                ? const Text(
-                                    QuarkMessageComposer.blankHint,
-                                    key: ValueKey('message_composer_hint'),
-                                  )
-                                : slowMode != null
-                                ? Text(
-                                    slowMode,
-                                    key: const ValueKey(
-                                      'message_composer_slow_mode',
+                          if (deliverLater != null && !isTight) ...[
+                            SizedBox(width: tokens.spacingXs),
+                            ComposerActionButton(action: deliverLater),
+                            SizedBox(width: tokens.spacingXs),
+                          ] else
+                            SizedBox(width: tokens.spacingSm),
+                        ],
+                        // One place for both buttons: the microphone has to stay
+                        // mounted while a finger holds it and the bar comes in.
+                        KeyedSubtree(
+                          key: const ValueKey('message_composer_trailing'),
+                          child: (recording == null ? canRecord : _isHeld)
+                              ? VoiceRecordButton(
+                                  size: QuarkMessageComposer.fieldHeight,
+                                  onTap: widget.onStartRecording!,
+                                  onHoldStart: _startHold,
+                                  onHoldEnd: _endHold,
+                                  onHoldCancel: _cancelHold,
+                                  onHoldLock: _lockHold,
+                                )
+                              : IconButton.filled(
+                                  key: const ValueKey('message_composer_send'),
+                                  focusNode: _sendFocus,
+                                  tooltip: sendReason ?? 'Send',
+                                  icon: const Icon(QuarkIcons.send_rounded),
+                                  // The theme's icon color overrode the filled button's
+                                  // own, a slate glyph on the accent at 1.4:1 in dark mode,
+                                  // so the glyph is the accent's foreground. Material's
+                                  // disabled fill, the text color at 12%, all but vanished
+                                  // on a dark page, and the composer is empty most of the
+                                  // time: disabled, it is an input outlined in
+                                  // [QuarkTokens.outline] with a muted glyph, unlike the
+                                  // filled button but 3:1 (#3257).
+                                  style: ButtonStyle(
+                                    fixedSize: const WidgetStatePropertyAll(
+                                      Size.square(
+                                        QuarkMessageComposer.fieldHeight,
+                                      ),
                                     ),
-                                  )
-                                : null,
-                            error: over
-                                ? Text(
-                                    QuarkMessageComposer.overLimitText(overBy),
-                                    key: const ValueKey(
-                                      'message_composer_too_long',
+                                    backgroundColor: disabledOr(tokens.input),
+                                    foregroundColor: disabledOr(
+                                      tokens.mutedForeground,
+                                      tokens.primaryForeground,
                                     ),
-                                  )
-                                : null,
-                            counter: counter == null
-                                ? null
-                                : Text(
-                                    counter,
-                                    key: const ValueKey(
-                                      'message_composer_counter',
+                                    side: disabledOr(
+                                      BorderSide(color: tokens.outline),
                                     ),
                                   ),
-                          ),
+                                  onPressed: sendReason != null
+                                      ? null
+                                      : recording == null
+                                      ? _send
+                                      : widget.onSendRecording,
+                                ),
                         ),
-                      ),
-                    ),
-                    if (widget.onScheduleSend != null) ...[
-                      SizedBox(width: tokens.spacingXs),
-                      QuarkBarIconButton(
-                        key: const ValueKey('message_composer_deliver_later'),
-                        icon: QuarkIcons.schedule_rounded,
-                        tooltip: scheduleReason ?? 'Deliver later',
-                        onPressed: scheduleReason == null
-                            ? _scheduleSend
-                            : null,
-                      ),
-                      SizedBox(width: tokens.spacingXs),
-                    ] else
-                      SizedBox(width: tokens.spacingSm),
-                    IconButton.filled(
-                      key: const ValueKey('message_composer_send'),
-                      tooltip: sendReason ?? 'Send',
-                      icon: const Icon(QuarkIcons.send_rounded),
-                      // The theme's icon color overrode the filled button's
-                      // own, a slate glyph on the accent at 1.4:1 in dark mode,
-                      // so the glyph is the accent's foreground. Material's
-                      // disabled fill, the text color at 12%, all but vanished
-                      // on a dark page, and the composer is empty most of the
-                      // time: disabled, it is an input outlined in
-                      // [QuarkTokens.outline] with a muted glyph, unlike the
-                      // filled button but 3:1 (#3257).
-                      style: ButtonStyle(
-                        fixedSize: const WidgetStatePropertyAll(
-                          Size.square(QuarkMessageComposer.fieldHeight),
-                        ),
-                        backgroundColor: disabledOr(tokens.input),
-                        foregroundColor: disabledOr(
-                          tokens.mutedForeground,
-                          tokens.primaryForeground,
-                        ),
-                        side: disabledOr(BorderSide(color: tokens.outline)),
-                      ),
-                      onPressed: sendReason == null ? _send : null,
-                    ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
                 if (alsoToChannel != null && onAlsoToChannelChanged != null)
                   CheckboxListTile(

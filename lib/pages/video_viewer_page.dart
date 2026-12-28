@@ -15,17 +15,23 @@ import 'package:quark/controllers/up_next_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/controllers/video_edit_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/models/up_next_episode.dart';
+import 'package:quark/models/video_session.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
+import 'package:quark/services/picture_in_picture.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/media_autoplay.dart';
 import 'package:quark/utils/video_frame_capture.dart';
 import 'package:quark/widgets/video_viewer/fullscreen_video_page.dart';
 import 'package:quark/widgets/video_viewer/inline_video_player.dart';
 import 'package:quark/widgets/video_viewer/convert_video.dart';
+import 'package:go_router/go_router.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:video_player/video_player.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -130,8 +136,10 @@ class VideoViewerPage extends StatefulWidget {
 }
 
 class _VideoViewerPageState extends State<VideoViewerPage> {
-  VideoPlayerController? _controller;
-  LocalMediaProxy? _proxy;
+  // The player and what goes with it, until this page closes or leaves it to
+  // the small window (#5840).
+  VideoSession? _session;
+  VideoPlayerController? get _controller => _session?.player;
   // Resume position and watched state; null when the URL names no file.
   VideoPlaybackController? _playback;
   // The subtitle files beside the video; null when the URL names no file.
@@ -149,12 +157,13 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   // The full-screen route while it is open, closed before the next episode.
   Route<void>? _fullscreen;
   bool _loading = true;
+  // Whether the video is at the place it was left at, so that the small
+  // window can take over.
+  bool _canShrink = false;
   String? _errorMessage;
   bool _isUnsupportedFormat = false;
   bool _downloading = false;
   bool _savingFrame = false;
-  // The RepaintBoundary around the video, which Save frame captures.
-  final _frameKey = GlobalKey();
   // How far a swipe down has pulled the video, for the bar to fade with.
   final _pull = ValueNotifier<PhotoPull>(photoAtRest);
   bool _trimMode = false;
@@ -235,8 +244,6 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       return;
     }
     final failure = _playbackFailure(opened: opened);
-    if (identical(_controller, controller)) _controller = null;
-    if (identical(_proxy, proxy)) _proxy = null;
     // The player goes, and with it any pull under way.
     _pull.value = photoAtRest;
     setState(() {
@@ -248,18 +255,55 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     await proxy?.close();
   }
 
-  /// Replaces the player when a decode error arrives after it was shown.
-  void _watchForDecodeError(VideoPlayerController controller) {
-    controller.addListener(() {
-      if (!mounted || _errorMessage != null || _controller != controller) {
-        return;
-      }
-      if (!controller.value.hasError) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _controller != controller) return;
-        _failPlayback(opened: true, controller: controller, proxy: _proxy);
-      });
+  /// Shows [session], and follows its player for as long as this page has it.
+  void _show(VideoSession session) {
+    setState(() {
+      _session = session;
+      _loading = false;
     });
+    _passOnEdits();
+    session.player.addListener(_onPlayer);
+    VideoWindowController.instance.own(session);
+    // It may have failed in the small window.
+    _onPlayer();
+  }
+
+  /// Gives up the player, for the caller to pass on or dispose.
+  VideoSession? _letGo() {
+    final session = _session;
+    if (session == null) return null;
+    session.player.removeListener(_onPlayer);
+    VideoWindowController.instance.disown(session);
+    _session = null;
+    return session;
+  }
+
+  /// Replaces the player when a decode error arrives after it was shown, and
+  /// plays the next episode when its countdown is out.
+  void _onPlayer() {
+    final session = _session;
+    if (session == null) return;
+    final value = session.player.value;
+    if (value.isPlaying) VideoWindowController.instance.own(session);
+    if (value.hasError && _errorMessage == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _session != session) return;
+        _failSession();
+      });
+      return;
+    }
+    if (_upNext?.countdownLeft(value.position, value.duration) ==
+        Duration.zero) {
+      _playNext();
+    }
+  }
+
+  /// Drops the player shown and says why this file will not play. The place
+  /// goes on being this page's, for the watched mark.
+  Future<void> _failSession() async {
+    final session = _letGo();
+    await _failPlayback(opened: true);
+    await session?.disposePlayer();
   }
 
   bool _canTrim(VideoPlayerController? controller) {
@@ -284,14 +328,17 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     super.initState();
     final params = widget.url.queryParameters;
     final relPath = params['filePath'] ?? '';
+    final held = VideoWindowController.instance.claim(_sessionId);
     if (relPath.isNotEmpty && !widget.readOnly) {
-      _playback = VideoPlaybackController(
-        relPath: relPath,
-        serial: params['serial'],
-        load: widget.loadPlayback,
-        save: widget.savePlayback,
-        setWatched: widget.setPlaybackWatched,
-      );
+      _playback =
+          held?.playback ??
+          VideoPlaybackController(
+            relPath: relPath,
+            serial: params['serial'],
+            load: widget.loadPlayback,
+            save: widget.savePlayback,
+            setWatched: widget.setPlaybackWatched,
+          );
       _subtitles = widget.createSubtitles(relPath, params['serial'])..load();
       _chapters = VideoChaptersController(
         relPath: relPath,
@@ -318,7 +365,27 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
             ..addListener(_onVideoEditChanged)
             ..load();
     }
-    _initializePlayer();
+    if (held == null) {
+      _initializePlayer();
+      return;
+    }
+    // The small window shows the picture for the rest of this frame.
+    _session = held;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _show(held);
+      setState(() => _canShrink = true);
+    });
+  }
+
+  /// Which video this is, for the small window to be taken back by a page
+  /// opened on the same one.
+  Object get _sessionId {
+    final params = widget.url.queryParameters;
+    final relPath = params['filePath'] ?? '';
+    return relPath.isEmpty || widget.readOnly
+        ? widget.url
+        : (relPath, params['serial'] ?? '');
   }
 
   Uri _effectiveMediaUrl() {
@@ -332,23 +399,24 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     if (!mounted) return;
     _mediaReloads++;
     _pull.value = photoAtRest;
-    final oldController = _controller;
-    final oldProxy = _proxy;
-    _controller = null;
-    _proxy = null;
-    await oldController?.dispose();
-    await oldProxy?.close();
+    await _letGo()?.disposePlayer();
     if (!mounted) return;
     await _initializePlayer();
   }
 
+  /// The windows the video plays in show it edited too.
+  void _passOnEdits() =>
+      _session?.edits = _videoEdit?.displayedEdits ?? VideoPlaybackEdits.none;
+
   void _onVideoEditChanged() {
+    _passOnEdits();
     if (mounted) setState(() {});
   }
 
   Future<void> _initializePlayer() async {
     setState(() {
       _loading = true;
+      _canShrink = false;
       _errorMessage = null;
       _isUnsupportedFormat = false;
     });
@@ -366,6 +434,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       controller = VideoPlayerController.networkUrl(
         proxy?.localUrl ?? mediaUrl,
         formatHint: _formatHintFromFileName(widget.name),
+        videoPlayerOptions: pictureInPictureOptions,
       );
       await controller.initialize();
     } catch (e) {
@@ -401,25 +470,16 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       return;
     }
 
-    setState(() {
-      _controller = controller;
-      _proxy = proxy;
-      _loading = false;
-    });
-    _watchForDecodeError(controller);
-    final upNext = _upNext;
-    if (upNext != null) {
-      final player = controller;
-      player.addListener(() {
-        final value = player.value;
-        if (upNext.countdownLeft(value.position, value.duration) ==
-            Duration.zero) {
-          _playNext();
-        }
-      });
-    }
-
     final playback = _playback;
+    final session = VideoSession(
+      id: _sessionId,
+      name: widget.name,
+      player: controller,
+      playback: playback,
+      release: proxy?.close,
+    );
+    _show(session);
+
     if (playback != null) {
       // Bounded: a slow or failing Quark must not hold up playback.
       final resumeAt = await playback.load().timeout(
@@ -432,16 +492,9 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
         await controller.seekTo(resumeAt);
         if (!mounted) return;
       }
-      final player = controller;
-      player.addListener(() {
-        final value = player.value;
-        playback.report(
-          value.position,
-          value.duration,
-          isPlaying: value.isPlaying,
-        );
-      });
+      session.startSavingPlace();
     }
+    setState(() => _canShrink = true);
 
     // Autoplay only when the browser will allow it. A tab opened straight
     // onto a video's URL has no user gesture behind it, and the browser
@@ -477,17 +530,19 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   void dispose() {
     // The listener has kept the last position current; save it before the
     // player goes. The request outlives the page, its reply is dropped.
-    _playback?.flush();
-    _playback?.dispose();
+    final session = _session;
+    if (session != null) {
+      session.player.removeListener(_onPlayer);
+      VideoWindowController.instance.close(session);
+    } else {
+      _playback?.flush();
+      _playback?.dispose();
+    }
     _subtitles?.dispose();
     _chapters?.dispose();
     _upNext?.dispose();
     _videoEdit?.removeListener(_onVideoEditChanged);
     _videoEdit?.dispose();
-    _controller?.dispose();
-    _controller = null;
-    _proxy?.close();
-    _proxy = null;
     // The job goes on without the viewer; its toast is the app's.
     _trim.dispose();
     _pull.dispose();
@@ -502,6 +557,28 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   void _close() {
     final onClose = widget.onClose;
     onClose != null ? onClose() : Navigator.of(context).maybePop();
+  }
+
+  /// Goes back to where the video was opened from, and leaves it playing in
+  /// the small window (#5840).
+  void _shrink() {
+    final session = _session;
+    if (session == null) return;
+    final router = GoRouter.of(context);
+    final params = widget.url.queryParameters;
+    _letGo();
+    // It goes on saving the place.
+    setState(() => _playback = null);
+    session.expand = () => openFilePage(
+      router,
+      AppRoutes.viewFilePath(
+        params['filePath']!,
+        serial: params['serial'],
+        from: router.state.uri.toString(),
+      ),
+    );
+    VideoWindowController.instance.shrink(session);
+    _close();
   }
 
   Future<void> _openFullscreen() async {
@@ -729,7 +806,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     try {
       // The frame is grabbed here, from the player, and uploaded like any
       // other new file beside the video: the Quark decodes no video (#2380).
-      final bytes = await captureVideoFrame(controller, _frameKey);
+      final bytes = await captureVideoFrame(controller, _session!.pictureKey);
       final name = videoFrameFileName(widget.name, position);
       final landed = await FilesService.uploadBytes(
         parentPath(relPath),
@@ -802,7 +879,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
         ? const SizedBox.shrink()
         : InlineVideoPlayer(
             controller: controller,
-            frameKey: _frameKey,
+            frameKey: _session?.pictureKey,
             onToggleFullscreen: _openFullscreen,
             trimMode: _trimMode,
             trimStart: _trimStart,
@@ -820,6 +897,10 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
             onCropChanged: videoEdit?.setCrop,
             onSwipeDown: onSwipeDown,
             pull: _pull,
+            onSmallWindow:
+                _canShrink && !_trimMode && !isEditingVideo && _playback != null
+                ? _shrink
+                : null,
           );
 
     return PopScope(

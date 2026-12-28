@@ -28,6 +28,7 @@ func newSlidesFixture(t *testing.T) (string, vfs.Registry) {
 }
 
 func TestPreviewSlidesStopsWhenCanceled(t *testing.T) {
+	t.Parallel()
 	_, registry := newSlidesFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -40,6 +41,7 @@ func TestPreviewSlidesStopsWhenCanceled(t *testing.T) {
 }
 
 func TestOpenDocumentPartServesPptxMediaOnly(t *testing.T) {
+	t.Parallel()
 	_, registry := newSlidesFixture(t)
 	for _, part := range []string{"ppt/slides/slide1.xml", "ppt/media/../presentation.xml", "word/media/image1.png", "ppt/media/"} {
 		var notFound *files.NotFoundError
@@ -52,6 +54,7 @@ func TestOpenDocumentPartServesPptxMediaOnly(t *testing.T) {
 }
 
 func TestPreviewSlidesOdpNamesPicturesInPlaceAndRefusesEncrypted(t *testing.T) {
+	t.Parallel()
 	root, registry := newSlidesFixture(t)
 	var out bytes.Buffer
 	result, err := files.PreviewSlides(files.PreviewSlidesParams{
@@ -108,6 +111,7 @@ func TestPreviewSlidesOdpNamesPicturesInPlaceAndRefusesEncrypted(t *testing.T) {
 }
 
 func TestPreviewSlidesSkipsAPictureTooLarge(t *testing.T) {
+	t.Parallel()
 	root, registry := newSlidesFixture(t)
 	// Swap the picture for one that declares more than the picture limit.
 	body, err := os.ReadFile(filepath.Join(root, "talk.pptx"))

@@ -16,6 +16,7 @@ import (
 // only those words, from a repository nothing can write to, and its files
 // and database dump stream out without a lock or a temp copy.
 func TestExecResticReader_ReadsAReadOnlyRepositoryWithRestic(t *testing.T) {
+	t.Parallel()
 	bin := testkit.LookTool(t, "restic", "make setup/test-tools")
 	if bin == "" {
 		t.Skip("restic not on PATH; skipping the real-binary Backup Key test")

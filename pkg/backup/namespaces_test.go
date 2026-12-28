@@ -78,13 +78,14 @@ func (f *brokenFile) Read(p []byte) (int, error) {
 }
 
 func TestSnapshotBackup_BetweenMemNamespaces(t *testing.T) {
+	t.Parallel()
 	internal := memWith(t, "", map[string]string{"photos/a.jpg": "photo-a"})
 	usb := memWith(t, "USB-1", map[string]string{"docs/b.txt": "doc-b"})
-	target := vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP"))
-	job := newJob("BACKUP")
+	target := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
+	job := newJob(targetSerial(t))
 
 	err := SnapshotBackup(t.Context(), SnapshotBackupParams{
-		TargetDeviceSerial: "BACKUP",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 	}, []SourceDevice{
 		{Name: "Internal", Files: internal},
@@ -103,8 +104,8 @@ func TestSnapshotBackup_BetweenMemNamespaces(t *testing.T) {
 
 	result, err := VerifyBackup(VerifyBackupParams{
 		Ctx:          t.Context(),
-		Registry:     memNamespaces(t, map[string]vfs.VFS{"": internal, "BACKUP": target}),
-		DeviceSerial: "BACKUP",
+		Registry:     memNamespaces(t, map[string]vfs.VFS{"": internal, targetSerial(t): target}),
+		DeviceSerial: targetSerial(t),
 		Full:         true,
 	})
 	if err != nil {
@@ -116,12 +117,13 @@ func TestSnapshotBackup_BetweenMemNamespaces(t *testing.T) {
 }
 
 func TestSnapshotBackup_InterruptedCopyLeavesNoSnapshot(t *testing.T) {
+	t.Parallel()
 	src := brokenVFS{memWith(t, "USB-1", map[string]string{"big.bin": "0123456789"})}
 	target := makeTarget(t)
-	job := newJob("BACKUP")
+	job := newJob(targetSerial(t))
 
 	err := SnapshotBackup(t.Context(), SnapshotBackupParams{
-		TargetDeviceSerial: "BACKUP",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                job,
 	}, []SourceDevice{{Name: "Stick", Serial: "USB-1", Files: src}}, target.VFS)
 	if err == nil {
@@ -137,6 +139,7 @@ func TestSnapshotBackup_InterruptedCopyLeavesNoSnapshot(t *testing.T) {
 }
 
 func TestVerifyBackup_UnattachedDeviceIsNotFound(t *testing.T) {
+	t.Parallel()
 	_, err := VerifyBackup(VerifyBackupParams{
 		Ctx:          t.Context(),
 		Registry:     memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace(""))}),
@@ -149,6 +152,7 @@ func TestVerifyBackup_UnattachedDeviceIsNotFound(t *testing.T) {
 }
 
 func TestStartSnapshotBackup_UnattachedTargetIsNotManaged(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-001"
 	ctx := t.Context()
 	queries := newRolesQueries(t)

@@ -131,6 +131,18 @@ void main() {
   });
 
   // #4930: a voice memo is named with the date and time it was recorded.
+  test('voiceMessagesName has one date for one day (#5839)', () {
+    final first = DateTime(2026, 12, 12, 9);
+    expect(
+      voiceMessagesName(first, DateTime(2026, 12, 14)),
+      'Voice messages 2026-12-12 to 2026-12-14.m4a',
+    );
+    expect(
+      voiceMessagesName(first, DateTime(2026, 12, 12, 23)),
+      'Voice messages 2026-12-12.m4a',
+    );
+  });
+
   group('voiceMemoName', () {
     test('names the memo with the date and time, padded', () {
       expect(

@@ -46,6 +46,7 @@ func (f fixture) postAttachments(as string, channelID int64, ciphertext []byte, 
 // message's attachment, retrying a deleted tombstone, deleting without DataDir,
 // and binding another user's upload.
 func TestPostMessageBindsAttachments(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	dir := t.TempDir()

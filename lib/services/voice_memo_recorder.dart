@@ -22,7 +22,7 @@ class VoiceMemoTake {
 /// Records one voice memo at a time from the microphone (#4930), with the
 /// `record` plugin.
 ///
-/// On iOS and Android the memo is AAC in an `.m4a`, written to a temporary
+/// In an app the memo is AAC in an `.m4a`, written to a temporary
 /// file and uploaded from it a piece at a time. On the web it is WAV, mono at
 /// 16 kHz: record_web's own encoder writes a 44-byte header and 16-bit PCM,
 /// which the Quark's trim job cuts by its samples. A browser's native
@@ -37,7 +37,7 @@ class VoiceMemoRecorder {
 
   final AudioRecorder _recorder;
 
-  /// Whether this platform records voice memos: iOS, Android and the web.
+  /// Whether this platform records voice memos: every one but Linux.
   static bool get isSupported => platform.voiceMemoSupported;
 
   /// The extension a memo is saved with, without the dot: `m4a` or `wav`.

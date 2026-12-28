@@ -606,6 +606,11 @@ abstract final class Errors {
       "This video won't play here. It may be damaged, or in a format this "
       "browser can't play.";
 
+  /// The browser or the phone would not open its picture-in-picture window
+  /// (#5841).
+  static const String pictureInPictureRefused =
+      "Couldn't open picture-in-picture. Play the video and try again.";
+
   /// Why the video inside a motion photo will not play, under the photo's
   /// badge (#3502). [reason] is the Quark's code for a video it could not
   /// read; null is a video the Quark read and this device's player refused.
@@ -1742,12 +1747,46 @@ abstract final class Errors {
       ? "Quark can't hear you yet. To record, allow the microphone for this "
             'page: click the microphone or lock symbol next to the web '
             'address, choose Allow, then try again.'
-      : "Quark can't hear you yet. To record, open your phone's Settings, "
-            'find Quark, turn on Microphone, then come back and try again.';
+      : "Quark can't hear you yet. To record, open Settings on this "
+            'device, turn on the microphone for Quark, then come back and '
+            'try again.';
 
   /// A voice memo stopped with nothing in it, so there is nothing to save.
   static const String voiceMemoEmpty =
       'Nothing was recorded, so there is nothing to save. Try again.';
+
+  /// [microphoneDenied] for a voice message in chat (#5837), which records on
+  /// a computer too, where there is nothing to press but the microphone.
+  static String voiceMessageMicrophoneDenied({required bool web}) => web
+      ? "Quark can't hear you yet. To record, allow the microphone for this "
+            'page: click the microphone or lock symbol next to the web '
+            'address, choose Allow, then press the microphone again.'
+      : "Quark can't hear you yet. To record, open Settings on this "
+            'device, turn on the microphone for Quark, then press the '
+            'microphone again.';
+
+  /// Voice messages that wouldn't download or open and were passed over while
+  /// playing one after another (#5838). Short: a phone's player bar has little
+  /// room.
+  static String voiceMessagesSkipped(int count) =>
+      count == 1 ? 'Skipped a message' : 'Skipped $count messages';
+
+  /// A voice message stopped with nothing in it.
+  static const String voiceMessageEmpty =
+      'Nothing was recorded, so there is nothing to send. Try again.';
+
+  /// None of the voice messages picked could go into one file (#5839).
+  static const String voiceMessagesNoneJoined =
+      'None of these voice messages can be joined into one file. Save them '
+      'from their own menus.';
+
+  /// What saving [total] voice messages as one file came to, when only
+  /// [saved] of them could be joined (#5839).
+  static String voiceMessagesLeftOut({required int saved, required int total}) {
+    final left = total - saved;
+    return 'Saved $saved of $total. '
+        '${left == 1 ? '1 was recorded in another format. Save it from its own menu.' : '$left were recorded in another format. Save those from their own menus.'}';
+  }
 
   /// A PowerPoint file the Quark could not read: damaged, not really a
   /// PowerPoint file, or past the import's size limits (#1171).

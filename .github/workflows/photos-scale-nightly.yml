@@ -99,11 +99,16 @@ jobs:
   # (real Impeller/Metal rendering and BouncingScrollPhysics) and reports
   # frame-timing percentiles against the configured p95 budget (#4670).
   photos-scale-ios:
-    runs-on: macos-latest
-    timeout-minutes: 75
+    # The runner and Xcode build-ios in build.yml uses; the app does not compile with the
+    # Xcode on macos-latest.
+    runs-on: xcode-27
+    timeout-minutes: 120
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Xcode
+        uses: ./.github/actions/setup-xcode
 
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
@@ -161,7 +166,7 @@ jobs:
           make tidy/flutter
 
       - name: Build 10k-photo scroll integration test for iOS Simulator
-        timeout-minutes: 20
+        timeout-minutes: 60
         run: |
           make test/integration/photos-scale/ios/build
 

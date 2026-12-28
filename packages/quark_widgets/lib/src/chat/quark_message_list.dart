@@ -89,7 +89,7 @@ import 'quark_message_list/chat_system_line.dart';
 /// empty, the list scrolls to it, asking for older pages while it isn't
 /// loaded, and tints it. [onJumped] fires when it is there, or when it
 /// can't be found, so the caller can clear [jumpToId]. A text message's
-/// menu offers "Save", or "Remove from saved" once
+/// menu offers "Save message", or "Remove from saved" once
 /// [ChatMessageItem.isSaved], with [onToggleSaved], and "Pin message", or
 /// "Unpin message" once [ChatMessageItem.isPinned], with [onTogglePinned]
 /// where [permissions] holds [ChatPermission.sendMessages],
@@ -127,12 +127,16 @@ import 'quark_message_list/chat_system_line.dart';
 /// wherever the results are visible. A poll about a calendar event offers
 /// "Open in Calendar", which fires [onOpenPlan].
 ///
-/// A text message's attachments are drawn under its body, each as a
-/// `ChatAttachmentTile`. An empty body with attachments shows only those.
-/// [thumbnailBuilder] supplies an image's preview. A tap fires
-/// [onOpenAttachment], and a video's play control fires [onPlayAttachment].
-/// [onSaveAttachmentToDevice] and [onSaveAttachmentToFiles] are that tile's
-/// save actions.
+/// A text message's attachments are drawn under its body. A photo or a video
+/// is the picture [thumbnailBuilder] builds, whole and with nothing around
+/// it (#5836); any other file, and a photo it returns null for, is a
+/// `ChatAttachmentTile`. An empty body with attachments shows only those. A
+/// tap fires [onOpenAttachment], or [onPlayAttachment] for a video.
+/// [onSaveAttachmentsToDevice] and [onSaveAttachmentsToFiles] are buttons on
+/// a file's card. For a photo or a video they are in the message's menu,
+/// which holding the picture down opens too, for that one picture. A voice
+/// message's menu has them as well, and "Save voice messages from here…" with
+/// [onSaveVoicesFrom].
 ///
 /// With [onOpenLink] set, each `http://`, `https://` or `www.` address in a
 /// text message is drawn as a link, and a tap fires [onOpenLink] with its
@@ -174,6 +178,7 @@ import 'quark_message_list/chat_system_line.dart';
 /// text message's body (a link is reached by its text inside it),
 /// `message_menu_<id>` on its menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
+/// `message_save_voices_<id>`,
 /// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
 /// `message_remind_<id>`, `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
@@ -217,8 +222,8 @@ import 'quark_message_list/chat_system_line.dart';
 ///   onOpenLink: (uri) => launchUrl(uri),
 ///   onOpenAttachment: controller.openAttachment,
 ///   onPlayAttachment: controller.playAttachment,
-///   onSaveAttachmentToDevice: (id, item) => saveToDevice(item),
-///   onSaveAttachmentToFiles: (id, item) => saveToFiles(item),
+///   onSaveAttachmentsToDevice: (id, items) => saveToDevice(items),
+///   onSaveAttachmentsToFiles: (id, items) => saveToFiles(items),
 ///   thumbnailBuilder: (context, item) => thumbnailOf(item),
 ///   onAtBottomChanged: controller.setAtBottom,
 ///   avatarBuilder: (context, userId) => AppAvatar(userId: userId),
@@ -261,9 +266,11 @@ class QuarkMessageList extends StatefulWidget {
     this.onOpenPlan,
     this.onOpenAttachment,
     this.onPlayAttachment,
-    this.onSaveAttachmentToDevice,
-    this.onSaveAttachmentToFiles,
+    this.onSaveAttachmentsToDevice,
+    this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
+    this.voiceBuilder,
+    this.onSaveVoicesFrom,
     this.onEncryptionHelp,
     this.onAtBottomChanged,
     this.avatarBuilder,
@@ -363,7 +370,7 @@ class QuarkMessageList extends StatefulWidget {
 
   /// Called with a text message's id to put it on the reader's own saved
   /// list, or take it off when [ChatMessageItem.isSaved] (#3562). Null
-  /// leaves "Save" out of every menu.
+  /// leaves "Save message" out of every menu.
   final ValueChanged<String>? onToggleSaved;
 
   /// Called with a text message's id to pin it in the channel, or unpin it
@@ -444,20 +451,34 @@ class QuarkMessageList extends StatefulWidget {
   final void Function(String messageId, ChatAttachmentItem attachment)?
   onPlayAttachment;
 
-  /// Called with a message's id and an attachment when "Save to device" is
-  /// tapped. Null leaves that action out.
-  final void Function(String messageId, ChatAttachmentItem attachment)?
-  onSaveAttachmentToDevice;
+  /// Called with a message's id and the attachments "Save to device" was
+  /// chosen for: one from a file's card or a picture held down, all of them
+  /// from the message's menu. Null leaves that action out.
+  final void Function(String messageId, List<ChatAttachmentItem> attachments)?
+  onSaveAttachmentsToDevice;
 
-  /// Called with a message's id and an attachment when "Save to my files" is
-  /// tapped. Null leaves that action out.
-  final void Function(String messageId, ChatAttachmentItem attachment)?
-  onSaveAttachmentToFiles;
+  /// Called with a message's id and the attachments "Save to my files" was
+  /// chosen for, as [onSaveAttachmentsToDevice] is. Null leaves that action
+  /// out.
+  final void Function(String messageId, List<ChatAttachmentItem> attachments)?
+  onSaveAttachmentsToFiles;
 
-  /// Builds a preview for an image attachment. Null, or a builder that
-  /// returns null, shows the file name on that tile.
+  /// Builds the picture of a photo or a video, which fills the box it is
+  /// given. A photo it returns null for keeps its card, and with no builder
+  /// so does a video.
   final Widget? Function(BuildContext context, ChatAttachmentItem attachment)?
   thumbnailBuilder;
+
+  /// Builds the player of a voice message (#5837), usually a
+  /// `QuarkVoiceMessage` the caller rebuilds as it plays. Null draws a card
+  /// with its length.
+  final Widget Function(BuildContext context, ChatAttachmentItem item)?
+  voiceBuilder;
+
+  /// Called with a voice message's id to pick a range of them from there on,
+  /// to save as one file (#5839); the picking and the saving are the
+  /// caller's. Null leaves "Save voice messages from here…" out of its menu.
+  final ValueChanged<String>? onSaveVoicesFrom;
 
   /// Called when an encryption or unverified system line's "(?)" is tapped,
   /// for the caller to explain. Null draws no "(?)".
@@ -945,21 +966,25 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                         ? null
                         : (attachment) =>
                               widget.onPlayAttachment!(message.id, attachment),
-                    onSaveAttachmentToDevice:
-                        widget.onSaveAttachmentToDevice == null
+                    onSaveAttachmentsToDevice:
+                        widget.onSaveAttachmentsToDevice == null
                         ? null
-                        : (attachment) => widget.onSaveAttachmentToDevice!(
+                        : (attachments) => widget.onSaveAttachmentsToDevice!(
                             message.id,
-                            attachment,
+                            attachments,
                           ),
-                    onSaveAttachmentToFiles:
-                        widget.onSaveAttachmentToFiles == null
+                    onSaveAttachmentsToFiles:
+                        widget.onSaveAttachmentsToFiles == null
                         ? null
-                        : (attachment) => widget.onSaveAttachmentToFiles!(
+                        : (attachments) => widget.onSaveAttachmentsToFiles!(
                             message.id,
-                            attachment,
+                            attachments,
                           ),
                     thumbnailBuilder: widget.thumbnailBuilder,
+                    voiceBuilder: widget.voiceBuilder,
+                    onSaveVoicesFrom: widget.onSaveVoicesFrom == null
+                        ? null
+                        : () => widget.onSaveVoicesFrom!(message.id),
                     mentionNames: ChatMentions.withEveryone(
                       widget.mentionNames,
                       allowed: widget.mentionEveryoneAuthorIds.contains(

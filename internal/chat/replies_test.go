@@ -44,6 +44,7 @@ func replyMessageIDs(messages []chat.Message) []int64 {
 // TestReplyRefusals checks each reply chatutil turns down (#4345): a root
 // that is missing or in another channel, a reply to a reply, and a poll.
 func TestReplyRefusals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	other := f.keyedRoom(t, "other")
@@ -89,6 +90,7 @@ func TestReplyRefusals(t *testing.T) {
 // TestReplyUnderDeletedRoot posts into the side conversation of a deleted
 // message and pages it: the tombstone keeps its branch (#4345).
 func TestReplyUnderDeletedRoot(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	root, err := f.post("bob", room, sealedMessage('r', 'r'))
@@ -120,6 +122,7 @@ func TestReplyUnderDeletedRoot(t *testing.T) {
 // leave a side conversation's replies out, and that its own page and its
 // access work like the channel's (#4345).
 func TestRepliesStayOutOfTheChannel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
@@ -194,6 +197,7 @@ func TestRepliesStayOutOfTheChannel(t *testing.T) {
 // TestReplyEventsCarryRoot checks chat_message_created, edited and deleted
 // name a reply's root, so a client keeps it out of the channel (#4345).
 func TestReplyEventsCarryRoot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
@@ -235,6 +239,7 @@ func TestReplyEventsCarryRoot(t *testing.T) {
 // channel (#2949) names its authors by pseudonym, on the post and on its
 // page, as the channel's own messages do.
 func TestRepliesInAnonymousChannel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	created, err := chat.CreateChannel(chat.CreateChannelParams{
@@ -299,6 +304,7 @@ func replyBody(fill byte, rootID int64, extra string) string {
 // it, keeps it out of the channel's page, and answers each refusal with its
 // own status (#4345).
 func TestChatReplies_PostAndPage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -345,6 +351,7 @@ func TestChatReplies_PostAndPage(t *testing.T) {
 // reply there, and the root's chat_branch_changed, never reach the admin's
 // stream (#4345, #4346).
 func TestChatReplies_DirectMessageKeepsAdminOut(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)
 	var dm chat.Channel
@@ -396,6 +403,7 @@ func TestChatReplies_DirectMessageKeepsAdminOut(t *testing.T) {
 // branch count, and reading it clears the count and tells her own sessions
 // alone. A non-member admin gets 404 and hears nothing.
 func TestChatReplies_BranchReadMarker(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)
 	var dm chat.Channel
@@ -465,6 +473,7 @@ func TestChatReplies_BranchReadMarker(t *testing.T) {
 // edited root message turns the root into a deleted tombstone while preserving
 // its side conversation replies and allowing follow-up replies (#3483).
 func TestChatReplies_DeleteEditedRootKeepsRepliesReadable(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"

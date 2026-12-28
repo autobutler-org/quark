@@ -30,7 +30,7 @@ import (
 const (
 	// DefaultRelayURL is the default stateless zero-knowledge APNs wake relay.
 	// Quark never contacts it unless at least one iOS device has registered a token.
-	DefaultRelayURL = "https://push.autobutler.org"
+	DefaultRelayURL = "https://quark.push.autobutler.org"
 
 	// PlatformIOS is the only remote-push platform Quark supports; Android stays
 	// Google-free (#1602).

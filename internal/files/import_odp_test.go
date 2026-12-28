@@ -25,6 +25,7 @@ func importOdpResponse(t *testing.T, w *httptest.ResponseRecorder) files.ImportO
 }
 
 func TestImportOdp_WritesAQslideBesideThePresentation(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	seedOdp(t, h.filesDir, "shared/Talk.odp")
 
@@ -48,6 +49,7 @@ func TestImportOdp_WritesAQslideBesideThePresentation(t *testing.T) {
 }
 
 func TestImportOdp_WritesIntoTheFolderAskedForAndReportsWarnings(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	pages := `<draw:page draw:name="p1" draw:master-page-name="Default">` +
 		`<draw:frame svg:width="5cm" svg:height="5cm"><draw:object xlink:href="./Object 1"/></draw:frame>` +
@@ -70,6 +72,7 @@ func TestImportOdp_WritesIntoTheFolderAskedForAndReportsWarnings(t *testing.T) {
 }
 
 func TestImportOdp_RejectsBadRequests(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, true)
 	writeFixture(t, h.filesDir, "notes.txt")
 	seedFile(t, h.filesDir, "Broken.odp", []byte("not a zip"))
@@ -100,6 +103,7 @@ func TestImportOdp_RejectsBadRequests(t *testing.T) {
 }
 
 func TestImportOdp_NeedsReadOnThePresentationAndWriteOnTheFolder(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	seedOdp(t, h.filesDir, "shared/Talk.odp")
 	seedOdp(t, h.filesDir, "other/Talk.odp")

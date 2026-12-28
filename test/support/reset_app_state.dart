@@ -9,7 +9,9 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/chat_emoji_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -37,6 +39,8 @@ import 'secure_storage.dart';
 final Future<void> Function() resetAppState = _captureAppState();
 
 Future<void> Function() _captureAppState() {
+  _FinishingBinding();
+
   // Flutter keeps its fallback theme, platform included, from the first time one is
   // read. flutter_quill reads it, so read it before a test pretends to be on a Mac.
   flutter_material.Theme.of(_BareContext());
@@ -83,6 +87,10 @@ Future<void> Function() _captureAppState() {
     EventsService.instance.stop();
     ChatEmojiController.instance.stop();
     ChatNicknamesController.instance.stop();
+    unawaited(ChatVoicePlayerController.instance.stop());
+    if (VideoWindowController.instance.windowed case final video?) {
+      unawaited(VideoWindowController.instance.close(video, savePlace: false));
+    }
     for (final restore in restoreHooks) {
       restore();
     }
@@ -110,6 +118,19 @@ Future<void> Function() _captureAppState() {
       ..featureFlags.value = const [];
     SharedPreferences.setMockInitialValues({});
   };
+}
+
+/// Finishes what a widget test's tear-down disposed, before the next test starts.
+///
+/// The test's fake clock has stopped by then. Without this a video player waits
+/// halfway through its disposal, and still answers when a later test in the same
+/// process puts the app in the background (#5826).
+class _FinishingBinding extends AutomatedTestWidgetsFlutterBinding {
+  @override
+  void postTest() {
+    unawaited(idle());
+    super.postTest();
+  }
 }
 
 /// Reads a hook now and returns what sets it back to that.

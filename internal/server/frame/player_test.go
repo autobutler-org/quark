@@ -2,7 +2,6 @@ package frame_test
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -75,7 +74,7 @@ global.window = {
 };
 global.window.QuarkPlayer = require('./assets/player.js');
 require('./assets/frame.js');
-const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+const later = () => new Promise((resolve) => setImmediate(resolve));
 const tap = async (id) => { el(id).onclick(events); await later(); };
 const rows = () => el('player-list').children.map((li) => li.children[0]);
 const pick = async (label) => { rows().filter((b) => b.textContent === label)[0].onclick(events); await later(); };
@@ -95,21 +94,8 @@ const out = {};
 // runPlayer runs steps on playerPage and decodes what they put in out.
 func runPlayer(t *testing.T, steps string) map[string]any {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	out, err := exec.Command(node, "-e", strings.Replace(playerPage, "STEPS", steps, 1)).Output()
-	if exitErr, ok := err.(*exec.ExitError); ok {
-		t.Fatalf("node failed: %v\n%s", err, exitErr.Stderr)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
 	var got map[string]any
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	runNode(t, strings.Replace(playerPage, "STEPS", steps, 1), &got)
 	return got
 }
 

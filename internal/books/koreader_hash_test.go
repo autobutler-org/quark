@@ -16,6 +16,7 @@ import (
 )
 
 func TestPartialMD5Vectors(t *testing.T) {
+	t.Parallel()
 	// Empty file: MD5 of empty byte stream.
 	got, err := PartialMD5(bytes.NewReader(nil))
 	if err != nil {
@@ -91,6 +92,7 @@ func TestPartialMD5Vectors(t *testing.T) {
 }
 
 func TestFilenameMD5(t *testing.T) {
+	t.Parallel()
 	sum := md5.Sum([]byte("Dune.epub"))
 	want := hex.EncodeToString(sum[:])
 	if got := FilenameMD5("Books/SciFi/Dune.epub"); got != want {
@@ -105,6 +107,7 @@ func TestFilenameMD5(t *testing.T) {
 }
 
 func TestIndexAndMoveKOReaderHashes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	mem := vfstest.NewMemVFS("files")

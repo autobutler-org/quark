@@ -20,7 +20,9 @@ Splits a suite, the app's or one package's (every test/**/*_test.dart), by file.
                             about 25 test files, so they share one compile and
                             one process (#5770). A test's name starts with the
                             path of its file; `flutter test <path>` runs that
-                            file alone.
+                            file alone. Each entry file goes to the shard with
+                            the least time so far, slowest first, by
+                            scripts/frontend-test-weights.txt.
   jobs                      Print how many suites to run at once: N, or for
                             "auto" what this machine's CPUs and memory fit, one
                             per 2 CPUs and per 5 GB, at most 2.
@@ -68,6 +70,9 @@ list_files() {
     (cd "$(suite_dir "$1")" && find test -name '*_test.dart' | LC_ALL=C sort)
 }
 
+# "<weight> <suite> <entry file>" lines, the time each entry file takes.
+WEIGHTS=scripts/frontend-test-weights.txt
+
 # Entry files a suite is dealt over, about 25 test files each. A fixed number: one that
 # followed the file count would regroup the suite when a test file is added.
 entry_count() {
@@ -78,23 +83,42 @@ entry_count() {
     esac
 }
 
-# Prints "<entry><TAB><test file>" for shard $3 of $2, in the order an entry runs them.
-# A file's entry is a hash of its path, so it depends on no other file, nor on the
-# shards, and a group that passes on a laptop is the group CI runs.
+# Prints "<entry><TAB><test file>" for shard $3 of $2, slowest entry first, in the order
+# an entry runs them. A file's entry is a hash of its path, so it depends on no other file,
+# nor on the shards, and a group that passes on a laptop is the group CI runs. The weights
+# only decide which shard runs an entry, so stale ones cost time and nothing else.
 shard_entries() {
-    list_files "$1" | awk -v total="$2" -v index_="$3" -v entries="$(entry_count "$1")" \
+    list_files "$1" | awk -v suite="$1" -v total="$2" -v index_="$3" -v entries="$(entry_count "$1")" \
         -v seed="${FRONTEND_TEST_SEED:-0}" '
+        function deal(turn, i, slowest, least) {
+            for (i = 0; i < entries; i++) if (!(i in weight)) weight[i] = known ? sum / known : 1
+            for (turn = 0; turn < entries; turn++) {
+                slowest = -1
+                for (i = 0; i < entries; i++)
+                    if (!(i in shard) && (slowest < 0 || weight[i] > weight[slowest])) slowest = i
+                least = 0
+                for (i = 1; i < total; i++) if (load[i] + 0 < load[least] + 0) least = i
+                load[least] += weight[slowest]
+                shard[slowest] = least
+                place[slowest] = turn
+            }
+        }
         BEGIN {
             for (i = 32; i < 127; i++) code[sprintf("%c", i)] = i
         }
+        NR == FNR {
+            if ($2 == suite && $1 + 0 > 0) { weight[$3 + 0] = $1; sum += $1; known++ }
+            next
+        }
+        FNR == 1 { deal() }
         {
             hash = 0
             for (i = 1; i <= length($0); i++) {
                 hash = (hash * (257 + 2 * seed) + code[substr($0, i, 1)]) % 2147483647
             }
             entry = hash % entries
-            if (entry % total == index_) printf "%d\t%d\t%s\n", entry, hash, $0
-        }' | LC_ALL=C sort -k 1,1n -k 2,2n -k 3,3 | cut -f 1,3
+            if (shard[entry] == index_) printf "%d\t%d\t%d\t%s\n", place[entry], entry, hash, $0
+        }' "${WEIGHTS}" - | LC_ALL=C sort -k 1,1n -k 3,3n -k 4,4 | cut -f 2,4
 }
 
 shard_files() {
@@ -185,7 +209,7 @@ write_entries() {
 }
 
 run_suite() {
-    local suite="$1" total="$2" index="$3" count
+    local suite="$1" total="$2" index="$3" count files
     shift 3
 
     count="$(shard_files "${suite}" "${total}" "${index}" | wc -l | tr -d ' ')"
@@ -200,10 +224,13 @@ run_suite() {
     trap 'rm -rf "${REPO_ROOT:?}/${entries}"' EXIT
     trap 'exit 130' INT TERM
     write_entries "${suite}" "${total}" "${index}" "${entries}"
+    # `flutter test` starts files in this order.
+    files="$(shard_entries "${suite}" "${total}" "${index}" | cut -f 1 | uniq)"
 
     cd "$(suite_dir "${suite}")"
-    echo "${suite}: running ${count} test files in $(find "${ENTRY_DIR}" -name 'entry_*' | wc -l | tr -d ' ') entry file(s)"
-    flutter test "$@" "${ENTRY_DIR}"/entry_*_test.dart
+    echo "${suite}: running ${count} test files in $(wc -l <<<"${files}" | tr -d ' ') entry file(s)"
+    # shellcheck disable=SC2046,SC2086 # one word per number on purpose
+    flutter test "$@" $(printf "${ENTRY_DIR}/entry_%03d_test.dart\n" ${files})
 }
 
 check_entries() {

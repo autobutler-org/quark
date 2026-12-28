@@ -364,6 +364,7 @@ JN-FB-013).
   and the video stops, as with the back button. A drag that starts on the player's controls does not, nor does a mouse
   drag, nor any swipe while trimming or editing (#5729).
 - In full screen the same swipe leaves full screen, and the video plays on in the viewer.
+- **Small window** in the player's controls closes the viewer and keeps the video playing (JN-VID-007).
 
 ---
 

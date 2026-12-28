@@ -1,10 +1,24 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/controllers/video_window_controller.dart';
+import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
+import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
+import '../../support/fake_media_session.dart';
+import '../../support/fake_music_engine.dart';
 import '../../support/pump.dart';
 
 /// #4764: the mini player bar sits under every page while something is
@@ -16,14 +30,67 @@ void main() {
   late PlayQueueController queue;
   late MusicPlayerController player;
   late List<MusicTrack> opened;
+  late FakeMusicEngine voiceEngine;
+  late ChatVoicePlayerController voice;
+  late List<ChatVoiceTrack> openedVoices;
+  late Set<String> broken;
 
   setUp(() {
     queue = PlayQueueController(owner: () => 'ann');
     player = MusicPlayerController(queue: queue);
     opened = [];
+    voiceEngine = FakeMusicEngine();
+    openedVoices = [];
+    broken = {};
+    voice = ChatVoicePlayerController(
+      newEngine: () => voiceEngine,
+      music: player,
+      mediaSession: FakeMediaSession(),
+      openTrack: (track) => broken.contains(track.file.id)
+          ? Stream.error(StateError('gone'))
+          : const Stream.empty(),
+      openMedia:
+          ({
+            required String name,
+            required String mime,
+            required Stream<List<int>> plaintext,
+          }) async {
+            await plaintext.drain<void>();
+            return (uri: Uri.parse('mem:$name'), release: () async {});
+          },
+    );
   });
 
-  tearDown(() => player.dispose());
+  tearDown(() {
+    AppSettings.instance.chatVoiceSpeed.value = 1;
+    voice.dispose();
+    player.dispose();
+  });
+
+  ChatVoiceTrack message(String id, String author) => ChatVoiceTrack(
+    channelId: 1,
+    messageId: 7,
+    author: author,
+    file: ChatOpenAttachment(
+      id: id,
+      name: id,
+      mime: 'audio/mp4',
+      size: 0,
+      key: Uint8List(32),
+      nonce: Uint8List(16),
+      voice: const ChatVoiceItem(duration: Duration(seconds: 10)),
+    ),
+  );
+
+  Future<void> playVoices(WidgetTester tester) async {
+    unawaited(
+      voice.play('a', () async => [message('a', 'ada'), message('b', 'bob')]),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(voice.isPlaying('a'), isTrue);
+  }
 
   Future<void> pumpHost(WidgetTester tester, {Size size = narrowViewport}) =>
       pumpApp(
@@ -35,6 +102,9 @@ void main() {
         builder: (context, child) => MusicPlayerBarHost(
           player: player,
           onOpen: opened.add,
+          voice: voice,
+          onOpenVoice: openedVoices.add,
+          video: VideoWindowController.instance,
           child: child!,
         ),
       );
@@ -106,6 +176,124 @@ void main() {
     await pumpHost(tester);
 
     expect(bar, findsNothing);
+  });
+
+  group('a voice message (#5838)', () {
+    final voiceBar = find.byKey(const ValueKey('chat_voice_bar'));
+    Finder key(String name) => find.byKey(ValueKey('music_mini_player$name'));
+
+    testBothViewports('shows whose it is, and every button works', (
+      tester,
+      size,
+    ) async {
+      await pumpHost(tester, size: size);
+      await playVoices(tester);
+      expect(voiceBar, findsOneWidget);
+      expect(find.text('ada'), findsOneWidget);
+      expect(find.text('Voice message'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      voiceEngine.position = const Duration(seconds: 5);
+      await tester.pump();
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.5,
+      );
+
+      await tester.tap(key('_speed'));
+      await tester.pump();
+      expect(find.text('1.5×'), findsOneWidget);
+      await tester.tap(key('_play'));
+      await tester.pump();
+      expect(voice.playing, isFalse);
+      expect(voiceBar, findsOneWidget);
+      await tester.tap(key(''));
+      expect(openedVoices.single.messageId, 7);
+      await tester.tap(key('_next'));
+      await tester.pumpAndSettle();
+      expect(find.text('bob'), findsOneWidget);
+      expect(tester.widget<IconButton>(key('_next')).onPressed, isNull);
+      await tester.tap(key('_close'));
+      await tester.pumpAndSettle();
+      expect(voiceBar, findsNothing);
+    });
+
+    testWidgets('says that one was skipped', (tester) async {
+      broken = {'b'};
+      await pumpHost(tester);
+      await playVoices(tester);
+      voiceEngine.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(Errors.voiceMessagesSkipped(1)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pump(ChatVoicePlayerController.noticeTime);
+      await tester.pump();
+      expect(voiceBar, findsNothing);
+    });
+
+    testWidgets('takes the place of paused music, and gives it back', (
+      tester,
+    ) async {
+      queue.playFrom([one], one);
+      await pumpHost(tester);
+      await playVoices(tester);
+      expect(voiceBar, findsOneWidget);
+      expect(bar, findsNothing);
+      await voice.close();
+      await tester.pump();
+      expect(bar, findsOneWidget);
+    });
+
+    testWidgets('a screen reader hears what each part does', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpHost(tester);
+      await playVoices(tester);
+      expect(
+        tester.getSemantics(key('')),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+      expect(find.bySemanticsLabel(RegExp('Go to message')), findsOneWidget);
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(find.byTooltip('Next'), findsOneWidget);
+      expect(find.byTooltip('Playback speed'), findsOneWidget);
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('Tab reaches it from the page, and Enter works it', (
+      tester,
+    ) async {
+      await pumpHost(tester, size: wideViewport);
+      await playVoices(tester);
+      final pause = find.descendant(
+        of: key('_play'),
+        matching: find.byIcon(QuarkIcons.pause),
+      );
+      bool onPause() =>
+          FocusManager.instance.primaryFocus?.context != null &&
+          find
+              .ancestor(
+                of: pause,
+                matching: find.byElementPredicate(
+                  (e) => e == FocusManager.instance.primaryFocus!.context,
+                ),
+              )
+              .evaluate()
+              .isNotEmpty;
+      for (var i = 0; i < 10 && !onPause(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(onPause(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(voice.playing, isFalse);
+    });
   });
 }
 

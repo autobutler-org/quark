@@ -13,10 +13,7 @@ import (
 // On a shared host the device list says drives are not managed, with the
 // reason, and every drive change is refused (#5458).
 func TestStorage_SharedHostRefusesHardwareMutations(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	if err := storageutil.SetupFilesDir(); err != nil {
-		t.Fatalf("SetupFilesDir: %v", err)
-	}
+	t.Parallel()
 	svc := storageutil.NewStorageService(storageutil.NewSingleRootDetector())
 	t.Cleanup(svc.WaitForProbes)
 

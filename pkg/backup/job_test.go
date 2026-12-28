@@ -18,7 +18,10 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-const jobTestTimeout = 10 * time.Second
+// jobTestTimeout is how long a test waits for a job. It is only reached when
+// something is wrong, and is long because the tests that run beside this one
+// can leave a job little of a busy machine.
+const jobTestTimeout = time.Minute
 
 // jobFixture is one database and one set of drives, the internal one and two
 // backup targets, that any number of instances share.
@@ -35,7 +38,7 @@ func newJobFixture(t *testing.T, database *db.DatabaseSqlc) jobFixture {
 	t.Helper()
 	dirs := map[string]string{}
 	var devices drivesDetector
-	for _, serial := range []string{"", targetSerial, otherSerial} {
+	for _, serial := range []string{"", targetSerial(t), otherSerial(t)} {
 		mountPoint := t.TempDir()
 		dirs[serial] = filepath.Join(mountPoint, "quark", "data", "files")
 		if err := os.MkdirAll(dirs[serial], 0o755); err != nil {
@@ -58,8 +61,8 @@ func newJobFixture(t *testing.T, database *db.DatabaseSqlc) jobFixture {
 		registry: localNamespaces(t, dirs),
 		storage:  storageutil.NewStorageService(devices),
 		internal: dirs[""],
-		target:   dirs[targetSerial],
-		other:    dirs[otherSerial],
+		target:   dirs[targetSerial(t)],
+		other:    dirs[otherSerial(t)],
 	}
 }
 
@@ -171,18 +174,19 @@ func assertInProgress(t *testing.T, err error, jobID string) {
 // The lock on a target holds across instances (#3084, J12): the store the
 // "already running" check read used to live in one process's memory.
 func TestStartSnapshotBackup_SecondStartIsRefusedOnEveryInstance(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	gate := make(chan struct{})
 	a, b := f.instance(gate), f.instance(nil)
 
-	jobID, err := f.start(a, targetSerial)
+	jobID, err := f.start(a, targetSerial(t))
 	if err != nil {
 		t.Fatalf("first start: %v", err)
 	}
 	if got := f.status(t, jobID).Status; got != BackupStatusPending {
 		t.Errorf("a queued backup is %s, want PENDING", got)
 	}
-	_, err = f.start(b, targetSerial)
+	_, err = f.start(b, targetSerial(t))
 	assertInProgress(t, err, jobID)
 
 	a.run(t)
@@ -190,16 +194,16 @@ func TestStartSnapshotBackup_SecondStartIsRefusedOnEveryInstance(t *testing.T) {
 	if got := f.status(t, jobID).Status; got != BackupStatusScanning {
 		t.Errorf("a backup that just started is %s, want SCANNING", got)
 	}
-	_, err = f.start(b, targetSerial)
+	_, err = f.start(b, targetSerial(t))
 	assertInProgress(t, err, jobID)
 
-	if _, err := f.start(b, otherSerial); err != nil {
+	if _, err := f.start(b, otherSerial(t)); err != nil {
 		t.Errorf("a backup onto another target was refused: %v", err)
 	}
 
 	close(gate)
 	f.waitStatus(t, jobID, BackupStatusCompleted)
-	if _, err := f.start(b, targetSerial); err != nil {
+	if _, err := f.start(b, targetSerial(t)); err != nil {
 		t.Errorf("a finished backup still holds the target: %v", err)
 	}
 }
@@ -207,12 +211,13 @@ func TestStartSnapshotBackup_SecondStartIsRefusedOnEveryInstance(t *testing.T) {
 // The lock is the index, not the check in front of it: two inserts that both
 // got past the check cannot both land.
 func TestBackupTargetLock_IsADatabaseConstraint(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	enqueue := func(i instance) error {
 		_, err := i.queue.Enqueue(context.Background(), jobutil.EnqueueParams{
 			Kind:   Kind,
 			Name:   "Snapshot backup",
-			Params: JobParams{TargetDeviceSerial: targetSerial},
+			Params: JobParams{TargetDeviceSerial: targetSerial(t)},
 		})
 		return err
 	}
@@ -228,9 +233,10 @@ func TestBackupTargetLock_IsADatabaseConstraint(t *testing.T) {
 // owner has stopped beating (#2966), so it still ends in a terminal state
 // (#3084, J12): it used to vanish with the process, and the poll with it.
 func TestSnapshotBackupStatus_ADeadOwnersBackupIsRunAgain(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	writeTestFile(t, f.internal, "docs/a.txt", "aaa")
-	jobID, err := f.start(f.instance(nil), targetSerial)
+	jobID, err := f.start(f.instance(nil), targetSerial(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +258,7 @@ func TestSnapshotBackupStatus_ADeadOwnersBackupIsRunAgain(t *testing.T) {
 	}
 	run := onlyRun(t, localFS(t, f.target))
 	assertSnapshotFile(t, localFS(t, f.target), run, builtInFolder+"/docs/a.txt", "aaa")
-	if _, err := f.start(restarted, targetSerial); err != nil {
+	if _, err := f.start(restarted, targetSerial(t)); err != nil {
 		t.Errorf("the finished backup still holds the target: %v", err)
 	}
 }
@@ -260,12 +266,13 @@ func TestSnapshotBackupStatus_ADeadOwnersBackupIsRunAgain(t *testing.T) {
 // The counts the storage tab shows come out of the job row, so the instance
 // that answers need not be the one copying (#3084, C4).
 func TestSnapshotBackupStatus_ReadsCountsFromTheRow(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	writeTestFile(t, f.internal, "docs/a.txt", "aaa")
 	writeTestFile(t, f.internal, "b.txt", "bb")
 	gate := make(chan struct{})
 	a := f.instance(gate)
-	jobID, err := f.start(a, targetSerial)
+	jobID, err := f.start(a, targetSerial(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +291,7 @@ func TestSnapshotBackupStatus_ReadsCountsFromTheRow(t *testing.T) {
 	if job.Status != BackupStatusCopying || job.FilesCopied != 1 || job.TotalFiles != 2 || job.TotalBytes != 5 {
 		t.Errorf("mid-copy status = %+v", job)
 	}
-	if job.ID != jobID || job.TargetDeviceSerial != targetSerial {
+	if job.ID != jobID || job.TargetDeviceSerial != targetSerial(t) {
 		t.Errorf("status names job %q on %q", job.ID, job.TargetDeviceSerial)
 	}
 
@@ -310,6 +317,7 @@ func TestSnapshotBackupStatus_ReadsCountsFromTheRow(t *testing.T) {
 }
 
 func TestGetSnapshotBackupStatus_UnknownJobIsNotFound(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	other := jobutil.NewQueue(jobutil.NewQueueParams{Database: f.database})
 	other.Register(jobutil.RegisterParams{Kind: "other", Handler: jobutil.Handler{}})
@@ -333,6 +341,7 @@ func TestGetSnapshotBackupStatus_UnknownJobIsNotFound(t *testing.T) {
 // hold no secret, and the drive gets every account's vault and the chat as
 // the ciphertext they are.
 func TestSnapshotBackupJob_ExportsTheVaultWithNoPassword(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	addTestUsers(t, database.Db, "alice", "bob")
@@ -347,7 +356,7 @@ func TestSnapshotBackupJob_ExportsTheVaultWithNoPassword(t *testing.T) {
 		Queries:            database.Queries,
 		Registry:           f.registry,
 		Queue:              a.queue,
-		TargetDeviceSerial: targetSerial,
+		TargetDeviceSerial: targetSerial(t),
 	})
 	if err != nil {
 		t.Fatalf("StartSnapshotBackup: %v", err)
@@ -360,7 +369,7 @@ func TestSnapshotBackupJob_ExportsTheVaultWithNoPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"targetDeviceSerial":"` + targetSerial + `"}`; row.Params != want {
+	if want := `{"targetDeviceSerial":"` + targetSerial(t) + `"}`; row.Params != want {
 		t.Errorf("job params = %s, want %s", row.Params, want)
 	}
 	a.run(t)
@@ -380,7 +389,7 @@ func TestSnapshotBackupJob_ExportsTheVaultWithNoPassword(t *testing.T) {
 		LiveDB:       database.Db,
 		Queries:      database.Queries,
 		Registry:     f.registry,
-		DeviceSerial: targetSerial,
+		DeviceSerial: targetSerial(t),
 	})
 	if err != nil {
 		t.Fatalf("RestoreVault: %v", err)

@@ -49,7 +49,11 @@ sequenceDiagram
 
 ## Deploying `cmd/push-relay`
 
-Build the binary with `make build/push-relay` or build the container image from `cmd/push-relay/Dockerfile`.
+Every Quark uses `https://quark.push.autobutler.org` unless `QUARK_PUSH_RELAY_URL` says otherwise. That relay is deployed
+from [autobutler-org/iac](https://github.com/autobutler-org/iac), which builds it from a pinned Quark tag. A relay serves
+one app, the one in `APNS_BUNDLE_ID`, so another app gets a relay and an address of its own.
+
+To run one yourself, build the binary with `make build/push-relay` or the container image from `cmd/push-relay/Dockerfile`.
 
 | Environment variable | Required | Description |
 | --- | --- | --- |

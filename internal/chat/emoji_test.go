@@ -26,7 +26,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,24 +36,26 @@ const emojiSecret = "GPS-47.6205N-122.3493W"
 // does not use, over a data directory of its own. A request acts as an admin
 // when its ?as= is admin.
 type emojiHarness struct {
-	engine *gin.Engine
-	events <-chan eventbus.Event
-	dir    string
+	engine  *gin.Engine
+	events  <-chan eventbus.Event
+	dataDir string
+	dir     string
 }
 
 func newEmojiHarness(t *testing.T) emojiHarness {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
 	bus, events := testkit.NewEventBus(t)
+	dataDir := t.TempDir()
 	return emojiHarness{
 		engine: testkit.NewTestEngine(
 			testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
 				return accessutil.Principal{UserID: 7, IsAdmin: c.Query("as") == "admin"}
 			}),
-			testkit.WithRouter(chat.NewRouter(chat.Deps{EventBus: bus})),
+			testkit.WithRouter(chat.NewRouter(chat.Deps{EventBus: bus, DataDir: dataDir})),
 		),
-		events: events,
-		dir:    chat.EmojiDir(storageutil.GetDataDir()),
+		events:  events,
+		dataDir: dataDir,
+		dir:     chat.EmojiDir(dataDir),
 	}
 }
 
@@ -207,6 +208,7 @@ func bombPNG(w, h uint32) []byte {
 }
 
 func TestEmoji_AddListGetRemove(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	if w := h.request(http.MethodGet, ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"emoji":[]}` {
 		t.Fatalf("empty library = %d %s", w.Code, w.Body)
@@ -289,6 +291,7 @@ func TestEmoji_AddListGetRemove(t *testing.T) {
 // TestEmoji_ShrinksKeepingProportions: a stored emoji fits 128 × 128, is
 // never cropped or enlarged, and is a PNG whatever was uploaded.
 func TestEmoji_ShrinksKeepingProportions(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	red := color.NRGBA{R: 255, A: 255}
 	for name, tc := range map[string]struct {
@@ -314,6 +317,7 @@ func TestEmoji_ShrinksKeepingProportions(t *testing.T) {
 
 // TestEmoji_TakesAnIPhonePhoto: a phone's HEIC is shrunk like any other photo.
 func TestEmoji_TakesAnIPhonePhoto(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	heic, err := os.ReadFile("../photos/testdata/formats/heic/photo.heic")
 	if err != nil {
@@ -329,6 +333,7 @@ func TestEmoji_TakesAnIPhonePhoto(t *testing.T) {
 }
 
 func TestEmoji_KeepsTransparency(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	img := image.NewNRGBA(image.Rect(0, 0, 512, 512))
 	for y := range 512 {
@@ -354,6 +359,7 @@ func TestEmoji_KeepsTransparency(t *testing.T) {
 // TestEmoji_DropsExifAndTurnsUpright: the orientation is applied to the
 // pixels, and nothing of the upload's EXIF is stored.
 func TestEmoji_DropsExifAndTurnsUpright(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	upload := sidewaysJPEG(t, 640, 320)
 	if !bytes.Contains(upload, []byte(emojiSecret)) {
@@ -381,6 +387,7 @@ func TestEmoji_DropsExifAndTurnsUpright(t *testing.T) {
 // TestEmoji_Refusals: each refusal has its own status and message, stores
 // nothing and tells nobody.
 func TestEmoji_Refusals(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	ok := solidPNG(t, 8, 8, color.NRGBA{R: 1, A: 255})
 	h.seed(t, 1)
@@ -436,6 +443,7 @@ func (h emojiHarness) putAll(t *testing.T, names []string, bodies [][]byte) []in
 // TestEmoji_RacingAddsNeverOverwrite: of several uploads racing for one name
 // exactly one is stored, and it is the one that was told so.
 func TestEmoji_RacingAddsNeverOverwrite(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	const n = 8
 	var names []string
@@ -466,6 +474,7 @@ func TestEmoji_RacingAddsNeverOverwrite(t *testing.T) {
 }
 
 func TestEmoji_RacingAddsStopAtTheLimit(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	h.seed(t, chat.MaxEmoji-1)
 	body := solidPNG(t, 8, 8, color.NRGBA{A: 255})
@@ -477,9 +486,10 @@ func TestEmoji_RacingAddsStopAtTheLimit(t *testing.T) {
 }
 
 func TestRemoveAllEmoji(t *testing.T) {
+	t.Parallel()
 	h := newEmojiHarness(t)
 	h.seed(t, 2)
-	if err := chat.RemoveAllEmoji(storageutil.GetDataDir()); err != nil {
+	if err := chat.RemoveAllEmoji(h.dataDir); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.list(t); len(got) != 0 {

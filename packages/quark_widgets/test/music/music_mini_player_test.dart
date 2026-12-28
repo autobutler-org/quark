@@ -85,6 +85,37 @@ void main() {
     expect(find.text('Miles Davis'), findsNothing);
   });
 
+  testBothViewports('with a speed and an error, everything still fits and is '
+      'named', (tester, size) async {
+    final semantics = tester.ensureSemantics();
+    var speeds = 0;
+    await pumpAt(
+      tester,
+      MusicMiniPlayer(
+        title: 'Someone with a long name',
+        error: 'Skipped 12 messages',
+        isPlaying: true,
+        coverBuilder: (_) => const SizedBox(),
+        coverLabel: 'Voice message',
+        openLabel: 'Go to message',
+        speed: 1.5,
+        onSpeed: () => speeds++,
+        onPlayPause: () {},
+        onNext: () {},
+        onOpen: () {},
+        onClose: () {},
+      ),
+      size: size,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('1.5×'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Go to message')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Cover for')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('music_mini_player_speed')));
+    expect(speeds, 1);
+    semantics.dispose();
+  });
+
   testWidgets('shows progress, held between 0 and 1', (tester) async {
     await pumpAt(tester, bar(progress: 1.5));
 

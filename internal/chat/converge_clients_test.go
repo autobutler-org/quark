@@ -555,6 +555,7 @@ func listedChannel(t *testing.T, h harness, as string, channelID int64) (chat.Ch
 // the same messages, in the server's order, each id once. bob's own sends do
 // not become unread on his other session; carol's copy of those sends does.
 func TestChatConverge_Send(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -597,6 +598,7 @@ func TestChatConverge_Send(t *testing.T) {
 // checks the other session hears the same marker, while bob's unread is left
 // as it was.
 func TestChatConverge_Read(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -672,6 +674,7 @@ func TestChatConverge_Read(t *testing.T) {
 // shows one copy of the surviving reaction and a tombstone where a message
 // carol had already rendered was deleted.
 func TestChatConverge_ReactionsAndDelete(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -758,6 +761,7 @@ func TestChatConverge_ReactionsAndDelete(t *testing.T) {
 // her first session, and the second session's catch-up is the server page
 // once each.
 func TestChatConverge_Offline(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -813,6 +817,7 @@ func TestChatConverge_Offline(t *testing.T) {
 // not duplicate or drop an id. The sessions that stayed caught up heard each
 // id once.
 func TestChatConverge_Resync(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -857,6 +862,7 @@ func TestChatConverge_Resync(t *testing.T) {
 // reads the same name, topic and members again. Removal takes the channel away
 // from both of the removed account's sessions.
 func TestChatConverge_ChannelState(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)
 	bob1 := openSession(t, h, "bob", "bob-1", false)
@@ -946,6 +952,7 @@ func TestChatConverge_ChannelState(t *testing.T) {
 // and lastReadMessageId off the channel list. PUT /chat/channels/{id}/read
 // moves the marker when the id is newer, so it is not a safe query.
 func TestChatConverge_ReadMarkerCatchUp(t *testing.T) {
+	t.Parallel()
 
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
@@ -1036,6 +1043,7 @@ func readMarker(t *testing.T, h harness, room, as string, channelID int64) (chat
 // with bob's edit applied and carol's 3 messages in compose order after bob's
 // 2, each stored once.
 func TestChatConverge_OfflineQueue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"

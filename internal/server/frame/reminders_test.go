@@ -78,7 +78,7 @@ let saved = JSON.stringify({ people: [{ id: 1, name: 'ann', token: 'a1' }, { id:
   album2: [5] });
 const asked = [];
 const loaded = [];
-document.head = { appendChild(s) { loaded.push(s.src); global.window.QuarkAgenda = require('./assets/agenda.js'); setTimeout(s.onload, 0); } };
+document.head = { appendChild(s) { loaded.push(s.src); global.window.QuarkAgenda = require('./assets/agenda.js'); Promise.resolve().then(s.onload); } };
 global.window = {
   document,
   location: { search: '?night=off' },
@@ -94,13 +94,13 @@ global.window = {
 };
 global.document = document;
 require('./assets/frame.js');
-setTimeout(() => {
+setImmediate(() => {
   THEN;
   process.stdout.write(JSON.stringify({
     class: els.show.className, banner: items('reminders'), shown: !els.reminders.hidden, loaded,
     asked: asked.filter((a) => a.indexOf('/calendar/') >= 0), menuText: els['menu-remind'].textContent,
   }));
-}, 50);`
+});`
 	script = strings.ReplaceAll(script, "EVENTS", events)
 	runNode(t, strings.ReplaceAll(script, "THEN", then), &got)
 	return got

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -50,6 +51,7 @@ class ChatOutboxAttachmentInput {
     required this.mime,
     required this.bytes,
     this.thumbnail,
+    this.voice,
   });
 
   /// Original file name.
@@ -65,6 +67,9 @@ class ChatOutboxAttachmentInput {
   /// Optional pre-rendered thumbnail bytes (omitted or auto-generated for
   /// video when null).
   final Uint8List? thumbnail;
+
+  /// What makes this a voice message (#5837), or null for any other file.
+  final ChatVoiceItem? voice;
 }
 
 /// Result of sealing one attachment input into its descriptor and ciphertext
@@ -637,10 +642,10 @@ class ChatOutboxController extends ChangeNotifier
             ? 'Written ${_formatLocalClock(entry.writtenAt.toLocal())}'
             : null);
     final attachmentBadges = [
-      for (final att in entry.attachments)
+      for (final (index, att) in entry.attachments.indexed)
         ChatOutboxAttachmentBadge(
           id: att.id,
-          name: att.name,
+          name: preview?.attachmentNames.elementAtOrNull(index) ?? att.name,
           sizeLabel: _formatByteSize(att.size),
           progress: att.sealedSize > 0 && att.uploadedBytes > 0 && !att.uploaded
               ? (att.uploadedBytes / att.sealedSize).clamp(0.0, 1.0)
@@ -937,6 +942,12 @@ class ChatOutboxController extends ChangeNotifier
       }
     }
 
+    final size = await ChatMessagesController.sizeForSend(
+      input.mime,
+      input.bytes,
+      thumbnail,
+    );
+
     final fileKey = crypto.newAttachmentKey();
     final nonce = crypto.newAttachmentNoncePrefix();
     final id = newChatAttachmentId(crypto);
@@ -952,6 +963,9 @@ class ChatOutboxController extends ChangeNotifier
       mime: input.mime,
       size: input.bytes.length,
       thumbnail: thumbnail,
+      width: size?.width,
+      height: size?.height,
+      voice: input.voice,
     );
 
     Stream<List<int>> openSealedStream() async* {

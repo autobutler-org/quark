@@ -101,6 +101,7 @@ func (s shelves) paths(id int64) []string {
 }
 
 func TestCollections_RoundTrip(t *testing.T) {
+	t.Parallel()
 	s := newShelves(t)
 	if got := s.list(); len(got) != 0 {
 		t.Fatalf("collections with none made = %+v", got)
@@ -163,6 +164,7 @@ func TestCollections_RoundTrip(t *testing.T) {
 }
 
 func TestCollections_ArePerUser(t *testing.T) {
+	t.Parallel()
 	s := newShelves(t)
 	club := s.create("Book club")
 	s.expect(http.StatusOK, http.MethodPost, booksURL(club.ID), booksBody("earthsea/wizard.epub"), nil)
@@ -195,6 +197,7 @@ func TestCollections_ArePerUser(t *testing.T) {
 }
 
 func TestCollections_LeaveOutUnreadableBooks(t *testing.T) {
+	t.Parallel()
 	s := newShelves(t)
 	club := s.create("Book club")
 	// A book alice cannot read, a file that is not a book and one that is
@@ -237,6 +240,7 @@ func TestCollections_LeaveOutUnreadableBooks(t *testing.T) {
 }
 
 func TestCollections_FollowAMovedBook(t *testing.T) {
+	t.Parallel()
 	s := newShelves(t)
 	club := s.create("Book club")
 	s.expect(http.StatusOK, http.MethodPost, booksURL(club.ID), booksBody("earthsea/wizard.epub", "earthsea/tombs.epub"), nil)
@@ -296,6 +300,7 @@ func TestCollections_FollowAMovedBook(t *testing.T) {
 }
 
 func TestCollections_Limits(t *testing.T) {
+	t.Parallel()
 	s := newShelves(t)
 	for _, body := range []string{
 		`{"name":""}`,

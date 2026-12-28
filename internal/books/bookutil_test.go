@@ -42,6 +42,7 @@ func bookPaths(t *testing.T, fsys vfs.VFS) []string {
 }
 
 func TestFindBooks(t *testing.T) {
+	t.Parallel()
 	fsys := memFS(t,
 		"book1.pdf", "book2.epub", "readme.txt",
 		"subdir/book3.pdf", "subdir/image.jpg", "subdir/nested/book4.epub",
@@ -54,6 +55,7 @@ func TestFindBooks(t *testing.T) {
 
 // Books in the trash, the version store or a half-written upload are not books on the shelf.
 func TestFindBooks_SkipsInternalNames(t *testing.T) {
+	t.Parallel()
 	fsys := memFS(t, "kept.pdf", ".trash/old.pdf", storageutil.VersionsDirName+"/kept.pdf/1.pdf")
 	if got := bookPaths(t, fsys); !slices.Equal(got, []string{"kept.pdf"}) {
 		t.Errorf("books = %v, want [kept.pdf]", got)
@@ -61,6 +63,7 @@ func TestFindBooks_SkipsInternalNames(t *testing.T) {
 }
 
 func TestFindBooks_Empty(t *testing.T) {
+	t.Parallel()
 	result, err := FindBooks(context.Background(), FindBooksParams{FS: memFS(t)})
 	if err != nil {
 		t.Fatalf("FindBooks: %v", err)
@@ -72,6 +75,7 @@ func TestFindBooks_Empty(t *testing.T) {
 
 // The size and modification time come through the namespace with each book.
 func TestFindBooks_CarriesFileInfo(t *testing.T) {
+	t.Parallel()
 	result, err := FindBooks(context.Background(), FindBooksParams{FS: memFS(t, "a/b.epub")})
 	if err != nil {
 		t.Fatalf("FindBooks: %v", err)
@@ -85,6 +89,7 @@ func TestFindBooks_CarriesFileInfo(t *testing.T) {
 }
 
 func TestFindBooks_MissingRoot(t *testing.T) {
+	t.Parallel()
 	_, err := FindBooks(context.Background(), FindBooksParams{FS: missingFS{vfstest.NewMemVFS("files")}})
 	if !errors.Is(err, vfs.ErrNotFound) {
 		t.Errorf("FindBooks = %v, want ErrNotFound", err)
@@ -99,6 +104,7 @@ func (missingFS) List(context.Context, string, *vfs.ListFilter) ([]vfs.FileInfo,
 }
 
 func TestFindBooks_UsesFileIndexWithoutWalkingFS(t *testing.T) {
+	t.Parallel()
 	registry := vfs.NewRegistry()
 	internal := memFS(t, "shelf.pdf", "notes.txt", "nested/guide.epub", ".trash/old.pdf")
 	usb := memFS(t, "library/usb-book.epub", "readme.md")

@@ -13,6 +13,7 @@ import (
 // A schedule is due when its cadence is on and the newest run holding a
 // scheduled source is older than the cadence, or there is none.
 func TestIsDue(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	fresh := []RunCopy{{Serial: "", CompletedAt: now.Add(-time.Hour)}}
 	stale := []RunCopy{{Serial: "", CompletedAt: now.Add(-25 * time.Hour)}}
@@ -42,10 +43,11 @@ func TestIsDue(t *testing.T) {
 // deduplicated, and publishes backup_schedule_changed. A row nobody can read
 // is off.
 func TestSetSchedule_RoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	get := func() GetScheduleResult {
 		t.Helper()
-		got, err := GetSchedule(GetScheduleParams{Ctx: t.Context(), Queries: f.database.Queries, Registry: f.registry, DeviceSerial: targetSerial})
+		got, err := GetSchedule(GetScheduleParams{Ctx: t.Context(), Queries: f.database.Queries, Registry: f.registry, DeviceSerial: targetSerial(t)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +62,7 @@ func TestSetSchedule_RoundTrip(t *testing.T) {
 	defer unsubscribe()
 	if _, err := SetSchedule(SetScheduleParams{
 		Ctx: t.Context(), Queries: f.database.Queries, Registry: f.registry, EventBus: bus,
-		DeviceSerial: targetSerial, Cadence: "weekly", SourceSerials: []string{"PHOTOS", "", "PHOTOS"},
+		DeviceSerial: targetSerial(t), Cadence: "weekly", SourceSerials: []string{"PHOTOS", "", "PHOTOS"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,14 +75,14 @@ func TestSetSchedule_RoundTrip(t *testing.T) {
 	}
 	select {
 	case evt := <-events:
-		if evt.Kind != eventbus.EventBackupScheduleChanged || evt.Data != (eventbus.BackupScheduleChanged{DeviceSerial: targetSerial}) {
+		if evt.Kind != eventbus.EventBackupScheduleChanged || evt.Data != (eventbus.BackupScheduleChanged{DeviceSerial: targetSerial(t)}) {
 			t.Errorf("event = %+v, want backup_schedule_changed for the drive", evt)
 		}
 	case <-time.After(time.Second):
 		t.Error("no event published")
 	}
 
-	if err := f.database.Queries.SetSetting(t.Context(), db.SetSettingParams{Key: scheduleKeyPrefix + targetSerial, Value: "{"}); err != nil {
+	if err := f.database.Queries.SetSetting(t.Context(), db.SetSettingParams{Key: scheduleKeyPrefix + targetSerial(t), Value: "{"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := get(); got.Cadence != cadenceOff {
@@ -92,6 +94,7 @@ func TestSetSchedule_RoundTrip(t *testing.T) {
 // drive or another backup drive are refused. A drive that is away takes a
 // schedule, and waits for it.
 func TestSetSchedule_Validates(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	set := func(serial, cadence string, sources ...string) (SetScheduleResult, error) {
 		return SetSchedule(SetScheduleParams{
@@ -99,14 +102,14 @@ func TestSetSchedule_Validates(t *testing.T) {
 			DeviceSerial: serial, Cadence: cadence, SourceSerials: sources,
 		})
 	}
-	if _, err := set(targetSerial, "hourly"); !errors.Is(err, ErrUnknownCadence) {
+	if _, err := set(targetSerial(t), "hourly"); !errors.Is(err, ErrUnknownCadence) {
 		t.Errorf("hourly = %v, want ErrUnknownCadence", err)
 	}
 	if _, err := set("", "daily"); !errors.Is(err, ErrBackupRoleRequired) {
 		t.Errorf("a data drive = %v, want ErrBackupRoleRequired", err)
 	}
-	for _, source := range []string{targetSerial, otherSerial} {
-		if _, err := set(targetSerial, "daily", source); !errors.Is(err, ErrSourceNotDataDrive) {
+	for _, source := range []string{targetSerial(t), otherSerial(t)} {
+		if _, err := set(targetSerial(t), "daily", source); !errors.Is(err, ErrSourceNotDataDrive) {
 			t.Errorf("source %q = %v, want ErrSourceNotDataDrive", source, err)
 		}
 	}
@@ -150,19 +153,20 @@ func setSchedule(t *testing.T, f jobFixture, serial, cadence string, sources ...
 // second pass while it is pending starts nothing more, and a drive whose
 // schedule is off is left alone.
 func TestStartDueBackups_StartsWhenDueAndMountedOnce(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	inst := f.instance(nil)
-	setSchedule(t, f, targetSerial, "daily")
+	setSchedule(t, f, targetSerial(t), "daily")
 
 	jobs := startDue(t, f, inst)
 	if len(jobs) != 1 {
-		t.Fatalf("jobs = %v, want one backup onto %s", jobs, targetSerial)
+		t.Fatalf("jobs = %v, want one backup onto %s", jobs, targetSerial(t))
 	}
-	row, err := f.database.Queries.GetActiveBackupJob(t.Context(), targetSerial)
+	row, err := f.database.Queries.GetActiveBackupJob(t.Context(), targetSerial(t))
 	if err != nil || row.UserID.Valid {
 		t.Fatalf("active backup = %+v, %v; want a system job onto the target", row, err)
 	}
-	if _, err := f.database.Queries.GetActiveBackupJob(t.Context(), otherSerial); err == nil {
+	if _, err := f.database.Queries.GetActiveBackupJob(t.Context(), otherSerial(t)); err == nil {
 		t.Error("a backup started onto a drive whose schedule is off")
 	}
 	if jobs := startDue(t, f, inst); len(jobs) != 0 {
@@ -173,13 +177,14 @@ func TestStartDueBackups_StartsWhenDueAndMountedOnce(t *testing.T) {
 // A drive that is not attached, or one whose newest run is inside the
 // cadence, starts nothing.
 func TestStartDueBackups_SkipsUnmountedAndFresh(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	inst := f.instance(nil)
 	if err := f.database.Queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{DeviceSerial: "AWAY", Role: "snapshot-backup"}); err != nil {
 		t.Fatal(err)
 	}
 	setSchedule(t, f, "AWAY", "daily")
-	setSchedule(t, f, targetSerial, "daily")
+	setSchedule(t, f, targetSerial(t), "daily")
 	putRun(t, localFS(t, f.target), "2026-11-09 08.00", time.Now().Add(-time.Hour),
 		[]ManifestDrive{{Folder: builtInFolder, Serial: "", Name: "Pi"}}, map[string]string{builtInFolder + "/a.txt": "a"})
 
@@ -191,14 +196,15 @@ func TestStartDueBackups_SkipsUnmountedAndFresh(t *testing.T) {
 // A scheduled source that is no longer an attached data drive is left out
 // of the run; when none is left, nothing starts.
 func TestStartDueBackups_DropsSourcesThatAreGone(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	inst := f.instance(nil)
-	setSchedule(t, f, targetSerial, "daily", "GONE-1")
+	setSchedule(t, f, targetSerial(t), "daily", "GONE-1")
 	if jobs := startDue(t, f, inst); len(jobs) != 0 {
 		t.Fatalf("jobs = %v, want none with every source gone", jobs)
 	}
 
-	setSchedule(t, f, targetSerial, "daily", "", "GONE-1")
+	setSchedule(t, f, targetSerial(t), "daily", "", "GONE-1")
 	jobs := startDue(t, f, inst)
 	if len(jobs) != 1 {
 		t.Fatalf("jobs = %v, want one", jobs)
@@ -207,7 +213,7 @@ func TestStartDueBackups_DropsSourcesThatAreGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"targetDeviceSerial":"` + targetSerial + `","sourceSerials":[""]}`; row.Params != want {
+	if want := `{"targetDeviceSerial":"` + targetSerial(t) + `","sourceSerials":[""]}`; row.Params != want {
 		t.Errorf("params = %s, want %s", row.Params, want)
 	}
 }
@@ -216,12 +222,13 @@ func TestStartDueBackups_DropsSourcesThatAreGone(t *testing.T) {
 // loop waits scheduleRetryAfter (or the cadence, if shorter) after the last
 // start before starting another, and records each start it makes.
 func TestStartDueBackups_BacksOffAfterAStart(t *testing.T) {
+	t.Parallel()
 	f := newJobFixture(t, dbtest.NewDB(t))
 	inst := f.instance(nil)
 	startedAgo := func(ago time.Duration) {
 		t.Helper()
 		value := `{"cadence":"daily","sourceSerials":[],"lastStartedAt":"` + time.Now().Add(-ago).UTC().Format(time.RFC3339) + `"}`
-		if err := f.database.Queries.SetSetting(t.Context(), db.SetSettingParams{Key: scheduleKeyPrefix + targetSerial, Value: value}); err != nil {
+		if err := f.database.Queries.SetSetting(t.Context(), db.SetSettingParams{Key: scheduleKeyPrefix + targetSerial(t), Value: value}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -234,7 +241,7 @@ func TestStartDueBackups_BacksOffAfterAStart(t *testing.T) {
 	if jobs := startDue(t, f, inst); len(jobs) != 1 {
 		t.Fatalf("jobs = %v, want one seven hours after the last start", jobs)
 	}
-	plan, err := readSchedule(t.Context(), f.database.Queries, targetSerial)
+	plan, err := readSchedule(t.Context(), f.database.Queries, targetSerial(t))
 	if err != nil {
 		t.Fatal(err)
 	}

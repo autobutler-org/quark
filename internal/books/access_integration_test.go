@@ -15,23 +15,15 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// systemDevice is the internal drive at "/", whose files directory is the one
-// the books walk reads under HOME.
-type systemDevice struct{}
-
-func (systemDevice) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Internal", MountPoint: "/", IsInternal: true}}, nil
-}
 
 // TestListBooks_Access lists only the books a non-admin can read, against a
 // real files directory and a migrated database, while an admin sees every book
 // (#1904).
 func TestListBooks_Access(t *testing.T) {
-	store := testkit.NewSystemStorage(t)
+	t.Parallel()
+	store := testkit.NewTempStorage(t)
 	for _, rel := range []string{"shared/a.pdf", "private/b.epub"} {
 		testkit.WriteFile(t, store.FilesPath, rel, []byte("book"))
 	}
@@ -79,32 +71,17 @@ func TestListBooks_Access(t *testing.T) {
 // A read grant on one drive does not reveal the same path on another. The
 // book the grant names comes back with that drive's serial (#3712).
 func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	internalFiles, err := storageutil.GetFilesDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
 	usbMount := t.TempDir()
 	const serial = "STICK"
-	svc := storageutil.NewStorageService(testkit.StaticDetector{Devices: []storageutil.Device{
-		{Name: "Internal", MountPoint: "/", IsInternal: true},
-		{Name: "USB", MountPoint: usbMount, UsbInfo: serialUsb{serial: serial}},
-	}})
+	store := testkit.NewTempStorage(t, storageutil.Device{Name: "USB", MountPoint: usbMount, UsbInfo: serialUsb{serial: serial}})
 	usbFiles, err := storageutil.GetFilesDirForDevice(usbMount)
 	if err != nil {
 		t.Fatal(err)
 	}
-	testkit.WriteFile(t, internalFiles, "shared/a.pdf", []byte("book"))
+	testkit.WriteFile(t, store.FilesPath, "shared/a.pdf", []byte("book"))
 	testkit.WriteFile(t, usbFiles, "shared/a.pdf", []byte("book"))
 	testkit.WriteFile(t, usbFiles, "library/novel.epub", []byte("book"))
-
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc}); err != nil {
-		t.Fatal(err)
-	}
 
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
@@ -127,8 +104,8 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 		testkit.WithPrincipal(accessutil.Principal{UserID: user.ID}),
 		testkit.WithRouter(books.NewRouter(books.Deps{
 			Database:    database,
-			Storage:     svc,
-			VFSRegistry: registry,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
 		})),
 	)
 
@@ -159,6 +136,7 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 // only the books the account can read. An author or series with none of
 // them is not listed.
 func TestListBooks_IndexedAccess(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t)
 	ctx := context.Background()
 	rows := []db.UpsertBookParams{

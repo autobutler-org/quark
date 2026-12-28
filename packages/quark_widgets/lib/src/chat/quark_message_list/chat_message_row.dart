@@ -9,7 +9,6 @@ import '../../models/chat_message_item.dart';
 import '../../models/chat_poll_answer.dart';
 import '../../models/quark_menu_entry.dart';
 import '../../theme/quark_tokens.dart';
-import '../chat_attachment_tile.dart';
 import '../chat_mentions.dart';
 import '../chat_outbox_delivery_mark.dart';
 import '../chat_sticker_image.dart';
@@ -17,6 +16,7 @@ import '../quark_link_preview_card.dart';
 import '../quark_poll_card.dart';
 import '../chat_emoji_picker.dart';
 import 'chat_message_row/chat_branch_chip.dart';
+import 'chat_message_row/chat_message_attachment.dart';
 import 'chat_message_row/chat_message_body.dart';
 import 'chat_message_row/chat_message_context_menu.dart';
 import 'chat_message_row/chat_message_quote.dart';
@@ -31,14 +31,18 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// Draws the body of a text message, a poll's `QuarkPollCard`, the "waiting
 /// for key" placeholder, or a deleted message's tombstone, according to
 /// [ChatMessageItem.kind]. A text message's [ChatMessageItem.attachments]
-/// are `ChatAttachmentTile`s under the body. An empty body with attachments
+/// are under the body: a photo or a video [thumbnailBuilder] draws is a
+/// `ChatMessageAttachment`, the picture with no card or buttons, and anything
+/// else is a `ChatAttachmentTile`. An empty body with attachments
 /// shows only those. A sticker message ([ChatMessageItem.sticker], #4410)
 /// is a `ChatStickerImage`, the picture alone with no bubble or buttons,
 /// in place of its body. A text message's [ChatMessageItem.linkPreview] is a
 /// `QuarkLinkPreviewCard` under the body, whose tap opens its address through
 /// [onOpenLink] like the link in the text; it draws only the bytes the
-/// message carries and fetches nothing. Save actions on a tile call [onSaveAttachmentToDevice]
-/// and [onSaveAttachmentToFiles]. A poll's card answers with [onAnswerPoll],
+/// message carries and fetches nothing. Save actions on a tile call
+/// [onSaveAttachmentsToDevice] and [onSaveAttachmentsToFiles]; for a message
+/// with a photo or a video they are in its menu too, for every attachment,
+/// and the menu a hold on one picture opens saves that one. A poll's card answers with [onAnswerPoll],
 /// closes with [onClosePoll], exports with [onExportPoll] and opens its
 /// event with [onOpenPlan]. System
 /// lines are a `ChatSystemLine` instead. A text message's reactions sit under
@@ -48,7 +52,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// one.
 ///
 /// A text message's actions are "Copy text" with [onCopy], "Reply" with
-/// [onReply], "Forward" with [onForward], "Save" with [onToggleSaved]
+/// [onReply], "Forward" with [onForward], "Save to device" and "Save to my
+/// files" for a photo or a video, "Save voice messages from here…" for a
+/// voice message with [onSaveVoicesFrom], "Save message" with [onToggleSaved]
 /// ("Remove from saved" once [ChatMessageItem.isSaved]), "Pin message" with
 /// [onTogglePinned] ("Unpin message" once [ChatMessageItem.isPinned]),
 /// "Remind me…" with [onRemind] ("Cancel reminder" once
@@ -70,7 +76,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 ///   desktop platforms): a menu through `showQuarkMenu`, opened at the
 ///   pointer by a right-click or by the three-dot button at the row's end,
 ///   which the keyboard reaches. "Add reaction" opens the picker's emoji and
-///   "More emoji" as a second menu in the same place. A long press is left
+///   "More emoji" as a second menu in the same place. Holding the button
+///   down on a photo or a video opens it too. Any other long press is left
 ///   to whatever is above the row, such as a `SelectionArea`.
 /// - **Touch** (iOS and Android): a long press opens a
 ///   `ChatMessageContextMenu`, which lifts a copy of the message over a
@@ -106,7 +113,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// null when no menu is open), `message_mention_<id>` on the highlight of a message that
 /// mentions the reader, `message_body_<id>` on a text message's body,
 /// `message_menu_<id>` on the menu button, `message_copy_<id>`,
-/// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
+/// `message_reply_<id>`, `message_forward_<id>`,
+/// `message_save_device_<id>`, `message_save_files_<id>`,
+/// `message_save_voices_<id>`, `message_save_<id>`,
 /// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
 /// `message_remind_<id>`, `message_start_branch_<id>`, `message_menu_react_<id>`, `message_edit_<id>`
 /// and `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
@@ -118,7 +127,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// touch menu's bar offers, `message_menu_react_<id>_more` on their "More
 /// emoji", `message_context_copy_<id>` and `message_context_lift_<id>` on the
 /// touch menu's copy of the message, and those of `ChatReactionBar`,
-/// `ChatReactionPicker`, `ChatAttachmentTile`, `QuarkLinkPreviewCard` (its
+/// `ChatReactionPicker`, `ChatAttachmentTile`, `ChatMessageAttachment`,
+/// `QuarkLinkPreviewCard` (its
 /// id is the message's) and `QuarkPollCard`. While the
 /// touch menu is open its copy is a second row, so the row's own keys are
 /// found twice.
@@ -150,9 +160,11 @@ class ChatMessageRow extends StatefulWidget {
     this.onOpenPlan,
     this.onOpenAttachment,
     this.onPlayAttachment,
-    this.onSaveAttachmentToDevice,
-    this.onSaveAttachmentToFiles,
+    this.onSaveAttachmentsToDevice,
+    this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
+    this.voiceBuilder,
+    this.onSaveVoicesFrom,
     this.mentionNames = const [],
     this.mentionLabels = const {},
     this.selfName,
@@ -183,7 +195,8 @@ class ChatMessageRow extends StatefulWidget {
   final VoidCallback? onForward;
 
   /// Puts the message on the reader's own saved list, or takes it off when
-  /// [ChatMessageItem.isSaved] (#3562). Null leaves "Save" out of the menu.
+  /// [ChatMessageItem.isSaved] (#3562). Null leaves "Save message" out of the
+  /// menu.
   final VoidCallback? onToggleSaved;
 
   /// Pins the message in its channel, or unpins it when
@@ -256,18 +269,29 @@ class ChatMessageRow extends StatefulWidget {
   /// tapped. Null leaves the control disabled.
   final ValueChanged<ChatAttachmentItem>? onPlayAttachment;
 
-  /// Called with an attachment when its "Save to device" action is tapped.
+  /// Called with the attachments "Save to device" was chosen for: one from
+  /// its card or a hold on its picture, all of them from the message's menu.
   /// Null leaves that action out.
-  final ValueChanged<ChatAttachmentItem>? onSaveAttachmentToDevice;
+  final ValueChanged<List<ChatAttachmentItem>>? onSaveAttachmentsToDevice;
 
-  /// Called with an attachment when its "Save to my files" action is tapped.
-  /// Null leaves that action out.
-  final ValueChanged<ChatAttachmentItem>? onSaveAttachmentToFiles;
+  /// Called with the attachments "Save to my files" was chosen for, as
+  /// [onSaveAttachmentsToDevice] is. Null leaves that action out.
+  final ValueChanged<List<ChatAttachmentItem>>? onSaveAttachmentsToFiles;
 
-  /// Builds a preview for an image attachment. Null, or a builder that
-  /// returns null, shows the file name on that tile.
+  /// Builds the picture of a photo or a video, which fills the box it is
+  /// given. An image it returns null for keeps its card, and with no builder
+  /// so does a video.
   final Widget? Function(BuildContext context, ChatAttachmentItem item)?
   thumbnailBuilder;
+
+  /// Builds the player of a voice message (#5837). Null draws a card.
+  final Widget Function(BuildContext context, ChatAttachmentItem item)?
+  voiceBuilder;
+
+  /// Starts picking the voice messages from this one on, to save as one file
+  /// (#5839). Null leaves "Save voice messages from here…" out of a voice
+  /// message's menu.
+  final VoidCallback? onSaveVoicesFrom;
 
   /// The names an `@mention` in the message can resolve to. Empty draws none.
   final List<String> mentionNames;
@@ -300,8 +324,21 @@ class ChatMessageRow extends StatefulWidget {
         householdEmoji: householdEmoji,
       );
 
+  /// The files the menu's save actions are for: every one of them when the
+  /// message has a photo, a video or a voice message, which have no buttons of
+  /// their own, and none otherwise.
+  List<ChatAttachmentItem> get _savedFromMenu =>
+      message.attachments.any((a) => a.kind != ChatAttachmentKind.file)
+      ? message.attachments
+      : const [];
+
+  /// Whether this is a voice message.
+  bool get _isVoice =>
+      message.attachments.any((a) => a.kind == ChatAttachmentKind.voice);
+
   /// The actions of a text message, as menu entries; empty for anything
-  /// else. [reactionMenuAt] is where "Add reaction" opens its emoji, read
+  /// else. The save actions are for [saving], or for every attachment when
+  /// it is null. [reactionMenuAt] is where "Add reaction" opens its emoji, read
   /// when it does, and [onReactionMenu] gets that menu's future. A null
   /// [reactionMenuAt] leaves "Add reaction" out, for the touch menu, whose
   /// bar offers the emoji instead.
@@ -309,7 +346,12 @@ class ChatMessageRow extends StatefulWidget {
     BuildContext context, {
     Offset Function()? reactionMenuAt,
     ValueChanged<Future<void>>? onReactionMenu,
+    ChatAttachmentItem? saving,
   }) {
+    final saved = saving == null ? _savedFromMenu : [saving];
+    final onSaveToDevice = onSaveAttachmentsToDevice;
+    final onSaveToFiles = onSaveAttachmentsToFiles;
+    final onSaveVoicesFrom = this.onSaveVoicesFrom;
     final onCopy = this.onCopy;
     final onReply = this.onReply;
     final onForward = this.onForward;
@@ -344,10 +386,32 @@ class ChatMessageRow extends StatefulWidget {
           icon: QuarkIcons.forward,
           onSelected: onForward,
         ),
+      if (onSaveToDevice != null && saved.isNotEmpty)
+        QuarkMenuEntry(
+          key: ValueKey('message_save_device_${message.id}'),
+          label: 'Save to device',
+          icon: QuarkIcons.download_outlined,
+          onSelected: () => onSaveToDevice(saved),
+        ),
+      if (onSaveToFiles != null && saved.isNotEmpty)
+        QuarkMenuEntry(
+          key: ValueKey('message_save_files_${message.id}'),
+          label: 'Save to my files',
+          icon: QuarkIcons.folder,
+          onSelected: () => onSaveToFiles(saved),
+        ),
+      if (onSaveVoicesFrom != null && _isVoice)
+        QuarkMenuEntry(
+          key: ValueKey('message_save_voices_${message.id}'),
+          label: 'Save voice messages from here…',
+          tooltip: 'Save several voice messages as one audio file',
+          icon: QuarkIcons.download_outlined,
+          onSelected: onSaveVoicesFrom,
+        ),
       if (onToggleSaved != null)
         QuarkMenuEntry(
           key: ValueKey('message_save_${message.id}'),
-          label: message.isSaved ? 'Remove from saved' : 'Save',
+          label: message.isSaved ? 'Remove from saved' : 'Save message',
           tooltip: message.isSaved
               ? null
               : 'Keep it on your own list to find again',
@@ -460,6 +524,10 @@ class ChatMessageRow extends StatefulWidget {
 class _ChatMessageRowState extends State<ChatMessageRow> {
   bool _menuOpen = false;
 
+  /// [handler] called with [value], or null when there is no handler.
+  static VoidCallback? _calling<T>(ValueChanged<T>? handler, T value) =>
+      handler == null ? null : () => handler(value);
+
   /// Tints the row until [menu] has closed.
   Future<void> _tintWhile(Future<void> Function() menu) async {
     setState(() => _menuOpen = true);
@@ -470,25 +538,29 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
     }
   }
 
-  /// Opens the pointer menu at [position].
-  Future<void> _openMenu(Offset position) => _tintWhile(() async {
-    // "Add reaction" opens its emoji menu as the first one closes; that
-    // future is waited on too, so the tint does not blink off between them.
-    Future<void>? emojiMenu;
-    await showQuarkMenu(
-      context,
-      position: position,
-      entries: widget.menuEntries(
-        context,
-        reactionMenuAt: () => position,
-        onReactionMenu: (menu) => emojiMenu = menu,
-      ),
-    );
-    await emojiMenu;
-  });
+  /// Opens the pointer menu at [position], its save actions for [saving]
+  /// alone when set.
+  Future<void> _openMenu(Offset position, {ChatAttachmentItem? saving}) =>
+      _tintWhile(() async {
+        // "Add reaction" opens its emoji menu as the first one closes; that
+        // future is waited on too, so the tint does not blink off between them.
+        Future<void>? emojiMenu;
+        await showQuarkMenu(
+          context,
+          position: position,
+          entries: widget.menuEntries(
+            context,
+            reactionMenuAt: () => position,
+            onReactionMenu: (menu) => emojiMenu = menu,
+            saving: saving,
+          ),
+        );
+        await emojiMenu;
+      });
 
-  /// Opens the touch menu over this row.
-  Future<void> _openContextMenu() => _tintWhile(() {
+  /// Opens the touch menu over this row, its save actions for [saving] alone
+  /// when set.
+  Future<void> _openContextMenu({ChatAttachmentItem? saving}) => _tintWhile(() {
     final row = widget;
     final onReact = row.onReact;
     final tokens = QuarkTokens.of(context);
@@ -503,13 +575,14 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         avatarSize: row.avatarSize,
         onOpenLink: row.onOpenLink,
         thumbnailBuilder: row.thumbnailBuilder,
+        voiceBuilder: row.voiceBuilder,
         mentionNames: row.mentionNames,
         mentionLabels: row.mentionLabels,
         selfName: row.selfName,
         householdEmoji: row.householdEmoji,
         touchMenu: true,
       ),
-      entries: row.menuEntries(context),
+      entries: row.menuEntries(context, saving: saving),
       onReact: onReact,
       onMoreEmoji: onReact == null
           ? null
@@ -557,7 +630,11 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             onStartBranch != null ||
             onReact != null ||
             onEdit != null ||
-            onDelete != null);
+            onDelete != null ||
+            (widget.onSaveVoicesFrom != null && widget._isVoice) ||
+            ((widget.onSaveAttachmentsToDevice != null ||
+                    widget.onSaveAttachmentsToFiles != null) &&
+                widget._savedFromMenu.isNotEmpty));
     final poll = message.poll;
     final linkPreview = message.linkPreview;
     final muted = TextStyle(
@@ -819,42 +896,37 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                           padding: EdgeInsets.only(
                                             top: tokens.spacingXs,
                                           ),
-                                          child: ChatAttachmentTile(
+                                          child: ChatMessageAttachment(
                                             item: attachment,
                                             thumbnailBuilder:
                                                 widget.thumbnailBuilder,
-                                            onOpen:
-                                                widget.onOpenAttachment == null
+                                            voiceBuilder: widget.voiceBuilder,
+                                            onOpen: _calling(
+                                              widget.onOpenAttachment,
+                                              attachment,
+                                            ),
+                                            onPlay: _calling(
+                                              widget.onPlayAttachment,
+                                              attachment,
+                                            ),
+                                            onSaveToDevice: _calling(
+                                              widget.onSaveAttachmentsToDevice,
+                                              [attachment],
+                                            ),
+                                            onSaveToFiles: _calling(
+                                              widget.onSaveAttachmentsToFiles,
+                                              [attachment],
+                                            ),
+                                            onHold: !hasMenu
                                                 ? null
-                                                : () =>
-                                                      widget.onOpenAttachment!(
-                                                        attachment,
-                                                      ),
-                                            onPlay:
-                                                widget.onPlayAttachment == null
-                                                ? null
-                                                : () =>
-                                                      widget.onPlayAttachment!(
-                                                        attachment,
-                                                      ),
-                                            onSaveToDevice:
-                                                widget.onSaveAttachmentToDevice ==
-                                                    null
-                                                ? null
-                                                : () =>
-                                                      widget
-                                                          .onSaveAttachmentToDevice!(
-                                                        attachment,
-                                                      ),
-                                            onSaveToFiles:
-                                                widget.onSaveAttachmentToFiles ==
-                                                    null
-                                                ? null
-                                                : () =>
-                                                      widget
-                                                          .onSaveAttachmentToFiles!(
-                                                        attachment,
-                                                      ),
+                                                : (position) => touchMenu
+                                                      ? _openContextMenu(
+                                                          saving: attachment,
+                                                        )
+                                                      : _openMenu(
+                                                          position,
+                                                          saving: attachment,
+                                                        ),
                                           ),
                                         ),
                                     if (reacts && message.reactions.isNotEmpty)

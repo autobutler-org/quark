@@ -151,6 +151,7 @@ func finishBackup(t *testing.T, database *db.DatabaseSqlc, serial, status string
 }
 
 func TestGetProtectionStatus_NoBackupDrive(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	engine := protectionEngine(t, database, []storageutil.Device{internalDevice(t)}, nil)
 	body := getProtectionBody(t, engine)
@@ -175,6 +176,7 @@ func TestGetProtectionStatus_NoBackupDrive(t *testing.T) {
 // until it is older than StaleAfter. The snapshots are read on every
 // request, so deleting one changes the next answer (#4037).
 func TestGetProtectionStatus_CopiesComeFromRuns(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	const serial = "USB-1"
 	setRole(t, database, serial, "snapshot-backup")
@@ -223,6 +225,7 @@ func TestGetProtectionStatus_CopiesComeFromRuns(t *testing.T) {
 
 // A run still being written (stray partial dir with no completed snapshot) does not count.
 func TestGetProtectionStatus_PartialRunDoesNotCount(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	const serial = "USB-1"
 	setRole(t, database, serial, "snapshot-backup")
@@ -243,6 +246,7 @@ func TestGetProtectionStatus_PartialRunDoesNotCount(t *testing.T) {
 // A completed job row does not say which drives were copied, so it does not
 // count on its own (#4037).
 func TestGetProtectionStatus_JobRowAloneDoesNotCount(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	const serial = "USB-1"
 	setRole(t, database, serial, "snapshot-backup")
@@ -260,6 +264,7 @@ func TestGetProtectionStatus_JobRowAloneDoesNotCount(t *testing.T) {
 // away, keeps the name it was given, and its copies from the scan made while
 // it was attached still count. One never scanned has none.
 func TestGetProtectionStatus_ReceivingAndAway(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	for _, serial := range []string{"BUSY", "AWAY", "NEVER"} {
@@ -302,6 +307,7 @@ func TestGetProtectionStatus_ReceivingAndAway(t *testing.T) {
 
 // A copy on built-in storage protects a USB main-storage drive.
 func TestGetProtectionStatus_BuiltInStorageAsBackupDrive(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	setRole(t, database, "", "snapshot-backup")
 	setRole(t, database, "MAIN", "default-storage")
@@ -320,6 +326,7 @@ func TestGetProtectionStatus_BuiltInStorageAsBackupDrive(t *testing.T) {
 }
 
 func TestGetProtectionStatus_TwoPartitionsCountOnce(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	drives := map[string]vfs.VFS{}
 	for _, serial := range []string{"part-a", "part-b"} {
@@ -350,6 +357,7 @@ func TestGetProtectionStatus_TwoPartitionsCountOnce(t *testing.T) {
 // its failed check; the response says how many copies count and when they
 // were last checked.
 func TestGetProtectionStatus_FailedCheckDropsTheCopy(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	const serial = "USB-1"
 	setRole(t, database, serial, "snapshot-backup")

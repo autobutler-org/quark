@@ -63,7 +63,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Quark uses Face ID to unlock your password vault on this device.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Quark records your voice memo and saves it on your Quark. Nothing leaves your Quark.</string>
+	<string>Quark records your voice memos, and the voice messages you send in chat, and keeps them on your Quark.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_quark._tcp</string>

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image/image.dart' as img;
 import 'package:quark/controllers/chat_admin_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
@@ -17,6 +18,7 @@ import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/pages/chat_page.dart';
+import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -50,6 +52,7 @@ void main() {
     FakeChatAlerts? alerts,
     FakeChatEmoji? emoji,
     ChatAdminController Function()? createAdminController,
+    bool settle = true,
   }) async {
     ChatController.clearSessionDrafts();
     addTearDown(() {
@@ -86,7 +89,13 @@ void main() {
     );
     addTearDown(r.dispose);
     await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
     return (r, fake);
   }
 
@@ -1972,7 +1981,7 @@ void main() {
       try {
         await pumpChat(tester, narrow);
         await tester.enterText(find.byKey(field), 'look at this');
-        await tester.tap(find.byKey(attach));
+        await tester.tap(find.byKey(const ValueKey('message_composer_more')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(media));
         await tester.pumpAndSettle();
@@ -2750,6 +2759,209 @@ void main() {
         findsNothing,
       );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('photos and videos in the thread (#5836)', () {
+    ChatTimelineMessage entry({
+      String name = 'beach.png',
+      String mime = 'image/png',
+      int size = 512,
+      int? width,
+      int? height,
+    }) => ChatTimelineMessage(
+      message: ChatMessage(
+        id: 20,
+        channelId: 1,
+        authorId: 8,
+        keyVersion: 1,
+        ciphertext: null,
+        createdAt: DateTime.utc(2026, 9, 25, 10),
+      ),
+      state: ChatMessageState.ready,
+      attachments: [
+        ChatOpenAttachment(
+          id: 'pic',
+          name: name,
+          mime: mime,
+          size: size,
+          key: Uint8List(32),
+          nonce: Uint8List(16),
+          width: width,
+          height: height,
+        ),
+      ],
+    );
+
+    final png = img.encodePng(img.Image(width: 60, height: 40));
+    const picture = ValueKey('chat_attachment_pic');
+    const deviceButton = ValueKey('chat_attachment_save_device_pic');
+
+    /// Opens a chat on [message], whose photo reads as [read] gives it.
+    Future<FakeChat> open(
+      WidgetTester tester,
+      Size size,
+      ChatTimelineMessage message, {
+      Future<Uint8List> Function(String id)? read,
+      bool settle = true,
+    }) async {
+      final chat = FakeChat()
+        ..entries[1] = [message]
+        ..readImage = read ?? (_) async => png;
+      AppSettings.instance.setApps([AppId.chat, AppId.files]);
+      await pumpChat(tester, size, chat: chat, settle: settle);
+      return chat;
+    }
+
+    /// Lets the engine decode, outside the fake clock.
+    Future<void> decode(WidgetTester tester) async {
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
+      testWidgets('a photo is the picture alone ($label)', (tester) async {
+        await open(tester, size, entry(width: 60, height: 40));
+
+        expect(tester.getSize(find.byKey(picture)), const Size(60, 48));
+        expect(find.text('beach.png'), findsNothing);
+        expect(find.byKey(deviceButton), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('full screen saves a photo ($label)', (tester) async {
+        final chat = await open(tester, size, entry(width: 60, height: 40));
+        await tester.tap(find.byKey(picture));
+        await tester.pumpAndSettle();
+        expect(find.byType(ImageViewerPage), findsOneWidget);
+
+        if (size == narrow) {
+          await tester.tap(find.byKey(const ValueKey('image_viewer_more')));
+          await tester.pumpAndSettle();
+          expect(find.text('Save to my files'), findsOneWidget);
+          await tester.tap(find.text('Save to device'));
+        } else {
+          expect(find.byTooltip('Save to my files'), findsOneWidget);
+          await tester.tap(find.byTooltip('Save to device'));
+        }
+        await tester.pumpAndSettle();
+
+        expect(chat.opened[1]!.savedToDevice, ['pic']);
+        expect(find.text('Saved'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a photo saves from a long press on a phone', (tester) async {
+      final chat = await open(tester, narrow, entry(width: 60, height: 40));
+
+      await tester.longPress(find.byKey(picture));
+      await tester.pumpAndSettle();
+      expect(find.text('Save message'), findsOneWidget);
+      expect(find.text('Save to my files'), findsOneWidget);
+      await tester.tap(find.text('Save to device'));
+      await tester.pumpAndSettle();
+
+      expect(chat.opened[1]!.savedToDevice, ['pic']);
+    });
+
+    testWidgets('without the Files app only the device is offered', (
+      tester,
+    ) async {
+      await open(tester, narrow, entry(width: 60, height: 40));
+      AppSettings.instance.setApps([AppId.chat]);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.byKey(picture));
+      await tester.pumpAndSettle();
+      expect(find.text('Save to device'), findsOneWidget);
+      expect(find.text('Save to my files'), findsNothing);
+      await tester.tapAt(const Offset(1, 1));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(picture));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('image_viewer_more')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save to device'), findsOneWidget);
+      expect(find.text('Save to my files'), findsNothing);
+    });
+
+    testWidgets('a photo over 20 MiB keeps its card and saves from it', (
+      tester,
+    ) async {
+      final chat = await open(
+        tester,
+        wide,
+        entry(size: (20 << 20) + 1, width: 60, height: 40),
+      );
+
+      expect(find.text('beach.png'), findsOneWidget);
+      await tester.tap(find.byKey(deviceButton));
+      await tester.pumpAndSettle();
+      expect(chat.opened[1]!.savedToDevice, ['pic']);
+    });
+
+    testWidgets('a photo this device cannot decode turns into its card', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        wide,
+        entry(name: 'beach.heic', mime: 'image/heic'),
+        read: (_) async => Uint8List.fromList(const [1, 2, 3]),
+        settle: false,
+      );
+      await decode(tester);
+
+      expect(find.text('beach.heic'), findsOneWidget);
+      expect(find.byKey(deviceButton), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an older message takes its shape once decoded', (
+      tester,
+    ) async {
+      final bytes = Completer<Uint8List>();
+      await open(
+        tester,
+        wide,
+        entry(),
+        read: (_) => bytes.future,
+        settle: false,
+      );
+      expect(tester.getSize(find.byKey(picture)), const Size(280, 160));
+
+      bytes.complete(png);
+      await decode(tester);
+      expect(tester.getSize(find.byKey(picture)), const Size(60, 48));
+    });
+
+    testWidgets('a row keeps its height while its photo loads', (tester) async {
+      final bytes = Completer<Uint8List>();
+      await open(
+        tester,
+        narrow,
+        entry(width: 60, height: 40),
+        read: (_) => bytes.future,
+        settle: false,
+      );
+      final row = find.byKey(const ValueKey('message_20'));
+      final loader = find.descendant(
+        of: row,
+        matching: find.byType(QuarkLoader),
+      );
+      expect(loader, findsOneWidget);
+      final before = tester.getSize(row);
+
+      bytes.complete(png);
+      await decode(tester);
+
+      expect(loader, findsNothing);
+      expect(tester.getSize(row), before);
     });
   });
 

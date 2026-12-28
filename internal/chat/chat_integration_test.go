@@ -43,6 +43,7 @@ func (s *swappableHandler) set(h http.Handler) {
 // harness is the chat router over a migrated database. Each request acts as
 // the account its ?as= names, as an admin when that account is admin.
 type harness struct {
+	dataDir  string
 	srv      *httptest.Server
 	handler  *swappableHandler
 	users    map[string]int64
@@ -66,6 +67,7 @@ func newHarness(t *testing.T) harness {
 	}
 	bus, events := testkit.NewEventBus(t)
 	h := harness{
+		dataDir:  t.TempDir(),
 		handler:  &swappableHandler{},
 		users:    users,
 		everyone: everyone,
@@ -92,6 +94,7 @@ func (h harness) setRateLimiter(limiter *ratelimitutil.Limiter) {
 			Database:        h.database,
 			EventBus:        h.bus,
 			Presence:        h.presence,
+			DataDir:         h.dataDir,
 		})),
 	)
 	h.handler.set(engine)
@@ -191,6 +194,7 @@ var (
 // take it back, while carol gets 404 whenever her set is empty and 403 while
 // she is a member without the permission a change needs.
 func TestChat_ChannelLifecycle(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if got := h.channelNames(t, "carol"); len(got) != 1 || got[0] != "general" {
 		t.Fatalf("carol's channels = %v, want [general]", got)
@@ -268,6 +272,7 @@ func TestChat_ChannelLifecycle(t *testing.T) {
 // TestChat_GeneralIsProtected refuses to delete general or take everyone out
 // of it, even for an admin.
 func TestChat_GeneralIsProtected(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var result chat.ListChannelsResult
 	h.expect(t, http.StatusOK, http.MethodGet, "/chat/channels", "admin", "", &result)
@@ -291,6 +296,7 @@ func TestChat_GeneralIsProtected(t *testing.T) {
 // TestChat_AdminManagesWithoutSeeing lets an admin rename, re-member and delete
 // a channel they are not in, which never shows up in their own list.
 func TestChat_AdminManagesWithoutSeeing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var channel chat.Channel
 	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"private"}`, &channel)
@@ -316,6 +322,7 @@ func TestChat_AdminManagesWithoutSeeing(t *testing.T) {
 // channel and its members and may change them within what she holds, without
 // reading it. dave, with an empty set, gets 404 for all of it.
 func TestChat_DelegatedManager(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var channel chat.Channel
 	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"ops"}`, &channel)
@@ -346,6 +353,7 @@ func TestChat_DelegatedManager(t *testing.T) {
 // TestChat_AdminListsEveryChannel has an admin find a channel they are not in
 // with all=1, which anyone else is refused.
 func TestChat_AdminListsEveryChannel(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"secret"}`, nil)
 
@@ -363,6 +371,7 @@ func TestChat_AdminListsEveryChannel(t *testing.T) {
 // TestChat_LastOwnerCantLeave refuses the last holder of manage_channel
 // leaving a channel that still has members with 400.
 func TestChat_LastOwnerCantLeave(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var channel chat.Channel
 	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"design"}`, &channel)

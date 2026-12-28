@@ -40,7 +40,7 @@ type driveRestoreFixture struct {
 
 func openRestoreDB(t *testing.T) (*db.DatabaseSqlc, db.Config) {
 	t.Helper()
-	url := dbtest.PostgresURL(t)
+	url := dbtest.MigratedURL(t)
 	database, err := db.ConnectToPostgres(url)
 	if err != nil {
 		t.Fatalf("ConnectToPostgres: %v", err)
@@ -62,10 +62,10 @@ func newDriveRestoreFixture(t *testing.T) *driveRestoreFixture {
 	addTestUsers(t, f.old.Db, "ada", "bob")
 	for _, stmt := range []string{
 		`UPDATE users SET is_admin = 1 WHERE username = 'ada'`,
-		`INSERT INTO device_roles (device_serial, role) VALUES ('` + targetSerial + `', 'snapshot-backup')`,
-		`INSERT INTO settings (key, value) VALUES ('backupSchedule:` + targetSerial + `', '{"cadence":"daily","sourceSerials":[]}')`,
+		`INSERT INTO device_roles (device_serial, role) VALUES ('` + targetSerial(t) + `', 'snapshot-backup')`,
+		`INSERT INTO settings (key, value) VALUES ('backupSchedule:` + targetSerial(t) + `', '{"cadence":"daily","sourceSerials":[]}')`,
 		`INSERT INTO photo_albums (name, user_id) SELECT 'Summer', id FROM users WHERE username = 'ada'`,
-		`INSERT INTO jobs (kind, name, params, status) VALUES ('snapshot-backup', 'Back up', '{"targetSerial":"` + targetSerial + `"}', 'running')`,
+		`INSERT INTO jobs (kind, name, params, status) VALUES ('snapshot-backup', 'Back up', '{"targetSerial":"` + targetSerial(t) + `"}', 'running')`,
 		`INSERT INTO sessions (token, user_id, expires_at) SELECT 'old-session', id, now() + interval '1 day' FROM users WHERE username = 'ada'`,
 	} {
 		if _, err := f.old.Db.Exec(stmt); err != nil {
@@ -88,7 +88,7 @@ func newDriveRestoreFixture(t *testing.T) *driveRestoreFixture {
 	f.replacement, config = openRestoreDB(t)
 	f.deps = DriveRestoreDeps{
 		Database: f.replacement, DBConfig: config, DataDir: t.TempDir(),
-		Registry: localNamespaces(t, map[string]string{"": f.builtInDir, targetSerial: f.driveDir}),
+		Registry: localNamespaces(t, map[string]string{"": f.builtInDir, targetSerial(t): f.driveDir}),
 	}
 	return f
 }
@@ -101,15 +101,15 @@ func (f *driveRestoreFixture) backUp(t *testing.T, builtIn, photos map[string]st
 		sources = append(sources, makeSource(t, "Photos", photosSerial, photos))
 	}
 	err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: targetSerial, Job: newJob(targetSerial), LiveDB: f.old.Db, Queries: f.old.Queries,
+		TargetDeviceSerial: targetSerial(t), Job: newJob(targetSerial(t)), LiveDB: f.old.Db, Queries: f.old.Queries,
 	}, sources, f.drive)
 	if err != nil {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
 }
 
-func (f *driveRestoreFixture) request() DriveRestoreRequest {
-	return DriveRestoreRequest{Serial: targetSerial, BackupKey: f.key}
+func (f *driveRestoreFixture) request(t *testing.T) DriveRestoreRequest {
+	return DriveRestoreRequest{Serial: targetSerial(t), BackupKey: f.key}
 }
 
 // driveDigest hashes every file on the drive with its path, so a test can
@@ -175,16 +175,17 @@ func runRestoreJob(t *testing.T, f *driveRestoreFixture) error {
 }
 
 func TestDriveRestore_GoodDriveRestoresAWholeQuark(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newDriveRestoreFixture(t)
 	before := driveDigest(t, f.driveDir)
 
 	drives, err := ListRestoreDrives(ctx, f.deps)
-	if err != nil || len(drives) != 1 || drives[0].Kind != DriveRestorable || drives[0].Serial != targetSerial || drives[0].LastBackupAt == nil {
+	if err != nil || len(drives) != 1 || drives[0].Kind != DriveRestorable || drives[0].Serial != targetSerial(t) || drives[0].LastBackupAt == nil {
 		t.Fatalf("ListRestoreDrives = %+v, %v; want the one restorable drive with its last backup", drives, err)
 	}
 
-	summary, err := InspectDriveRestore(ctx, f.deps, f.request())
+	summary, err := InspectDriveRestore(ctx, f.deps, f.request(t))
 	if err != nil {
 		t.Fatalf("InspectDriveRestore: %v", err)
 	}
@@ -202,7 +203,7 @@ func TestDriveRestore_GoodDriveRestoresAWholeQuark(t *testing.T) {
 		t.Fatal("inspecting created accounts")
 	}
 
-	started, err := StartDriveRestore(ctx, f.deps, f.request())
+	started, err := StartDriveRestore(ctx, f.deps, f.request(t))
 	if err != nil {
 		t.Fatalf("StartDriveRestore: %v", err)
 	}
@@ -223,7 +224,7 @@ func TestDriveRestore_GoodDriveRestoresAWholeQuark(t *testing.T) {
 	if oldSecret == "" || oldSecret != newSecret {
 		t.Error("the restored Quark does not have the old Quark's salt secret")
 	}
-	plan, err := readSchedule(ctx, f.replacement.Queries, targetSerial)
+	plan, err := readSchedule(ctx, f.replacement.Queries, targetSerial(t))
 	if err != nil || !plan.PausedByRestore || plan.Cadence != "daily" {
 		t.Errorf("schedule = %+v, %v; want it kept and paused", plan, err)
 	}
@@ -254,16 +255,17 @@ func TestDriveRestore_GoodDriveRestoresAWholeQuark(t *testing.T) {
 	// The Quark is set up now: every route into the restore is closed.
 	_, err = ListRestoreDrives(ctx, f.deps)
 	wantRefusal(t, err, RefusalAlreadySetUp, http.StatusConflict)
-	_, err = StartDriveRestore(ctx, f.deps, f.request())
+	_, err = StartDriveRestore(ctx, f.deps, f.request(t))
 	wantRefusal(t, err, RefusalAlreadySetUp, http.StatusConflict)
 }
 
 func TestDriveRestore_WrongKeyChangesNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newDriveRestoreFixture(t)
 	before := driveDigest(t, f.driveDir)
 
-	wrong := f.request()
+	wrong := f.request(t)
 	words := strings.Fields(f.key)
 	wrongWords := append([]string(nil), words...)
 	alt := authutil.WordsFromBytes([]byte{0, 1})
@@ -277,7 +279,7 @@ func TestDriveRestore_WrongKeyChangesNothing(t *testing.T) {
 	wantRefusal(t, err, RefusalWrongKey, http.StatusUnauthorized)
 
 	for _, typed := range []string{"", "apple banana", strings.Replace(f.key, words[0], "zzzz", 1)} {
-		bad := f.request()
+		bad := f.request(t)
 		bad.BackupKey = typed
 		_, err := InspectDriveRestore(ctx, f.deps, bad)
 		wantRefusal(t, err, RefusalInvalidKey, http.StatusBadRequest)
@@ -293,7 +295,7 @@ func TestDriveRestore_WrongKeyChangesNothing(t *testing.T) {
 		t.Error("a wrong key changed the backup drive")
 	}
 	// The right key still works, typed the way a person types it.
-	messy := f.request()
+	messy := f.request(t)
 	messy.BackupKey = "  " + strings.ToUpper(strings.ReplaceAll(f.key, " ", "\n ")) + " "
 	if _, err := InspectDriveRestore(ctx, f.deps, messy); err != nil {
 		t.Errorf("the right key in capitals over many lines = %v", err)
@@ -301,6 +303,7 @@ func TestDriveRestore_WrongKeyChangesNothing(t *testing.T) {
 }
 
 func TestDriveRestore_NewerVersionIsRefused(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newDriveRestoreFixture(t)
 	if _, err := f.old.Db.Exec(`INSERT INTO quark_migrations (version) VALUES (99999)`); err != nil {
@@ -310,7 +313,7 @@ func TestDriveRestore_NewerVersionIsRefused(t *testing.T) {
 	f.seedRun(t, time.Now().Add(time.Hour), "9.9.9")
 	before := driveDigest(t, f.driveDir)
 
-	_, err := StartDriveRestore(ctx, f.deps, f.request())
+	_, err := StartDriveRestore(ctx, f.deps, f.request(t))
 	refusal := wantRefusal(t, err, RefusalNewerVersion, http.StatusConflict)
 	if refusal.RequiredQuarkVersion != "9.9.9" || !strings.Contains(refusal.Message, "9.9.9") {
 		t.Errorf("refusal = %+v, want it to name version 9.9.9", refusal)
@@ -320,7 +323,7 @@ func TestDriveRestore_NewerVersionIsRefused(t *testing.T) {
 	}
 
 	// The backup from before the update still restores.
-	older := f.request()
+	older := f.request(t)
 	runs, _ := testFakeRestic.Snapshots(ctx, f.drive)
 	older.Run = runs[len(runs)-1].Folder
 	if _, err := InspectDriveRestore(ctx, f.deps, older); err != nil {
@@ -354,6 +357,7 @@ func (f *driveRestoreFixture) seedRun(t *testing.T, completedAt time.Time, versi
 }
 
 func TestDriveRestore_PartialDrives(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("no backup ever finished", func(t *testing.T) {
@@ -364,7 +368,7 @@ func TestDriveRestore_PartialDrives(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		_, err := StartDriveRestore(ctx, f.deps, f.request())
+		_, err := StartDriveRestore(ctx, f.deps, f.request(t))
 		wantRefusal(t, err, RefusalNoCompleteBackup, http.StatusConflict)
 	})
 
@@ -379,12 +383,12 @@ func TestDriveRestore_PartialDrives(t *testing.T) {
 		if err := os.WriteFile(dump, raw[:len(raw)/2], 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err = StartDriveRestore(ctx, f.deps, f.request())
+		_, err = StartDriveRestore(ctx, f.deps, f.request(t))
 		refusal := wantRefusal(t, err, RefusalUnreadable, http.StatusUnprocessableEntity)
 		if len(refusal.EarlierRuns) != 1 || f.accounts(t) != 0 {
 			t.Fatalf("refusal = %+v with %d accounts, want one earlier backup offered and nothing restored", refusal, f.accounts(t))
 		}
-		earlier := f.request()
+		earlier := f.request(t)
 		earlier.Run = refusal.EarlierRuns[0].Run
 		if _, err := StartDriveRestore(ctx, f.deps, earlier); err != nil {
 			t.Fatalf("the earlier backup: %v", err)
@@ -393,7 +397,7 @@ func TestDriveRestore_PartialDrives(t *testing.T) {
 
 	t.Run("a drive from the backup is missing and its files go to built-in storage", func(t *testing.T) {
 		f := newDriveRestoreFixture(t)
-		req := f.request()
+		req := f.request(t)
 		req.MissingToBuiltIn = true
 		if _, err := StartDriveRestore(ctx, f.deps, req); err != nil {
 			t.Fatalf("StartDriveRestore: %v", err)
@@ -421,7 +425,7 @@ func TestDriveRestore_PartialDrives(t *testing.T) {
 		if err != nil || len(drives) != 1 || drives[0].Kind != DriveNoBackupKey {
 			t.Fatalf("ListRestoreDrives = %+v, %v; want one drive without a Backup Key", drives, err)
 		}
-		_, err = InspectDriveRestore(ctx, f.deps, f.request())
+		_, err = InspectDriveRestore(ctx, f.deps, f.request(t))
 		wantRefusal(t, err, RefusalNoBackupKey, http.StatusConflict)
 	})
 
@@ -435,7 +439,7 @@ func TestDriveRestore_PartialDrives(t *testing.T) {
 		if err != nil || len(drives) != 1 || drives[0].Serial != "USB-LEGACY" || drives[0].Kind != DriveLegacyBackup {
 			t.Fatalf("ListRestoreDrives = %+v, %v; want only the legacy drive", drives, err)
 		}
-		req := f.request()
+		req := f.request(t)
 		req.Serial = "USB-LEGACY"
 		_, err = InspectDriveRestore(ctx, f.deps, req)
 		wantRefusal(t, err, RefusalLegacyBackup, http.StatusConflict)
@@ -446,9 +450,10 @@ func TestDriveRestore_PartialDrives(t *testing.T) {
 }
 
 func TestDriveRestore_CopyResumesAndNeverOverwrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newDriveRestoreFixture(t)
-	if _, err := StartDriveRestore(ctx, f.deps, f.request()); err != nil {
+	if _, err := StartDriveRestore(ctx, f.deps, f.request(t)); err != nil {
 		t.Fatalf("StartDriveRestore: %v", err)
 	}
 
@@ -496,7 +501,7 @@ func TestDriveRestore_ChatAttachmentsComeBack(t *testing.T) {
 	f := newDriveRestoreFixture(t)
 	before := driveDigest(t, f.driveDir)
 
-	summary, err := InspectDriveRestore(ctx, f.deps, f.request())
+	summary, err := InspectDriveRestore(ctx, f.deps, f.request(t))
 	if err != nil {
 		t.Fatalf("InspectDriveRestore: %v", err)
 	}
@@ -504,7 +509,7 @@ func TestDriveRestore_ChatAttachmentsComeBack(t *testing.T) {
 	if want := int64(len("the will") + len("notes") + len("ciphertext a") + len("ciphertext b")); summary.RestoreBytes != want {
 		t.Errorf("RestoreBytes = %d, want %d with the attachments counted", summary.RestoreBytes, want)
 	}
-	if _, err := StartDriveRestore(ctx, f.deps, f.request()); err != nil {
+	if _, err := StartDriveRestore(ctx, f.deps, f.request(t)); err != nil {
 		t.Fatalf("StartDriveRestore: %v", err)
 	}
 	newChat := chatAttachmentsDir(f.deps.DataDir)
@@ -533,6 +538,7 @@ func TestDriveRestore_ChatAttachmentsComeBack(t *testing.T) {
 
 // A path that leaves the attachments folder is refused, not written.
 func TestWriteRestoredChatAttachment_RefusesAPathOutside(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	err := writeRestoredChatAttachment(dataDir, DriveRestoreEntry{Path: "../restic.key", Content: strings.NewReader("x")})
 	if err == nil {
@@ -546,9 +552,10 @@ func TestWriteRestoredChatAttachment_RefusesAPathOutside(t *testing.T) {
 // A restored Quark's own key does not open the old Quark's repository, so a
 // backup onto that drive is refused and the drive stays as it was.
 func TestDriveRestore_PausedScheduleStartsNoBackup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newDriveRestoreFixture(t)
-	if _, err := StartDriveRestore(ctx, f.deps, f.request()); err != nil {
+	if _, err := StartDriveRestore(ctx, f.deps, f.request(t)); err != nil {
 		t.Fatalf("StartDriveRestore: %v", err)
 	}
 	result, err := StartDueBackups(StartDueBackupsParams{Ctx: ctx, Queries: f.replacement.Queries, Registry: f.deps.Registry})

@@ -21,6 +21,8 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/chat_voice_range_controller.dart';
+import 'package:quark/controllers/chat_voice_recorder_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
@@ -31,6 +33,7 @@ import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_search_entry.dart';
+import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_channels_service.dart';
@@ -53,6 +56,14 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/search_fold.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+/// A file waiting in a composer. [voice] is what makes it a voice message.
+typedef StagedChatFile = ({
+  String name,
+  String mime,
+  Uint8List bytes,
+  ChatVoiceItem? voice,
+});
 
 /// Lists the channels the signed-in account belongs to.
 typedef ListChatChannelsFn = Future<List<ChatChannel>> Function();
@@ -1591,6 +1602,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           deliveryLabel: entry is ChatTimelineMessage
               ? _outbox?.deliveryLabelFor(entry.message.id)
               : null,
+          pictureSizeOf: messages.pictureSizeOf,
         ),
       // A fork's line opens its timeline, under the oldest message (#2423).
       // The app draws it from the channel: it is no message, so nothing
@@ -1832,15 +1844,20 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// The name to show for account [userId], an account id or, in an
   /// anonymous channel, a pseudonym: from the members, its alias there or its
   /// nickname elsewhere, or a stand-in for an account no longer in the channel.
-  String nameOf(int userId) => _nameOf(userId, _nicknames);
+  String nameOf(int userId) => _nameOf(userId, _nicknames, _members);
 
   /// [nameOf] without nicknames: the username, for whatever says whose
   /// identity key it is about.
-  String accountNameOf(int userId) => _nameOf(userId, ChatNicknames.none);
+  String accountNameOf(int userId) =>
+      _nameOf(userId, ChatNicknames.none, _members);
 
-  String _nameOf(int userId, ChatNicknames nicknames) {
+  String _nameOf(
+    int userId,
+    ChatNicknames nicknames,
+    List<ChatMember> members,
+  ) {
     if (userId == 0) return 'Deleted account';
-    if (_members.accountOf(userId) case final account?) {
+    if (members.accountOf(userId) case final account?) {
       return nicknames.nameOf(account);
     }
     if (userId == _currentUserId()) {
@@ -2112,24 +2129,52 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// The file picked in each channel and not yet sent (#5198), by channel
   /// id. In memory only: it lives as long as this controller.
-  final Map<int, ({String name, String mime, Uint8List bytes})>
-  _stagedAttachments = {};
+  final Map<int, StagedChatFile> _stagedAttachments = {};
+
+  /// The voice messages recorded and not yet sent (#5837), by
+  /// [_recordingKey]. Kept for the app session like the drafts, since nobody
+  /// can pick a recording again.
+  static final Map<(String, int?, int), StagedChatFile> _sessionRecordings = {};
+
+  /// The Quark, account and channel a recording in [channelId] belongs to, so
+  /// the next account on this device never finds it.
+  (String, int?, int) _recordingKey(int channelId) =>
+      (_deviceKey(), _currentUserId(), channelId);
 
   /// The file waiting in [channelId]'s composer, or null when there is none.
-  ({String name, String mime, Uint8List bytes})? stagedAttachmentFor(
+  StagedChatFile? stagedAttachmentFor(int channelId) =>
+      _stagedAttachments[channelId] ??
+      _sessionRecordings[_recordingKey(channelId)];
+
+  /// What puts a finished recording in [channelId]'s composer until
+  /// [sendStagedAttachment]. It is for the account signed in now, whenever
+  /// it is called, and still works after [dispose].
+  void Function(RecordedVoiceMessage recorded) stageRecordingFor(
     int channelId,
-  ) => _stagedAttachments[channelId];
+  ) {
+    final key = _recordingKey(channelId);
+    return (recorded) {
+      _sessionRecordings[key] = (
+        name: recorded.name,
+        mime: recorded.mime,
+        bytes: recorded.bytes,
+        voice: recorded.voice,
+      );
+      notifyListeners();
+    };
+  }
 
   /// [stagedAttachmentFor] as the composer draws it, with id `staged`.
   ChatAttachmentItem? stagedAttachmentItem(int channelId) {
-    final staged = _stagedAttachments[channelId];
+    final staged = stagedAttachmentFor(channelId);
     if (staged == null) return null;
     return ChatAttachmentItem(
       id: 'staged',
       name: staged.name,
       mime: staged.mime,
       size: staged.bytes.length,
-      kind: _attachmentKind(staged.mime),
+      kind: _attachmentKind(staged.mime, staged.voice),
+      voice: staged.voice,
     );
   }
 
@@ -2143,7 +2188,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     required Uint8List bytes,
   }) {
     if (isSendingAttachment(channelId)) return;
-    _stagedAttachments[channelId] = (name: name, mime: mime, bytes: bytes);
+    _sessionRecordings.remove(_recordingKey(channelId));
+    _stagedAttachments[channelId] = (
+      name: name,
+      mime: mime,
+      bytes: bytes,
+      voice: null,
+    );
     notifyListeners();
   }
 
@@ -2159,21 +2210,26 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// uploading. The draft stays.
   void clearStagedAttachment(int channelId) {
     if (isSendingAttachment(channelId)) return;
-    if (_stagedAttachments.remove(channelId) != null) notifyListeners();
+    _stagedAttachments.remove(channelId);
+    _sessionRecordings.remove(_recordingKey(channelId));
+    notifyListeners();
   }
 
-  /// Sends the open channel's staged file with [caption] as its text, as one
-  /// message, then drops the file. The draft is cleared when the upload
+  /// Sends the open channel's staged file, or [channelId]'s, with [caption] as
+  /// its text, as one message, then drops the file.
+  /// The draft is cleared when the upload
   /// starts, so text typed while it runs is the next message's. A failure
   /// keeps the file and puts [caption] back in the draft, ahead of anything
   /// typed since, for a retry. Null on success or when the file is already
   /// uploading, otherwise the failure, for `Errors.message`.
   Future<Object?> sendStagedAttachment(
     String caption, {
+    int? channelId,
     DateTime? scheduledFor,
   }) async {
-    final channelId = _selected?.id;
-    final staged = channelId == null ? null : _stagedAttachments[channelId];
+    channelId ??= _selected?.id;
+    final recordingKey = channelId == null ? null : _recordingKey(channelId);
+    final staged = channelId == null ? null : stagedAttachmentFor(channelId);
     if (channelId == null || staged == null) return StateError('no file');
     if (!_sendingAttachments.add(channelId)) return null;
     setDraft(channelId, '');
@@ -2183,11 +2239,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       mime: staged.mime,
       bytes: staged.bytes,
       caption: caption,
+      voice: staged.voice,
+      channelId: channelId,
       scheduledFor: scheduledFor,
     );
     _sendingAttachments.remove(channelId);
     if (error == null) {
       _stagedAttachments.remove(channelId);
+      _sessionRecordings.remove(recordingKey);
     } else {
       final typedSince = draftFor(channelId);
       setDraft(
@@ -2222,10 +2281,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             nameOf(id),
         ];
 
-  /// Forgets every draft and unloaded collapsed-area state between tests.
+  /// Forgets every draft, recording and unloaded collapsed-area state between
+  /// tests.
   @visibleForTesting
   static void clearSessionDrafts() {
     _sessionDrafts.clear();
+    _sessionRecordings.clear();
     ChatCollapsedAreasStore.clearMemoryFallback();
   }
 
@@ -2323,7 +2384,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         ? 'Sticker: ${sticker.name}'
         : (root.text ?? '').isNotEmpty
         ? root.text!
-        : root.attachments.firstOrNull?.name ?? '';
+        : root.attachments.firstOrNull?.label ?? '';
     return ChatBranchSuggestionItem(
       rootMessageId: '${root.message.id}',
       rootAuthorName: nameOf(root.message.authorId),
@@ -2519,51 +2580,72 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Sends one file to the open channel, with [caption] as its text.
+  /// Sends one file to the open channel, or to [channelId], with [caption] as
+  /// its text. [voice] makes it a voice message (#5837).
   ///
   /// [caption] may be empty. A blank text message is still refused by the
-  /// composer; this path is the file, not that check. Null on success,
+  /// composer; this path is the file, not that check.
+  ///
+  /// It goes through the outbox. A browser's holds only
+  /// [ChatConfig.outboxAttachmentMaxBytesWeb], so while connected a file it
+  /// has no room for is uploaded straight away instead. Null on success,
   /// otherwise the failure, for `Errors.message`.
   Future<Object?> sendAttachment({
     required String name,
     required String mime,
     required Uint8List bytes,
     String caption = '',
+    ChatVoiceItem? voice,
+    int? channelId,
     DateTime? scheduledFor,
   }) async {
-    final channel = _selected;
+    final target = channelId ?? _selected?.id;
+    if (target == null) return StateError('no channel');
     final outbox = _outbox;
-    if (outbox != null && channel != null) {
+    if (outbox != null) {
       try {
         await outbox.enqueueAttachments(
-          channelId: channel.id,
+          channelId: target,
           caption: caption,
           scheduledFor: scheduledFor,
           files: [
-            ChatOutboxAttachmentInput(name: name, mime: mime, bytes: bytes),
+            ChatOutboxAttachmentInput(
+              name: name,
+              mime: mime,
+              bytes: bytes,
+              voice: voice,
+            ),
           ],
         );
         if (scheduledFor == null) {
-          _postedAt[channel.id] = _now();
+          _postedAt[target] = _now();
         }
         return null;
       } catch (e) {
-        return e;
+        final noRoom =
+            e is ChatOutboxAttachmentTooLargeException && e.isWebLimit ||
+            e is ChatOutboxLowDiskException;
+        if (!noRoom || isOffline || scheduledFor != null) return e;
       }
     }
-    final messages = _messages;
-    if (messages == null) return StateError('no channel');
+    final open = _messages;
+    final messages = open != null && open.channelId == target
+        ? open
+        : _messagesFor(target);
     try {
       await messages.sendAttachment(
         name: name,
         mime: mime,
         bytes: bytes,
         caption: caption,
+        voice: voice,
       );
-      _postedAt[messages.channelId] = _now();
+      _postedAt[target] = _now();
       return null;
     } catch (e) {
       return e;
+    } finally {
+      if (!identical(messages, open)) messages.dispose();
     }
   }
 
@@ -2673,6 +2755,19 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   Uint8List? thumbnailFor(String attachmentId) =>
       _messages?.thumbnailFor(attachmentId);
 
+  /// Remembers the size picture [attachmentId] decoded at; see
+  /// [ChatMessagesController.notePictureSize].
+  void notePictureSize(String attachmentId, ({int width, int height}) size) =>
+      _messages?.notePictureSize(attachmentId, size);
+
+  /// Whether this device can't decode photo [attachmentId].
+  bool decodeFailed(String attachmentId) =>
+      _messages?.decodeFailed(attachmentId) ?? false;
+
+  /// Remembers that this device can't decode photo [attachmentId].
+  void noteDecodeFailed(String attachmentId) =>
+      _messages?.noteDecodeFailed(attachmentId);
+
   /// A JPEG frame for video [attachmentId], from the message or rendered
   /// here. Null when there is no open channel or no frame.
   Future<Uint8List?> videoPreview(String attachmentId) {
@@ -2697,6 +2792,57 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       return Stream<List<int>>.error(StateError('no channel'));
     }
     return messages.openAttachmentPlaintext(attachmentId);
+  }
+
+  /// The voice messages the open channel's timeline holds, oldest first, and
+  /// the id of the oldest message of any kind it holds, for
+  /// [ChatVoiceRangeController].
+  HeldVoiceMessages get heldVoiceMessages {
+    final messages = [...?_messages?.entries.whereType<ChatTimelineMessage>()];
+    return (
+      oldestId: messages.isEmpty
+          ? null
+          : messages.map((entry) => entry.message.id).reduce(min),
+      messages: [
+        for (final entry in messages)
+          for (final file in entry.attachments)
+            if (file.voice != null)
+              (
+                messageId: entry.message.id,
+                sentAt: entry.createdAt,
+                file: file,
+              ),
+      ],
+    );
+  }
+
+  /// What decrypts a file of the open channel, for as long as chat stays
+  /// unlocked, whatever is open by then. Throws when no channel is open.
+  Stream<List<int>> Function(ChatOpenAttachment file) get filePlaintextOpener {
+    final messages = _messages;
+    if (messages == null) throw StateError('no channel');
+    return messages.openFilePlaintext;
+  }
+
+  /// Voice message [attachmentId] on the open channel and the ones played
+  /// after it; see [ChatMessagesController.voiceRunFrom].
+  Future<List<ChatVoiceTrack>> voiceRunFrom(String attachmentId) async {
+    final messages = _messages;
+    if (messages == null) return const [];
+    // The channel may be left before the run is known.
+    final members = _members;
+    final nicknames = _nicknames;
+    return [
+      for (final (:messageId, :authorId, :file) in await messages.voiceRunFrom(
+        attachmentId,
+      ))
+        ChatVoiceTrack(
+          channelId: messages.channelId,
+          messageId: messageId,
+          author: _nameOf(authorId, nicknames, members),
+          file: file,
+        ),
+    ];
   }
 
   /// Saves attachment [attachmentId] on the open channel through the platform
@@ -3553,7 +3699,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// people in a system line and in a quote, and with [namesInBody], for a
   /// message shown without its mentions marked, in the text too. [labelOf] is
   /// the author's label in the chat (#5386). [planItemOf] says how the event a
-  /// poll asks about stands (#5639).
+  /// poll asks about stands (#5639). [pictureSizeOf] is the size of a photo
+  /// or a video whose message carried none (#5836).
   static ChatMessageItem itemFor(
     ChatTimelineEntry entry,
     String Function(int userId) nameOf, {
@@ -3569,6 +3716,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     bool namesInBody = false,
     String? Function(int userId)? labelOf,
     ChatPlanItem Function(ChatPlan plan)? planItemOf,
+    ({int width, int height})? Function(String attachmentId)? pictureSizeOf,
   }) => switch (entry) {
     ChatTimelineMessage(
       :final message,
@@ -3616,7 +3764,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
                     name: file.name,
                     mime: file.mime,
                     size: file.size,
-                    kind: _attachmentKind(file.mime),
+                    kind: _attachmentKind(file.mime, file.voice),
+                    voice: file.voice,
+                    width: file.width ?? pictureSizeOf?.call(file.id)?.width,
+                    height: file.height ?? pictureSizeOf?.call(file.id)?.height,
                   ),
               ]
             : const [],
@@ -3686,7 +3837,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   /// The quote of message [id], [found] in the timeline or not: its author
-  /// and its text, a poll's question, a caption-less file's name, or a
+  /// and its text, a poll's question, a caption-less file's
+  /// name ("Voice message" for one), or a
   /// sticker with its name (#4410). A
   /// message that is deleted or didn't open has no text, and one not found
   /// has no author either.
@@ -3710,7 +3862,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           ? null
           : text.isNotEmpty
           ? text
-          : found.attachments.firstOrNull?.name,
+          : found.attachments.firstOrNull?.label,
       sticker: sticker,
     );
   }
@@ -3740,7 +3892,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ];
   }
 
-  static ChatAttachmentKind _attachmentKind(String mime) {
+  static ChatAttachmentKind _attachmentKind(String mime, ChatVoiceItem? voice) {
+    if (voice != null) return ChatAttachmentKind.voice;
     final type = mime.split(';').first.trim().toLowerCase();
     if (type.startsWith('image/')) return ChatAttachmentKind.image;
     if (type.startsWith('video/')) return ChatAttachmentKind.video;

@@ -57,6 +57,7 @@ func TestExecResticRunner_EnsurePasswordFile(t *testing.T) {
 }
 
 func TestExecResticRunner_MissingBinaryReturnsErrResticNotFound(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	r := &ExecResticRunner{
 		DataDir:  t.TempDir(),
@@ -68,6 +69,7 @@ func TestExecResticRunner_MissingBinaryReturnsErrResticNotFound(t *testing.T) {
 }
 
 func TestExecResticRunner_InitBackupSnapshotsCheckForget(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	src := makeSource(t, "Photos", "USB12345678", map[string]string{"a.jpg": "jpg-data"})
 	dataDir := t.TempDir()
@@ -216,6 +218,7 @@ func TestExecResticRunner_InitBackupSnapshotsCheckForget(t *testing.T) {
 }
 
 func TestExecResticRunner_RestoreFilesAndRestoreDB(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	srcHostPath := "/fake/source/drive"
 	dbHostDir := "/fake/db/stage"
@@ -293,7 +296,8 @@ func TestExecResticRunner_RestoreFilesAndRestoreDB(t *testing.T) {
 }
 
 func TestFakeResticRunner_CheckDetectsMissingAndCorruptedFiles(t *testing.T) {
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
+	t.Parallel()
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	fake := NewFakeResticRunner()
 	run, err := fake.SeedRun(context.Background(), drive, SeedRunParams{
 		Folder: "2026-11-07 21.57",
@@ -325,6 +329,7 @@ func TestFakeResticRunner_CheckDetectsMissingAndCorruptedFiles(t *testing.T) {
 // Documents/backups is backed up (#5149). Glob characters in the source path
 // are escaped so the pattern names that path literally.
 func TestExecResticRunner_BackupAnchorsBackupsExclude(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	srcDir := filepath.Join(t.TempDir(), "drive [1]*")
 	if err := os.MkdirAll(srcDir, 0o755); err != nil {
@@ -371,6 +376,7 @@ func TestExecResticRunner_BackupAnchorsBackupsExclude(t *testing.T) {
 // the snapshot's metadata, so a restore knows where it is. A Quark that has
 // none yet archives none.
 func TestExecResticRunner_BackupArchivesChatAttachments(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	dataDir := t.TempDir()
 	var backupArgs []string
@@ -410,6 +416,7 @@ func TestExecResticRunner_BackupArchivesChatAttachments(t *testing.T) {
 // A restore's --include takes the same patterns as --exclude, so host paths
 // carrying glob characters are escaped to name exactly that path (#5158).
 func TestExecResticRunner_RestoreEscapesIncludePatterns(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	srcHostPath := `/fake/drive [1]*?\x`
 	dbHostDir := `/fake/db [stage`
@@ -454,6 +461,7 @@ func TestExecResticRunner_RestoreEscapesIncludePatterns(t *testing.T) {
 // restores exactly that folder, and not a sibling the unescaped pattern would
 // match (#5158).
 func TestExecResticRunner_RestoreGlobPathWithRestic(t *testing.T) {
+	t.Parallel()
 	bin := testkit.LookTool(t, "restic", "make setup/test-tools")
 	if bin == "" {
 		t.Skip("restic not on PATH; skipping the real-binary restore test")

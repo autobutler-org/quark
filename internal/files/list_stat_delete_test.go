@@ -26,6 +26,7 @@ import (
 // --- ValidateDeleteFiles ---
 
 func TestValidateDeleteFilesRefusesBadPaths(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		rootDir string
@@ -52,6 +53,7 @@ func TestValidateDeleteFilesRefusesBadPaths(t *testing.T) {
 }
 
 func TestValidateDeleteFilesAcceptsPathsInside(t *testing.T) {
+	t.Parallel()
 	err := files.ValidateDeleteFiles(files.DeleteFilesParams{
 		RootDir:   "/photos",
 		FilePaths: []string{"a.jpg", "trip/b.jpg", "trip/../c.jpg"},
@@ -62,6 +64,7 @@ func TestValidateDeleteFilesAcceptsPathsInside(t *testing.T) {
 }
 
 func TestValidateDeleteFilesCapsTheBatch(t *testing.T) {
+	t.Parallel()
 	paths := make([]string, files.MaxDeleteFiles+1)
 	for i := range paths {
 		paths[i] = fmt.Sprintf("f%d.txt", i)
@@ -78,6 +81,7 @@ func TestValidateDeleteFilesCapsTheBatch(t *testing.T) {
 // DeleteFiles validates before it touches storage, so a bad path is refused
 // as the caller's mistake rather than reaching the trash and failing there.
 func TestDeleteFilesRefusesAnEscapingPath(t *testing.T) {
+	t.Parallel()
 	err := files.DeleteFiles(files.DeleteFilesParams{FilePaths: []string{"../../etc/passwd"}})
 	var invalid *files.InvalidRequestError
 	if !errors.As(err, &invalid) {
@@ -88,6 +92,7 @@ func TestDeleteFilesRefusesAnEscapingPath(t *testing.T) {
 // MoveFile and ListFiles share the check, so neither hands an escaping path
 // to the storage layer to fail there with an error the handler answers 500.
 func TestMoveFileRefusesAnEscapingPath(t *testing.T) {
+	t.Parallel()
 	for _, p := range []files.MoveFileParams{
 		{OldFilePath: "../../etc/passwd", NewFilePath: "x"},
 		{OldFilePath: "x", NewFilePath: "/a/../../x"},
@@ -101,6 +106,7 @@ func TestMoveFileRefusesAnEscapingPath(t *testing.T) {
 }
 
 func TestListFilesRefusesAnEscapingRootDir(t *testing.T) {
+	t.Parallel()
 	_, err := files.ListFiles(files.ListFilesParams{Ctx: context.Background(), RootDir: "../.."})
 	var invalid *files.InvalidRequestError
 	if !errors.As(err, &invalid) {
@@ -112,6 +118,7 @@ func TestListFilesRefusesAnEscapingRootDir(t *testing.T) {
 // still there (#2992), and releases it only once the move has landed (#4716).
 // A move to a free name, or onto a folder, does not.
 func TestMoveFileRunsBeforeOverwriteOnlyWhenReplacingAFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	registry := vfs.NewRegistry()
@@ -154,6 +161,7 @@ func TestMoveFileRunsBeforeOverwriteOnlyWhenReplacingAFile(t *testing.T) {
 }
 
 func TestMoveFileCarriesDocumentMediaMarkerAcrossDevices(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry := vfs.NewRegistry()
 	devices := map[string]*vfstest.MemVFS{
@@ -199,6 +207,7 @@ func statPath(t *testing.T, engine *gin.Engine, filePath string) (map[string]any
 }
 
 func TestStatFile(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		path     string
@@ -246,6 +255,7 @@ func TestStatFile(t *testing.T) {
 // --- stat endpoint: nested paths ---
 
 func TestStatFile_NestedFile(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 	sub := filepath.Join(filesDir, "docs")
 	if err := os.Mkdir(sub, 0755); err != nil {
@@ -268,6 +278,7 @@ func TestStatFile_NestedFile(t *testing.T) {
 }
 
 func TestStatFile_NestedFolderNamedLikeFile(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newTestEngine(t)
 	sub := filepath.Join(filesDir, "projects")
 	if err := os.Mkdir(sub, 0755); err != nil {
@@ -292,6 +303,7 @@ func TestStatFile_NestedFolderNamedLikeFile(t *testing.T) {
 // --- stat endpoint: not found ---
 
 func TestStatFile_NotFound(t *testing.T) {
+	t.Parallel()
 	engine, _ := newTestEngine(t)
 
 	_, code := statPath(t, engine, "nonexistent.qdoc")
@@ -387,6 +399,7 @@ func decodeFilePaths(t *testing.T, body []byte) []string {
 // .qdoc lived in a subfolder, and /files/by-type only ever saw the storage
 // root (#1605).
 func TestListFilesByType_FindsNestedDocs(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newStorageVFSTestEngine(t)
 
 	writeFixture(t, filesDir, "root.qdoc")
@@ -415,6 +428,7 @@ func TestListFilesByType_FindsNestedDocs(t *testing.T) {
 
 // Recent files reads the same recursive listing.
 func TestListRecentFiles_FindsNestedFiles(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newStorageVFSTestEngine(t)
 
 	writeFixture(t, filesDir, "root.txt")
@@ -434,6 +448,7 @@ func TestListRecentFiles_FindsNestedFiles(t *testing.T) {
 // Ordinary browsing must stay one level deep — list_files passes
 // Recursive:false, and a recursive listing there would flood the browser.
 func TestListFiles_StaysAtOneLevel(t *testing.T) {
+	t.Parallel()
 	engine, filesDir := newStorageVFSTestEngine(t)
 
 	writeFixture(t, filesDir, "root.txt")

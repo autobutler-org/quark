@@ -30,6 +30,8 @@ type replacementQuark struct {
 	database   *db.DatabaseSqlc
 	deps       storage.Deps
 	builtInDir string
+	// serial is the backup drive's.
+	serial string
 	// key is the old Quark's Backup Key.
 	key string
 }
@@ -39,7 +41,6 @@ type replacementQuark struct {
 func newReplacementQuark(t *testing.T) *replacementQuark {
 	t.Helper()
 	ctx := context.Background()
-	t.Setenv("HOME", t.TempDir())
 	driveDir, sourceDir, builtInDir := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(sourceDir, "will.txt"), []byte("the will"), 0o644); err != nil {
 		t.Fatal(err)
@@ -58,8 +59,8 @@ func newReplacementQuark(t *testing.T) *replacementQuark {
 		t.Fatal(err)
 	}
 	err := backup.SnapshotBackup(ctx, backup.SnapshotBackupParams{
-		TargetDeviceSerial: backupSerial, Job: &backup.BackupJob{ID: "old"}, LiveDB: old.Db, Queries: old.Queries,
-	}, []backup.SourceDevice{{Name: "Built-in storage", Files: local(sourceDir, "")}}, local(driveDir, backupSerial))
+		TargetDeviceSerial: backupSerial(t), Job: &backup.BackupJob{ID: "old"}, LiveDB: old.Db, Queries: old.Queries,
+	}, []backup.SourceDevice{{Name: "Built-in storage", Files: local(sourceDir, "")}}, local(driveDir, backupSerial(t)))
 	if err != nil {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
@@ -68,14 +69,14 @@ func newReplacementQuark(t *testing.T) *replacementQuark {
 		t.Fatal(err)
 	}
 
-	url := dbtest.PostgresURL(t)
+	url := dbtest.MigratedURL(t)
 	database, err := db.ConnectToPostgres(url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Db.Close() })
 	reg := vfs.NewRegistry()
-	for serial, dir := range map[string]string{"": builtInDir, backupSerial: driveDir} {
+	for serial, dir := range map[string]string{"": builtInDir, backupSerial(t): driveDir} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, local(dir, serial)); err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +87,7 @@ func newReplacementQuark(t *testing.T) *replacementQuark {
 	}
 	return &replacementQuark{
 		Engine:   testkit.NewTestEngine(testkit.WithRouter(storage.NewDriveRestoreRouter(deps))),
-		database: database, deps: deps, builtInDir: builtInDir, key: strings.Join(words, " "),
+		database: database, deps: deps, builtInDir: builtInDir, serial: backupSerial(t), key: strings.Join(words, " "),
 	}
 }
 
@@ -99,7 +100,7 @@ func decodeBody(body string) map[string]any {
 
 func (q *replacementQuark) post(route, key string) (int, map[string]any) {
 	w := testkit.DoJSON(q.Engine, http.MethodPost, "/api/v1/setup/backup-drives/"+route,
-		map[string]any{"serial": backupSerial, "backupKey": key})
+		map[string]any{"serial": q.serial, "backupKey": key})
 	return w.Code, decodeBody(w.Body.String())
 }
 
@@ -115,11 +116,12 @@ func (q *replacementQuark) accounts(t *testing.T) int64 {
 // The whole first-boot flow over HTTP: the drive is found, the key opens it,
 // the restore brings the accounts back, and the copy job brings the files.
 func TestDriveRestore_RestoresOverHTTP(t *testing.T) {
+	t.Parallel()
 	q := newReplacementQuark(t)
 
 	list := testkit.DoGet(q.Engine, "/api/v1/setup/backup-drives")
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"kind":"restorable"`) ||
-		!strings.Contains(list.Body.String(), backupSerial) {
+		!strings.Contains(list.Body.String(), backupSerial(t)) {
 		t.Fatalf("list = %d %s, want the restorable drive", list.Code, list.Body.String())
 	}
 
@@ -214,6 +216,7 @@ func TestDriveRestore_RestoresOverHTTP(t *testing.T) {
 // Each refusal reaches the app as a status, a code and plain words, and
 // leaves the Quark without an account.
 func TestDriveRestore_RefusalsOverHTTP(t *testing.T) {
+	t.Parallel()
 	q := newReplacementQuark(t)
 	another := strings.Fields(q.key)
 	slices.Reverse(another)

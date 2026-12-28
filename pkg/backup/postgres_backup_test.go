@@ -19,6 +19,7 @@ import (
 )
 
 func TestPGDumpArgs(t *testing.T) {
+	t.Parallel()
 	base := db.PostgresConnInfo{
 		Host:     "127.0.0.1",
 		Port:     5432,
@@ -62,6 +63,7 @@ func TestPGDumpArgs(t *testing.T) {
 }
 
 func TestPGCommandEnv(t *testing.T) {
+	t.Parallel()
 	env := pgCommandEnv(db.PostgresConnInfo{Password: "hunter2", SSLMode: "disable"})
 	want := []string{"PGPASSWORD=hunter2", "PGSSLMODE=disable"}
 	if !reflect.DeepEqual(env, want) {
@@ -187,6 +189,7 @@ func TestExportPostgresDump_FailureRemovesTemp(t *testing.T) {
 }
 
 func TestParsePostgresDumpSchema(t *testing.T) {
+	t.Parallel()
 	toc := strings.Join([]string{
 		";",
 		"; Archive created at 2026-12-13",
@@ -203,6 +206,7 @@ func TestParsePostgresDumpSchema(t *testing.T) {
 }
 
 func TestRewritePostgresDataSQL(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		"-- Data for Name: vault_items; Schema: quark_test_src",
 		"SET SESSION AUTHORIZATION DEFAULT;",
@@ -298,6 +302,7 @@ func TestRunPostgresRewrittenRestore_AcrossSchemas(t *testing.T) {
 }
 
 func TestRewritePostgresSQL_StagingDropsSetval(t *testing.T) {
+	t.Parallel()
 	input := strings.Join([]string{
 		"-- Data for Name: vault_items; Schema: quark_test_src",
 		`COPY "quark_test_src".vault_items (id, payload) FROM stdin;`,

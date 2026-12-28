@@ -12,6 +12,7 @@ import (
 )
 
 func TestInvitations_CreateCheckAcceptSingleUse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	files := vfstest.NewMemVFS("files")

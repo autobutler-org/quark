@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 
-/// Whether a [ChatAttachmentItem] is a photo, a video, or any other file.
+import 'chat_voice_item.dart';
+
+/// Whether a [ChatAttachmentItem] is a photo, a video, a voice message, or any
+/// other file.
 ///
 /// The caller derives this from the media type. The widgets do not sniff
 /// bytes, because the package never holds the file.
@@ -10,6 +13,10 @@ enum ChatAttachmentKind {
 
   /// A video. The tile shows a play control and does not play it.
   video,
+
+  /// A voice message recorded in chat (#5837), described by
+  /// [ChatAttachmentItem.voice].
+  voice,
 
   /// Anything else, drawn as a name and a size.
   file,
@@ -28,6 +35,9 @@ class ChatAttachmentItem {
     required this.mime,
     required this.size,
     required this.kind,
+    this.width,
+    this.height,
+    this.voice,
   });
 
   /// The attachment's id, and what keys and callbacks carry.
@@ -46,6 +56,18 @@ class ChatAttachmentItem {
   /// How the tile draws this file.
   final ChatAttachmentKind kind;
 
+  /// The picture's width in pixels as displayed, after any rotation, or null
+  /// while it is not known. The thread shapes a photo or a video by it, so a
+  /// row keeps its height while the picture loads. Set with [height].
+  final int? width;
+
+  /// The picture's height in pixels as displayed, or null with [width].
+  final int? height;
+
+  /// The length and waveform of a [ChatAttachmentKind.voice], or null for
+  /// anything else.
+  final ChatVoiceItem? voice;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -54,8 +76,12 @@ class ChatAttachmentItem {
           other.name == name &&
           other.mime == mime &&
           other.size == size &&
-          other.kind == kind;
+          other.kind == kind &&
+          other.width == width &&
+          other.height == height &&
+          other.voice == voice;
 
   @override
-  int get hashCode => Object.hash(id, name, mime, size, kind);
+  int get hashCode =>
+      Object.hash(id, name, mime, size, kind, width, height, voice);
 }

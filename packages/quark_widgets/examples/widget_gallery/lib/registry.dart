@@ -7846,6 +7846,24 @@ final List<GalleryEntry> registry = [
             onOpen: () => log('MusicMiniPlayer.onOpen'),
           ),
         ),
+        const SizedBox(height: 16),
+        // A chat voice message, after one that would not play.
+        MusicMiniPlayer(
+          title: 'ada',
+          subtitle: 'Voice message',
+          error: 'Skipped a message',
+          isPlaying: true,
+          progress: 0.6,
+          coverBuilder: (_) => const Icon(QuarkIcons.mic),
+          coverLabel: 'Voice message',
+          openLabel: 'Go to message',
+          speed: 1.5,
+          onSpeed: () => log('MusicMiniPlayer.onSpeed'),
+          onPlayPause: () => log('MusicMiniPlayer.onPlayPause'),
+          onNext: () => log('MusicMiniPlayer.onNext'),
+          onOpen: () => log('MusicMiniPlayer.onOpen'),
+          onClose: () => log('MusicMiniPlayer.onClose'),
+        ),
       ],
     ),
   ),
@@ -9621,10 +9639,13 @@ final List<GalleryEntry> registry = [
             log('QuarkMessageList.onOpenAttachment($id, ${item.id})'),
         onPlayAttachment: (id, item) =>
             log('QuarkMessageList.onPlayAttachment($id, ${item.id})'),
-        onSaveAttachmentToDevice: (id, item) =>
-            log('QuarkMessageList.onSaveAttachmentToDevice($id, ${item.id})'),
-        onSaveAttachmentToFiles: (id, item) =>
-            log('QuarkMessageList.onSaveAttachmentToFiles($id, ${item.id})'),
+        onSaveAttachmentsToDevice: (id, items) => log(
+          'QuarkMessageList.onSaveAttachmentsToDevice($id, ${items.length})',
+        ),
+        onSaveAttachmentsToFiles: (id, items) => log(
+          'QuarkMessageList.onSaveAttachmentsToFiles($id, ${items.length})',
+        ),
+        onSaveVoicesFrom: (id) => log('QuarkMessageList.onSaveVoicesFrom($id)'),
         thumbnailBuilder: (context, item) => ColoredBox(
           color: QuarkTokens.of(context).primary,
           child: const SizedBox(width: 120, height: 80),
@@ -9899,6 +9920,70 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkVoiceMessage',
+    group: 'Chat',
+    build: (context, log) {
+      const voice = ChatVoiceItem(
+        duration: Duration(seconds: 65),
+        levels: [0.2, 0.6, 1, 0.7, 0.3, 0.5, 0.9, 0.4, 0.1, 0.8, 0.6, 0.2],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
+        children: [
+          for (final (id, position, isPlaying, isLoading) in const [
+            ('new', Duration.zero, false, false),
+            ('loading', Duration.zero, false, true),
+            ('playing', Duration(seconds: 20), true, false),
+          ])
+            QuarkVoiceMessage(
+              id: id,
+              voice: voice,
+              position: position,
+              isPlaying: isPlaying,
+              isLoading: isLoading,
+              onTogglePlay: () => log('QuarkVoiceMessage.onTogglePlay($id)'),
+              onSeek: (to) => log('QuarkVoiceMessage.onSeek($id, $to)'),
+            ),
+          for (final (id, isPicked) in const [('in', true), ('out', false)])
+            QuarkVoiceMessage(
+              id: id,
+              voice: voice,
+              onTogglePlay: () => log('QuarkVoiceMessage.onTogglePlay($id)'),
+              onSeek: (to) => log('QuarkVoiceMessage.onSeek($id, $to)'),
+              onPick: () => log('QuarkVoiceMessage.onPick($id)'),
+              isPicked: isPicked,
+            ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkVoiceRangeBar',
+    group: 'Chat',
+    build: (context, log) => Column(
+      spacing: 16,
+      children: [
+        for (final (isSaving, progress) in const [
+          (false, null),
+          (true, 0.4),
+          (true, null),
+        ])
+          QuarkVoiceRangeBar(
+            count: 14,
+            duration: const Duration(hours: 1, minutes: 5),
+            isSaving: isSaving,
+            progress: progress,
+            onSaveToDevice: () => log('QuarkVoiceRangeBar.onSaveToDevice'),
+            onSaveToFiles: () => log('QuarkVoiceRangeBar.onSaveToFiles'),
+            onCancel: isSaving && progress == null
+                ? null
+                : () => log('QuarkVoiceRangeBar.onCancel'),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkMessageComposer',
     group: 'Chat',
     build: (context, log) => Column(
@@ -9939,6 +10024,43 @@ final List<GalleryEntry> registry = [
           ),
           onRemoveAttachment: () =>
               log('QuarkMessageComposer.onRemoveAttachment'),
+        ),
+        const SizedBox(height: 16),
+        // A phone's width: the buttons share one menu.
+        SizedBox(
+          width: 360,
+          child: QuarkMessageComposer(
+            hintText: 'Message #general',
+            permissions: ChatPermissionPreset.member.permissions,
+            onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
+            onAttach: () => log('QuarkMessageComposer.onAttach'),
+            onNewPoll: () => log('QuarkMessageComposer.onNewPoll'),
+            onPlanEvent: () => log('QuarkMessageComposer.onPlanEvent'),
+            onScheduleSend: (text) {
+              log('QuarkMessageComposer.onScheduleSend($text)');
+              return false;
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        QuarkMessageComposer(
+          hintText: 'The microphone records a voice message',
+          permissions: ChatPermissionPreset.member.permissions,
+          onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
+          onStartRecording: () => log('QuarkMessageComposer.onStartRecording'),
+        ),
+        const SizedBox(height: 16),
+        QuarkMessageComposer(
+          permissions: ChatPermissionPreset.member.permissions,
+          onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
+          recording: const ChatVoiceRecordingItem(
+            elapsed: Duration(seconds: 42),
+            level: 0.6,
+          ),
+          onStartRecording: () => log('QuarkMessageComposer.onStartRecording'),
+          onSendRecording: () => log('QuarkMessageComposer.onSendRecording'),
+          onDiscardRecording: () =>
+              log('QuarkMessageComposer.onDiscardRecording'),
         ),
         const SizedBox(height: 16),
         QuarkMessageComposer(
@@ -13978,6 +14100,25 @@ final List<GalleryEntry> registry = [
         ),
       );
     },
+  ),
+
+  GalleryEntry(
+    name: 'QuarkFloatingWindow',
+    group: 'Video',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: QuarkFloatingWindow(
+        title: 'Harbor walk.mp4',
+        isPlaying: true,
+        onPlayPause: () => log('QuarkFloatingWindow.onPlayPause'),
+        onExpand: () => log('QuarkFloatingWindow.onExpand'),
+        onClose: () => log('QuarkFloatingWindow.onClose'),
+        child: ColoredBox(
+          color: QuarkTokens.of(context).background,
+          child: const Center(child: Text('Picture')),
+        ),
+      ),
+    ),
   ),
 
   GalleryEntry(

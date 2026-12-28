@@ -46,6 +46,7 @@ func sealedMessage(nonce, body byte) []byte {
 // the same nonce with another body, or a repeat of a deleted message is
 // ErrDuplicateMessage.
 func TestPostMessageRefusesReplay(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	events, unsubscribe := f.bus.Subscribe("replay-test")
@@ -100,6 +101,7 @@ func TestPostMessageRefusesReplay(t *testing.T) {
 // TestPostMessageConcurrentReplay races the same ciphertext from both of a
 // channel's senders and checks the unique index lets exactly one row in.
 func TestPostMessageConcurrentReplay(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 
@@ -147,6 +149,7 @@ func TestPostMessageConcurrentReplay(t *testing.T) {
 // year ahead, stores nothing for those, and still returns a retry of a poll
 // whose close time has since passed (#3944).
 func TestPostMessagePollClosesAt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	now := time.Now()

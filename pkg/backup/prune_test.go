@@ -153,6 +153,7 @@ var (
 // it returns in one forget that prunes with repacking limited. Snapshots
 // staged in random dump folders group with the rest of their drive set.
 func TestExecResticRunner_ForgetExpired(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	s := &scriptedRestic{t: t, snaps: []fakeSnap{
 		{id: "n1", at: day0.Add(3 * time.Hour), drives: []string{"A"}, dbHostDir: fixedDump},
@@ -190,6 +191,7 @@ func TestExecResticRunner_ForgetExpired(t *testing.T) {
 
 // Nothing to remove runs no forget at all.
 func TestExecResticRunner_ForgetExpiredNothingToRemove(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	writeTestFile(t, target.FilesDir, ResticRepoDir+"/config", "x")
 	s := &scriptedRestic{t: t, snaps: []fakeSnap{
@@ -207,6 +209,7 @@ func TestExecResticRunner_ForgetExpiredNothingToRemove(t *testing.T) {
 // forget removes snapshots before it prunes, so a failed prune still reports
 // the runs that are gone.
 func TestExecResticRunner_ForgetExpiredPruneFails(t *testing.T) {
+	t.Parallel()
 	target := makeTarget(t)
 	writeTestFile(t, target.FilesDir, ResticRepoDir+"/config", "x")
 	s := &scriptedRestic{t: t, snaps: []fakeSnap{
@@ -255,7 +258,7 @@ func (f *snapshotFixture) backup(t *testing.T) error {
 	t.Helper()
 	return SnapshotBackup(t.Context(), SnapshotBackupParams{
 		Save:               func(job *BackupJob) { f.saved = append(f.saved, job.Status) },
-		TargetDeviceSerial: "BK",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                f.job,
 		EventBus:           f.bus,
 		Queries:            f.queries,
@@ -280,6 +283,7 @@ func deletedRuns(events <-chan eventbus.Event) []string {
 // A successful backup clears stale locks first, then expires old runs under
 // the drive lock and publishes backup_deleted for each.
 func TestSnapshotBackup_ExpiresOldRunsAfterSuccess(t *testing.T) {
+	t.Parallel()
 	f := newSnapshotFixture(t)
 	events, unsubscribe := f.bus.Subscribe("test")
 	defer unsubscribe()
@@ -293,8 +297,8 @@ func TestSnapshotBackup_ExpiresOldRunsAfterSuccess(t *testing.T) {
 	if got := forgottenIDs(f.restic.lastCall("forget")); !slices.Equal(got, []string{"old"}) {
 		t.Errorf("forgot %v, want [old]; calls %v", got, calls)
 	}
-	if got := deletedRuns(events); !slices.Equal(got, []string{"BK/old"}) {
-		t.Errorf("backup_deleted for %v, want [BK/old]", got)
+	if got := deletedRuns(events); !slices.Equal(got, []string{targetSerial(t) + "/old"}) {
+		t.Errorf("backup_deleted for %v, want only the old run", got)
 	}
 	want := []BackupJobStatus{BackupStatusScanning, BackupStatusCopying, BackupStatusPruning, BackupStatusCompleted}
 	if got := slices.Compact(f.saved); !slices.Equal(got, want) {
@@ -305,6 +309,7 @@ func TestSnapshotBackup_ExpiresOldRunsAfterSuccess(t *testing.T) {
 // A backup stamped before an existing run (the clock went back) removes
 // nothing, and still succeeds.
 func TestSnapshotBackup_NoExpiryWhenClockIsBehind(t *testing.T) {
+	t.Parallel()
 	f := newSnapshotFixture(t)
 	f.restic.snaps[1].at = day0.Add(2 * time.Hour) // "old" is newer than "new"
 	if err := f.backup(t); err != nil {
@@ -320,6 +325,7 @@ func TestSnapshotBackup_NoExpiryWhenClockIsBehind(t *testing.T) {
 
 // A failed backup expires nothing.
 func TestSnapshotBackup_NoExpiryAfterFailure(t *testing.T) {
+	t.Parallel()
 	f := newSnapshotFixture(t)
 	f.restic.backupErr = errors.New("exit status 1")
 	f.restic.backupOut = "Fatal: unable to open config file"
@@ -334,9 +340,10 @@ func TestSnapshotBackup_NoExpiryAfterFailure(t *testing.T) {
 // While a restore reads the drive, nothing is expired and the backup still
 // succeeds.
 func TestSnapshotBackup_NoExpiryWhileRestoring(t *testing.T) {
+	t.Parallel()
 	f := newSnapshotFixture(t)
 	if _, err := f.queries.CreateJob(t.Context(), db.CreateJobParams{
-		Kind: RestoreKind, Name: "restore", Params: `{"backupSerial":"BK","run":"old","folders":[]}`,
+		Kind: RestoreKind, Name: "restore", Params: `{"backupSerial":"` + targetSerial(t) + `","run":"old","folders":[]}`,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -351,6 +358,7 @@ func TestSnapshotBackup_NoExpiryWhileRestoring(t *testing.T) {
 // A failed prune is logged; the backup it followed still succeeds, and the
 // runs it did remove are still published.
 func TestSnapshotBackup_PruneFailureDoesNotFailBackup(t *testing.T) {
+	t.Parallel()
 	f := newSnapshotFixture(t)
 	f.restic.forgetErr = errors.New("exit status 1")
 	events, unsubscribe := f.bus.Subscribe("test")
@@ -361,14 +369,15 @@ func TestSnapshotBackup_PruneFailureDoesNotFailBackup(t *testing.T) {
 	if f.job.Status != BackupStatusCompleted {
 		t.Errorf("job status = %s, want completed", f.job.Status)
 	}
-	if got := deletedRuns(events); !slices.Equal(got, []string{"BK/old"}) {
-		t.Errorf("backup_deleted for %v, want [BK/old]", got)
+	if got := deletedRuns(events); !slices.Equal(got, []string{targetSerial(t) + "/old"}) {
+		t.Errorf("backup_deleted for %v, want only the old run", got)
 	}
 }
 
 // Restic's out-of-space failure, as restic 0.20.0 reported it writing to a
 // full volume, becomes the sentence the app renders.
 func TestSnapshotBackup_OutOfSpace(t *testing.T) {
+	t.Parallel()
 	f := newSnapshotFixture(t)
 	f.restic.backupErr = errors.New("exit status 1")
 	f.restic.backupOut = `Save(<data/fc0535c629>) failed: write $REPO/data/fc/fc0535c6-tmp-492117159: no space left on device
@@ -385,6 +394,7 @@ func TestSnapshotBackup_OutOfSpace(t *testing.T) {
 
 // A full disk elsewhere (restic's cache, say) is not the backup drive's.
 func TestSnapshotBackup_OutOfSpaceElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newSnapshotFixture(t)
 	f.restic.backupErr = errors.New("exit status 1")
 	f.restic.backupOut = `Fatal: write /home/quark/.cache/restic/x: no space left on device`
@@ -397,15 +407,16 @@ func TestSnapshotBackup_OutOfSpaceElsewhere(t *testing.T) {
 // data directory, not the shared temp directory, created 0700, emptied of
 // what a crashed run left, and removed afterwards.
 func TestSnapshotBackup_FixedDumpFolder(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	f := newSnapshotFixture(t)
 	run := f.restic.runner(t)
-	dir := dbDumpStagingDir(run.DataDir, "BK")
+	dir := dbDumpStagingDir(run.DataDir, targetSerial(t))
 	if filepath.Dir(dir) != run.DataDir {
 		t.Fatalf("staging dir %s is not in the data dir %s", dir, run.DataDir)
 	}
 	if other := dbDumpStagingDir(run.DataDir, ""); other == dir {
-		t.Errorf("built-in storage and BK share the staging dir %s", dir)
+		t.Errorf("built-in storage and the backup drive share the staging dir %s", dir)
 	}
 	writeTestFile(t, dir, "stale.dump", "left by a crash")
 
@@ -427,7 +438,7 @@ func TestSnapshotBackup_FixedDumpFolder(t *testing.T) {
 		return inner(ctx, bin, args, env, onLine)
 	}
 	err := SnapshotBackup(t.Context(), SnapshotBackupParams{
-		TargetDeviceSerial: "BK",
+		TargetDeviceSerial: targetSerial(t),
 		Job:                f.job,
 		LiveDB:             database.Db,
 		Queries:            database.Queries,
@@ -572,19 +583,20 @@ func TestExecResticRunner_ForgetExpiredWithRestic(t *testing.T) {
 // lock, so one that meets a backup or its prune is refused as busy (409)
 // rather than failing on restic's own lock.
 func TestRestoreFromDrive_BusyWhileDriveLocked(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	src := dbtest.NewDB(t)
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial(t)))
 	if err := SnapshotBackup(ctx, SnapshotBackupParams{
-		TargetDeviceSerial: "BK", Job: newJob("BK"), LiveDB: src.Db, Queries: src.Queries,
+		TargetDeviceSerial: targetSerial(t), Job: newJob(targetSerial(t)), LiveDB: src.Db, Queries: src.Queries,
 	}, nil, drive); err != nil {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
-	setRole(t, src, "BK", "snapshot-backup")
-	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BK": drive})
-	params := RestoreVaultParams{Ctx: ctx, LiveDB: src.Db, Queries: src.Queries, Registry: reg, DeviceSerial: "BK"}
+	setRole(t, src, targetSerial(t), "snapshot-backup")
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), targetSerial(t): drive})
+	params := RestoreVaultParams{Ctx: ctx, LiveDB: src.Db, Queries: src.Queries, Registry: reg, DeviceSerial: targetSerial(t)}
 
-	unlock := holdDrive(t, "BK")
+	unlock := holdDrive(t, targetSerial(t))
 	restores := map[string]func() error{
 		"vault":   func() error { _, err := RestoreVault(params); return err },
 		"chat":    func() error { _, err := RestoreChat(params); return err },

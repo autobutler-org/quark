@@ -44,6 +44,7 @@ func sampleKeys(fill byte) chat.Keys {
 }
 
 func TestValidateKeys(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*chat.Keys){
 		"short box key":          func(k *chat.Keys) { k.BoxPublicKey = k.BoxPublicKey[:31] },
 		"long sign key":          func(k *chat.Keys) { k.SignPublicKey = append(k.SignPublicKey, 0) },
@@ -83,6 +84,7 @@ func TestValidateKeys(t *testing.T) {
 }
 
 func TestPutAndGetKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	q := f.database.Queries
@@ -118,6 +120,7 @@ func TestPutAndGetKeys(t *testing.T) {
 // TestGetPublicKeys_OnlyPublicHalf checks another account sees the public
 // keys and nothing wrapped, and nothing at all for an inactive account.
 func TestGetPublicKeys_OnlyPublicHalf(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	q := f.database.Queries
@@ -151,6 +154,7 @@ func TestGetPublicKeys_OnlyPublicHalf(t *testing.T) {
 // goes with it, whichever deletion path ran: the admin's and the account's
 // own both go through authutil.DeleteUser.
 func TestDeleteUser_RemovesChatKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	q := f.database.Queries
@@ -185,6 +189,7 @@ func keysBody(fill byte, withPhrase bool) string {
 }
 
 func TestChatKeys_MineAndOthers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	h.expect(t, http.StatusNotFound, http.MethodGet, "/chat/keys/me", "bob", "", nil)
@@ -222,6 +227,7 @@ func TestChatKeys_MineAndOthers(t *testing.T) {
 // version 1 of a keyless channel at the same moment: one wins and the other
 // gets ErrVersionConflict (#3188).
 func TestCreateKeyVersion_ConcurrentLoserIsVersionConflict(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, dbtest.NewDB(t))
 	f.publishKeys(t, "bob", "carol")
 	for round := range keyCreateRounds() {
@@ -290,6 +296,7 @@ func createKeyBody(by byte, channelID, version, userID int64) string {
 // TestChatChannelKeys_Distribution walks general's key from bob starting it
 // to carol receiving it, and keeps a non-member out of a private channel.
 func TestChatChannelKeys_Distribution(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "carol", keysBody('c', false), nil)
@@ -374,6 +381,7 @@ func TestChatChannelKeys_Distribution(t *testing.T) {
 // is a signed key_created event, and uploading grants does not need bob.
 // Regenerating shares the key-version rate limit.
 func TestChatChannelKeys_AdminRegenerates(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "carol", keysBody('c', false), nil)

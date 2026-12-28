@@ -22,6 +22,7 @@ import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/computer_background_controller.dart';
 import 'package:quark/controllers/computer_backup_scheduler.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -43,6 +44,7 @@ import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
 import 'package:quark/controllers/vault_autofill_save_controller.dart';
 import 'package:quark/controllers/vault_controller.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -66,6 +68,8 @@ import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
 import 'package:quark/widgets/layout/demo_mode_banner_host.dart';
 import 'package:quark/widgets/layout/dismiss_keyboard_on_tap_outside.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
+import 'package:quark/widgets/layout/popped_out_video_host.dart';
+import 'package:quark/widgets/layout/small_video_host.dart';
 import 'package:quark/widgets/layout/startup_loader.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/probe_bootstrap.dart';
@@ -320,8 +324,8 @@ Future<void> _startServices() async {
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
-/// The app's root: the theme, the router, and the job announcements, jobs badge, notifications bell, connection indicator and
-/// mini music player that sit above every page.
+/// The app's root: the theme, the router, and the job announcements, jobs badge, notifications bell, connection indicator,
+/// mini music player and small video window that sit above every page.
 class QuarkApp extends StatelessWidget {
   const QuarkApp({super.key});
 
@@ -369,49 +373,71 @@ class QuarkApp extends StatelessWidget {
             return cupertino_ui.CupertinoUiCompatibilityBridge(
               // ignore: deprecated_member_use
               child: MaterialUiCompatibilityBridge(
-                child: DismissKeyboardOnTapOutside(
-                  child: JobFinishAnnouncer(
-                    controller: JobsController.instance,
-                    messengerKey: rootScaffoldMessengerKey,
-                    onNavigate: router.go,
-                    child: DemoModeBannerHost(
-                      onExit: () async {
-                        await settings.setDemoMode(false);
-                        router.go(AppRoutes.login);
-                      },
-                      child: AppBarTrailingHost(
-                        jobs: JobsController.instance,
-                        uploads: UploadSessionsController.instance,
-                        connection: ConnectionController.instance,
-                        notifications: NotificationsController.instance,
-                        onNavigate: router.go,
-                        // Every page's bar, drawer and floating button reads this, so
-                        // the whole app mirrors from the one setting (#1812).
-                        child: QuarkHandedness(
-                          leftHanded: settings.leftHanded.value,
-                          // The mini player bar under every page (#4764).
-                          child: MusicPlayerBarHost(
-                            player: MusicPlayerController.instance,
-                            onOpen: (track) {
-                              final from = router.state.uri.toString();
-                              final book =
-                                  MusicPlayerController.instance.audiobook;
-                              openFilePage(
-                                router,
-                                book != null
-                                    ? AppRoutes.audiobookPath(
-                                        book.relPath,
-                                        serial: book.deviceSerial,
-                                        from: from,
-                                      )
-                                    : AppRoutes.viewFilePath(
-                                        track.relPath,
-                                        serial: track.serial,
-                                        from: from,
-                                      ),
-                              );
-                            },
-                            child: child ?? const SizedBox.shrink(),
+                // Only the video, while the app is in Android's own small
+                // window (#5841).
+                child: PoppedOutVideoHost(
+                  video: VideoWindowController.instance,
+                  child: DismissKeyboardOnTapOutside(
+                    child: JobFinishAnnouncer(
+                      controller: JobsController.instance,
+                      messengerKey: rootScaffoldMessengerKey,
+                      onNavigate: router.go,
+                      child: DemoModeBannerHost(
+                        onExit: () async {
+                          await settings.setDemoMode(false);
+                          router.go(AppRoutes.login);
+                        },
+                        child: AppBarTrailingHost(
+                          jobs: JobsController.instance,
+                          uploads: UploadSessionsController.instance,
+                          connection: ConnectionController.instance,
+                          notifications: NotificationsController.instance,
+                          onNavigate: router.go,
+                          // Every page's bar, drawer and floating button reads this, so
+                          // the whole app mirrors from the one setting (#1812).
+                          child: QuarkHandedness(
+                            leftHanded: settings.leftHanded.value,
+                            // The mini player bar under every page (#4764).
+                            child: MusicPlayerBarHost(
+                              player: MusicPlayerController.instance,
+                              voice: ChatVoicePlayerController.instance,
+                              video: VideoWindowController.instance,
+                              onOpenVoice: (message) {
+                                router.go(
+                                  AppRoutes.chatChannel(
+                                    '${message.channelId}',
+                                    message: '${message.messageId}',
+                                  ),
+                                );
+                                ChatVoicePlayerController.instance.open(
+                                  message,
+                                );
+                              },
+                              onOpen: (track) {
+                                final from = router.state.uri.toString();
+                                final book =
+                                    MusicPlayerController.instance.audiobook;
+                                openFilePage(
+                                  router,
+                                  book != null
+                                      ? AppRoutes.audiobookPath(
+                                          book.relPath,
+                                          serial: book.deviceSerial,
+                                          from: from,
+                                        )
+                                      : AppRoutes.viewFilePath(
+                                          track.relPath,
+                                          serial: track.serial,
+                                          from: from,
+                                        ),
+                                );
+                              },
+                              // A video's small window over every page (#5840).
+                              child: SmallVideoHost(
+                                video: VideoWindowController.instance,
+                                child: child ?? const SizedBox.shrink(),
+                              ),
+                            ),
                           ),
                         ),
                       ),

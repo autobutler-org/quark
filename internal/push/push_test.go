@@ -149,8 +149,8 @@ func createChannelWithMessage(t *testing.T, h pushHarness, owner, name string, a
 }
 
 func TestResolveRelayURL(t *testing.T) {
-	if got := push.ResolveRelayURL(""); got != push.DefaultRelayURL {
-		t.Errorf("empty = %q, want %q", got, push.DefaultRelayURL)
+	if got, want := push.ResolveRelayURL(""), "https://quark.push.autobutler.org"; got != want {
+		t.Errorf("empty = %q, want %q", got, want)
 	}
 	for _, off := range []string{"off", "OFF", "disabled", "none", "false"} {
 		if got := push.ResolveRelayURL(off); got != "" {
@@ -163,7 +163,7 @@ func TestResolveRelayURL(t *testing.T) {
 }
 
 func TestPushTokensRegisterTransferStatusUnregister(t *testing.T) {
-	h := newPushHarness(t, "https://push.autobutler.org")
+	h := newPushHarness(t, push.DefaultRelayURL)
 	apnsToken := strings.Repeat("AB", 32)
 
 	// Invalid platform and token rejected.
@@ -204,7 +204,7 @@ func TestPushTokensRegisterTransferStatusUnregister(t *testing.T) {
 }
 
 func TestPushWakeSummaryFilteringAndDirectMessageNicknames(t *testing.T) {
-	h := newPushHarness(t, "https://push.autobutler.org")
+	h := newPushHarness(t, push.DefaultRelayURL)
 	ctx := context.Background()
 
 	// Missing or malformed Authorization rejected.
@@ -337,7 +337,7 @@ func TestPushWakeSummaryFilteringAndDirectMessageNicknames(t *testing.T) {
 	}
 }
 
-func TestPushDispatcherZeroKnowledgeCoalescingAndPruning(t *testing.T) {
+func TestPushDispatcherWakesOnlyReadersAndPrunesDeadTokens(t *testing.T) {
 	var (
 		mu       sync.Mutex
 		payloads []map[string]any
@@ -400,7 +400,7 @@ func TestPushDispatcherZeroKnowledgeCoalescingAndPruning(t *testing.T) {
 
 	// Alice posts 3 rapid messages in an anonymous channel with Bob and Carol.
 	// Alice (sender, even under pseudonym!) and Carol (DND) must NOT get wakes;
-	// Bob must get ONE coalesced wake carrying ONLY token + sandbox.
+	// Bob must get a wake carrying ONLY token + sandbox.
 	ch, _ := createChannelWithMessage(t, h, "alice", "anon-room", true, []int64{h.users["bob"], h.users["carol"]})
 	for i := byte(1); i <= 2; i++ {
 		if _, err := chat.PostMessage(chat.PostMessageParams{
@@ -416,22 +416,23 @@ func TestPushDispatcherZeroKnowledgeCoalescingAndPruning(t *testing.T) {
 		}
 	}
 
-	testkit.Eventually(t, 2*time.Second, func() bool {
+	testkit.Eventually(t, 10*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return len(payloads) >= 1
 	})
-	// Give any stray duplicate timers a chance to fire.
+	// Give a wake for Alice or Carol a chance to fire.
 	time.Sleep(300 * time.Millisecond)
 
 	mu.Lock()
 	got := append([]map[string]any(nil), payloads...)
 	mu.Unlock()
-	if len(got) != 1 {
-		t.Fatalf("relay received %d wakes, want 1 coalesced wake: %+v", len(got), got)
-	}
-	if len(got[0]) != 2 || got[0]["token"] != bobTok || got[0]["sandbox"] != true {
-		t.Fatalf("relay payload must contain ONLY token and sandbox, got %+v", got[0])
+	// A busy machine can post slower than the window is long, and Bob then gets
+	// more than one. TestScheduleWake_SendsOneWakeForABurst counts them.
+	for _, wake := range got {
+		if len(wake) != 2 || wake["token"] != bobTok || wake["sandbox"] != true {
+			t.Fatalf("relay payload must contain ONLY Bob's token and sandbox, got %+v", wake)
+		}
 	}
 
 	// Next relay call returns 410 Gone -> Bob's dead token is automatically pruned.
@@ -450,7 +451,7 @@ func TestPushDispatcherZeroKnowledgeCoalescingAndPruning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	testkit.Eventually(t, 2*time.Second, func() bool {
+	testkit.Eventually(t, 10*time.Second, func() bool {
 		count, err := h.database.Queries.CountPushTokensForUser(ctx, h.users["bob"])
 		if err != nil {
 			t.Fatal(err)

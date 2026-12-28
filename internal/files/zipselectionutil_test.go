@@ -92,6 +92,7 @@ func entries(t *testing.T, archive []byte) ([]string, map[string]string) {
 }
 
 func TestValidateBoundsTheSelection(t *testing.T) {
+	t.Parallel()
 	if err := filespkg.Validate(nil); !errors.Is(err, filespkg.ErrNoPaths) {
 		t.Errorf("empty selection = %v, want ErrNoPaths", err)
 	}
@@ -106,6 +107,7 @@ func TestValidateBoundsTheSelection(t *testing.T) {
 // The key a token is bound to names the selection and nothing else: the same
 // paths give the same key, any change gives another.
 func TestSelectionKeyNamesTheSelection(t *testing.T) {
+	t.Parallel()
 	a := filespkg.SelectionKey(paths("a.jpg", "b.jpg"))
 	if a != filespkg.SelectionKey(paths("a.jpg", "b.jpg")) {
 		t.Error("the same selection gave two keys")
@@ -121,6 +123,7 @@ func TestSelectionKeyNamesTheSelection(t *testing.T) {
 // Files from several folders land side by side; a name taken twice, in any
 // case, gets a numbered suffix; the same path selected twice is zipped once.
 func TestZipSelectionNumbersCollisions(t *testing.T) {
+	t.Parallel()
 	registry, dir := filesRegistry(t)
 	write(t, dir, "a/IMG.jpg", []byte("a"))
 	write(t, dir, "b/IMG.jpg", []byte("b"))
@@ -153,6 +156,7 @@ func TestZipSelectionNumbersCollisions(t *testing.T) {
 // What cannot be read, does not exist, is a folder, or is on a device that is
 // not attached is left out and named in skipped.txt, the archive's last entry.
 func TestZipSelectionListsWhatItSkipped(t *testing.T) {
+	t.Parallel()
 	registry, dir := filesRegistry(t)
 	write(t, dir, "a.jpg", []byte("a"))
 	write(t, dir, "folder/x.jpg", []byte("x"))
@@ -213,6 +217,7 @@ func (s *selHeapSampler) Write(p []byte) (int, error) {
 // Several large files stream through: the heap grows by a few MiB however big
 // the archive is, so no file and no part of the archive is held whole.
 func TestZipSelectionStreamsLargeFiles(t *testing.T) {
+	// Not parallel: it measures the whole process's heap.
 	const files, size = 4, 24 << 20
 	registry, dir := filesRegistry(t)
 	chunk := make([]byte, 1<<20)

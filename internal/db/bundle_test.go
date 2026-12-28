@@ -62,6 +62,7 @@ func exportBundle(t *testing.T, params db.ExportDatabaseParams) string {
 }
 
 func TestBundle_PostgresToPostgres(t *testing.T) {
+	t.Parallel()
 	firstURL := dbtest.PostgresURL(t)
 	secondURL := dbtest.PostgresURL(t)
 	ctx := context.Background()
@@ -106,6 +107,7 @@ func TestBundle_PostgresToPostgres(t *testing.T) {
 // A cross-schema import that fails after rows have reached the target rolls
 // everything back, whichever end of the stream failed (#5144).
 func TestBundle_FailedImportLeavesTheTargetUnchanged(t *testing.T) {
+	t.Parallel()
 	sourceURL := dbtest.PostgresURL(t)
 	source := connectToPostgres(t, sourceURL)
 	for _, stmt := range append([]string{
@@ -174,6 +176,7 @@ func TestBundle_FailedImportLeavesTheTargetUnchanged(t *testing.T) {
 }
 
 func TestBundle_ExportRefusesAnOlderSchema(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	database := connectToPostgres(t, databaseURL)
 	if _, err := database.Db.Exec(`DELETE FROM quark_migrations WHERE version = (SELECT MAX(version) FROM quark_migrations)`); err != nil {
@@ -189,6 +192,7 @@ func TestBundle_ExportRefusesAnOlderSchema(t *testing.T) {
 }
 
 func TestBundle_ImportsLegacySQLiteBundle(t *testing.T) {
+	t.Parallel()
 	targetURL := dbtest.PostgresURL(t)
 	legacyBundle := sqliteFileForMove(t,
 		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin, created_at)

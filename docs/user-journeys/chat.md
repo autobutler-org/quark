@@ -491,7 +491,9 @@ on two devices or browsers, one with `general` open and one on **Files**.
 **Steps:**
 
 1. As `carol`, tap **New poll**, the poll button beside the composer. Where an event can be planned too
-   (JN-CHAT-076) it reads **New poll or event**; pick **Poll**.
+   (JN-CHAT-076) it reads **New poll or event**; pick **Poll**. On a phone, or anywhere else the message field would be
+   too narrow to write in, the buttons beside it are in one **More** menu, the plus: **File**, **Photo or video**,
+   **Emoji**, **Poll**, **Event** and **Deliver later**. Tap it and pick **Poll**.
 2. Type `Where for lunch?` as the question, and `Tacos` and `Pho` as the two options.
 3. Tap **Post poll**.
 4. As `bob`, look at the channel.
@@ -642,20 +644,25 @@ channel open.
 
 **Steps:**
 
-1. Tap the attach button and choose an image.
+1. Tap the attach button, or **More** on a phone (JN-CHAT-021), and choose an image.
 2. Send it. A caption in the composer goes with the image, and the composer may be empty.
 3. As the other account, open the channel.
 
 **Expected result:**
 
-- The image appears for the sender under the message. The thumbnail is inline, with the file's name.
+- The image appears for the sender under the message: the picture itself, whole and in its own shape, with no card,
+  border, file name, size or buttons.
 - After the other account opens the channel, the same image is there.
 - Tapping the image opens a larger view.
 
 **Notes:**
 
-- A file that is not an image is listed by its name and size. A video has a play control. Swiping down on the open video closes it.
-- An image larger than 20 MiB can be sent and saved. Opening that image in the viewer is refused, because the viewer reads it into memory. Saving does not use that cap.
+- The picture is at most about 400 dp wide and 480 dp tall and is never scaled up. One longer than 3:1, such as a long screenshot or a panorama, is cropped to that in the thread, and full screen shows all of it.
+- A video is its picture too, with a play mark over it, and a tap plays it. Swiping down on the open video closes it, and **Small window** keeps it playing over the rest of Quark (JN-VID-008).
+- The message carries the picture's size, so the messages around it don't move while it loads. A picture in a message from before that takes its shape once it is decoded.
+- Any other file is a card with its name, its size and its save buttons. So is the file waiting in the composer, without the buttons.
+- An image larger than 20 MiB, or in a format the device can't decode, is a card as well. It can be sent and saved. Opening one over 20 MiB in the viewer is refused, because the viewer reads it into memory. Saving does not use that cap.
+- A screen reader reads out `Photo` or `Video` with the file's name, and offers both save actions on it.
 
 ---
 
@@ -665,7 +672,10 @@ channel open.
 
 **Steps:**
 
-1. Tap **Save to device** on the attachment.
+1. For a photo or a video, press and hold it (with a mouse, hold the button down on it) and choose **Save to device**.
+   The message's menu has it too, from the three-dot button or a right-click on a desktop, and so does the open photo
+   or video: in the top bar, or in the photo's **More options** menu on a phone.
+2. For any other file, tap **Save to device** on its card.
 
 **Expected result:**
 
@@ -675,6 +685,7 @@ channel open.
 **Notes:**
 
 - Canceling the save dialog leaves the file where it was.
+- In a message with several files, holding one saves that one, and the menu opened any other way saves them all.
 - The file is decrypted on this device. The Quark only stored the ciphertext.
 - This is the same save other downloads use (#3334).
 
@@ -686,7 +697,7 @@ channel open.
 
 **Steps:**
 
-1. Tap **Save to my files** on the attachment.
+1. Choose **Save to my files**, which is everywhere **Save to device** is (JN-CHAT-027).
 2. Open a folder, or stay where the picker opened, and tap **Save here**.
 
 **Expected result:**
@@ -700,6 +711,7 @@ channel open.
 - The file is decrypted on this device and uploaded as a normal file. The Quark does not decrypt it.
 - Up goes to the parent folder. It is absent at the top, which is the same place the file browser opens for this account.
 - Any kind of file can be saved this way, including an image or a video.
+- An account without the Files app is offered only **Save to device**.
 
 ---
 
@@ -1527,7 +1539,7 @@ months, some with photos.
 
 **Steps:**
 
-1. As `carol`, type `Dinner ` into the composer, then tap the **Emoji** button beside the attach button.
+1. As `carol`, type `Dinner ` into the composer, then tap the **Emoji** button beside the attach button, or **More**, then **Emoji**, on a phone.
 2. Search for `party` (or `tada`) and pick `🎉`.
 3. Pick a second emoji (`👍`), press Escape to close the picker, and send the message.
 4. Send a message containing only `🎉 👍 ❤️`.
@@ -1536,7 +1548,7 @@ months, some with photos.
 
 **Expected result:**
 
-- In step 1 the emoji button sits beside the attach button on every platform and is hidden whenever the composer is
+- In step 1 the emoji button sits beside the attach button, or in **More** where space is tight, and is hidden whenever the composer is
   disabled.
 - In steps 2–3 each picked emoji goes in at the cursor; on desktop the picker stays open so several can be picked in a
   row, and Escape (or a click outside) closes it and puts focus back in the field.
@@ -1594,7 +1606,8 @@ loads first.
 **Steps:**
 
 1. As `carol`, open the menu of `dave`'s address message (long press on a phone, the three-dot button or a
-   right-click on a desktop) and choose **Save**. Do the same for the recipe after scrolling up to it.
+   right-click on a desktop) and choose **Save message**. Do the same for the recipe after scrolling
+   up to it.
 2. Open the menu of the address message again.
 3. Tap the **Saved messages** button in the top bar.
 4. Open `general`, then tap **Saved messages** again and tap the recipe.
@@ -2124,7 +2137,7 @@ messages from `bob`. She has never opened `garden` on this device.
 
 **Steps:**
 
-1. Type `Don't forget your keys` in the composer and tap **Deliver later** (the schedule button beside Send).
+1. Type `Don't forget your keys` in the composer and tap **Deliver later** (the schedule button beside Send, or in **More** on a phone).
 2. In the **Deliver later** sheet, review the household presets (**In 1 hour**, **Tonight at 20:00** when before 20:00, **Tomorrow morning at 08:00**) and tap **Pick date and time…**.
 3. Pick a time earlier today (in the past), then pick a future date and time (or tap **Tomorrow morning at 08:00**).
 4. Above the composer, inspect the scheduled outbox row, tap **Edit**, update the text to `Don't forget your keys and lunch`, and save.
@@ -2343,3 +2356,273 @@ messages from `bob`. She has never opened `garden` on this device.
   any other.
 - Keys: `chat_ask`, `chat_plan_event`, `poll_plan_title_<id>`, `poll_plan_when_<id>`, `poll_plan_was_<id>`,
   `poll_plan_moved_<id>`, `poll_plan_canceled_<id>`, `poll_plan_open_<id>`, `poll_plan_names_<id>_<option>`.
+
+---
+
+### JN-CHAT-077: Record a voice message and send it
+
+**Preconditions:** `ada` and `bob` are both in `general`, with chat unlocked. The device has a microphone.
+
+**Steps:**
+
+1. As `ada`, play a song in Music, then open `general`. The message field is empty.
+2. Tap the microphone button where Send usually is. Allow the microphone if asked.
+3. Speak for a few seconds, then tap **Send**.
+4. Tap the microphone button again, speak, and tap **Discard**.
+5. Type a letter in the message field, then delete it.
+
+**Expected result:**
+
+- In step 2 the song pauses, and the composer shows that it is recording, the running time and how loud it is.
+- After step 3 the message appears with a play button, a waveform and its length. There is no file name and there are
+  no save buttons. The channel list says "Voice message", as do the pinned and saved lists and a reply that quotes it.
+- After step 4 nothing is sent.
+- In step 5 Send is there while the field holds text, and the microphone comes back once it is empty.
+- If the microphone is refused, a message says how to allow it, and nothing is recorded.
+
+**Notes:**
+
+- A keyboard and a screen reader do all of this with the same buttons. Focus goes to **Send** when recording starts.
+- The Linux app has no microphone button. It plays voice messages like the others.
+- A sound file somebody attaches stays an ordinary file.
+- The song stays paused afterwards.
+- The recording is encrypted like any file ([`docs/chat-security.md`](../chat-security.md#voice-messages)). It is not
+  transcribed, and search does not cover it.
+- Keys: `message_composer_record`, `message_composer_recording`, `message_composer_record_time`,
+  `message_composer_record_level`, `message_composer_record_discard`, `message_composer_send`.
+
+---
+
+### JN-CHAT-078: Hold the microphone to record on a touch screen
+
+**Preconditions:** Signed in as `ada` on a phone, with `general` open and the message field empty.
+
+**Steps:**
+
+1. Press and hold the microphone button, speak, and let go.
+2. Hold it again, speak, and slide the finger away to the side.
+3. Hold it again, slide the finger up, and let go. Keep speaking, then tap **Send**.
+
+**Expected result:**
+
+- Step 1 sends the voice message as the finger lifts.
+- Step 2 sends nothing and keeps nothing.
+- In step 3 recording carries on after the finger lifts, with **Discard** and **Send** in the composer.
+
+**Notes:**
+
+- While the finger is down, the composer says what letting go and sliding do.
+- Letting go after less than half a second sends nothing.
+
+---
+
+### JN-CHAT-079: Come back to a recording that was interrupted
+
+**Preconditions:** Signed in as `ada`, with `general` open and the message field empty. Another channel, `random`, exists.
+
+**Steps:**
+
+1. Tap the microphone button and speak.
+2. Open `random` without sending.
+3. Go back to `general`.
+4. Tap **Send**.
+
+**Expected result:**
+
+- After step 2 recording has stopped, and `random`'s composer is empty.
+- In step 3 the recording waits in `general`'s composer, with its length and a button that discards it.
+- Step 4 sends it.
+
+**Notes:**
+
+- The same happens on starting a reply or an edit, on opening another page, when a phone call comes in, and when the app
+  goes to the background or the browser tab is hidden.
+- A recording that was not sent is gone once the app closes or the browser tab reloads.
+
+---
+
+### JN-CHAT-080: Record a voice message without a connection
+
+**Preconditions:** Signed in as `ada`, with `general` open. The Quark can't be reached.
+
+**Steps:**
+
+1. Record a short voice message and tap **Send**.
+2. In a browser, record one of more than about four minutes and tap **Send**.
+3. Bring the connection back.
+4. In the browser, tap **Send** again.
+
+**Expected result:**
+
+- After step 1 the message is shown as waiting to send.
+- After step 2 a message says the file is too large to wait in the browser, and the recording stays in the composer.
+- In step 3 the message from step 1 is sent, once.
+- Step 4 sends the long one.
+
+**Notes:**
+
+- A browser tab keeps files of up to 2 MiB until it is back online. A browser that can't record AAC, such as Firefox,
+  records WAV, which reaches that in about a minute.
+
+---
+
+### JN-CHAT-081: Listen to a voice message
+
+**Preconditions:** `bob` is signed in, and `general` holds two voice messages from `ada`.
+
+**Steps:**
+
+1. Tap play on the first one.
+2. Drag along its waveform.
+3. Tap play on the second one, then on the first again.
+4. Open the first message's menu and choose **Save to device**.
+
+**Expected result:**
+
+- In step 1 it plays, the waveform fills as it goes, and the button turns into pause. Music that was playing pauses.
+- Step 2 moves playback to where the finger is.
+- In step 3 the first one stops as the second starts, and later carries on from where it was.
+- Step 4 saves a sound file named with the date and time it was recorded.
+
+**Notes:**
+
+- On an app from before voice messages, the message is a sound file that can be saved.
+- Keys: `voice_message_<id>`, `voice_message_play_<id>`, `voice_message_wave_<id>`, `voice_message_time_<id>`.
+
+---
+
+### JN-CHAT-082: Play several voice messages in a row while using other pages
+
+**Preconditions:** `bob` is signed in, and music is playing. `general` holds three voice messages in a row from `ada`
+and `cleo`, then a text message, then another voice message.
+
+**Steps:**
+
+1. Tap play on the first voice message.
+2. Open **Files**.
+3. Wait for the first message to end.
+4. In the bar at the bottom, tap the speed button, then **Next**.
+5. Tap the bar beside the buttons.
+6. Wait for the third message to end.
+
+**Expected result:**
+
+- In step 1 the music pauses, and the bar at the bottom shows who the message is from and how far along it is.
+- In step 2 it keeps playing, and the bar stays.
+- In step 3 the second message plays by itself, and the bar shows its sender.
+- In step 4 the button reads **1.5×** and speech is faster. The third message plays at that speed, and so do later ones,
+  after a restart too.
+- Step 5 opens `general` at the message playing.
+- After step 6 the voice message past the text doesn't play. The music picks up again, and the bar is the music's.
+
+**Notes:**
+
+- A message that can't be downloaded or opened is skipped, and the bar says **Skipped a message**.
+- Closing the bar stops the voice messages and leaves the music paused. Starting music or a video pauses them.
+- From a keyboard, Tab goes from the end of the page to the bar.
+- Keys: `chat_voice_bar`, `music_mini_player`, `music_mini_player_play`, `music_mini_player_next`,
+  `music_mini_player_speed`, `music_mini_player_close`.
+
+---
+
+### JN-CHAT-083: Control voice messages from the lock screen
+
+**Preconditions:** `bob` is signed in on a phone, and `general` holds two voice messages in a row.
+
+**Steps:**
+
+1. Play the first one and lock the phone.
+2. On the lock screen, tap pause, play, then next.
+
+**Expected result:**
+
+- The lock screen says **Voice message**, with no name and no channel.
+- Pause, play and next do what they say.
+
+---
+
+### JN-CHAT-084: Voice messages stop at sign-out
+
+**Preconditions:** `bob` is signed in and a voice message is playing.
+
+**Steps:**
+
+1. Sign out, or switch to another Quark.
+
+**Expected result:**
+
+- Playback stops, the bar goes away and the paused music doesn't pick up. No decrypted recording is left on the device.
+- Chat locking does the same.
+
+---
+
+### JN-CHAT-085: Save a range of voice messages as one audio file
+
+**Preconditions:** `bob` is signed in, and `general` holds several voice messages from `ada` and `bob` with other
+messages between them.
+
+**Steps:**
+
+1. Open the menu of an early voice message and choose **Save voice messages from here…**.
+2. Tap a later voice message.
+3. Tap **Save to device**, and pick a place if asked.
+4. Do steps 1 and 2 again, tap **Save to my files**, and pick a folder.
+
+**Expected result:**
+
+- In step 1 a bar over the message field shows the range, from that message to the latest: "14 voice messages, 1 h
+  5 min". The voice messages in it are outlined in the primary color, and tapping one picks it instead of playing it.
+- Step 2 ends the range there, and the count and length follow. Tapping one before the first runs the range back to it.
+- In steps 3 and 4 the bar shows how far it is, then the app says "Saved" and the bar closes.
+- The file is called `Voice messages 2026-12-12 to 2026-12-14.m4a`, with one date when all are from one day. It plays
+  every voice message in the range, everyone's, in the order of the thread, at the quality they were recorded in.
+
+**Notes:**
+
+- A voice message that arrives while the range runs to the latest joins it. One that is deleted leaves it.
+- Only voice messages the app has loaded can be picked: scroll back for older ones.
+- Opening another channel, locking chat or leaving Chat stops the save and closes the bar.
+- Keys: `message_save_voices_<id>`, `voice_message_pick_<id>`, `voice_range`, `voice_range_device`,
+  `voice_range_files`, `voice_range_progress`, `voice_range_cancel`.
+
+---
+
+### JN-CHAT-086: Save a range with a voice message in another format
+
+**Preconditions:** As JN-CHAT-085, and two of the voice messages were recorded in Firefox, which records WAV.
+
+**Steps:**
+
+1. Save a range of 14 with those two in it.
+2. Save a range of only those two.
+
+**Expected result:**
+
+- Step 1 saves the other 12 as one file, and the app says "Saved 12 of 14. 2 were recorded in another format. Save
+  those from their own menus."
+- Step 2 saves nothing, and the app says none of them can be joined. The range stays picked.
+
+**Notes:**
+
+- Voice messages with different sample rates can't share a file either. The largest group that match is saved.
+
+---
+
+### JN-CHAT-087: Cancel saving a range of voice messages
+
+**Preconditions:** As JN-CHAT-085, with a range long enough to take a few seconds.
+
+**Steps:**
+
+1. Tap **Save to device**, then **Cancel** while it runs.
+2. Tap **Save to my files**, pick a folder, then **Cancel** while it runs.
+3. Tap **Cancel** again.
+
+**Expected result:**
+
+- Steps 1 and 2 stop at once and the range stays picked. No file is left where it was going, or in temporary storage.
+- Step 3 closes the bar.
+
+**Notes:**
+
+- If the file reached the Quark just as **Cancel** was tapped, the app deletes it there, so it can be in Trash.

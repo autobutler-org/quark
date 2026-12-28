@@ -116,6 +116,7 @@ func favorite(t *testing.T, q db.Querier, userID int64, serial, relPath string) 
 // records, import records, collection exclusions, and corrected dates follow
 // moved files and folders.
 func TestMoveFile_CarriesPhotoRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	q := database.Queries
@@ -488,6 +489,7 @@ func TestMoveFile_CarriesPhotoRows(t *testing.T) {
 // verifying that background cleanup removes favorites, album items, hashes,
 // rotations, locations, key frames, backup records, and collection exclusions.
 func TestDeleteFiles_DropsPhotoRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	q := database.Queries
@@ -870,6 +872,7 @@ func caption(t *testing.T, q db.Querier, serial, relPath, text string) {
 // TestPhotoCaptions_MoveAndDelete checks that captions travel with moved
 // photos and are dropped when their photo or folder is deleted (#4176).
 func TestPhotoCaptions_MoveAndDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	q := database.Queries
@@ -990,6 +993,7 @@ func taggedKeys(t *testing.T, q db.Querier, userID int64) []string {
 // TestPhotoTags_MoveAndDelete checks that photo tags travel with moved files
 // and folders and drop their item rows on delete while keeping the tag itself.
 func TestPhotoTags_MoveAndDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	q := database.Queries

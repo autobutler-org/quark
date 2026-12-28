@@ -57,7 +57,7 @@ type applyFileTagsResp struct {
 // the caller.
 func newFileTagHarness(t *testing.T) fileTagHarness {
 	t.Helper()
-	store := testkit.NewSystemStorage(t)
+	store := testkit.NewTempStorage(t)
 	database := dbtest.NewDB(t)
 	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	registry := vfs.NewRegistry()
@@ -195,6 +195,7 @@ func nodePaths(nodes []files.FileNode) []string {
 // counts, filters by tag (AND), renames, removes, and deletes, publishing an
 // event to the owner on every mutation.
 func TestFileTags_Lifecycle(t *testing.T) {
+	t.Parallel()
 	h := newFileTagHarness(t)
 	ann := h.users["ann"]
 	h.writeFile(t, "shared/tax.pdf")
@@ -276,6 +277,7 @@ func TestFileTags_Lifecycle(t *testing.T) {
 // visible to or mutable by another account — including an admin — even on a
 // shared file both accounts can read.
 func TestFileTags_PerAccountIsolation(t *testing.T) {
+	t.Parallel()
 	h := newFileTagHarness(t)
 	h.writeFile(t, "shared/budget.pdf")
 	h.writeFile(t, "ann/private.txt")
@@ -321,6 +323,7 @@ func TestFileTags_PerAccountIsolation(t *testing.T) {
 // TestFileTags_FollowsRenameAndMove verifies that tags follow non-photo files
 // and folders through file rename, file move, and folder rename.
 func TestFileTags_FollowsRenameAndMove(t *testing.T) {
+	t.Parallel()
 	h := newFileTagHarness(t)
 	ctx := context.Background()
 	h.writeFile(t, "ann/tax.pdf")
@@ -363,6 +366,7 @@ func TestFileTags_FollowsRenameAndMove(t *testing.T) {
 // and Photos share one tagging system while Photos tag counts leave out
 // non-photo files.
 func TestFileTags_SharedWithPhotosWithoutInflatingPhotoCounts(t *testing.T) {
+	t.Parallel()
 	h := newFileTagHarness(t)
 	h.writeFile(t, "shared/beach.jpg")
 	h.writeFile(t, "shared/tax.pdf")
@@ -403,6 +407,7 @@ func TestFileTags_SharedWithPhotosWithoutInflatingPhotoCounts(t *testing.T) {
 // TestFileTags_ByTagSkipsMissingAndFiltersSerial verifies that GET /files/by-tag
 // skips files removed from disk and respects the serial filter.
 func TestFileTags_ByTagSkipsMissingAndFiltersSerial(t *testing.T) {
+	t.Parallel()
 	h := newFileTagHarness(t)
 	h.writeFile(t, "ann/kept.pdf")
 	tagID := h.createTag(t, "ann", "Work")

@@ -11,7 +11,8 @@ import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/chat_config.dart';
-import 'package:quark_widgets/quark_widgets.dart' show ChatPermission;
+import 'package:quark_widgets/quark_widgets.dart'
+    show ChatPermission, ChatVoiceItem;
 
 /// The channel list's newest-message previews (#4675): fetched one message
 /// per channel, opened on the device, kept current by events, and never
@@ -282,14 +283,16 @@ void main() {
           ),
         );
 
-    AttachmentDescriptor file(String name) => AttachmentDescriptor(
-      id: 'a' * 64,
-      key: Uint8List(32),
-      nonce: Uint8List(16),
-      name: name,
-      mime: 'image/jpeg',
-      size: 1,
-    );
+    AttachmentDescriptor file(String name, {ChatVoiceItem? voice}) =>
+        AttachmentDescriptor(
+          id: 'a' * 64,
+          key: Uint8List(32),
+          nonce: Uint8List(16),
+          name: name,
+          mime: voice == null ? 'image/jpeg' : 'audio/mp4',
+          size: 1,
+          voice: voice,
+        );
 
     test('puts text on one line without its Markdown', () {
       expect(line(utf8.encode('*so*\n\n- good')), 'so good');
@@ -328,6 +331,14 @@ void main() {
         'a.jpg and 1 more',
       );
       expect(line(encodeAttachmentMessage('look', [file('a.jpg')])), 'look');
+    });
+
+    test('calls a voice message that, not its file name (#5837)', () {
+      const voice = ChatVoiceItem(duration: Duration(seconds: 3));
+      expect(
+        line(encodeAttachmentMessage('', [file('v.m4a', voice: voice)])),
+        'Voice message',
+      );
     });
 
     test('cuts a long message and shows nothing for an empty one', () {

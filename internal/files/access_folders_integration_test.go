@@ -52,6 +52,7 @@ func newGroupHarness(t *testing.T, admin bool) accessHarness {
 }
 
 func TestGroupFolder_MemberCannotDeleteOrMoveIt(t *testing.T) {
+	t.Parallel()
 	h := newGroupHarness(t, false)
 	before := h.levels(t)
 
@@ -76,6 +77,7 @@ func TestGroupFolder_MemberCannotDeleteOrMoveIt(t *testing.T) {
 }
 
 func TestGroupFolder_MemberManagesWhatIsInsideIt(t *testing.T) {
+	t.Parallel()
 	h := newGroupHarness(t, false)
 
 	if w := h.move("groups/Family/notes.txt", "groups/Family/sub/renamed.txt"); w.Code != http.StatusOK {
@@ -91,6 +93,7 @@ func TestGroupFolder_MemberManagesWhatIsInsideIt(t *testing.T) {
 }
 
 func TestGroupFolder_AdminCanDeleteIt(t *testing.T) {
+	t.Parallel()
 	h := newGroupHarness(t, true)
 
 	if w := h.del("groups", "Family"); w.Code != http.StatusOK {
@@ -136,6 +139,7 @@ func (h accessHarness) moveOn(serial, oldPath, newPath string) *httptest.Respons
 }
 
 func TestHome_MemberCannotDeleteOrMoveTheirHome(t *testing.T) {
+	t.Parallel()
 	h := newHomeHarness(t, false)
 	writeFixture(t, h.filesDir, "shared/x.txt")
 	h.grant(t, "shared", accessutil.Write)
@@ -160,6 +164,7 @@ func TestHome_MemberCannotDeleteOrMoveTheirHome(t *testing.T) {
 }
 
 func TestHome_MemberManagesWhatIsInsideTheirHome(t *testing.T) {
+	t.Parallel()
 	h := newHomeHarness(t, false)
 
 	if w := h.move("users/bob/notes.txt", "users/bob/renamed.txt"); w.Code != http.StatusOK {
@@ -186,6 +191,7 @@ func TestHome_MemberManagesWhatIsInsideTheirHome(t *testing.T) {
 }
 
 func TestHome_AdminCanDeleteAHome(t *testing.T) {
+	t.Parallel()
 	h := newHomeHarness(t, true)
 
 	if w := h.del("users", "bob"); w.Code != http.StatusOK {
@@ -197,6 +203,7 @@ func TestHome_AdminCanDeleteAHome(t *testing.T) {
 }
 
 func TestHome_UsersFolderOnAnotherDeviceIsNotAHome(t *testing.T) {
+	t.Parallel()
 	usbMount := t.TempDir()
 	h := newAccessHarness(t, false, storageutil.Device{
 		Name: "USB", MountPoint: usbMount, UsbInfo: fakeUsb{serial: "USB1"},

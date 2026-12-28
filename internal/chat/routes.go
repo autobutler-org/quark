@@ -9,6 +9,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 	"io"
 	"log"
@@ -25,6 +26,9 @@ type Deps struct {
 	EventBus        *eventbus.Bus
 	// Presence says who is online for GET /chat/presence. Nil reports no one.
 	Presence *PresenceTracker
+	// DataDir overrides the Quark's data directory, where attachments and emoji
+	// are kept.
+	DataDir string
 }
 
 // NewRouter returns the chat routes.
@@ -33,6 +37,14 @@ func NewRouter(deps Deps) serverutil.Router {
 		deps.ChatRateLimiter = ratelimitutil.NewWithRate(10, 100)
 	}
 	return &router{deps: deps}
+}
+
+// dataDir is the Quark's data directory.
+func (r *router) dataDir() string {
+	if r.deps.DataDir != "" {
+		return r.deps.DataDir
+	}
+	return storageutil.GetDataDir()
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -1102,9 +1114,9 @@ func (r *router) rateLimited(principal accessutil.Principal, route string) *serv
 	return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(errTooManyRequests)
 }
 
-// retryAfter is a Retry-After header's whole seconds until next, at least 1.
-func retryAfter(next time.Time) string {
-	return strconv.FormatInt(max(1, int64(math.Ceil(time.Until(next).Seconds()))), 10)
+// retryAfter is a Retry-After header's whole seconds for wait, at least 1.
+func retryAfter(wait time.Duration) string {
+	return strconv.FormatInt(max(1, int64(math.Ceil(wait.Seconds()))), 10)
 }
 
 // bindPostMessage reads a post. The poll object, when set, rejects a field of

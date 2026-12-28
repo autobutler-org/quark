@@ -53,6 +53,7 @@ func odpParams(f importFixture, filePath, rootDir string) files.ImportOdpParams 
 }
 
 func TestImportOdpToQslideWritesThePresentationAndItsPictures(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	seedOdp(t, f.root, "decks/Talk.odp")
 	events, unsubscribe := f.bus.Subscribe("test")
@@ -141,6 +142,7 @@ func TestImportOdpToQslideWritesThePresentationAndItsPictures(t *testing.T) {
 }
 
 func TestImportOdpToQslideKeepsBoth(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	seedOdp(t, f.root, "Talk.odp")
 	params := odpParams(f, "Talk.odp", "")
@@ -158,6 +160,7 @@ func TestImportOdpToQslideKeepsBoth(t *testing.T) {
 }
 
 func TestImportOdpToQslideLeavesNothingBehindWhenALaterSlideFails(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	var pic bytes.Buffer
 	if err := png.Encode(&pic, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
@@ -185,6 +188,7 @@ func TestImportOdpToQslideLeavesNothingBehindWhenALaterSlideFails(t *testing.T) 
 }
 
 func TestImportOdpToQslideRejectsEncryptedAndOtherFiles(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	writeTestFile(t, f.root, "notes.txt", []byte("hello"))
 	writeTestFile(t, f.root, "Broken.odp", []byte("not a zip"))
@@ -218,6 +222,7 @@ func TestImportOdpToQslideRejectsEncryptedAndOtherFiles(t *testing.T) {
 }
 
 func TestImportOdpToQslideStopsWhenCanceled(t *testing.T) {
+	t.Parallel()
 	f := newImportFixture(t)
 	seedOdp(t, f.root, "Talk.odp")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -230,6 +235,7 @@ func TestImportOdpToQslideStopsWhenCanceled(t *testing.T) {
 }
 
 func TestIsOdpPath(t *testing.T) {
+	t.Parallel()
 	for p, want := range map[string]bool{
 		"a.odp": true, "b.ODP": true, "c.otp": false, "d.pptx": false, "e.qslide": false,
 	} {

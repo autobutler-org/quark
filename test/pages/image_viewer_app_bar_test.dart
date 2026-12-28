@@ -90,6 +90,42 @@ void main() {
     expect(find.text('Delete photo'), findsNothing);
   });
 
+  // #5836: a photo in a chat message has no path on the Quark to download.
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    testWidgets('a chat photo saves from full screen at ${size.width}', (
+      tester,
+    ) async {
+      final saved = <String>[];
+      setViewport(tester, size);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImageViewerPage(
+            bytes: bytes,
+            name: 'beach.jpg',
+            onSaveToDevice: () => saved.add('device'),
+            onSaveToFiles: () => saved.add('files'),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      for (final label in ['Save to device', 'Save to my files']) {
+        if (size.width < 600) {
+          expect(find.byTooltip(label), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('image_viewer_more')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label));
+        } else {
+          await tester.tap(find.byTooltip(label));
+        }
+        await tester.pumpAndSettle();
+      }
+
+      expect(saved, ['device', 'files']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   group('at a narrow viewport (#4235)', () {
     const narrowViewport = Size(360, 640);
 

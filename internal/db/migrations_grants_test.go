@@ -15,6 +15,7 @@ import (
 // stored default and invitations as an upgrade finds them (#5325): each gains
 // exactly the apps it already saw through its other grants.
 func TestMigration126_UpgradeKeepsEveryMenu(t *testing.T) {
+	t.Parallel()
 	want := map[string][]string{
 		`["files"]`:          {"feeds", "files", "music", "videos"},
 		`["photos"]`:         {"feeds", "photos", "videos"},
@@ -89,6 +90,7 @@ func TestMigration126_UpgradeKeepsEveryMenu(t *testing.T) {
 // accounts as an upgrade finds them (#5132): one holding every app follows
 // the default, and the others, with fewer or none, keep their own grants.
 func TestMigration104_UpgradeKeepsEveryAccountsApps(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	run := func(file string) {
 		t.Helper()
@@ -198,6 +200,7 @@ func countCustomized(t *testing.T, databaseURL string) int64 {
 // install that moved before #5123: its receipt lists user_app_grants as
 // skipped and no account holds a grant (#5127).
 func TestRepairSkippedAppGrants_GrantsEveryAppWhenSkippedAndEmpty(t *testing.T) {
+	t.Parallel()
 	// Migration 104 marks an account holding no app customized (#5132).
 	// A pending request is granted nothing: approval gives it its apps (#5163).
 	databaseURL := movedInstall(t, receiptWith(db.MovedTableReceipt{Skipped: true}),
@@ -226,6 +229,7 @@ func TestRepairSkippedAppGrants_GrantsEveryAppWhenSkippedAndEmpty(t *testing.T) 
 }
 
 func TestRepairSkippedAppGrants_LeavesInstallsAlone(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		receipt *db.SQLiteMigrationReceipt
 		seed    []string
@@ -262,6 +266,7 @@ func TestRepairSkippedAppGrants_LeavesInstallsAlone(t *testing.T) {
 // TestRepairSkippedAppGrants_EmptyDatabase is a fresh install's first start:
 // serve calls the repair before the migrations have created any table.
 func TestRepairSkippedAppGrants_EmptyDatabase(t *testing.T) {
+	t.Parallel()
 	granted, err := db.RepairSkippedAppGrants(context.Background(), dbtest.PostgresURL(t))
 	if err != nil || granted != 0 {
 		t.Errorf("RepairSkippedAppGrants = %d, %v; want 0, nil", granted, err)
@@ -274,6 +279,7 @@ func TestRepairSkippedAppGrants_EmptyDatabase(t *testing.T) {
 // repair grants every app, and migration 104 then has every account follow
 // the default, which is every app.
 func TestRepairSkippedAppGrants_BeforeMigration104(t *testing.T) {
+	t.Parallel()
 	databaseURL := movedInstall(t, receiptWith(db.MovedTableReceipt{Skipped: true}))
 	pg, err := db.ConnectToPostgres(databaseURL)
 	if err != nil {

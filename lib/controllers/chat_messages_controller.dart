@@ -15,6 +15,7 @@ import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_poll.dart';
+import 'package:quark/services/chat_attachment_download.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_attachment_save.dart';
 import 'package:quark/services/chat_video_thumbnail.dart';
@@ -25,6 +26,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/picture_size.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -784,7 +786,8 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
 
   /// Seals [bytes] as one attachment, uploads it, and posts the message.
   ///
-  /// [caption] may be empty: a file with no caption is still a message. The
+  /// [caption] may be empty: a file with no caption is still a message.
+  /// [voice] makes it a voice message (#5837). The
   /// stored row is opened again so the timeline carries the file's name and
   /// key, the same way a message loaded later does. Throws like [send] when
   /// the channel key is missing, and whatever the upload or the post throws.
@@ -794,9 +797,11 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     required Uint8List bytes,
     String caption = '',
     String? clientMessageId,
+    ChatVoiceItem? voice,
   }) async {
     final (crypto, version, key) = await _currentKey();
     final thumbnail = await _thumbnailForSend(name, mime, bytes);
+    final size = await sizeForSend(mime, bytes, thumbnail);
     final prepared = await prepareAttachmentMessage(
       crypto: crypto,
       channelId: channelId,
@@ -809,6 +814,9 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           mime: mime,
           bytes: bytes,
           thumbnail: thumbnail,
+          width: size?.width,
+          height: size?.height,
+          voice: voice,
         ),
       ],
     );
@@ -867,6 +875,9 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
             mime: file.mime,
             size: file.size,
             thumbnail: file.thumbnail,
+            width: file.width,
+            height: file.height,
+            voice: file.voice,
           );
           await _putAttachment(
             channelId,
@@ -915,6 +926,55 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     final thumb = _described(attachmentId)?.thumbnail;
     if (thumb == null || thumb.isEmpty) return null;
     return thumb;
+  }
+
+  /// The size of each picture whose message carried none, by attachment id,
+  /// as [notePictureSize] was told it. Kept so its row has its shape when it
+  /// is scrolled back to.
+  final Map<String, ({int width, int height})> _pictureSizes = {};
+
+  /// The photos [noteDecodeFailed] was told of.
+  final Set<String> _decodeFailures = {};
+
+  /// The size [notePictureSize] was told for [attachmentId], or null.
+  ({int width, int height})? pictureSizeOf(String attachmentId) =>
+      _pictureSizes[attachmentId];
+
+  /// Remembers that the picture of [attachmentId] decoded at [size] (#5836),
+  /// for a message sent before attachments carried one.
+  void notePictureSize(String attachmentId, ({int width, int height}) size) {
+    if (_pictureSizes[attachmentId] == size) return;
+    _pictureSizes[attachmentId] = size;
+    notifyListeners();
+  }
+
+  /// Whether photo [attachmentId] turned out to be in a format this device
+  /// can't decode, so it is shown as a file.
+  bool decodeFailed(String attachmentId) =>
+      _decodeFailures.contains(attachmentId);
+
+  /// Remembers that this device can't decode photo [attachmentId].
+  void noteDecodeFailed(String attachmentId) {
+    if (_decodeFailures.add(attachmentId)) notifyListeners();
+  }
+
+  /// The size to send with a photo or a video of type [mime] (#5836): the
+  /// photo's as displayed, or that of a video's frame, [thumbnail]. Null for
+  /// any other file, a photo too large to be drawn in the thread, and one
+  /// this device can't decode.
+  static Future<({int width, int height})?> sizeForSend(
+    String mime,
+    Uint8List bytes,
+    Uint8List? thumbnail,
+  ) async {
+    final type = mime.trim().toLowerCase();
+    if (type.startsWith('video/')) {
+      return thumbnail == null ? null : pictureSize(thumbnail);
+    }
+    if (!type.startsWith('image/') || bytes.length > maxInlineImageBytes) {
+      return null;
+    }
+    return pictureSize(bytes);
   }
 
   /// A JPEG frame for video [attachmentId].
@@ -1050,29 +1110,68 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     return base;
   }
 
-  /// Decrypts [attachmentId] one chunk at a time.
-  ///
-  /// Nothing is buffered into one list. The caller writes the chunks out.
-  /// The file key stays alive until the stream finishes or is canceled.
-  Stream<List<int>> openAttachmentPlaintext(String attachmentId) async* {
+  /// Decrypts [attachmentId] one chunk at a time; see [openFilePlaintext].
+  Stream<List<int>> openAttachmentPlaintext(String attachmentId) {
     final described = _described(attachmentId);
     if (described == null) {
-      throw StateError('no attachment $attachmentId');
+      return Stream.error(StateError('no attachment $attachmentId'));
     }
-    final crypto = _crypto();
-    if (crypto == null) throw StateError('chat is locked');
-    final sealed = await _getAttachment(channelId, described.id);
-    final key = crypto.sodium.secureCopy(described.key);
-    try {
-      yield* crypto.openAttachment(
-        key: key,
-        noncePrefix: described.nonce,
-        input: sealed,
-        totalBytes: described.size,
+    return openFilePlaintext(described);
+  }
+
+  /// Decrypts [file], from a message here that may have been let go of since,
+  /// one chunk at a time; see [openChatAttachment].
+  Stream<List<int>> openFilePlaintext(ChatOpenAttachment file) =>
+      openChatAttachment(
+        file,
+        channelId: channelId,
+        crypto: _crypto(),
+        getAttachment: _getAttachment,
       );
-    } finally {
-      key.dispose();
+
+  /// Voice message [attachmentId] and the ones that follow it with no other
+  /// message in between, whoever sent them, in the order they play (#5838).
+  /// Empty when it isn't loaded.
+  ///
+  /// Messages after the newest one loaded are read first, without adding them
+  /// to the timeline. When that fails the run ends where the timeline does. A
+  /// deleted message, or one that doesn't open, ends it like any other that is
+  /// no voice message; a system line is no message and doesn't.
+  Future<List<({int messageId, int authorId, ChatOpenAttachment file})>>
+  voiceRunFrom(String attachmentId) async {
+    final run = <({int messageId, int authorId, ChatOpenAttachment file})>[];
+    // Whether the run may go on past [messages].
+    bool add(Iterable<ChatTimelineMessage> messages) {
+      for (final entry in messages) {
+        if (run.isNotEmpty && entry.attachments.isEmpty) return false;
+        for (final file in entry.attachments) {
+          if (run.isEmpty && file.id != attachmentId) continue;
+          if (file.voice == null) return false;
+          run.add((
+            messageId: entry.message.id,
+            authorId: entry.message.authorId,
+            file: file,
+          ));
+        }
+      }
+      return run.isNotEmpty;
     }
+
+    var after = newestMessageId;
+    var goesOn = add(entries.whereType<ChatTimelineMessage>());
+    try {
+      while (goesOn && after != null) {
+        final page = await _page(
+          after: after,
+          limit: ChatMessagesService.maxPage,
+        );
+        goesOn = add(page.map(_open));
+        after = page.length < ChatMessagesService.maxPage ? null : page.last.id;
+      }
+    } catch (e) {
+      debugPrint('[chat_messages_controller.dart] voice run cut short: $e');
+    }
+    return run;
   }
 
   ChatOpenAttachment? _described(String attachmentId) {
@@ -1279,6 +1378,9 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
                 mime: f.mime,
                 size: f.size,
                 thumbnail: f.thumbnail,
+                width: f.width,
+                height: f.height,
+                voice: f.voice,
               ),
           ],
           replyTo: replyTo,
@@ -1769,6 +1871,9 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
                 key: file.key,
                 nonce: file.nonce,
                 thumbnail: file.thumbnail,
+                width: file.width,
+                height: file.height,
+                voice: file.voice,
               ),
           ],
         );

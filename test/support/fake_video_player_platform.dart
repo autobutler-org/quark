@@ -58,6 +58,15 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   void complete() =>
       _events[_lastId]!.add(VideoEvent(eventType: VideoEventType.completed));
 
+  /// Reports that the player created last stopped by itself, as a browser's
+  /// does when its video leaves the document.
+  void pausedByBrowser() => _events[_lastId]!.add(
+    VideoEvent(
+      eventType: VideoEventType.isPlayingStateUpdate,
+      isPlaying: false,
+    ),
+  );
+
   /// How many players have been created.
   int get created => _lastId;
 

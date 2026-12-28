@@ -7,7 +7,6 @@ import (
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -20,7 +19,7 @@ func (r *router) publishEmojiChanged() {
 }
 
 func (r *router) listEmoji(*gin.Context) *serverutil.Response {
-	result, err := ListEmoji(storageutil.GetDataDir())
+	result, err := ListEmoji(r.dataDir())
 	if err != nil {
 		return chatError(err)
 	}
@@ -28,7 +27,7 @@ func (r *router) listEmoji(*gin.Context) *serverutil.Response {
 }
 
 func (r *router) getEmoji(c *gin.Context) *serverutil.Response {
-	file, updatedAt, err := OpenEmoji(storageutil.GetDataDir(), c.Param("name"))
+	file, updatedAt, err := OpenEmoji(r.dataDir(), c.Param("name"))
 	if err != nil {
 		return chatError(err)
 	}
@@ -43,7 +42,7 @@ func (r *router) putEmoji(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 	defer part.Close()
-	emoji, err := AddEmoji(storageutil.GetDataDir(), c.Param("name"), part)
+	emoji, err := AddEmoji(r.dataDir(), c.Param("name"), part)
 	if err != nil {
 		return chatError(err)
 	}
@@ -59,7 +58,7 @@ func (r *router) deleteEmoji(c *gin.Context) *serverutil.Response {
 	if !principal.IsAdmin {
 		return chatError(ErrEmojiAdminOnly)
 	}
-	if err := RemoveEmoji(storageutil.GetDataDir(), c.Param("name")); err != nil {
+	if err := RemoveEmoji(r.dataDir(), c.Param("name")); err != nil {
 		return chatError(err)
 	}
 	r.publishEmojiChanged()

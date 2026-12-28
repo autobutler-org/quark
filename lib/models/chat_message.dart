@@ -382,6 +382,9 @@ class ChatOpenAttachment {
     required this.key,
     required this.nonce,
     this.thumbnail,
+    this.width,
+    this.height,
+    this.voice,
   });
 
   /// 64 lowercase hex characters, chosen by the sender.
@@ -404,6 +407,19 @@ class ChatOpenAttachment {
 
   /// Raw thumbnail bytes, or null when the sender omitted one.
   final Uint8List? thumbnail;
+
+  /// The width in pixels of a photo or a video as displayed (#5836), or null
+  /// when the sender gave none.
+  final int? width;
+
+  /// The height that goes with [width]; both are set or neither is.
+  final int? height;
+
+  /// What makes this a voice message (#5837), or null for any other file.
+  final ChatVoiceItem? voice;
+
+  /// What a list or a quote calls it: its [name], or "Voice message".
+  String get label => voice == null ? name : ChatVoiceItem.label;
 }
 
 /// A [ChatReaction] with its emoji, when the client could open it.

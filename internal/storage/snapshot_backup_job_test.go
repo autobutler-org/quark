@@ -24,7 +24,7 @@ import (
 func newBackupJobEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 	t.Helper()
 	reg := vfs.NewRegistry()
-	for _, serial := range []string{"", backupSerial} {
+	for _, serial := range []string{"", backupSerial(t)} {
 		id := vfs.FilesNamespace(serial)
 		if err := reg.Register(vfs.Namespace{ID: id}, vfstest.NewMemVFS(id)); err != nil {
 			t.Fatal(err)
@@ -59,16 +59,17 @@ func backupStatus(engine *gin.Engine, jobID string) *httptest.ResponseRecorder {
 // A backup started on one instance holds its target on the other, and the
 // other answers its status poll (#3084).
 func TestSnapshotBackup_IsOneJobOnEveryInstance(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	if err := database.Queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{
-		DeviceSerial: backupSerial,
+		DeviceSerial: backupSerial(t),
 		Role:         "snapshot-backup",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	a, b := newBackupJobEngine(t, database), newBackupJobEngine(t, database)
 
-	w := startBackup(a, backupSerial)
+	w := startBackup(a, backupSerial(t))
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("start = %d %s, want 202", w.Code, w.Body.String())
 	}
@@ -80,7 +81,7 @@ func TestSnapshotBackup_IsOneJobOnEveryInstance(t *testing.T) {
 		t.Fatalf("start = %s, want a string jobId (%v)", w.Body.String(), err)
 	}
 
-	if w := startBackup(b, backupSerial); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "job "+started.JobID) {
+	if w := startBackup(b, backupSerial(t)); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "job "+started.JobID) {
 		t.Errorf("second start on the other instance = %d %s, want 409 naming job %s", w.Code, w.Body.String(), started.JobID)
 	}
 
@@ -92,7 +93,7 @@ func TestSnapshotBackup_IsOneJobOnEveryInstance(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if status["id"] != started.JobID || status["status"] != "PENDING" || status["targetDeviceSerial"] != backupSerial {
+	if status["id"] != started.JobID || status["status"] != "PENDING" || status["targetDeviceSerial"] != backupSerial(t) {
 		t.Errorf("status = %s", w.Body.String())
 	}
 	for _, field := range []string{"progress", "totalFiles", "filesCopied", "filesSkipped", "totalBytes", "bytesCopied"} {
@@ -110,6 +111,7 @@ func TestSnapshotBackup_IsOneJobOnEveryInstance(t *testing.T) {
 
 // Built-in storage is the drive with serial "", and it can hold the role.
 func TestSnapshotBackup_StartsOnBuiltInStorage(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	if err := database.Queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{
 		DeviceSerial: "",
@@ -126,9 +128,10 @@ func TestSnapshotBackup_StartsOnBuiltInStorage(t *testing.T) {
 // target or is not attached is a 400 and queues nothing; built-in storage,
 // the serial "", is a data drive.
 func TestSnapshotBackup_ChecksTheChosenSources(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	if err := database.Queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{
-		DeviceSerial: backupSerial,
+		DeviceSerial: backupSerial(t),
 		Role:         "snapshot-backup",
 	}); err != nil {
 		t.Fatal(err)
@@ -137,12 +140,12 @@ func TestSnapshotBackup_ChecksTheChosenSources(t *testing.T) {
 	post := func(sources string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/devices/snapshot-backup",
-			strings.NewReader(`{"targetDeviceSerial":"`+backupSerial+`","sourceSerials":`+sources+`}`))
+			strings.NewReader(`{"targetDeviceSerial":"`+backupSerial(t)+`","sourceSerials":`+sources+`}`))
 		req.Header.Set("Content-Type", "application/json")
 		engine.ServeHTTP(w, req)
 		return w
 	}
-	for _, sources := range []string{`["` + backupSerial + `"]`, `["GONE-1"]`, `["", "GONE-1"]`} {
+	for _, sources := range []string{`["` + backupSerial(t) + `"]`, `["GONE-1"]`, `["", "GONE-1"]`} {
 		if w := post(sources); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "a source must be an attached data drive") {
 			t.Errorf("sources %s = %d %s, want 400 naming the rule", sources, w.Code, w.Body.String())
 		}

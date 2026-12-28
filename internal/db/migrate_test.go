@@ -11,6 +11,7 @@ import (
 )
 
 func TestLoadMigrations_EmbeddedSet(t *testing.T) {
+	t.Parallel()
 	migs, err := embeddedMigrations()
 	if err != nil {
 		t.Fatalf("embeddedMigrations: %v", err)
@@ -32,6 +33,7 @@ func TestLoadMigrations_EmbeddedSet(t *testing.T) {
 }
 
 func TestLoadMigrations_Validation(t *testing.T) {
+	t.Parallel()
 	t.Run("sorts ascending and pairs up and down", func(t *testing.T) {
 		fsys := fstest.MapFS{
 			"migrations/034_third.up.sql":      {Data: []byte("SELECT 34;")},
@@ -81,6 +83,7 @@ func TestLoadMigrations_Validation(t *testing.T) {
 }
 
 func TestAdvisoryLockKey_DeterministicAndScoped(t *testing.T) {
+	t.Parallel()
 	a1 := advisoryLockKey("quark", "public")
 	a2 := advisoryLockKey("quark", "public")
 	b := advisoryLockKey("quark", "other_schema")
@@ -239,6 +242,7 @@ func (c *fakeMigrationConn) BeginTx(_ context.Context, _ *sql.TxOptions) (migrat
 }
 
 func TestMigrateRunner_FreshAndIdempotent(t *testing.T) {
+	t.Parallel()
 	migs := []migration{
 		{Version: 32, Name: "baseline", UpSQL: "CREATE TABLE a (id BIGINT);"},
 		{Version: 33, Name: "second", UpSQL: "CREATE TABLE b (id BIGINT);"},
@@ -273,6 +277,7 @@ func TestMigrateRunner_FreshAndIdempotent(t *testing.T) {
 }
 
 func TestMigrateRunner_FailedMigrationRollsBackCleanly(t *testing.T) {
+	t.Parallel()
 	migs := []migration{
 		{Version: 32, Name: "baseline", UpSQL: "CREATE TABLE a (id BIGINT);"},
 		{Version: 33, Name: "broken", UpSQL: "BROKEN SQL;"},
@@ -296,6 +301,7 @@ func TestMigrateRunner_FailedMigrationRollsBackCleanly(t *testing.T) {
 }
 
 func TestMigrateRunner_BridgesLegacySchemaMigrations(t *testing.T) {
+	t.Parallel()
 	migs := []migration{
 		{Version: 32, Name: "baseline", UpSQL: "CREATE TABLE a (id BIGINT);"},
 		{Version: 33, Name: "second", UpSQL: "CREATE TABLE b (id BIGINT);"},
@@ -322,6 +328,7 @@ func TestMigrateRunner_BridgesLegacySchemaMigrations(t *testing.T) {
 }
 
 func TestMigrateRunner_Refusals(t *testing.T) {
+	t.Parallel()
 	migs := []migration{
 		{Version: 32, Name: "baseline", UpSQL: "SELECT 1;"},
 		{Version: 33, Name: "second", UpSQL: "SELECT 2;"},

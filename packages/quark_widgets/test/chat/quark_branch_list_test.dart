@@ -8,8 +8,10 @@ import '../support/pump.dart';
 /// under a heading at the bottom, a parent that can't be shown named as
 /// unavailable, and loading, error and empty drawn as asked.
 void main() {
-  final now = DateTime.now();
-  final quietBefore = now.subtract(const Duration(days: 7));
+  // Each test takes the time: many files load together, so a test can start
+  // minutes after its file is loaded (#5797).
+  late DateTime now;
+  setUp(() => now = DateTime.now());
 
   ChatMessageItem branch(
     String id,
@@ -31,7 +33,7 @@ void main() {
     ),
   );
 
-  final branches = [
+  List<ChatMessageItem> branches() => [
     branch('1', 'The sink is leaking\nUnder the kitchen one', Duration.zero),
     branch('2', '', const Duration(hours: 2), kind: ChatMessageKind.deleted),
     branch('3', 'Holiday plans', const Duration(days: 20)),
@@ -51,8 +53,8 @@ void main() {
   }) => pumpAt(
     tester,
     QuarkBranchList(
-      branches: items ?? branches,
-      quietBefore: quietBefore,
+      branches: items ?? branches(),
+      quietBefore: now.subtract(const Duration(days: 7)),
       isQuietExpanded: expanded,
       onQuietExpandedChanged: toggles?.add,
       isLoading: isLoading,

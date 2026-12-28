@@ -106,6 +106,7 @@ func (f fixture) pendingFor(t *testing.T, as string, channelID int64) map[int64]
 }
 
 func TestPendingSetCoversDirectGroupAndEveryone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	// admin publishes no keys, so it is never pending.
 	f.publishKeys(t, "bob", "carol", "dave")
@@ -169,6 +170,7 @@ func TestPendingSetCoversDirectGroupAndEveryone(t *testing.T) {
 // the way the admin route does, which publishes only access_changed, and
 // checks the watcher tells the key holder to fill the newcomer's grants.
 func TestGroupJoinIsAnnouncedWithoutOpeningSettings(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "admin", "bob", "carol", "dave")
 	team := f.group(t, "team", "carol")
@@ -255,6 +257,7 @@ func keyNeeded(events <-chan eventbus.Event, channelID int64) []int64 {
 // watcher running (#2624): SetMember and RemoveMember themselves must tell the
 // key holders to fill or rotate, not leave it to WatchKeyNeeds catching up.
 func TestMemberChangeAsksHoldersAtOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol")
 	channel := f.create(t, "bob", "design")
@@ -286,6 +289,7 @@ func TestMemberChangeAsksHoldersAtOnce(t *testing.T) {
 }
 
 func TestFirstGrantWins(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol", "dave")
 	general := f.general(t)
@@ -313,6 +317,7 @@ func TestFirstGrantWins(t *testing.T) {
 }
 
 func TestGrantsAreForMembersOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "admin", "bob", "carol", "dave")
 	channel := f.create(t, "bob", "secret")
@@ -365,6 +370,7 @@ func TestGrantsAreForMembersOnly(t *testing.T) {
 }
 
 func TestRemovalNeedsRotation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol", "dave")
 	team := f.group(t, "team", "dave")
@@ -446,6 +452,7 @@ func TestRemovalNeedsRotation(t *testing.T) {
 // grant it, without that holder coming back. An admin who cannot read it
 // is still a stranger.
 func TestAdminRegeneratesStuckChannel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol", "admin")
 	channel := f.general(t)
@@ -506,6 +513,7 @@ func TestAdminRegeneratesStuckChannel(t *testing.T) {
 // Member to manage_members alone rotates the key; changing only
 // send_messages or manage_channel does not.
 func TestOnlyReadMessagesMapsToTheKey(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol", "dave")
 	channel := f.create(t, "bob", "design")
@@ -562,6 +570,7 @@ func TestOnlyReadMessagesMapsToTheKey(t *testing.T) {
 }
 
 func TestNewBoxKeyDropsGrants(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol")
 	general := f.general(t)
@@ -588,6 +597,7 @@ func TestNewBoxKeyDropsGrants(t *testing.T) {
 }
 
 func TestEventsAreRecordedAndSignedOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol")
 	channel := f.create(t, "bob", "design")
@@ -665,6 +675,7 @@ func TestEventsAreRecordedAndSignedOnce(t *testing.T) {
 // an independent Python BLAKE2b and struct packing; the signature is Go's Ed25519
 // over it, which is deterministic from the seed, as libsodium's is.
 func TestGrantMessageVector(t *testing.T) {
+	t.Parallel()
 	const (
 		wantPublic  = "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12"
 		wantMessage = "717561726b2d636861742d6772616e742d7632000000000000000007000000000000000200000000000000" +
@@ -689,6 +700,7 @@ func TestGrantMessageVector(t *testing.T) {
 // TestGrantSignaturesAreVerified refuses grants the caller didn't sign over
 // the exact transcript, before anything is stored (#2486).
 func TestGrantSignaturesAreVerified(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol", "dave")
 	general := f.general(t)
@@ -737,6 +749,7 @@ func TestGrantSignaturesAreVerified(t *testing.T) {
 // TestRecipientRejectsGrant lets carol drop a grant she can't open, which
 // makes her pending again and asks the holders to refill it (#2486).
 func TestRecipientRejectsGrant(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol", "dave")
 	general := f.general(t)

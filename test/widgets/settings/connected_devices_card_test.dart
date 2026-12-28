@@ -39,7 +39,9 @@ void main() {
     );
   }
 
-  final devices = [
+  // Made in each test: what this file computes while it loads can be minutes
+  // old when its tests run (#5797).
+  List<ConnectedDevice> devices() => [
     device(1, '::1', chromeMac, current: true),
     device(2, '192.168.1.24', safariPhone),
     device(3, '127.0.0.1', dartClient),
@@ -62,7 +64,7 @@ void main() {
         home: Scaffold(
           body: SingleChildScrollView(
             child: ConnectedDevicesCard(
-              devices: shown ?? devices,
+              devices: shown ?? devices(),
               isLoading: false,
               error: null,
               disconnected: false,

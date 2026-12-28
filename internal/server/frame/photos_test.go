@@ -2,29 +2,9 @@ package frame_test
 
 import (
 	"encoding/json"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
 )
-
-// nodeEval runs a snippet against the real frame.js under Node, which exports the page's pure helpers, and returns
-// what the snippet printed as JSON. It skips the test when Node is not installed.
-func nodeEval(t *testing.T, snippet string) json.RawMessage {
-	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	if _, err := os.Stat("assets/frame.js"); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command(node, "-e", "const frame = require('./assets/frame.js');"+snippet).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
-	return json.RawMessage(out)
-}
 
 func TestWhichPhotosThePageShows(t *testing.T) {
 	out := nodeEval(t, `
@@ -134,11 +114,12 @@ process.stdout.write(JSON.stringify({ same, moved: mixed.some((v, i) => v !== i)
 // asks for the preview, and a preview that fails to load is answered by asking for the file, not by skipping the
 // photo (#3440).
 func TestFallsBackToTheFileWhenThereIsNoPreview(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
+	var got struct {
+		Seen   []string
+		Shown  string
+		Status string
 	}
-	out, err := exec.Command(node, "-e", `
+	runNode(t, `
 const els = {};
 const document = {
   getElementById: (id) => els[id] || (els[id] = { id, style: {}, focus() {}, removeAttribute() {} }),
@@ -164,18 +145,7 @@ setImmediate(() => setImmediate(() => {
   seen.push(layer.src);
   layer.onload();
   process.stdout.write(JSON.stringify({ seen, shown: layer.className, status: els.status.textContent }));
-}));`).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
-	var got struct {
-		Seen   []string
-		Shown  string
-		Status string
-	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+}));`, &got)
 	want := []string{"/api/v1/thumbnails/a.jpg?size=preview", "/api/v1/files/download?filePath=a.jpg"}
 	if strings.Join(got.Seen, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the layer asked for %q, want %q", got.Seen, want)

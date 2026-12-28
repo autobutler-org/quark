@@ -45,6 +45,7 @@ func backupDrive(t *testing.T, got storage.StatusResult, serial string) storage.
 }
 
 func TestStatus_NoBackupDrive(t *testing.T) {
+	t.Parallel()
 	got := storage.Status(storage.StatusParams{
 		Now:     testNow,
 		Roles:   []storage.Role{{Serial: "", Role: "default-storage"}},
@@ -69,6 +70,7 @@ func TestStatus_NoBackupDrive(t *testing.T) {
 }
 
 func TestStatus_OneFreshCopyIsBasic(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-storage.StaleAfter + time.Second)
 	got := storage.Status(storage.StatusParams{
 		Now:   testNow,
@@ -109,6 +111,7 @@ func TestStatus_OneFreshCopyIsBasic(t *testing.T) {
 }
 
 func TestStatus_TwoFreshCopiesAreProtected(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	got := storage.Status(storage.StatusParams{
 		Now:   testNow,
@@ -136,6 +139,7 @@ func TestStatus_TwoFreshCopiesAreProtected(t *testing.T) {
 // A backup drive is never a data drive, so a record of one backup drive on
 // another is not reported, and only the drives holding files are judged.
 func TestStatus_BackupDrivesAreNotDataDrives(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	got := storage.Status(storage.StatusParams{
 		Now: testNow,
@@ -172,6 +176,7 @@ func TestStatus_BackupDrivesAreNotDataDrives(t *testing.T) {
 // A copy on built-in storage protects a USB main-storage drive (#4022), and a
 // backup drive on the same disk as the data drive is no copy of it.
 func TestStatus_DifferentDiskRule(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	got := storage.Status(storage.StatusParams{
 		Now: testNow,
@@ -211,6 +216,7 @@ func TestStatus_DifferentDiskRule(t *testing.T) {
 }
 
 func TestStatus_StaleCopy(t *testing.T) {
+	t.Parallel()
 	// A copy exactly StaleAfter old is stale, matching backup_stale.
 	stale := testNow.Add(-storage.StaleAfter)
 	got := storage.Status(storage.StatusParams{
@@ -236,6 +242,7 @@ func TestStatus_StaleCopy(t *testing.T) {
 }
 
 func TestStatus_ReplaceSoonIsRetired(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	got := storage.Status(storage.StatusParams{
 		Now:   testNow,
@@ -262,6 +269,7 @@ func TestStatus_ReplaceSoonIsRetired(t *testing.T) {
 }
 
 func TestStatus_TwoPartitionsOfOneBackupDiskCountOnce(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	for name, paths := range map[string][2]string{
 		"mac":   {"/dev/disk3s1", "/dev/disk3s5"},
@@ -294,6 +302,7 @@ func TestStatus_TwoPartitionsOfOneBackupDiskCountOnce(t *testing.T) {
 // The whole Quark is as protected as its weakest data drive, and the next
 // step names the backup drive that could give that drive another copy.
 func TestStatus_LevelIsTheWeakestDataDrive(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	got := storage.Status(storage.StatusParams{
 		Now:   testNow,
@@ -328,6 +337,7 @@ func TestStatus_LevelIsTheWeakestDataDrive(t *testing.T) {
 
 // An unplugged backup drive is away, and its records still count.
 func TestStatus_AwayAndReceiving(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	got := storage.Status(storage.StatusParams{
 		Now: testNow,
@@ -356,6 +366,7 @@ func TestStatus_AwayAndReceiving(t *testing.T) {
 
 // Two unplugged backup drives have no paths. Each stands alone, so both count.
 func TestStatus_EmptyDevicePathStandsAlone(t *testing.T) {
+	t.Parallel()
 	fresh := testNow.Add(-time.Hour)
 	got := storage.Status(storage.StatusParams{
 		Now:     testNow,
@@ -372,6 +383,7 @@ func TestStatus_EmptyDevicePathStandsAlone(t *testing.T) {
 // its own reason, and the drive is behind; a copy made after that check
 // counts until it is checked. A drive that is away keeps its last result.
 func TestStatus_FailedCheck(t *testing.T) {
+	t.Parallel()
 	copied := testNow.Add(-48 * time.Hour)
 	checked := testNow.Add(-24 * time.Hour)
 	params := storage.StatusParams{
@@ -416,6 +428,7 @@ func TestStatus_FailedCheck(t *testing.T) {
 
 // With every copy dropped by a failed check, the sentence says so.
 func TestStatus_FailedCheckSentence(t *testing.T) {
+	t.Parallel()
 	got := storage.Status(storage.StatusParams{
 		Now:     testNow,
 		Roles:   []storage.Role{{Serial: "", Role: "default-storage"}, backupRole("usb-a")},

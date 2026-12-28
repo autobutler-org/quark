@@ -83,5 +83,6 @@ make serve/postgres      # start local development PostgreSQL from compose.yaml
 make test/db/postgres    # prepare every generated statement, run migrations down/up, test queries and reset
 ```
 
-`dbtest.NewDB(t)` and `dbtest.PostgresURL(t)` create an isolated per-test schema on `QUARK_DATABASE_URL` (or
-the local development PostgreSQL when unset) and drop it on test cleanup.
+`dbtest.NewDB(t)` gives a test a migrated database of its own on the server at `QUARK_DATABASE_URL` (or the local
+development PostgreSQL when unset), and drops it on test cleanup. It copies a template, which is several times faster
+than running the migrations. `dbtest.PostgresURL(t)` gives an empty schema, for tests of the migrations themselves.

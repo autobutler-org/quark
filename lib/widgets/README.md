@@ -218,8 +218,6 @@ lib/widgets/
                                 opens ChatEmojiPicker for a reaction, with
                                 "Add emoji", following ChatEmojiController
                                 (#5433)
-    chat_ask_menu_button.dart   the composer's "Poll" or "Event" menu, where
-                                an event can be planned (#5639)
     show_chat_plan_editor.dart  opens CalendarEventEditorHost as a sheet or a
                                 dialog, saves the event through
                                 ChatPlansController and posts it through
@@ -433,10 +431,17 @@ lib/widgets/
     leave_pop_scope.dart        LeavePopScope, a system back on a page opened
                                 at its own URL leaves instead of closing the
                                 app; tied to the router's history
+    chat_voice_bar.dart         ChatVoiceBar, the same bar fed by
+                                ChatVoicePlayerController
     music_player_bar_host.dart  MusicPlayerBarHost, the MusicMiniPlayer bar
-                                under every page fed by MusicPlayerController;
+                                under every page fed by MusicPlayerController,
+                                or ChatVoiceBar during a voice message;
                                 wraps the app's navigator once, so it stays
                                 with `main`
+    small_video_host.dart       SmallVideoHost, the QuarkFloatingWindow over
+                                every page showing VideoWindowController's
+                                video (#5840); wraps the app's navigator
+                                once, so it stays with `main`
     startup_loader.dart         StartupLoader, the app `main` paints while
                                 the saved settings are slow to load; a whole
                                 MaterialApp, so it stays with `main`

@@ -102,6 +102,7 @@ func deviceFS(t *testing.T, dest files.Destination) vfs.VFS {
 }
 
 func TestWriteMultipartToDeviceLandsInRootDir(t *testing.T) {
+	t.Parallel()
 	dest, filesDir := newDeviceDestination(t)
 	fsys := deviceFS(t, dest)
 	if fsys == nil {
@@ -126,6 +127,7 @@ func TestWriteMultipartToDeviceLandsInRootDir(t *testing.T) {
 // A taken name is the caller's to resolve (#2016): without Overwrite or
 // KeepBoth the upload is refused and nothing is written, not renamed.
 func TestWriteMultipartToDeviceRefusesATakenName(t *testing.T) {
+	t.Parallel()
 	dest, filesDir := newDeviceDestination(t)
 	writeDeviceFile(t, filesDir, "file.txt", "old")
 
@@ -150,6 +152,7 @@ func TestWriteMultipartToDeviceRefusesATakenName(t *testing.T) {
 // reports the name the file really landed under, and an overwrite reports
 // that it created nothing.
 func TestWriteMultipartToDeviceReportsWhatItWrote(t *testing.T) {
+	t.Parallel()
 	dest, filesDir := newDeviceDestination(t)
 	writeDeviceFile(t, filesDir, "docs/file.txt", "old")
 	upload := func(overwrite bool) []files.UploadedFile {
@@ -183,6 +186,7 @@ func TestWriteMultipartToDeviceReportsWhatItWrote(t *testing.T) {
 // A body that saves nothing is ErrNoFiles: a part named anything but "files",
 // a "files" part with no file name, or no parts at all (#3618).
 func TestWriteMultipartWithoutAFilesPart(t *testing.T) {
+	t.Parallel()
 	dest, filesDir := newDeviceDestination(t)
 	fsys := deviceFS(t, dest)
 
@@ -232,6 +236,7 @@ func TestWriteMultipartWithoutAFilesPart(t *testing.T) {
 // A part that is not a file is handed to the sidecar with the files written
 // before it (#2379).
 func TestWriteMultipartHandsSidecarsTheFilesSoFar(t *testing.T) {
+	t.Parallel()
 	dest, _ := newDeviceDestination(t)
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -266,6 +271,7 @@ func TestWriteMultipartHandsSidecarsTheFilesSoFar(t *testing.T) {
 // A body that ends inside a part is ErrInvalidBody, and leaves nothing under
 // the part's name.
 func TestWriteMultipartCutShortIsInvalidBody(t *testing.T) {
+	t.Parallel()
 	dest, filesDir := newDeviceDestination(t)
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -292,6 +298,7 @@ func TestWriteMultipartCutShortIsInvalidBody(t *testing.T) {
 // WriteFile to a device lands on the device and announces it with the
 // device's serial; a serial with no namespace is ErrNoDestination.
 func TestWriteFileToDevice(t *testing.T) {
+	t.Parallel()
 	dest, filesDir := newDeviceDestination(t)
 	events, unsubscribe := dest.EventBus.Subscribe(t.Name())
 	defer unsubscribe()

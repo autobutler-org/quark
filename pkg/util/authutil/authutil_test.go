@@ -19,6 +19,7 @@ import (
 // TestHashKey_AndCheck: a key is stored as "sha256:" and its hex digest, which
 // only that key matches (#2765).
 func TestHashKey_AndCheck(t *testing.T) {
+	t.Parallel()
 	key := dbtest.AuthKey("correct-horse-battery")
 	hash, err := authutil.HashKey(key)
 	if err != nil {
@@ -41,6 +42,7 @@ func TestHashKey_AndCheck(t *testing.T) {
 // TestHashKey_RefusesWhatIsNotAKey: only the base64 of 32 bytes takes the fast
 // hash, so a secret a person chose can never be stored under it (#2765).
 func TestHashKey_RefusesWhatIsNotAKey(t *testing.T) {
+	t.Parallel()
 	for _, secret := range []string{
 		"",
 		"correct-horse-battery",
@@ -57,6 +59,7 @@ func TestHashKey_RefusesWhatIsNotAKey(t *testing.T) {
 // TestCheckPassword_Bcrypt: a hash that is not HashKey's is checked as bcrypt,
 // which is what a legacy account's password and phrase are stored under.
 func TestCheckPassword_Bcrypt(t *testing.T) {
+	t.Parallel()
 	hash := dbtest.BcryptHash(t, "correct-horse-battery")
 	if !authutil.CheckPassword("correct-horse-battery", hash) {
 		t.Error("CheckPassword should return true for the right password")
@@ -67,6 +70,7 @@ func TestCheckPassword_Bcrypt(t *testing.T) {
 }
 
 func TestGenerateSessionToken(t *testing.T) {
+	t.Parallel()
 	token1, err := authutil.GenerateSessionToken()
 	if err != nil {
 		t.Fatalf("GenerateSessionToken failed: %v", err)
@@ -89,6 +93,7 @@ func TestGenerateSessionToken(t *testing.T) {
 // --- Integration tests (real SQLite, full flow) ---
 
 func TestIsSetupComplete_FreshDB(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	complete, err := authutil.IsSetupComplete(context.Background(), queries)
@@ -101,6 +106,7 @@ func TestIsSetupComplete_FreshDB(t *testing.T) {
 }
 
 func TestSetup_Success(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	result, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
@@ -122,6 +128,7 @@ func TestSetup_Success(t *testing.T) {
 }
 
 func TestSetup_CannotRunTwice(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	_, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
@@ -141,6 +148,7 @@ func TestSetup_CannotRunTwice(t *testing.T) {
 }
 
 func TestSetup_EmptyUsername(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	_, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
 		Username: "",
@@ -152,6 +160,7 @@ func TestSetup_EmptyUsername(t *testing.T) {
 }
 
 func TestLogin_WrongUsername(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	_, _ = authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
@@ -173,6 +182,7 @@ func TestLogin_WrongUsername(t *testing.T) {
 }
 
 func TestValidateSession_Valid(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	setupResult, _ := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
@@ -190,6 +200,7 @@ func TestValidateSession_Valid(t *testing.T) {
 }
 
 func TestValidateSession_Invalid(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	_, _, err := authutil.ValidateSession(context.Background(), queries, "notavalidtoken")
@@ -199,6 +210,7 @@ func TestValidateSession_Invalid(t *testing.T) {
 }
 
 func TestLogout_InvalidatesSession(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	setupResult, _ := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
@@ -218,6 +230,7 @@ func TestLogout_InvalidatesSession(t *testing.T) {
 }
 
 func TestRecover_Success(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	setupResult, _ := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
@@ -266,6 +279,7 @@ func TestRecover_Success(t *testing.T) {
 }
 
 func TestRecover_WrongPhrase(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	_, _ = authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
 		Username:    "admin",
@@ -309,6 +323,7 @@ func createUserWithKeys(t *testing.T, queries db.Querier, username, password, ph
 // TestRecover_NamedAccount recovers the account the request names, not the
 // founding one: a second user's key resets the second user's password.
 func TestRecover_NamedAccount(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	queries := database.Queries
 	ctx := context.Background()
@@ -347,6 +362,7 @@ func TestRecover_NamedAccount(t *testing.T) {
 // TestRecover_UnknownUserLooksLikeWrongPhrase keeps the endpoint from
 // revealing which usernames exist.
 func TestRecover_UnknownUserLooksLikeWrongPhrase(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "admin",

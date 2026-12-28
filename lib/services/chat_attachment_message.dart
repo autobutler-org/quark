@@ -44,6 +44,9 @@ class AttachmentPlaintext {
     required this.mime,
     required this.bytes,
     this.thumbnail,
+    this.width,
+    this.height,
+    this.voice,
   });
 
   /// File name as the sender wants it shown.
@@ -57,6 +60,15 @@ class AttachmentPlaintext {
 
   /// Optional thumbnail. Omitted from the JSON when null or empty.
   final Uint8List? thumbnail;
+
+  /// The picture's width as displayed (#5836). Omitted when null.
+  final int? width;
+
+  /// The picture's height as displayed. Omitted when null.
+  final int? height;
+
+  /// What makes this a voice message (#5837). Omitted when null.
+  final ChatVoiceItem? voice;
 }
 
 /// What [prepareAttachmentMessage] returns, ready to upload and post.
@@ -91,6 +103,9 @@ class AttachmentDescriptor {
     required this.mime,
     required this.size,
     this.thumbnail,
+    this.width,
+    this.height,
+    this.voice,
   });
 
   /// 64 lowercase hex characters, chosen by the sender.
@@ -113,6 +128,19 @@ class AttachmentDescriptor {
 
   /// Raw thumbnail bytes, or null.
   final Uint8List? thumbnail;
+
+  /// The width in pixels of a photo or a video as displayed, after any
+  /// rotation in its metadata (#5836), or null when the sender gave none.
+  final int? width;
+
+  /// The height that goes with [width]; both are set or neither is.
+  final int? height;
+
+  /// What makes this a voice message (#5837), or null for any other file.
+  final ChatVoiceItem? voice;
+
+  /// What a list calls it: its [name], or "Voice message".
+  String get label => voice == null ? name : ChatVoiceItem.label;
 }
 
 /// An attachment message after decryption, before its files are opened.
@@ -193,6 +221,9 @@ class _SealedFile {
     required this.mime,
     required this.size,
     required this.thumbnail,
+    required this.width,
+    required this.height,
+    required this.voice,
     required this.sealed,
   });
 
@@ -203,6 +234,9 @@ class _SealedFile {
   final String mime;
   final int size;
   final Uint8List? thumbnail;
+  final int? width;
+  final int? height;
+  final ChatVoiceItem? voice;
   final Uint8List sealed;
 }
 
@@ -253,6 +287,9 @@ Future<PreparedAttachmentMessage> prepareAttachmentMessage({
           mime: file.mime,
           size: file.bytes.length,
           thumbnail: file.thumbnail,
+          width: file.width,
+          height: file.height,
+          voice: file.voice,
           sealed: bytes,
         ),
       );
@@ -360,7 +397,9 @@ Future<OpenedAttachmentMessage> openAttachmentMessage({
 /// same way. A sticker (#4410) carries `"sticker"` with its `pack`, `id` and
 /// `name`, no files, and `[Sticker: <name>]` as its text, which is what an
 /// older client shows; one that does not read is dropped, like a preview,
-/// and the message opens as that text.
+/// and the message opens as that text. A voice message (#5837) is an
+/// attachment with a `"voice"` object holding its `durationMs` and up to 64
+/// `levels`, which an older client ignores, showing a file.
 DecodedAttachmentMessage? decodeAttachmentMessage(Uint8List plaintext) {
   final text = utf8.decode(plaintext);
   final Object? parsed;
@@ -453,6 +492,7 @@ AttachmentDescriptor _readAttachment(Object? item) {
       'An attachment thumbnail',
     );
   }
+  final dimensions = _readDimensions(item['width'], item['height']);
   return AttachmentDescriptor(
     id: id,
     key: _decodeBase64(item['key'], 32, 'An attachment key'),
@@ -461,8 +501,59 @@ AttachmentDescriptor _readAttachment(Object? item) {
     mime: mime,
     size: size,
     thumbnail: thumbnail,
+    width: dimensions?.width,
+    height: dimensions?.height,
+    voice: _readVoice(item['voice'], mime),
   );
 }
+
+/// The largest side a picture may claim. Anything past it is no photo.
+const int _maxPictureSide = 1 << 20;
+
+/// [width] and [height] as a picture's size, or null when either is missing
+/// or does not read. They only shape the row, so a bad one never costs the
+/// message.
+({int width, int height})? _readDimensions(Object? width, Object? height) {
+  bool reads(int side) => side > 0 && side <= _maxPictureSide;
+  if (width is! int || height is! int || !reads(width) || !reads(height)) {
+    return null;
+  }
+  return (width: width, height: height);
+}
+
+/// The longest a voice message may claim to be. Anything past it is not one.
+const int _maxVoiceMilliseconds = 24 * 60 * 60 * 1000;
+
+/// What the `voice` of an attachment of type [mime] says (#5837), or null
+/// when it is missing or does not read. The message then still opens, with
+/// the recording as an ordinary file.
+ChatVoiceItem? _readVoice(Object? json, String mime) {
+  if (json is! Map<String, dynamic> ||
+      !mime.trim().toLowerCase().startsWith('audio/')) {
+    return null;
+  }
+  final milliseconds = json['durationMs'];
+  final levels = json['levels'] ?? const <Object?>[];
+  if (milliseconds is! int ||
+      milliseconds <= 0 ||
+      milliseconds > _maxVoiceMilliseconds ||
+      levels is! List ||
+      levels.length > ChatVoiceItem.maxLevels ||
+      levels.any((level) => level is! int || level < 0 || level > 100)) {
+    return null;
+  }
+  return ChatVoiceItem(
+    duration: Duration(milliseconds: milliseconds),
+    levels: [for (final level in levels.cast<int>()) level / 100],
+  );
+}
+
+/// [voice] as [_readVoice] reads it, each level a percentage.
+Map<String, Object> _voiceMap(ChatVoiceItem voice) => {
+  'durationMs': voice.duration.inMilliseconds,
+  if (voice.levels.isNotEmpty)
+    'levels': [for (final level in voice.levels) (level * 100).round()],
+};
 
 Uint8List _decodeBase64(Object? value, int? length, String what) {
   if (value is! String) throw FormatException('$what is not valid.');
@@ -624,6 +715,9 @@ Map<String, Object> _messageMap(
       mime: files[i].mime,
       size: files[i].size,
       thumbnail: dropped.contains(i) ? null : files[i].thumbnail,
+      width: files[i].width,
+      height: files[i].height,
+      voice: files[i].voice,
     ),
 ]);
 
@@ -709,5 +803,8 @@ Map<String, Object> _attachmentMap(AttachmentDescriptor file) {
     'mime': file.mime,
     'size': file.size,
     if (thumb != null && thumb.isNotEmpty) 'thumbnail': base64Encode(thumb),
+    'width': ?file.width,
+    'height': ?file.height,
+    if (file.voice case final voice?) 'voice': _voiceMap(voice),
   };
 }

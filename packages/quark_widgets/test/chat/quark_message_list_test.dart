@@ -2710,7 +2710,7 @@ void main() {
       expect(
         find.descendant(
           of: key('message_save_m2'),
-          matching: find.text('Save'),
+          matching: find.text('Save message'),
         ),
         findsOneWidget,
       );

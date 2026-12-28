@@ -100,6 +100,7 @@ func writeAt(t *testing.T, dir, rel, content string) {
 // Three photos from two folders, one of them on a USB drive, land in one zip
 // with nothing skipped.
 func TestDownloadSelection_ZipsPhotosFromTwoFolders(t *testing.T) {
+	t.Parallel()
 	deps, internalDir, usbDir := newDeviceUploadDeps(t)
 	writeAt(t, internalDir, "Trip/a.jpg", "a")
 	writeAt(t, internalDir, "Trip/b.jpg", "b")
@@ -125,6 +126,7 @@ func TestDownloadSelection_ZipsPhotosFromTwoFolders(t *testing.T) {
 // A file the caller has no access to, and one that is gone, are left out and
 // named in skipped.txt; the download still succeeds.
 func TestDownloadSelection_SkipsWhatTheCallerCannotRead(t *testing.T) {
+	t.Parallel()
 	h := newAccessHarness(t, false)
 	writeFixture(t, h.filesDir, "shared/a.jpg")
 	writeFixture(t, h.filesDir, "private/b.jpg")
@@ -150,6 +152,7 @@ func TestDownloadSelection_SkipsWhatTheCallerCannotRead(t *testing.T) {
 
 // The same file name in two folders is numbered rather than overwritten.
 func TestDownloadSelection_RenamesCollisions(t *testing.T) {
+	t.Parallel()
 	deps, internalDir, _ := newDeviceUploadDeps(t)
 	writeAt(t, internalDir, "2023/IMG_0001.jpg", "first")
 	writeAt(t, internalDir, "2024/IMG_0001.jpg", "second")
@@ -168,6 +171,7 @@ func TestDownloadSelection_RenamesCollisions(t *testing.T) {
 // More than 2000 paths is refused by both the token and the download, as is
 // an empty selection.
 func TestDownloadSelection_RefusesOversizedSelections(t *testing.T) {
+	t.Parallel()
 	deps, _, _ := newDeviceUploadDeps(t)
 	engine := selectionEngine(deps, false)
 	tooMany := make([]files.Path, files.MaxPaths+1)
@@ -195,6 +199,7 @@ func TestDownloadSelection_RefusesOversizedSelections(t *testing.T) {
 // A token is issued for one selection: the download it authenticates must
 // post those paths and name that selection, and is then an attachment.
 func TestDownloadSelection_TokenIsBoundToItsSelection(t *testing.T) {
+	t.Parallel()
 	deps, internalDir, _ := newDeviceUploadDeps(t)
 	writeAt(t, internalDir, "a.jpg", "a")
 	writeAt(t, internalDir, "b.jpg", "b")

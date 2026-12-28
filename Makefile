@@ -80,8 +80,11 @@ YQ_VERSION := v4.55.1
 # datasource for the Android SDK, so this is bumped by hand.
 ANDROID_CMDLINE_TOOLS_VERSION := 13114758
 # The restic the production image gets from Debian 13, for the tests that run it (#5768). No
-# `# renovate:` line: bump it by hand when that image's restic changes.
+# `# renovate:` line: bump it by hand when that image's restic changes, with the hashes from the
+# release's SHA256SUMS.
 RESTIC_VERSION := v0.18.0
+RESTIC_SHA256_amd64 := 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
+RESTIC_SHA256_arm64 := ce18179c25dc5f2e33e3c233ba1e580f9de1a4566d2977e8d9600210363ec209
 # The mermaid build the Markdown viewer draws diagrams with (#4523), committed under
 # assets/mermaid/. Bumped by hand: change it, run `make generate/frontend/mermaid` and commit.
 MERMAID_VERSION := 12.4.1
@@ -205,12 +208,20 @@ setup/test-tools: ## Install the programs the backend tests check Quark against:
 ifeq ($(UNAME_S),Linux)
 	sudo apt-get update -y
 	sudo apt-get install -y --no-install-recommends libimage-exiftool-perl zbar-tools
+	# CI runs this for every backend change, and compiling restic took 44 s of it (#5789).
+	archive="$$(mktemp)"
+	curl -fsSL --retry 3 -o "$$archive" "https://github.com/restic/restic/releases/download/$(RESTIC_VERSION)/restic_$(RESTIC_VERSION:v%=%)_linux_$(GOARCH).bz2"
+	echo "$(RESTIC_SHA256_$(GOARCH))  $$archive" | sha256sum -c -
+	bin="$$($(GO) env GOPATH)/bin"
+	mkdir -p "$$bin"
+	bzip2 -dc "$$archive" > "$$bin/restic"
+	chmod +x "$$bin/restic"
 else ifeq ($(UNAME_S),Darwin)
 	brew install exiftool zbar
+	$(GO) install github.com/restic/restic/cmd/restic@$(RESTIC_VERSION)
 else
 	$(error "Unsupported OS: $(UNAME_S)")
 endif
-	$(GO) install github.com/restic/restic/cmd/restic@$(RESTIC_VERSION)
 
 .PHONY: setup/air
 setup/air: ## Install air tool
@@ -1752,7 +1763,8 @@ test/stress/capacity/instances: build/backend check/docker/compose ## Run test/s
 # The #2964 cases on two instances of this build sharing one PostgreSQL and one files directory,
 # behind a round-robin balancer with no affinity; test/multiinstance/README.md lists them. Not part
 # of `make test`, since it needs PostgreSQL. CI runs it in test.yml's test-multiinstance job, which
-# also sets QUARK_PREVIOUS_BINARY so the rolling upgrade runs; without it that case skips.
+# also sets QUARK_PREVIOUS_BINARY so the rolling upgrade runs; without it that case skips. Two
+# cases at a time: they mostly wait, and three or more go past the 100 connections PostgreSQL allows.
 .PHONY: test/multiinstance
 test/multiinstance: build/backend ## Run instances sharing one PostgreSQL and one files directory through the multi-instance cases (start it with make serve/postgres)
 	if ! (exec 3<>/dev/tcp/127.0.0.1/$(POSTGRES_PORT)) 2>/dev/null; then
@@ -1762,7 +1774,7 @@ test/multiinstance: build/backend ## Run instances sharing one PostgreSQL and on
 	fi
 	QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))' \
 		QUARK_BINARY="$(CURDIR)/build/quark" \
-		$(GO) test -tags multiinstance -count=1 -timeout 20m -v ./test/multiinstance/
+		$(GO) test -tags multiinstance -count=1 -parallel 2 -timeout 20m -v ./test/multiinstance/
 
 .PHONY: test/unit
 test/unit: test/unit/backend test/unit/frontend ## Run unit tests
@@ -1780,15 +1792,21 @@ BACKEND_RACE_PACKAGES = $(shell $(GO) list ./... | grep -v '/test/chaos')
 # The phone tailnet library is its own Go module (#3637). `go` at the repo
 # root does not enter a nested module, so the targets below name it.
 TAILNET_FLUTTER_MOD := packages/tailnet_flutter
+# Its tests take seconds, but Tailscale is compiled for them, which takes a minute or
+# more. This compiles it, so that it can run beside the other tests (#5799). It prints
+# nothing, because the test run that follows repeats any error.
+TAILNET_FLUTTER_COMPILE = $(GO) -C $(TAILNET_FLUTTER_MOD) list -export -deps -test $(1) ./... >/dev/null 2>&1
 
 .PHONY: test/unit/backend
 test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ## Run unit tests for backend
+	$(call TAILNET_FLUTTER_COMPILE) &
 	# Generate coverage report for unit tests (excludes integration test packages).
 	# internal/photos alone takes over nine minutes on a runner, too close to go
 	# test's default of ten per package.
+	# Atomic counters make loops over pixels up to 40 times slower (#5765).
 	$(GO) test -v -timeout 20m $(BACKEND_UNIT_PACKAGES) \
 		-coverprofile=coverage.out \
-		-covermode=atomic
+		-covermode=set
 	# Apply coverage ignore directives
 	./scripts/apply-coverage-ignore.bash \
 		coverage.out
@@ -1801,6 +1819,7 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 		$(GO) tool cover \
 			-func=coverage.out.ignored
 	fi
+	wait
 	$(GO) -C $(TAILNET_FLUTTER_MOD) test ./...
 
 # A separate target rather than a flag on test/unit/backend: -race needs cgo and makes
@@ -1813,17 +1832,22 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 # keeps the alarm a hang guard for the largest package rather than a budget it
 # runs into.
 #
+# -short leaves out the tests that skip in short mode. They work through very large
+# inputs on one goroutine, where the detector finds nothing and takes minutes, and
+# test/unit/backend runs them (#5832).
+#
 # TOTAL_SHARDS=<n> SHARD_INDEX=<i> runs one slice, which is how CI splits it (#5547):
 # whole packages, and internal/photos by test. Shard 0 also runs the tailnet module.
 .PHONY: test/unit/backend/race
 test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-samples ## Run backend unit tests with the race detector (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i>)
+	$(if $(filter-out 0,$(SHARD_INDEX)),,CGO_ENABLED=1 $(call TAILNET_FLUTTER_COMPILE,-race) &)
 	packages="$(BACKEND_RACE_PACKAGES)"
 	$(if $(TOTAL_SHARDS),packages="$$(printf '%s\n' $$packages | ./scripts/backend-race-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
 	$(if $(TOTAL_SHARDS),export TOTAL_SHARDS="$(TOTAL_SHARDS)" SHARD_INDEX="$(SHARD_INDEX)")
-	CGO_ENABLED=1 $(GO) test -race -timeout 30m \
+	CGO_ENABLED=1 $(GO) test -race -short -timeout 30m \
 		$(if $(TOTAL_SHARDS),-exec "$(CURDIR)/scripts/backend-race-shard.bash exec") \
 		$$packages
-	$(if $(filter-out 0,$(SHARD_INDEX)),,CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...)
+	$(if $(filter-out 0,$(SHARD_INDEX)),,wait; CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...)
 
 .PHONY: check/backend/race-shards
 check/backend/race-shards: ## Check every backend package is in a race shard (TOTAL_SHARDS=<n>, default 5)

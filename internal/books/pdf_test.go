@@ -46,6 +46,7 @@ func readPDF(t testing.TB, data []byte) (pdfInfo, error) {
 }
 
 func TestPDFInformationDictionary(t *testing.T) {
+	t.Parallel()
 	// The author is UTF-16BE behind its byte order mark: "Brontë".
 	data := infoPDF(`<< /Title (Moby\055Dick \(or, The Whale\)) /Author <FEFF00420072006F006E007400EB> >>`)
 	info, err := readPDF(t, data)
@@ -59,6 +60,7 @@ func TestPDFInformationDictionary(t *testing.T) {
 }
 
 func TestPDFDocEncoding(t *testing.T) {
+	t.Parallel()
 	info, err := readPDF(t, infoPDF(`<< /Title <93A0E9> >>`))
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +71,7 @@ func TestPDFDocEncoding(t *testing.T) {
 }
 
 func TestPDFWithoutInformationDictionary(t *testing.T) {
+	t.Parallel()
 	data := buildPDF([]string{"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 7 >>"}, "")
 	info, err := readPDF(t, data)
 	if err != nil {
@@ -80,6 +83,7 @@ func TestPDFWithoutInformationDictionary(t *testing.T) {
 }
 
 func TestPDFEncrypted(t *testing.T) {
+	t.Parallel()
 	data := buildPDF([]string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Count 1 >>",
@@ -92,6 +96,7 @@ func TestPDFEncrypted(t *testing.T) {
 }
 
 func TestPDFIncrementalUpdate(t *testing.T) {
+	t.Parallel()
 	base := infoPDF("<< /Title (Old) >>")
 	// Append a new Info object and a table naming the old one with /Prev.
 	var b bytes.Buffer
@@ -111,6 +116,7 @@ func TestPDFIncrementalUpdate(t *testing.T) {
 }
 
 func TestPDFPrevLoop(t *testing.T) {
+	t.Parallel()
 	data := infoPDF("<< /Title (Loop) >>")
 	xref := bytes.Index(data, []byte("\nxref\n")) + 1
 	data = bytes.Replace(data, []byte("/Info 3 0 R"), fmt.Appendf(nil, "/Info 3 0 R /Prev %d", xref), 1)
@@ -123,6 +129,7 @@ func TestPDFPrevLoop(t *testing.T) {
 // data is a compressed stream with a PNG predictor and whose objects sit in
 // object streams.
 func TestPDFFixture(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../datalinks/example/data/files/books/001-part.pdf")
 	if err != nil {
 		t.Fatal("fixture missing:", err)
@@ -137,6 +144,7 @@ func TestPDFFixture(t *testing.T) {
 }
 
 func TestPDFTruncatedNeverPanics(t *testing.T) {
+	t.Parallel()
 	data := infoPDF("<< /Title (Truncated) /Author (Someone) >>")
 	for n := range len(data) {
 		_, _ = readPDF(t, data[:n])
@@ -148,6 +156,7 @@ func TestPDFTruncatedNeverPanics(t *testing.T) {
 }
 
 func TestPDFNotAPDF(t *testing.T) {
+	t.Parallel()
 	if _, err := readPDF(t, []byte("PK\x03\x04 this is a zip")); !errors.Is(err, errPDFMalformed) {
 		t.Fatalf("err = %v", err)
 	}
@@ -183,6 +192,7 @@ func xrefStreamPDF(dict string, data []byte) []byte {
 // allocates much past one stream's bound: the bomb's buffer doubles up to
 // it, and is dropped once a byte past it arrives.
 func TestPDFHugeDeclarationsFailWithoutAllocating(t *testing.T) {
+	// Not parallel: it measures the whole process's heap.
 	var bomb bytes.Buffer
 	zw, _ := zlib.NewWriterLevel(&bomb, zlib.BestCompression)
 	zero := make([]byte, 1<<20)

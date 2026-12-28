@@ -85,11 +85,11 @@ class _ChatLayoutDemoState extends State<ChatLayoutDemo> {
               onPlayAttachment: (id, item) => widget.log(
                 'QuarkMessageList.onPlayAttachment($id, ${item.id})',
               ),
-              onSaveAttachmentToDevice: (id, item) => widget.log(
-                'QuarkMessageList.onSaveAttachmentToDevice($id, ${item.id})',
+              onSaveAttachmentsToDevice: (id, items) => widget.log(
+                'QuarkMessageList.onSaveAttachmentsToDevice($id, ${items.length})',
               ),
-              onSaveAttachmentToFiles: (id, item) => widget.log(
-                'QuarkMessageList.onSaveAttachmentToFiles($id, ${item.id})',
+              onSaveAttachmentsToFiles: (id, items) => widget.log(
+                'QuarkMessageList.onSaveAttachmentsToFiles($id, ${items.length})',
               ),
               thumbnailBuilder: (context, item) => ColoredBox(
                 color: QuarkTokens.of(context).primary,

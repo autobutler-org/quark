@@ -32,6 +32,7 @@ func (f fixture) dropKem(t *testing.T, name string) {
 // X-Wing key over keys stored without one, box and signing keys unchanged,
 // keeps the account's grants and its keys in anonymous channels.
 func TestPutKeys_FirstKemPublishIsTheSameIdentity(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.publishKeys(t, "bob")
@@ -149,6 +150,7 @@ func TestUpsertUserChatKeys_NullKemKeepsTheStoredOne(t *testing.T) {
 // X-Wing key can't start a key version, since its own grant could only be
 // sealed to a key the Quark doesn't know.
 func TestCreateKeyVersion_NeedsCallerKem(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.publishKeys(t, "bob")
@@ -183,6 +185,7 @@ func TestCreateKeyVersion_NeedsCallerKem(t *testing.T) {
 // server stored box and signing keys for, but no X-Wing key, can still be
 // completed.
 func TestPutChannelKeys_CompletesAKeyWithoutKem(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.publishKeys(t, "bob")
@@ -218,6 +221,7 @@ func TestPutChannelKeys_CompletesAKeyWithoutKem(t *testing.T) {
 // for nothing: its member is pending again, and a current version nobody
 // holds a usable grant of needs rotating.
 func TestKeyState_WrongLengthGrantsAreAbsent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol")
 	general := f.general(t)
@@ -263,6 +267,7 @@ func TestKeyState_WrongLengthGrantsAreAbsent(t *testing.T) {
 // a sole holder who rejects their own grant leaves no row, and must not be
 // able to mint versions nobody needs (#2485).
 func TestKeyState_NoGrantIsNoRotation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob")
 	general := f.general(t)
@@ -286,6 +291,7 @@ func TestKeyState_NoGrantIsNoRotation(t *testing.T) {
 // TestInsertChatKeyGrant_KeepsAUsableGrant checks a refill replaces only a
 // grant of the wrong length: a usable grant is first-write-wins still.
 func TestInsertChatKeyGrant_KeepsAUsableGrant(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.publishKeys(t, "bob", "carol")
 	general := f.general(t)
@@ -308,6 +314,7 @@ func TestInsertChatKeyGrant_KeepsAUsableGrant(t *testing.T) {
 // which can't open a 1168-byte grant and doesn't send format=2, can't delete
 // it for every device of the account.
 func TestChatRejectGrant_NeedsTheGrantFormat(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)
 	var channels chat.ListChannelsResult
@@ -328,6 +335,7 @@ func TestChatRejectGrant_NeedsTheGrantFormat(t *testing.T) {
 // directory with no channel row, or a file older than its channel's row, as a
 // fresh or wrong database against a real data directory leaves, stays.
 func TestSweepOrphanAttachmentFiles(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	dir := t.TempDir()

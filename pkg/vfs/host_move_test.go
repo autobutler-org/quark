@@ -2,8 +2,10 @@ package vfs
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -118,5 +120,100 @@ func TestHostMove_CrossDeviceFailureLeavesSourceAndExistingDestIntact(t *testing
 	got, err := os.ReadFile(srcPath)
 	if err != nil || string(got) != "new-content" {
 		t.Errorf("source damaged after failed cross-device move: %q, %v", got, err)
+	}
+}
+
+// entryNames lists the names a folder really holds, which a Stat on a disk that
+// ignores case does not tell.
+func entryNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestHostMove_RenamesOnlyTheCase(t *testing.T) {
+	filesDir := t.TempDir()
+	seedTree(t, filesDir, "projects/notes.txt")
+
+	if err := hostMove(filesDir, "projects/notes.txt", "projects/Notes.txt"); err != nil {
+		t.Fatalf("hostMove file: %v", err)
+	}
+	if err := hostMove(filesDir, "projects", "Projects"); err != nil {
+		t.Fatalf("hostMove folder: %v", err)
+	}
+	if got := entryNames(t, filesDir); !slices.Equal(got, []string{"Projects"}) {
+		t.Errorf("folder names = %v, want [Projects]", got)
+	}
+	if got := entryNames(t, filepath.Join(filesDir, "Projects")); !slices.Equal(got, []string{"Notes.txt"}) {
+		t.Errorf("file names = %v, want [Notes.txt]", got)
+	}
+}
+
+// oneEntryTwoNames makes old.txt and new.txt answer for one file, as two
+// spellings of a name do on an exFAT drive (#5817). They are hard links, between
+// which a rename does nothing, and moving old.txt away takes new.txt with it.
+// finish replaces the rename to new.txt that follows.
+func oneEntryTwoNames(t *testing.T, finish func(oldPath, newPath string) error) string {
+	t.Helper()
+	filesDir := t.TempDir()
+	seedTree(t, filesDir, "old.txt")
+	newPath := filepath.Join(filesDir, "new.txt")
+	if err := os.Link(filepath.Join(filesDir, "old.txt"), newPath); err != nil {
+		t.Fatalf("Link: %v", err)
+	}
+	origRename := renameForMove
+	renameForMove = func(from, to string) error {
+		if filepath.Base(from) == "old.txt" && to != newPath {
+			if err := os.Remove(newPath); err != nil {
+				return err
+			}
+		}
+		if to == newPath {
+			return finish(from, to)
+		}
+		return origRename(from, to)
+	}
+	t.Cleanup(func() { renameForMove = origRename })
+	return filesDir
+}
+
+func TestHostMove_RenamesAnEntryThatAnswersToBothNames(t *testing.T) {
+	filesDir := oneEntryTwoNames(t, os.Rename)
+	if err := hostMove(filesDir, "old.txt", "new.txt"); err != nil {
+		t.Fatalf("hostMove: %v", err)
+	}
+	if got := entryNames(t, filesDir); !slices.Equal(got, []string{"new.txt"}) {
+		t.Errorf("names = %v, want [new.txt]", got)
+	}
+}
+
+func TestHostMove_PutsTheOldNameBackWhenTheRenameFails(t *testing.T) {
+	filesDir := oneEntryTwoNames(t, func(string, string) error { return syscall.EIO })
+	if err := hostMove(filesDir, "old.txt", "new.txt"); !errors.Is(err, syscall.EIO) {
+		t.Errorf("hostMove error = %v, want EIO", err)
+	}
+	if got := entryNames(t, filesDir); !slices.Equal(got, []string{"old.txt"}) {
+		t.Errorf("names = %v, want [old.txt]", got)
+	}
+}
+
+func TestHostMove_OntoAHardLinkLeavesOnlyTheNewName(t *testing.T) {
+	filesDir := t.TempDir()
+	seedTree(t, filesDir, "old.txt")
+	if err := os.Link(filepath.Join(filesDir, "old.txt"), filepath.Join(filesDir, "new.txt")); err != nil {
+		t.Fatalf("Link: %v", err)
+	}
+	if err := hostMove(filesDir, "old.txt", "new.txt"); err != nil {
+		t.Fatalf("hostMove: %v", err)
+	}
+	if got := entryNames(t, filesDir); !slices.Equal(got, []string{"new.txt"}) {
+		t.Errorf("names = %v, want [new.txt]", got)
 	}
 }

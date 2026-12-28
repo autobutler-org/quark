@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/models/chat_channel.dart';
@@ -130,6 +131,207 @@ void main() {
     expect(page.map((e) => e.text), ['first', 'second']);
     expect(page.map((e) => e.message.id), ids.take(2));
     expect(texts(reader), isEmpty);
+  });
+
+  test('a picture keeps its size when sent, edited and forwarded', () async {
+    final key = crypto.newChannelKey();
+    final alice = FakeChatChannelKeysController()..grant(1, key);
+    final sender = quark.client(alice, crypto);
+    await sender.open();
+    ChatTimelineMessage last() =>
+        sender.entries.whereType<ChatTimelineMessage>().last;
+    (int?, int?) size() {
+      final file = last().attachments.single;
+      return (file.width, file.height);
+    }
+
+    await sender.sendAttachment(
+      name: 'beach.png',
+      mime: 'image/png',
+      bytes: img.encodePng(img.Image(width: 6, height: 4)),
+      caption: 'the beach',
+    );
+    expect(size(), (6, 4));
+
+    await sender.edit(last().message.id, 'the beach at noon');
+    expect(last().text, 'the beach at noon');
+    expect(size(), (6, 4));
+
+    final sent = last();
+    await sender.forward(
+      text: sent.text!,
+      files: sent.attachments,
+      plaintextOf: (file) => sender.openAttachmentPlaintext(file.id),
+    );
+    expect(last().forwarded, isTrue);
+    expect(size(), (6, 4));
+    final item = ChatController.itemFor(
+      last(),
+      (_) => 'Ada',
+    ).attachments.single;
+    expect((item.width, item.height), (6, 4));
+  });
+
+  // #5838: what plays after a voice message, worked out when play is pressed.
+  group('voiceRunFrom', () {
+    late SecureKey key;
+    late ChatMessagesController sender;
+
+    setUp(() async {
+      key = crypto.newChannelKey();
+      sender = quark.client(
+        FakeChatChannelKeysController()..grant(1, key),
+        crypto,
+      );
+      await sender.open();
+    });
+
+    Future<void> send(String name, {bool voice = true}) =>
+        sender.sendAttachment(
+          name: name,
+          mime: 'audio/mp4',
+          bytes: Uint8List.fromList(const [1, 2, 3]),
+          voice: voice
+              ? const ChatVoiceItem(duration: Duration(seconds: 3))
+              : null,
+        );
+
+    String idOf(String name) => sender.entries
+        .whereType<ChatTimelineMessage>()
+        .expand((e) => e.attachments)
+        .firstWhere((f) => f.name == name)
+        .id;
+
+    Future<List<String>> runOf(ChatMessagesController c, String name) async => [
+      for (final found in await c.voiceRunFrom(idOf(name))) found.file.name,
+    ];
+
+    test('goes from the one pressed to the first other message', () async {
+      await send('one');
+      await send('two');
+      await send('three');
+      await sender.send('text');
+      await send('four');
+      await send('song', voice: false);
+      await send('five');
+
+      expect(await runOf(sender, 'two'), ['two', 'three']);
+      expect(await runOf(sender, 'four'), ['four']);
+      expect(await runOf(sender, 'five'), ['five']);
+      expect(await sender.voiceRunFrom('missing'), isEmpty);
+    });
+
+    test('reads the messages after the newest one loaded', () async {
+      await send('one');
+      final reader = quark.client(
+        FakeChatChannelKeysController()..grant(1, cloneChannelKey(crypto, key)),
+        crypto,
+      );
+      await reader.open();
+      quark.drop = true;
+      await send('two');
+      await send('three');
+      await sender.send('text');
+      await send('four');
+
+      expect(await runOf(reader, 'one'), ['one', 'two', 'three']);
+      expect(reader.entries.whereType<ChatTimelineMessage>(), hasLength(1));
+
+      quark.offline = true;
+      expect(await runOf(reader, 'one'), ['one']);
+    });
+  });
+
+  test('a voice message stays one when edited and forwarded', () async {
+    const voice = ChatVoiceItem(
+      duration: Duration(seconds: 3),
+      levels: [0.5, 1],
+    );
+    final sender = quark.client(
+      FakeChatChannelKeysController()..grant(1, crypto.newChannelKey()),
+      crypto,
+    );
+    await sender.open();
+    ChatTimelineMessage last() =>
+        sender.entries.whereType<ChatTimelineMessage>().last;
+
+    await sender.sendAttachment(
+      name: 'Voice message.m4a',
+      mime: 'audio/mp4',
+      bytes: Uint8List.fromList(const [1, 2, 3]),
+      voice: voice,
+    );
+    expect(last().attachments.single.voice, voice);
+
+    await sender.edit(last().message.id, 'listen to this');
+    expect(last().text, 'listen to this');
+    expect(last().attachments.single.voice, voice);
+
+    await sender.forward(
+      text: '',
+      files: last().attachments,
+      plaintextOf: (file) => sender.openAttachmentPlaintext(file.id),
+    );
+    expect(last().forwarded, isTrue);
+    final item = ChatController.itemFor(
+      last(),
+      (_) => 'Ada',
+    ).attachments.single;
+    expect((item.kind, item.voice), (ChatAttachmentKind.voice, voice));
+
+    await sender.sendAttachment(
+      name: 'song.m4a',
+      mime: 'audio/mp4',
+      bytes: Uint8List.fromList(const [1, 2, 3]),
+    );
+    expect(
+      ChatController.itemFor(last(), (_) => 'Ada').attachments.single.kind,
+      ChatAttachmentKind.file,
+    );
+  });
+
+  test('an older message takes the size its picture decoded at', () async {
+    final key = crypto.newChannelKey();
+    final alice = FakeChatChannelKeysController()..grant(1, key);
+    final reader = quark.client(alice, crypto);
+    await reader.open();
+    await reader.sendAttachment(
+      name: 'odd.png',
+      mime: 'image/png',
+      bytes: Uint8List.fromList(const [1, 2, 3, 4]),
+    );
+    final entry = reader.entries.whereType<ChatTimelineMessage>().single;
+    final id = entry.attachments.single.id;
+    ChatAttachmentItem item() => ChatController.itemFor(
+      entry,
+      (_) => 'Ada',
+      pictureSizeOf: reader.pictureSizeOf,
+    ).attachments.single;
+    var changes = 0;
+    reader.addListener(() => changes++);
+    expect(item().width, isNull);
+
+    reader.notePictureSize(id, (width: 30, height: 40));
+    reader.notePictureSize(id, (width: 30, height: 40));
+    expect((item().width, item().height), (30, 40));
+    expect(changes, 1);
+
+    expect(reader.decodeFailed(id), isFalse);
+    reader.noteDecodeFailed(id);
+    reader.noteDecodeFailed(id);
+    expect(reader.decodeFailed(id), isTrue);
+    expect(changes, 2);
+  });
+
+  test('a video sends the size of its frame, and a file none', () async {
+    final frame = img.encodePng(img.Image(width: 8, height: 5));
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+    Future<Object?> size(String mime, Uint8List? thumbnail) =>
+        ChatMessagesController.sizeForSend(mime, bytes, thumbnail);
+    expect(await size('video/mp4', frame), (width: 8, height: 5));
+    expect(await size('video/mp4', null), isNull);
+    expect(await size('application/pdf', null), isNull);
+    expect(await size('image/heic', null), isNull);
   });
 
   test('an attachment posts with an empty caption and opens as text', () async {

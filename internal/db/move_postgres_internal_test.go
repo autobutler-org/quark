@@ -14,6 +14,7 @@ import (
 )
 
 func TestConvertForPostgres(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 8, 28, 16, 4, 23, 0, time.UTC)
 	atMicro := time.Date(2026, 8, 28, 16, 4, 23, 123456000, time.UTC)
 	for _, tc := range []struct {
@@ -77,6 +78,7 @@ func TestConvertForPostgres(t *testing.T) {
 }
 
 func TestConvertForPostgres_AnEmptyBlobIsNotNull(t *testing.T) {
+	t.Parallel()
 	// modernc.org/sqlite scans x'' as a nil []byte, which pgx's COPY writes as NULL.
 	got, err := convertForPostgres([]byte(nil), "bytea")
 	if b, ok := got.([]byte); err != nil || !ok || b == nil {
@@ -85,6 +87,7 @@ func TestConvertForPostgres_AnEmptyBlobIsNotNull(t *testing.T) {
 }
 
 func TestDependencyOrder(t *testing.T) {
+	t.Parallel()
 	got, err := dependencyOrder(
 		[]string{"sessions", "photo_albums", "users", "group_members", "groups"},
 		map[string][]string{
@@ -187,6 +190,7 @@ func TestTableChecksumBuilder_DeterministicAcrossRowOrderAndTypes(t *testing.T) 
 }
 
 func TestIntersectColumns_PreservesPostgresOrderAndOmitsNewerColumns(t *testing.T) {
+	t.Parallel()
 	pgCols := []columnSpec{
 		{name: "id", dataType: "bigint"},
 		{name: "username", dataType: "text"},
@@ -211,6 +215,7 @@ func TestIntersectColumns_PreservesPostgresOrderAndOmitsNewerColumns(t *testing.
 }
 
 func TestComputeTruncateTables_PreservesUnreferencedLegacySeedTables(t *testing.T) {
+	t.Parallel()
 	pgTables := []string{"calendars", "chat_servers", "chat_channels", "chat_channel_members", "file_content", "groups", "install", "users", "sessions"}
 	refs := map[string][]string{
 		"sessions":             {"users"},
@@ -234,6 +239,7 @@ func TestComputeTruncateTables_PreservesUnreferencedLegacySeedTables(t *testing.
 }
 
 func TestOpenSQLiteSnapshot_ReadsUncheckpointedWALWithoutMutatingSource(t *testing.T) {
+	t.Parallel()
 	// Build a WAL-mode database and leave a committed row uncheckpointed in the
 	// -wal file by copying quark.db + quark.db-wal while the writer holds the WAL.
 	writerDir := t.TempDir()
@@ -430,6 +436,7 @@ func TestValidateSQLiteSource_AcceptsLegacySchemaAndRejectsInvalidOrDirty(t *tes
 }
 
 func TestFingerprintSQLite_DeterministicAndIncludesWAL(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "quark.db")
 	if err := os.WriteFile(dbPath, []byte("db-bytes-v1"), 0600); err != nil {

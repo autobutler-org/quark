@@ -48,6 +48,7 @@ func (h deviceUploadHarness) moveBetween(oldSerial, oldPath, newSerial, newPath 
 
 // The stat handler dropped the serial and stat-ed the internal drive.
 func TestDevice_StatReadsTheNamedDevice(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeFixture(t, h.usbDir, "usb-only.qdoc")
 	if err := os.MkdirAll(filepath.Join(h.usbDir, "album.jpg"), 0o755); err != nil {
@@ -75,6 +76,7 @@ func TestDevice_StatReadsTheNamedDevice(t *testing.T) {
 // A file on the device downloads whole and by range, through the same
 // http.ServeContent the internal drive uses.
 func TestDevice_DownloadServesRanges(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	const content = "0123456789abcdef"
 	testkit.WriteFile(t, h.usbDir, "clip.mp4", []byte(content))
@@ -103,6 +105,7 @@ func TestDevice_DownloadServesRanges(t *testing.T) {
 // caller may read the way the internal drive's does (#1903), and the
 // storage layer's own names stay out of it.
 func TestDownloadDeviceFolderKeepsToWhatTheCallerReads(t *testing.T) {
+	t.Parallel()
 	usbMount := t.TempDir()
 	h := newAccessHarness(t, false, storageutil.Device{
 		Name: "USB", MountPoint: usbMount, UsbInfo: fakeUsb{serial: testUsbSerial},
@@ -135,6 +138,7 @@ func TestDownloadDeviceFolderKeepsToWhatTheCallerReads(t *testing.T) {
 // under its new name and leaving nothing where it was. The event names the
 // device it went to.
 func TestDevice_MoveFileAcrossDevices(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeFixture(t, h.internalDir, "docs/report.txt")
 
@@ -158,6 +162,7 @@ func TestDevice_MoveFileAcrossDevices(t *testing.T) {
 // A folder crosses devices too: the copy it used to try opened the folder as
 // a file and failed.
 func TestDevice_MoveFolderAcrossDevices(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeFixture(t, h.internalDir, "trip/day1/a.jpg")
 	writeFixture(t, h.internalDir, "trip/day2/b.jpg")
@@ -182,6 +187,7 @@ func TestDevice_MoveFolderAcrossDevices(t *testing.T) {
 // A folder moved onto one already on the device is refused before anything is
 // copied, as a rename onto it would be, and both stay as they were.
 func TestDevice_MoveFolderOntoATakenNameIsAConflict(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	writeFixture(t, h.internalDir, "trip/a.txt")
 	writeFixture(t, h.usbDir, "trip/b.txt")
@@ -197,6 +203,7 @@ func TestDevice_MoveFolderOntoATakenNameIsAConflict(t *testing.T) {
 // destination is ever half written: each lands under its name only once it
 // is whole.
 func TestDevice_MoveFolderThatFailsPartwayKeepsTheSource(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a file whatever its mode")
 	}
@@ -222,6 +229,7 @@ func TestDevice_MoveFolderThatFailsPartwayKeepsTheSource(t *testing.T) {
 
 // A new folder on a device is made there and announced with its serial.
 func TestDevice_NewFolderPublishesTheSerial(t *testing.T) {
+	t.Parallel()
 	h := newDeviceUploadHarness(t)
 	w := testkit.DoRequest(h.engine, http.MethodPost, "/api/v1/files/folder/?serial="+testUsbSerial,
 		strings.NewReader("folderName=Projects"), "application/x-www-form-urlencoded")

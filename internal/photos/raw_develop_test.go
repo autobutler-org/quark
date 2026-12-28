@@ -551,6 +551,11 @@ func TestRawDevelop_EmbeddedFallbackAndCorpusSamples(t *testing.T) {
 			if entry.IsDir() || !IsRawFile(entry.Name()) {
 				continue
 			}
+			// One goroutine develops a sample, so under -race the quickest one is
+			// enough. All of them take minutes there (#5795).
+			if raceEnabled && entry.Name() != "google-pixel-4-xl.dng" {
+				continue
+			}
 			t.Run(entry.Name(), func(t *testing.T) {
 				var baseOut, brightOut bytes.Buffer
 				baseRes, err := DevelopRawPreview(DevelopRawPreviewParams{

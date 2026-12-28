@@ -58,6 +58,7 @@ func setStatus(t *testing.T, q db.Querier, name, from, to string) {
 // with the right password gets its own error, and with a wrong one gets the
 // same "invalid credentials" as a stranger, so the status leaks nothing.
 func TestLogin_RefusesByStatusAfterPassword(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -89,6 +90,7 @@ func TestLogin_RefusesByStatusAfterPassword(t *testing.T) {
 // account was active stops working once it is disabled, and basic auth refuses
 // it too. The app's status call then sees an anonymous caller.
 func TestSessionsAndBasicAuth_RefuseInactive(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -122,6 +124,7 @@ func TestSessionsAndBasicAuth_RefuseInactive(t *testing.T) {
 // TestRecover_RefusesPending checks the right phrase for a pending account is
 // refused with ErrAccountPending and changes nothing.
 func TestRecover_RefusesPending(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -140,6 +143,7 @@ func TestRecover_RefusesPending(t *testing.T) {
 // TestDemoteFromAdmin_CountsOnlyActiveAdmins checks a disabled admin does not
 // stand in for the last active one.
 func TestDemoteFromAdmin_CountsOnlyActiveAdmins(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -155,6 +159,7 @@ func TestDemoteFromAdmin_CountsOnlyActiveAdmins(t *testing.T) {
 // TestPromoteToAdmin_OnlyActive checks a pending or disabled account cannot be
 // promoted, and neither can a username with no account.
 func TestPromoteToAdmin_OnlyActive(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -176,6 +181,7 @@ func TestPromoteToAdmin_OnlyActive(t *testing.T) {
 // names a folder and a URL segment, so traversal, slashes and a leading dot are
 // out.
 func TestSetup_ValidatesUsername(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"", "Admin", "../x", "a/b", ".trash", "-dash", "has space", strings.Repeat("a", 33)} {
 		t.Run(name, func(t *testing.T) {
 			database := newTestDB(t)
@@ -261,6 +267,7 @@ func (f createUserFixture) userCount(t *testing.T) int {
 // a recovery key, is told so at every sign-in until then, and is handed no
 // phrase by the Quark (#2430).
 func TestCreateUser_RecoveryKeyFromFirstLogin(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 	q := f.database.Queries
@@ -306,6 +313,7 @@ func TestCreateUser_RecoveryKeyFromFirstLogin(t *testing.T) {
 // top-level folder of the same name is a different namespace now (#2016), so it
 // neither blocks the account nor becomes readable.
 func TestCreateUser_PrivateFolder(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 
@@ -356,6 +364,7 @@ func TestCreateUser_PrivateFolder(t *testing.T) {
 // TestCreateUser_RefusalsLeaveNothing checks a taken name, an invalid name
 // and a reserved name are refused with no account row.
 func TestCreateUser_RefusalsLeaveNothing(t *testing.T) {
+	t.Parallel()
 	f := newCreateUserFixture(t)
 	before := f.userCount(t)
 
@@ -400,6 +409,7 @@ func userID(t *testing.T, q db.Querier, name string) int64 {
 // ends its sessions and refuses its sign-in, leaves everyone else signed in,
 // keeps its access rows, and that turning it back on restores sign-in.
 func TestDisableUser_EndsSessionsAndKeepsOwnership(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -466,6 +476,7 @@ func TestDisableUser_EndsSessionsAndKeepsOwnership(t *testing.T) {
 // an account that is not active cannot be turned off, and the only active
 // admin cannot be turned off until a second one exists.
 func TestDisableUser_Refusals(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -542,6 +553,7 @@ func count(t *testing.T, database *db.DatabaseSqlc, query string, args ...any) i
 // already had a row on, and drops the account's other rows, group memberships,
 // sessions, vault and row.
 func TestDeleteUser_ReassignsOwnerRowsToActor(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -608,6 +620,7 @@ func TestDeleteUser_ReassignsOwnerRowsToActor(t *testing.T) {
 // itself hands its paths to the longest-standing admin that is still active,
 // skipping one that is turned off.
 func TestDeleteUser_SelfServiceHeirIsOldestActiveAdmin(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -635,6 +648,7 @@ func TestDeleteUser_SelfServiceHeirIsOldestActiveAdmin(t *testing.T) {
 // when only pending requests remain, which go too and return the Quark to
 // setup.
 func TestDeleteUser_LastAdminRules(t *testing.T) {
+	t.Parallel()
 	for _, other := range []string{authutil.StatusActive, authutil.StatusDisabled} {
 		t.Run("with an "+other+" account", func(t *testing.T) {
 			database := dbtest.NewDB(t)
@@ -690,6 +704,7 @@ func TestDeleteUser_LastAdminRules(t *testing.T) {
 // TestDeleteUser_AdminRefusals checks an admin cannot delete their own account
 // through the admin path, and an unknown username is ErrUserNotFound.
 func TestDeleteUser_AdminRefusals(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -711,6 +726,7 @@ func TestDeleteUser_AdminRefusals(t *testing.T) {
 // delete, and still removes the deleted admin's personal feeds. When the heir
 // subscribes to the same address the delete is refused and changes nothing.
 func TestDeleteUser_HandsPublishedFeedsToActor(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -862,6 +878,7 @@ func assertGone(t *testing.T, path, why string) {
 // devices parameter exists for: a database-and-files reset must not reach
 // external device data, however much it wipes locally.
 func TestDeleteAccount_LeavesDevicesAloneWithoutOptIn(t *testing.T) {
+	t.Parallel()
 	fixture := newDeleteAccountFixture(t)
 	params := fixture.params()
 	params.DeleteDatabase = true
@@ -886,6 +903,7 @@ func TestDeleteAccount_LeavesDevicesAloneWithoutOptIn(t *testing.T) {
 // TestDeleteAccount_DevicesOptInRemovesDeviceData verifies devices=true reaches
 // the Quark data directory on an attached drive.
 func TestDeleteAccount_DevicesOptInRemovesDeviceData(t *testing.T) {
+	t.Parallel()
 	fixture := newDeleteAccountFixture(t)
 	params := fixture.params()
 	params.DeleteDevices = true
@@ -908,6 +926,7 @@ func TestDeleteAccount_DevicesOptInRemovesDeviceData(t *testing.T) {
 // at the Quark subtree: a user's own files elsewhere on the drive are not ours
 // to delete.
 func TestDeleteAccount_DevicesOptInSparesTheRestOfTheDrive(t *testing.T) {
+	t.Parallel()
 	fixture := newDeleteAccountFixture(t)
 	// <mount>/holiday-photos, a sibling of <mount>/quark.
 	mountRoot := filepath.Dir(filepath.Dir(fixture.deviceDataDir))
@@ -934,6 +953,7 @@ func TestDeleteAccount_DevicesOptInSparesTheRestOfTheDrive(t *testing.T) {
 // target survives a files reset. Recursing into it would delete through a live
 // mount into the user's external drive.
 func TestDeleteAccount_DoesNotRecurseIntoMountPoints(t *testing.T) {
+	t.Parallel()
 	fixture := newDeleteAccountFixture(t)
 
 	// A populated mount target stands in for a mounted drive: os.Remove refuses
@@ -964,6 +984,7 @@ func TestDeleteAccount_DoesNotRecurseIntoMountPoints(t *testing.T) {
 // TestDeleteAccount_NoAspectSelected verifies the guard is on the service, not
 // only the handler.
 func TestDeleteAccount_NoAspectSelected(t *testing.T) {
+	t.Parallel()
 	fixture := newDeleteAccountFixture(t)
 
 	if _, err := authutil.DeleteAccount(context.Background(), fixture.params()); err == nil {
@@ -977,6 +998,7 @@ func TestDeleteAccount_NoAspectSelected(t *testing.T) {
 // serving this install learn it was reset (#3085): every factory-reset aspect
 // has to change the install id they watch, and deleting one account must not.
 func TestDeleteAccount_ResetIssuesANewInstallID(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		configure func(p *authutil.DeleteAccountParams)
@@ -1040,6 +1062,7 @@ func request(database *db.DatabaseSqlc, username, password string) (authutil.Req
 // while the toggle is off and on a Quark nobody has set up, and that the
 // refusal leaves no row that would count as setup.
 func TestRequestAccount_RefusedWhenOffOrBeforeSetup(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -1062,6 +1085,7 @@ func TestRequestAccount_RefusedWhenOffOrBeforeSetup(t *testing.T) {
 // sign-in: pending and refused, approved, then signing in with the auth key
 // and recovering with the recovery key the request carried.
 func TestRequestAccount_PendingUntilApproved(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -1107,6 +1131,7 @@ func TestRequestAccount_PendingUntilApproved(t *testing.T) {
 // pending request is taken, a denial frees it at once, and deny touches only
 // pending requests.
 func TestRequestAccount_TakenAndDenied(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -1138,6 +1163,7 @@ func TestRequestAccount_TakenAndDenied(t *testing.T) {
 
 // TestRequestAccount_Validation checks the username rule.
 func TestRequestAccount_Validation(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	setupFounder(t, database, vfstest.NewMemVFS("files"))
 
@@ -1153,6 +1179,7 @@ func TestRequestAccount_Validation(t *testing.T) {
 // answer is the one a taken username gets, so a stranger asking for an account
 // can't tell the two apart.
 func TestNewUsernameIsNoNickname(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	owner, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "owner"})

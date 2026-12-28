@@ -49,6 +49,7 @@ func setupUserWithSessions(t *testing.T, q db.Querier, n int) (int64, []string) 
 }
 
 func TestListActiveSessions(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -72,6 +73,7 @@ func TestListActiveSessions(t *testing.T) {
 }
 
 func TestListActiveSessions_Empty(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -87,6 +89,7 @@ func TestListActiveSessions_Empty(t *testing.T) {
 }
 
 func TestRevokeSession(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -122,6 +125,7 @@ func TestRevokeSession(t *testing.T) {
 }
 
 func TestRevokeSession_NotFound(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -137,6 +141,7 @@ func TestRevokeSession_NotFound(t *testing.T) {
 }
 
 func TestRevokeSession_WrongUser(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -156,6 +161,7 @@ func TestRevokeSession_WrongUser(t *testing.T) {
 }
 
 func TestRevokeAllSessions(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -177,6 +183,7 @@ func TestRevokeAllSessions(t *testing.T) {
 // TestListActiveSessions_MarksCurrentAndLastUsed verifies the listing carries
 // each session's last use and flags only the session the caller named.
 func TestListActiveSessions_MarksCurrentAndLastUsed(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -212,6 +219,7 @@ func TestListActiveSessions_MarksCurrentAndLastUsed(t *testing.T) {
 // TestRevokeOtherSessions verifies every session but the named one goes, and
 // that another user's sessions are left alone.
 func TestRevokeOtherSessions(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
@@ -253,6 +261,7 @@ func TestRevokeOtherSessions(t *testing.T) {
 // TestSessionID verifies a token's id is the digest its session is stored
 // under, which is what lets the middleware name the caller's own session.
 func TestSessionID(t *testing.T) {
+	t.Parallel()
 	database := newTestDB(t)
 	ctx := context.Background()
 	result, err := authutil.Setup(ctx, authutil.SetupParams{

@@ -23,6 +23,8 @@ void main() {
 
   const sandbox = {
     'com.apple.security.app-sandbox',
+    // The microphone, for voice memos and voice messages (#5837).
+    'com.apple.security.device.audio-input',
     // Keeps the folders chosen for backup open after a restart (#5683).
     'com.apple.security.files.bookmarks.app-scope',
     'com.apple.security.files.user-selected.read-write',
@@ -84,5 +86,13 @@ void main() {
     expect(string(mac, reason), isNotEmpty);
     expect(string(mac, reason), string(ios, reason));
     expect(mac, contains('<string>_quark._tcp</string>'));
+  });
+
+  test('the microphone is explained as on iOS, voice messages included', () {
+    final mac = read('Info.plist');
+    final ios = File('ios/Runner/Info.plist').readAsStringSync();
+    const reason = 'NSMicrophoneUsageDescription';
+    expect(string(mac, reason), contains('voice messages'));
+    expect(string(mac, reason), string(ios, reason));
   });
 }

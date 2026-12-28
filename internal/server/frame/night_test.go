@@ -2,7 +2,6 @@ package frame_test
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,10 +43,6 @@ func nightScreen(t *testing.T, hour int, clockOn bool) (got struct {
 	MenuAfter               bool
 }) {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	script := `
 const RealDate = Date;
 global.Date = class extends RealDate { constructor(...a) { if (a.length) { super(...a); } else { super(2026, 11, 14, HOUR, 30); } } };
@@ -81,13 +76,7 @@ setImmediate(() => setImmediate(() => setImmediate(() => {
   }));
 })));`
 	script = strings.NewReplacer("HOUR", strconv.Itoa(hour), "CLOCK", strconv.FormatBool(clockOn)).Replace(script)
-	out, err := exec.Command(node, "-e", script).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	runNode(t, script, &got)
 	return got
 }
 
