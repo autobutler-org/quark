@@ -2,7 +2,6 @@ package frame_test
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -63,10 +62,6 @@ process.stdout.write(JSON.stringify({
 // album 3 is someone else's. It runs then after the page settles and returns what it printed.
 func albumScreen(t *testing.T, search, saved, then string) json.RawMessage {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	script := `
 const els = {};
 const node = () => ({ style: {}, children: [], hidden: true, focus() {}, removeAttribute() {}, setAttribute(k, v) { this[k] = v; },
@@ -109,10 +104,8 @@ const settle = (f) => setImmediate(() => setImmediate(() => setImmediate(f)));
 const approve = (f) => settle(() => { timers.filter((x) => x.ms === 3000).pop().fn(); settle(f); });
 settle(() => { THEN });`
 	script = strings.NewReplacer("SEARCH", search, "SAVED", saved, "THEN", then).Replace(script)
-	out, err := exec.Command(node, "-e", script).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
+	var out json.RawMessage
+	runNode(t, script, &out)
 	return out
 }
 

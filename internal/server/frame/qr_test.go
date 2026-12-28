@@ -18,10 +18,6 @@ import (
 // mask of -1 lets the encoder choose. Without Node it skips the test, except in CI.
 func pageQR(t *testing.T, mask int, texts ...string) [][]string {
 	t.Helper()
-	node := testkit.LookTool(t, "node", "make setup/node")
-	if node == "" {
-		t.Skip("node is not installed")
-	}
 	const script = `
 const qr = require('./assets/qr.js');
 const input = JSON.parse(process.argv[1]);
@@ -40,13 +36,10 @@ process.stdout.write(JSON.stringify(input.texts.map((text) => {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, "-e", script, string(input)).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
 	var grids [][]string
-	if err := json.Unmarshal(out, &grids); err != nil || len(grids) != len(texts) {
-		t.Fatalf("node printed %q (%v), want %d grids", out, err, len(texts))
+	runNode(t, script, &grids, string(input))
+	if len(grids) != len(texts) {
+		t.Fatalf("node printed %q, want %d grids", grids, len(texts))
 	}
 	return grids
 }

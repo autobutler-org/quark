@@ -2,7 +2,6 @@ package frame_test
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -44,10 +43,6 @@ process.stdout.write(JSON.stringify({
 // In Now playing (#4720), a mode each person keeps like Calendar, the screen asks Quark as the person showing, with
 // their own sign-in, and shows their track and its cover in place of the photos, with play/pause and next for it.
 func TestNowPlayingShowsTheTrackOfThePersonShowing(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	script := `
 const els = {};
 const node = () => ({ style: {}, children: [], hidden: true, focus() {}, removeAttribute() {}, appendChild(c) { this.children.push(c); } });
@@ -82,7 +77,7 @@ global.window = {
 global.document = document;
 global.window.QuarkNowPlaying = require('./assets/now-playing.js');
 require('./assets/frame.js');
-setTimeout(() => {
+setImmediate(() => {
   let stopped = 0;
   const tap = { stopPropagation: () => { stopped += 1; } };
   const label = els['music-toggle'].textContent;
@@ -95,20 +90,14 @@ setTimeout(() => {
     menuMusic: els['menu-music'].hidden, menuCalendar: els['menu-calendar'].hidden,
     asked: asked.filter((a) => a.indexOf('now-playing') >= 0 && a.indexOf('command') < 0), album: asked.some((a) => a.indexOf('/albums') >= 0),
   }));
-}, 100);`
-	out, err := exec.Command(node, "-e", script).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
+});`
 	var got struct {
 		Music, Now, MenuMusic, MenuCalendar, Album bool
 		Title, Artist, Time, Cover, Label          string
 		Asked, Posted                              []string
 		Stopped                                    int
 	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	runNode(t, script, &got)
 	if !got.Music || !got.Now || got.Title != "Alpha" || got.Artist != "Ann \u00b7 Mixed" || got.Time != "0:00 / 1:00 \u00b7 Paused" {
 		t.Errorf("screen shows %+v, want bob's track", got)
 	}
