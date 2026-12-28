@@ -37,6 +37,8 @@ import 'secure_storage.dart';
 final Future<void> Function() resetAppState = _captureAppState();
 
 Future<void> Function() _captureAppState() {
+  _FinishingBinding();
+
   // Flutter keeps its fallback theme, platform included, from the first time one is
   // read. flutter_quill reads it, so read it before a test pretends to be on a Mac.
   flutter_material.Theme.of(_BareContext());
@@ -110,6 +112,19 @@ Future<void> Function() _captureAppState() {
       ..featureFlags.value = const [];
     SharedPreferences.setMockInitialValues({});
   };
+}
+
+/// Finishes what a widget test's tear-down disposed, before the next test starts.
+///
+/// The test's fake clock has stopped by then. Without this a video player waits
+/// halfway through its disposal, and still answers when a later test in the same
+/// process puts the app in the background (#5826).
+class _FinishingBinding extends AutomatedTestWidgetsFlutterBinding {
+  @override
+  void postTest() {
+    unawaited(idle());
+    super.postTest();
+  }
 }
 
 /// Reads a hook now and returns what sets it back to that.
