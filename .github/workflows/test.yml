@@ -242,7 +242,7 @@ jobs:
     # errand: group errand, label errand-x64-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-backend
+      labels: errand-x64-quark-small
     timeout-minutes: 60
     services:
       # The image major, user, password, database and port compose.yaml gives a developer,
@@ -323,7 +323,7 @@ jobs:
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-backend
+      labels: errand-x64-quark-small
     timeout-minutes: 60
     services:
       postgres:
@@ -385,7 +385,7 @@ jobs:
     # errand: group errand, label errand-arm-medium-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on:
       group: errand
-      labels: errand-x64-quark-backend
+      labels: errand-x64-quark-small
     timeout-minutes: 60
     steps:
       - name: Watch the network
