@@ -1641,7 +1641,7 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 		$(if $(TOTAL_SHARDS),-exec "$(CURDIR)/scripts/backend-race-shard.bash exec") \
 		$$packages \
 		-coverprofile=coverage.out \
-		-covermode=atomic
+		-covermode=set
 	# Apply coverage ignore directives
 	./scripts/apply-coverage-ignore.bash \
 		coverage.out
