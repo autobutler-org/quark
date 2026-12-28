@@ -5,6 +5,7 @@ package storage
 import "testing"
 
 func TestWholeDiskKey(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		path string
 		want string

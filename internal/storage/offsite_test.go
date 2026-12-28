@@ -52,7 +52,7 @@ func newOffsiteEngine(t *testing.T, now time.Time) offsiteEngine {
 	t.Helper()
 	clock := func() time.Time { return now }
 	// The machine key sealing the access keys goes in the data directory.
-	t.Setenv("HOME", t.TempDir())
+	dataDir := t.TempDir()
 	database := dbtest.NewDB(t)
 	hash, err := authutil.HashKey(dbtest.AuthKey(adminPassword))
 	if err != nil {
@@ -65,7 +65,7 @@ func newOffsiteEngine(t *testing.T, now time.Time) offsiteEngine {
 	}
 	// The queue queues copies and runs none.
 	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
-	queue.Register(jobutil.RegisterParams{Kind: backup.Kind, Handler: backup.NewHandler(backup.NewHandlerParams{Database: database, Now: clock})})
+	queue.Register(jobutil.RegisterParams{Kind: backup.Kind, Handler: backup.NewHandler(backup.NewHandlerParams{Database: database, Now: clock, DataDir: dataDir})})
 	e := offsiteEngine{
 		database: database,
 		fake:     backup.NewFakeResticRunner(),
@@ -78,6 +78,7 @@ func newOffsiteEngine(t *testing.T, now time.Time) offsiteEngine {
 			Database: database,
 			JobQueue: queue,
 			Now:      clock,
+			DataDir:  dataDir,
 			Offsite: func(backup.OffsiteRepository) (backup.OffsiteRunner, vfs.VFS) {
 				return e.fake, e.bucket
 			},
@@ -112,6 +113,7 @@ func offsiteBody() map[string]string {
 // Setting up needs the admin's password again, saves nothing when refused,
 // and never answers with a key.
 func TestOffsite_SetUpOverHTTP(t *testing.T) {
+	t.Parallel()
 	e := newOffsiteEngine(t, offsiteAfternoon)
 	if got := e.status(t); got.Configured || got.State != backup.OffsiteNotSetUp {
 		t.Fatalf("before = %+v, want not set up", got)
@@ -169,6 +171,7 @@ func TestOffsite_SetUpOverHTTP(t *testing.T) {
 // A copy starts by hand, a second is a 409, and the off-site backup cannot be
 // turned off under one; with none running it turns off, and then is a 404.
 func TestOffsite_CopyNowAndTurnOff(t *testing.T) {
+	t.Parallel()
 	e := newOffsiteEngine(t, offsiteAfternoon)
 	start := func() *httptest.ResponseRecorder {
 		return testkit.DoJSON(e.Engine, http.MethodPost, "/api/v1/storage/offsite/backup", nil)
@@ -216,6 +219,7 @@ func TestOffsite_CopyNowAndTurnOff(t *testing.T) {
 // read from the machine, this failed the tests above between 01:00 and 06:00
 // in Chicago.
 func TestOffsite_SetUpInsideTheWindowStartsTheCopy(t *testing.T) {
+	t.Parallel()
 	e := newOffsiteEngine(t, offsiteNight)
 	if w := e.put(offsiteBody()); w.Code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", w.Code, w.Body.String())

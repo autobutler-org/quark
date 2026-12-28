@@ -48,7 +48,7 @@ type runsEngine struct {
 func newRunsEngine(t *testing.T, backupDrive vfs.VFS) runsEngine {
 	t.Helper()
 	database := dbtest.NewDB(t)
-	for _, serial := range []string{"", backupSerial, "GONE"} {
+	for _, serial := range []string{"", backupSerial(t), "GONE"} {
 		if err := database.Queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{DeviceSerial: serial, Role: "snapshot-backup"}); err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func newRunsEngine(t *testing.T, backupDrive vfs.VFS) runsEngine {
 	reg := vfs.NewRegistry()
 	namespaces := map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace(""))}
 	if backupDrive != nil {
-		namespaces[backupSerial] = backupDrive
+		namespaces[backupSerial(t)] = backupDrive
 	}
 	for serial, fsys := range namespaces {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
@@ -87,7 +87,7 @@ func (e runsEngine) delete(serial, run string) *httptest.ResponseRecorder {
 // twoRunDrive holds an older and a newer complete run and a partial one.
 func twoRunDrive(t *testing.T) *vfstest.MemVFS {
 	t.Helper()
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial(t)))
 	putRun(t, drive, "2026-11-01 09.00", []backup.ManifestDrive{{Folder: "Built-in storage", Name: "Pi"}},
 		map[string]string{"Built-in storage/a.txt": "aaa"})
 	putRun(t, drive, "2026-11-02 09.00", []backup.ManifestDrive{{Folder: "Built-in storage", Name: "Pi"}},
@@ -99,8 +99,9 @@ func twoRunDrive(t *testing.T) *vfstest.MemVFS {
 // A drive's runs come newest first with their sizes and drives; a partial
 // run is not listed, and a drive with none lists an empty array.
 func TestListBackupRuns(t *testing.T) {
+	t.Parallel()
 	e := newRunsEngine(t, slashVFS{twoRunDrive(t)})
-	w := e.list("?deviceSerial=" + backupSerial)
+	w := e.list("?deviceSerial=" + backupSerial(t))
 	if w.Code != http.StatusOK {
 		t.Fatalf("list = %d %s, want 200", w.Code, w.Body.String())
 	}
@@ -124,6 +125,7 @@ func TestListBackupRuns(t *testing.T) {
 
 // A drive without the role is 400, and one that is not attached is 404.
 func TestListBackupRuns_RoleAndAttachment(t *testing.T) {
+	t.Parallel()
 	e := newRunsEngine(t, nil)
 	if w := e.list("?deviceSerial=DATA"); w.Code != http.StatusBadRequest {
 		t.Errorf("list on a drive without the role = %d %s, want 400", w.Code, w.Body.String())
@@ -136,12 +138,13 @@ func TestListBackupRuns_RoleAndAttachment(t *testing.T) {
 // Deleting a run removes its folder and publishes backup_deleted; the other
 // run stays.
 func TestDeleteBackupRun(t *testing.T) {
+	t.Parallel()
 	drive := twoRunDrive(t)
 	e := newRunsEngine(t, slashVFS{drive})
-	if w := e.delete(backupSerial, "2026-11-01 09.00"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"folder":"2026-11-01 09.00"`) {
+	if w := e.delete(backupSerial(t), "2026-11-01 09.00"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"folder":"2026-11-01 09.00"`) {
 		t.Fatalf("delete = %d %s, want 200 naming the run", w.Code, w.Body.String())
 	}
-	if w := e.list("?deviceSerial=" + backupSerial); !strings.Contains(w.Body.String(), "2026-11-02 09.00") || strings.Contains(w.Body.String(), "2026-11-01 09.00") {
+	if w := e.list("?deviceSerial=" + backupSerial(t)); !strings.Contains(w.Body.String(), "2026-11-02 09.00") || strings.Contains(w.Body.String(), "2026-11-01 09.00") {
 		t.Errorf("list after the delete = %s, want the newer run alone", w.Body.String())
 	}
 	select {
@@ -156,10 +159,11 @@ func TestDeleteBackupRun(t *testing.T) {
 
 // Only a listed run is deleted: anything else is 404 and touches nothing.
 func TestDeleteBackupRun_UnknownRunIsNotFound(t *testing.T) {
+	t.Parallel()
 	drive := twoRunDrive(t)
 	e := newRunsEngine(t, drive)
 	for _, run := range []string{"", "nope", ".2026-11-03 09.00.partial", "../backups/2026-11-01 09.00", "..", "2026-11-01 09.00/Built-in storage"} {
-		if w := e.delete(backupSerial, run); w.Code != http.StatusNotFound {
+		if w := e.delete(backupSerial(t), run); w.Code != http.StatusNotFound {
 			t.Errorf("delete of %q = %d %s, want 404", run, w.Code, w.Body.String())
 		}
 	}
@@ -176,14 +180,15 @@ func TestDeleteBackupRun_UnknownRunIsNotFound(t *testing.T) {
 
 // A run is not deleted while a backup onto its drive is pending or running.
 func TestDeleteBackupRun_ActiveBackupIsConflict(t *testing.T) {
+	t.Parallel()
 	drive := twoRunDrive(t)
 	e := newRunsEngine(t, drive)
 	if _, err := e.database.Queries.CreateJob(t.Context(), db.CreateJobParams{
-		Kind: backup.Kind, Name: "backup", Params: `{"targetDeviceSerial":"` + backupSerial + `"}`,
+		Kind: backup.Kind, Name: "backup", Params: `{"targetDeviceSerial":"` + backupSerial(t) + `"}`,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if w := e.delete(backupSerial, "2026-11-01 09.00"); w.Code != http.StatusConflict {
+	if w := e.delete(backupSerial(t), "2026-11-01 09.00"); w.Code != http.StatusConflict {
 		t.Errorf("delete during a backup = %d %s, want 409", w.Code, w.Body.String())
 	}
 	runs, err := backup.ListRuns(t.Context(), drive)
