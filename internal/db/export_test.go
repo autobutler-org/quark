@@ -69,3 +69,7 @@ func DumpForTest(ctx context.Context, postgresURL, dest string) error {
 	}
 	return nil
 }
+
+// ListPhotosByContentHashesSQL is the statement behind
+// [Queries.ListPhotosByContentHashes], for a test that reads its plan.
+const ListPhotosByContentHashesSQL = listPhotosByContentHashes
