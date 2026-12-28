@@ -6,10 +6,15 @@ backend change, so a change that brings back per-process state breaking a case f
 
 ## How it runs
 
-Each test starts its own cluster: an empty PostgreSQL schema (`dbtest.PostgresURL`), a shared files directory,
+Each test starts its own cluster: a migrated PostgreSQL database (`dbtest.MigratedURL`), a shared files directory,
 and instances of `QUARK_BINARY` started one after another. Every instance has a `HOME` of its own, so its data
 directory, `tmp`, certificates and logs are its own, and its files directory is a symlink to the shared one.
 The access checks resolve the files root through its symlinks, so the link stands in for a network mount.
+
+Two tests run at a time (`-parallel 2` in the Makefile), because they mostly wait. Each cluster needs a database to
+itself: PostgreSQL passes the events of `quark_events` to every connection of a database. Three clusters at once go
+past the 100 connections PostgreSQL allows by default. `TestRollingUpgrade` runs alone and starts on an empty schema
+(`dbtest.PostgresURL`), because the previous release runs its own migrations.
 
 The balancer is an `httputil.ReverseProxy` in the test, round-robin over the instances that answered their
 last health check (`/api/v0/health/ready`, falling back to `/api/v0/auth/status` for older releases, four

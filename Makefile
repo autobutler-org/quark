@@ -1763,7 +1763,8 @@ test/stress/capacity/instances: build/backend check/docker/compose ## Run test/s
 # The #2964 cases on two instances of this build sharing one PostgreSQL and one files directory,
 # behind a round-robin balancer with no affinity; test/multiinstance/README.md lists them. Not part
 # of `make test`, since it needs PostgreSQL. CI runs it in test.yml's test-multiinstance job, which
-# also sets QUARK_PREVIOUS_BINARY so the rolling upgrade runs; without it that case skips.
+# also sets QUARK_PREVIOUS_BINARY so the rolling upgrade runs; without it that case skips. Two
+# cases at a time: they mostly wait, and three or more go past the 100 connections PostgreSQL allows.
 .PHONY: test/multiinstance
 test/multiinstance: build/backend ## Run instances sharing one PostgreSQL and one files directory through the multi-instance cases (start it with make serve/postgres)
 	if ! (exec 3<>/dev/tcp/127.0.0.1/$(POSTGRES_PORT)) 2>/dev/null; then
@@ -1773,7 +1774,7 @@ test/multiinstance: build/backend ## Run instances sharing one PostgreSQL and on
 	fi
 	QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))' \
 		QUARK_BINARY="$(CURDIR)/build/quark" \
-		$(GO) test -tags multiinstance -count=1 -timeout 20m -v ./test/multiinstance/
+		$(GO) test -tags multiinstance -count=1 -parallel 2 -timeout 20m -v ./test/multiinstance/
 
 .PHONY: test/unit
 test/unit: test/unit/backend test/unit/frontend ## Run unit tests
