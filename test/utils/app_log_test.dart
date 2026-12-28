@@ -278,7 +278,10 @@ void main() {
         throw StateError('late');
       });
 
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      // A busy machine reports it late, so wait for the report itself.
+      for (var i = 0; i < 200 && presented.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
 
       expect(sink.entries.single, contains('Bad state: late'));
       expect(presented.single.exception, isStateError);
