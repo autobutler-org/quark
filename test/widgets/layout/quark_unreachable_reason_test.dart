@@ -19,6 +19,20 @@ void main() {
     );
   });
 
+  test('a Quark too old for the app says so on any device', () {
+    for (final onDevice in [true, false]) {
+      expect(
+        quarkUnreachableReason(
+          onDevice: onDevice,
+          tooOld: true,
+          paused: false,
+          phone: PhoneRemoteAccess.notSetUp,
+        ),
+        QuarkUnreachableReason.needsUpdate,
+      );
+    }
+  });
+
   test('a phone that has not set up says to finish at home', () {
     expect(
       quarkUnreachableReason(

@@ -84,6 +84,7 @@ class ConnectionController extends ChangeNotifier {
   /// Creates a controller talking to the real services unless overridden.
   ConnectionController({
     Future<bool> Function(String address) probe = AuthService.isReachable,
+    Future<bool> Function(String address) isTooOld = AuthService.isTooOld,
     Future<RemoteAccessStatus?> Function() readRemoteAccess = _appRemoteAccess,
     HostEntry? Function() activeHost = _appActiveHost,
     Future<void> Function(String hostAddress, String? remoteAddress)
@@ -136,6 +137,7 @@ class ConnectionController extends ChangeNotifier {
     Future<TunnelStatus?> Function() nodeStatus = _appNodeStatus,
     DateTime Function() now = DateTime.now,
   }) : _probe = probe,
+       _isTooOld = isTooOld,
        _readRemoteAccess = readRemoteAccess,
        _activeHost = activeHost,
        _saveRemoteAddress = saveRemoteAddress,
@@ -168,6 +170,9 @@ class ConnectionController extends ChangeNotifier {
   static final ConnectionController instance = ConnectionController();
 
   final Future<bool> Function(String address) _probe;
+
+  /// Whether an address the probe gave up on is a Quark too old for this app.
+  final Future<bool> Function(String address) _isTooOld;
   final Future<RemoteAccessStatus?> Function() _readRemoteAccess;
   final HostEntry? Function() _activeHost;
   final Future<void> Function(String hostAddress, String? remoteAddress)
@@ -280,6 +285,7 @@ class ConnectionController extends ChangeNotifier {
   bool _updateReady = false;
   bool _updating = false;
   int _serviceMisses = 0;
+  bool _tooOld = false;
   PhoneConnectionTest? _lastTest;
 
   /// Whether [connectForRun] has asked for a background node that [endRun]
@@ -346,9 +352,12 @@ class ConnectionController extends ChangeNotifier {
   /// What to tell a user the Quark is out of reach for when it is because
   /// this phone never paired, or null. Only set while offline.
   ///
-  /// On the household's own network it says to turn that on here instead.
+  /// On the household's own network it says to turn that on here instead, and
+  /// for a Quark that answers but is too old, that it needs an update.
   String? get offlineReason => _mode != ConnectionMode.offline
       ? null
+      : quarkTooOld
+      ? Errors.quarkTooOldForApp
       : ownTailnet && _pause == null
       ? Errors.ownNetworkNeeded()
       : _finishAtHome;
@@ -405,6 +414,10 @@ class ConnectionController extends ChangeNotifier {
       _mode == ConnectionMode.offline &&
       _pause == null &&
       _serviceMisses >= ConnectionConfig.serviceUnreachableChecks;
+
+  /// Whether the Quark answers but is too old for this app, which can't use it
+  /// until it is updated (#5792).
+  bool get quarkTooOld => _mode == ConnectionMode.offline && _tooOld;
 
   /// Whether [testConnection] is running.
   bool get isTesting => _testing;
@@ -597,6 +610,7 @@ class ConnectionController extends ChangeNotifier {
     _awaySincePause = false;
     _updateReady = false;
     _serviceMisses = 0;
+    _tooOld = false;
     _forgetDiagnostics();
     unawaited(() async {
       // Stop any running node from the previous Quark before restoring or
@@ -667,6 +681,7 @@ class ConnectionController extends ChangeNotifier {
     if (_pause?.choice == DevicePauseChoice.untilHome) _awaySincePause = true;
     if (_pause != null) {
       _set(ConnectionMode.offline);
+      unawaited(_checkAge([host.hostAddress], isCurrent));
       _settled(generation);
       return;
     }
@@ -687,6 +702,7 @@ class ConnectionController extends ChangeNotifier {
 
     _set(ConnectionMode.offline);
     unawaited(_checkService(host, isCurrent));
+    unawaited(_checkAge([host.hostAddress, ?remote], isCurrent));
     _schedule(generation, _backoff);
     final doubled = _backoff * 2;
     _backoff = doubled > ConnectionConfig.offlineBackoffMax
@@ -753,6 +769,19 @@ class ConnectionController extends ChangeNotifier {
     final before = connectionServiceUnreachable;
     _serviceMisses = answers ? 0 : _serviceMisses + 1;
     if (before != connectionServiceUnreachable) notifyListeners();
+  }
+
+  /// Asks whether one of [addresses], none of which passed the probe, is a
+  /// Quark too old for this app (#5792).
+  Future<void> _checkAge(
+    List<String> addresses,
+    bool Function() isCurrent,
+  ) async {
+    final answers = await Future.wait(addresses.map(_isTooOld));
+    final tooOld = answers.contains(true);
+    if (!isCurrent() || tooOld == _tooOld) return;
+    _tooOld = tooOld;
+    notifyListeners();
   }
 
   /// Pairs this phone with the connection service the Quark moved to, over
