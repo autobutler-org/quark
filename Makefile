@@ -1791,9 +1791,14 @@ BACKEND_RACE_PACKAGES = $(shell $(GO) list ./... | grep -v '/test/chaos')
 # The phone tailnet library is its own Go module (#3637). `go` at the repo
 # root does not enter a nested module, so the targets below name it.
 TAILNET_FLUTTER_MOD := packages/tailnet_flutter
+# Its tests take seconds, but Tailscale is compiled for them, which takes a minute or
+# more. This compiles it, so that it can run beside the other tests (#5799). It prints
+# nothing, because the test run that follows repeats any error.
+TAILNET_FLUTTER_COMPILE = $(GO) -C $(TAILNET_FLUTTER_MOD) list -export -deps -test $(1) ./... >/dev/null 2>&1
 
 .PHONY: test/unit/backend
 test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ## Run unit tests for backend
+	$(if $(filter-out 0,$(SHARD_INDEX)),,$(call TAILNET_FLUTTER_COMPILE) &)
 	# Generate coverage report for unit tests (excludes integration test packages).
 	# internal/photos alone takes over nine minutes on a runner, too close to go
 	# test's default of ten per package.
@@ -1818,7 +1823,7 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 		$(GO) tool cover \
 			-func=coverage.out.ignored
 	fi
-	$(if $(filter-out 0,$(SHARD_INDEX)),,$(GO) -C $(TAILNET_FLUTTER_MOD) test ./...)
+	$(if $(filter-out 0,$(SHARD_INDEX)),,wait; $(GO) -C $(TAILNET_FLUTTER_MOD) test ./...)
 
 # A separate target rather than a flag on test/unit/backend: -race needs cgo and makes
 # the suite several times slower, so CI runs it as a job of its own beside the
@@ -1834,13 +1839,14 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 # whole packages, and internal/photos by test. Shard 0 also runs the tailnet module.
 .PHONY: test/unit/backend/race
 test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-samples ## Run backend unit tests with the race detector (optional TOTAL_SHARDS=<n> SHARD_INDEX=<i>)
+	$(if $(filter-out 0,$(SHARD_INDEX)),,CGO_ENABLED=1 $(call TAILNET_FLUTTER_COMPILE,-race) &)
 	packages="$(BACKEND_RACE_PACKAGES)"
 	$(if $(TOTAL_SHARDS),packages="$$(printf '%s\n' $$packages | ./scripts/backend-race-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)")")
 	$(if $(TOTAL_SHARDS),export TOTAL_SHARDS="$(TOTAL_SHARDS)" SHARD_INDEX="$(SHARD_INDEX)")
 	CGO_ENABLED=1 $(GO) test -race -timeout 30m \
 		$(if $(TOTAL_SHARDS),-exec "$(CURDIR)/scripts/backend-race-shard.bash exec") \
 		$$packages
-	$(if $(filter-out 0,$(SHARD_INDEX)),,CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...)
+	$(if $(filter-out 0,$(SHARD_INDEX)),,wait; CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...)
 
 .PHONY: check/backend/race-shards
 check/backend/race-shards: ## Check every backend package is in a race shard (TOTAL_SHARDS=<n>, default 5)
