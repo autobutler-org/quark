@@ -116,6 +116,13 @@ enum QuarkUnreachableReason {
         "We'll reconnect by ourselves.",
   ),
 
+  /// The Quark answers, but it is too old for this app (#5792).
+  needsUpdate(
+    'Your Quark needs an update.',
+    "It's too old for this app. At home, an admin can open your Quark in a "
+        'web browser and update it in Settings.',
+  ),
+
   /// This phone has no internet connection.
   noInternet(
     'No internet on this phone.',

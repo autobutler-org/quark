@@ -1,0 +1,61 @@
+# cspell:words opencontainers oras
+name: RAW samples
+
+# Publishes the RAW camera samples of the photo format corpus as a public package, so CI
+# does not download them from raw.pixls.us, a site that volunteers run (#5791).
+# scripts/fetch-raw-samples.bash reads it.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - internal/photos/testdata/formats/SOURCE.md
+      - .github/workflows/raw-samples.yml
+
+concurrency:
+  group: raw-samples
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/autobutler-org/quark/raw-samples:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup ORAS
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+      # What is published already comes from the package, the rest from raw.pixls.us.
+      - name: Fetch RAW samples
+        uses: ./.github/actions/fetch-raw-samples
+      # oras makes each file one layer and does not compress it, so the layer's digest is
+      # the SHA-256 in SOURCE.md. The source annotation links the package to this repository.
+      - name: Publish
+        working-directory: internal/photos/testdata/formats
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "${GH_TOKEN}" | oras login ghcr.io --username "${{ github.actor }}" --password-stdin
+          oras push "${IMAGE}" \
+            --artifact-type application/vnd.autobutler.raw-samples \
+            --annotation "org.opencontainers.image.source=https://github.com/autobutler-org/quark" \
+            --annotation "org.opencontainers.image.licenses=CC0-1.0" \
+            raw/*
+          oras logout ghcr.io
+      # A private package would send every job back to raw.pixls.us without failing any.
+      - name: Check anybody can read it
+        run: |
+          if ! oras manifest fetch "${IMAGE}"; then
+            echo "error: ${IMAGE} is not public; set its visibility in the package's settings on GitHub" >&2
+            exit 1
+          fi

@@ -8,11 +8,13 @@ import 'package:quark_widgets/quark_widgets.dart' show QuarkLoader;
 
 /// The strip under the app bar for whatever this device's remote access needs
 /// the user to know, and nothing when it needs nothing: that it is paused
-/// ([RemoteAccessPauseBanner]), that the Quark moved to another connection
+/// ([RemoteAccessPauseBanner]), that the Quark is too old for this app
+/// (#5792), that it moved to another connection
 /// service and this device can follow, or that the connection service has
 /// stopped answering (#5660).
 ///
-/// Keys: those of [RemoteAccessPauseBanner], `remote_access_update_banner`,
+/// Keys: those of [RemoteAccessPauseBanner], `quark_too_old_banner`,
+/// `remote_access_update_banner`,
 /// `remote_access_update_now` and `remote_access_service_banner`.
 class RemoteAccessBanner extends StatelessWidget {
   /// Creates the banner for [controller], or the app's controller.
@@ -23,6 +25,7 @@ class RemoteAccessBanner extends StatelessWidget {
 
   /// Whether [connection] has anything to say here.
   static bool isNeeded(ConnectionController connection) =>
+      connection.quarkTooOld ||
       connection.remoteAccessPaused ||
       connection.remoteAccessUpdateReady ||
       connection.isUpdatingRemoteAccess ||
@@ -44,6 +47,13 @@ class RemoteAccessBanner extends StatelessWidget {
     return ListenableBuilder(
       listenable: connection,
       builder: (context, _) {
+        if (connection.quarkTooOld) {
+          return const RemoteAccessNotice(
+            key: ValueKey('quark_too_old_banner'),
+            icon: QuarkIcons.info_outline,
+            message: Errors.quarkTooOldForApp,
+          );
+        }
         if (connection.remoteAccessPaused) {
           return RemoteAccessPauseBanner(controller: connection);
         }

@@ -396,6 +396,12 @@ abstract final class Errors {
       "The app can't reach your Quark right now. Check your internet "
       "connection, or try again when you're home.";
 
+  /// The Quark answers, but it is from before the API this app uses (#5792).
+  /// The browser gets the Quark's own web app, which always matches it.
+  static const String quarkTooOldForApp =
+      'Your Quark needs an update to work with this app. At home, an admin '
+      'can open your Quark in a web browser and update it in Settings.';
+
   /// This phone has never paired and is away from home, where it can't
   /// (#3776). Pairing asks the Quark over the home network.
   static const String finishRemoteAccessAtHome =
