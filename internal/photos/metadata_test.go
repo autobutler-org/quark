@@ -15,6 +15,7 @@ import (
 // --- RoundTo ---
 
 func TestRoundTo(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in       float64
 		decimals int
@@ -40,6 +41,7 @@ func TestRoundTo(t *testing.T) {
 // --- SummarizeExif ---
 
 func TestSummarizeExif_NilData_ReturnsNilFields(t *testing.T) {
+	t.Parallel()
 	// nil ExifData: no fields set — should return nil.
 	data := &photos.ExifData{}
 	result := photos.SummarizeExif(data)
@@ -49,6 +51,7 @@ func TestSummarizeExif_NilData_ReturnsNilFields(t *testing.T) {
 }
 
 func TestSummarizeExif(t *testing.T) {
+	t.Parallel()
 	dt := time.Date(2024, 6, 15, 12, 30, 0, 0, time.UTC)
 	cases := []struct {
 		name  string
@@ -155,6 +158,7 @@ func TestSummarizeExif(t *testing.T) {
 }
 
 func TestSummarizeExif_WithGPS_NamesThePlace(t *testing.T) {
+	t.Parallel()
 	data := &photos.ExifData{HasGPS: true, Latitude: 48.8530, Longitude: 2.3499}
 	result := photos.SummarizeExif(data)
 	if result == nil || result.Place == nil {
@@ -166,6 +170,7 @@ func TestSummarizeExif_WithGPS_NamesThePlace(t *testing.T) {
 }
 
 func TestSummarizeExif_NoFixOrFarAway_NoPlace(t *testing.T) {
+	t.Parallel()
 	for name, data := range map[string]*photos.ExifData{
 		// 0,0 is what a camera writes with no fix; it is not a place.
 		"no fix":    {HasGPS: true},
@@ -184,6 +189,7 @@ func TestSummarizeExif_NoFixOrFarAway_NoPlace(t *testing.T) {
 }
 
 func TestSummarizeExif_GPSFalse_NoCoords(t *testing.T) {
+	t.Parallel()
 	data := &photos.ExifData{HasGPS: false, Latitude: 37.7, Longitude: -122.4}
 	result := photos.SummarizeExif(data)
 	// HasGPS=false means no GPS in the result (the coordinates are noise).
@@ -207,6 +213,7 @@ func memFS(t *testing.T, paths ...string) vfs.VFS {
 }
 
 func TestFindLivePhotoVideo(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		files   []string

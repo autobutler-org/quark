@@ -46,6 +46,7 @@ func (h harness) pageAll(t *testing.T, messages, as string, limit int) []int64 {
 // never sees and retries it byte for byte: carol, reading along, sees one
 // message and hears one chat_message_created.
 func TestChatDelivery_LostResponseRetry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -80,6 +81,7 @@ func withClientID(body, id string) string {
 // message. The client message id both posts carry does (#3531): the retry is
 // answered with the first post and announced to nobody.
 func TestChatDelivery_RetryEncryptedAgainStoresOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -109,6 +111,7 @@ func TestChatDelivery_RetryEncryptedAgainStoresOnce(t *testing.T) {
 // same id, a retry of a deleted send stays deleted, and an id longer than any
 // client makes is refused.
 func TestChatDelivery_ClientIDScope(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -142,6 +145,7 @@ func TestChatDelivery_ClientIDScope(t *testing.T) {
 // sender's messages keep the order they were sent in, and every id is
 // announced exactly once.
 func TestChatDelivery_InterleavedOrder(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -245,6 +249,7 @@ func TestChatDelivery_InterleavedOrder(t *testing.T) {
 // to merge by id, a byte-identical retry announces nothing, and a catch-up
 // from too far back still returns each id once.
 func TestChatDelivery_ResyncOverlap(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -335,6 +340,7 @@ func TestChatDelivery_ResyncOverlap(t *testing.T) {
 // the channel holds all 5 rows in exact send order, and each id is announced
 // once.
 func TestChatDelivery_QueuedBurstInOrder(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"

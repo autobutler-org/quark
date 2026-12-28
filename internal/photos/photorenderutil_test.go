@@ -118,6 +118,7 @@ func meanDiff(a, b image.Image) float64 {
 }
 
 func TestPNGRoundTripsExactly(t *testing.T) {
+	t.Parallel()
 	src := gradient(37, 23)
 	var in, out bytes.Buffer
 	if err := png.Encode(&in, src); err != nil {
@@ -148,6 +149,7 @@ func TestPNGRoundTripsExactly(t *testing.T) {
 // a pixel's center reads that pixel, a point between centers blends them,
 // and a point past the edge reads the edge.
 func TestSampleReadsBetweenPixelCenters(t *testing.T) {
+	t.Parallel()
 	var in bytes.Buffer
 	if err := png.Encode(&in, gradient(8, 6)); err != nil {
 		t.Fatal(err)
@@ -185,6 +187,7 @@ func TestSampleReadsBetweenPixelCenters(t *testing.T) {
 // same way with the same orientation, and its EXIF no longer carries the
 // thumbnail or the maker note.
 func TestJPEGKeepsItsFrameAndScrubsItsPictures(t *testing.T) {
+	t.Parallel()
 	for _, orientation := range []uint16{1, 3, 6, 8} {
 		src := gradient(64, 40)
 		data := exifJPEG(t, src, orientation)
@@ -223,6 +226,7 @@ func TestJPEGKeepsItsFrameAndScrubsItsPictures(t *testing.T) {
 }
 
 func TestScrubExifUnlinksTheThumbnail(t *testing.T) {
+	t.Parallel()
 	block := exifBlock(1)
 	scrubExif(block)
 	if bytes.Contains(block, thumbMark) || bytes.Contains(block, noteMark) {
@@ -269,6 +273,7 @@ func sizeExif(order binary.AppendByteOrder, orientation, typ uint16, w, h uint32
 // gives, which is the size as stored, in both byte orders and both types a
 // camera writes it in.
 func TestCropUpdatesTheExifSize(t *testing.T) {
+	t.Parallel()
 	for _, order := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
 		for _, typ := range []uint16{3, 4} {
 			for _, orientation := range []uint16{1, 6} {
@@ -309,6 +314,7 @@ func TestCropUpdatesTheExifSize(t *testing.T) {
 }
 
 func TestDecodeRefusesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
 	_, err := Decode(bytes.NewReader([]byte("not an image")), "a.heic")
 	if !errors.Is(err, ErrUnsupportedImage) {
 		t.Fatalf("Decode = %v, want ErrUnsupportedImage", err)
@@ -330,6 +336,7 @@ func renderReadAll(t *testing.T, fsys vfs.VFS, p string) []byte {
 }
 
 func TestSaveKeepsTheOriginalForRevert(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys, err := vfstest.NewLocalVFS(t.TempDir(), "files")
 	if err != nil {

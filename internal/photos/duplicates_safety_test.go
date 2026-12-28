@@ -409,6 +409,7 @@ func (lib *safetyLibrary) deleteCopies(t *testing.T, serial string, paths ...str
 // recompressed, rotated and lightly cropped copies are near; a heavy crop
 // and sunsets in the same colors with different skies are not grouped.
 func TestDuplicatesSafety_Corpus(t *testing.T) {
+	t.Parallel()
 	beach := safetyScene{clouds: 1, sunX: 0.3, subjectX: -1}
 	original := beach.render(320, 240)
 	originalJPEG := encodeJPEG(t, original, 90)
@@ -527,6 +528,7 @@ func TestDuplicatesSafety_Corpus(t *testing.T) {
 // (#3520). They are not grouped, while a recompressed and a resized copy of
 // one of them, 1 to 3 bits apart, still are.
 func TestDuplicatesSafety_SmoothScenes(t *testing.T) {
+	t.Parallel()
 	clearSky := func(sunX, hillPhase float64) safetyScene {
 		return safetyScene{sunX: sunX, hillPhase: hillPhase, subjectX: -1, smooth: true}
 	}
@@ -559,6 +561,7 @@ func TestDuplicatesSafety_SmoothScenes(t *testing.T) {
 // not. The images are drawn to hash to known values and stored losslessly,
 // so the distance is exact after a real decode.
 func TestDuplicatesSafety_ThresholdBoundary(t *testing.T) {
+	t.Parallel()
 	const at, over = 0x0f0f0f0f0f0f0f0f, 0xf0f0f0f0f0f0f0f0
 	files := map[string][]byte{
 		"at/a.png":   encodePNG(t, hashImage(at)),
@@ -599,6 +602,7 @@ func TestDuplicatesSafety_ThresholdBoundary(t *testing.T) {
 // copy, of its own still or anything else, even when the still has a copy
 // and the video does too.
 func TestDuplicatesSafety_BurstAndLivePhoto(t *testing.T) {
+	t.Parallel()
 	burst := map[string][]byte{}
 	for i := range 4 {
 		frame := safetyScene{clouds: 11, sunX: 0.3, subjectX: 0.6 + 0.03*float64(i)}
@@ -655,6 +659,7 @@ func TestDuplicatesSafety_BurstAndLivePhoto(t *testing.T) {
 // that held both, and out of the duplicates list. A multi-format group (the
 // same shot as PNG and JPEG) loses only the format chosen, either way round.
 func TestDuplicatesSafety_DeleteKeepsTheKept(t *testing.T) {
+	t.Parallel()
 	shot := safetyScene{clouds: 41, sunX: 0.4, hillPhase: 1, subjectX: -1}.render(320, 240)
 	shotJPEG := encodeJPEG(t, shot, 90)
 	shotPNG := encodePNG(t, shot)
@@ -748,6 +753,7 @@ func TestDuplicatesSafety_DeleteKeepsTheKept(t *testing.T) {
 // trash is reported as an error and stays exactly where it was, still hashed
 // and still offered in its group, so the user can try again.
 func TestDuplicatesSafety_FailedDeleteKeepsTheFile(t *testing.T) {
+	t.Parallel()
 	shotJPEG := encodeJPEG(t, safetyScene{clouds: 51, sunX: 0.6, subjectX: -1}.render(320, 240), 90)
 	lib := newSafetyLibrary(t, map[string]map[string][]byte{
 		"": {"shot.jpg": shotJPEG, "shot copy.jpg": shotJPEG},
@@ -774,6 +780,7 @@ func TestDuplicatesSafety_FailedDeleteKeepsTheFile(t *testing.T) {
 // disappears, a larger group keeps the rest, and the missing photo's hashes
 // are dropped.
 func TestDuplicatesSafety_MissingHashes(t *testing.T) {
+	t.Parallel()
 	a := encodeJPEG(t, safetyScene{clouds: 61, sunX: 0.3, subjectX: -1}.render(320, 240), 90)
 	b := encodeJPEG(t, safetyScene{clouds: 62, sunX: 0.7, hillPhase: 2, subjectX: -1}.render(320, 240), 90)
 	c := encodeJPEG(t, safetyScene{clouds: 63, sunX: 0.5, hillPhase: 4, subjectX: -1}.render(320, 240), 90)

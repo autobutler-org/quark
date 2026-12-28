@@ -189,6 +189,7 @@ func rowTitles(rows []db.SmartPlaylistRow) []string {
 }
 
 func TestSmartPlaylistRulesAndCombinations(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	aliceID, bobID := seedSmartPlaylistFixture(t, database.Db, now)
@@ -487,6 +488,7 @@ func TestSmartPlaylistRulesAndCombinations(t *testing.T) {
 }
 
 func TestSmartPlaylistValidationRejectsUnsafeSpecs(t *testing.T) {
+	t.Parallel()
 	badSpecs := []struct {
 		name string
 		spec db.SmartPlaylistSpec
@@ -549,6 +551,7 @@ func TestSmartPlaylistValidationRejectsUnsafeSpecs(t *testing.T) {
 // stays fast on a 100,000-track PostgreSQL library using the indexes installed
 // by 122_smart_playlists.
 func TestSmartPlaylistPerformance100k(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("skipping 100k-track performance test in -short mode")
 	}

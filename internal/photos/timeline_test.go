@@ -95,6 +95,7 @@ func TestPhotoTimeline_CountsMonthsInTheListingsOrder(t *testing.T) {
 
 // TestPhotoTimeline_Refuses keeps the locked private collection check.
 func TestPhotoTimeline_Refuses(t *testing.T) {
+	t.Parallel()
 	params := photos.PhotoTimelineParams{Library: timelineLibrary(t)}
 	params.Library.Collection = visibilityutil.CollectionPrivate
 	if _, err := photos.PhotoTimeline(params); !errors.Is(err, visibilityutil.ErrLocked) {

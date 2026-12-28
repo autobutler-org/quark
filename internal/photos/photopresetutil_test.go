@@ -56,6 +56,7 @@ func presetReadAll(t *testing.T, fsys vfs.VFS, p string) []byte {
 var warm = Adjustments{Shadows: 0.3, Vibrance: 0.2, Tint: 0.1}
 
 func TestPresetsBelongToOneAccount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	files := newFiles(t, "ada", "bob")
 	store := NewPresetStore()
@@ -86,6 +87,7 @@ func TestPresetsBelongToOneAccount(t *testing.T) {
 }
 
 func TestRenameAndDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	files := newFiles(t, "ada")
 	store := NewPresetStore()
@@ -112,6 +114,7 @@ func TestRenameAndDelete(t *testing.T) {
 }
 
 func TestCreateRefuses(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	files := newFiles(t, "ada")
 	store := NewPresetStore()
@@ -150,6 +153,7 @@ func TestCreateRefuses(t *testing.T) {
 }
 
 func TestConcurrentCreatesKeepEveryPreset(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	files := newFiles(t, "ada")
 	store := NewPresetStore()
@@ -171,6 +175,7 @@ func TestConcurrentCreatesKeepEveryPreset(t *testing.T) {
 }
 
 func TestPresetsFileIsHidden(t *testing.T) {
+	t.Parallel()
 	if !storageutil.IsInternalName(storageutil.PhotoPresetsFileName) {
 		t.Fatal("the presets file would show in listings")
 	}
@@ -213,6 +218,7 @@ func systemAccess(t *testing.T) accessutil.Access {
 // applied to 50 photos edits all 50, each original is kept byte for byte,
 // and each reverts on its own.
 func TestApplyToFiftyPhotos(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := newFiles(t)
 	sums := map[string][32]byte{}
@@ -261,6 +267,7 @@ func TestApplyToFiftyPhotos(t *testing.T) {
 }
 
 func TestApplyAsCopiesLeavesThePhotos(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := newFiles(t)
 	data := photoJPEG(t, 1)
@@ -283,6 +290,7 @@ func TestApplyAsCopiesLeavesThePhotos(t *testing.T) {
 }
 
 func TestApplyGoesOnPastAFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := newFiles(t)
 	if err := fsys.Write(ctx, "a.jpg", bytes.NewReader(photoJPEG(t, 2)), vfs.WriteOptions{}); err != nil {
@@ -302,6 +310,7 @@ func TestApplyGoesOnPastAFailure(t *testing.T) {
 }
 
 func TestJobName(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		job  ApplyJobParams
 		want string
@@ -317,6 +326,7 @@ func TestJobName(t *testing.T) {
 }
 
 func TestApplyHandlerRefusesRetryAndRedactsPhotos(t *testing.T) {
+	t.Parallel()
 	handler := NewApplyHandler(NewApplyHandlerParams{})
 	raw, err := json.Marshal(ApplyJobParams{
 		PresetName:  "Warm",

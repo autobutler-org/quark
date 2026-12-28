@@ -76,6 +76,7 @@ func gpsJPEG(t *testing.T, seed int, lat, lon float64) []byte {
 // the GPS position in its EXIF (#3557), and a photo with none, or a 0,0 one,
 // is stored as read with no position.
 func TestStorePhotoHashes_RecordsLocation(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	for relPath, source := range map[string][]byte{
@@ -113,6 +114,7 @@ func TestStorePhotoHashes_RecordsLocation(t *testing.T) {
 // TestValidPosition keeps a map off a photo with no fix, a 0,0 fix, or one
 // outside the globe.
 func TestValidPosition(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		data *photos.ExifData
@@ -154,6 +156,7 @@ func seedLocation(t *testing.T, q db.Querier, relPath string, lat, lon float64, 
 // first, and counts the rest as having none, the unread among them pending.
 // A stored 0,0 or out-of-range row is never placed.
 func TestLocations_CountsAndOrder(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	registry := newPhotoRegistry(t, "a.jpg", "b.jpg", "c.jpg", "none.jpg", "zero.jpg", "bad.jpg", "unread.jpg")
 	q := database.Queries
@@ -228,6 +231,7 @@ func (o *openTrackingVFS) Open(ctx context.Context, p string) (vfs.File, error) 
 // ignores videos even when a caller sets IncludeVideos and Stacks, without
 // counting or probing them.
 func TestLocations_IgnoresVideos(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	base := videoLibrary(t)
 	inner, ok := base.Get(vfs.FilesNamespace(""))
@@ -265,6 +269,7 @@ func TestLocations_IgnoresVideos(t *testing.T) {
 // TestLocations_NilQueries: without Queries, Locations returns no points and
 // reports every readable photo as unlocated and pending instead of panicking.
 func TestLocations_NilQueries(t *testing.T) {
+	t.Parallel()
 	registry := newPhotoRegistry(t, "a.jpg", "b.jpg", ".trash/1-c/c.jpg")
 	got, err := photos.Locations(photos.LocationsParams{List: photos.ListPhotosParams{
 		Ctx: context.Background(), Registry: registry, Access: systemAccess(t),
@@ -286,6 +291,7 @@ func TestLocations_NilQueries(t *testing.T) {
 // BackfillHashes reads the photo's EXIF for its position without rehashing it,
 // and skips it on a second run.
 func TestBackfillHashes_ReadsLocationForHashedPhoto(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-PHOTOS"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
@@ -484,6 +490,7 @@ func setLocation(t *testing.T, params photos.SetLocationParams, paths ...string)
 // TestSetLocation_Refuses an unknown action, a position no map can place,
 // and an empty or oversized batch, and changes nothing.
 func TestSetLocation_Refuses(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	one := []photos.DuplicatePhoto{{RelPath: "a.jpg"}}
 	for _, tc := range []struct {
@@ -516,6 +523,7 @@ func TestSetLocation_Refuses(t *testing.T) {
 // holds GPS, and the file's own again after a revert. The file is never
 // written.
 func TestMetadata_LocationEdit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	source := gpsJPEG(t, 1, 55.9533, -3.1883)
 	mem := vfstest.NewMemVFS(vfs.FilesNamespace(""))
@@ -584,6 +592,7 @@ func TestMetadata_LocationEdit(t *testing.T) {
 // out of pending, a pin places a photo the file left unplaced and moves one
 // it placed, and a revert puts the file's own position back.
 func TestLocations_Edits(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	registry := newPhotoRegistry(t, "gone.jpg", "moved.jpg", "pinned.jpg", "unread.jpg")
 	q := database.Queries

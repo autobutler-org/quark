@@ -55,6 +55,7 @@ func listGroups(t *testing.T, params photos.ListDuplicatesParams) []string {
 // (#1666). Each photo is now in one group, exact only when every copy shares a
 // content hash, and the order is stable.
 func TestListDuplicates_EachPhotoOnce(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	seedHashes(t, database.Queries, []hashRow{
 		// Two identical files and a near copy: one near group.
@@ -92,6 +93,7 @@ func TestListDuplicates_EachPhotoOnce(t *testing.T) {
 // 16 signal bits between them groups at 5 apart and not at 6, whichever bit
 // is the common one, and a pair with 32 or more gets the whole threshold.
 func TestListDuplicates_LowSignalHashes(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	seedHashes(t, database.Queries, []hashRow{
 		// 8 signal bits each, 6 apart.
@@ -132,6 +134,7 @@ func TestListDuplicates_LowSignalHashes(t *testing.T) {
 // tie falls back to the first photo. The distance is pairwise, not from the
 // seed: a/1 is 2 from each of the others, which are 4 apart.
 func TestListDuplicates_Order(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	seedHashes(t, database.Queries, []hashRow{
 		{"", "a/1.jpg", "0f0f0f0f00000000", "a1"},
@@ -182,6 +185,7 @@ func TestListDuplicates_Order(t *testing.T) {
 // TestListDuplicates_LeavesOutWhatIsGone: a trashed photo is not offered, and a
 // photo no longer on disk is left out and forgotten, so it does not come back.
 func TestListDuplicates_LeavesOutWhatIsGone(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	seedHashes(t, q, []hashRow{
@@ -285,6 +289,7 @@ func TestListDuplicates_MarksTheCallersRows(t *testing.T) {
 // TestListDuplicates_SkipsBackups ignores backup runs when storing hashes,
 // listing duplicate groups, and matching known content hashes (#4372).
 func TestListDuplicates_SkipsBackups(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	q := database.Queries

@@ -26,6 +26,7 @@ import (
 // TestListPhotos_SortAndOrder verifies sort and order query parameters reach
 // the service and that sort=taken reports takenAt and pendingDates (#2592).
 func TestListPhotos_SortAndOrder(t *testing.T) {
+	t.Parallel()
 	reg, mem := testkit.NewMemRegistry(t)
 	database := dbtest.NewDB(t)
 	engine := testkit.NewTestEngine(
@@ -89,6 +90,7 @@ func TestListPhotos_SortAndOrder(t *testing.T) {
 // is images only, which is all an app installed before videos were listed can
 // open, and includeVideos=true adds the videos, each flagged isVideo.
 func TestListPhotos_IncludeVideosIsOptIn(t *testing.T) {
+	t.Parallel()
 	engine, mem := newPhotosEngineWithNS(t)
 	ctx := context.Background()
 	for name, content := range map[string]string{"a.jpg": "img", "clip.mp4": "vid"} {
@@ -128,6 +130,7 @@ func TestListPhotos_IncludeVideosIsOptIn(t *testing.T) {
 // TestListPhotos_SkipsBackups omits backup runs under backups/ while keeping
 // photos inside nested user folders named backups (#4372).
 func TestListPhotos_SkipsBackups(t *testing.T) {
+	t.Parallel()
 	engine, mem := newPhotosEngineWithNS(t)
 	ctx := context.Background()
 	for _, relPath := range []string{
@@ -160,6 +163,7 @@ func TestListPhotos_SkipsBackups(t *testing.T) {
 // TestListPhotos_CarriesRotation: each photo carries its saved rotation, the
 // half of the thumbnail version a client cannot get from the mtime (#4217).
 func TestListPhotos_CarriesRotation(t *testing.T) {
+	t.Parallel()
 	reg, mem := testkit.NewMemRegistry(t)
 	database := dbtest.NewDB(t)
 	engine := testkit.NewTestEngine(
@@ -210,6 +214,7 @@ func TestListPhotos_CarriesRotation(t *testing.T) {
 // last 30 days by the date the Added sort orders by (#4180). A photo added
 // today is listed, and one added 31 days ago is not, nor counted in Total.
 func TestListPhotos_AddedSince(t *testing.T) {
+	t.Parallel()
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
 	if err := os.MkdirAll(filesDir, 0o755); err != nil {
@@ -337,6 +342,7 @@ func listed(t *testing.T, params photos.ListPhotosParams) []string {
 // drive drops it and its subfolders from the listing, and from a search,
 // and keeps the USB drive's folder of the same name (#4172).
 func TestListPhotos_ExcludedFolders(t *testing.T) {
+	t.Parallel()
 	params := folderLibrary(t)
 	params.Folders = &photos.FolderFilter{Folders: []photos.FolderRule{{Path: "Downloads/icons"}}}
 	want := []string{
@@ -359,6 +365,7 @@ func TestListPhotos_ExcludedFolders(t *testing.T) {
 // that folder and beneath it there, and not Cameras, whose name merely starts
 // the same (#4172).
 func TestListPhotos_OnlyFolders(t *testing.T) {
+	t.Parallel()
 	params := folderLibrary(t)
 	params.Folders = &photos.FolderFilter{
 		Mode:    photos.FolderModeInclude,
@@ -373,6 +380,7 @@ func TestListPhotos_OnlyFolders(t *testing.T) {
 // TestListPhotos_EmptyFilterListsEverything: an account that picked a mode
 // but no folders, in either mode, still sees its whole library.
 func TestListPhotos_EmptyFilterListsEverything(t *testing.T) {
+	t.Parallel()
 	params := folderLibrary(t)
 	all := listed(t, params)
 	for _, mode := range []string{photos.FolderModeExclude, photos.FolderModeInclude} {
@@ -384,6 +392,7 @@ func TestListPhotos_EmptyFilterListsEverything(t *testing.T) {
 }
 
 func TestFolderFilter_Validate(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", photos.MaxFolderRulePathBytes+1)
 	many := make([]photos.FolderRule, photos.MaxFolderRules+1)
 	for i := range many {
@@ -413,6 +422,7 @@ func TestFolderFilter_Validate(t *testing.T) {
 // another drive too, and leaves the rest of each account's settings as they
 // were stored (#4172).
 func TestMoveFolderRules_FollowsTheFolder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := dbtest.NewDB(t).Queries
 	stored := map[string]string{
@@ -635,6 +645,7 @@ func videoLibrary(t *testing.T) vfs.Registry {
 // listed as one, with its duration; a Live Photo's companion video stays
 // folded into its photo.
 func TestListPhotos_IncludesVideos(t *testing.T) {
+	t.Parallel()
 	page, err := photos.ListPhotos(photos.ListPhotosParams{
 		Ctx: context.Background(), Registry: videoLibrary(t), Access: systemAccess(t),
 		Sort: photos.SortName, Order: photos.OrderAsc, Limit: 50, IncludeVideos: true,
@@ -680,6 +691,7 @@ func TestListPhotos_IncludesVideos(t *testing.T) {
 // images it always was, for a client that can only open an image and for the
 // hashing backfill, which has nothing to hash in a video.
 func TestListPhotos_VideosAreOptIn(t *testing.T) {
+	t.Parallel()
 	page, err := photos.ListPhotos(photos.ListPhotosParams{
 		Ctx: context.Background(), Registry: videoLibrary(t), Access: systemAccess(t),
 		Limit: 50,
@@ -701,6 +713,7 @@ func TestListPhotos_VideosAreOptIn(t *testing.T) {
 // taken sort places it by its date added and never counts it as pending, which
 // would keep a client polling forever.
 func TestListPhotos_TakenSortDatesVideosByDateAdded(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	page, err := photos.ListPhotos(photos.ListPhotosParams{
 		Ctx: context.Background(), Registry: videoLibrary(t), Access: systemAccess(t),
@@ -735,6 +748,7 @@ func keys(m map[string]photos.PhotoSummary) []string {
 // typed as an image with no image/ MIME type, so Photos left it out, and a
 // JPEG XL was not an image at all (#4200).
 func TestListPhotos_EveryRawAndJPEGXL(t *testing.T) {
+	t.Parallel()
 	want := []string{"a.3fr", "a.jxl", "a.pef", "a.raf"}
 	files := map[string]string{"notes.txt": "x"}
 	for _, name := range want {
@@ -757,6 +771,7 @@ func TestListPhotos_EveryRawAndJPEGXL(t *testing.T) {
 }
 
 func TestListPhotos_SkipsPicturesOfImportedPresentations(t *testing.T) {
+	t.Parallel()
 	registry := newPhotoRegistry(t,
 		"Talk.qslide",
 		"Talk_media/image1.png",
@@ -792,6 +807,7 @@ func TestListPhotos_SkipsPicturesOfImportedPresentations(t *testing.T) {
 // deleted. The references in the deck identify its legacy media directory;
 // once adopted, that ownership survives the deck disappearing.
 func TestListPhotos_AdoptsImportedPicturesByReference(t *testing.T) {
+	t.Parallel()
 	registry := newPhotoRegistry(t,
 		"Talk_media/image1.png",
 		"Trip_media/beach.jpg",
@@ -835,6 +851,7 @@ func TestListPhotos_AdoptsImportedPicturesByReference(t *testing.T) {
 // TestListDuplicates_SkipsDocumentMedia: rendering a thumbnail used to leave
 // an imported picture in duplicate groups even though the grid hid it.
 func TestListDuplicates_SkipsDocumentMedia(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry := newPhotoRegistry(t, "Talk_media/a.png", "Talk_media/b.png")
 	fsys, _ := registry.Get(vfs.FilesNamespace(""))
@@ -920,6 +937,7 @@ func deviceRegistry(t *testing.T, svc *storageutil.StorageService) vfs.Registry 
 // favorites, albums and video actions for a USB photo resolve against the
 // internal drive, and a non-admin's access to it is checked there too.
 func TestListPhotos_VFSCarriesTheSerial(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-PHOTOS"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")

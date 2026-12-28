@@ -18,6 +18,7 @@ import (
 )
 
 func TestDevicePasswordLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 
@@ -172,6 +173,7 @@ func TestDevicePasswordLifecycle(t *testing.T) {
 }
 
 func TestDevicePasswordRevokedOnRecoverAndDisable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 
@@ -259,6 +261,7 @@ func TestDevicePasswordRevokedOnRecoverAndDisable(t *testing.T) {
 }
 
 func TestSubsonicDevicePasswordAuth(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 
@@ -416,6 +419,7 @@ func TestSubsonicDevicePasswordAuth(t *testing.T) {
 }
 
 func TestKOReaderDevicePasswordAuth(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 

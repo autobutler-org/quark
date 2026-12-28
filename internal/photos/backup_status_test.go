@@ -33,6 +33,7 @@ import (
 )
 
 func TestCheckBackupHashes_OfflineDriveKeptAsUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 
@@ -121,6 +122,7 @@ func TestCheckBackupHashes_OfflineDriveKeptAsUnavailable(t *testing.T) {
 }
 
 func TestCheckBackupHashes_DetectsOutOfBandOverwriteAndHonorsOriginalHash(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	reg, fsys := testkit.NewMemRegistry(t)
@@ -217,6 +219,7 @@ func TestCheckBackupHashes_DetectsOutOfBandOverwriteAndHonorsOriginalHash(t *tes
 }
 
 func TestCheckBackupHashes_ReportsIndexCompleteFromControl(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	ctrl := photos.NewIndexControl()
@@ -1012,6 +1015,7 @@ func (c *countingDB) QueryRowContext(ctx context.Context, query string, args ...
 // hashes in one statement each (docs/design/phone-backup-status.md). It counts
 // statements because a time limit fails on a busy machine (#5803).
 func TestCheckBackupHashes_100000HashesInTwoStatementsPerBatch(t *testing.T) {
+	t.Parallel()
 	const totalHashes = 100000
 	ctx := context.Background()
 	database := dbtest.NewDB(t)

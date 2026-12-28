@@ -52,6 +52,7 @@ func (h harness) drainMessages() []eventbus.ChatMessageChanged {
 // TestChatMessages_PostPageDelete posts, pages both ways, enforces the cap and
 // permissions, and tombstones.
 func TestChatMessages_PostPageDelete(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -157,6 +158,7 @@ func TestChatMessages_PostPageDelete(t *testing.T) {
 // a resync (#2753), and then catches up the way the app does after one: the
 // whole page again.
 func TestChatMessages_BurstCatchUp(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
@@ -204,6 +206,7 @@ func TestChatMessages_BurstCatchUp(t *testing.T) {
 // checks the third write is a 429, that each route has its own bucket, and
 // that carol's budget isn't bob's (#2485).
 func TestChatWrites_RateLimited(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, path := roomWithKey(t, h)
 	h.setRateLimiter(ratelimitutil.NewWithRate(0, 2))
@@ -231,6 +234,7 @@ func TestChatWrites_RateLimited(t *testing.T) {
 // the author repeating the exact post gets the stored message back with 200,
 // and another member replaying it gets 409.
 func TestChatMessages_ReplayConflicts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"

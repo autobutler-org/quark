@@ -77,6 +77,7 @@ var autoFixWant = map[string]string{
 }
 
 func TestAutoFix_FixturesArePinned(t *testing.T) {
+	t.Parallel()
 	for name, photo := range autoFixtures(t) {
 		got, err := json.Marshal(autoFix(photo))
 		if err != nil {
@@ -91,6 +92,7 @@ func TestAutoFix_FixturesArePinned(t *testing.T) {
 // Auto-fix chooses only adjustments the Quark accepts, and chooses the same
 // ones every time.
 func TestAutoFix_ValidAndRepeatable(t *testing.T) {
+	t.Parallel()
 	for name, photo := range autoFixtures(t) {
 		first := autoFix(photo)
 		if err := first.Validate(); err != nil {
@@ -107,6 +109,7 @@ func TestAutoFix_ValidAndRepeatable(t *testing.T) {
 // Rendered, auto-fix brings the dim blue ramp's channels together and its
 // mean brightness toward the middle.
 func TestAutoFix_CorrectsTheRamp(t *testing.T) {
+	t.Parallel()
 	photo := autoFixtures(t)["dim blue ramp"]
 	means := func(adj Adjustments) [3]float64 {
 		out := preparePreview(photo, adj, 64)

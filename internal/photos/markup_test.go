@@ -75,6 +75,7 @@ func markupPressed(mark MarkupMark, pressures ...float64) MarkupMark {
 }
 
 func TestMarkupValidateRefuses(t *testing.T) {
+	t.Parallel()
 	ok := markupOf(MarkupPen, markupRed, 0.01, MarkupPoint{0.5, 0.5})
 	tooMany := make([]MarkupMark, MaxMarkupMarks+1)
 	for i := range tooMany {
@@ -119,6 +120,7 @@ func TestMarkupValidateRefuses(t *testing.T) {
 // A pen line across the middle paints the pixels it covers in its color and
 // leaves the rest of the photo as it was.
 func TestMarkupPenPaintsItsLineOnly(t *testing.T) {
+	t.Parallel()
 	// 0.05 of the 100-pixel long side is a line 5 pixels wide.
 	got := renderMarkupPNG(t, markupFlat(100, 60, markupGray), Markup{Marks: []MarkupMark{
 		markupOf(MarkupPen, markupRed, 0.05, MarkupPoint{0.1, 0.5}, MarkupPoint{0.9, 0.5}),
@@ -137,6 +139,7 @@ func TestMarkupPenPaintsItsLineOnly(t *testing.T) {
 // point is its pressure times the mark's width, and it narrows smoothly in
 // between.
 func TestMarkupPressureWidensTheLine(t *testing.T) {
+	t.Parallel()
 	// 0.1 of the 200-pixel long side: 4 pixels wide at the left end, 20 at
 	// the right.
 	got := renderMarkupPNG(t, markupFlat(200, 60, markupGray), Markup{Marks: []MarkupMark{
@@ -159,6 +162,7 @@ func TestMarkupPressureWidensTheLine(t *testing.T) {
 // A highlighter shows the photo through its color, and where it crosses
 // itself it is no darker than anywhere else along it.
 func TestMarkupHighlighterIsEvenWhereItCrossesItself(t *testing.T) {
+	t.Parallel()
 	got := renderMarkupPNG(t, markupFlat(100, 100, markupGray), Markup{Marks: []MarkupMark{
 		markupOf(MarkupHighlighter, markupBlue, 0.06,
 			MarkupPoint{0.2, 0.2}, MarkupPoint{0.8, 0.8}, MarkupPoint{0.8, 0.2}, MarkupPoint{0.2, 0.8}),
@@ -174,6 +178,7 @@ func TestMarkupHighlighterIsEvenWhereItCrossesItself(t *testing.T) {
 
 // A rectangle and an ellipse are outlines: their middle keeps the photo.
 func TestMarkupShapesAreOutlines(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []MarkupTool{MarkupRectangle, MarkupEllipse} {
 		t.Run(string(tool), func(t *testing.T) {
 			got := renderMarkupPNG(t, markupFlat(100, 100, markupGray), Markup{Marks: []MarkupMark{
@@ -195,6 +200,7 @@ func TestMarkupShapesAreOutlines(t *testing.T) {
 
 // An arrow has a head at its second point, and none at its first.
 func TestMarkupArrowHasAHeadAtItsTip(t *testing.T) {
+	t.Parallel()
 	got := renderMarkupPNG(t, markupFlat(200, 100, markupGray), Markup{Marks: []MarkupMark{
 		markupOf(MarkupArrow, markupRed, 0.01, MarkupPoint{0.1, 0.5}, MarkupPoint{0.9, 0.5}),
 	}})
@@ -214,6 +220,7 @@ func TestMarkupArrowHasAHeadAtItsTip(t *testing.T) {
 
 // Marks draw in order, so a later one covers an earlier one.
 func TestMarkupLaterMarksCoverEarlierOnes(t *testing.T) {
+	t.Parallel()
 	got := renderMarkupPNG(t, markupFlat(100, 100, markupGray), Markup{Marks: []MarkupMark{
 		markupOf(MarkupPen, markupRed, 0.05, MarkupPoint{0.1, 0.5}, MarkupPoint{0.9, 0.5}),
 		markupOf(MarkupPen, markupBlue, 0.05, MarkupPoint{0.5, 0.1}, MarkupPoint{0.5, 0.9}),
@@ -226,6 +233,7 @@ func TestMarkupLaterMarksCoverEarlierOnes(t *testing.T) {
 // The photo rendered a band at a time, whatever the band, matches the photo
 // rendered whole: a mark split across bands has no seam.
 func TestMarkupBandsHaveNoSeams(t *testing.T) {
+	t.Parallel()
 	// 90 pixels wide rasterizes in fixed point, 600 in floating point.
 	for _, w := range []int{90, 600} {
 		t.Run(strconv.Itoa(w), func(t *testing.T) { markupBandsMatchWhole(t, w) })
@@ -250,6 +258,7 @@ func markupSample() Markup {
 // The hashes were taken on amd64. Go fuses a multiply and an add into one
 // rounding on arm64, so a blended pixel there can differ by one (#5153).
 func TestMarkupWithoutPressuresRendersAsBefore(t *testing.T) {
+	t.Parallel()
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the pinned hashes hold only for amd64 floating point")
 	}
@@ -297,6 +306,7 @@ func markupBandsMatchWhole(t *testing.T, w int) {
 }
 
 func TestMarkupRenderStopsOnCanceledContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var out bytes.Buffer

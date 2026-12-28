@@ -434,6 +434,7 @@ func doMapPackReq(engine *gin.Engine, method, path, body string) *httptest.Respo
 // tile route serves it and everyone sees it installed, then removes it. A
 // member may read the status but not list, install or remove (#4278).
 func TestMapPack_InstallAndRemove(t *testing.T) {
+	t.Parallel()
 	username := "member"
 	engine, queue := newMapPackEngine(t, &username)
 
@@ -507,6 +508,7 @@ func TestMapPack_InstallAndRemove(t *testing.T) {
 // TestOpenMapTile opens a tile inside the pack and refuses every z/x/y that
 // is not a plain in-range tile number, so no request names a file outside it.
 func TestOpenMapTile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "0", "0"), 0o755); err != nil {
 		t.Fatal(err)

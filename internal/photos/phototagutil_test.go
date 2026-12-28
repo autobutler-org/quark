@@ -181,6 +181,7 @@ func TestNormalizeName(t *testing.T) {
 // TestPhotoTags_CRUD covers creating, renaming, deleting, listing,
 // TagsOnPhoto, invalid paths, and missing-database checks on one shared DB.
 func TestPhotoTags_CRUD(t *testing.T) {
+	t.Parallel()
 	f := newTagFixture(t)
 
 	t.Run("create tag", func(t *testing.T) {
@@ -636,6 +637,7 @@ func TestPhotoTags_ApplyAndLimits(t *testing.T) {
 // TestPhotoTags_FiltersAndVisibility covers FilterKeys, TaggedWithAny,
 // Visibility, and Filter on one shared DB.
 func TestPhotoTags_FiltersAndVisibility(t *testing.T) {
+	t.Parallel()
 	f := newTagFixture(t)
 
 	t.Run("filter keys requires every tag", func(t *testing.T) {

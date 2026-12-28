@@ -43,6 +43,7 @@ func twoDevices(t *testing.T, internal, usb map[string]string) vfs.Registry {
 // the internal drive whatever its serial (#2645), so a USB photo reported the
 // size, date and Live Photo of whatever the internal drive held at that path.
 func TestMetadata_ReadsTheDevicesFile(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t,
 		map[string]string{"trip/a.jpg": "internal"},
 		map[string]string{"trip/a.jpg": "the usb drive's photo", "trip/a.MOV": "video"},
@@ -75,6 +76,7 @@ func TestMetadata_ReadsTheDevicesFile(t *testing.T) {
 }
 
 func TestMetadata_Errors(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t, map[string]string{"a.jpg": "x"}, nil)
 	database := dbtest.NewDB(t)
 	cases := []struct {
@@ -102,6 +104,7 @@ func TestMetadata_Errors(t *testing.T) {
 // TestListPhotos_MarksLivePhotos checks that a VFS listing marks Live Photos
 // when a companion video sits beside the image in the same folder.
 func TestListPhotos_MarksLivePhotos(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t,
 		map[string]string{"a.HEIC": "x", "a.mov": "v", "b.jpg": "x", "c.png": "x", "c.mov": "v", "d/e.jpg": "x"},
 		map[string]string{"e.jpg": "x", "d/e.MOV": "v"},
@@ -131,6 +134,7 @@ func TestListPhotos_MarksLivePhotos(t *testing.T) {
 }
 
 func TestCopyPhoto_OnTheDevice(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t,
 		map[string]string{"trip/a.jpg": "internal"},
 		map[string]string{"trip/a.jpg": "usb", "trip/a_copy.jpg": "taken"},
@@ -176,6 +180,7 @@ func TestCopyPhoto_OnTheDevice(t *testing.T) {
 }
 
 func TestExistsIn(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t, map[string]string{"a.jpg": "x"}, map[string]string{"b.jpg": "x"})
 	exists := photos.ExistsIn(context.Background(), registry)
 	for _, tc := range []struct {
@@ -197,6 +202,7 @@ func TestExistsIn(t *testing.T) {
 // TestBackfillHashes_ThroughTheVFS checks that a namespace with no disk path
 // behind it still hashes every photo.
 func TestBackfillHashes_ThroughTheVFS(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t, nil, map[string]string{"a.jpg": string(photoJPEG(t, 1))})
 	database := dbtest.NewDB(t)
 	res, err := photos.BackfillHashes(photos.BackfillHashesParams{
@@ -281,6 +287,7 @@ func TestListPhotos_FromTheIndex(t *testing.T) {
 // a file removed behind the index's back is still listed until an event says
 // otherwise, while a walk no longer finds it.
 func TestListPhotos_IndexDoesNotWalk(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t, map[string]string{"a.jpg": "x", "b.jpg": "x"}, nil)
 	index := indexutil.NewFileIndex(dbtest.NewDB(t))
 	index.Build(context.Background(), registry)

@@ -81,6 +81,7 @@ func TestVideoFramePassesTheTierLongerSideToKeyframe(t *testing.T) {
 // TestGenerateReportsAVideoCodecWithNoDecoder: H.264 and HEVC are a client's
 // to render, so they fail with an error the caller can tell from a broken file.
 func TestGenerateReportsAVideoCodecWithNoDecoder(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"h264-gop12.mp4", "hevc-aac-copy.mkv"} {
 		cachedPath := filepath.Join(t.TempDir(), "entry")
 		_, err := Generate(GenerateParams{
@@ -113,6 +114,7 @@ func sourceJPEG(t *testing.T) []byte {
 }
 
 func TestGenerateFromReaderWritesDecodableCacheEntry(t *testing.T) {
+	t.Parallel()
 	cachedPath := filepath.Join(t.TempDir(), "entry")
 
 	result, err := GenerateFromReader(GenerateFromReaderParams{
@@ -152,6 +154,7 @@ func TestGenerateFromReaderWritesDecodableCacheEntry(t *testing.T) {
 }
 
 func TestGenerateFromReaderRejectsUndecodableSource(t *testing.T) {
+	t.Parallel()
 	cachedPath := filepath.Join(t.TempDir(), "entry")
 
 	_, err := GenerateFromReader(GenerateFromReaderParams{
@@ -185,6 +188,7 @@ func photoRow(t *testing.T, q db.Querier) db.ListNearDuplicatesRow {
 // TestGenerateFromReaderStoresPhotoHashes stores both content and perceptual
 // hashes on the VFS reader path for duplicate detection (#1666).
 func TestGenerateFromReaderStoresPhotoHashes(t *testing.T) {
+	t.Parallel()
 	data := sourceJPEG(t)
 	source := filepath.Join(t.TempDir(), "a.jpg")
 	if err := os.WriteFile(source, data, 0o600); err != nil {
@@ -249,6 +253,7 @@ func TestGenerateStoresTheSameHashesAtEveryTier(t *testing.T) {
 // TestGenerateDoesNotHashDocumentMedia: opening an imported picture in Files
 // still renders its thumbnail, but must not add it to duplicate detection.
 func TestGenerateDoesNotHashDocumentMedia(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := memFS(t, map[string][]byte{"Talk_media/image1.jpg": sourceJPEG(t)})
 	if err := MarkDocumentMedia(ctx, fsys, "Talk_media"); err != nil {
@@ -285,6 +290,7 @@ func memFS(t *testing.T, files map[string][]byte) vfs.VFS {
 // TestGenerateReadsThroughTheNamespace renders images from any namespace, and
 // returns vfs.ErrNotFound for RAW or video files without a host path.
 func TestGenerateReadsThroughTheNamespace(t *testing.T) {
+	t.Parallel()
 	fsys := memFS(t, map[string][]byte{"a.jpg": sourceJPEG(t), "b.cr2": []byte("raw"), "c.mp4": []byte("video")})
 	database := dbtest.NewDB(t)
 	cached := filepath.Join(t.TempDir(), "entry")
@@ -320,6 +326,7 @@ func TestGenerateReadsThroughTheNamespace(t *testing.T) {
 // An archive entry cannot seek, so it is held in memory — but only up to the
 // cap. A larger one is refused, not truncated into a half-decoded image.
 func TestBufferSourceRefusesASourceOverTheCap(t *testing.T) {
+	t.Parallel()
 	rs, err := BufferSource(bytes.NewReader(sourceJPEG(t)))
 	if err != nil {
 		t.Fatalf("BufferSource: %v", err)

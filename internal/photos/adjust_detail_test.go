@@ -73,6 +73,7 @@ func testPattern(w, h int) *image.RGBA {
 // back, and through the preview at the photo's own size, rendered in one
 // piece, and checks each probe pixel on both.
 func TestDetailVectorsOnPreviewAndSave(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/detail_vectors.json")
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +143,7 @@ var everyDetail = Adjustments{
 // is rendered, and wants the same bytes from each: the halo around a piece
 // is wide enough that no pixel sees where the piece was cut.
 func TestDetailRendersTheSameInAnyPieces(t *testing.T) {
+	t.Parallel()
 	const w, h = 2400, 150
 	p := decodePhoto(t, adjustEncodePNG(t, testPattern(w, h)), "a.png")
 	out := prepareFull(p, everyDetail)
@@ -166,6 +168,7 @@ func TestDetailRendersTheSameInAnyPieces(t *testing.T) {
 // renders of the same edit match, and it moves a flat gray up and down
 // around where it was.
 func TestGrainIsTheSameEveryTime(t *testing.T) {
+	t.Parallel()
 	p := decodePhoto(t, adjustEncodePNG(t, uniform(300, 200, [3]uint8{128, 128, 128})), "a.png")
 	adj := Adjustments{GrainAmount: 1, GrainSize: 1}
 	a, b := adjustRender(prepareFull(p, adj)), adjustRender(prepareFull(p, adj))
@@ -187,6 +190,7 @@ func TestGrainIsTheSameEveryTime(t *testing.T) {
 // side, so a preview at a quarter of the size, averaged pixels in, matches
 // the full render averaged down.
 func TestDetailPreviewShowsWhatTheSaveWrites(t *testing.T) {
+	t.Parallel()
 	const w, h, side = 1600, 1200, 400
 	p := decodePhoto(t, adjustEncodePNG(t, testPattern(w, h)), "a.png")
 	for _, tc := range []struct {
@@ -232,6 +236,7 @@ func TestDetailPreviewShowsWhatTheSaveWrites(t *testing.T) {
 }
 
 func TestDetailSlidersHaveTheirRanges(t *testing.T) {
+	t.Parallel()
 	for _, adj := range []Adjustments{
 		{SharpenAmount: -0.1}, {SharpenThreshold: -0.5}, {NoiseLuminance: -1}, {NoiseColor: 1.5},
 		{GrainAmount: -0.2}, {GrainSize: 1.1}, {Clarity: -1.1}, {VignetteFeather: math.NaN()},
@@ -273,6 +278,7 @@ func (c *countingRenderer) Render(dst *image.RGBA) {
 // to one; otherwise each block across a band's edge would render both
 // bands again, column after column.
 func TestJPEGBandsFollowTheEncodersBlocks(t *testing.T) {
+	t.Parallel()
 	var b bytes.Buffer
 	if err := jpeg.Encode(&b, uniform(256, 100, [3]uint8{1, 2, 3}), nil); err != nil {
 		t.Fatal(err)

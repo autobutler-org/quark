@@ -74,6 +74,7 @@ func isRedder(t *testing.T, img image.Image, x, y int) bool {
 // The half of #1798 that must keep working: a JPEG decoder ignores the
 // orientation tag, so the thumbnail pipeline has to apply it.
 func TestOrientDecodedImageAppliesExifOrientation(t *testing.T) {
+	t.Parallel()
 	data := exifOrientedJPEG(t, 6)
 	rs := bytes.NewReader(data)
 	decoded, err := jpeg.Decode(rs)
@@ -113,6 +114,7 @@ func (s *seekCounter) Seek(offset int64, whence int) (int64, error) {
 // the tag must not even be read — an assertion a fabricated JPEG fixture can
 // carry, where comparing pixels could not.
 func TestOrientDecodedImageSkipsFormatsTheDecoderAlreadyOriented(t *testing.T) {
+	t.Parallel()
 	data := exifOrientedJPEG(t, 6)
 	src := &seekCounter{Reader: bytes.NewReader(data)}
 	if _, err := jpeg.Decode(src); err != nil {
@@ -131,6 +133,7 @@ func TestOrientDecodedImageSkipsFormatsTheDecoderAlreadyOriented(t *testing.T) {
 // The whole VFS thumbnail path, end to end: a portrait source has to come out
 // of the pipeline portrait.
 func TestGenerateThumbnailFromReaderRespectsExifOrientation(t *testing.T) {
+	t.Parallel()
 	data := exifOrientedJPEG(t, 6)
 
 	result, err := GenerateThumbnailFromReader(bytes.NewReader(data), ".jpg", 10, 20)
@@ -197,6 +200,7 @@ func maxChannelDiff(t *testing.T, a, b image.Image) int {
 // transparent band, which is what rotating after the crop would hit on
 // every thumbnail.
 func TestOrientationTransformsHandleSubImages(t *testing.T) {
+	t.Parallel()
 	sub := gradientImage(40, 20).SubImage(image.Rect(10, 3, 30, 17))
 	for orientation := 1; orientation <= 8; orientation++ {
 		got := applyExifOrientation(sub, orientation)
@@ -216,6 +220,7 @@ func TestOrientationTransformsHandleSubImages(t *testing.T) {
 // old order did. The sizes keep both crops' margins even, so neither order
 // rounds its center differently.
 func TestUprightThumbnailMatchesRotatingFirst(t *testing.T) {
+	t.Parallel()
 	src := gradientImage(256, 128)
 	for orientation := 1; orientation <= 8; orientation++ {
 		for _, size := range [][2]uint{{32, 32}, {32, 16}, {16, 32}} {
@@ -262,6 +267,7 @@ func TestUprightThumbnailDoesNotCopyTheSource(t *testing.T) {
 // The hash is of the upright image, and every stored hash was taken that way,
 // so hashing the source in place must give exactly the same bits.
 func TestUprightDHashMatchesRotatedImage(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{97, 61}, {61, 97}, {5, 3}, {9, 40}} {
 		src := gradientImage(size[0], size[1])
 		for orientation := 1; orientation <= 8; orientation++ {
@@ -277,6 +283,7 @@ func TestUprightDHashMatchesRotatedImage(t *testing.T) {
 // TestReadExifFacts_UprightSize stores a photo's size the way it shows
 // (#4540): orientation 6 turns a 40x20 file into a 20x40 portrait.
 func TestReadExifFacts_UprightSize(t *testing.T) {
+	t.Parallel()
 	for orientation, want := range map[uint16][2]int{1: {40, 20}, 6: {20, 40}} {
 		facts, err := readExifFacts(bytes.NewReader(exifOrientedJPEG(t, orientation)), "turned.jpg")
 		if err != nil {

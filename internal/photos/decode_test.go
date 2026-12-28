@@ -50,6 +50,7 @@ func oversizePNG(t *testing.T, width, height uint32) []byte {
 const bombSide = 9000
 
 func TestDecodeImage_RefusesPixelsOverTheCap(t *testing.T) {
+	t.Parallel()
 	if bombSide*bombSide <= MaxDecodePixels {
 		t.Fatalf("fixture %d px must exceed MaxDecodePixels %d", bombSide*bombSide, MaxDecodePixels)
 	}
@@ -69,6 +70,7 @@ func TestDecodeImage_RefusesPixelsOverTheCap(t *testing.T) {
 }
 
 func TestDecodeImage_DecodesUnderTheCap(t *testing.T) {
+	t.Parallel()
 	src := image.NewGray(image.Rect(0, 0, 30, 20))
 	src.SetGray(3, 4, color.Gray{Y: 200})
 	var encoded bytes.Buffer
@@ -97,6 +99,7 @@ func TestDecodeImage_DecodesUnderTheCap(t *testing.T) {
 
 // Every way into the thumbnail pipeline checks the cap before it decodes.
 func TestThumbnailPaths_RefusePixelsOverTheCap(t *testing.T) {
+	t.Parallel()
 	data := oversizePNG(t, bombSide, bombSide)
 	path := filepath.Join(t.TempDir(), "bomb.png")
 	if err := os.WriteFile(path, data, 0o644); err != nil {

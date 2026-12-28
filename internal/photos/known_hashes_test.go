@@ -29,6 +29,7 @@ func contentHash(s string) string {
 // answer is the hashes stored for a photo the caller can read, in the order
 // asked and each once.
 func TestKnownHashes_ReturnsTheStoredOnesInTheOrderAsked(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	beach, hike, missing := contentHash("beach"), contentHash("hike"), contentHash("missing")
 	seedHashes(t, database.Queries, []hashRow{
@@ -51,6 +52,7 @@ func TestKnownHashes_ReturnsTheStoredOnesInTheOrderAsked(t *testing.T) {
 }
 
 func TestKnownHashes_NoHashesIsAnEmptyList(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	result, err := photos.KnownHashes(photos.KnownHashesParams{
 		Ctx: context.Background(), Queries: database.Queries, Access: systemAccess(t),
@@ -121,6 +123,7 @@ func TestKnownHashes_LeavesOutWhatTheCallerCannotRead(t *testing.T) {
 // A photo in the trash, or one whose file is gone, is not a copy the Quark
 // holds: a phone told otherwise could delete the only one left.
 func TestKnownHashes_LeavesOutTrashedAndMissingPhotos(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	kept, trashed, gone := contentHash("kept"), contentHash("trashed"), contentHash("gone")
 	seedHashes(t, database.Queries, []hashRow{
@@ -143,6 +146,7 @@ func TestKnownHashes_LeavesOutTrashedAndMissingPhotos(t *testing.T) {
 }
 
 func TestKnownHashes_RejectsTooManyOrMalformedHashes(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	valid := contentHash("photo")
 	tooMany := make([]string, photos.MaxKnownHashes+1)
@@ -180,6 +184,7 @@ func TestKnownHashes_RejectsTooManyOrMalformedHashes(t *testing.T) {
 // SHA-256 content hashes so KnownHashes finds both photos and videos (#4736),
 // while videos stay out of perceptual and exact duplicate photo groups.
 func TestKnownHashes_IncludesBackfilledVideosAndLiveCompanions(t *testing.T) {
+	t.Parallel()
 	clip, err := os.ReadFile(videoFixture)
 	if err != nil {
 		t.Fatal(err)
@@ -252,6 +257,7 @@ func TestKnownHashes_IncludesBackfilledVideosAndLiveCompanions(t *testing.T) {
 // video row with only a content hash (from upload) gains its kinds while
 // keeping its content hash.
 func TestBackfillHashes_MergesVideoContentHashAndKinds(t *testing.T) {
+	t.Parallel()
 	clip, err := os.ReadFile(videoFixture)
 	if err != nil {
 		t.Fatal(err)
@@ -302,6 +308,7 @@ func TestBackfillHashes_MergesVideoContentHashAndKinds(t *testing.T) {
 }
 
 func TestStoreContentHash_FiltersAndReplacesStaleMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	fsys := vfstest.NewMemVFS("files")
@@ -389,6 +396,7 @@ func TestStoreContentHash_FiltersAndReplacesStaleMetadata(t *testing.T) {
 
 // A stale trashed video row in photo_hashes is never reported as known.
 func TestKnownHashes_LeavesOutStaleTrashedVideoRow(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	trashedVid := contentHash("trashed-video")
 	seedHashes(t, database.Queries, []hashRow{

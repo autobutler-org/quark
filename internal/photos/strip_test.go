@@ -281,6 +281,7 @@ func assertNoLocation(t *testing.T, b []byte, format imagemeta.ImageFormat, name
 }
 
 func TestStripMetadata_JPEGLosesLocationAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
 	for _, bo := range []binary.ByteOrder{binary.LittleEndian, binary.BigEndian} {
 		t.Run(bo.String(), func(t *testing.T) {
 			src := fixtureJPEG(t, bo)
@@ -311,6 +312,7 @@ func TestStripMetadata_JPEGLosesLocationAndKeepsTheRest(t *testing.T) {
 }
 
 func TestStripMetadata_JPEGCameraOptionRemovesCameraDetails(t *testing.T) {
+	t.Parallel()
 	src := fixtureJPEG(t, binary.LittleEndian)
 	out := strip(t, src, photos.StripOptions{Location: true, Camera: true})
 	assertNoLocation(t, out, imagemeta.JPEG, "photo.jpg")
@@ -330,6 +332,7 @@ func TestStripMetadata_JPEGCameraOptionRemovesCameraDetails(t *testing.T) {
 }
 
 func TestStripMetadata_CameraAloneKeepsLocation(t *testing.T) {
+	t.Parallel()
 	src := fixtureJPEG(t, binary.BigEndian)
 	out := strip(t, src, photos.StripOptions{Camera: true})
 	after := exifOf(t, out, imagemeta.JPEG)
@@ -342,6 +345,7 @@ func TestStripMetadata_CameraAloneKeepsLocation(t *testing.T) {
 }
 
 func TestStripMetadata_NothingAskedIsByteIdentical(t *testing.T) {
+	t.Parallel()
 	src := fixtureJPEG(t, binary.LittleEndian)
 	result, err := photos.StripMetadata(photos.StripMetadataParams{Src: bytes.NewReader(src), Size: int64(len(src))})
 	if err != nil {
@@ -354,6 +358,7 @@ func TestStripMetadata_NothingAskedIsByteIdentical(t *testing.T) {
 }
 
 func TestStripMetadata_LeavesTheSourceUntouched(t *testing.T) {
+	t.Parallel()
 	src := fixtureJPEG(t, binary.LittleEndian)
 	stored := bytes.Clone(src)
 	strip(t, src, photos.StripOptions{Location: true, Camera: true})
@@ -363,6 +368,7 @@ func TestStripMetadata_LeavesTheSourceUntouched(t *testing.T) {
 }
 
 func TestStripMetadata_RandomAccessMatchesASequentialRead(t *testing.T) {
+	t.Parallel()
 	src := fixtureJPEG(t, binary.LittleEndian)
 	full := strip(t, src, photos.StripOptions{Location: true})
 	result, err := photos.StripMetadata(photos.StripMetadataParams{
@@ -388,6 +394,7 @@ func TestStripMetadata_RandomAccessMatchesASequentialRead(t *testing.T) {
 }
 
 func TestStripMetadata_PNG(t *testing.T) {
+	t.Parallel()
 	src := fixturePNG(t)
 	if !exifOf(t, src, imagemeta.PNG).HasGPS {
 		t.Fatal("fixture carries no GPS")
@@ -403,6 +410,7 @@ func TestStripMetadata_PNG(t *testing.T) {
 }
 
 func TestStripMetadata_PNGCompressedXMPGoesWhole(t *testing.T) {
+	t.Parallel()
 	var enc bytes.Buffer
 	if err := png.Encode(&enc, fixturePixels()); err != nil {
 		t.Fatal(err)
@@ -422,6 +430,7 @@ func TestStripMetadata_PNGCompressedXMPGoesWhole(t *testing.T) {
 }
 
 func TestStripMetadata_WebP(t *testing.T) {
+	t.Parallel()
 	src := fixtureWebP()
 	out := strip(t, src, photos.StripOptions{Location: true})
 	for _, leak := range []string{"47,36.0N", "122,19.0W", "GPSLatitude", "GPSLongitude"} {
@@ -445,6 +454,7 @@ func TestStripMetadata_WebP(t *testing.T) {
 }
 
 func TestStripMetadata_OtherFormatsAreUnsupportedAndUnchanged(t *testing.T) {
+	t.Parallel()
 	for name, src := range map[string][]byte{
 		"heic": append([]byte("\x00\x00\x00\x18ftyp"+"heic"), make([]byte, 64)...),
 		"tiff": append([]byte("II*\x00"), make([]byte, 64)...),
@@ -469,6 +479,7 @@ func TestStripMetadata_OtherFormatsAreUnsupportedAndUnchanged(t *testing.T) {
 }
 
 func TestStripMetadata_MalformedEXIFIsZeroedWhole(t *testing.T) {
+	t.Parallel()
 	// A GPS pointer past the end of the block: the block cannot be walked, so
 	// all of it goes rather than any of it staying.
 	exif := fixtureEXIF(binary.LittleEndian)
@@ -487,6 +498,7 @@ func TestStripMetadata_MalformedEXIFIsZeroedWhole(t *testing.T) {
 }
 
 func TestStripMetadata_TruncatedJPEGCannotBeStripped(t *testing.T) {
+	t.Parallel()
 	src := fixtureJPEG(t, binary.LittleEndian)[:40]
 	_, err := photos.StripMetadata(photos.StripMetadataParams{
 		Src: bytes.NewReader(src), Size: int64(len(src)), Options: photos.StripOptions{Location: true},
@@ -497,6 +509,7 @@ func TestStripMetadata_TruncatedJPEGCannotBeStripped(t *testing.T) {
 }
 
 func TestStripMetadata_MPFSecondaryImageIsStrippedToo(t *testing.T) {
+	t.Parallel()
 	primary := fixtureJPEG(t, binary.BigEndian)
 	secondary := fixtureJPEG(t, binary.LittleEndian)
 	// MP index: one IFD with MPEntry naming two images. Offsets count from

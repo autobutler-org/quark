@@ -74,6 +74,7 @@ func localTime(t *testing.T, s string) time.Time {
 // records its capture date (#2592), a write without the file keeps the date,
 // and a photo with no EXIF date is stored as read, with none.
 func TestStorePhotoHashes_RecordsTakenAt(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	store := func(relPath string, source []byte) {
@@ -117,6 +118,7 @@ func TestStorePhotoHashes_RecordsTakenAt(t *testing.T) {
 // Takeout sidecar (#4446) stays through a thumbnail's EXIF read and the
 // backfill's, while the position they read is still stored.
 func TestPinnedTakenAtOutlastsExifRereads(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	pinned := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
@@ -152,6 +154,7 @@ func TestPinnedTakenAtOutlastsExifRereads(t *testing.T) {
 // stored before #2592 is complete but undated. The backfill reads its EXIF
 // alone, leaves its hashes as they were, and reads nothing on a second run.
 func TestBackfillHashes_DatesHashedPhotosWithoutRehashing(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-PHOTOS"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
@@ -194,6 +197,7 @@ func TestBackfillHashes_DatesHashedPhotosWithoutRehashing(t *testing.T) {
 // TestListPhotos_SortByTaken: the taken sort orders by capture date, standing
 // in the modified time for a photo with none, and reports the dates it used.
 func TestListPhotos_SortByTaken(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	registry := newPhotoRegistry(t, "2019.jpg", "undated.jpg", "2023.jpg")

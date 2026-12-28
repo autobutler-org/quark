@@ -10,6 +10,7 @@ import (
 )
 
 func TestCacheKey(t *testing.T) {
+	t.Parallel()
 	mtime := time.Unix(1700000000, 5)
 	// Same inputs should produce the same key
 	key1 := CacheKey("serial1", "/photos/test.jpg", 0, SizeLg, mtime, 100)
@@ -73,6 +74,7 @@ func TestCacheKey(t *testing.T) {
 }
 
 func TestParseSize(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input    string
 		expected Size
@@ -92,6 +94,7 @@ func TestParseSize(t *testing.T) {
 }
 
 func TestDimensions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		size Size
 		w, h uint
@@ -110,6 +113,7 @@ func TestDimensions(t *testing.T) {
 }
 
 func TestETagFromModTime(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	etag := ETagFromModTime(now)
 
@@ -132,6 +136,7 @@ func TestETagFromModTime(t *testing.T) {
 }
 
 func TestContentTypeForExt(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		ext      string
 		expected string
@@ -174,6 +179,7 @@ func TestCacheDir(t *testing.T) {
 // Concurrent first requests for one thumbnail all generate it and commit the
 // same entry. Sharing one temporary path made all but one of them fail.
 func TestWriteCacheConcurrentSameEntry(t *testing.T) {
+	t.Parallel()
 	cachedPath := filepath.Join(t.TempDir(), "entry")
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 

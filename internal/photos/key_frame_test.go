@@ -92,6 +92,7 @@ func resetKeyFrame(t *testing.T, database *db.DatabaseSqlc, user int64, shared b
 // The owner's choice is what everyone sees, until a viewer picks one of
 // their own; a viewer's choice is never seen by anyone else (#4159).
 func TestKeyFrame_SharedAndOwnChoices(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	owner, viewer := keyFrameUsers(t, database)
 
@@ -127,6 +128,7 @@ func TestKeyFrame_SharedAndOwnChoices(t *testing.T) {
 // back on the camera's still; a viewer's reset keeps the still for them even
 // while the shared frame stands.
 func TestKeyFrame_Reset(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	owner, viewer := keyFrameUsers(t, database)
 
@@ -161,6 +163,7 @@ func TestKeyFrame_Reset(t *testing.T) {
 
 // The frame a thumbnail is cut from comes back as it was sent.
 func TestKeyFrame_OpenImage(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	owner, _ := keyFrameUsers(t, database)
 	saved := saveKeyFrame(t, database, owner, 0, true)
@@ -178,6 +181,7 @@ func TestKeyFrame_OpenImage(t *testing.T) {
 }
 
 func TestKeyFrame_RefusesWhatIsNotAFrame(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	owner, _ := keyFrameUsers(t, database)
 	var pngBuf bytes.Buffer

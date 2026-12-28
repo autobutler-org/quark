@@ -122,6 +122,7 @@ func adjustReadAll(t *testing.T, fsys vfs.VFS, p string) []byte {
 // save, written to disk and read back, and the preview, at full size and
 // scaled down.
 func TestVectorsOnPreviewAndSave(t *testing.T) {
+	t.Parallel()
 	vf := loadVectors(t)
 	if len(vf.Vectors) == 0 {
 		t.Fatal("no vectors")
@@ -243,6 +244,7 @@ func TestPreviewShowsWhatTheSaveWrites(t *testing.T) {
 // TestLocalContrastFollowsTheSurroundings: the same gray brightens on the
 // dark side of a photo and darkens on the bright side.
 func TestLocalContrastFollowsTheSurroundings(t *testing.T) {
+	t.Parallel()
 	const w, h = 512, 128
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
@@ -266,6 +268,7 @@ func TestLocalContrastFollowsTheSurroundings(t *testing.T) {
 }
 
 func TestToneCurveNeverFalls(t *testing.T) {
+	t.Parallel()
 	for _, adj := range []Adjustments{
 		{Shadows: -1, Blacks: 1},
 		{Highlights: 1, Whites: -1},
@@ -285,6 +288,7 @@ func TestToneCurveNeverFalls(t *testing.T) {
 // curve never falls, it goes through every point, it stays between the
 // values of the points either side of it, and it is flat past its ends.
 func TestMonotoneCurveKeepsTheShapeOfItsPoints(t *testing.T) {
+	t.Parallel()
 	pts := []CurvePoint{{0.1, 0.05}, {0.2, 0.5}, {0.3, 0.52}, {0.7, 0.55}, {0.9, 1}}
 	c := newMonotoneCurve(pts)
 	for _, p := range pts {
@@ -313,6 +317,7 @@ func TestMonotoneCurveKeepsTheShapeOfItsPoints(t *testing.T) {
 }
 
 func TestIdentityLevelsAndCurvesChangeNothing(t *testing.T) {
+	t.Parallel()
 	diag := []CurvePoint{{0, 0}, {0.5, 0.5}, {1, 1}}
 	adj := Adjustments{
 		Levels: Levels{RGB: &Level{Black: 0, White: 1, Gamma: 1}},
@@ -338,6 +343,7 @@ func TestIdentityLevelsAndCurvesChangeNothing(t *testing.T) {
 }
 
 func TestPreviewDrawsAnUnadjustedPhotoAndKeepsItsSize(t *testing.T) {
+	t.Parallel()
 	src := adjustEncodePNG(t, uniform(40, 20, [3]uint8{120, 80, 40}))
 	var out bytes.Buffer
 	res, err := PreviewAdjust(PreviewAdjustParams{Source: bytes.NewReader(src), Name: "a.png", MaxSide: 10, Dest: &out})
@@ -360,6 +366,7 @@ func TestPreviewDrawsAnUnadjustedPhotoAndKeepsItsSize(t *testing.T) {
 }
 
 func TestInvalidAdjustmentsAreRefused(t *testing.T) {
+	t.Parallel()
 	for _, adj := range []Adjustments{
 		{Shadows: 1.5}, {Tint: -2}, {Vibrance: math.NaN()},
 		{Levels: Levels{RGB: &Level{Black: 0.6, White: 0.4, Gamma: 1}}},
@@ -403,6 +410,7 @@ func seventeenPoints() []CurvePoint {
 // differently, and checks that no step jumps: the blend between two bands
 // has no seams at their centers or where magenta meets red.
 func TestColorBandsBlendSmoothlyAroundTheCircle(t *testing.T) {
+	t.Parallel()
 	adj := Adjustments{HSL: HSL{
 		Red: ColorBand{1, -1, 1}, Orange: ColorBand{-1, 1, -1}, Yellow: ColorBand{0.5, 0, 0.5},
 		Green: ColorBand{-0.5, 0.5, 0}, Aqua: ColorBand{1, 1, -1}, Blue: ColorBand{-1, -1, 1},
@@ -425,6 +433,7 @@ func TestColorBandsBlendSmoothlyAroundTheCircle(t *testing.T) {
 // TestSaveRevertsAndCopiesByteForByte: Save keeps the original for Revert,
 // whose bytes hash the same as before; Save as copy leaves the photo alone.
 func TestSaveRevertsAndCopiesByteForByte(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fsys := newFS(t)
 	var b bytes.Buffer

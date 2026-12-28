@@ -86,6 +86,7 @@ func doIndexReq(t *testing.T, engine *gin.Engine, method, path string) (int, pho
 // the pass and resumes it, and each change is announced; a member is refused
 // all three (#3556).
 func TestPhotoIndex_StatusPauseResume(t *testing.T) {
+	t.Parallel()
 	username := "member"
 	engine, deps := newIndexEngine(t, &username)
 	for _, r := range []struct{ method, path string }{
@@ -133,6 +134,7 @@ func TestPhotoIndex_StatusPauseResume(t *testing.T) {
 // TestPhotoIndex_StatusReportsThePass: what the background pass counted is
 // what the status route returns.
 func TestPhotoIndex_StatusReportsThePass(t *testing.T) {
+	t.Parallel()
 	username := "admin"
 	engine, deps := newIndexEngine(t, &username)
 	ctx := context.Background()
@@ -172,6 +174,7 @@ func TestPhotoIndex_StatusReportsThePass(t *testing.T) {
 // TestPauseResumeIndex_Idempotent: pausing twice or resuming a pass that is
 // not paused changes nothing, so a repeated tap or a retried request is safe.
 func TestPauseResumeIndex_Idempotent(t *testing.T) {
+	t.Parallel()
 	control := photos.NewIndexControl()
 	for range 2 {
 		status, err := photos.PauseIndex(photos.PauseIndexParams{Control: control})
@@ -196,6 +199,7 @@ func TestPauseResumeIndex_Idempotent(t *testing.T) {
 // TestIndexStatus_NoControl: a graph without an index control reports an
 // idle, empty index and refuses to pause what it cannot control.
 func TestIndexStatus_NoControl(t *testing.T) {
+	t.Parallel()
 	status, err := photos.IndexStatus(photos.IndexStatusParams{})
 	if err != nil {
 		t.Fatal(err)
@@ -248,6 +252,7 @@ func hashRows(t *testing.T, q db.Querier) map[string]db.ListNearDuplicatesRow {
 // (#1666). The backfill hashes them, leaves complete rows alone, and does
 // nothing on a second run.
 func TestBackfillHashes(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-PHOTOS"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
@@ -324,6 +329,7 @@ func TestBackfillHashes(t *testing.T) {
 // TestBackfillHashesKeepsADHashItCannotDecode: a photo only a client could
 // render keeps the dHash it sent and gains a content hash.
 func TestBackfillHashesKeepsADHashItCannotDecode(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-PHOTOS"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
@@ -353,6 +359,7 @@ func TestBackfillHashesKeepsADHashItCannotDecode(t *testing.T) {
 // ListDuplicates and the access checks spell the path, and a trashed photo
 // gets none.
 func TestStorePhotoHashes_SkipsTrashAndCanonicalizes(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	for _, p := range []string{"/trip//a.jpg", ".trash/x/a.jpg"} {
 		if _, err := photos.StorePhotoHashes(photos.StorePhotoHashesParams{
@@ -416,6 +423,7 @@ func indexStatus(t *testing.T, control *photos.IndexControl) photos.IndexStatusR
 // no photo and holds no IO slot, so foreground requests get every one, and on
 // resume it carries on and finishes the library (#3556).
 func TestBackfillHashes_PausesBetweenFilesAndYieldsItsSlot(t *testing.T) {
+	t.Parallel()
 	params := backfillLibrary(t, map[string][]byte{
 		"a.jpg": photoJPEG(t, 1), "b.jpg": photoJPEG(t, 2), "c.jpg": photoJPEG(t, 3),
 	})
@@ -496,6 +504,7 @@ func TestBackfillHashes_PausesBetweenFilesAndYieldsItsSlot(t *testing.T) {
 // TestBackfillHashes_PausedPassStopsOnCancel: a pass paused at shutdown
 // returns instead of waiting forever for a resume.
 func TestBackfillHashes_PausedPassStopsOnCancel(t *testing.T) {
+	t.Parallel()
 	params := backfillLibrary(t, map[string][]byte{"a.jpg": photoJPEG(t, 1)})
 	ctx, cancel := context.WithCancel(context.Background())
 	params.Ctx = ctx
@@ -527,6 +536,7 @@ func TestBackfillHashes_PausedPassStopsOnCancel(t *testing.T) {
 // counted as failed and listed with its reason, rather than counted hashed
 // while its row stays incomplete (#3556).
 func TestBackfillHashes_ListsFailuresByReason(t *testing.T) {
+	t.Parallel()
 	params := backfillLibrary(t, map[string][]byte{
 		"good.jpg":   photoJPEG(t, 1),
 		"broken.jpg": []byte("not a jpeg"),
@@ -552,6 +562,7 @@ func TestBackfillHashes_ListsFailuresByReason(t *testing.T) {
 // its finish, and pause and resume announce themselves, so an open status
 // view fetches the status again.
 func TestBackfillHashes_PublishesIndexEvents(t *testing.T) {
+	t.Parallel()
 	params := backfillLibrary(t, map[string][]byte{"a.jpg": photoJPEG(t, 1)})
 	bus := eventbus.New()
 	events, unsubscribe := bus.Subscribe("test")
@@ -585,6 +596,7 @@ func TestBackfillHashes_PublishesIndexEvents(t *testing.T) {
 // lists, hashed already or not, reaches Warm once the pass is done; nothing
 // in the trash does.
 func TestBackfillHashes_HandsEveryLibraryPhotoToWarm(t *testing.T) {
+	t.Parallel()
 	params := backfillLibrary(t, map[string][]byte{
 		"a.jpg": photoJPEG(t, 1), "Camera/b.jpg": photoJPEG(t, 2), ".trash/1-c/c.jpg": photoJPEG(t, 3),
 	})

@@ -16,6 +16,7 @@ const lastOwnerRaceRounds = 100
 // Exactly one may leave, the other is refused with ErrLastOwner, and the
 // channel keeps a holder (#3171).
 func TestLastOwnerGuard_HoldsUnderConcurrentRequests(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	channel := f.create(t, "bob", "design")
 	if err := f.set(t, "bob", channel.ID, f.users["dave"], 0, chat.PresetMember); err != nil {

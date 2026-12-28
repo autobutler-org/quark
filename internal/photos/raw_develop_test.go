@@ -31,6 +31,7 @@ func mustLocalVFS(t *testing.T, dir string) *vfstest.LocalVFS {
 }
 
 func TestRawDevelopRecipe_ValidateAndIdentity(t *testing.T) {
+	t.Parallel()
 	if !(RawDevelopRecipe{}).IsIdentity() {
 		t.Fatal("zero recipe should be identity")
 	}
@@ -78,6 +79,7 @@ func TestRawDevelopRecipe_ValidateAndIdentity(t *testing.T) {
 }
 
 func TestRawRecipeMultipliers_LuminanceNormalized(t *testing.T) {
+	t.Parallel()
 	for _, recipe := range []RawDevelopRecipe{
 		{},
 		{Warmth: 1.0},
@@ -105,6 +107,7 @@ func TestRawRecipeMultipliers_LuminanceNormalized(t *testing.T) {
 }
 
 func TestApplyRawDevelopPixel_ExposureWarmthHighlights(t *testing.T) {
+	t.Parallel()
 	// Identity preserves exact linear-to-sRGB mapping.
 	id := PrepareRawDevelopMath(RawDevelopRecipe{})
 	r0, g0, b0 := ApplyRawDevelopPixel(0.18, 0.18, 0.18, id)
@@ -164,6 +167,7 @@ func TestApplyRawDevelopPixel_ExposureWarmthHighlights(t *testing.T) {
 }
 
 func TestComputeAutoRawRecipe_Deterministic(t *testing.T) {
+	t.Parallel()
 	// Underexposed neutral image -> positive exposure, ~0 warmth, 0 highlights.
 	var darkStats RawDevelopStats
 	for range 1000 {
@@ -214,6 +218,7 @@ func TestComputeAutoRawRecipe_Deterministic(t *testing.T) {
 }
 
 func TestRawSensorArgs(t *testing.T) {
+	t.Parallel()
 	emuPreview := rawSensorArgs("dcraw_emu", "/tmp/a.nef", rawSensorDecodeOptions{
 		HalfSize:          true,
 		AutoWB:            false,
@@ -240,6 +245,7 @@ func TestRawSensorArgs(t *testing.T) {
 }
 
 func TestPPMStream_16BitAndBudget(t *testing.T) {
+	t.Parallel()
 	// Valid 2×1 16-bit big-endian PPM with a header comment.
 	var buf bytes.Buffer
 	buf.WriteString("P6\n# synthetic linear sensor\n2 1\n65535\n")
@@ -418,6 +424,7 @@ func TestDevelopRaw_SensorStreamPreviewAutoExportAndBudget(t *testing.T) {
 }
 
 func TestEditStore_RawDevelopRecipe(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	fsys := mustLocalVFS(t, dir)
 	ctx := context.Background()

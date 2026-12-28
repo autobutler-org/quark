@@ -37,6 +37,7 @@ func TestConnectToDatabaseOpensWhatTheEnvironmentNames(t *testing.T) {
 // transaction while keeping settings and account request history, issues a new
 // install id, and leaves the open pool usable.
 func TestResetDatabaseOnPostgres(t *testing.T) {
+	t.Parallel()
 	databaseURL := dbtest.PostgresURL(t)
 	database := connectToPostgres(t, databaseURL)
 	ctx := context.Background()

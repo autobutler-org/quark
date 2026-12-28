@@ -16,6 +16,7 @@ import (
 // Preparing every generated statement against a real migrated PostgreSQL schema
 // proves PostgreSQL accepts every query's syntax, types, and functions.
 func TestEveryGeneratedQueryPrepares(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.sql.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no generated query files found: %v", err)
@@ -41,6 +42,7 @@ func TestEveryGeneratedQueryPrepares(t *testing.T) {
 
 // The check above is only worth having if it can fail on statements PostgreSQL rejects.
 func TestPrepareAllReportsARejectedStatement(t *testing.T) {
+	t.Parallel()
 	source := "const good = `-- name: Good :one\nSELECT install_id FROM install WHERE id = $1\n`\n" +
 		"const mistyped = `-- name: Mistyped :many\nSELECT id FROM jobs WHERE status = 1\n`\n" +
 		"const noColumn = `-- name: NoColumn :one\nSELECT no_such_column FROM install\n`\n"
@@ -51,6 +53,7 @@ func TestPrepareAllReportsARejectedStatement(t *testing.T) {
 }
 
 func TestNewInstallID(t *testing.T) {
+	t.Parallel()
 	first, second := db.NewInstallID(), db.NewInstallID()
 	if raw, err := hex.DecodeString(first); err != nil || len(raw) != 16 || first == second {
 		t.Fatalf("NewInstallID() = %q then %q, want two different ids of 32 hex digits", first, second)
@@ -59,6 +62,7 @@ func TestNewInstallID(t *testing.T) {
 
 // The down migrations leave nothing behind, and the schema comes back after.
 func TestPostgresMigrationsRunDownAndUpAgain(t *testing.T) {
+	t.Parallel()
 	conn, err := sql.Open("pgx", dbtest.PostgresURL(t))
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +108,7 @@ func TestPostgresMigrationsRunDownAndUpAgain(t *testing.T) {
 // indexes backing music search (066_music_search) and trigram filename search
 // (067_file_index_trgm).
 func TestPostgresSearchIndexesPresent(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	for _, index := range []string{"idx_music_tracks_search_vector", "idx_file_index_search_name_trgm"} {
 		var count int
@@ -121,6 +126,7 @@ func TestPostgresSearchIndexesPresent(t *testing.T) {
 // The SQL helper functions defined in migrations: forms the queries use and
 // refusals for unsupported forms.
 func TestSQLHelperFunctions(t *testing.T) {
+	t.Parallel()
 	conn := dbtest.NewDB(t).Db
 
 	var ago, now time.Time

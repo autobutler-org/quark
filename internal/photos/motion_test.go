@@ -128,6 +128,7 @@ func samsungTrailer(still, clip []byte) []byte {
 // TestFindMotionVideo: each layout a phone writes is found, exactly where the
 // video's bytes are, and a photo without a video is left a plain still.
 func TestFindMotionVideo(t *testing.T) {
+	t.Parallel()
 	clip := motionClip(t)
 	still := photoJPEG(t, 1)
 	stripped := microVideoJPEG(still, clip)
@@ -182,6 +183,7 @@ func TestFindMotionVideo(t *testing.T) {
 // badges it and no plain still, its metadata describes the video, and the
 // video opens as the exact bytes the phone embedded (#3502).
 func TestMotionPhoto_RecordedBadgedAndPlayed(t *testing.T) {
+	t.Parallel()
 	clip := motionClip(t)
 	motion := microVideoJPEG(photoJPEG(t, 1), clip)
 	stripped := microVideoJPEG(photoJPEG(t, 2), clip)
@@ -301,6 +303,7 @@ func TestMotionPhoto_RecordedBadgedAndPlayed(t *testing.T) {
 // bytes and honors a Range, and a plain still or a photo whose video was
 // removed answers 404 while its metadata still loads (#3502).
 func TestMotionVideo_MetadataAndRangedPlayback(t *testing.T) {
+	t.Parallel()
 	clip, err := os.ReadFile("../videos/testdata/h264-gop12.mp4")
 	if err != nil {
 		t.Fatal(err)
@@ -403,6 +406,7 @@ func readFile(t *testing.T, mem *vfstest.MemVFS, p string) string {
 // in the chosen folder under its own name, a second export is numbered rather
 // than replacing the first, and the photo and its clip are untouched.
 func TestExportClip_CopiesTheClipIntoTheFolder(t *testing.T) {
+	t.Parallel()
 	engine, mem := newPhotosEngineWithNS(t)
 	ctx := context.Background()
 	seedFile(t, mem, "/camera/IMG_1.HEIC", "still")
@@ -440,6 +444,7 @@ func TestExportClip_CopiesTheClipIntoTheFolder(t *testing.T) {
 }
 
 func TestExportClip_Refusals(t *testing.T) {
+	t.Parallel()
 	engine, mem := newPhotosEngineWithNS(t)
 	ctx := context.Background()
 	seedFile(t, mem, "/camera/IMG_1.HEIC", "still")
@@ -475,6 +480,7 @@ func TestExportClip_Refusals(t *testing.T) {
 // bytes. A photo with neither a sidecar nor an embedded video, or whose
 // embedded video is gone, has no clip (#4520).
 func TestExportClip_MotionPhoto(t *testing.T) {
+	t.Parallel()
 	clip := motionClip(t)
 	stripped := microVideoJPEG(photoJPEG(t, 2), clip)
 	stripped = stripped[:len(stripped)-len(clip)]
@@ -549,6 +555,7 @@ func TestExportClip_MotionPhoto(t *testing.T) {
 // falls back to the video embedded in the photo. A plain photo with only an
 // unreadable sidecar still reports ErrNoClip.
 func TestExportClip_UnreadableSidecarFallsBackToEmbedded(t *testing.T) {
+	t.Parallel()
 	embeddedClip := motionClip(t)
 	sidecarBytes := []byte("unreadable-sidecar-video")
 	libraryPhotos := map[string][]byte{

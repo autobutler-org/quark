@@ -22,6 +22,7 @@ const setupRacers = 4
 // may succeed, every other one is told setup is already complete, and the
 // database holds one user, who is admin (#3647).
 func TestSetup_OnlyOneFoundingAdminUnderConcurrentRequests(t *testing.T) {
+	t.Parallel()
 	for round := range setupRaceRounds {
 		t.Run(fmt.Sprint(round), func(t *testing.T) {
 			database := dbtest.NewDB(t)

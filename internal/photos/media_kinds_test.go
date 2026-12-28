@@ -124,6 +124,7 @@ func probeFrameRate(t *testing.T, path string) float64 {
 // TestMediaKinds covers each rule of the matcher with a real file's headers,
 // and the near misses each rule has to leave alone (#4178).
 func TestMediaKinds(t *testing.T) {
+	t.Parallel()
 	const (
 		video  = photos.MediaKindVideo
 		live   = photos.MediaKindLive
@@ -180,6 +181,7 @@ func TestMediaKinds(t *testing.T) {
 // TestParseMediaKind: every name the API documents parses, the empty name
 // filters nothing, and anything else is refused.
 func TestParseMediaKind(t *testing.T) {
+	t.Parallel()
 	for _, k := range photos.MediaKindNames {
 		if got, ok := photos.ParseMediaKind(k.Name); !ok || got != k.Kind {
 			t.Errorf("ParseMediaKind(%q) = %b, %v", k.Name, got, ok)
@@ -197,6 +199,7 @@ func TestParseMediaKind(t *testing.T) {
 // headers once and stores its kinds, a video on a row of its own, and a view
 // is then a filter over what was stored (#4178).
 func TestMediaKinds_StoredListedAndCounted(t *testing.T) {
+	t.Parallel()
 	slow, err := os.ReadFile(slowMotionFixture)
 	if err != nil {
 		t.Fatal(err)
@@ -298,6 +301,7 @@ func TestMediaKinds_StoredListedAndCounted(t *testing.T) {
 // size beside its media kinds (#4540). A row whose kinds were read
 // before sizes were stored is read once more for its size, and not rehashed.
 func TestBackfillHashes_StoresUprightSizes(t *testing.T) {
+	t.Parallel()
 	clip, err := os.ReadFile(videoFixture)
 	if err != nil {
 		t.Fatal(err)
@@ -355,6 +359,7 @@ func TestBackfillHashes_StoresUprightSizes(t *testing.T) {
 // GET /photos?kind= lists one kind, videos included without includeVideos,
 // and an unknown kind is a 400 (#4178).
 func TestMediaKinds_Routes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	reg, mem := testkit.NewMemRegistry(t)
 	for _, name := range []string{"beach.jpg", "Screenshot_1.png", "DCIM/Screenshots/IMG_2.jpg", "DSC_3.NEF", "clip.mp4"} {

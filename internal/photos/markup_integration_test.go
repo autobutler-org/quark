@@ -539,6 +539,7 @@ func TestMarkupSignature_PlacedSavesAndReverts(t *testing.T) {
 }
 
 func TestMarkupSignature_FileIsHidden(t *testing.T) {
+	t.Parallel()
 	if !storageutil.IsInternalName(storageutil.PhotoSignatureFileName) {
 		t.Fatal("the signature file would show in listings")
 	}

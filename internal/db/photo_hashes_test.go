@@ -14,6 +14,7 @@ import (
 // reading the whole table, and finds a photo by its current hash as well as one
 // by its hash from before an edit (#5805).
 func TestListPhotosByContentHashes(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	database := dbtest.NewDB(t)
 

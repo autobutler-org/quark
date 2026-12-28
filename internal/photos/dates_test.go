@@ -104,6 +104,7 @@ func takenDate(t *testing.T, q db.Querier, p string) (time.Time, bool) {
 // the files stay byte for byte the same, Undo puts every date back, and
 // Revert to original shows the camera's date again (#4174).
 func TestAdjustDates_ShiftKeepsGapsAndRevertBringsBackTheCamera(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	start := time.Date(2024, 5, 14, 13, 0, 0, 0, time.UTC)
 	files := map[string][]byte{}
@@ -186,6 +187,7 @@ func TestAdjustDates_ShiftKeepsGapsAndRevertBringsBackTheCamera(t *testing.T) {
 // order a second apart; zone keeps the moment and changes the zone; a photo
 // with no date is skipped by a shift.
 func TestAdjustDates_SetZoneAndNoDate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, _, database := dateLibrary(t, map[string][]byte{
 		"a.jpg":     offsetExifJPEG(t, 1, "2024:05:14 14:02:00", "+02:00"),
@@ -234,6 +236,7 @@ func TestAdjustDates_SetZoneAndNoDate(t *testing.T) {
 // TestAdjustDates_RejectsBadRequests: what can never succeed is
 // ErrInvalidDateRequest and changes nothing.
 func TestAdjustDates_RejectsBadRequests(t *testing.T) {
+	t.Parallel()
 	registry, _, database := dateLibrary(t, map[string][]byte{"a.jpg": photoJPEG(t, 1)})
 	one := []photos.PhotoRef{{RelPath: "a.jpg"}}
 	tooMany := make([]photos.PhotoRef, photos.MaxDatePhotos+1)
@@ -261,6 +264,7 @@ func TestAdjustDates_RejectsBadRequests(t *testing.T) {
 // TestDecodeExif_ReadsOffsetTimeOriginal: the zone a phone records beside the
 // date is kept, so the info panel can show the photo's own clock (#4174).
 func TestDecodeExif_ReadsOffsetTimeOriginal(t *testing.T) {
+	t.Parallel()
 	data, err := photos.DecodeExif(bytes.NewReader(offsetExifJPEG(t, 1, "2024:05:14 14:02:00", "-04:30")), photos.ImageFormatFromPath("a.jpg"))
 	if err != nil || data == nil || data.DateTaken == nil || data.DateTakenOffset == nil {
 		t.Fatalf("DecodeExif = %+v, %v", data, err)
@@ -272,6 +276,7 @@ func TestDecodeExif_ReadsOffsetTimeOriginal(t *testing.T) {
 
 // TestParseOffset reads the offsets EXIF writes and refuses the rest.
 func TestParseOffset(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]*int{
 		"+02:00": ptr(120), "-04:30": ptr(-270), "+0545": ptr(345), "Z": ptr(0), "+14:00": ptr(840),
 		"+15:00": nil, "02:00": nil, "+2": nil, "+02:61": nil, "": nil, "   ": nil,
@@ -289,6 +294,7 @@ func ptr(v int) *int { return &v }
 // pinned (#4446) is the one a shift moves, not the camera's, and Revert
 // brings the pinned date back.
 func TestAdjustDates_ShiftStartsFromATakeoutDate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, _, database := dateLibrary(t, map[string][]byte{
 		"t.jpg": offsetExifJPEG(t, 1, "2024:05:14 14:02:00", "+00:00"),
@@ -322,6 +328,7 @@ func TestAdjustDates_ShiftStartsFromATakeoutDate(t *testing.T) {
 // sit on one photo_edits row: reverting either keeps the other (#4174,
 // #4175).
 func TestDateAndLocationEditsShareARow(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry, _, database := dateLibrary(t, map[string][]byte{
 		"a.jpg": offsetExifJPEG(t, 1, "2024:05:14 14:02:00", "+00:00"),

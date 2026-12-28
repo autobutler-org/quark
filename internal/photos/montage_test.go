@@ -226,6 +226,7 @@ func (r rotations) GetPhotoRotation(_ context.Context, arg db.GetPhotoRotationPa
 // A tile shows the part of the photo the crop names, in the photo as the
 // library shows it: after the user's rotation.
 func TestRenderCollage_CropAndRotation(t *testing.T) {
+	t.Parallel()
 	files := map[string][]byte{
 		"halves.jpg": halvesJPEG(t, 200, 100, red, blue),
 		"turned.jpg": halvesJPEG(t, 200, 100, red, blue),
@@ -257,6 +258,7 @@ func TestRenderCollage_CropAndRotation(t *testing.T) {
 // A photo the Quark cannot decode leaves its tile empty and is named; the
 // rest of the collage is still made. A second collage takes a new name.
 func TestRenderCollage_SkipsUndecodableAndNumbersNames(t *testing.T) {
+	t.Parallel()
 	files := map[string][]byte{"a.jpg": solidJPEG(t, 64, 64, red), "b.heic": []byte("not decodable here")}
 	registry, fsys := montageFS(t, files)
 	params := RenderCollageParams{
@@ -322,6 +324,7 @@ func TestRenderCollage_RefusesOutOfRange(t *testing.T) {
 // The ticket's acceptance criterion: a ten-photo GIF plays the photos in
 // the chosen order at the chosen speed.
 func TestRenderAnimation_TenPhotosInOrder(t *testing.T) {
+	t.Parallel()
 	files := map[string][]byte{}
 	var sources []MontageSource
 	var colors []color.RGBA
@@ -384,6 +387,7 @@ func nearAverage(img image.Image, want color.RGBA) bool {
 // Bounce plays forward and back without repeating the ends; a photo the
 // Quark cannot decode is left out, and too few left is an error.
 func TestRenderAnimation_BounceAndSkip(t *testing.T) {
+	t.Parallel()
 	files := map[string][]byte{
 		"a.jpg": solidJPEG(t, 40, 40, red), "b.jpg": solidJPEG(t, 40, 40, green),
 		"c.jpg": solidJPEG(t, 40, 40, blue), "d.heic": []byte("heic"),
@@ -455,6 +459,7 @@ func (v *conflictOnceVFS) Write(ctx context.Context, p string, r io.Reader, opts
 }
 
 func TestMontageDestWrite_ConflictRetriesWithFreshEncode(t *testing.T) {
+	t.Parallel()
 	_, mem := montageFS(t, map[string][]byte{"a collage.jpg": []byte("existing")})
 	fsys := &conflictOnceVFS{VFS: mem}
 	dest := montageDest{
@@ -488,6 +493,7 @@ func TestMontageDestWrite_ConflictRetriesWithFreshEncode(t *testing.T) {
 }
 
 func TestCollageTileRect_NarrowTileWideBorder(t *testing.T) {
+	t.Parallel()
 	third := 1.0 / 3.0
 	if r := collageTileRect(NormRect{0, 0, third, third}, 400, 400, 150); !r.Empty() {
 		t.Errorf("3x3 tile at 400x400 with 150px border = %v, want empty", r)
@@ -498,6 +504,7 @@ func TestCollageTileRect_NarrowTileWideBorder(t *testing.T) {
 }
 
 func TestOpenMontagePhoto_RawUsesDecodeRawAndPreservesOrientation(t *testing.T) {
+	t.Parallel()
 	preview := tinyJPEG(t, 40, 20)
 	raw := newTIFFFile(binary.LittleEndian, "II*\x00")
 	off := raw.put(preview)

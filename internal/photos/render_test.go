@@ -152,6 +152,7 @@ func render(t *testing.T, src []byte, params photos.RenderParams) ([]byte, photo
 // and in a PNG, and every one of them leaves the photo upright with no maker
 // note.
 func TestRenderMetadataPolicies(t *testing.T) {
+	t.Parallel()
 	src := withExif(landscapeJPEG(t, 40, 20), cameraExifBlock(1))
 	for _, format := range []photos.RenderFormat{photos.RenderJPEG, photos.RenderPNG} {
 		metaFormat := imagemeta.JPEG
@@ -199,6 +200,7 @@ func TestRenderMetadataPolicies(t *testing.T) {
 // viewer comes out upside down from how it is stored, at the asked long edge,
 // with its orientation reset.
 func TestRenderTurnsAndScales(t *testing.T) {
+	t.Parallel()
 	src := withExif(landscapeJPEG(t, 400, 200), cameraExifBlock(6))
 	out, result := render(t, src, photos.RenderParams{
 		Format: photos.RenderJPEG, LongEdge: 100, Metadata: photos.MetadataKeepAll,
@@ -226,6 +228,7 @@ func TestRenderTurnsAndScales(t *testing.T) {
 
 // A render never upscales: a long edge over the photo's keeps its size.
 func TestRenderNeverUpscales(t *testing.T) {
+	t.Parallel()
 	_, result := render(t, landscapeJPEG(t, 40, 20), photos.RenderParams{Format: photos.RenderJPEG, LongEdge: 2048})
 	if result.Width != 40 || result.Height != 20 {
 		t.Fatalf("rendered %d × %d, want 40 × 20", result.Width, result.Height)
@@ -235,6 +238,7 @@ func TestRenderNeverUpscales(t *testing.T) {
 // PNG is lossless: an 8-bit source at its own size comes back pixel for
 // pixel, transparency and all.
 func TestRenderPNGIsLossless(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(1, 2))
 	src := image.NewNRGBA(image.Rect(0, 0, 37, 23))
 	for i := range src.Pix {
@@ -260,6 +264,7 @@ func TestRenderPNGIsLossless(t *testing.T) {
 
 // A transparent PNG exported to JPEG lies on white, not black.
 func TestRenderJPEGFlattensOntoWhite(t *testing.T) {
+	t.Parallel()
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 16, 16))); err != nil {
 		t.Fatal(err)
@@ -276,6 +281,7 @@ func TestRenderJPEGFlattensOntoWhite(t *testing.T) {
 
 // A file that is not an image fails before a byte is written.
 func TestRenderRefusesWhatItCannotDecode(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	_, err := photos.Render(photos.RenderParams{
 		Src: bytes.NewReader([]byte("not an image")), Format: photos.RenderJPEG, Dst: &out,
@@ -287,6 +293,7 @@ func TestRenderRefusesWhatItCannotDecode(t *testing.T) {
 
 // RewriteExif drops a location and refuses a block that is not TIFF.
 func TestRewriteExif(t *testing.T) {
+	t.Parallel()
 	if _, err := photos.RewriteExif(photos.RewriteExifParams{Exif: []byte("nonsense"), Policy: photos.MetadataKeepAll}); err == nil {
 		t.Error("rewrote a block that is not TIFF")
 	}
@@ -339,6 +346,7 @@ func makerNoteOnlyExifSubIFD() []byte {
 // so RewriteExif returns nil and Render emits no APP1 or eXIf segment; a
 // sub-IFD emptied by tag dropping emits no dangling pointer.
 func TestRewriteExifEmptyIFDs(t *testing.T) {
+	t.Parallel()
 	gpsOnly := gpsOnlyExifBlock()
 	rewritten, err := photos.RewriteExif(photos.RewriteExifParams{
 		Exif: gpsOnly, Policy: photos.MetadataRemoveLocation, Width: 40, Height: 20,
@@ -386,6 +394,7 @@ func TestRewriteExifEmptyIFDs(t *testing.T) {
 // High-aspect-ratio panoramas keep at least 1 pixel on the short side when
 // scaled down to a small long edge.
 func TestRenderHighAspectRatio(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		w, h int

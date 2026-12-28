@@ -25,6 +25,7 @@ import (
 // TestGetMetadata_Projection: GET /photos/metadata says a panorama is one,
 // and leaves projection out for a flat photo (#4192).
 func TestGetMetadata_Projection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	reg, mem := testkit.NewMemRegistry(t)
 	for name, size := range map[string]image.Rectangle{
@@ -85,6 +86,7 @@ func gpanoAttrs(attrs string) string {
 }
 
 func TestDetectProjection_FromXMP(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		data   []byte
@@ -161,6 +163,7 @@ func TestDetectProjection_FromXMP(t *testing.T) {
 }
 
 func TestDetectProjection_OrientationTurnsATallFileWide(t *testing.T) {
+	t.Parallel()
 	// A panorama shot holding the phone sideways is stored tall and turned by
 	// its EXIF orientation.
 	tall := &photos.ExifData{Width: 20, Height: 120, Orientation: 6}
@@ -174,6 +177,7 @@ func TestDetectProjection_OrientationTurnsATallFileWide(t *testing.T) {
 }
 
 func TestDetectProjection_NilData(t *testing.T) {
+	t.Parallel()
 	if got := photos.DetectProjection(nil); got != nil {
 		t.Fatalf("got %+v, want nil", got)
 	}
@@ -185,6 +189,7 @@ func TestDetectProjection_NilData(t *testing.T) {
 // projections were read has them read without anything being re-hashed
 // (#4505).
 func TestProjection_RecordedAndListed(t *testing.T) {
+	t.Parallel()
 	sphere := withXMP(plainJPEG(t, 64, 32), gpanoAttrs(`GPano:ProjectionType="equirectangular"`))
 	params := backfillLibrary(t, map[string][]byte{
 		"trip/sphere.jpg": sphere, "trip/pano.jpg": plainJPEG(t, 120, 20), "trip/flat.jpg": photoJPEG(t, 1),

@@ -133,6 +133,7 @@ func (f fixture) general(t *testing.T) chat.Channel {
 }
 
 func TestPermsParseAndString(t *testing.T) {
+	t.Parallel()
 	for p := chat.Perms(0); p <= chat.PermsAll; p++ {
 		got, err := chat.ParsePerms(p.Names())
 		if err != nil || got != p {
@@ -166,6 +167,7 @@ func TestPermsParseAndString(t *testing.T) {
 }
 
 func TestPermsValidate(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		perms   chat.Perms
 		missing string
@@ -199,6 +201,7 @@ func TestPermsValidate(t *testing.T) {
 }
 
 func TestPresets(t *testing.T) {
+	t.Parallel()
 	if chat.PermAttachFiles != 128 {
 		t.Fatalf("PermAttachFiles = %d, want 128", chat.PermAttachFiles)
 	}
@@ -228,6 +231,7 @@ func TestPresets(t *testing.T) {
 // TestPermMentionEveryone pins mention_everyone (#4293) to bit 256, held by
 // Moderator and Owner but not Member, and needing read_messages.
 func TestPermMentionEveryone(t *testing.T) {
+	t.Parallel()
 	if chat.PermMentionEveryone != 256 {
 		t.Fatalf("PermMentionEveryone = %d, want 256", chat.PermMentionEveryone)
 	}
@@ -244,6 +248,7 @@ func TestPermMentionEveryone(t *testing.T) {
 }
 
 func TestGeneralIsSeededForEveryone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	general := f.general(t)
 	if general.Name != "general" || !general.IsDefault || general.IsPrivate || general.Kind != "channel" || general.Permissions != chat.PresetMember {
@@ -257,6 +262,7 @@ func TestGeneralIsSeededForEveryone(t *testing.T) {
 }
 
 func TestResolvePermsUnionsEveryRow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	design := f.group(t, "design", "carol", "dave")
 	mods := f.group(t, "mods", "carol")
@@ -304,6 +310,7 @@ func TestResolvePermsUnionsEveryRow(t *testing.T) {
 }
 
 func TestNonMemberGetsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	channel := f.create(t, "bob", "secret")
 	if _, ok := f.perms(t, "carol")["secret"]; ok {
@@ -334,6 +341,7 @@ func TestNonMemberGetsNothing(t *testing.T) {
 }
 
 func TestMemberWithoutManageIsForbidden(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	channel := f.create(t, "bob", "team")
 	if err := f.set(t, "bob", channel.ID, f.users["carol"], 0, chat.PresetMember); err != nil {
@@ -359,6 +367,7 @@ func TestMemberWithoutManageIsForbidden(t *testing.T) {
 }
 
 func TestEscalationIsBounded(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	channel := f.create(t, "bob", "club")
 	for name, perms := range map[string]chat.Perms{"carol": chat.PresetModerator, "dave": chat.PresetModerator} {
@@ -424,6 +433,7 @@ func TestEscalationIsBounded(t *testing.T) {
 }
 
 func TestSetMemberRefusesIncoherentSets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	channel := f.create(t, "bob", "sets")
 	if err := f.set(t, "bob", channel.ID, f.users["carol"], 0, chat.PermSendMessages); !errors.Is(err, chat.ErrInvalidPerms) {
@@ -452,6 +462,7 @@ func TestSetMemberRefusesIncoherentSets(t *testing.T) {
 }
 
 func TestNamesAndPrincipals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	channel := f.create(t, "bob", "  Plans  ")
 	if channel.Name != "Plans" {
@@ -483,6 +494,7 @@ func TestNamesAndPrincipals(t *testing.T) {
 }
 
 func TestListMembersExpandsGroupsWithAvatars(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	dataDir := t.TempDir()
 	if err := os.MkdirAll(avatarutil.Dir(dataDir), 0o755); err != nil {
@@ -536,6 +548,7 @@ func TestListMembersExpandsGroupsWithAvatars(t *testing.T) {
 }
 
 func TestChangesTellMembersBeforeAndAfter(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	events, unsub := f.bus.Subscribe("chat-test")
 	defer unsub()
@@ -601,6 +614,7 @@ func TestChangesTellMembersBeforeAndAfter(t *testing.T) {
 }
 
 func TestLastManagerCannotLeaveOrBeDemotedExceptByAnAdmin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	channel := f.create(t, "bob", "design")
 	if err := f.set(t, "bob", channel.ID, f.users["carol"], 0, chat.PresetMember); err != nil {

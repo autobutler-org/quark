@@ -46,6 +46,7 @@ func (f fixture) branchAs(t *testing.T, as string, channelID, rootID int64) chat
 // anyone who replied, toward the other count for everyone else, never an
 // account's own replies, and only past its marker, which moves forward alone.
 func TestBranchUnread(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	if err := f.set(t, "bob", room, f.users["dave"], 0, chat.PresetMember); err != nil {
@@ -134,6 +135,7 @@ func TestBranchUnread(t *testing.T) {
 // id that is no reply to it, with ErrMessageNotFound, and drops an account's
 // markers with the account (#4349).
 func TestBranchReadMarkerRefusals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	room := f.keyedRoom(t, "room")
 	if err := f.set(t, "bob", room, f.users["dave"], 0, chat.PresetMember); err != nil {

@@ -89,6 +89,7 @@ func TestWarmerGeneratesTheGridTierOfAQueuedPhoto(t *testing.T) {
 // rendered by a client, so the device never queues them; nor anything that
 // is not a photo, nor the trash. A HEIC is the device's own to render (#4202).
 func TestWarmsSkipsWhatTheDeviceDoesNotRender(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{
 		"a.jpg":                          true,
 		"Photos/B.PNG":                   true,

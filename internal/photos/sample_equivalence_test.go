@@ -92,6 +92,7 @@ func translucentPNG(t *testing.T, w, h int) []byte {
 // through Photo.Sample and through the sampler the geometry package used to
 // keep, and requires the same pixels from both.
 func TestRenderMatchesThePrivateSampler(t *testing.T) {
+	t.Parallel()
 	varied := image.NewRGBA(image.Rect(0, 0, 90, 60))
 	for y := range 60 {
 		for x := range 90 {

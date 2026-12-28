@@ -114,6 +114,7 @@ func isoHEIFMeta(items ...[]byte) []byte {
 // TestIsHDR: each gain map layout a phone or editor writes is recognized, and
 // a photo without one, or whose metadata is damaged, is not.
 func TestIsHDR(t *testing.T) {
+	t.Parallel()
 	still := photoJPEG(t, 1)
 	gainMap := photoJPEG(t, 2)
 	ultraHDRPrimary := xmpSegment(`xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0"`)
@@ -161,6 +162,7 @@ func TestIsHDR(t *testing.T) {
 // TestMetadata_HDR: the photo's metadata says HDR for a photo carrying a gain
 // map and not for a plain one, read from files in a library (#4193).
 func TestMetadata_HDR(t *testing.T) {
+	t.Parallel()
 	ultraHDR := withSecondImage(photoJPEG(t, 1),
 		afterSOI(photoJPEG(t, 2), xmpSegment(`xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0"`)))
 	params := backfillLibrary(t, map[string][]byte{

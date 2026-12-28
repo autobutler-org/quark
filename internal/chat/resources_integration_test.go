@@ -55,6 +55,7 @@ func (h harness) drainResourceEvents() []eventbus.ChatResourcesChanged {
 // validation bounds and event audience scoping, and deletes non-destructively
 // (#5537).
 func TestResource_LifecycleSignaturesAndValidation(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	roomID, room := roomWithKey(t, h)
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], viewer...), nil)
@@ -141,6 +142,7 @@ func TestResource_LifecycleSignaturesAndValidation(t *testing.T) {
 // TestResource_CapAndRemoveFreesSlot enforces the 25-resource per-channel cap
 // with 409 and verifies removing one frees a slot (#5537).
 func TestResource_CapAndRemoveFreesSlot(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 
@@ -165,6 +167,7 @@ func TestResource_CapAndRemoveFreesSlot(t *testing.T) {
 // list and PermManageChannel (alongside PermReadMessages) is required to
 // attach or remove (#5537).
 func TestResource_PermissionsAndRefusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 
@@ -223,6 +226,7 @@ func TestResource_PermissionsAndRefusals(t *testing.T) {
 // attribution and per-channel signing key enforcement, plus admin management
 // on general where everyone reads (#5537).
 func TestResource_AnonymousAndGeneralAdmin(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "admin", keysBody('a', false), nil)
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "bob", keysBody('b', false), nil)

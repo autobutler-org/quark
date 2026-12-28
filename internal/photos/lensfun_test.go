@@ -115,6 +115,7 @@ const sampleLensfunXML = `<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
 </lensdatabase>`
 
 func TestLensfunParseMatchAndInterpolate(t *testing.T) {
+	t.Parallel()
 	db, err := LoadLensfunXML(strings.NewReader(sampleLensfunXML))
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +247,7 @@ func TestLensfunParseMatchAndInterpolate(t *testing.T) {
 }
 
 func TestLensfunSourceMissingDirDegradesGracefully(t *testing.T) {
+	t.Parallel()
 	src := NewLensfunSource(filepath.Join(t.TempDir(), "missing"))
 	if src.DB() != nil {
 		t.Fatal("expected nil DB for missing dir")
@@ -256,6 +258,7 @@ func TestLensfunSourceMissingDirDegradesGracefully(t *testing.T) {
 }
 
 func TestLoadRealLensfunDir(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join("..", "..", "data", "lensfun")
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("expected committed data/lensfun directory: %v", err)

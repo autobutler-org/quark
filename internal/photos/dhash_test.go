@@ -37,6 +37,7 @@ func gradientImage(w, h int) image.Image {
 // TestDHash_SameImage verifies that hashing the same image twice yields the
 // same hash (determinism).
 func TestDHash_SameImage(t *testing.T) {
+	t.Parallel()
 	img := gradientImage(128, 128)
 	h1 := photos.DHash(img)
 	h2 := photos.DHash(img)
@@ -48,6 +49,7 @@ func TestDHash_SameImage(t *testing.T) {
 // TestDHash_UniformImage verifies that a completely uniform (one solid color)
 // image hashes to 0 — no pixel differs from its neighbor.
 func TestDHash_UniformImage(t *testing.T) {
+	t.Parallel()
 	img := solidImage(64, 64, color.RGBA{R: 128, G: 128, B: 128, A: 255})
 	h := photos.DHash(img)
 	if h != 0 {
@@ -58,6 +60,7 @@ func TestDHash_UniformImage(t *testing.T) {
 // TestDHash_DifferentImages verifies that visually different images (one dark,
 // one light solid field, one gradient) produce different hashes.
 func TestDHash_DifferentImages(t *testing.T) {
+	t.Parallel()
 	dark := solidImage(64, 64, color.Black)
 	light := solidImage(64, 64, color.White)
 	grad := gradientImage(64, 64)
@@ -81,6 +84,7 @@ func TestDHash_DifferentImages(t *testing.T) {
 
 // TestDHashHex verifies that DHashHex returns a 16-character hex string.
 func TestDHashHex(t *testing.T) {
+	t.Parallel()
 	img := gradientImage(64, 64)
 	s := photos.DHashHex(img)
 	if len(s) != 16 {
@@ -96,6 +100,7 @@ func TestDHashHex(t *testing.T) {
 
 // TestHammingDistance verifies basic properties of Hamming distance.
 func TestHammingDistance(t *testing.T) {
+	t.Parallel()
 	// Identical hashes → distance 0.
 	if d := photos.HammingDistance(0xDEADBEEF, 0xDEADBEEF); d != 0 {
 		t.Errorf("identical hashes: expected 0, got %d", d)
@@ -113,6 +118,7 @@ func TestHammingDistance(t *testing.T) {
 // TestHammingDistanceHex_RoundTrip verifies that DHashHex + HammingDistanceHex
 // is self-consistent: the same image hashes to distance 0.
 func TestHammingDistanceHex_RoundTrip(t *testing.T) {
+	t.Parallel()
 	img := gradientImage(128, 96)
 	s := photos.DHashHex(img)
 	d := photos.HammingDistanceHex(s, s)
@@ -123,6 +129,7 @@ func TestHammingDistanceHex_RoundTrip(t *testing.T) {
 
 // TestHammingDistanceHex_Invalid verifies that malformed input returns -1.
 func TestHammingDistanceHex_Invalid(t *testing.T) {
+	t.Parallel()
 	if d := photos.HammingDistanceHex("notvalid", "alsonotvalid"); d != -1 {
 		t.Errorf("invalid input: expected -1, got %d", d)
 	}

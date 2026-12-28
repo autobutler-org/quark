@@ -147,6 +147,7 @@ func TestDecodeImage_HEICRefusesPixelsOverTheCap(t *testing.T) {
 // TestDecodeImage_HEICInputIsBounded: a HEIC is held whole to be parsed, and
 // only up to maxBufferedHEICBytes, streamed or not.
 func TestDecodeImage_HEICInputIsBounded(t *testing.T) {
+	t.Parallel()
 	head := readCorpus(t, heicCorpus)[:28]
 	stream := io.MultiReader(bytes.NewReader(head), io.LimitReader(zeros{}, maxBufferedHEICBytes))
 	if _, _, err := DecodeImage(stream); !errors.Is(err, ErrImageTooLarge) {
@@ -172,6 +173,7 @@ func TestDecodeImage_HEICInputIsBounded(t *testing.T) {
 // TestDecodeImage_HEICRefusesSequences: the decoder would hold every frame of
 // an image sequence at once to return the first.
 func TestDecodeImage_HEICRefusesSequences(t *testing.T) {
+	t.Parallel()
 	data := append(readCorpus(t, heicCorpus), box("moov", make([]byte, 32))...)
 	for name, open := range streamAndSeekable(data) {
 		t.Run(name, func(t *testing.T) {

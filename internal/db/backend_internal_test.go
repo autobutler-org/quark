@@ -12,12 +12,14 @@ import (
 )
 
 func TestPostgresConnectionInfoRefusesNil(t *testing.T) {
+	t.Parallel()
 	if _, err := PostgresConnectionInfo(context.Background(), nil); err == nil {
 		t.Fatal("PostgresConnectionInfo(nil) = nil, want an error")
 	}
 }
 
 func TestValidatePostgresURL(t *testing.T) {
+	t.Parallel()
 	if err := ValidatePostgresURL("postgres://quark:secret@db.example:5432/quark?sslmode=require"); err != nil {
 		t.Errorf("ValidatePostgresURL(valid) = %v, want nil", err)
 	}
@@ -34,6 +36,7 @@ func TestValidatePostgresURL(t *testing.T) {
 }
 
 func TestMarshalStringList(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		values []string
@@ -63,6 +66,7 @@ func rewriteForTest(src io.Reader) (string, error) {
 }
 
 func TestRewriteDataOnlySQL(t *testing.T) {
+	t.Parallel()
 	// The second piece of the first row is exactly `\.` and a newline, which
 	// ends a COPY block only at the start of a line.
 	const readerSize = 64 * 1024
@@ -81,6 +85,7 @@ func TestRewriteDataOnlySQL(t *testing.T) {
 }
 
 func TestRewriteDataOnlySQL_ReportsAStreamThatEndsEarly(t *testing.T) {
+	t.Parallel()
 	const open = "COPY old.files (path) FROM stdin;\na\n"
 	if _, err := rewriteForTest(strings.NewReader(open)); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("unterminated COPY = %v, want io.ErrUnexpectedEOF", err)
@@ -95,6 +100,7 @@ func TestRewriteDataOnlySQL_ReportsAStreamThatEndsEarly(t *testing.T) {
 // acknowledged commit, and accepts every synchronous_commit that flushes the
 // local WAL.
 func TestCheckPostgresDurability(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name              string
 		versionNum        int
@@ -127,6 +133,7 @@ func TestCheckPostgresDurability(t *testing.T) {
 }
 
 func TestEscapeLike(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   string
 		want string

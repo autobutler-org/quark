@@ -19,6 +19,7 @@ import (
 // TestIsScreenshotPath: a screenshot is told by its name or its folder, the
 // clues the Screenshots collection preset uses, ignoring case.
 func TestIsScreenshotPath(t *testing.T) {
+	t.Parallel()
 	for relPath, want := range map[string]bool{
 		"Screenshot_20260101-120000.png":      true,
 		"Pictures/Screen Shot 2026-01-01.png": true,
@@ -58,6 +59,7 @@ func cleanupNames(q photos.CleanupQueue) (bursts [][]string, screenshots, videos
 // in its burst; only the videos of at least LargeVideoMinBytes are listed,
 // largest first. Nothing else is in the queue (#3500).
 func TestListCleanup_Sections(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"party/b1.jpg": "x", "party/b2.jpg": "x", "party/b3.jpg": "x",
 		"Screenshots/s1.png": "x", "Screenshots/s2.png": "x",
@@ -119,6 +121,7 @@ func TestListCleanup_Sections(t *testing.T) {
 // TestListCleanup_Empty: a library with nothing to clean up answers three
 // empty lists, never null.
 func TestListCleanup_Empty(t *testing.T) {
+	t.Parallel()
 	queue, err := photos.ListCleanup(photos.ListPhotosParams{
 		Ctx: context.Background(), Registry: twoDevices(t, map[string]string{"a.jpg": "x"}, nil),
 		Access: systemAccess(t), Queries: dbtest.NewDB(t).Queries,

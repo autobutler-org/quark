@@ -10,6 +10,7 @@ import (
 )
 
 func TestNearestNamesTheCityAPhotoWasTakenIn(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		lat, lon float64
@@ -44,6 +45,7 @@ func TestNearestNamesTheCityAPhotoWasTakenIn(t *testing.T) {
 }
 
 func TestLabelNamesTheRegionOnlyWherePeopleDo(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		place Place
@@ -63,6 +65,7 @@ func TestLabelNamesTheRegionOnlyWherePeopleDo(t *testing.T) {
 }
 
 func TestEveryPlaceInACountryNamedByRegionHasOne(t *testing.T) {
+	t.Parallel()
 	places, err := table()
 	if err != nil {
 		t.Fatalf("table: %v", err)
@@ -85,6 +88,7 @@ func TestEveryPlaceInACountryNamedByRegionHasOne(t *testing.T) {
 }
 
 func TestNearestNamesNothingFarFromAnyPlace(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		lat, lon float64
@@ -105,6 +109,7 @@ func TestNearestNamesNothingFarFromAnyPlace(t *testing.T) {
 }
 
 func TestEmbeddedTableLoads(t *testing.T) {
+	t.Parallel()
 	places, err := table()
 	if err != nil {
 		t.Fatalf("table: %v", err)
@@ -117,6 +122,7 @@ func TestEmbeddedTableLoads(t *testing.T) {
 }
 
 func TestParseRejectsAMalformedTable(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{
 		"too few fields": "48.87\t2.33\tParis\tFrance\n",
 		"bad latitude":   "north\t2.33\tParis\tÎle-de-France\tFrance\n",
@@ -138,6 +144,7 @@ func TestParseRejectsAMalformedTable(t *testing.T) {
 }
 
 func TestDistanceKm(t *testing.T) {
+	t.Parallel()
 	// Paris to London is about 344 km.
 	if km := distanceKm(48.8566, 2.3522, 51.5074, -0.1278); math.Abs(km-344) > 2 {
 		t.Errorf("distanceKm(Paris, London) = %.1f, want about 344", km)

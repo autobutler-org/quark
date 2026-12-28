@@ -17,6 +17,7 @@ import (
 // --- ParsePagination ---
 
 func TestParsePagination(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name             string
 		offsetRaw        string
@@ -44,6 +45,7 @@ func TestParsePagination(t *testing.T) {
 // --- ParseDuplicateThreshold ---
 
 func TestParseDuplicateThreshold(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		raw  string
 		want int
@@ -66,6 +68,7 @@ func TestParseDuplicateThreshold(t *testing.T) {
 // --- ParseSort / ParseOrder ---
 
 func TestParseSort(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ raw, want string }{
 		{"", "added"},
 		{"added", "added"},
@@ -81,6 +84,7 @@ func TestParseSort(t *testing.T) {
 }
 
 func TestParseOrder(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ raw, want string }{
 		{"", "desc"},
 		{"desc", "desc"},
@@ -114,6 +118,7 @@ func newPhotoRegistry(t *testing.T, paths ...string) vfs.Registry {
 }
 
 func TestListPhotos_VFS_ListsImagesOnly(t *testing.T) {
+	t.Parallel()
 	registry := newPhotoRegistry(t, "a.jpg", "sub/b.png", "notes.txt")
 
 	result, err := photos.ListPhotos(photos.ListPhotosParams{
@@ -137,6 +142,7 @@ func TestListPhotos_VFS_ListsImagesOnly(t *testing.T) {
 }
 
 func TestListPhotos_VFS_Paginates(t *testing.T) {
+	t.Parallel()
 	registry := newPhotoRegistry(t, "a.jpg", "b.jpg", "c.jpg")
 
 	page, err := photos.ListPhotos(photos.ListPhotosParams{
@@ -152,6 +158,7 @@ func TestListPhotos_VFS_Paginates(t *testing.T) {
 }
 
 func TestListPhotos_VFS_SortByName(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		order string
 		want  []string
@@ -181,6 +188,7 @@ func TestListPhotos_VFS_SortByName(t *testing.T) {
 }
 
 func TestListPhotos_VFS_OffsetBeyondTotal(t *testing.T) {
+	t.Parallel()
 	registry := newPhotoRegistry(t, "a.jpg")
 
 	page, err := photos.ListPhotos(photos.ListPhotosParams{
@@ -205,6 +213,7 @@ func newRotationDB(t *testing.T) db.Querier {
 }
 
 func TestSaveRotation_NormalizesAndDeletes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queries := newRotationDB(t)
 

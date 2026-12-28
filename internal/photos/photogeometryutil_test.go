@@ -86,6 +86,7 @@ func TestMappingMatchesTheSharedVectors(t *testing.T) {
 }
 
 func TestGeometryValidate(t *testing.T) {
+	t.Parallel()
 	square := []GeometryPoint{{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}}
 	for name, tc := range map[string]struct {
 		g  Geometry
@@ -135,6 +136,7 @@ func TestGeometryValidate(t *testing.T) {
 }
 
 func TestIsIdentity(t *testing.T) {
+	t.Parallel()
 	full := []GeometryPoint{{0, 0}, {1, 0}, {1, 1}, {0, 1}}
 	skewed := []GeometryPoint{{0.1, 0}, {1, 0}, {1, 1}, {0, 1}}
 	for name, tc := range map[string]struct {
@@ -163,6 +165,7 @@ func TestIsIdentity(t *testing.T) {
 }
 
 func TestDegenerateHomographyAndNaNSampleReturnTransparent(t *testing.T) {
+	t.Parallel()
 	m := &mapper{
 		w: 100, h: 100, r: math.Hypot(100, 100) / 2,
 		// d = x, which vanishes at the center (fx = 50) and gives 0/0 there.
@@ -358,6 +361,7 @@ func quadCamera(quad [4]GeometryPoint) func(x, y float64) (float64, float64) {
 }
 
 func TestCorrectionsStraightenAPhotographedGrid(t *testing.T) {
+	t.Parallel()
 	r := math.Hypot(gridW, gridH) / 2
 	// A barrel lens: the lens model written out in the frame's pixels.
 	barrel := func(k float64) func(x, y float64) (float64, float64) {
@@ -483,6 +487,7 @@ func TestCropToCleanLeavesNoEmptyEdge(t *testing.T) {
 }
 
 func TestVignetteBrightensTheCorners(t *testing.T) {
+	t.Parallel()
 	gray := image.NewGray(image.Rect(0, 0, 200, 100))
 	for i := range gray.Pix {
 		gray.Pix[i] = 100
@@ -510,6 +515,7 @@ func TestVignetteBrightensTheCorners(t *testing.T) {
 }
 
 func TestVignettePAProfileRestoresUniformGray(t *testing.T) {
+	t.Parallel()
 	const w, h = 150, 100
 	const base = 180.0
 	k1, k2, k3 := -0.65, 0.2, -0.05
@@ -572,6 +578,7 @@ func geometryExifJPEG(t *testing.T, img image.Image, orientation byte) []byte {
 }
 
 func TestJPEGKeepsItsEXIFAndOrientation(t *testing.T) {
+	t.Parallel()
 	// A gradient, stored on its side with EXIF orientation 6.
 	upright := image.NewRGBA(image.Rect(0, 0, 160, 120))
 	for y := range 120 {
@@ -629,6 +636,7 @@ func TestJPEGKeepsItsEXIFAndOrientation(t *testing.T) {
 }
 
 func TestPreviewDrawsTheSaveSmaller(t *testing.T) {
+	t.Parallel()
 	photo := photographGrid(t, quadCamera([4]GeometryPoint{{0.2, 0}, {0.8, 0}, {1, 1}, {0, 1}}))
 	g := Geometry{Vertical: 0.6, Distortion: 0.2}
 	full, _ := geometryRender(t, photo, "grid.jpg", g)
@@ -660,6 +668,7 @@ func TestPreviewDrawsTheSaveSmaller(t *testing.T) {
 }
 
 func TestPreviewRefusesWhatItCannotDecode(t *testing.T) {
+	t.Parallel()
 	_, err := PreviewGeometry(PreviewGeometryParams{
 		Source: strings.NewReader("\x00\x00\x00\x18ftyp\x00heic not really"), Name: "IMG.heic", Dest: &bytes.Buffer{},
 	})
@@ -705,6 +714,7 @@ func (f *saveFixture) sum(t *testing.T, rel string) [32]byte {
 }
 
 func TestGeometrySaveKeepsTheOriginalForRevert(t *testing.T) {
+	t.Parallel()
 	f := newSaveFixture(t)
 	photo := geometryExifJPEG(t, image.NewGray(image.Rect(0, 0, 64, 48)), 1)
 	f.write(t, "Trip/house.jpg", photo)
@@ -736,6 +746,7 @@ func TestGeometrySaveKeepsTheOriginalForRevert(t *testing.T) {
 }
 
 func TestSaveAsCopyLeavesTheOriginalAlone(t *testing.T) {
+	t.Parallel()
 	f := newSaveFixture(t)
 	f.write(t, "house.jpg", whiteJPEG(t, 64, 48))
 	before := f.sum(t, "house.jpg")
@@ -762,6 +773,7 @@ func TestSaveAsCopyLeavesTheOriginalAlone(t *testing.T) {
 }
 
 func TestSaveRefusesBeforeTouchingAnything(t *testing.T) {
+	t.Parallel()
 	f := newSaveFixture(t)
 	f.write(t, "IMG.heic", []byte("\x00\x00\x00\x18ftyp\x00heic"))
 	ctx := context.Background()

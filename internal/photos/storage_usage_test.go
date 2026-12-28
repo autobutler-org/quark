@@ -28,6 +28,7 @@ func sized(n int) string { return strings.Repeat("x", n) }
 // (#4189). A Live Photo's companion video is not listed, but it takes space,
 // so it counts as a video. Files Photos does not show count for nothing.
 func TestStorageUsage_TotalsPhotosAndVideosPerDrive(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t,
 		map[string]string{
 			"beach.jpg":  sized(10),
@@ -81,6 +82,7 @@ func TestStorageUsage_MemberCountsOnlyWhatTheyCanRead(t *testing.T) {
 // share, counted by who owns the folder a file sits in rather than by who can
 // read it. A folder nobody owns counts under the empty name, last.
 func TestStorageUsage_AdminSplitsByFolderOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	registry := twoDevices(t,
 		map[string]string{
@@ -142,6 +144,7 @@ func TestStorageUsage_AdminSplitsByFolderOwner(t *testing.T) {
 // TestStorageUsage_CountsTheTrashApart: what sits in the trash is reported
 // on its own, never in the photo and video totals.
 func TestStorageUsage_CountsTheTrashApart(t *testing.T) {
+	t.Parallel()
 	mount := t.TempDir()
 	svc := storageutil.NewStorageService(detector{devices: []storageutil.Device{
 		{Name: "Internal", MountPoint: mount, IsInternal: true},
@@ -179,6 +182,7 @@ func TestStorageUsage_CountsTheTrashApart(t *testing.T) {
 // TestListPhotos_SortSizeLargestFirstAndPaged: the storage view's biggest
 // items are the library sorted by size, largest first, a page at a time.
 func TestListPhotos_SortSizeLargestFirstAndPaged(t *testing.T) {
+	t.Parallel()
 	registry := twoDevices(t,
 		map[string]string{"a.jpg": sized(3), "b.mp4": sized(50), "c.png": sized(20)},
 		map[string]string{"d.jpg": sized(40)},

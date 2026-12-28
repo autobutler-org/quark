@@ -32,6 +32,7 @@ func createTestImage(t *testing.T, path string, width, height int) {
 }
 
 func TestGenerateThumbnail_Crops(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name          string
 		width, height int
@@ -64,6 +65,7 @@ func TestGenerateThumbnail_Crops(t *testing.T) {
 }
 
 func TestFlipHorizontal(t *testing.T) {
+	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
 	img.Set(1, 0, color.RGBA{0, 255, 0, 255})
@@ -83,6 +85,7 @@ func TestFlipHorizontal(t *testing.T) {
 }
 
 func TestFlipVertical(t *testing.T) {
+	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
 	img.Set(0, 1, color.RGBA{0, 255, 0, 255})
@@ -102,6 +105,7 @@ func TestFlipVertical(t *testing.T) {
 }
 
 func TestGenerateThumbnail_Errors(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		fileName string
@@ -132,6 +136,7 @@ func TestGenerateThumbnail_Errors(t *testing.T) {
 }
 
 func TestSortPhotos_ByAddedDefaultsNewestFirst(t *testing.T) {
+	t.Parallel()
 	photos := []PhotoSummary{
 		{FileName: "old.jpg", MTime: 100},
 		{FileName: "new.jpg", MTime: 300},
@@ -147,6 +152,7 @@ func TestSortPhotos_ByAddedDefaultsNewestFirst(t *testing.T) {
 }
 
 func TestSortPhotos_ByAddedAscending(t *testing.T) {
+	t.Parallel()
 	photos := []PhotoSummary{
 		{FileName: "new.jpg", MTime: 300},
 		{FileName: "old.jpg", MTime: 100},
@@ -162,6 +168,7 @@ func TestSortPhotos_ByAddedAscending(t *testing.T) {
 }
 
 func TestSortPhotos_ByNameCaseInsensitive(t *testing.T) {
+	t.Parallel()
 	photos := []PhotoSummary{
 		{FileName: "Charlie.jpg"},
 		{FileName: "alpha.jpg"},

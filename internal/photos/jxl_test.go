@@ -71,6 +71,7 @@ func oversizeJXLContainer(side uint32) []byte {
 }
 
 func TestDecodeImage_JXL(t *testing.T) {
+	t.Parallel()
 	data := readCorpus(t, jxlCorpus)
 	for name, open := range streamAndSeekable(data) {
 		t.Run(name, func(t *testing.T) {
@@ -92,6 +93,7 @@ func TestDecodeImage_JXL(t *testing.T) {
 // once: by its codestream orientation, which the decoder applies, and not
 // again by the EXIF orientation it also carries (#4653).
 func TestDecodeImage_JXLAppliesOrientationOnce(t *testing.T) {
+	t.Parallel()
 	for name, open := range streamAndSeekable(readCorpus(t, jxlRotatedCorpus)) {
 		t.Run(name, func(t *testing.T) {
 			img, err := DecodeImageUpright(open())
@@ -109,6 +111,7 @@ func TestDecodeImage_JXLAppliesOrientationOnce(t *testing.T) {
 // XL through both thumbnail paths, and the rotated one hashes as the upright
 // one does so duplicates find them.
 func TestGenerateThumbnail_JXL(t *testing.T) {
+	t.Parallel()
 	hashes := map[string]uint64{}
 	for _, path := range []string{jxlCorpus, jxlRotatedCorpus} {
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -152,6 +155,7 @@ func TestGenerateThumbnail_JXL(t *testing.T) {
 // orientation is already applied, so the EXIF orientation is not kept to apply
 // again.
 func TestDecode_JXLOrientationIsOne(t *testing.T) {
+	t.Parallel()
 	loaded, err := Decode(bytes.NewReader(readCorpus(t, jxlRotatedCorpus)), "photo.jxl")
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
@@ -168,6 +172,7 @@ func TestDecode_JXLOrientationIsOne(t *testing.T) {
 // sourceOrientation still returns 1 so the EXIF orientation is never applied
 // on top of the codestream's own orientation.
 func TestDecodeExif_JXL(t *testing.T) {
+	t.Parallel()
 	if got := ImageFormatFromPath("photo.jxl"); got != imagemeta.JXL {
 		t.Fatalf("ImageFormatFromPath(photo.jxl) = %v, want imagemeta.JXL", got)
 	}
@@ -188,6 +193,7 @@ func TestDecodeExif_JXL(t *testing.T) {
 // and container JPEG XL headers over MaxJXLDecodePixels (24 MP) are rejected
 // before pixel decoding.
 func TestDecodeImage_JXLRefusesPixelsOverTheCap(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]byte{
 		"codestream-25mp": oversizeJXLCodestream(5000),
 		"container-25mp":  oversizeJXLContainer(5000),
@@ -208,6 +214,7 @@ func TestDecodeImage_JXLRefusesPixelsOverTheCap(t *testing.T) {
 // TestDecodeImage_JXLInputIsBounded checks that both a stream and a seekable
 // ReaderAt over maxBufferedJXLBytes (64 MiB) are rejected as ErrImageTooLarge.
 func TestDecodeImage_JXLInputIsBounded(t *testing.T) {
+	t.Parallel()
 	t.Run("stream", func(t *testing.T) {
 		head := []byte(jxlContainerSignature)
 		stream := io.MultiReader(bytes.NewReader(head), io.LimitReader(zeros{}, maxBufferedJXLBytes))
@@ -239,6 +246,7 @@ func (r *jxlHugeReaderAt) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func TestDecodeImage_JXLSerializesDecodes(t *testing.T) {
+	t.Parallel()
 	if cap(jxlDecodeSem) != 1 {
 		t.Errorf("cap(jxlDecodeSem) = %d, want 1", cap(jxlDecodeSem))
 	}

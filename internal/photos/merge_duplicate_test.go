@@ -86,6 +86,7 @@ func waitFor(t *testing.T, cond func() bool) {
 // can read it, an album holding both copies holds a.jpg once, the kept copy's
 // rotation wins, and a stranger's rows go with b.jpg.
 func TestMergeDuplicateCarriesRowsOntoTheKeptCopy(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	q := database.Queries
@@ -159,6 +160,7 @@ func TestMergeDuplicateCarriesRowsOntoTheKeptCopy(t *testing.T) {
 // have favorites or albums on b.jpg, so tag ownership alone drives access
 // checks.
 func TestMergeDuplicateCarriesPhotoTags(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	q := database.Queries
@@ -213,6 +215,7 @@ func TestMergeDuplicateCarriesPhotoTags(t *testing.T) {
 // TestMergeDuplicateKeepsTheKeptRotation leaves a.jpg's own rotation in
 // place when b.jpg had another.
 func TestMergeDuplicateKeepsTheKeptRotation(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	q := database.Queries
@@ -234,6 +237,7 @@ func TestMergeDuplicateKeepsTheKeptRotation(t *testing.T) {
 // edit when it has none of its own, and keeps a.jpg's own when it does
 // (#4175).
 func TestMergeDuplicateCarriesLocationEdit(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		keptRemoved *bool
 		want        string
@@ -262,6 +266,7 @@ func TestMergeDuplicateCarriesLocationEdit(t *testing.T) {
 // TestMergeDuplicateFailureLeavesTheRows fails the trash, b.jpg's drive being
 // unplugged, and finds the rows on b.jpg as they were and none carried.
 func TestMergeDuplicateFailureLeavesTheRows(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	const gone = "USB-UNPLUGGED"
 	ctx := context.Background()
@@ -308,6 +313,7 @@ func TestMergeDuplicateFailureLeavesTheRows(t *testing.T) {
 // TestMergeDuplicateRefusesMergingACopyIntoItself refuses a.jpg into a.jpg,
 // which would trash the only copy.
 func TestMergeDuplicateRefusesMergingACopyIntoItself(t *testing.T) {
+	t.Parallel()
 	err := MergeDuplicate(MergeDuplicateParams{
 		Ctx: context.Background(), Database: dbtest.NewDB(t),
 		KeepPath: "a.jpg", DeletePath: "/a.jpg",
@@ -321,6 +327,7 @@ func TestMergeDuplicateRefusesMergingACopyIntoItself(t *testing.T) {
 // TestMergeDuplicateRefusesWhenTheKeptCopyIsGone leaves b.jpg alone when a.jpg
 // went away meanwhile: trashing b.jpg would lose the last copy.
 func TestMergeDuplicateRefusesWhenTheKeptCopyIsGone(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t, "b.jpg")
 	err := f.merge(t, dbtest.NewDB(t), 0)
 	var notFound *MergeNotFoundError

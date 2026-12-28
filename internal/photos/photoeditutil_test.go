@@ -111,6 +111,7 @@ func (f *fixture) original(t *testing.T, p string) string {
 // The acceptance criterion: after Save the photo holds the edit, and Revert
 // restores a file whose SHA-256 equals the original's.
 func TestSaveThenRevert_RestoresTheOriginalBytes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "trip/beach.jpg", jpegA)
 	before := f.sha(t, "trip/beach.jpg")
@@ -149,6 +150,7 @@ func TestSaveThenRevert_RestoresTheOriginalBytes(t *testing.T) {
 // A second save replaces the photo again and leaves the first original, the
 // camera's, as the one Revert goes back to.
 func TestSave_KeepsTheFirstOriginal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "beach.jpg", jpegA)
 	f.save(t, "beach.jpg", jpegB)
@@ -166,6 +168,7 @@ func TestSave_KeepsTheFirstOriginal(t *testing.T) {
 // A revert moves the modified time forward: the thumbnail cache and the
 // backup mirror both take an older time to mean nothing changed.
 func TestRevert_DoesNotMoveTheModifiedTimeBack(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "beach.jpg", jpegA)
 	old := time.Now().Add(-48 * time.Hour)
@@ -190,6 +193,7 @@ func TestRevert_DoesNotMoveTheModifiedTimeBack(t *testing.T) {
 }
 
 func TestSave_RefusesWhatItCannotPutInThePhotosPlace(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "beach.jpg", jpegA)
 	f.write(t, "phone.heic", "not decoded here")
@@ -230,6 +234,7 @@ func TestSave_RefusesWhatItCannotPutInThePhotosPlace(t *testing.T) {
 // The acceptance criterion: after Save as copy the original's SHA-256 is
 // unchanged and a new file holds the edit.
 func TestSaveCopy_WritesANewFileAndLeavesThePhotoAlone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "trip/beach.jpg", jpegA)
 	before := f.sha(t, "trip/beach.jpg")
@@ -277,6 +282,7 @@ func TestSaveCopy_WritesANewFileAndLeavesThePhotoAlone(t *testing.T) {
 }
 
 func TestSaveAndRevert_PublishTheChange(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	bus := eventbus.New()
 	events, _ := bus.Subscribe("test")
@@ -314,6 +320,7 @@ func TestSaveAndRevert_PublishTheChange(t *testing.T) {
 
 // Every listing hides the kept original: it is not a second photo.
 func TestOriginal_IsHiddenFromListingsAndWalks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "trip/beach.jpg", jpegA)
 	f.save(t, "trip/beach.jpg", jpegB)
@@ -338,6 +345,7 @@ func TestOriginal_IsHiddenFromListingsAndWalks(t *testing.T) {
 }
 
 func TestFollow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "a.jpg", jpegA)
 	f.save(t, "a.jpg", jpegB)
@@ -381,6 +389,7 @@ func TestFollow(t *testing.T) {
 
 // Watch subscribes and moves an original when its photo moves.
 func TestWatch_FollowsAMove(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	bus := eventbus.New()
 	f.store.Watch(WatchParams{Bus: bus, Registry: f.registry})
@@ -404,6 +413,7 @@ func TestWatch_FollowsAMove(t *testing.T) {
 // the original for a restore, and it goes once the trash is emptied. Events
 // are handed over directly so each step can be checked after it.
 func TestWatch_KeepsTheOriginalInTheTrashAndDropsItAfter(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	params := sidecarutil.WatchParams{Registry: f.registry}
 	handle := func(evt eventbus.Event) { f.store.sidecar.HandleEvent(params, evt) }
@@ -438,6 +448,7 @@ func TestWatch_KeepsTheOriginalInTheTrashAndDropsItAfter(t *testing.T) {
 // A photo's kept marks (#4644) live and die with its original: kept while
 // the photo waits in the trash, removed once it leaves the trash for good.
 func TestWatch_DropsTheInstructionsWithTheOriginal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	params := sidecarutil.WatchParams{Registry: f.registry}
 	handle := func(evt eventbus.Event) { f.store.sidecar.HandleEvent(params, evt) }
@@ -476,6 +487,7 @@ func TestWatch_DropsTheInstructionsWithTheOriginal(t *testing.T) {
 // Instructions describe the photo only as the save left it: a photo written
 // since by anything else carries none.
 func TestInstructions_StaleOnceThePhotoChanges(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "a.jpg", jpegA)
 	if _, err := f.store.Save(SaveEditParams{

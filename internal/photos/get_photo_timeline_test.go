@@ -67,6 +67,7 @@ func getTimeline(t *testing.T, engine *gin.Engine, query string) photos.PhotoTim
 // library's months in the listing's order, cut in the caller's calendar
 // (#4494).
 func TestGetPhotoTimeline_CountsPerMonth(t *testing.T) {
+	t.Parallel()
 	engine := newTimelineEngine(t)
 
 	resp := getTimeline(t, engine, "sort=taken&order=asc")
@@ -93,6 +94,7 @@ func TestGetPhotoTimeline_CountsPerMonth(t *testing.T) {
 // offset no time zone uses, and an unknown collection are the caller's
 // mistakes.
 func TestGetPhotoTimeline_RefusesWhatHasNoMonths(t *testing.T) {
+	t.Parallel()
 	engine := newTimelineEngine(t)
 	for _, query := range []string{
 		"sort=name", "sort=size", "utcOffset=900", "utcOffset=east", "collection=nope",

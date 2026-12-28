@@ -44,6 +44,7 @@ func tripPhotos(prefix string, n int, start time.Time, step time.Duration, pos *
 // form one trip, and the photos taken at home before and after are not on it
 // (#4187).
 func TestGroupTrips_SixDaysAbroad(t *testing.T) {
+	t.Parallel()
 	var all []photos.TripPhoto
 	all = append(all, tripPhotos("before", 20, tripStart.Add(-72*time.Hour), time.Hour, &homeCorner)...)
 	all = append(all, tripPhotos("trip", 300, tripStart, 6*24*time.Hour/300, &lisbon)...)
@@ -70,6 +71,7 @@ func TestGroupTrips_SixDaysAbroad(t *testing.T) {
 // TestGroupTrips_EveningOutIsNotATrip: five photos one evening 67 km away are
 // too few and too short to be a trip.
 func TestGroupTrips_EveningOutIsNotATrip(t *testing.T) {
+	t.Parallel()
 	if trips := photos.GroupTrips(tripPhotos("out", 5, tripStart, 30*time.Minute, &glasgow), tripHome); len(trips) != 0 {
 		t.Errorf("trips = %d, want none", len(trips))
 	}
@@ -82,6 +84,7 @@ func TestGroupTrips_EveningOutIsNotATrip(t *testing.T) {
 // TestGroupTrips_SplitsOnGapAndReturnHome: a gap of more than 48 hours, or a
 // photo taken at home, ends a trip.
 func TestGroupTrips_SplitsOnGapAndReturnHome(t *testing.T) {
+	t.Parallel()
 	var all []photos.TripPhoto
 	all = append(all, tripPhotos("a", 12, tripStart, 3*time.Hour, &lisbon)...)
 	// 3 days later, still away: a new trip.
@@ -105,6 +108,7 @@ func TestGroupTrips_SplitsOnGapAndReturnHome(t *testing.T) {
 // a trip is on it; one taken before or after is not, and neither is one
 // with no capture date.
 func TestGroupTrips_UnlocatedPhotosJoin(t *testing.T) {
+	t.Parallel()
 	all := tripPhotos("trip", 12, tripStart, 3*time.Hour, &lisbon)
 	all = append(all, tripPhotos("during", 1, tripStart.Add(5*time.Hour), 0, nil)...)
 	all = append(all, tripPhotos("before", 1, tripStart.Add(-time.Hour), 0, nil)...)
@@ -132,6 +136,7 @@ func TestGroupTrips_UnlocatedPhotosJoin(t *testing.T) {
 // TestSuggestHome is the mean of the busiest cell, and nothing without a
 // position.
 func TestSuggestHome(t *testing.T) {
+	t.Parallel()
 	all := tripPhotos("home", 30, tripStart, time.Hour, &homeCorner)
 	all = append(all, tripPhotos("trip", 20, tripStart, time.Hour, &lisbon)...)
 	home, ok := photos.SuggestHome(all)

@@ -62,6 +62,7 @@ func captionJPEG(t *testing.T, exifDesc, xmpDesc, iptcCaption string) []byte {
 }
 
 func TestDecodeExif_ReadsEachEmbeddedCaption(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		exif, xmp, iptc string
 		want            string
@@ -88,6 +89,7 @@ func TestDecodeExif_ReadsEachEmbeddedCaption(t *testing.T) {
 // A Lightroom-style export, written by imagemeta's own writer as EXIF and
 // XMP together, shows its description as the caption.
 func TestDecodeExif_LightroomStyleExport(t *testing.T) {
+	t.Parallel()
 	var plain, tagged bytes.Buffer
 	if err := jpeg.Encode(&plain, fixturePixels(), nil); err != nil {
 		t.Fatal(err)
@@ -104,6 +106,7 @@ func TestDecodeExif_LightroomStyleExport(t *testing.T) {
 }
 
 func TestStorePhotoHashes_StoresTheEmbeddedCaption(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	if _, err := photos.StorePhotoHashes(photos.StorePhotoHashesParams{
@@ -122,6 +125,7 @@ func TestStorePhotoHashes_StoresTheEmbeddedCaption(t *testing.T) {
 }
 
 func TestSaveCaption(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	q := database.Queries
@@ -153,6 +157,7 @@ func TestSaveCaption(t *testing.T) {
 }
 
 func TestSearchText_MatchesNameCaptionAndOwnTags(t *testing.T) {
+	t.Parallel()
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	q := database.Queries
@@ -230,6 +235,7 @@ func TestSearchText_MatchesNameCaptionAndOwnTags(t *testing.T) {
 // The index pass stores a new photo's caption with its hashes, and reads it
 // for a photo hashed before captions were stored, without hashing it again.
 func TestBackfillHashes_ReadsEmbeddedCaptions(t *testing.T) {
+	t.Parallel()
 	params := backfillLibrary(t, map[string][]byte{"trip/fjord.jpg": captionJPEG(t, "", "Fjord at sunset", "")})
 	database := dbtest.NewDB(t)
 	params.Queries = database.Queries

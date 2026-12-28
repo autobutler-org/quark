@@ -28,6 +28,7 @@ func (h harness) drainSystemNoticeEvents() []eventbus.ChatSystemNoticeChanged {
 // PUT enforcement, fallback to general when a target channel is deleted, and
 // rejection of direct-message, anonymous, and nonexistent target channels (#5550).
 func TestSystemNotices_SettingsDefaultsAdminGateAndChannelValidation(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	var channels chat.ListChannelsResult
@@ -98,6 +99,7 @@ func TestSystemNotices_SettingsDefaultsAdminGateAndChannelValidation(t *testing.
 // refusals, pagination, SSE audience scoping, and absence of any inbound POST
 // notice endpoint (#3566, #5550).
 func TestSystemNotices_PostingReaderGatingPaginationAndNoInboundRoute(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	// No external HTTP POST route exists on /chat/channels/{id}/notices.
@@ -201,6 +203,7 @@ func TestSystemNotices_PostingReaderGatingPaginationAndNoInboundRoute(t *testing
 // 20-notices-per-hour flood cap, and retention pruning (90-day global +
 // shorter channel retention_days) (#5550).
 func TestSystemNotices_CooldownHourlyFloodCapAndRetention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 
 	var channels chat.ListChannelsResult
@@ -312,6 +315,7 @@ func TestSystemNotices_CooldownHourlyFloodCapAndRetention(t *testing.T) {
 // (backup, updates, sharing, calendar) post human-readable notices when enabled
 // and shut down cleanly without leaking private calendar mutations (#5550).
 func TestSystemNotices_LocalEventBusWatcher(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	stop := chat.StartSystemNoticeWatcher(chat.WatchSystemNoticesParams{
 		Database: h.database,

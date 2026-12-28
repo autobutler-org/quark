@@ -45,6 +45,7 @@ func (f *basicAuthFixture) auth(username, password string) (authutil.Authenticat
 // TestAuthenticateBasic_AcceptsAuthKey: Basic auth takes the account's auth
 // key in the password field (#2430), on every request, and names the account.
 func TestAuthenticateBasic_AcceptsAuthKey(t *testing.T) {
+	t.Parallel()
 	f := newBasicAuthFixture(t)
 	admin, err := f.database.Queries.GetUserByUsername(context.Background(), "admin")
 	if err != nil {
@@ -69,6 +70,7 @@ func TestAuthenticateBasic_AcceptsAuthKey(t *testing.T) {
 // TestAuthenticateBasic_KeyChangeTakesEffectAtOnce: nothing is remembered
 // between requests, so the old key stops working the moment it is replaced.
 func TestAuthenticateBasic_KeyChangeTakesEffectAtOnce(t *testing.T) {
+	t.Parallel()
 	f := newBasicAuthFixture(t)
 	if _, err := f.auth("admin", dbtest.AuthKey("mypassword")); err != nil {
 		t.Fatal(err)
@@ -95,6 +97,7 @@ func TestAuthenticateBasic_KeyChangeTakesEffectAtOnce(t *testing.T) {
 // TestAuthenticateBasic_PendingDisabledOrDeletedRejected: an account that is
 // not active is refused, by name only to someone who has its key.
 func TestAuthenticateBasic_PendingDisabledOrDeletedRejected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newBasicAuthFixture(t)
 	queries := f.database.Queries
@@ -176,6 +179,7 @@ func TestAuthenticateBasic_LockoutEnforced(t *testing.T) {
 // that does not exist are counted too, so a lockout says nothing about which
 // accounts are real.
 func TestAuthenticateBasic_UnknownUsernameLocksOutAlike(t *testing.T) {
+	t.Parallel()
 	f := newBasicAuthFixture(t)
 	for range 3 {
 		if _, err := f.auth("ghost", dbtest.AuthKey("wrong")); err == nil || err.Error() != "invalid credentials" {
@@ -192,6 +196,7 @@ func TestAuthenticateBasic_UnknownUsernameLocksOutAlike(t *testing.T) {
 // old to send the key (#2430). It is refused before the guard and never counts
 // toward a lockout, and it is refused the same way during one.
 func TestAuthenticateBasic_RawPasswordNotCounted(t *testing.T) {
+	t.Parallel()
 	f := newBasicAuthFixture(t)
 	for range 5 {
 		if _, err := f.auth("admin", "mypassword"); !errors.Is(err, authutil.ErrAppTooOld) {
@@ -212,6 +217,7 @@ func TestAuthenticateBasic_RawPasswordNotCounted(t *testing.T) {
 // TestAuthenticateBasic_NilGuardChecksEveryTime: without a guard nothing is
 // locked out, and every key is still checked.
 func TestAuthenticateBasic_NilGuardChecksEveryTime(t *testing.T) {
+	t.Parallel()
 	f := newBasicAuthFixture(t)
 	f.guard = nil
 	for range 5 {

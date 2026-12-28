@@ -36,6 +36,7 @@ func member(relPath string, at time.Duration, dhash string) photos.StackMember {
 // TestGroupStacks_RawJPEGPair: a RAW and a JPEG with the same name in the
 // same folder are one stack, metadata or none, showing the JPEG.
 func TestGroupStacks_RawJPEGPair(t *testing.T) {
+	t.Parallel()
 	stacks := photos.GroupStacks(photos.GroupStacksParams{Members: []photos.StackMember{
 		{Photo: photos.DuplicatePhoto{RelPath: "trip/A.NEF"}},
 		{Photo: photos.DuplicatePhoto{RelPath: "trip/A.JPG"}},
@@ -61,6 +62,7 @@ func TestGroupStacks_RawJPEGPair(t *testing.T) {
 // TestGroupStacks_Burst: fifteen frames over three seconds, each a bit or two
 // off the last, are one burst, its first frame the pick.
 func TestGroupStacks_Burst(t *testing.T) {
+	t.Parallel()
 	var members []photos.StackMember
 	for i := range 15 {
 		members = append(members, member(fmt.Sprintf("burst/IMG_%02d.JPG", i), time.Duration(i)*200*time.Millisecond, flipped(i%3)))
@@ -85,6 +87,7 @@ func TestGroupStacks_Burst(t *testing.T) {
 // that look nothing alike are two photos, and so are two alike that were
 // taken minutes apart.
 func TestGroupStacks_DifferentPhotosStayApart(t *testing.T) {
+	t.Parallel()
 	stacks := photos.GroupStacks(photos.GroupStacksParams{Members: []photos.StackMember{
 		member("a/one.jpg", 0, stackHash),
 		member("a/two.jpg", time.Second, "5a3c0ff0a5c3f00f"),
@@ -101,6 +104,7 @@ func TestGroupStacks_DifferentPhotosStayApart(t *testing.T) {
 // and moves each one's members together, pick first, while total still
 // counts every photo. Without it nothing is marked.
 func TestListPhotos_Stacks(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"A.NEF": "raw", "A.JPG": "jpeg",
 		"b1.jpg": "x", "b2.jpg": "x", "b3.jpg": "x",

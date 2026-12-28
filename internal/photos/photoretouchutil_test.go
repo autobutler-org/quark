@@ -220,6 +220,7 @@ func TestHealCanceledWhilePrimingWritesNothing(t *testing.T) {
 // the brush, which is the rounding of the weight to 1/256 and of the blend,
 // and unchanged outside its footprint.
 func TestCloneCopiesUnderTheBrushOnly(t *testing.T) {
+	t.Parallel()
 	const w, h = 200, 120
 	src := pattern(w, h)
 	brush := Brush{Size: 0.1, Hardness: 0.4, Opacity: 0.8}
@@ -277,6 +278,7 @@ func segmentDistance(px, py float64, a, b [2]float64) float64 {
 // whose center is inside the circle becomes the pixel the offset away, and
 // a source past the photo's edge leaves a pixel as it was.
 func TestCloneHardBrushCopiesExactly(t *testing.T) {
+	t.Parallel()
 	const w, h = 100, 80
 	src := pattern(w, h)
 	region := cloneStroke(Brush{Size: 0.2, Hardness: 1, Opacity: 1}, 0.5, 0, RetouchPoint{0.6, 0.5})
@@ -340,6 +342,7 @@ func TestCloneBandsMatchOneWholeRender(t *testing.T) {
 // pattern, one inside the ellipse and one outside it: only the red-dominant
 // pixels inside lose their red, to the mean of their green and blue.
 func TestRedEyeOnlyTouchesRedPixelsInside(t *testing.T) {
+	t.Parallel()
 	const w, h = 200, 120
 	src := pattern(w, h)
 	pupil := func(cx, cy int) {
@@ -384,6 +387,7 @@ func TestRedEyeOnlyTouchesRedPixelsInside(t *testing.T) {
 }
 
 func TestPixelateIsBlockAverages(t *testing.T) {
+	t.Parallel()
 	const w, h = 300, 200
 	src := pattern(w, h)
 	region := rect(EffectPixelate, 0.1, 0.15, 0.7, 0.9, 0)
@@ -419,6 +423,7 @@ func TestPixelateIsBlockAverages(t *testing.T) {
 }
 
 func TestEffectsChangeNothingOutsideTheirShape(t *testing.T) {
+	t.Parallel()
 	const w, h = 240, 180
 	src := pattern(w, h)
 	shapes := []Region{
@@ -456,6 +461,7 @@ func TestEffectsChangeNothingOutsideTheirShape(t *testing.T) {
 // regions rendered band by band, in both orientations of band, is what one
 // retouchRender of the whole photo gives.
 func TestBandsMatchOneWholeRender(t *testing.T) {
+	t.Parallel()
 	const w, h = 160, 220
 	src := pattern(w, h)
 	r := Retouch{Regions: []Region{
@@ -503,6 +509,7 @@ func decodeForTest(t *testing.T, img image.Image) *LoadedPhoto {
 // stripes, the stand-in for text, come out of the weakest blur as an even
 // gray.
 func TestBlurFloorErasesDetail(t *testing.T) {
+	t.Parallel()
 	const w, h = 400, 300
 	src := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
@@ -529,6 +536,7 @@ func TestBlurFloorErasesDetail(t *testing.T) {
 }
 
 func TestStrengthFloorsAndCeilings(t *testing.T) {
+	t.Parallel()
 	if s := BlurSigma(4000, 1000, 60, 0); s != 16 {
 		t.Errorf("a text line's sigma = %v, want the long-side floor 16", s)
 	}
@@ -550,6 +558,7 @@ func TestStrengthFloorsAndCeilings(t *testing.T) {
 }
 
 func TestBoxRadiiApproximateSigma(t *testing.T) {
+	t.Parallel()
 	for _, sigma := range []float64{2, 5.5, 16, 120} {
 		var variance float64
 		for _, r := range boxRadii(sigma) {
@@ -692,6 +701,7 @@ func TestSharedVectors(t *testing.T) {
 }
 
 func TestOverlappingBlursDoNotRerenderPerBand(t *testing.T) {
+	t.Parallel()
 	const w, h = 160, 220
 	src := pattern(w, h)
 	r := Retouch{Regions: []Region{
@@ -766,6 +776,7 @@ func TestOverlappingBlursBoundWorkingMemory(t *testing.T) {
 }
 
 func TestRenderAbortsMidRenderOnCancel(t *testing.T) {
+	t.Parallel()
 	const w, h = 160, 220
 	src := pattern(w, h)
 	r := Retouch{Regions: []Region{
@@ -801,6 +812,7 @@ func TestRenderAbortsMidRenderOnCancel(t *testing.T) {
 }
 
 func TestRenderAbortsOnCanceledContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var dest bytes.Buffer
@@ -817,6 +829,7 @@ func TestRenderAbortsOnCanceledContext(t *testing.T) {
 }
 
 func TestSaveAbortsOnCanceledContext(t *testing.T) {
+	t.Parallel()
 	fsys, err := vfstest.NewLocalVFS(t.TempDir(), "files")
 	if err != nil {
 		t.Fatal(err)
@@ -1008,6 +1021,7 @@ func TestCloneSourceHaloPreservedWhenWorkingMemoryCapped(t *testing.T) {
 }
 
 func TestCloneOffPhotoSourceIsNoop(t *testing.T) {
+	t.Parallel()
 	const w, h = 100, 80
 	src := pattern(w, h)
 	photo := decodeForTest(t, src)
@@ -1049,6 +1063,7 @@ func (c *cancelAfterContext) Err() error {
 }
 
 func TestCloneAbortsDuringSegmentMaskOnCancel(t *testing.T) {
+	t.Parallel()
 	const w, h = 128, 128
 	buf := pattern(w, h)
 	before := append([]byte(nil), buf.Pix...)

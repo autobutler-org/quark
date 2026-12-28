@@ -78,6 +78,7 @@ func readFormatCorpus(t *testing.T) []formatCorpusFile {
 // under raw/ are downloaded rather than committed, and one that was not fetched
 // fails too.
 func TestFormatCorpus(t *testing.T) {
+	t.Parallel()
 	files := readFormatCorpus(t)
 	if len(files) == 0 {
 		t.Fatal("SOURCE.md lists no files")

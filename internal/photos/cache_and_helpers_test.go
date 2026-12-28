@@ -22,6 +22,7 @@ import (
 )
 
 func TestVersion(t *testing.T) {
+	t.Parallel()
 	at := time.Unix(1700000000, 999_000_000)
 	if got := photos.Version(at, 0, ""); got != "1700000000.0" {
 		t.Errorf("Version = %q, want 1700000000.0", got)
@@ -38,6 +39,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestCacheControl(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ requested, current, want string }{
 		{"", "1.0", photos.Revalidate},
 		{"1.0", "1.0", photos.Immutable},
@@ -54,6 +56,7 @@ func TestCacheControl(t *testing.T) {
 }
 
 func TestSemaphoreClass(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		path    string
 		isVideo bool
@@ -93,6 +96,7 @@ func doPhotosReq(engine *gin.Engine, method, path string, body []byte) *httptest
 }
 
 func TestCopyPhoto_Refusals(t *testing.T) {
+	t.Parallel()
 	engine, _ := newPhotosEngineWithNS(t)
 
 	cases := []struct {
@@ -118,6 +122,7 @@ func TestCopyPhoto_Refusals(t *testing.T) {
 // copied by the storage service and described from the internal drive's file
 // at the same path (#2645). Both now go through the drive's own namespace.
 func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
+	t.Parallel()
 	const serial = "USB-1"
 	ctx := context.Background()
 	reg := vfs.NewRegistry()

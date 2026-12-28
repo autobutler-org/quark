@@ -115,6 +115,7 @@ func testJPEG(t *testing.T, w, h int) []byte {
 // An export lands beside the photo as "<name> (export).<ext>", then
 // " (export) (1)", tells the clients, and leaves the photo byte for byte.
 func TestExportPhotoBesideNumbersAndLeavesOriginal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	original := testJPEG(t, 300, 200)
 	f.put(t, "Trip/IMG_1.jpg", original)
@@ -155,6 +156,7 @@ func TestExportPhotoBesideNumbersAndLeavesOriginal(t *testing.T) {
 
 // An export into a folder lands there, in PNG with a .png name.
 func TestExportPhotoIntoFolder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "Trip/IMG_1.jpg", testJPEG(t, 30, 20))
 	if err := f.files.MkdirAll(context.Background(), "For Mom"); err != nil {
@@ -174,6 +176,7 @@ func TestExportPhotoIntoFolder(t *testing.T) {
 
 // The viewer's saved rotation is part of what an export shows.
 func TestExportPhotoAppliesSavedRotation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "IMG_1.jpg", testJPEG(t, 30, 20))
 	if err := photospkg.SaveRotation(photospkg.SaveRotationParams{
@@ -193,6 +196,7 @@ func TestExportPhotoAppliesSavedRotation(t *testing.T) {
 // The failures a person can fix come back as themselves, and none of them
 // leaves a file behind.
 func TestExportPhotoErrors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "IMG_1.jpg", testJPEG(t, 30, 20))
 	f.put(t, "notes.jpg", []byte("not a photo"))
@@ -228,6 +232,7 @@ func TestExportPhotoErrors(t *testing.T) {
 
 // A download renders straight to the writer.
 func TestRenderPhoto(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "IMG_1.jpg", testJPEG(t, 300, 200))
 	var out bytes.Buffer
@@ -254,6 +259,7 @@ func TestRenderPhoto(t *testing.T) {
 // The job exports every photo it can, reports its progress, and fails with
 // a count of those it could not.
 func TestExportJob(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "A/1.jpg", testJPEG(t, 30, 20))
 	f.put(t, "B/2.png", func() []byte {
@@ -293,6 +299,7 @@ func TestExportJob(t *testing.T) {
 
 // StartExport refuses what it can tell is wrong before it queues anything.
 func TestStartExportRefuses(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: f.database})
 	queue.Register(jobutil.RegisterParams{Kind: photospkg.Kind, Handler: photospkg.NewHandler(photospkg.NewHandlerParams{Database: f.database, Registry: f.registry})})
@@ -319,6 +326,7 @@ func TestStartExportRefuses(t *testing.T) {
 
 // StartExport canonicalizes a root-level photo's directory to "" (never ".").
 func TestStartExportRootCanonical(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: f.database})
 	queue.Register(jobutil.RegisterParams{Kind: photospkg.Kind, Handler: photospkg.NewHandler(photospkg.NewHandlerParams{Database: f.database, Registry: f.registry})})
@@ -344,6 +352,7 @@ func TestStartExportRootCanonical(t *testing.T) {
 // The background export job skips private photos and carries archived marks
 // onto exported copies.
 func TestExportJobVisibility(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "A/1.jpg", testJPEG(t, 30, 20))
 	f.put(t, "B/2.jpg", testJPEG(t, 30, 20))
@@ -391,6 +400,7 @@ func TestExportJobVisibility(t *testing.T) {
 
 // NewHandler acquires and releases its IOSemaphore around each photo.
 func TestExportJobIOSemaphore(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "A/1.jpg", testJPEG(t, 30, 20))
 	sem := iosemutil.NewWithConcurrency(1)

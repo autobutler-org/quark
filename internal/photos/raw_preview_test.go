@@ -168,6 +168,7 @@ func expectPreview(t *testing.T, data, want []byte, orientation int) {
 // one-strip JPEG in a SubIFD, and the sensor data as a lossless JPEG in
 // another. The bigger preview wins and the lossless one is never picked.
 func TestRawPreview_TIFFWithSubIFD(t *testing.T) {
+	t.Parallel()
 	small, big := tinyJPEG(t, 8, 6), tinyJPEG(t, 32, 24)
 	// A lossless JPEG claiming far more pixels: SOI then SOF3.
 	lossless := []byte{0xFF, 0xD8, 0xFF, 0xC3, 0x00, 0x0B, 0x08, 0x10, 0x00, 0x10, 0x00, 0x01, 0x01, 0x11, 0x00}
@@ -183,6 +184,7 @@ func TestRawPreview_TIFFWithSubIFD(t *testing.T) {
 }
 
 func TestRawPreview_BigEndianTIFF(t *testing.T) {
+	t.Parallel()
 	jpg := tinyJPEG(t, 16, 12)
 	f := newTIFFFile(binary.BigEndian, "MM\x00*")
 	at := f.put(jpg)
@@ -191,6 +193,7 @@ func TestRawPreview_BigEndianTIFF(t *testing.T) {
 
 // The preview in IFD1, the next directory in IFD0's chain.
 func TestRawPreview_IFDChain(t *testing.T) {
+	t.Parallel()
 	jpg := tinyJPEG(t, 16, 12)
 	f := newTIFFFile(binary.LittleEndian, "II*\x00")
 	at := f.put(jpg)
@@ -199,6 +202,7 @@ func TestRawPreview_IFDChain(t *testing.T) {
 }
 
 func TestRawPreview_ORFHeaders(t *testing.T) {
+	t.Parallel()
 	jpg := tinyJPEG(t, 16, 12)
 	for _, magic := range []string{"IIRO", "IIRS"} {
 		f := newTIFFFile(binary.LittleEndian, magic)
@@ -209,6 +213,7 @@ func TestRawPreview_ORFHeaders(t *testing.T) {
 
 // RW2 keeps its preview in JpgFromRaw (0x002E), UNDEFINED bytes at an offset.
 func TestRawPreview_RW2JpgFromRaw(t *testing.T) {
+	t.Parallel()
 	jpg := tinyJPEG(t, 16, 12)
 	f := newTIFFFile(binary.LittleEndian, "IIU\x00")
 	at := f.put(jpg)
@@ -218,6 +223,7 @@ func TestRawPreview_RW2JpgFromRaw(t *testing.T) {
 
 // RAF has no orientation of its own here, so the preview's EXIF gives it.
 func TestRawPreview_RAF(t *testing.T) {
+	t.Parallel()
 	jpg := withExifOrientation(tinyJPEG(t, 16, 12), 8)
 	data := make([]byte, 160)
 	copy(data, "FUJIFILMCCD-RAW 0201FF129502")
@@ -229,6 +235,7 @@ func TestRawPreview_RAF(t *testing.T) {
 
 // MRW's TIFF sits in its TTW block, its offsets counted from the block.
 func TestRawPreview_MRW(t *testing.T) {
+	t.Parallel()
 	jpg := tinyJPEG(t, 16, 12)
 	f := newTIFFFile(binary.BigEndian, "MM\x00*")
 	at := f.put(jpg)
@@ -248,6 +255,7 @@ func TestRawPreview_MRW(t *testing.T) {
 // CR3: THMB and the CMT1 TIFF inside moov's Canon uuid box, PRVW in its own
 // uuid box. PRVW, the bigger, wins; CMT1 gives the orientation.
 func TestRawPreview_CR3(t *testing.T) {
+	t.Parallel()
 	thumb, prvw := tinyJPEG(t, 8, 6), tinyJPEG(t, 32, 24)
 	cmt := newTIFFFile(binary.LittleEndian, "II*\x00")
 	cmt1 := cmt.setIFD0(cmt.ifd(0, orientationEntry(8)))

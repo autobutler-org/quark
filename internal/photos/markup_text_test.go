@@ -26,6 +26,7 @@ func textMark(text string, size float64, at MarkupPoint) MarkupMark {
 // The editor's preview and the save set text in the same font: the TTF
 // quark_widgets bundles is Go Regular, byte for byte.
 func TestMarkupTextFontMatchesTheEditors(t *testing.T) {
+	t.Parallel()
 	bundled, err := os.ReadFile("../../packages/quark_widgets/fonts/GoRegular.ttf")
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +39,7 @@ func TestMarkupTextFontMatchesTheEditors(t *testing.T) {
 // The editor drops exactly the characters the Quark refuses: its list of
 // what Go Regular draws is the font's own.
 func TestMarkupTextCoverageMatchesTheEditors(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../packages/quark_widgets/lib/src/models/photo_markup_text_coverage.dart")
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +62,7 @@ func TestMarkupTextCoverageMatchesTheEditors(t *testing.T) {
 // A text mark as the editor's toJson writes it decodes, validates, and
 // encodes back to the same JSON.
 func TestMarkupTextMarkRoundTrips(t *testing.T) {
+	t.Parallel()
 	fixture, err := os.ReadFile(markupTextFixture)
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +91,7 @@ func TestMarkupTextMarkRoundTrips(t *testing.T) {
 }
 
 func TestMarkupTextValidateRefuses(t *testing.T) {
+	t.Parallel()
 	at := MarkupPoint{0.1, 0.1}
 	twoPoints := textMark("hi", 0.05, at)
 	twoPoints.Points = append(twoPoints.Points, at)
@@ -128,6 +132,7 @@ func TestMarkupTextValidateRefuses(t *testing.T) {
 // Text is filled in its color, an "O"'s counter keeps the photo, and the
 // photo outside the glyphs is untouched.
 func TestMarkupTextFillsGlyphsAndKeepsCounters(t *testing.T) {
+	t.Parallel()
 	// An em of 0.25 × 400 = 100 pixels puts the baseline 95 pixels down.
 	got := renderMarkupPNG(t, markupFlat(400, 400, markupGray), Markup{Marks: []MarkupMark{
 		textMark("O", 0.25, MarkupPoint{0.1, 0.1}),
@@ -154,6 +159,7 @@ func TestMarkupTextFillsGlyphsAndKeepsCounters(t *testing.T) {
 
 // A second line sits MarkupTextLineHeight ems below the first.
 func TestMarkupTextSetsOneLinePerNewline(t *testing.T) {
+	t.Parallel()
 	one := markupBox(renderMarkupPNG(t, markupFlat(200, 200, markupGray), Markup{Marks: []MarkupMark{
 		textMark("H", 0.1, MarkupPoint{0.1, 0.1}),
 	}}), markupGray)

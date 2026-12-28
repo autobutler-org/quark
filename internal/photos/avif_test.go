@@ -39,6 +39,7 @@ func streamAndSeekable(data []byte) map[string]func() io.Reader {
 }
 
 func TestDecodeImage_AVIF(t *testing.T) {
+	t.Parallel()
 	data := readCorpus(t, avifCorpus)
 	for name, open := range streamAndSeekable(data) {
 		t.Run(name, func(t *testing.T) {
@@ -60,6 +61,7 @@ func TestDecodeImage_AVIF(t *testing.T) {
 // its irot, which the decoder applies, and not again by the EXIF orientation
 // it also carries, which for AVIF as for HEIC is informational (#1798).
 func TestDecodeImage_AVIFAppliesIrotOnly(t *testing.T) {
+	t.Parallel()
 	for name, open := range streamAndSeekable(readCorpus(t, avifRotatedCorpus)) {
 		t.Run(name, func(t *testing.T) {
 			img, err := DecodeImageUpright(open())
@@ -77,6 +79,7 @@ func TestDecodeImage_AVIFAppliesIrotOnly(t *testing.T) {
 // AVIF through both thumbnail paths, and the rotated one hashes as the
 // upright one does, so duplicates find them.
 func TestGenerateThumbnail_AVIF(t *testing.T) {
+	t.Parallel()
 	hashes := map[string]uint64{}
 	for _, path := range []string{avifCorpus, avifRotatedCorpus} {
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -121,6 +124,7 @@ func TestGenerateThumbnail_AVIF(t *testing.T) {
 // TestDecode_AVIFOrientationIsOne is the editor's decode: the irot is
 // already applied, so the EXIF orientation is not kept to apply again.
 func TestDecode_AVIFOrientationIsOne(t *testing.T) {
+	t.Parallel()
 	loaded, err := Decode(bytes.NewReader(readCorpus(t, avifRotatedCorpus)), "photo.avif")
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
@@ -150,6 +154,7 @@ func oversizeAVIF(t *testing.T, width, height uint32) []byte {
 }
 
 func TestDecodeImage_AVIFRefusesPixelsOverTheCap(t *testing.T) {
+	t.Parallel()
 	for name, open := range streamAndSeekable(oversizeAVIF(t, bombSide, bombSide)) {
 		t.Run(name, func(t *testing.T) {
 			if _, _, err := DecodeImage(open()); !errors.Is(err, ErrImageTooLarge) {
@@ -162,6 +167,7 @@ func TestDecodeImage_AVIFRefusesPixelsOverTheCap(t *testing.T) {
 // TestDecodeImage_AVIFStreamIsBounded: an AVIF that cannot be read at an
 // offset is buffered to be parsed, and only up to maxBufferedAVIFBytes.
 func TestDecodeImage_AVIFStreamIsBounded(t *testing.T) {
+	t.Parallel()
 	head := readCorpus(t, avifCorpus)[:12]
 	stream := io.MultiReader(bytes.NewReader(head), io.LimitReader(zeros{}, maxBufferedAVIFBytes))
 	if _, _, err := DecodeImage(stream); !errors.Is(err, ErrImageTooLarge) {

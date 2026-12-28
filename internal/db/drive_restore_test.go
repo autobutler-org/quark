@@ -50,6 +50,7 @@ func countRows(t *testing.T, sqlDB *sql.DB, table string) int64 {
 }
 
 func TestDriveRestore_InspectsAndAppliesADump(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sourceURL, targetURL := dbtest.MigratedURL(t), dbtest.MigratedURL(t)
 	source := connectToPostgres(t, sourceURL)
@@ -116,6 +117,7 @@ func TestDriveRestore_InspectsAndAppliesADump(t *testing.T) {
 }
 
 func TestDriveRestore_RefusesADumpFromANewerQuark(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sourceURL, targetURL := dbtest.MigratedURL(t), dbtest.MigratedURL(t)
 	source := connectToPostgres(t, sourceURL)
@@ -138,6 +140,7 @@ func TestDriveRestore_RefusesADumpFromANewerQuark(t *testing.T) {
 }
 
 func TestDriveRestore_MigratesAnOlderDumpForward(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sourceURL, targetURL := dbtest.PostgresURL(t), dbtest.MigratedURL(t)
 	older, err := db.MigrateBelowLatestForTest(ctx, sourceURL, 3)

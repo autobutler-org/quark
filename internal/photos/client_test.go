@@ -261,6 +261,7 @@ func TestStoreClientThumbnailRejectsWhatIsNotAThumbnail(t *testing.T) {
 }
 
 func TestNeedsClientRender(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{
 		"clip.mp4": true, "clip.MOV": true, "IMG.HEIC": true, "a.heif": true,
 		"part.stl": true, "part.OBJ": true, "scan.ply": true, "scene.gltf": false,
@@ -276,6 +277,7 @@ func TestNeedsClientRender(t *testing.T) {
 // not a video are told apart, and a failure that is neither says nothing
 // (#3559).
 func TestClientRenderReason(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err  error
 		want string
@@ -349,6 +351,7 @@ func TestStoreClientPreviewRejectsWhatIsNotAPreview(t *testing.T) {
 }
 
 func TestTakesClientPreview(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{
 		"clip.mp4": true, "IMG.HEIC": true, "a.heif": true,
 		"part.stl": false, "a.jpg": false, "scan.dng": false, "notes.txt": false,

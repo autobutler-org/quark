@@ -12,6 +12,7 @@ import (
 // The view of an oriented photo reads the same pixels applyExifOrientation
 // copies, for every orientation.
 func TestOrientedViewMatchesApplyExifOrientation(t *testing.T) {
+	t.Parallel()
 	src := image.NewRGBA(image.Rect(0, 0, 3, 2))
 	for i := range src.Pix {
 		src.Pix[i] = uint8(i * 7)
@@ -35,6 +36,7 @@ func TestOrientedViewMatchesApplyExifOrientation(t *testing.T) {
 
 // A viewer turn composes with the EXIF orientation into one orientation.
 func TestComposeOrientation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		orientation int
 		quarters    int64
@@ -53,6 +55,7 @@ func TestComposeOrientation(t *testing.T) {
 // taken within LookBackDays of that year's copy of today, across a year's
 // end, and on the 28th when today is a leap day (#3497).
 func TestLookBackGap(t *testing.T) {
+	t.Parallel()
 	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 12, 0, 0, 0, time.UTC) }
 	for _, tc := range []struct {
 		name         string
@@ -126,6 +129,7 @@ func recorded() Adjustments {
 // The adjust save that keeps a photo's original keeps its adjustments, which
 // read back the same, and Revert drops them with the original (#4656).
 func TestSavedAdjustments_KeptByTheSaveThatKeepsTheOriginal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "trip/beach.jpg", jpegA)
 	if got := f.saved(t, "trip/beach.jpg"); got != nil {
@@ -152,6 +156,7 @@ func TestSavedAdjustments_KeptByTheSaveThatKeepsTheOriginal(t *testing.T) {
 // so the kept adjustments no longer describe it and go: another adjust save
 // as much as any other edit.
 func TestSavedAdjustments_GoWithTheNextSave(t *testing.T) {
+	t.Parallel()
 	for name, next := range map[string]func(f *fixture, t *testing.T){
 		"another adjust": func(f *fixture, t *testing.T) { f.saveAdjusted(t, "a.jpg", jpegC, Adjustments{Blacks: 0.5}) },
 		"another edit":   func(f *fixture, t *testing.T) { f.save(t, "a.jpg", jpegC) },
@@ -171,6 +176,7 @@ func TestSavedAdjustments_GoWithTheNextSave(t *testing.T) {
 // Kept instructions that are not valid adjustments, or change nothing, offer
 // none.
 func TestSavedAdjustments_IgnoresABadRecord(t *testing.T) {
+	t.Parallel()
 	for name, adj := range map[string]Adjustments{
 		"out of range": {Shadows: 7},
 		"identity":     {},
@@ -189,6 +195,7 @@ func TestSavedAdjustments_IgnoresABadRecord(t *testing.T) {
 // A moved or renamed photo takes its kept adjustments along with its
 // original.
 func TestFollow_MovesTheAdjustments(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write(t, "a.jpg", jpegA)
 	f.saveAdjusted(t, "a.jpg", jpegB, recorded())
