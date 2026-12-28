@@ -656,7 +656,7 @@ channel open.
 **Notes:**
 
 - The picture is at most about 400 dp wide and 480 dp tall and is never scaled up. One longer than 3:1, such as a long screenshot or a panorama, is cropped to that in the thread, and full screen shows all of it.
-- A video is its picture too, with a play mark over it, and a tap plays it. Swiping down on the open video closes it.
+- A video is its picture too, with a play mark over it, and a tap plays it. Swiping down on the open video closes it, and **Small window** keeps it playing over the rest of Quark (JN-VID-008).
 - The message carries the picture's size, so the messages around it don't move while it loads. A picture in a message from before that takes its shape once it is decoded.
 - Any other file is a card with its name, its size and its save buttons. So is the file waiting in the composer, without the buttons.
 - An image larger than 20 MiB, or in a format the device can't decode, is a card as well. It can be sent and saved. Opening one over 20 MiB in the viewer is refused, because the viewer reads it into memory. Saving does not use that cap.

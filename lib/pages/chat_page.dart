@@ -1164,14 +1164,18 @@ class _ChatPageState extends State<ChatPage>
       return;
     }
     _voicePlayer.pause();
+    final channel = _controller.selectedChannel?.id;
     try {
       await playChatAttachmentVideo(
         context: context,
+        id: item.id,
         name: item.name,
         mime: item.mime,
         plaintext: _controller.openAttachmentPlaintext(item.id),
         onSaveToDevice: () => unawaited(_saveAttachmentsToDevice([item])),
         onSaveToFiles: _savingToFiles(item),
+        // Saving reads the attachment from the channel that is open.
+        canSave: () => mounted && _controller.selectedChannel?.id == channel,
       );
     } catch (e) {
       if (!mounted) return;

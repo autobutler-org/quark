@@ -3,7 +3,8 @@
 Covers the Videos page (`/videos`): a theater over the folders named **Movies** and **TV**, with a poster per
 film, each show's seasons and episodes in order, and the signed-in account's watched state on every tile
 (#4709). Playing a video is the video viewer's (JN-FB-016); resuming and marking watched are JN-FB-047.
-Chapters and the next episode, which the viewer shows, are JN-VID-005 and JN-VID-006 (#4711, #4742).
+Chapters and the next episode, which the viewer shows, are JN-VID-005 and JN-VID-006 (#4711, #4742). The small window
+a video plays on in while the rest of Quark is used is JN-VID-007 to JN-VID-009 (#5840).
 
 ---
 
@@ -189,3 +190,85 @@ CHAPTER03=00:30:00.000
 - Under reduced motion the card's bar steps with each second instead of gliding.
 - Opened from full screen, the next episode plays in the viewer rather than full screen.
 - A video under a minute long never counts down.
+- In the small window (JN-VID-007) a video ends where it is. No card shows, and the next episode doesn't open.
+
+---
+
+### JN-VID-007: Keep a video playing in a small window
+
+**Preconditions:** User is logged in. Files holds two videos over a minute long.
+
+**Steps:**
+
+1. Open the first video from a folder and tap **Small window** in the player's controls.
+2. Open Photos, Chat and Settings.
+3. Drag the window by its picture, then press **Move to another corner** a few times.
+4. Pause it and play it on.
+5. Tap **Expand**, or the picture.
+6. Tap **Small window** again, let it play, and tap **Close**.
+7. Open the first video again, tap **Small window**, and open the second video.
+
+**Expected result:**
+
+- After step 1 the folder is back as it was, and the video plays on in the corner without a break.
+- It keeps playing through step 2.
+- In step 3 the window follows the finger and never leaves the screen. It stays below the app bar and clear of the music
+  bar and the on-screen keyboard.
+- Step 5 opens the video's page at the same moment, still playing. Closing that page goes back to the page it was
+  expanded from.
+- After step 6 the video stops. Its place is saved: **Continue watching** shows how far it got, and opening it
+  again resumes there.
+- In step 7 the second video opens on its page, and the first one stops with its place saved.
+
+**Notes:**
+
+- Videos opened from Photos and from Videos have the button too. A preview of an older version has none, and neither
+  does a video being trimmed or edited.
+- From a keyboard, Tab goes from the end of the page to the window's buttons. A screen reader reads the window as
+  **Small window** with the file's name.
+- Subtitles, chapters and the next episode are on the full page only.
+- Signing out or switching to another Quark closes the window.
+- Keys: `video_small_window_button`, `floating_window`, `floating_window_picture`, `floating_window_play`,
+  `floating_window_move`, `floating_window_expand`, `floating_window_close`.
+
+---
+
+### JN-VID-008: Keep a chat video playing in a small window
+
+**Preconditions:** User is logged in and chat is unlocked. A channel holds a video.
+
+**Steps:**
+
+1. Tap the video in the channel and tap **Small window**.
+2. Open Files, then tap **Expand** on the window.
+3. Tap **Small window** again and tap **Close**.
+
+**Expected result:**
+
+- The video plays on throughout, and step 2 opens its page over Files.
+- After step 3 it stops, and its decrypted copy is deleted from the device.
+
+**Notes:**
+
+- Tapping the same video in the channel while it is in the window expands it.
+- The save buttons show on the page only while the video's channel is open, since saving reads it from there.
+- Locking chat closes the window on a chat video.
+
+---
+
+### JN-VID-009: One thing plays at a time
+
+**Preconditions:** User is logged in. Files holds a video and music, and a channel holds a voice message.
+
+**Steps:**
+
+1. Play music, then open the video.
+2. Tap **Small window**, and play the music from its bar.
+3. Play the video from the window.
+4. Play the voice message.
+
+**Expected result:**
+
+- Opening the video pauses the music. In step 2 the music pauses the video, and in step 3 the video pauses the music.
+- In step 4 the voice message pauses the video. Playing the video pauses the voice message.
+- The paused one keeps its place.

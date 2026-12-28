@@ -741,6 +741,7 @@ export 'src/vault/vault_password_form.dart';
 export 'src/video/chapter_list.dart';
 export 'src/video/chapter_markers.dart';
 export 'src/video/continue_watching_row.dart';
+export 'src/video/quark_floating_window.dart';
 export 'src/video/subtitle_overlay.dart';
 export 'src/video/subtitle_settings_panel.dart';
 export 'src/video/theater_grid.dart';

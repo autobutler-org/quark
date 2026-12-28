@@ -36,6 +36,9 @@ class PlayerControls extends StatelessWidget {
   /// video with none.
   final VoidCallback? onChapters;
 
+  /// Shrinks the video into the small window. Null leaves the button out.
+  final VoidCallback? onSmallWindow;
+
   const PlayerControls({
     super.key,
     required this.controller,
@@ -51,6 +54,7 @@ class PlayerControls extends StatelessWidget {
     this.subtitlesOn = false,
     this.chapters = const [],
     this.onChapters,
+    this.onSmallWindow,
   });
 
   Future<void> _seekBy(Duration delta) async {
@@ -236,6 +240,16 @@ class PlayerControls extends StatelessWidget {
                         },
                         icon: const Icon(
                           QuarkIcons.format_list_numbered,
+                          color: Colors.white,
+                        ),
+                      ),
+                    if (onSmallWindow case final onSmallWindow?)
+                      IconButton(
+                        key: const ValueKey('video_small_window_button'),
+                        tooltip: 'Small window',
+                        onPressed: onSmallWindow,
+                        icon: const Icon(
+                          QuarkIcons.picture_in_picture,
                           color: Colors.white,
                         ),
                       ),

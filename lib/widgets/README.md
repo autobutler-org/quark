@@ -440,6 +440,10 @@ lib/widgets/
                                 or ChatVoiceBar during a voice message;
                                 wraps the app's navigator once, so it stays
                                 with `main`
+    small_video_host.dart       SmallVideoHost, the QuarkFloatingWindow over
+                                every page showing VideoWindowController's
+                                video (#5840); wraps the app's navigator
+                                once, so it stays with `main`
     startup_loader.dart         StartupLoader, the app `main` paints while
                                 the saved settings are slow to load; a whole
                                 MaterialApp, so it stays with `main`

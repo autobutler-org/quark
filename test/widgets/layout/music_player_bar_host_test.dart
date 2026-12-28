@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/music_track.dart';
@@ -103,6 +104,7 @@ void main() {
           onOpen: opened.add,
           voice: voice,
           onOpenVoice: openedVoices.add,
+          video: VideoWindowController.instance,
           child: child!,
         ),
       );

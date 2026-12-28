@@ -14086,6 +14086,25 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'QuarkFloatingWindow',
+    group: 'Video',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: QuarkFloatingWindow(
+        title: 'Harbor walk.mp4',
+        isPlaying: true,
+        onPlayPause: () => log('QuarkFloatingWindow.onPlayPause'),
+        onExpand: () => log('QuarkFloatingWindow.onExpand'),
+        onClose: () => log('QuarkFloatingWindow.onClose'),
+        child: ColoredBox(
+          color: QuarkTokens.of(context).background,
+          child: const Center(child: Text('Picture')),
+        ),
+      ),
+    ),
+  ),
+
+  GalleryEntry(
     name: 'UpNextCard',
     group: 'Video',
     build: (context, log) => Column(

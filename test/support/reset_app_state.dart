@@ -11,6 +11,7 @@ import 'package:quark/controllers/chat_emoji_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
+import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -87,6 +88,9 @@ Future<void> Function() _captureAppState() {
     ChatEmojiController.instance.stop();
     ChatNicknamesController.instance.stop();
     unawaited(ChatVoicePlayerController.instance.stop());
+    if (VideoWindowController.instance.windowed case final video?) {
+      unawaited(VideoWindowController.instance.close(video, savePlace: false));
+    }
     for (final restore in restoreHooks) {
       restore();
     }
