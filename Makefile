@@ -1786,9 +1786,10 @@ test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ##
 	# Generate coverage report for unit tests (excludes integration test packages).
 	# internal/photos alone takes over nine minutes on a runner, too close to go
 	# test's default of ten per package.
+	# Atomic counters make loops over pixels up to 40 times slower (#5765).
 	$(GO) test -v -timeout 20m $(BACKEND_UNIT_PACKAGES) \
 		-coverprofile=coverage.out \
-		-covermode=atomic
+		-covermode=set
 	# Apply coverage ignore directives
 	./scripts/apply-coverage-ignore.bash \
 		coverage.out
