@@ -41,7 +41,7 @@ runs:
       with:
         channel: ${{ runner.os == 'Linux' && runner.arch == 'ARM64' && 'main' || 'stable' }}
         flutter-version-file: pubspec.yaml
-        pub-cache: true
+        pub-cache: false # PUB_CACHE is on the machine
     - name: Save flutter SDK
       if: github.ref == 'refs/heads/main' && steps.installed.outputs.found != 'true' && steps.sdk.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

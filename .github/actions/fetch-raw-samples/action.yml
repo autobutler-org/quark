@@ -1,24 +1,26 @@
 name: Fetch RAW samples
-description: Put the RAW camera samples of the photo format corpus in place, from the cache when present.
+description: Put the RAW camera samples of the photo format corpus in place, from the machine when it has them.
 runs:
   using: composite
   steps:
-    # Restore on every ref, save on main only: a copy is about 286 MB and one saved on a
-    # pull request can be read by that ref alone (see setup-flutter).
-    - name: Restore RAW samples
-      id: cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: internal/photos/testdata/formats/raw
-        key: raw-samples-${{ hashFiles('internal/photos/testdata/formats/SOURCE.md') }}
-    # Checks what was restored and downloads what is missing.
+    - name: Take RAW samples from the machine
+      shell: bash
+      run: |
+        mkdir -p internal/photos/testdata/formats/raw
+        if [ -d /cache/raw-samples ]; then
+          cp -a /cache/raw-samples/. internal/photos/testdata/formats/raw/
+        fi
+    # Checks what was copied and downloads what is missing.
     - name: Fetch RAW samples
       shell: bash
       run: |
         make setup/raw-samples
-    - name: Save RAW samples
-      if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: internal/photos/testdata/formats/raw
-        key: ${{ steps.cache.outputs.cache-primary-key }}
+    # Two jobs on one machine may both get here. The first to finish its copy wins.
+    - name: Keep RAW samples on the machine
+      shell: bash
+      run: |
+        if [ ! -d /cache/raw-samples ]; then
+          new="$(mktemp -d /cache/raw-samples.XXXXXX)"
+          cp -a internal/photos/testdata/formats/raw/. "${new}"
+          mv -T "${new}" /cache/raw-samples || rm -rf "${new}"
+        fi

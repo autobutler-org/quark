@@ -28,6 +28,7 @@ defaults:
 env:
   GOCACHE: /cache/go-build
   GOMODCACHE: /cache/go-mod
+  PUB_CACHE: /cache/pub
 jobs:
   # Works out which areas a pull request or a merge-queue entry touches, from
   # .github/path-filters.yml. See the same job in build.yml for what each is compared
@@ -429,12 +430,16 @@ jobs:
       # errand: remove on errand-arm-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      - name: Cache the build hooks' output
+      - name: Take the build hooks' output from the machine
         if: matrix.hooks
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .dart_tool/hooks_runner
-          key: errand-build-hooks-${{ matrix.hooks }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'packages/*/pubspec.yaml', 'packages/tailnet_flutter/go.*', 'packages/tailnet_flutter/cmd/**', 'packages/tailnet_flutter/hook/**') }}
+        run: |
+          kept="/cache/build-hooks/${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'packages/*/pubspec.yaml', 'packages/tailnet_flutter/go.*', 'packages/tailnet_flutter/cmd/**', 'packages/tailnet_flutter/hook/**') }}"
+          echo "HOOKS_KEPT=${kept}" >> "${GITHUB_ENV}"
+          if [ -d "${kept}" ]; then
+            mkdir -p .dart_tool
+            cp -a "${kept}" .dart_tool/hooks_runner
+            du -sh .dart_tool/hooks_runner
+          fi
       # The only generated file the tests need that is not in git (#5756).
       - name: Get packages and generate the SBOM
         run: |
@@ -446,6 +451,15 @@ jobs:
       - name: Run unit tests
         run: |
           make ${{ matrix.suite }}
+      # Only one frontend job runs on a machine at a time. The copy holds what was kept before too.
+      - name: Keep the build hooks' output on the machine
+        if: matrix.hooks
+        run: |
+          mkdir -p /cache/build-hooks
+          new="$(mktemp -d /cache/build-hooks/new.XXXXXX)"
+          cp -a .dart_tool/hooks_runner/. "${new}"
+          rm -rf "${HOOKS_KEPT}"
+          mv -T "${new}" "${HOOKS_KEPT}"
   # The ruleset requires a check named test-frontend, and a matrix leg is named
   # after its suite, so this job carries the name and fails when any leg did.
   # It stays out of a canceled run: a stack push starts two runs of one commit, the
