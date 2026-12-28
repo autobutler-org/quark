@@ -34,6 +34,16 @@ backend: &backend
   - pkg/**
   # internal/server/openapi_test.go reads the app's addresses.
   - lib/router.dart
+  # The books, epubutil and searchutil tests read the example books.
+  - datalinks/example/data/files/books/**
+  # The pptxutil tests read the slides fixtures.
+  - packages/quark_slides/test/fixtures/**
+  # internal/photos/markup_text_test.go compares the app's markup font with the backend's.
+  - packages/quark_widgets/fonts/GoRegular.ttf
+  - packages/quark_widgets/lib/src/models/photo_markup_text_coverage.dart
+  - packages/quark_widgets/test/fixtures/photo_markup_text_mark.json
+  # internal/server/frame/derive_test.go runs the web app's libsodium.
+  - web/sodium.js
 # performance.yml: the server under load, and the harness that loads it.
 performance:
   - *backend
