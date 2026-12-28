@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -101,6 +102,11 @@ void main() {
     await tester.tapAt(tester.getCenter(key('voice_message_play_v')));
     await tester.tapAt(tester.getCenter(key('voice_message_wave_v')));
     expect(events, ['pick', 'pick']);
+    // One stop for the keyboard: the row, not the controls in it.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(events, ['pick', 'pick', 'pick']);
     expect(
       tester.getSemantics(key('voice_message_v')),
       isSemantics(

@@ -35,21 +35,25 @@ class VoicePickButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      onTap: onPick,
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: isPicked ? tokens.primary : tokens.border,
-            width: isPicked ? 2 : 1,
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        excludeFromSemantics: true,
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        onTap: onPick,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: isPicked ? tokens.primary : tokens.border,
+              width: isPicked ? 2 : 1,
+            ),
+            borderRadius: BorderRadius.circular(tokens.radiusMd),
           ),
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-        ),
-        child: ExcludeSemantics(
-          child: ExcludeFocus(child: AbsorbPointer(child: child)),
+          child: ExcludeSemantics(
+            child: ExcludeFocus(child: AbsorbPointer(child: child)),
+          ),
         ),
       ),
     );
