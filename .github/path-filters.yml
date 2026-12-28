@@ -145,8 +145,9 @@ frontend:
   - pkg/util/authutil/wordlist.go
   # test/scripts/generate_api_explorer_registry_test.dart imports it.
   - scripts/generate_api_explorer_registry.dart
-  # Chooses the test files each job runs.
+  # Choose the test files each job runs.
   - scripts/frontend-test-shard.bash
+  - scripts/frontend-test-weights.txt
 # ci-image.yml: the CI job images and the versions they read.
 ci_image:
   - ci/**
