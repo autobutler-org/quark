@@ -10,6 +10,11 @@ make test/chaos/powercut
 
 It needs Docker and nothing else. CI runs it as the `power-cut` job in `.github/workflows/test.yml`.
 
+The LazyFS image comes from `ghcr.io/autobutler-org/quark/powercut`, under a tag made from the content of
+`Dockerfile` and `lazyfs.patch`, and the architecture. `.github/workflows/powercut-image.yml` publishes it for amd64 when either changes
+on `main`. When there is nothing to pull, because one of them was edited or the machine is arm64, the target
+builds the image itself.
+
 ## Why a file system, not `kill -9`
 
 Killing the process is not a power cut. The kernel still holds everything the process wrote, and writes it out
@@ -47,7 +52,7 @@ crypto it exercised (#3459): the per-account vault is ordinary rows in the main 
 | `run.bash`      | the orchestrator; `run.bash --help` for running it outside Docker                               |
 | `*.go`          | the `powercut` writer and checker, built by the Makefile target                                 |
 | `Dockerfile`    | LazyFS, pinned to a commit, built on Ubuntu                                                      |
-| `pull-base.bash` | pulls that Ubuntu base from the first mirror that answers, so a registry 429 is not a failed job |
+| `image_test.bash` | checks that the image is built only when it cannot be pulled                                  |
 | `lazyfs.patch`  | builds LazyFS against the distribution's spdlog instead of downloading one at configure time    |
 
 Results, one directory per case with the LazyFS log, writer log, ledger and check output, land in
