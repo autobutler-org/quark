@@ -62,13 +62,41 @@ func hostMove(filesDir, src, dst string) error {
 	}
 
 	release := hostfs.LockPaths(oldFullPath, newFullPath)
-	err = renameForMove(oldFullPath, newFullPath)
+	err = renameEntry(oldFullPath, newFullPath)
 	release()
 	if errors.Is(err, syscall.EXDEV) {
 		return moveAcrossDevices(oldFullPath, newFullPath)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to move file: %w", err) // coverage: ignore - requires filesystem permission errors
+	}
+	return nil
+}
+
+// renameEntry renames oldFullPath to newFullPath. A rename between two names of
+// one file, as when only the case changes on an exFAT drive, does nothing on
+// Linux and reports success, so that one goes by way of a temporary name
+// (#5817). The temporary name is an ordinary one: a crash between the two
+// renames leaves the entry where its owner sees it, while the reaper would
+// remove one named with [storageutil.WriteTempPrefix].
+func renameEntry(oldFullPath, newFullPath string) error {
+	oldInfo, oldErr := os.Lstat(oldFullPath)
+	newInfo, newErr := os.Lstat(newFullPath)
+	if oldFullPath == newFullPath || oldErr != nil || newErr != nil || !os.SameFile(oldInfo, newInfo) {
+		return renameForMove(oldFullPath, newFullPath)
+	}
+	dir, name := filepath.Split(newFullPath)
+	tmp := filepath.Join(dir, storageutil.NumberedName(name, int(time.Now().UnixNano())))
+	if err := renameForMove(oldFullPath, tmp); err != nil {
+		return err
+	}
+	// Two hard links are two entries, so the new name is still there and the
+	// old one only has to go.
+	if info, err := os.Lstat(newFullPath); err == nil && os.SameFile(oldInfo, info) {
+		return os.Remove(tmp)
+	}
+	if err := renameForMove(tmp, newFullPath); err != nil {
+		return errors.Join(err, renameForMove(tmp, oldFullPath))
 	}
 	return nil
 }
