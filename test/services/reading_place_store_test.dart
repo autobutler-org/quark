@@ -55,6 +55,18 @@ void main() {
     );
   });
 
+  // Test files share a process, so a write from one is behind the next one's (#5770).
+  testWidgets('a finished write does not hold up one under a fake clock', (
+    tester,
+  ) async {
+    const host = 'https://home.quark';
+    final prefs = await SharedPreferences.getInstance();
+    await tester.runAsync(
+      () => ReadingPlaceStore.clearScope(host: host, prefs: prefs),
+    );
+    await ReadingPlaceStore.clearScope(host: host, prefs: prefs);
+  }, timeout: const Timeout(Duration(seconds: 10)));
+
   test('isolates entries across accounts, hosts, and drive serials', () async {
     final a = sample(chapter: 1);
     final b = sample(chapter: 2);
