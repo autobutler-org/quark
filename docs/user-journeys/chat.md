@@ -2474,7 +2474,6 @@ messages from `bob`. She has never opened `garden` on this device.
 2. Drag along its waveform.
 3. Tap play on the second one, then on the first again.
 4. Open the first message's menu and choose **Save to device**.
-5. Play one, then open another channel.
 
 **Expected result:**
 
@@ -2482,7 +2481,6 @@ messages from `bob`. She has never opened `garden` on this device.
 - Step 2 moves playback to where the finger is.
 - In step 3 the first one stops as the second starts, and later carries on from where it was.
 - Step 4 saves a sound file named with the date and time it was recorded.
-- In step 5 playback stops.
 
 **Notes:**
 
@@ -2491,7 +2489,72 @@ messages from `bob`. She has never opened `garden` on this device.
 
 ---
 
-### JN-CHAT-082: Save a range of voice messages as one audio file
+### JN-CHAT-082: Play several voice messages in a row while using other pages
+
+**Preconditions:** `bob` is signed in, and music is playing. `general` holds three voice messages in a row from `ada`
+and `cleo`, then a text message, then another voice message.
+
+**Steps:**
+
+1. Tap play on the first voice message.
+2. Open **Files**.
+3. Wait for the first message to end.
+4. In the bar at the bottom, tap the speed button, then **Next**.
+5. Tap the bar beside the buttons.
+6. Wait for the third message to end.
+
+**Expected result:**
+
+- In step 1 the music pauses, and the bar at the bottom shows who the message is from and how far along it is.
+- In step 2 it keeps playing, and the bar stays.
+- In step 3 the second message plays by itself, and the bar shows its sender.
+- In step 4 the button reads **1.5×** and speech is faster. The third message plays at that speed, and so do later ones,
+  after a restart too.
+- Step 5 opens `general` at the message playing.
+- After step 6 the voice message past the text doesn't play. The music picks up again, and the bar is the music's.
+
+**Notes:**
+
+- A message that can't be downloaded or opened is skipped, and the bar says **Skipped a message**.
+- Closing the bar stops the voice messages and leaves the music paused. Starting music or a video pauses them.
+- From a keyboard, Tab goes from the end of the page to the bar.
+- Keys: `chat_voice_bar`, `music_mini_player`, `music_mini_player_play`, `music_mini_player_next`,
+  `music_mini_player_speed`, `music_mini_player_close`.
+
+---
+
+### JN-CHAT-083: Control voice messages from the lock screen
+
+**Preconditions:** `bob` is signed in on a phone, and `general` holds two voice messages in a row.
+
+**Steps:**
+
+1. Play the first one and lock the phone.
+2. On the lock screen, tap pause, play, then next.
+
+**Expected result:**
+
+- The lock screen says **Voice message**, with no name and no channel.
+- Pause, play and next do what they say.
+
+---
+
+### JN-CHAT-084: Voice messages stop at sign-out
+
+**Preconditions:** `bob` is signed in and a voice message is playing.
+
+**Steps:**
+
+1. Sign out, or switch to another Quark.
+
+**Expected result:**
+
+- Playback stops, the bar goes away and the paused music doesn't pick up. No decrypted recording is left on the device.
+- Chat locking does the same.
+
+---
+
+### JN-CHAT-085: Save a range of voice messages as one audio file
 
 **Preconditions:** `bob` is signed in, and `general` holds several voice messages from `ada` and `bob` with other
 messages between them.
@@ -2522,9 +2585,9 @@ messages between them.
 
 ---
 
-### JN-CHAT-083: Save a range with a voice message in another format
+### JN-CHAT-086: Save a range with a voice message in another format
 
-**Preconditions:** As JN-CHAT-082, and two of the voice messages were recorded in Firefox, which records WAV.
+**Preconditions:** As JN-CHAT-085, and two of the voice messages were recorded in Firefox, which records WAV.
 
 **Steps:**
 
@@ -2543,9 +2606,9 @@ messages between them.
 
 ---
 
-### JN-CHAT-084: Cancel saving a range of voice messages
+### JN-CHAT-087: Cancel saving a range of voice messages
 
-**Preconditions:** As JN-CHAT-082, with a range long enough to take a few seconds.
+**Preconditions:** As JN-CHAT-085, with a range long enough to take a few seconds.
 
 **Steps:**
 

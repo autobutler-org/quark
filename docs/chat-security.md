@@ -444,6 +444,11 @@ message at a time and copies its audio, unconverted, into a temporary file, or a
 save dialog, or to the reader's files on the Quark, where it is a file like any other and no longer end-to-end
 encrypted. The temporary file is deleted afterwards, and when the save is canceled or fails.
 
+Voice messages that follow each other play one after another, on any page of the app (#5838). For that the app keeps the
+ids, sender names and file keys of the messages still to play in memory, and decrypts one message ahead. All of it is
+dropped when the last one ends, when the player bar is closed, on sign-out, on a switch to another Quark, and when chat
+locks. The lock screen and media keys are told "Voice message" and the times, never the sender or the channel.
+
 ### Stickers
 
 A sticker (#4410) is a message that names a picture bundled with the app, never the picture itself:

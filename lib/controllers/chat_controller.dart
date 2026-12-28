@@ -33,6 +33,7 @@ import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/models/chat_plan.dart';
 import 'package:quark/models/chat_search_entry.dart';
+import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_channels_service.dart';
@@ -1843,15 +1844,20 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// The name to show for account [userId], an account id or, in an
   /// anonymous channel, a pseudonym: from the members, its alias there or its
   /// nickname elsewhere, or a stand-in for an account no longer in the channel.
-  String nameOf(int userId) => _nameOf(userId, _nicknames);
+  String nameOf(int userId) => _nameOf(userId, _nicknames, _members);
 
   /// [nameOf] without nicknames: the username, for whatever says whose
   /// identity key it is about.
-  String accountNameOf(int userId) => _nameOf(userId, ChatNicknames.none);
+  String accountNameOf(int userId) =>
+      _nameOf(userId, ChatNicknames.none, _members);
 
-  String _nameOf(int userId, ChatNicknames nicknames) {
+  String _nameOf(
+    int userId,
+    ChatNicknames nicknames,
+    List<ChatMember> members,
+  ) {
     if (userId == 0) return 'Deleted account';
-    if (_members.accountOf(userId) case final account?) {
+    if (members.accountOf(userId) case final account?) {
       return nicknames.nameOf(account);
     }
     if (userId == _currentUserId()) {
@@ -2816,6 +2822,27 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final messages = _messages;
     if (messages == null) throw StateError('no channel');
     return messages.openFilePlaintext;
+  }
+
+  /// Voice message [attachmentId] on the open channel and the ones played
+  /// after it; see [ChatMessagesController.voiceRunFrom].
+  Future<List<ChatVoiceTrack>> voiceRunFrom(String attachmentId) async {
+    final messages = _messages;
+    if (messages == null) return const [];
+    // The channel may be left before the run is known.
+    final members = _members;
+    final nicknames = _nicknames;
+    return [
+      for (final (:messageId, :authorId, :file) in await messages.voiceRunFrom(
+        attachmentId,
+      ))
+        ChatVoiceTrack(
+          channelId: messages.channelId,
+          messageId: messageId,
+          author: _nameOf(authorId, nicknames, members),
+          file: file,
+        ),
+    ];
   }
 
   /// Saves attachment [attachmentId] on the open channel through the platform

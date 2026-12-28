@@ -22,6 +22,7 @@ import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/computer_background_controller.dart';
 import 'package:quark/controllers/computer_backup_scheduler.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -392,6 +393,16 @@ class QuarkApp extends StatelessWidget {
                           // The mini player bar under every page (#4764).
                           child: MusicPlayerBarHost(
                             player: MusicPlayerController.instance,
+                            voice: ChatVoicePlayerController.instance,
+                            onOpenVoice: (message) {
+                              router.go(
+                                AppRoutes.chatChannel(
+                                  '${message.channelId}',
+                                  message: '${message.messageId}',
+                                ),
+                              );
+                              ChatVoicePlayerController.instance.open(message);
+                            },
                             onOpen: (track) {
                               final from = router.state.uri.toString();
                               final book =

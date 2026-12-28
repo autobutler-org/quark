@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:video_player/video_player.dart';
 
@@ -72,6 +73,11 @@ class VideoPlayerSlideshowMusic implements SlideshowMusic {
     _player = player;
     _proxy = proxy;
     player.addListener(() => _onTick(player!, session));
+    final started = player;
+    ChatVoicePlayerController.instance.yieldTo(
+      started,
+      () => started.value.isPlaying,
+    );
     if (!_paused) await player.play();
   }
 

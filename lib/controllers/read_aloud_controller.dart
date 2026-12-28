@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
+import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/app_settings.dart';
@@ -75,11 +76,18 @@ class ReadAloudController extends ChangeNotifier {
     Duration? sentencePauseScaleFloor,
   }) : _engine = (createEngine ?? ReadAloudEngine.new)(),
        _audioSession = (createAudioSession ?? ReadAloudAudioSession.new)(),
-       _pauseMusic = pauseMusic ?? MusicPlayerController.instance.pause,
+       _pauseMusic = pauseMusic ?? _pauseOthers,
        _musicListenable =
-           musicPlaybackListenable ?? MusicPlayerController.instance,
+           musicPlaybackListenable ??
+           Listenable.merge([
+             MusicPlayerController.instance,
+             ChatVoicePlayerController.instance,
+           ]),
        _isMusicPlaying =
-           isMusicPlaying ?? (() => MusicPlayerController.instance.isPlaying),
+           isMusicPlaying ??
+           (() =>
+               MusicPlayerController.instance.isPlaying ||
+               ChatVoicePlayerController.instance.playing),
        _saveSpeed = saveSpeed ?? AppSettings.instance.setReadAloudSpeed,
        _loadVoiceId =
            loadVoiceId ?? AppSettings.instance.readAloudVoiceForLanguage,
@@ -122,6 +130,12 @@ class ReadAloudController extends ChangeNotifier {
       ),
     );
     addListener(_reportToSystem);
+  }
+
+  /// Pauses music and chat's voice messages (#5838).
+  static void _pauseOthers() {
+    MusicPlayerController.instance.pause();
+    ChatVoicePlayerController.instance.pause();
   }
 
   static String _defaultDeviceLocale() =>

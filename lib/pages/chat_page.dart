@@ -25,6 +25,7 @@ import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/chat_voice_range_controller.dart';
 import 'package:quark/controllers/chat_voice_recorder_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
+import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -132,7 +133,7 @@ import 'package:url_launcher/url_launcher.dart';
 /// recording is sent like a file, and one that ends any other way (another
 /// channel, a reply, a page opened on top, the app in the background, a phone
 /// call) waits in that channel's composer. [ChatVoicePlayerController] plays
-/// voice messages in the thread until the channel is left.
+/// voice messages one after another, and goes on when the page is left.
 ///
 /// Saving an attachment decrypts it on this device. A picture or video on a
 /// phone goes to the photo library, and anything else through the save
@@ -187,6 +188,7 @@ class ChatPage extends StatefulWidget {
     this.createAdminController,
     this.voiceRecorder,
     this.voiceRange,
+    this.voicePlayer,
     super.key,
   });
 
@@ -244,6 +246,10 @@ class ChatPage extends StatefulWidget {
   /// saves for real. The page disposes it.
   final ChatVoiceRangeController? voiceRange;
 
+  /// The voice message player to use instead of
+  /// [ChatVoicePlayerController.instance]; tests pass their own.
+  final ChatVoicePlayerController? voicePlayer;
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -288,14 +294,16 @@ class _ChatPageState extends State<ChatPage>
   late final ChatVoiceRecorderController _recorder =
       widget.voiceRecorder ?? ChatVoiceRecorderController();
 
-  final _voicePlayer = ChatVoicePlayerController.instance;
+  /// Plays voice messages, for the whole app (#5838).
+  late final _voicePlayer =
+      widget.voicePlayer ?? ChatVoicePlayerController.instance;
+  late final StreamSubscription<ChatVoiceTrack> _voiceOpened;
 
-  /// The voice messages being picked and saved as one file (#5839).
+  /// The voice messages being picked and saved as one file (#5839), and the
+  /// channel they are in.
   late final ChatVoiceRangeController _voiceRange =
       widget.voiceRange ?? ChatVoiceRangeController();
-
-  /// The channel whose voice messages [_voicePlayer] plays.
-  int? _voiceChannelId;
+  int? _voiceRangeChannelId;
 
   /// This account's saved messages (#3562), made when the list first opens
   /// and read afresh each time.
@@ -326,6 +334,9 @@ class _ChatPageState extends State<ChatPage>
     _windowFocused =
         lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _controller.addListener(_followController);
+    _voiceOpened = _voicePlayer.opened.listen(
+      (track) => _controller.jumpTo(track.channelId, track.messageId),
+    );
     _syncViewing();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(askForChatAlerts(context, _alerts));
@@ -351,7 +362,6 @@ class _ChatPageState extends State<ChatPage>
   @override
   void didChangeCovered() {
     _controller.setOnScreen(!isCovered);
-    if (isCovered) _voicePlayer.pause();
     _followController();
   }
 
@@ -373,7 +383,10 @@ class _ChatPageState extends State<ChatPage>
             messageId: widget.messageId,
           );
           // Back on the list, which leaves the channel selected.
-          if (widget.channelId == null) _leaveVoiceChannel();
+          if (widget.channelId == null) {
+            unawaited(_recorder.finish());
+            _voiceRange.close();
+          }
         }
       });
     }
@@ -383,7 +396,7 @@ class _ChatPageState extends State<ChatPage>
   void dispose() {
     // Keeps what is being recorded, so before the controller goes.
     _recorder.dispose();
-    unawaited(_voicePlayer.stop());
+    unawaited(_voiceOpened.cancel());
     _voiceRange.dispose();
     _controller
       ..removeListener(_followController)
@@ -411,7 +424,8 @@ class _ChatPageState extends State<ChatPage>
   /// [didUpdateWidget], mid-build.
   void _followController() {
     _syncViewing();
-    _followVoice();
+    _keepRecording();
+    _followVoiceRange();
     // Moving the URL would close the file open over the page (#5728).
     if (isCovered) return;
     bool behind() {
@@ -446,20 +460,21 @@ class _ChatPageState extends State<ChatPage>
         c.replyingTo == null;
   }
 
-  /// Keeps a recording the composer has no place for any more, and stops a
-  /// voice message and a range of them from the channel left.
-  void _followVoice() {
-    final channelId = _controller.selectedChannel?.id;
-    if (channelId != _voiceChannelId) {
-      _voiceChannelId = channelId;
-      unawaited(_voicePlayer.stop());
+  /// Keeps the range of voice messages current, and lets go of it when its
+  /// channel is left or chat locks.
+  void _followVoiceRange() {
+    if (!_voiceRange.isOpen) return;
+    if (_controller.isLocked ||
+        _controller.selectedChannel?.id != _voiceRangeChannelId) {
       _voiceRange.close();
-    }
-    if (_controller.isLocked) {
-      _voiceRange.close();
-    } else if (_voiceRange.isOpen) {
+    } else {
       _voiceRange.follow(_controller.heldVoiceMessages);
     }
+  }
+
+  /// Keeps a recording the composer has no place for any more.
+  void _keepRecording() {
+    final channelId = _controller.selectedChannel?.id;
     if (_recorder.channelId != null &&
         (_recorder.channelId != channelId ||
             !_canAttach ||
@@ -467,12 +482,6 @@ class _ChatPageState extends State<ChatPage>
             isCovered)) {
       unawaited(_recorder.finish());
     }
-  }
-
-  void _leaveVoiceChannel() {
-    unawaited(_recorder.finish());
-    unawaited(_voicePlayer.stop());
-    _voiceRange.close();
   }
 
   /// Opens the side conversation of message [id] beside the open channel.
@@ -998,7 +1007,7 @@ class _ChatPageState extends State<ChatPage>
   void _pickVoicesFrom(String id) {
     final messageId = int.tryParse(id);
     if (messageId == null) return;
-    _voicePlayer.pause();
+    _voiceRangeChannelId = _controller.selectedChannel?.id;
     _voiceRange.start(messageId, _controller.heldVoiceMessages);
   }
 
@@ -1037,9 +1046,9 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _toggleVoice(ChatAttachmentItem item) async {
     await _recorder.finish();
     if (!mounted) return;
-    final error = await _voicePlayer.toggle(
-      item,
-      () => _controller.openAttachmentPlaintext(item.id),
+    final error = await _voicePlayer.play(
+      item.id,
+      () => _controller.voiceRunFrom(item.id),
     );
     if (error == null || !mounted) return;
     showMessage(context, Errors.message(error, 'play the voice message'));
