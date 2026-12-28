@@ -143,7 +143,7 @@ jobs:
           RUNNER_VERSION=$(sed -n 's/^RUNNER_VERSION := //p' Makefile)
           YQ_VERSION=$(sed -n 's/^YQ_VERSION := //p' Makefile)
           # Flutter pins the NDK in its own source, so read it from the release.
-          ANDROID_NDK_VERSION=$(curl -fsSL "https://raw.githubusercontent.com/flutter/flutter/${FLUTTER_VERSION}/packages/flutter_tools/lib/src/android/gradle_utils.dart" \
+          ANDROID_NDK_VERSION=$(curl -fsSL --retry 5 "https://raw.githubusercontent.com/flutter/flutter/${FLUTTER_VERSION}/packages/flutter_tools/lib/src/android/gradle_utils.dart" \
             | sed -n "s/.*const ndkVersion = '\([^']*\)'.*/\1/p")
           for name in GO_VERSION FLUTTER_VERSION NODE_VERSION GOLANGCI_LINT_VERSION GOVULNCHECK_VERSION SQLC_VERSION SWAG_VERSION ANDROID_PLATFORM ANDROID_BUILD_TOOLS_VERSION ANDROID_CMDLINE_TOOLS_VERSION ANDROID_NDK_VERSION DOCKER_VERSION RUNNER_VERSION YQ_VERSION; do
             value="${!name}"

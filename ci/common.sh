@@ -28,6 +28,10 @@ arm64)
 	;;
 esac
 
+# Every download retries a timeout or a 408, 429 or 5xx answer. Not --retry-all-errors: a
+# transfer that broke off halfway would go into a piped tar twice.
+curl() { command curl --retry 5 "$@"; }
+
 install_packages() {
 	apt-get update
 	apt-get install -y --no-install-recommends "$@"
