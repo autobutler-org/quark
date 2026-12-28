@@ -96,11 +96,20 @@ type cluster struct {
 	admin     string
 }
 
-// newCluster starts n instances of bin one after another, puts a balancer in
-// front of them, and sets the install up with an admin account.
+// newCluster starts n instances of bin on a migrated database of their own.
+// PostgreSQL passes the events of quark_events to every connection of a
+// database, so clusters that run at the same time cannot share one.
 func newCluster(t *testing.T, n int, bin string) *cluster {
 	t.Helper()
-	c := &cluster{t: t, dbURL: dbtest.PostgresURL(t), shared: filepath.Join(t.TempDir(), "files")}
+	return newClusterOn(t, dbtest.MigratedURL(t), n, bin)
+}
+
+// newClusterOn starts n instances of bin on the database at dbURL one after
+// another, puts a balancer in front of them, and sets the install up with an
+// admin account.
+func newClusterOn(t *testing.T, dbURL string, n int, bin string) *cluster {
+	t.Helper()
+	c := &cluster{t: t, dbURL: dbURL, shared: filepath.Join(t.TempDir(), "files")}
 	if err := os.MkdirAll(c.shared, 0o755); err != nil {
 		t.Fatal(err)
 	}
