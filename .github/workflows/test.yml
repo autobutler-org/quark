@@ -33,9 +33,7 @@ jobs:
   # .github/path-filters.yml. See the same job in build.yml for what each is compared
   # against and why jobs skip with `if:` rather than `on: paths:`.
   changes:
-    runs-on:
-      group: errand
-      labels: errand-x64-quark-backend
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
@@ -210,9 +208,7 @@ jobs:
   test-backend-race:
     needs: [changes, test-backend-race-suite]
     if: ${{ !cancelled() }}
-    runs-on:
-      group: errand
-      labels: errand-x64-quark-backend
+    runs-on: ubuntu-latest
     steps:
       - name: Check every race shard passed
         run: |
@@ -382,9 +378,7 @@ jobs:
   test-backend:
     needs: [changes, test-backend-suite, api-chaos, power-cut]
     if: ${{ !cancelled() }}
-    runs-on:
-      group: errand
-      labels: errand-x64-quark-backend
+    runs-on: ubuntu-latest
     steps:
       - name: Check every backend suite passed
         run: |
@@ -459,9 +453,7 @@ jobs:
   test-frontend:
     needs: test-frontend-suite
     if: ${{ !cancelled() }}
-    runs-on:
-      group: errand
-      labels: errand-x64-quark-frontend
+    runs-on: ubuntu-latest
     steps:
       - name: Check every suite passed
         run: |
