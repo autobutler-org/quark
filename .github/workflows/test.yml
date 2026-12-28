@@ -24,10 +24,6 @@ permissions:
 defaults:
   run:
     shell: bash
-env:
-  # Every backend test copies a database. PostgreSQL is in memory in these jobs, where
-  # it copies faster this way (#5763).
-  QUARK_TEST_COPY_STRATEGY: FILE_COPY
 jobs:
   # Works out which areas a pull request or a merge-queue entry touches, from
   # .github/path-filters.yml. See the same job in build.yml for what each is compared
@@ -78,6 +74,9 @@ jobs:
           --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
+      # Every backend test copies a database. PostgreSQL is in memory in this job, where
+      # it copies faster this way (#5763).
+      QUARK_TEST_COPY_STRATEGY: FILE_COPY
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,6 +156,7 @@ jobs:
           --tmpfs /var/lib/postgresql
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
+      QUARK_TEST_COPY_STRATEGY: FILE_COPY
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
