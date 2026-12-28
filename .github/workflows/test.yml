@@ -29,6 +29,8 @@ env:
   GOCACHE: /cache/go-build
   GOMODCACHE: /cache/go-mod
   PUB_CACHE: /cache/pub
+  # GOCACHE also holds test results, and go would skip tests that passed on this machine before.
+  GOFLAGS: -count=1
   # See quark#5781.
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
