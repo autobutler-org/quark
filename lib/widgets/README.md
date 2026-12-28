@@ -218,8 +218,6 @@ lib/widgets/
                                 opens ChatEmojiPicker for a reaction, with
                                 "Add emoji", following ChatEmojiController
                                 (#5433)
-    chat_ask_menu_button.dart   the composer's "Poll" or "Event" menu, where
-                                an event can be planned (#5639)
     show_chat_plan_editor.dart  opens CalendarEventEditorHost as a sheet or a
                                 dialog, saves the event through
                                 ChatPlansController and posts it through

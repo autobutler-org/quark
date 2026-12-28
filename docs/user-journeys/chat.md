@@ -491,7 +491,9 @@ on two devices or browsers, one with `general` open and one on **Files**.
 **Steps:**
 
 1. As `carol`, tap **New poll**, the poll button beside the composer. Where an event can be planned too
-   (JN-CHAT-076) it reads **New poll or event**; pick **Poll**.
+   (JN-CHAT-076) it reads **New poll or event**; pick **Poll**. On a phone, or anywhere else the message field would be
+   too narrow to write in, the buttons beside it are in one **More** menu, the plus: **File**, **Photo or video**,
+   **Emoji**, **Poll**, **Event** and **Deliver later**. Tap it and pick **Poll**.
 2. Type `Where for lunch?` as the question, and `Tacos` and `Pho` as the two options.
 3. Tap **Post poll**.
 4. As `bob`, look at the channel.
@@ -642,7 +644,7 @@ channel open.
 
 **Steps:**
 
-1. Tap the attach button and choose an image.
+1. Tap the attach button, or **More** on a phone (JN-CHAT-021), and choose an image.
 2. Send it. A caption in the composer goes with the image, and the composer may be empty.
 3. As the other account, open the channel.
 
@@ -1537,7 +1539,7 @@ months, some with photos.
 
 **Steps:**
 
-1. As `carol`, type `Dinner ` into the composer, then tap the **Emoji** button beside the attach button.
+1. As `carol`, type `Dinner ` into the composer, then tap the **Emoji** button beside the attach button, or **More**, then **Emoji**, on a phone.
 2. Search for `party` (or `tada`) and pick `🎉`.
 3. Pick a second emoji (`👍`), press Escape to close the picker, and send the message.
 4. Send a message containing only `🎉 👍 ❤️`.
@@ -1546,7 +1548,7 @@ months, some with photos.
 
 **Expected result:**
 
-- In step 1 the emoji button sits beside the attach button on every platform and is hidden whenever the composer is
+- In step 1 the emoji button sits beside the attach button, or in **More** where space is tight, and is hidden whenever the composer is
   disabled.
 - In steps 2–3 each picked emoji goes in at the cursor; on desktop the picker stays open so several can be picked in a
   row, and Escape (or a click outside) closes it and puts focus back in the field.
@@ -2135,7 +2137,7 @@ messages from `bob`. She has never opened `garden` on this device.
 
 **Steps:**
 
-1. Type `Don't forget your keys` in the composer and tap **Deliver later** (the schedule button beside Send).
+1. Type `Don't forget your keys` in the composer and tap **Deliver later** (the schedule button beside Send, or in **More** on a phone).
 2. In the **Deliver later** sheet, review the household presets (**In 1 hour**, **Tonight at 20:00** when before 20:00, **Tomorrow morning at 08:00**) and tap **Pick date and time…**.
 3. Pick a time earlier today (in the past), then pick a future date and time (or tap **Tomorrow morning at 08:00**).
 4. Above the composer, inspect the scheduled outbox row, tap **Edit**, update the text to `Don't forget your keys and lunch`, and save.

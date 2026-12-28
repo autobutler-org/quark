@@ -40,7 +40,6 @@ import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
-import 'package:quark/widgets/chat/chat_ask_menu_button.dart';
 import 'package:quark/widgets/chat/ask_for_chat_alerts.dart';
 import 'package:quark/widgets/chat/chat_attachment_preview.dart';
 import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
@@ -2442,178 +2441,153 @@ class _ChatPageState extends State<ChatPage>
                             // rounded display corners and the home indicator
                             // (#2788).
                             QuarkEdgeInset(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  if (c.canPlanEvent)
-                                    ChatAskMenuButton(
-                                      onPoll: () =>
-                                          showChatPollEditor(context, chat: c),
-                                      onEvent: () =>
-                                          showChatPlanEditor(context, chat: c),
-                                    )
-                                  else if (c.canPostPoll)
-                                    QuarkBarIconButton(
-                                      key: const ValueKey('chat_new_poll'),
-                                      icon: QuarkIcons.poll,
-                                      tooltip: 'New poll',
-                                      onPressed: () =>
-                                          showChatPollEditor(context, chat: c),
-                                    ),
-                                  Expanded(
-                                    child: ListenableBuilder(
-                                      listenable: _recorder,
-                                      builder: (context, _) => QuarkMessageComposer(
-                                        // A new state per channel. The text is that
-                                        // channel's draft, kept for this app session.
-                                        // While editing, the field holds the
-                                        // message, not the draft, which waits.
-                                        key: ValueKey(
-                                          'chat_composer_${channel?.id}_'
-                                          '${editing ?? editingWaiting ?? ''}'
-                                          '_$_composerEpoch',
+                              child: ListenableBuilder(
+                                listenable: _recorder,
+                                builder: (context, _) => QuarkMessageComposer(
+                                  // A new state per channel. The text is that
+                                  // channel's draft, kept for this app session.
+                                  // While editing, the field holds the
+                                  // message, not the draft, which waits.
+                                  key: ValueKey(
+                                    'chat_composer_${channel?.id}_'
+                                    '${editing ?? editingWaiting ?? ''}'
+                                    '_$_composerEpoch',
+                                  ),
+                                  initialText: editing != null
+                                      ? c.editingText
+                                      : editingWaiting != null
+                                      ? c.editingOutboxText
+                                      : channel == null
+                                      ? ''
+                                      : c.draftFor(channel.id),
+                                  onChanged: channel == null || isEditingAny
+                                      ? null
+                                      : (text) =>
+                                            c.composerChanged(channel.id, text),
+                                  hintText: editingWaiting != null
+                                      ? 'Edit waiting message'
+                                      : editing != null
+                                      ? 'Edit message'
+                                      : channel == null
+                                      ? 'Message'
+                                      : 'Message ${c.titleOf(channel)}',
+                                  // Editing is authorship, not send_messages
+                                  // (#2426): a read-only author still edits.
+                                  permissions: channel == null
+                                      ? null
+                                      : isEditingAny
+                                      ? {
+                                          ...c.selectedPermissions,
+                                          ChatPermission.sendMessages,
+                                        }
+                                      : c.selectedPermissions,
+                                  isWaitingForKey: c.isWaitingForKey,
+                                  disabledReason: c.composerDisabledReason,
+                                  maxLength: ChatConfig.maxMessageLength,
+                                  mentionNames: c.mentionNames,
+                                  mentionLabels: c.mentionLabels,
+                                  householdEmoji: _emoji.emoji,
+                                  onAddEmoji: onAddEmoji,
+                                  onRemoveEmoji: onRemoveEmoji,
+                                  onSend: editing != null
+                                      ? _submitEdit
+                                      : editingWaiting != null
+                                      ? _submitEditWaiting
+                                      : staged != null
+                                      ? _sendStaged
+                                      : _sendMessage,
+                                  onNewPoll: c.canPostPoll
+                                      ? () =>
+                                            showChatPollEditor(context, chat: c)
+                                      : null,
+                                  onPlanEvent: c.canPlanEvent
+                                      ? () =>
+                                            showChatPlanEditor(context, chat: c)
+                                      : null,
+                                  onScheduleSend:
+                                      channel == null || isEditingAny
+                                      ? null
+                                      : (text) => _scheduleMessage(
+                                          text,
+                                          hasStaged: staged != null,
                                         ),
-                                        initialText: editing != null
-                                            ? c.editingText
-                                            : editingWaiting != null
-                                            ? c.editingOutboxText
-                                            : channel == null
-                                            ? ''
-                                            : c.draftFor(channel.id),
-                                        onChanged:
-                                            channel == null || isEditingAny
-                                            ? null
-                                            : (text) => c.composerChanged(
-                                                channel.id,
-                                                text,
-                                              ),
-                                        hintText: editingWaiting != null
-                                            ? 'Edit waiting message'
-                                            : editing != null
-                                            ? 'Edit message'
-                                            : channel == null
-                                            ? 'Message'
-                                            : 'Message ${c.titleOf(channel)}',
-                                        // Editing is authorship, not send_messages
-                                        // (#2426): a read-only author still edits.
-                                        permissions: channel == null
-                                            ? null
-                                            : isEditingAny
-                                            ? {
-                                                ...c.selectedPermissions,
-                                                ChatPermission.sendMessages,
-                                              }
-                                            : c.selectedPermissions,
-                                        isWaitingForKey: c.isWaitingForKey,
-                                        disabledReason:
-                                            c.composerDisabledReason,
-                                        maxLength: ChatConfig.maxMessageLength,
-                                        mentionNames: c.mentionNames,
-                                        mentionLabels: c.mentionLabels,
-                                        householdEmoji: _emoji.emoji,
-                                        onAddEmoji: onAddEmoji,
-                                        onRemoveEmoji: onRemoveEmoji,
-                                        onSend: editing != null
-                                            ? _submitEdit
-                                            : editingWaiting != null
-                                            ? _submitEditWaiting
-                                            : staged != null
-                                            ? _sendStaged
-                                            : _sendMessage,
-                                        onScheduleSend:
-                                            channel == null || isEditingAny
-                                            ? null
-                                            : (text) => _scheduleMessage(
-                                                text,
-                                                hasStaged: staged != null,
-                                              ),
-                                        attachment: staged,
-                                        isSendingAttachment:
-                                            channel != null &&
-                                            c.isSendingAttachment(channel.id),
-                                        attachmentThumbnailBuilder: (context, item) =>
-                                            item.kind ==
-                                                    ChatAttachmentKind.image &&
-                                                stagedBytes != null
-                                            ? Image.memory(
-                                                stagedBytes,
-                                                fit: BoxFit.cover,
-                                                // Decoded at the size drawn,
-                                                // not the photo's own.
-                                                cacheHeight:
-                                                    (ChatAttachmentTile
-                                                                .previewHeight *
-                                                            MediaQuery.devicePixelRatioOf(
-                                                              context,
-                                                            ))
-                                                        .round(),
-                                                // A photo this platform can't
-                                                // decode, such as HEIC on the
-                                                // web, shows the glyph.
-                                                errorBuilder: (_, _, _) =>
-                                                    const Center(
-                                                      child: Icon(
-                                                        QuarkIcons
-                                                            .image_outlined,
-                                                      ),
-                                                    ),
-                                              )
-                                            : null,
-                                        onRemoveAttachment: channel == null
-                                            ? null
-                                            : () => c.clearStagedAttachment(
-                                                channel.id,
-                                              ),
-                                        // The sender's device makes the preview
-                                        // (#4637); an edit keeps or drops the one the
-                                        // message has, and makes none.
-                                        onLinkChanged:
-                                            channel == null || isEditingAny
-                                            ? null
-                                            : c.composerLinkChanged,
-                                        linkPreview: isEditingAny
-                                            ? null
-                                            : c.composerLinkPreview,
-                                        onRemoveLinkPreview:
-                                            c.removeComposerLinkPreview,
-                                        // A sticker is a post of its own (#4410),
-                                        // never an edit.
-                                        onSendSticker:
-                                            channel == null || isEditingAny
-                                            ? null
-                                            : c.sendSticker,
-                                        // An edit is not a post (#4434).
-                                        slowModeUntil: isEditingAny
-                                            ? null
-                                            : c.slowModeUntil,
-                                        onAttach: !canAttach
-                                            ? null
-                                            : () => unawaited(_attachFile()),
-                                        onAttachMedia:
-                                            !canAttach || !_offersMediaPicker
-                                            ? null
-                                            : () => unawaited(
-                                                _attachFile(
-                                                  type: FileType.media,
+                                  attachment: staged,
+                                  isSendingAttachment:
+                                      channel != null &&
+                                      c.isSendingAttachment(channel.id),
+                                  attachmentThumbnailBuilder: (context, item) =>
+                                      item.kind == ChatAttachmentKind.image &&
+                                          stagedBytes != null
+                                      ? Image.memory(
+                                          stagedBytes,
+                                          fit: BoxFit.cover,
+                                          // Decoded at the size drawn,
+                                          // not the photo's own.
+                                          cacheHeight:
+                                              (ChatAttachmentTile
+                                                          .previewHeight *
+                                                      MediaQuery.devicePixelRatioOf(
+                                                        context,
+                                                      ))
+                                                  .round(),
+                                          // A photo this platform can't
+                                          // decode, such as HEIC on the
+                                          // web, shows the glyph.
+                                          errorBuilder: (_, _, _) =>
+                                              const Center(
+                                                child: Icon(
+                                                  QuarkIcons.image_outlined,
                                                 ),
                                               ),
-                                        recording: channel == null
-                                            ? null
-                                            : _recorder.itemFor(channel.id),
-                                        onStartRecording:
-                                            channel == null ||
-                                                !canAttach ||
-                                                !_recorder.isSupported
-                                            ? null
-                                            : () => _startRecording(channel.id),
-                                        onSendRecording: () =>
-                                            unawaited(_sendRecording()),
-                                        onDiscardRecording: () =>
-                                            unawaited(_recorder.discard()),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                        )
+                                      : null,
+                                  onRemoveAttachment: channel == null
+                                      ? null
+                                      : () =>
+                                            c.clearStagedAttachment(channel.id),
+                                  // The sender's device makes the preview
+                                  // (#4637); an edit keeps or drops the one the
+                                  // message has, and makes none.
+                                  onLinkChanged: channel == null || isEditingAny
+                                      ? null
+                                      : c.composerLinkChanged,
+                                  linkPreview: isEditingAny
+                                      ? null
+                                      : c.composerLinkPreview,
+                                  onRemoveLinkPreview:
+                                      c.removeComposerLinkPreview,
+                                  // A sticker is a post of its own (#4410),
+                                  // never an edit.
+                                  onSendSticker: channel == null || isEditingAny
+                                      ? null
+                                      : c.sendSticker,
+                                  // An edit is not a post (#4434).
+                                  slowModeUntil: isEditingAny
+                                      ? null
+                                      : c.slowModeUntil,
+                                  onAttach: !canAttach
+                                      ? null
+                                      : () => unawaited(_attachFile()),
+                                  onAttachMedia:
+                                      !canAttach || !_offersMediaPicker
+                                      ? null
+                                      : () => unawaited(
+                                          _attachFile(type: FileType.media),
+                                        ),
+                                  recording: channel == null
+                                      ? null
+                                      : _recorder.itemFor(channel.id),
+                                  onStartRecording:
+                                      channel == null ||
+                                          !canAttach ||
+                                          !_recorder.isSupported
+                                      ? null
+                                      : () => _startRecording(channel.id),
+                                  onSendRecording: () =>
+                                      unawaited(_sendRecording()),
+                                  onDiscardRecording: () =>
+                                      unawaited(_recorder.discard()),
+                                ),
                               ),
                             ),
                           ],

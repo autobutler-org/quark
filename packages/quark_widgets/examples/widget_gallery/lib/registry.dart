@@ -10026,6 +10026,23 @@ final List<GalleryEntry> registry = [
               log('QuarkMessageComposer.onRemoveAttachment'),
         ),
         const SizedBox(height: 16),
+        // A phone's width: the buttons share one menu.
+        SizedBox(
+          width: 360,
+          child: QuarkMessageComposer(
+            hintText: 'Message #general',
+            permissions: ChatPermissionPreset.member.permissions,
+            onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
+            onAttach: () => log('QuarkMessageComposer.onAttach'),
+            onNewPoll: () => log('QuarkMessageComposer.onNewPoll'),
+            onPlanEvent: () => log('QuarkMessageComposer.onPlanEvent'),
+            onScheduleSend: (text) {
+              log('QuarkMessageComposer.onScheduleSend($text)');
+              return false;
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
         QuarkMessageComposer(
           hintText: 'The microphone records a voice message',
           permissions: ChatPermissionPreset.member.permissions,

@@ -101,8 +101,11 @@ void main() {
   final ask = find.byKey(const ValueKey('chat_ask'));
   final post = find.byKey(const ValueKey('event_save'));
 
+  // On a phone the composer's buttons share its More menu (#5853).
+  final more = find.byKey(const ValueKey('message_composer_more'));
+
   Future<void> openForm(WidgetTester tester) async {
-    await tester.tap(ask);
+    await tester.tap(tester.any(more) ? more : ask);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('chat_plan_event')));
     await tester.pumpAndSettle();
