@@ -1,0 +1,33 @@
+# errand: delete with the marked steps that use it; ci-backend carries the PostgreSQL client.
+name: Setup PostgreSQL client
+description: Install pg_dump, pg_restore and psql at the major version of test.yml's postgres service containers, unless the runner has it.
+runs:
+  using: composite
+  steps:
+    - name: Read the service containers' version
+      id: version
+      shell: bash
+      run: |
+        version="$(sed -n 's/^ *image: postgres:\([0-9]*\).*/\1/p' .github/workflows/test.yml | sort -u)"
+        if ! [[ "${version}" =~ ^[0-9]+$ ]]; then
+          echo "test.yml's postgres service containers need one major version, found: '${version}'" >&2
+          exit 1
+        fi
+        echo "version=${version}" >> "${GITHUB_OUTPUT}"
+        # The Errand images carry it, so a job there installs nothing.
+        found="$(pg_dump --version 2>/dev/null | sed -n 's/^pg_dump (PostgreSQL) \([0-9]*\).*/\1/p')" || true
+        if [ "${found}" = "${version}" ]; then
+          echo "installed=true" >> "${GITHUB_OUTPUT}"
+        fi
+
+    - name: Install the PostgreSQL client
+      if: steps.version.outputs.installed != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        sudo curl -fsSL --retry 5 -o /usr/share/keyrings/postgresql.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release; echo "${VERSION_CODENAME}")-pgdg main" \
+          | sudo tee /etc/apt/sources.list.d/pgdg.list
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends "postgresql-client-${VERSION}"

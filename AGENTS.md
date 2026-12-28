@@ -235,8 +235,8 @@ image makes the step unnecessary. To move back, set each marked `runs-on:` to th
 delete each marked step; `grep -rn "# errand:" .github` lists them all.
 
 - `errand-x64-quark-backend` / `errand-arm-quark-backend` run `quark/ci-backend`: Go, Node, Docker, sqlc, swag,
-  golangci-lint, govulncheck, and the restic, zbarimg and exiftool the tests run. Backend checks,
-  tests and builds and GoReleaser use it.
+  golangci-lint, govulncheck, and the PostgreSQL client, restic, zbarimg and exiftool the tests run.
+  Backend checks, tests and builds and GoReleaser use it.
 - `errand-x64-quark-frontend` / `errand-arm-quark-frontend` run `quark/ci-frontend`: Flutter, Go, Node, and
   `linux/apt-packages.txt`. Frontend checks and tests and the web build use it. Go is there because
   `generate/frontend` runs `go run ./cmd/quark openapi`. It has no Android SDK.

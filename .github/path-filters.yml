@@ -160,6 +160,8 @@ ci_image:
   - scripts/ci-image-tag.bash
   - .github/path-filters.yml
   - .github/workflows/ci-image.yml
+  # The PostgreSQL client's version is its service containers'.
+  - .github/workflows/test.yml
 # ci-image.yml's factory-worker image, the files it is built from, and the versions it reads.
 factory_worker:
   - ci/factory-worker.Dockerfile

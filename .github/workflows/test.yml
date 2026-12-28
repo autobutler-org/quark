@@ -91,14 +91,9 @@ jobs:
         uses: ./.github/actions/setup-swag
       - name: Remove Microsoft's apt feed
         uses: ./.github/actions/remove-microsoft-apt-feed
-      - name: Install PostgreSQL 19 client tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-19
+      # errand: remove on errand-x64-quark-backend; ci-backend carries the PostgreSQL client.
+      - name: Setup PostgreSQL client
+        uses: ./.github/actions/setup-postgres-client
       # errand: remove on errand-x64-quark-backend; ci-backend carries restic, zbarimg and exiftool.
       - name: Install the programs the tests check against
         run: |
@@ -173,14 +168,9 @@ jobs:
         uses: ./.github/actions/setup-swag
       - name: Remove Microsoft's apt feed
         uses: ./.github/actions/remove-microsoft-apt-feed
-      - name: Install PostgreSQL 19 client tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-19
+      # errand: remove on errand-x64-quark-backend; ci-backend carries the PostgreSQL client.
+      - name: Setup PostgreSQL client
+        uses: ./.github/actions/setup-postgres-client
       - name: Fetch RAW samples
         uses: ./.github/actions/fetch-raw-samples
       - name: Check the shards cover every package
