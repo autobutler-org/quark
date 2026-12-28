@@ -32,13 +32,12 @@ env:
   PUB_CACHE: /cache/pub
   # GOCACHE also holds test results, and go would skip tests that passed on this machine before.
   GOFLAGS: -count=1
-defaults:
-  run:
-    shell: bash
-env:
   # Every backend test copies a database. PostgreSQL is in memory in these jobs, where
   # it copies faster this way (#5763).
   QUARK_TEST_COPY_STRATEGY: FILE_COPY
+defaults:
+  run:
+    shell: bash
 jobs:
   # Works out which areas a pull request or a merge-queue entry touches, from
   # .github/path-filters.yml. See the same job in build.yml for what each is compared
