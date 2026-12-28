@@ -80,8 +80,11 @@ YQ_VERSION := v4.55.1
 # datasource for the Android SDK, so this is bumped by hand.
 ANDROID_CMDLINE_TOOLS_VERSION := 13114758
 # The restic the production image gets from Debian 13, for the tests that run it (#5768). No
-# `# renovate:` line: bump it by hand when that image's restic changes.
+# `# renovate:` line: bump it by hand when that image's restic changes, with the hashes from the
+# release's SHA256SUMS.
 RESTIC_VERSION := v0.18.0
+RESTIC_SHA256_amd64 := 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
+RESTIC_SHA256_arm64 := ce18179c25dc5f2e33e3c233ba1e580f9de1a4566d2977e8d9600210363ec209
 # The mermaid build the Markdown viewer draws diagrams with (#4523), committed under
 # assets/mermaid/. Bumped by hand: change it, run `make generate/frontend/mermaid` and commit.
 MERMAID_VERSION := 12.4.1
@@ -205,12 +208,20 @@ setup/test-tools: ## Install the programs the backend tests check Quark against:
 ifeq ($(UNAME_S),Linux)
 	sudo apt-get update -y
 	sudo apt-get install -y --no-install-recommends libimage-exiftool-perl zbar-tools
+	# CI runs this for every backend change, and compiling restic took 44 s of it (#5789).
+	archive="$$(mktemp)"
+	curl -fsSL --retry 3 -o "$$archive" "https://github.com/restic/restic/releases/download/$(RESTIC_VERSION)/restic_$(RESTIC_VERSION:v%=%)_linux_$(GOARCH).bz2"
+	echo "$(RESTIC_SHA256_$(GOARCH))  $$archive" | sha256sum -c -
+	bin="$$($(GO) env GOPATH)/bin"
+	mkdir -p "$$bin"
+	bzip2 -dc "$$archive" > "$$bin/restic"
+	chmod +x "$$bin/restic"
 else ifeq ($(UNAME_S),Darwin)
 	brew install exiftool zbar
+	$(GO) install github.com/restic/restic/cmd/restic@$(RESTIC_VERSION)
 else
 	$(error "Unsupported OS: $(UNAME_S)")
 endif
-	$(GO) install github.com/restic/restic/cmd/restic@$(RESTIC_VERSION)
 
 .PHONY: setup/air
 setup/air: ## Install air tool
