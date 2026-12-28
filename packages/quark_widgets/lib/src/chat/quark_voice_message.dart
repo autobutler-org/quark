@@ -6,6 +6,7 @@ import '../layout/quark_bar_icon_button.dart';
 import '../models/chat_voice_item.dart';
 import '../music/music_waveform_scrubber.dart';
 import '../theme/quark_tokens.dart';
+import 'quark_voice_message/voice_pick_button.dart';
 
 /// A voice message in a chat thread (#5837): play and pause, its waveform,
 /// and its length.
@@ -17,9 +18,14 @@ import '../theme/quark_tokens.dart';
 /// where it is. The caller plays: this widget only says what was asked for.
 /// Nothing animates, so there is nothing to reduce for reduced motion.
 ///
+/// While a range of voice messages is being picked (#5839), [onPick] turns
+/// the whole row into one button that picks it, and [isPicked] outlines the
+/// ones in the range. Nothing plays or seeks then.
+///
 /// Key prefixes: `voice_message_<id>` on the row, `voice_message_play_<id>`
-/// on the play and pause button, `voice_message_wave_<id>` on the waveform
-/// and `voice_message_time_<id>` on the time.
+/// on the play and pause button, `voice_message_wave_<id>` on the waveform,
+/// `voice_message_time_<id>` on the time and `voice_message_pick_<id>` on the
+/// button [onPick] makes.
 ///
 /// ```dart
 /// QuarkVoiceMessage(
@@ -41,6 +47,8 @@ class QuarkVoiceMessage extends StatelessWidget {
     this.position = Duration.zero,
     this.isPlaying = false,
     this.isLoading = false,
+    this.onPick,
+    this.isPicked = false,
     super.key,
   });
 
@@ -66,6 +74,13 @@ class QuarkVoiceMessage extends StatelessWidget {
   /// Called with the moment the waveform was moved to.
   final ValueChanged<Duration> onSeek;
 
+  /// Called when the row is tapped while a range is being picked. Null when
+  /// none is, and the row plays.
+  final VoidCallback? onPick;
+
+  /// Whether it is in the range being picked.
+  final bool isPicked;
+
   /// The widest the row is drawn.
   static const double maxWidth = 320;
 
@@ -73,6 +88,45 @@ class QuarkVoiceMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final shown = position > Duration.zero ? position : voice.duration;
+    final onPick = this.onPick;
+    final row = Row(
+      children: [
+        if (isLoading)
+          const SizedBox.square(
+            dimension: kMinInteractiveDimension,
+            child: Center(child: QuarkLoader(size: 20)),
+          )
+        else
+          QuarkBarIconButton(
+            key: ValueKey('voice_message_play_$id'),
+            icon: isPlaying ? QuarkIcons.pause : QuarkIcons.play_arrow,
+            tooltip: isPlaying ? 'Pause' : 'Play voice message',
+            onPressed: onTogglePlay,
+          ),
+        SizedBox(width: tokens.spacingSm),
+        Expanded(
+          child: MusicWaveformScrubber(
+            key: ValueKey('voice_message_wave_$id'),
+            peaks: voice.levels,
+            position: position,
+            duration: voice.duration,
+            onSeek: onSeek,
+          ),
+        ),
+        SizedBox(width: tokens.spacingSm),
+        ExcludeSemantics(
+          child: Text(
+            ChatVoiceItem.clock(shown),
+            key: ValueKey('voice_message_time_$id'),
+            style: TextStyle(
+              color: tokens.mutedForeground,
+              fontSize: 12,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: ConstrainedBox(
@@ -80,47 +134,20 @@ class QuarkVoiceMessage extends StatelessWidget {
         child: Semantics(
           key: ValueKey('voice_message_$id'),
           container: true,
-          explicitChildNodes: true,
+          explicitChildNodes: onPick == null,
           label: ChatVoiceItem.label,
           value: ChatVoiceItem.spoken(voice.duration),
-          child: Row(
-            children: [
-              if (isLoading)
-                const SizedBox.square(
-                  dimension: kMinInteractiveDimension,
-                  child: Center(child: QuarkLoader(size: 20)),
-                )
-              else
-                QuarkBarIconButton(
-                  key: ValueKey('voice_message_play_$id'),
-                  icon: isPlaying ? QuarkIcons.pause : QuarkIcons.play_arrow,
-                  tooltip: isPlaying ? 'Pause' : 'Play voice message',
-                  onPressed: onTogglePlay,
+          button: onPick == null ? null : true,
+          selected: onPick == null ? null : isPicked,
+          onTap: onPick,
+          child: onPick == null
+              ? row
+              : VoicePickButton(
+                  key: ValueKey('voice_message_pick_$id'),
+                  isPicked: isPicked,
+                  onPick: onPick,
+                  child: row,
                 ),
-              SizedBox(width: tokens.spacingSm),
-              Expanded(
-                child: MusicWaveformScrubber(
-                  key: ValueKey('voice_message_wave_$id'),
-                  peaks: voice.levels,
-                  position: position,
-                  duration: voice.duration,
-                  onSeek: onSeek,
-                ),
-              ),
-              SizedBox(width: tokens.spacingSm),
-              ExcludeSemantics(
-                child: Text(
-                  ChatVoiceItem.clock(shown),
-                  key: ValueKey('voice_message_time_$id'),
-                  style: TextStyle(
-                    color: tokens.mutedForeground,
-                    fontSize: 12,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

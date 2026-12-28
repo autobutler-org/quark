@@ -10,9 +10,20 @@ String voiceMemoName(DateTime at, String extension) =>
 String voiceMessageName(DateTime at, String extension) =>
     _named('Voice message', at, extension);
 
-String _named(String what, DateTime at, String extension) {
-  String two(int n) => n.toString().padLeft(2, '0');
-  final date = '${at.year}-${two(at.month)}-${two(at.day)}';
-  final time = '${two(at.hour)}-${two(at.minute)}-${two(at.second)}';
-  return '$what $date $time.$extension';
+/// The file name of voice messages sent from [first] to [last], joined into
+/// one file (#5839): `Voice messages 2026-12-12 to 2026-12-14.m4a`, or the one
+/// date when they are from one day.
+String voiceMessagesName(DateTime first, DateTime last) {
+  final from = _date(first);
+  final to = _date(last);
+  return 'Voice messages ${from == to ? from : '$from to $to'}.m4a';
 }
+
+String _named(String what, DateTime at, String extension) {
+  final time = '${_two(at.hour)}-${_two(at.minute)}-${_two(at.second)}';
+  return '$what ${_date(at)} $time.$extension';
+}
+
+String _date(DateTime at) => '${at.year}-${_two(at.month)}-${_two(at.day)}';
+
+String _two(int n) => n.toString().padLeft(2, '0');

@@ -167,6 +167,7 @@ export 'src/chat/quark_saved_message_list.dart';
 export 'src/chat/quark_start_conversation_dialog.dart';
 export 'src/chat/quark_typing_indicator.dart';
 export 'src/chat/quark_voice_message.dart';
+export 'src/chat/quark_voice_range_bar.dart';
 export 'src/cloud_import/quark_cloud_import_wizard.dart';
 export 'src/code/code_highlighter.dart';
 export 'src/code/code_language.dart';

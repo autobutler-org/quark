@@ -134,7 +134,9 @@ import 'quark_message_list/chat_system_line.dart';
 /// tap fires [onOpenAttachment], or [onPlayAttachment] for a video.
 /// [onSaveAttachmentsToDevice] and [onSaveAttachmentsToFiles] are buttons on
 /// a file's card. For a photo or a video they are in the message's menu,
-/// which holding the picture down opens too, for that one picture.
+/// which holding the picture down opens too, for that one picture. A voice
+/// message's menu has them as well, and "Save voice messages from here…" with
+/// [onSaveVoicesFrom].
 ///
 /// With [onOpenLink] set, each `http://`, `https://` or `www.` address in a
 /// text message is drawn as a link, and a tap fires [onOpenLink] with its
@@ -176,6 +178,7 @@ import 'quark_message_list/chat_system_line.dart';
 /// text message's body (a link is reached by its text inside it),
 /// `message_menu_<id>` on its menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
+/// `message_save_voices_<id>`,
 /// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
 /// `message_remind_<id>`, `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
@@ -267,6 +270,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
     this.voiceBuilder,
+    this.onSaveVoicesFrom,
     this.onEncryptionHelp,
     this.onAtBottomChanged,
     this.avatarBuilder,
@@ -470,6 +474,11 @@ class QuarkMessageList extends StatefulWidget {
   /// with its length.
   final Widget Function(BuildContext context, ChatAttachmentItem item)?
   voiceBuilder;
+
+  /// Called with a voice message's id to pick a range of them from there on,
+  /// to save as one file (#5839); the picking and the saving are the
+  /// caller's. Null leaves "Save voice messages from here…" out of its menu.
+  final ValueChanged<String>? onSaveVoicesFrom;
 
   /// Called when an encryption or unverified system line's "(?)" is tapped,
   /// for the caller to explain. Null draws no "(?)".
@@ -973,6 +982,9 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                           ),
                     thumbnailBuilder: widget.thumbnailBuilder,
                     voiceBuilder: widget.voiceBuilder,
+                    onSaveVoicesFrom: widget.onSaveVoicesFrom == null
+                        ? null
+                        : () => widget.onSaveVoicesFrom!(message.id),
                     mentionNames: ChatMentions.withEveryone(
                       widget.mentionNames,
                       allowed: widget.mentionEveryoneAuthorIds.contains(

@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
+import 'package:quark/controllers/chat_voice_range_controller.dart';
 import 'package:quark/controllers/chat_voice_recorder_controller.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/pages/chat_page.dart';
@@ -37,6 +41,7 @@ void main() {
     Size size = wide,
     FakeChat? chat,
     bool isSupported = true,
+    ChatVoiceRangeController? voiceRange,
   }) async {
     ChatController.clearSessionDrafts();
     addTearDown(() {
@@ -55,6 +60,7 @@ void main() {
               newRecorder: () => recorder,
               isSupported: isSupported,
             ),
+            voiceRange: voiceRange,
           ),
         );
     final router = GoRouter(
@@ -244,5 +250,135 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     expect(player.isPlaying('voice'), isFalse);
+  });
+
+  group('saving a range as one file (#5839)', () {
+    ChatTimelineMessage message(int id, {bool isVoice = true}) =>
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: id,
+            channelId: 1,
+            authorId: 7 + id % 2,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10, id),
+          ),
+          state: ChatMessageState.ready,
+          text: isVoice ? null : 'hello',
+          attachments: [
+            if (isVoice)
+              ChatOpenAttachment(
+                id: 'v$id',
+                name: 'Voice message.m4a',
+                mime: 'audio/mp4',
+                size: 3,
+                key: Uint8List(32),
+                nonce: Uint8List(16),
+                voice: const ChatVoiceItem(duration: Duration(minutes: 2)),
+              ),
+          ],
+        );
+
+    final m4a = File(
+      'test/testdata/voice_messages/plain.m4a',
+    ).readAsBytesSync();
+    final wav = File(
+      'test/testdata/voice_messages/firefox.wav',
+    ).readAsBytesSync();
+
+    /// The page with voice messages 20, 21 and 23, the range from 20 picked.
+    Future<(GoRouter, FakeChat, List<String>)> pumpRange(
+      WidgetTester tester, {
+      Size size = wide,
+      Completer<void>? stall,
+    }) async {
+      final chat = FakeChat();
+      chat.entries[1] = [
+        message(20),
+        message(21),
+        message(22, isVoice: false),
+        message(23),
+      ];
+      final saved = <String>[];
+      final (router, _) = await pumpChat(
+        tester,
+        size: size,
+        chat: chat,
+        voiceRange: ChatVoiceRangeController(
+          saveFile: ({required plaintext, required fileName}) async {
+            await plaintext.drain<void>();
+            await stall?.future;
+            saved.add(fileName);
+            return fileName;
+          },
+        ),
+      );
+      chat.opened[1]!.files.addAll({'v20': m4a, 'v21': wav, 'v23': m4a});
+      await tester.tap(key('message_menu_20'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('message_save_voices_20'));
+      await tester.pumpAndSettle();
+      return (router, chat, saved);
+    }
+
+    const desktop = TargetPlatformVariant({TargetPlatform.macOS});
+
+    for (final (name, size) in [('narrow', narrow), ('wide', wide)]) {
+      testWidgets('picks to the latest, then to the one tapped, $name', (
+        tester,
+      ) async {
+        final (_, _, saved) = await pumpRange(tester, size: size);
+        expect(find.text('3 voice messages, 6 min'), findsOneWidget);
+        await tester.ensureVisible(key('voice_message_pick_v21'));
+        await tester.tap(key('voice_message_pick_v21'));
+        await tester.pumpAndSettle();
+        expect(find.text('2 voice messages, 4 min'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Leaving the WAV's download early ends outside the fake clock.
+        await tester.runAsync(() async {
+          await tester.tap(key('voice_range_device'));
+          for (var i = 0; i < 100 && saved.isEmpty; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+        await tester.pumpAndSettle();
+        expect(saved, ['Voice messages 2026-09-25.m4a']);
+        expect(
+          find.text(
+            'Saved 1 of 2. 1 was recorded in another format. '
+            'Save it from its own menu.',
+          ),
+          findsOneWidget,
+        );
+        expect(key('voice_range'), findsNothing);
+        expect(key('voice_message_pick_v21'), findsNothing);
+      }, variant: desktop);
+    }
+
+    testWidgets('Cancel lets go of it', (tester) async {
+      final (_, _, saved) = await pumpRange(tester);
+      await tester.tap(key('voice_range_cancel'));
+      await tester.pumpAndSettle();
+      expect(key('voice_range'), findsNothing);
+      expect(saved, isEmpty);
+    }, variant: desktop);
+
+    testWidgets('opening another channel closes it, saving or not', (
+      tester,
+    ) async {
+      final stall = Completer<void>();
+      final (router, _, _) = await pumpRange(tester, stall: stall);
+      await tester.tap(key('voice_range_device'));
+      await tester.pump();
+      await tester.pump();
+      expect(key('voice_range_progress'), findsOneWidget);
+      router.go('/chat/2');
+      await tester.pumpAndSettle();
+      expect(key('voice_range'), findsNothing);
+      stall.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Saved'), findsNothing);
+    }, variant: desktop);
   });
 }

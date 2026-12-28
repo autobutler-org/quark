@@ -83,4 +83,33 @@ void main() {
     );
     expect(ChatVoiceItem.clock(const Duration(seconds: 3729)), '1:02:09');
   });
+
+  testWidgets('while a range is picked the whole row picks it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final events = <String>[];
+    await pumpAt(
+      tester,
+      QuarkVoiceMessage(
+        id: 'v',
+        voice: voice,
+        onTogglePlay: () => events.add('toggle'),
+        onSeek: (_) => events.add('seek'),
+        onPick: () => events.add('pick'),
+        isPicked: true,
+      ),
+    );
+    await tester.tapAt(tester.getCenter(key('voice_message_play_v')));
+    await tester.tapAt(tester.getCenter(key('voice_message_wave_v')));
+    expect(events, ['pick', 'pick']);
+    expect(
+      tester.getSemantics(key('voice_message_v')),
+      isSemantics(
+        label: 'Voice message',
+        isButton: true,
+        isSelected: true,
+        hasTapAction: true,
+      ),
+    );
+    semantics.dispose();
+  });
 }

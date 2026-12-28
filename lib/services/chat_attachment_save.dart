@@ -24,12 +24,17 @@ Future<String?> saveChatAttachmentToDevice({
 /// folder is kept, and this file lands beside it. Where the platform has a
 /// filesystem, the plaintext is written to a temporary file and uploaded from
 /// that path, then the file is deleted.
+///
+/// Once [isCanceled] says so, the upload stops and throws, and nothing stays
+/// in [folder]: a file that had just landed is deleted.
 Future<void> uploadChatAttachmentToFolder({
   required Stream<List<int>> plaintext,
   required String folder,
   required String fileName,
+  bool Function()? isCanceled,
 }) => platform.uploadChatAttachmentToFolderPlatform(
   plaintext: plaintext,
   folder: folder,
   fileName: fileName,
+  isCanceled: isCanceled ?? () => false,
 );

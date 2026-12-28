@@ -363,4 +363,51 @@ void main() {
       expect(key('chat_attachment_voice'), findsNothing);
     });
   });
+
+  testWidgets('only a voice message offers to save from there on', (
+    tester,
+  ) async {
+    final events = <String>[];
+    ChatMessageItem message(String id, ChatAttachmentKind kind) =>
+        ChatMessageItem(
+          id: id,
+          authorId: 'ada',
+          authorName: 'Ada',
+          sentAt: DateTime(2026, 1, 2, 3, 4),
+          body: '',
+          attachments: [
+            ChatAttachmentItem(
+              id: 'a$id',
+              name: 'a',
+              mime: 'audio/mp4',
+              size: 1,
+              kind: kind,
+              voice: kind == ChatAttachmentKind.voice
+                  ? const ChatVoiceItem(duration: Duration(seconds: 5))
+                  : null,
+            ),
+          ],
+        );
+    await pumpAt(
+      tester,
+      QuarkMessageList(
+        messages: [
+          message('file', ChatAttachmentKind.file),
+          message('voice', ChatAttachmentKind.voice),
+        ],
+        onReply: (_) {},
+        onSaveVoicesFrom: events.add,
+      ),
+    );
+    await tester.tap(key('message_menu_file'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save voice messages from here…'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+    await tester.tap(key('message_menu_voice'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('message_save_voices_voice'));
+    await tester.pumpAndSettle();
+    expect(events, ['voice']);
+  }, variant: desktop);
 }

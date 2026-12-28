@@ -439,6 +439,11 @@ transcribed. A recording not sent yet is held in memory only, for the account th
 made it, and is gone when the app closes. To play one, the app
 decrypts it to a temporary file on the device, or a blob in a browser, and deletes that when it lets go of the message.
 
+Saving several as one file (#5839) happens on the device too, since the Quark can't read them. The app decrypts one
+message at a time and copies its audio, unconverted, into a temporary file, or a blob in a browser. That goes to the
+save dialog, or to the reader's files on the Quark, where it is a file like any other and no longer end-to-end
+encrypted. The temporary file is deleted afterwards, and when the save is canceled or fails.
+
 ### Stickers
 
 A sticker (#4410) is a message that names a picture bundled with the app, never the picture itself:

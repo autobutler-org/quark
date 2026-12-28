@@ -1112,12 +1112,19 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   /// Decrypts [attachmentId] one chunk at a time.
   ///
   /// Nothing is buffered into one list. The caller writes the chunks out.
-  /// The file key stays alive until the stream finishes or is canceled.
   Stream<List<int>> openAttachmentPlaintext(String attachmentId) async* {
     final described = _described(attachmentId);
     if (described == null) {
       throw StateError('no attachment $attachmentId');
     }
+    yield* openFilePlaintext(described);
+  }
+
+  /// Decrypts [described], a file of a message here, one chunk at a time. The
+  /// message may have been let go of since.
+  ///
+  /// The file key stays alive until the stream finishes or is canceled.
+  Stream<List<int>> openFilePlaintext(ChatOpenAttachment described) async* {
     final crypto = _crypto();
     if (crypto == null) throw StateError('chat is locked');
     final sealed = await _getAttachment(channelId, described.id);

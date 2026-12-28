@@ -102,6 +102,13 @@ class FakeChatMessages extends ChatMessagesController {
   Stream<List<int>> openAttachmentPlaintext(String attachmentId) =>
       Stream.value(const [1, 2, 3]);
 
+  /// What [openFilePlaintext] reads, by attachment id.
+  final Map<String, Uint8List> files = {};
+
+  @override
+  Stream<List<int>> openFilePlaintext(ChatOpenAttachment described) =>
+      Stream.value(files[described.id]!);
+
   @override
   Future<String?> saveAttachmentToDevice(String attachmentId) async {
     savedToDevice.add(attachmentId);
