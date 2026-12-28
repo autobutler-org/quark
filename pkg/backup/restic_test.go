@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -453,8 +454,8 @@ func TestExecResticRunner_RestoreEscapesIncludePatterns(t *testing.T) {
 // restores exactly that folder, and not a sibling the unescaped pattern would
 // match (#5158).
 func TestExecResticRunner_RestoreGlobPathWithRestic(t *testing.T) {
-	bin, err := exec.LookPath("restic")
-	if err != nil {
+	bin := testkit.LookTool(t, "restic", "make setup/test-tools")
+	if bin == "" {
 		t.Skip("restic not on PATH; skipping the real-binary restore test")
 	}
 	parent := t.TempDir()

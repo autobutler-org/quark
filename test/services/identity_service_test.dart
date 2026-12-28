@@ -177,7 +177,30 @@ void main() {
       );
     });
 
+    test('a Quark too old for the app is told apart from a 404', () async {
+      hostAgeProbe = (_) async => true;
+      addTearDown(() => hostAgeProbe = AuthService.isTooOld);
+      await expectLater(
+        IdentityService.verifyPairingLink(
+          PairingLink(
+            address: 'https://home.local',
+            quarkId: realQuark.quarkId,
+          ),
+          client: MockClient((_) async => http.Response('{}', 404)),
+        ),
+        throwsA(
+          isA<MessageException>().having(
+            (e) => e.message,
+            'message',
+            Errors.quarkTooOldForApp,
+          ),
+        ),
+      );
+    });
+
     test('rejects tampered signature, missing context, or 404', () async {
+      hostAgeProbe = (_) async => false;
+      addTearDown(() => hostAgeProbe = AuthService.isTooOld);
       final link = PairingLink(
         address: 'https://home.local',
         quarkId: realQuark.quarkId,

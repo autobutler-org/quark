@@ -30,6 +30,20 @@ backend: &backend
   - scripts/coverage-excluded-packages.txt
   # test/chaos/powercut builds its image from these.
   - test/chaos/powercut/**
+  # Test data outside internal/.
+  - pkg/**
+  # internal/server/openapi_test.go reads the app's addresses.
+  - lib/router.dart
+  # The books, epubutil and searchutil tests read the example books.
+  - datalinks/example/data/files/books/**
+  # The pptxutil tests read the slides fixtures.
+  - packages/quark_slides/test/fixtures/**
+  # internal/photos/markup_text_test.go compares the app's markup font with the backend's.
+  - packages/quark_widgets/fonts/GoRegular.ttf
+  - packages/quark_widgets/lib/src/models/photo_markup_text_coverage.dart
+  - packages/quark_widgets/test/fixtures/photo_markup_text_mark.json
+  # internal/server/frame/derive_test.go runs the web app's libsodium.
+  - web/sodium.js
 # performance.yml: the server under load, and the harness that loads it.
 performance:
   - *backend
@@ -121,6 +135,18 @@ frontend:
   - web/**
   # test/utils/calendar_recurrence_test.dart reads the shared recurrence fixture.
   - internal/calendar/testdata/recurrence_cases.json
+  # The vault autofill tests and test/macos_project_test.dart read the phone apps' sources.
+  - android/app/src/main/**
+  - ios/**
+  # test/pages/privacy_page_test.dart and test/utils/slide_shortcuts_test.dart.
+  - docs/privacy-policy.md
+  - docs/slides-keyboard-shortcuts.md
+  # test/utils/recovery_phrase_test.dart compares the word lists.
+  - pkg/util/authutil/wordlist.go
+  # test/scripts/generate_api_explorer_registry_test.dart imports it.
+  - scripts/generate_api_explorer_registry.dart
+  # Chooses the test files each job runs.
+  - scripts/frontend-test-shard.bash
 # ci-image.yml: the CI job images and the versions they read.
 ci_image:
   - ci/**
@@ -134,6 +160,8 @@ ci_image:
   - scripts/ci-image-tag.bash
   - .github/path-filters.yml
   - .github/workflows/ci-image.yml
+  # The PostgreSQL client's version is its service containers'.
+  - .github/workflows/test.yml
 # ci-image.yml's factory-worker image, the files it is built from, and the versions it reads.
 factory_worker:
   - ci/factory-worker.Dockerfile

@@ -77,6 +77,8 @@ jobs:
       # Every backend test copies a database. PostgreSQL is in memory in this job, where
       # it copies faster this way (#5763).
       QUARK_TEST_COPY_STRATEGY: FILE_COPY
+      # A test whose program is missing fails here instead of skipping (testkit.LookTool).
+      QUARK_REQUIRE_TEST_TOOLS: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,14 +95,13 @@ jobs:
         uses: ./.github/actions/setup-swag
       - name: Remove Microsoft's apt feed
         uses: ./.github/actions/remove-microsoft-apt-feed
-      - name: Install PostgreSQL 19 client tools
+      # errand: remove on errand-x64-quark-backend; ci-backend carries the PostgreSQL client.
+      - name: Setup PostgreSQL client
+        uses: ./.github/actions/setup-postgres-client
+      # errand: remove on errand-x64-quark-backend; ci-backend carries restic, zbarimg and exiftool.
+      - name: Install the programs the tests check against
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-19
+          make setup/test-tools
       - name: Fetch RAW samples
         uses: ./.github/actions/fetch-raw-samples
       - name: Run unit tests
@@ -173,14 +174,9 @@ jobs:
         uses: ./.github/actions/setup-swag
       - name: Remove Microsoft's apt feed
         uses: ./.github/actions/remove-microsoft-apt-feed
-      - name: Install PostgreSQL 19 client tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-19
+      # errand: remove on errand-x64-quark-backend; ci-backend carries the PostgreSQL client.
+      - name: Setup PostgreSQL client
+        uses: ./.github/actions/setup-postgres-client
       - name: Fetch RAW samples
         uses: ./.github/actions/fetch-raw-samples
       - name: Check the shards cover every package
@@ -370,14 +366,12 @@ jobs:
     if: needs.changes.outputs.frontend != 'false'
     # errand: group errand, label errand-arm-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-latest
-    # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
+    # The slowest app leg takes about 6 minutes; a stuck `flutter test` would
     # otherwise hold the runner for the six-hour default (#2768).
     timeout-minutes: 20
     # The runner has the RAM a laptop lacks; see the test tuning notes in the Makefile.
-    # "auto" is 2 on a 4-CPU, 16 GB runner. A number overrides it.
     env:
       FLUTTER_TEST_CONCURRENCY: ""
-      FRONTEND_TEST_PARTS: auto
     name: test-frontend (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -401,23 +395,15 @@ jobs:
       # errand: remove on errand-arm-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      # generate/frontend/api-explorer emits the runtime OpenAPI 3.1 spec via `go run ./cmd/quark openapi`.
-      - name: Setup go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # generate/frontend's quark-icons step runs `npx fantasticon`.
-      - name: Setup Node
-        uses: ./.github/actions/setup-node
-      - name: Tidy
+      # The only generated file the tests need that is not in git. The rest takes Go and
+      # Node, and check-frontend fails when a committed one is stale (#5756).
+      - name: Get packages and generate the SBOM
         run: |
-          make tidy/flutter
-      - name: Generate
-        run: |
-          make generate/frontend
+          make generate/frontend/sbom
       # A leg dropped from the matrix above would leave its slice of a suite, or a
-      # package, unrun with every other leg green (#3075).
+      # package, unrun with every other leg green (#3075). One leg answers for all.
       - name: Check the legs cover every suite
+        if: strategy.job-index == 0
         run: |
           make check/frontend/test-shards
       - name: Run unit tests

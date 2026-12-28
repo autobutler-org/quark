@@ -25,19 +25,27 @@ abstract final class ReadingPlaceStore {
 
   static const _alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
-  static Future<void> _writes = Future.value();
+  /// The last write asked for; each new one waits on it.
+  /// Idle once the last write ends: a finished future belongs to the zone that made
+  /// it, and a test's fake clock never finishes waiting for one from outside (#5770).
+  static Future<void> _writes = SynchronousFuture(null);
 
   static Future<void> _inOrder(
     String what,
     Future<void> Function(SharedPreferences prefs) write, {
     SharedPreferences? prefs,
-  }) => _writes = _writes.then((_) async {
-    try {
-      await write(prefs ?? await SharedPreferences.getInstance());
-    } on Object catch (e) {
-      debugPrint('[reading_place_store.dart] $what failed: $e');
-    }
-  });
+  }) {
+    late final Future<void> mine;
+    mine = _writes.then((_) async {
+      try {
+        await write(prefs ?? await SharedPreferences.getInstance());
+      } on Object catch (e) {
+        debugPrint('[reading_place_store.dart] $what failed: $e');
+      }
+      if (identical(_writes, mine)) _writes = SynchronousFuture(null);
+    });
+    return _writes = mine;
+  }
 
   /// Canonical storage key for one book under [scope] (defaults to
   /// [quarkAccountScope]).

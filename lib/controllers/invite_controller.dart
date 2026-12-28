@@ -263,7 +263,11 @@ class InviteController extends ChangeNotifier with SafeNotifier {
           if (isDisposed) return;
         }
         if (address == null) {
-          _fail(const MessageException(Errors.invitationUnreachable));
+          final message = await unreachableMessage(
+            link.addresses,
+            otherwise: Errors.invitationUnreachable,
+          );
+          if (!isDisposed) _fail(MessageException(message));
           return;
         }
         await _useQuark(link, address);

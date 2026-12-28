@@ -127,9 +127,14 @@ class _ChangeHostAddressDialogState extends State<ChangeHostAddressDialog> {
         final reachable = await firstReachableAddress(normalized, reachability);
         if (!mounted) return;
         if (reachable == null) {
+          final message = await unreachableMessage([
+            normalized,
+            ...localNameVariants(normalized),
+          ], otherwise: Errors.couldNotConnect);
+          if (!mounted) return;
           setState(() {
             _checking = false;
-            _error = Errors.couldNotConnect;
+            _error = message;
           });
           return;
         }

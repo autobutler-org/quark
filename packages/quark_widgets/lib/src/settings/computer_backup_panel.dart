@@ -27,8 +27,8 @@ import 'settings_row.dart';
 /// the status, `computer_backup_question`, `computer_backup_accept` and
 /// `computer_backup_decline` on the question, `computer_backup_now`,
 /// `computer_backup_stop`, `computer_backup_show_skipped`,
-/// `computer_backup_show_deleted`, `computer_backup_keep_running` and
-/// `computer_backup_quit`, those of [BackupStatusCard] and
+/// `computer_backup_show_deleted`, `computer_backup_keep_running`,
+/// `computer_backup_only_open` and `computer_backup_quit`, those of [BackupStatusCard] and
 /// `computer_backup_error`.
 ///
 /// ```dart
@@ -84,7 +84,8 @@ class ComputerBackupPanel extends StatelessWidget {
   final ValueChanged<bool>? onEnabledChanged;
 
   /// Whether the app keeps running, and backing up, with its window closed
-  /// (#5578). Null leaves the switch out, where that is not offered.
+  /// (#5578). Null, where that is not offered, shows a sentence saying so in
+  /// place of the switch.
   final bool? keepsRunning;
 
   /// Called with the new value when that switch is flipped. Null disables it.
@@ -296,6 +297,14 @@ class ComputerBackupPanel extends StatelessWidget {
               ),
             ],
             const Divider(height: 1),
+          ] else ...[
+            gap,
+            Text(
+              'Closing Quark pauses backup. What changed in the meantime is '
+              'copied the next time you open it.',
+              key: const ValueKey('computer_backup_only_open'),
+              style: muted,
+            ),
           ],
           gap,
           if (summary != null && !isBusy && question == null) ...[

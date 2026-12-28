@@ -18,6 +18,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -449,8 +450,8 @@ func TestSnapshotBackup_FixedDumpFolder(t *testing.T) {
 // and C keep their only backup, and the backup just made stays. The database
 // dump restores from both kinds of snapshot.
 func TestExecResticRunner_ForgetExpiredWithRestic(t *testing.T) {
-	bin, err := exec.LookPath("restic")
-	if err != nil {
+	bin := testkit.LookTool(t, "restic", "make setup/test-tools")
+	if bin == "" {
 		t.Skip("restic not on PATH; skipping the real-binary retention test")
 	}
 	t.Setenv("RESTIC_CACHE_DIR", t.TempDir())

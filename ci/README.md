@@ -16,9 +16,13 @@ Jobs run on GitHub-hosted runners until Errand has a cluster off Azure. `AGENTS.
 
 | Image | Labels | Use |
 | --- | --- | --- |
-| `quark/ci-backend` | `errand-x64-quark-backend`, `errand-arm-quark-backend` | Go, Node, Docker, sqlc, swag, golangci-lint, govulncheck |
-| `quark/ci-frontend` | `errand-x64-quark-frontend`, `errand-arm-quark-frontend` | Flutter, Node, Linux desktop packages, Docker |
-| `quark/ci-full` | `errand-x64-quark-full`, `errand-arm-quark-full` | `ci-backend` and `ci-frontend` together |
+| `quark/ci-backend` | `errand-x64-quark-backend`, `errand-arm-quark-backend` | Backend checks, tests and builds: Go, Node, Docker, sqlc, swag, golangci-lint, govulncheck, and the PostgreSQL client, restic, zbarimg and exiftool the tests run |
+| `quark/ci-frontend` | `errand-x64-quark-frontend`, `errand-arm-quark-frontend` | Frontend checks and tests, the web build: Flutter, Go, Node, Linux desktop packages, Docker |
+| `quark/ci-full` | `errand-x64-quark-full`, `errand-arm-quark-full` | Android and Linux app builds: `ci-backend` and `ci-frontend` together, plus the Android SDK, NDK and Flutter's Android files (amd64 only) |
+
+`ci-frontend` has Go because `make generate/frontend` runs `go run ./cmd/quark openapi`.
+Only `ci-full` has Android, so a job that builds the Android app uses it. The Android
+emulator test runs on no Errand image: it needs `/dev/kvm`, which those machines lack.
 
 Each label also comes in `small` and `medium` sizes, such as `errand-x64-small-quark-backend`.
 `AGENTS.md` says what each size gets and which jobs use it.
@@ -28,7 +32,8 @@ and the backend job downloads that directory before GoReleaser. `//go:embed publ
 reads it at compile time.
 
 `.github/workflows/ci-image.yml` reads versions from `go.mod`, `pubspec.yaml`,
-`.nvmrc`, `android/app/build.gradle.kts`, and the Makefile. While jobs run on
+`.nvmrc`, `android/app/build.gradle.kts`, and the Makefile, and the PostgreSQL client's
+from the `postgres` service containers in `.github/workflows/test.yml`. While jobs run on
 GitHub-hosted runners, `ci-backend`, `ci-frontend`, and `ci-full` build for
 amd64 and arm64 and publish to `ghcr.io/autobutler-org/quark` only on manual
 `workflow_dispatch` runs (#5549). The workflow still runs on every pull request

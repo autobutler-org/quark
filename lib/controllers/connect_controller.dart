@@ -86,7 +86,14 @@ class ConnectController extends ChangeNotifier with SafeNotifier {
       if (isDisposed) return;
     }
     if (address == null) {
-      return _fail(const MessageException(Errors.connectUnreachable));
+      return _fail(
+        MessageException(
+          await unreachableMessage(
+            link.addresses,
+            otherwise: Errors.connectUnreachable,
+          ),
+        ),
+      );
     }
     try {
       await _useQuark(link, address);

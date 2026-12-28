@@ -122,10 +122,16 @@ class ChatNicknamesController extends ChangeNotifier with SafeNotifier {
     await refresh();
   }
 
-  @override
-  void dispose() {
+  /// Stops following the Quark and the account until the next [refresh].
+  void stop() {
     if (_events != null) _accountChanges.removeListener(_onAccountChanged);
     unawaited(_events?.cancel());
+    _events = null;
+  }
+
+  @override
+  void dispose() {
+    stop();
     super.dispose();
   }
 

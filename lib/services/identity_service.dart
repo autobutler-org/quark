@@ -156,7 +156,11 @@ class IdentityService with AuthenticatedService {
       client: client,
     );
     if (response.statusCode == 404 || response.statusCode == 401) {
-      throw const MessageException(Errors.pairingQuarkIdFailed);
+      throw MessageException(
+        await unreachableMessage([
+          link.address,
+        ], otherwise: Errors.pairingQuarkIdFailed),
+      );
     }
     final _RawIdentityResponse parsed;
     try {

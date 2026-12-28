@@ -2,7 +2,6 @@ package frame_test
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -62,10 +61,6 @@ func sharedScreen(t *testing.T, shared bool, who string) (got struct {
 	Kept    []string
 }) {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	script := `
 const els = {};
 const node = () => ({ style: {}, children: [], focus() {}, removeAttribute() {}, appendChild(c) { this.children.push(c); } });
@@ -96,13 +91,7 @@ setImmediate(() => setImmediate(() => {
   process.stdout.write(JSON.stringify({ picker: els.picker.hidden === false, names, logouts, kept: JSON.parse(saved).people.map((p) => p.name) }));
 }));`
 	script = strings.NewReplacer("WHO", who, "SHARED", map[bool]string{true: "true", false: "false"}[shared]).Replace(script)
-	out, err := exec.Command(node, "-e", script).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	runNode(t, script, &got)
 	return got
 }
 

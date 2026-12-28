@@ -74,6 +74,7 @@ jobs:
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
       # generate/frontend/api-explorer emits the runtime OpenAPI 3.1 spec via `go run ./cmd/quark openapi`.
+      # errand: remove on errand-arm-quark-frontend; ci-frontend carries Go.
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -115,6 +116,9 @@ jobs:
           ./scripts/check-ci-image-ubuntu-test.bash
           ./scripts/ci-image-base-test.bash
           ./scripts/ci-image-tag-test.bash
+      - name: RAW sample download script test
+        run: |
+          ./scripts/fetch-raw-samples-test.bash
       - name: Microsoft apt feed removal test
         run: |
           ./.github/actions/remove-microsoft-apt-feed/remove-test.bash

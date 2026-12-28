@@ -246,7 +246,11 @@ func (h *handler) handleLibraryMethod(c *gin.Context, auth *requestAuth, target 
 			// Pre-validate lock-null creation so missing parents or case
 			// collisions answer RFC 4918 409 Conflict instead of 500 from xwebdav.
 			if c.GetHeader("If") == "" {
-				if _, _, statErr := resolveReadPath(ctx, fsys, target.rel); errors.Is(statErr, vfs.ErrNotFound) {
+				existingRel, _, statErr := resolveReadPath(ctx, fsys, target.rel)
+				if statErr == nil {
+					_, statErr = statExact(ctx, fsys, existingRel)
+				}
+				if errors.Is(statErr, vfs.ErrNotFound) {
 					targetRel, err := validateNewPath(target.rawRel)
 					if err != nil {
 						if errors.Is(err, errForbiddenName) {
@@ -657,7 +661,7 @@ func (h *handler) handleMkcol(c *gin.Context, auth *requestAuth, target mountTar
 		}
 	}
 
-	if _, err := fsys.Stat(ctx, targetRel); err == nil {
+	if _, err := statExact(ctx, fsys, targetRel); err == nil {
 		c.Status(http.StatusMethodNotAllowed)
 		return
 	} else if !errors.Is(err, vfs.ErrNotFound) {
@@ -877,23 +881,34 @@ func (h *handler) handleMove(c *gin.Context, auth *requestAuth, src mountTarget,
 	}
 
 	overwrite := !strings.EqualFold(strings.TrimSpace(c.GetHeader("Overwrite")), "F")
-	dstInfo, dstStatErr := dstFS.Stat(ctx, dstRel)
+	dstInfo, dstStatErr := statExact(ctx, dstFS, dstRel)
 	dstExisted := dstStatErr == nil
 	if dstStatErr != nil && !errors.Is(dstStatErr, vfs.ErrNotFound) {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
-	if dstExisted && !overwrite {
-		c.Status(http.StatusPreconditionFailed)
-		return
-	}
-
 	// Allow same-entry case-only rename in the same directory; reject case
 	// collisions with any other sibling.
 	ignoreName := ""
 	if src.serial == dst.serial && parentDir(srcRel) == dstParent {
 		ignoreName = path.Base(srcRel)
 	}
+	// A source found only under another case is the destination itself, and
+	// must not be trashed as the entry it replaces.
+	if dstExisted && ignoreName != "" && storageutil.FoldName(ignoreName) == storageutil.FoldName(path.Base(dstRel)) {
+		if _, err := statExact(ctx, srcFS, srcRel); errors.Is(err, vfs.ErrNotFound) {
+			c.Status(http.StatusForbidden)
+			return
+		} else if err != nil {
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+	}
+	if dstExisted && !overwrite {
+		c.Status(http.StatusPreconditionFailed)
+		return
+	}
+
 	collide, err := hasCaseCollision(ctx, dstFS, dstParent, path.Base(dstRel), ignoreName)
 	if err != nil {
 		c.Status(http.StatusInternalServerError)

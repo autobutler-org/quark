@@ -77,9 +77,8 @@ commands. `make help` lists everything; these are the ones that matter day to da
 
 `test/unit/frontend` takes optional variables: `FLUTTER_TEST_CONCURRENCY=<n>` for every suite, and
 `TOTAL_SHARDS=<n> SHARD_INDEX=<i>` to run one slice of the app and `quark_widgets` suites.
-`FRONTEND_TEST_PARTS=<n>` (default 1) splits each of those two over that many `flutter test` processes side by
-side, each with its own one-core compiler (#5653). `FRONTEND_SUITE_JOBS=<n>` (default 1) sets how many suites run
-at once. Both cost RAM (#2931), and both take `auto`, which fits the count to the machine; CI uses it. Its
+`FRONTEND_SUITE_JOBS=<n>` (default 1) sets how many suites run at once. It costs RAM (#2931) and takes `auto`,
+which fits the count to the machine. Its
 halves are also targets of their own: `test/unit/frontend/app` and `test/unit/frontend/packages`, and so is each
 package: `test/unit/frontend/packages/<pkg>`.
 
@@ -236,11 +235,15 @@ image makes the step unnecessary. To move back, set each marked `runs-on:` to th
 delete each marked step; `grep -rn "# errand:" .github` lists them all.
 
 - `errand-x64-quark-backend` / `errand-arm-quark-backend` run `quark/ci-backend`: Go, Node, Docker, sqlc, swag,
-  golangci-lint, and govulncheck. Backend jobs and GoReleaser use it.
-- `errand-x64-quark-frontend` / `errand-arm-quark-frontend` run `quark/ci-frontend`: Flutter, Node, and
-  `linux/apt-packages.txt`. Frontend checks and the web build use it.
-- `errand-x64-quark-full` / `errand-arm-quark-full` run `quark/ci-full`: both images together. Android and Linux builds
-  (including the AppImage) use it, because the build hook compiles the Go tailnet library for Android and Linux.
+  golangci-lint, govulncheck, and the PostgreSQL client, restic, zbarimg and exiftool the tests run.
+  Backend checks, tests and builds and GoReleaser use it.
+- `errand-x64-quark-frontend` / `errand-arm-quark-frontend` run `quark/ci-frontend`: Flutter, Go, Node, and
+  `linux/apt-packages.txt`. Frontend checks and tests and the web build use it. Go is there because
+  `generate/frontend` runs `go run ./cmd/quark openapi`. It has no Android SDK.
+- `errand-x64-quark-full` / `errand-arm-quark-full` run `quark/ci-full`: both images together, plus the
+  Android SDK, NDK and Flutter's Android files on amd64. Android and Linux builds (including the AppImage) use
+  it, because the build hook compiles the Go tailnet library for Android and Linux. The Android emulator test
+  stays on GitHub's runners, because Errand's machines have no `/dev/kvm`.
 - `errand-x64` / `errand-arm` run the upstream Actions runner image, which has Docker but no `make` or Node. The image
   builds and the Docker release use them.
 
@@ -271,7 +274,7 @@ moves down once a run shows its peak.
 The x64 and arm pools are the same size, so jobs are split between them. The Flutter checks and tests,
 and the chaos and power-cut tests run on arm. The backend checks, tests and builds, and the web
 build stay on x64, along with three groups that have to:
-Android, whose SDK the image carries only for amd64; the performance suites, whose numbers are only
+Android, whose SDK `ci-full` carries only for amd64; the performance suites, whose numbers are only
 comparable on one architecture; and the releases. The Linux build and the image builds run once per
 architecture.
 
@@ -885,6 +888,11 @@ widgets and reads in one screen.
   `lib/` (`test/pages/`, `test/services/`, `test/utils/`, `test/widgets/`); a package's tests live under that
   package's own `test/`. `make test/unit/frontend` runs both.
 - Use `flutter analyze` and relevant tests to validate changes when possible.
+- **A test file shares its process with others (#5770).** `make test/unit/frontend` runs the app,
+  `quark_widgets` and `quark_slides` suites through generated entry files of about 25 test files each. A test puts back every global
+  it changes in a `tearDown`. In the app, `test/support/reset_app_state.dart` runs after each file and restores
+  the shared singletons and client factories; add a hook there when several files replace it.
+  `FRONTEND_TEST_SEED=<n>` groups the files differently, which finds a test that depends on its neighbors.
 - Keep changes minimal, targeted, and consistent with existing patterns in the repository.
 
 ### Pull request and commit conventions (always follow this)

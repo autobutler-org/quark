@@ -1,5 +1,5 @@
 # The errand-x64-quark-full / errand-arm-quark-full runner: the backend and frontend images
-# together, plus the Actions runner. The workflow copies
+# together, plus Android and the Actions runner. The workflow copies
 # linux/apt-packages.txt into this directory before the build.
 
 # Ubuntu 22.04, the release linux/AppImageBuilder.yml bundles libraries from. The
@@ -27,6 +27,11 @@ RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
 
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     source /tmp/common.sh; install_backend_packages
+
+# No default: ci-image.yml passes the major of test.yml's postgres service containers.
+ARG POSTGRES_CLIENT_VERSION
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_postgres_client
 
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     --mount=type=bind,source=apt-packages.txt,target=/tmp/apt-packages.txt \
@@ -68,8 +73,9 @@ ARG GOLANGCI_LINT_VERSION=v2.15.0
 ARG GOVULNCHECK_VERSION=v1.9.0
 ARG SQLC_VERSION=v1.31.1
 ARG SWAG_VERSION=v1.16.6
+ARG RESTIC_VERSION=v0.18.0
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    source /tmp/common.sh; install_go_tools
+    source /tmp/common.sh; install_restic; install_go_tools
 
 ARG DOCKER_VERSION
 ARG RUNNER_VERSION
@@ -79,6 +85,6 @@ RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
 WORKDIR /home/runner
 USER runner
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    export HOME=/tmp/check; mkdir "$HOME"; source /tmp/common.sh; check_backend; check_frontend; check_runner; rm -rf "$HOME"
+    export HOME=/tmp/check; mkdir "$HOME"; source /tmp/common.sh; check_backend; check_frontend; check_android; check_runner; rm -rf "$HOME"
 
 CMD ["/home/runner/run.sh"]

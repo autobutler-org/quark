@@ -28,6 +28,10 @@ arm64)
 	;;
 esac
 
+# Every download retries a timeout or a 408, 429 or 5xx answer. Not --retry-all-errors: a
+# transfer that broke off halfway would go into a piped tar twice.
+curl() { command curl --retry 5 "$@"; }
+
 install_packages() {
 	apt-get update
 	apt-get install -y --no-install-recommends "$@"
@@ -119,7 +123,7 @@ install_flutter_android() {
 }
 
 # Google publishes the Android build tools and NDK for x86_64 Linux only, so the
-# SDK goes into the amd64 images. Gradle installs any SDK component the build asks for
+# SDK goes into the amd64 ci-full image. Gradle installs any SDK component the build asks for
 # and the image lacks, so runner owns the SDK.
 install_android_sdk() {
 	if [ "${TARGETARCH}" != amd64 ]; then
@@ -198,14 +202,32 @@ install_go_tools() {
 	rm -rf /tmp/gopath /tmp/gocache /root/.cache
 }
 
+# The release the production image has. jammy's own restic is 0.12.1.
+install_restic() {
+	export GOBIN=/usr/local/bin
+	export GOPATH=/tmp/gopath
+	export GOCACHE=/tmp/gocache
+	go install "github.com/restic/restic/cmd/restic@${RESTIC_VERSION}"
+}
+
 install_yq() {
 	curl -fsSL -o /usr/local/bin/yq \
 		"https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${goarch}"
 	chmod +x /usr/local/bin/yq
 }
 
+# The backend tests run exiftool and zbarimg.
 install_backend_packages() {
-	install_packages wrk
+	install_packages libimage-exiftool-perl wrk zbar-tools
+	cleanup_packages
+}
+
+# PostgreSQL's own apt repository: jammy's client is 14, and pg_dump rejects a newer server.
+install_postgres_client() {
+	curl -fsSL -o /usr/share/keyrings/postgresql.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+	echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release; echo "${VERSION_CODENAME}")-pgdg main" \
+		> /etc/apt/sources.list.d/pgdg.list
+	install_packages "postgresql-client-${POSTGRES_CLIENT_VERSION}"
 	cleanup_packages
 }
 
@@ -231,10 +253,14 @@ check_tool() {
 	"${RUNNER_TOOL_CACHE}/$1/$2" "${3:---version}"
 }
 
-check_backend() {
+check_go() {
 	command -v go
 	go version
 	check_tool "go/${GO_VERSION}/${nodearch}" bin/go version
+}
+
+check_backend() {
+	check_go
 	# A job runs `go install` as runner, so it has to go to runner's own directory.
 	test -z "${GOBIN:-}"
 	command -v golangci-lint
@@ -248,9 +274,19 @@ check_backend() {
 	command -v swag
 	swag --version
 	command -v wrk
+	command -v exiftool
+	exiftool -ver
+	pg_dump --version | grep -F "(PostgreSQL) ${POSTGRES_CLIENT_VERSION}"
+	pg_restore --version
+	psql --version
+	command -v restic
+	restic version
+	command -v zbarimg
+	zbarimg --version
 }
 
 check_frontend() {
+	check_go
 	command -v cmake
 	cmake --version
 	command -v flutter
@@ -265,10 +301,15 @@ check_frontend() {
 	patchelf --version
 	command -v yq
 	yq --version
-	if [ "${TARGETARCH}" = amd64 ]; then
-		java -version
-		test -f "${ANDROID_HOME}/platforms/android-${ANDROID_PLATFORM}/android.jar"
-		test -d "${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
-		test -z "$(find "${ANDROID_HOME}" ! -user runner -print -quit)"
+}
+
+check_android() {
+	if [ "${TARGETARCH}" != amd64 ]; then
+		return
 	fi
+	java -version
+	test -f "${ANDROID_HOME}/platforms/android-${ANDROID_PLATFORM}/android.jar"
+	test -d "${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
+	test -d /opt/flutter/bin/cache/artifacts/engine/android-arm64-release
+	test -z "$(find "${ANDROID_HOME}" ! -user runner -print -quit)"
 }

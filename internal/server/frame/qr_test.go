@@ -10,16 +10,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 // pageQR runs the real qr.js under Node and returns, for each text, the grid it draws as rows of '#' and '.'. A
-// mask of -1 lets the encoder choose. It skips the test when Node is missing.
+// mask of -1 lets the encoder choose. Without Node it skips the test, except in CI.
 func pageQR(t *testing.T, mask int, texts ...string) [][]string {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	const script = `
 const qr = require('./assets/qr.js');
 const input = JSON.parse(process.argv[1]);
@@ -38,13 +36,10 @@ process.stdout.write(JSON.stringify(input.texts.map((text) => {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, "-e", script, string(input)).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
 	var grids [][]string
-	if err := json.Unmarshal(out, &grids); err != nil || len(grids) != len(texts) {
-		t.Fatalf("node printed %q (%v), want %d grids", out, err, len(texts))
+	runNode(t, script, &grids, string(input))
+	if len(grids) != len(texts) {
+		t.Fatalf("node printed %q, want %d grids", grids, len(texts))
 	}
 	return grids
 }
@@ -83,10 +78,10 @@ func TestQRCodeHasTheStandardShape(t *testing.T) {
 }
 
 // The real proof: a QR reader reads back exactly what was encoded, under every mask. It needs zbarimg (the zbar
-// tools) and skips without it.
+// tools) and skips without it, except in CI (testkit.LookTool).
 func TestQRCodeReadsBack(t *testing.T) {
-	zbarimg, err := exec.LookPath("zbarimg")
-	if err != nil {
+	zbarimg := testkit.LookTool(t, "zbarimg", "make setup/test-tools")
+	if zbarimg == "" {
 		t.Skip("zbarimg is not installed")
 	}
 	texts := append([]string{"hi", "café ✓"}, signInAddresses...)

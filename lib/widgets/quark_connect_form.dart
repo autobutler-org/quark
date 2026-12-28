@@ -116,10 +116,14 @@ class _QuarkConnectFormState extends State<QuarkConnectForm> {
         hostReachabilityProbe,
       );
       if (reachable == null) {
+        final message = await unreachableMessage([
+          address,
+          ...localNameVariants(address),
+        ], otherwise: Errors.couldNotConnect);
         if (mounted) {
           setState(() {
             _saving = false;
-            _error = Errors.couldNotConnect;
+            _error = message;
           });
         }
         return;

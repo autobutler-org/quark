@@ -110,8 +110,6 @@ jobs:
       # errand: remove on errand-x64-quark-frontend; ci-frontend carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      - name: Setup Node
-        uses: ./.github/actions/setup-node
       - name: Tidy
         run: |
           make tidy/flutter
@@ -140,8 +138,6 @@ jobs:
       # errand: remove on errand-x64-quark-full; ci-full carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      - name: Setup Node
-        uses: ./.github/actions/setup-node
       - name: Restore Gradle caches
         id: gradle
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -216,8 +212,6 @@ jobs:
       # errand: remove on errand-x64-quark-full/errand-arm-quark-full; ci-full carries Flutter.
       - name: Setup Flutter
         uses: ./.github/actions/setup-flutter
-      - name: Setup Node
-        uses: ./.github/actions/setup-node
       - name: Tidy
         run: |
           make tidy/flutter

@@ -23,6 +23,11 @@ RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     source /tmp/common.sh; install_backend_packages
 
+# No default: ci-image.yml passes the major of test.yml's postgres service containers.
+ARG POSTGRES_CLIENT_VERSION
+RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
+    source /tmp/common.sh; install_postgres_client
+
 ARG NODE_VERSION=24.22.2
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
     source /tmp/common.sh; install_node
@@ -35,8 +40,9 @@ ARG GOLANGCI_LINT_VERSION=v2.15.0
 ARG GOVULNCHECK_VERSION=v1.9.0
 ARG SQLC_VERSION=v1.31.1
 ARG SWAG_VERSION=v1.16.6
+ARG RESTIC_VERSION=v0.18.0
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    source /tmp/common.sh; install_go_tools
+    source /tmp/common.sh; install_restic; install_go_tools
 
 ARG DOCKER_VERSION
 ARG RUNNER_VERSION

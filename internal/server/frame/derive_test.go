@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"testing"
 
 	"golang.org/x/crypto/argon2"
@@ -29,10 +28,6 @@ func referenceAuthKey(t *testing.T, password string, salt []byte) string {
 // other check.
 func pageDerive(t *testing.T, saltBase64 string, passwords ...string) []string {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	if _, err := os.Stat("../../../web/sodium.js"); err != nil {
 		t.Skipf("web/sodium.js is not present: %v", err)
 	}
@@ -51,13 +46,10 @@ box.sodium.ready.then(() => {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, "-e", script, string(input)).Output()
-	if err != nil {
-		t.Fatalf("node failed: %v\n%s", err, out)
-	}
 	var keys []string
-	if err := json.Unmarshal(out, &keys); err != nil || len(keys) != len(passwords) {
-		t.Fatalf("node printed %q (%v), want %d keys", out, err, len(passwords))
+	runNode(t, script, &keys, string(input))
+	if len(keys) != len(passwords) {
+		t.Fatalf("node printed %q, want %d keys", keys, len(passwords))
 	}
 	return keys
 }

@@ -565,8 +565,8 @@ const listPhotosByContentHashes = `-- name: ListPhotosByContentHashes :many
 SELECT device_serial, rel_path, content_hash, original_content_hash, file_size, file_mtime
 FROM photo_hashes
 WHERE
-    content_hash IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
-    OR original_content_hash IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
+    content_hash = ANY (ARRAY(SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB))))
+    OR original_content_hash = ANY (ARRAY(SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB))))
 ORDER BY id
 `
 
@@ -583,6 +583,8 @@ type ListPhotosByContentHashesRow struct {
 // of the given SHA-256 content hashes or preserved pre-edit hashes (#3701).
 // Hashes travel as a JSON array in TEXT (db.MarshalStringList) rather than
 // TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+// ANY (ARRAY(...)) rather than IN (SELECT ...) lets PostgreSQL use both hash
+// indexes; with IN, the OR makes it read the whole table (#5805).
 func (q *Queries) ListPhotosByContentHashes(ctx context.Context, hashes string) ([]ListPhotosByContentHashesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPhotosByContentHashes, hashes)
 	if err != nil {

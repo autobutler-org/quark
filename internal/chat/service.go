@@ -2052,14 +2052,15 @@ var (
 	ErrPollReply error = serverutil.NewHttpError(http.StatusBadRequest, "a poll can't be posted in a side conversation")
 	// ErrSlowMode reports a post sooner after the poster's previous one in
 	// the channel than its slow mode allows (#4434). PostMessage returns it
-	// as a *SlowModeError, which says when they may post again.
+	// as a *SlowModeError, which says how long until they may post again.
 	ErrSlowMode error = serverutil.NewHttpError(http.StatusTooManyRequests, "slow mode is on in this channel; wait before posting again")
 )
 
-// SlowModeError is ErrSlowMode with the time slow mode next lets the poster
-// post.
+// SlowModeError is ErrSlowMode with how long the poster has to wait before
+// slow mode lets them post: more than zero, and never more than the channel's
+// slow mode.
 type SlowModeError struct {
-	NextPostAt time.Time
+	Wait time.Duration
 }
 
 // Error is ErrSlowMode's message.
@@ -4003,7 +4004,9 @@ func nextPostAt(ctx context.Context, queries db.Querier, userID, channelID, seco
 // checkSlowMode refuses message, just inserted, with a *SlowModeError when it
 // came sooner after its author's previous one in the channel than the
 // channel's slow mode allows (#4434). Both times are the database's, so the
-// server's clock does not enter into it.
+// server's clock enters into neither the decision nor the wait. Of two posts
+// stored at once, the later id can have the earlier time, so the wait is capped
+// at the slow mode.
 func checkSlowMode(ctx context.Context, queries db.Querier, principal accessutil.Principal, perms Perms, message db.ChatMessage) error {
 	if slowModeExempt(principal, perms) {
 		return nil
@@ -4016,8 +4019,8 @@ func checkSlowMode(ctx context.Context, queries db.Querier, principal accessutil
 	if err != nil {
 		return err
 	}
-	if message.CreatedAt.Before(next) {
-		return &SlowModeError{NextPostAt: next}
+	if wait := next.Sub(message.CreatedAt); wait > 0 {
+		return &SlowModeError{Wait: min(wait, time.Duration(channel.SlowModeSeconds)*time.Second)}
 	}
 	return nil
 }

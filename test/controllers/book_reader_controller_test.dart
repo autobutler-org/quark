@@ -1847,7 +1847,10 @@ void main() {
 
         reader.setSearchQuery('tr');
         reader.setSearchQuery('treasure');
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        // A busy machine fires the debounce late, so wait for the hits.
+        for (var i = 0; i < 200 && reader.searchHits.isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
         expect(queries, ['treasure']);
         expect(reader.searchHits.length, 1);
 

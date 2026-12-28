@@ -310,7 +310,7 @@ func (f fixture) backdate(t *testing.T, messageID int64, seconds int) {
 
 // TestSlowModeLimitsEachMember checks slow mode (#4434): once it is on, a
 // member's second post within the window is a *SlowModeError that stores
-// nothing and says when they may post, a reply counts as a post, a retry of
+// nothing and says how long they have to wait, a reply counts as a post, a retry of
 // the stored post is still Repeated, and once the window has passed they post
 // again.
 func TestSlowModeLimitsEachMember(t *testing.T) {
@@ -333,8 +333,8 @@ func TestSlowModeLimitsEachMember(t *testing.T) {
 	if !errors.As(err, &slow) || !errors.Is(err, chat.ErrSlowMode) {
 		t.Fatalf("carol's second post = %v, want a *SlowModeError", err)
 	}
-	if want := first.Message.CreatedAt.Add(time.Minute); !slow.NextPostAt.Equal(want) {
-		t.Errorf("NextPostAt = %v, want %v", slow.NextPostAt, want)
+	if slow.Wait <= 0 || slow.Wait > time.Minute {
+		t.Errorf("Wait = %v, want within a minute", slow.Wait)
 	}
 	if n := f.messageCount(t, room); n != 1 {
 		t.Errorf("the refused post stored a message: %d in the channel", n)
@@ -354,11 +354,12 @@ func TestSlowModeLimitsEachMember(t *testing.T) {
 		t.Errorf("carol's retry = %+v, %v; want message %d back", retry, err, first.Message.ID)
 	}
 
+	next := first.Message.CreatedAt.Add(time.Minute)
 	listed, _ := f.listed(t, "carol", room)
 	if listed.SlowModeSeconds != 60 || listed.SlowModeExempt || listed.NextPostAt == nil ||
-		!listed.NextPostAt.Equal(slow.NextPostAt) {
+		!listed.NextPostAt.Equal(next) {
 		t.Errorf("carol's channel = slow %d, exempt %v, next %v; want 60, false, %v",
-			listed.SlowModeSeconds, listed.SlowModeExempt, listed.NextPostAt, slow.NextPostAt)
+			listed.SlowModeSeconds, listed.SlowModeExempt, listed.NextPostAt, next)
 	}
 
 	f.backdate(t, first.Message.ID, 61)

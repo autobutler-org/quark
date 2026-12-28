@@ -5,41 +5,44 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 Usage: scripts/frontend-test-shard.bash TOTAL_SHARDS SHARD_INDEX [PACKAGE]
-       scripts/frontend-test-shard.bash run SUITE TOTAL_SHARDS SHARD_INDEX PARTS [FLUTTER_ARG...]
+       scripts/frontend-test-shard.bash run SUITE TOTAL_SHARDS SHARD_INDEX [FLUTTER_ARG...]
        scripts/frontend-test-shard.bash jobs auto|N
        scripts/frontend-test-shard.bash check [WORKFLOW]
 
 Splits a suite, the app's or one package's (every test/**/*_test.dart), by file.
 
   TOTAL_SHARDS SHARD_INDEX  Print the test files of one shard, one per line.
-                            SHARD_INDEX is 0-based. The sorted file list is
-                            dealt out round-robin, so shards differ by at most
-                            one file and each file lands in exactly one.
+                            SHARD_INDEX is 0-based.
   PACKAGE                   A directory under packages/ to split instead of the
                             app. Its paths are relative to that directory.
-  run                       Run one shard of SUITE ("app" or a package), dealt
-                            out again over PARTS `flutter test` processes side
-                            by side. Each has a compiler of its own, and that
-                            one-core process is what the tests wait for (#5653).
-                            Part 1 prints as it runs, the others once they end.
-                            Any failing part fails the run. PARTS may be "auto".
-  jobs                      Print how many `flutter test` processes to run at
-                            once: N, or for "auto" what this machine's CPUs and
-                            memory fit, one per 2 CPUs and per 5 GB, at most 2.
+  run                       Run one shard of SUITE ("app" or a package). Each
+                            `flutter test` file is an entry file that imports
+                            about 25 test files, so they share one compile and
+                            one process (#5770). A test's name starts with the
+                            path of its file; `flutter test <path>` runs that
+                            file alone.
+  jobs                      Print how many suites to run at once: N, or for
+                            "auto" what this machine's CPUs and memory fit, one
+                            per 2 CPUs and per 5 GB, at most 2.
   check [WORKFLOW]          Read the TOTAL_SHARDS=<n> SHARD_INDEX=<i> legs of
                             each split suite out of WORKFLOW (default
                             .github/workflows/test.yml) and fail unless they
                             are indexes 0..n-1 of one n, once each, and their
-                            files together are the whole suite with nothing
-                            missing and nothing twice, whole or run in 2 to 4
-                            parts. Then fail unless the legs
-                            run every package with a test/ directory once.
+                            entry files together run the whole suite with
+                            nothing missing and nothing twice. Then fail unless
+                            the legs run every package with a test/ directory
+                            once.
+
+A file's path decides its entry file, so adding a test file moves no other.
+FRONTEND_TEST_SEED=<n> (default 0) deals the files into other entry files, in
+another order. Run a suite with a few seeds to find a test that depends on its
+neighbors.
 
 `flutter test --total-shards` splits the tests inside each file instead, so
 every shard still compiles and loads every file (#3075). `make
 test/unit/frontend/app TOTAL_SHARDS=<n> SHARD_INDEX=<i>` and `make
 test/unit/frontend/packages/quark_widgets TOTAL_SHARDS=<n> SHARD_INDEX=<i>`
-run this script's slice instead; FRONTEND_TEST_PARTS=<n> sets PARTS.
+run this script's slice instead.
 USAGE
 }
 
@@ -48,6 +51,10 @@ cd "${REPO_ROOT}"
 
 # The suites the Makefile can split: "app" is the app, any other a package.
 SPLIT_SUITES="app quark_widgets"
+
+# Where a run's entry files go, below the suite's directory. Git ignores .dart_tool, and
+# the analyzer and the formatter skip a directory whose name starts with a dot.
+ENTRY_DIR=.dart_tool/test_entries
 
 suite_dir() {
     if [[ "$1" == app ]]; then echo .; else echo "packages/$1"; fi
@@ -61,8 +68,37 @@ list_files() {
     (cd "$(suite_dir "$1")" && find test -name '*_test.dart' | LC_ALL=C sort)
 }
 
+# Entry files a suite is dealt over, about 25 test files each. A fixed number: one that
+# followed the file count would regroup the suite when a test file is added.
+entry_count() {
+    case "$1" in
+    app) echo 40 ;;
+    quark_widgets) echo 20 ;;
+    *) echo 2 ;;
+    esac
+}
+
+# Prints "<entry><TAB><test file>" for shard $3 of $2, in the order an entry runs them.
+# A file's entry is a hash of its path, so it depends on no other file, nor on the
+# shards, and a group that passes on a laptop is the group CI runs.
+shard_entries() {
+    list_files "$1" | awk -v total="$2" -v index_="$3" -v entries="$(entry_count "$1")" \
+        -v seed="${FRONTEND_TEST_SEED:-0}" '
+        BEGIN {
+            for (i = 32; i < 127; i++) code[sprintf("%c", i)] = i
+        }
+        {
+            hash = 0
+            for (i = 1; i <= length($0); i++) {
+                hash = (hash * (257 + 2 * seed) + code[substr($0, i, 1)]) % 2147483647
+            }
+            entry = hash % entries
+            if (entry % total == index_) printf "%d\t%d\t%s\n", entry, hash, $0
+        }' | LC_ALL=C sort -k 1,1n -k 2,2n -k 3,3 | cut -f 1,3
+}
+
 shard_files() {
-    list_files "$1" | awk -v total="$2" -v index_="$3" '(NR - 1) % total == index_'
+    shard_entries "$@" | cut -f 2
 }
 
 require_shard() {
@@ -78,12 +114,6 @@ require_suite() {
         echo "error: packages/$1 has no test/ directory to split." >&2
         exit 1
     fi
-}
-
-# Files of part $5 (0-based) of $4 in shard $3 of $2: dealing a shard out round-robin
-# again is the same as one deal over TOTAL_SHARDS * PARTS.
-part_files() {
-    shard_files "$1" "$(($2 * $4))" "$(($3 + $2 * $5))"
 }
 
 # cspell:ignore memsize getconf NPROCESSORS ONLN
@@ -119,78 +149,80 @@ jobs_for() {
     echo "${jobs}"
 }
 
-# Runs `flutter test` in the background as part $1, whose files are $2, and returns once
-# it has set itself up. Every process deletes and rewrites the same files under build/
-# as it starts (the asset bundle, the native libraries), so two starting together, or one
-# starting while another's tests run, break each other. The native assets manifest is the
-# last of those files, so a part is paused once it is there, until all have started.
-start_part() {
-    local part="$1" files="$2" manifest=build/unit_test_assets/NativeAssetsManifest.json
-    shift 2
-    rm -f "${manifest}"
-    # shellcheck disable=SC2086 # one path per line, none with a space
-    if ((part == 0)); then
-        flutter test "$@" ${files} &
-    else
-        flutter test "$@" ${files} >"${logs}/${part}" 2>&1 &
+# Writes shard $3 of $2's entry files into $4, a directory two levels below the suite's.
+# Each imports its test files and runs them in groups named after them, so the app is
+# compiled once per entry file and not once per test file (#5770).
+write_entries() {
+    local suite="$1" total="$2" index="$3" dir="$4"
+    mkdir -p "${dir}"
+    # Flutter looks for this file from the test file upward, and would miss the one in test/.
+    if [[ -f "$(suite_dir "${suite}")/test/flutter_test_config.dart" ]]; then
+        echo "export '../../test/flutter_test_config.dart';" >"${dir}/flutter_test_config.dart"
     fi
-    pids[part]=$!
-    while [[ ! -e "${manifest}" ]] && kill -0 "${pids[part]}" 2>/dev/null; do sleep 0.1; done
-    kill -STOP "${pids[part]}" 2>/dev/null || true
-}
-
-stop_parts() {
-    if ((${#pids[@]} > 0)); then
-        kill "${pids[@]}" 2>/dev/null || true
-        kill -CONT "${pids[@]}" 2>/dev/null || true
-    fi
-    rm -rf "${logs}"
+    # The app's files share its singletons, so its entry files put them back after each.
+    local reset=""
+    if [[ -f "$(suite_dir "${suite}")/test/support/reset_app_state.dart" ]]; then reset=1; fi
+    shard_entries "${suite}" "${total}" "${index}" | awk -v reset="${reset}" -F '\t' -v dir="${dir}" '
+        function finish() {
+            if (out == "") return
+            if (reset) print "import '"'../../test/support/reset_app_state.dart'"';" >out
+            printf "\nvoid main() {\n%s}\n", calls >out
+            close(out)
+        }
+        NR == 1 || $1 != entry {
+            finish()
+            entry = $1; calls = ""; n = 0
+            out = sprintf("%s/entry_%03d_test.dart", dir, entry)
+            print "import '"'package:flutter_test/flutter_test.dart'"';" >out
+        }
+        {
+            printf "import '"'../../%s'"' as t%d;\n", $2, n >out
+            calls = calls sprintf("  group('"'%s'"', ", $2)
+            if (reset) calls = calls sprintf("() {\n    tearDownAll(resetAppState);\n    t%d.main();\n  });\n", n++)
+            else calls = calls sprintf("t%d.main);\n", n++)
+        }
+        END { finish() }'
 }
 
 run_suite() {
-    local suite="$1" total="$2" index="$3" parts="$4"
-    shift 4
+    local suite="$1" total="$2" index="$3" count
+    shift 3
 
-    local files=() part
-    for ((part = 0; part < parts; part++)); do
-        files[part]="$(part_files "${suite}" "${total}" "${index}" "${parts}" "${part}")"
-        # `flutter test` with no files would run the whole suite.
-        if [[ -z "${files[part]}" ]]; then
-            unset "files[part]"
-            break
-        fi
-    done
-    parts="${#files[@]}"
-    if ((parts == 0)); then
+    count="$(shard_files "${suite}" "${total}" "${index}" | wc -l | tr -d ' ')"
+    # `flutter test` on an empty directory fails.
+    if ((count == 0)); then
         echo "${suite}: shard ${index} of ${total} has no test files"
         return
     fi
 
-    cd "$(suite_dir "${suite}")"
-    echo "${suite}: running $(printf '%s\n' "${files[@]}" | wc -l | tr -d ' ') test files in ${parts} part(s)"
-
-    pids=()
-    logs="$(mktemp -d "${TMPDIR:-/tmp}/frontend-test-shard.XXXXXX")"
-    trap stop_parts EXIT
+    entries="$(suite_dir "${suite}")/${ENTRY_DIR}"
+    rm -rf "${entries}"
+    trap 'rm -rf "${REPO_ROOT:?}/${entries}"' EXIT
     trap 'exit 130' INT TERM
+    write_entries "${suite}" "${total}" "${index}" "${entries}"
 
-    local failed=""
-    for ((part = 0; part < parts; part++)); do
-        start_part "${part}" "${files[part]}" "$@"
+    cd "$(suite_dir "${suite}")"
+    echo "${suite}: running ${count} test files in $(find "${ENTRY_DIR}" -name 'entry_*' | wc -l | tr -d ' ') entry file(s)"
+    flutter test "$@" "${ENTRY_DIR}"/entry_*_test.dart
+}
+
+check_entries() {
+    # Read back what the entry files import and run, not what the split says they should.
+    local suite="$1" total="$2" covered index quote="'"
+    scratch="$(mktemp -d "${TMPDIR:-/tmp}/frontend-test-shard.XXXXXX")"
+    trap 'rm -rf "${scratch}"' EXIT
+    for ((index = 0; index < total; index++)); do
+        write_entries "${suite}" "${total}" "${index}" "${scratch}/${index}"
     done
-    kill -CONT "${pids[@]}" 2>/dev/null || true
-    for ((part = 0; part < parts; part++)); do
-        wait "${pids[part]}" || failed+=" $((part + 1))"
-        if ((part > 0)); then
-            echo "==> ${suite} part $((part + 1)) of ${parts}"
-            cat "${logs}/${part}"
+    for covered in "s|^import ${quote}\\.\\./\\.\\./(.*)${quote} as t[0-9]+;$|\\1|p" "s|^  group\\(${quote}(.*)${quote}, .*$|\\1|p"; do
+        if ! diff <(list_files "${suite}") \
+            <(find "${scratch}" -name 'entry_*' -exec sed -nE "${covered}" {} + | LC_ALL=C sort) >&2; then
+            echo "error: the entry files of the ${total} ${suite} shards do not run the suite exactly once ('<' is missing, '>' runs twice)." >&2
+            echo "  Fix the split in scripts/frontend-test-shard.bash." >&2
+            exit 1
         fi
     done
-
-    if [[ -n "${failed}" ]]; then
-        echo "error: ${suite} part(s)${failed} of ${parts} failed; the failing tests are in the output above." >&2
-        exit 1
-    fi
+    rm -rf "${scratch}"
 }
 
 check_suite() {
@@ -223,20 +255,9 @@ check_suite() {
         exit 1
     fi
 
-    local covered index parts part
-    for parts in 1 2 3 4; do
-        covered="$(for index in ${have}; do
-            for ((part = 0; part < parts; part++)); do
-                part_files "${suite}" "${total}" "${index}" "${parts}" "${part}"
-            done
-        done | LC_ALL=C sort)"
-        if ! diff <(list_files "${suite}") <(echo "${covered}") >&2; then
-            echo "error: the ${total} ${suite} shards, each in ${parts} part(s), do not cover the suite exactly once ('<' is missing, '>' runs twice)." >&2
-            echo "  Fix the split in scripts/frontend-test-shard.bash." >&2
-            exit 1
-        fi
-    done
+    check_entries "${suite}" "${total}"
 
+    local index
     echo "${suite}: ${total} shards cover all $(list_files "${suite}" | wc -l) test files exactly once:"
     for index in ${have}; do
         echo "  shard ${index}: $(shard_files "${suite}" "${total}" "${index}" | wc -l) files"
@@ -282,6 +303,7 @@ check() {
     for suite in ${SPLIT_SUITES}; do
         check_suite "${workflow}" "${suite}"
     done
+    check_entries quark_slides 1
     check_packages "${workflow}"
 }
 
@@ -293,14 +315,13 @@ check)
     check "${2:-.github/workflows/test.yml}"
     ;;
 run)
-    if [[ $# -lt 5 ]]; then
+    if [[ $# -lt 4 ]]; then
         usage >&2
         exit 1
     fi
     require_shard "$3" "$4"
     require_suite "$2"
-    parts="$(jobs_for "$5")"
-    run_suite "$2" "$3" "$4" "${parts}" "${@:6}"
+    run_suite "$2" "$3" "$4" "${@:5}"
     ;;
 jobs)
     jobs_for "${2:-auto}" "${@:3}"

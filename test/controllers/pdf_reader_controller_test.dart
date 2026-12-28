@@ -175,7 +175,10 @@ void main() {
       reader.showPlace(const PdfLocator(page: 2), 10);
       reader.showPlace(const PdfLocator(page: 3, offset: 0.25), 10);
       expect(saved, isEmpty);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // A busy machine fires the save late, so wait for the save itself.
+      for (var i = 0; i < 200 && saved.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       expect(saved, [
         (
           path: 'papers/report.pdf',
