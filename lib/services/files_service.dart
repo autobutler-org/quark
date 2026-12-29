@@ -1392,7 +1392,8 @@ class FilesService with AuthenticatedService {
   /// Saves a copy of the file at [filePath] in [format] under [fileName], or
   /// as [saveFile] does with none. Null when the save was canceled.
   ///
-  /// api: none
+  /// api: GET /api/v1/files/export/docx
+  /// api: GET /api/v1/files/export/txt
   static Future<SavedDownload?> saveCopy(
     String filePath, {
     String? serial,
@@ -1522,7 +1523,9 @@ class FilesService with AuthenticatedService {
   /// stops one that is too big.
   ///
   /// api: GET /api/v1/files/download
+  /// api: GET /api/v1/files/export/docx
   /// api: GET /api/v1/files/export/pptx
+  /// api: GET /api/v1/files/export/txt
   /// api: GET /api/v1/files/export/xlsx
   static Future<SendableCopy> downloadForSending(
     String filePath, {

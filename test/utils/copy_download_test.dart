@@ -1,0 +1,184 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/file_browser_controller.dart';
+import 'package:quark/models/copy_format.dart';
+import 'package:quark/models/file_node.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/copy_download.dart';
+import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/widgets/file_browser/file_browser_view.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/secure_storage.dart';
+
+/// #5875: a download is a file other apps open, with no question first and a
+/// Change afterward.
+void main() {
+  setUpAll(mockSecureStorage);
+
+  /// Every save asked for, as `path > file name (format)`.
+  late List<String> saves;
+
+  /// What the next saves do instead of landing.
+  Object? failure;
+  var canceled = false;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await AppSettings.instance.load();
+    saves = [];
+    failure = null;
+    canceled = false;
+    saveDownloadedCopy =
+        (path, {serial, required fileName, CopyFormat? format}) async {
+          saves.add('${serial ?? ''}:$path > $fileName (${format?.name})');
+          if (failure case final failure?) throw failure;
+          return canceled ? null : (savedAt: '/me', locationKept: false);
+        };
+  });
+
+  tearDown(() => saveDownloadedCopy = FilesService.saveCopy);
+
+  Future<void> pump(
+    WidgetTester tester,
+    Future<void> Function(BuildContext context) download,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => download(context),
+              child: const Text('go'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> go(WidgetTester tester) async {
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> change(WidgetTester tester, CopyFormat format) async {
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('copy_format_${format.name}')));
+    await tester.pumpAndSettle();
+  }
+
+  for (final (path, saved, message) in [
+    ('a/Trip.v2.qdoc', 'Trip.v2.docx (word)', 'Saved as Word'),
+    ('a/Budget.qsheet', 'Budget.xlsx (excel)', 'Saved as Excel'),
+    ('a/Talk.qslide', 'Talk.pptx (powerPoint)', 'Saved as PowerPoint'),
+  ]) {
+    testWidgets('$path saves without asking', (tester) async {
+      await pump(tester, (c) => downloadCopy(c, path: path, serial: 'usb1'));
+      await go(tester);
+      expect(saves, ['usb1:$path > $saved']);
+      expect(find.text(message), findsOneWidget);
+    });
+  }
+
+  testWidgets('Change saves again and is remembered for that kind', (
+    tester,
+  ) async {
+    await pump(tester, (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null));
+    await go(tester);
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quark file, to open in another Quark'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('copy_format_text')));
+    await tester.pumpAndSettle();
+
+    expect(saves.last, ':Trip.qdoc > Trip.txt (text)');
+    expect(find.text('Saved as plain text'), findsOneWidget);
+
+    await AppSettings.instance.load();
+    expect(
+      AppSettings.instance.downloadFormatFor('Other.QDOC'),
+      CopyFormat.text,
+    );
+    expect(
+      AppSettings.instance.downloadFormatFor('Budget.qsheet'),
+      CopyFormat.excel,
+    );
+    expect(AppSettings.instance.downloadFormatFor('photo.jpg'), isNull);
+  });
+
+  testWidgets('a failure says why and offers another format', (tester) async {
+    failure = const ApiException(500, 'export');
+    await pump(tester, (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null));
+    await go(tester);
+    expect(
+      find.text(Errors.message(failure!, 'download the file')),
+      findsOneWidget,
+    );
+
+    failure = null;
+    await change(tester, CopyFormat.pdf);
+    expect(saves.last, ':Trip.qdoc > Trip.pdf (pdf)');
+    expect(find.text('Saved as PDF'), findsOneWidget);
+  });
+
+  testWidgets('a canceled save says nothing', (tester) async {
+    canceled = true;
+    await pump(tester, (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null));
+    await go(tester);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('edits that could not be stored stop the save', (tester) async {
+    await pump(
+      tester,
+      (c) => downloadCopy(
+        c,
+        path: 'Trip.qdoc',
+        serial: null,
+        beforeSaving: () async => false,
+      ),
+    );
+    await go(tester);
+    expect(saves, isEmpty);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('Files and the viewers download this way', (tester) async {
+    const node = FileNode(
+      name: 'Trip.qdoc',
+      size: 1,
+      isDir: false,
+      deviceName: '',
+      devicePath: '',
+      deviceSerial: '',
+      dirPath: 'a/Trip.qdoc',
+    );
+    await pump(tester, (c) async {
+      final outcome =
+          await FileBrowserController(
+            saveNode: ({required node}) => throw StateError('saved as stored'),
+          ).handleFileAction(
+            node: node,
+            action: FileMenuAction.download,
+            context: c,
+          );
+      expect(outcome, isNull);
+      if (!c.mounted) return;
+      await downloadViewedFile(
+        c,
+        path: 'a/Trip.qdoc',
+        serial: null,
+        name: 'Trip',
+      );
+    });
+    await go(tester);
+    expect(saves, hasLength(2));
+    expect(saves.toSet().single, endsWith('a/Trip.qdoc > Trip.docx (word)'));
+  });
+}

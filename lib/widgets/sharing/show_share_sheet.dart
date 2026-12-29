@@ -364,9 +364,7 @@ Future<void> showShareSheetFor(
                     for (final format in sendCopy.formats)
                       (
                         id: format.name,
-                        label: format == CopyFormat.quark
-                            ? 'Quark file, to open in another Quark'
-                            : format.label,
+                        label: format.choiceLabel,
                         value: format,
                       ),
                   ],

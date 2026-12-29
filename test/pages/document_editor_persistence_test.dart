@@ -13,6 +13,8 @@ import 'package:quark/pages/document_editor_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/document_draft_store_memory.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
@@ -169,6 +171,44 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     }
+
+    // #5874: the Quark writes the Word file from the document it holds.
+    group('Download', () {
+      late List<String> downloads;
+
+      setUp(() {
+        downloads = [];
+        saveDownloadedCopy = (path, {serial, required fileName, format}) async {
+          downloads.add('$path > $fileName: ${files[path]}');
+          return (savedAt: '/me', locationKept: false);
+        };
+      });
+      tearDown(() => saveDownloadedCopy = FilesService.saveCopy);
+
+      Future<void> download(WidgetTester tester) async {
+        await tester.tap(find.byKey(const ValueKey('document_editor_more')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('document_more_download')));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('saves what is on screen as Word', (tester) async {
+        await pumpEditor(tester);
+        await edit(tester, 'oh ');
+        await download(tester);
+        expect(downloads, ['notes/a.qdoc > a.docx: ${_doc('oh hello')}']);
+        expect(find.text('Saved as Word'), findsOneWidget);
+      });
+
+      testWidgets('stops when the edits cannot be saved', (tester) async {
+        await pumpEditor(tester);
+        files['notes/a.qdoc'] = _doc('someone else');
+        await edit(tester, 'oh ');
+        await download(tester);
+        expect(downloads, isEmpty);
+        expect(find.textContaining('Saved as'), findsNothing);
+      });
+    });
 
     Future<bool> hasDraft([String path = 'notes/a.qdoc']) async =>
         await store.read(host, 'ada', path: path) != null;
