@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -157,8 +158,19 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 		t.Errorf("file_index missing pic.jpg: %+v", got)
 	}
 
-	if !rt.stop(5 * time.Second) {
-		t.Fatal("ingestion workers did not drain cleanly on context cancellation")
+	stopWorkers(t, rt.stop)
+}
+
+// stopWorkers stops the background workers and fails with every goroutine's stack
+// if one is still running. They stop within milliseconds; the limit is long
+// because a loaded CI machine can stall a file or database write for seconds
+// (#5924).
+func stopWorkers(t *testing.T, stop func(time.Duration) bool) {
+	t.Helper()
+	if !stop(30 * time.Second) {
+		stacks := make([]byte, 1<<20)
+		stacks = stacks[:runtime.Stack(stacks, true)]
+		t.Fatalf("background workers did not stop; still running:\n%s", stacks)
 	}
 }
 
@@ -316,9 +328,7 @@ func TestSetupServices_GracefulShutdown(t *testing.T) {
 	}
 
 	cancel()
-	if !rt.stop(5 * time.Second) {
-		t.Fatal("setupServices background workers did not shut down within timeout")
-	}
+	stopWorkers(t, rt.stop)
 }
 
 type staticNoopDetector struct{}
@@ -394,7 +404,5 @@ func TestHashExtractor_HashesInTheBackground(t *testing.T) {
 	write("later.txt")
 	deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: "later.txt"})
 	expect(":a.txt", ":later.txt", "USB-1:b.txt")
-	if !rt.stop(5 * time.Second) {
-		t.Fatal("the hash worker did not stop")
-	}
+	stopWorkers(t, rt.stop)
 }
