@@ -22,6 +22,9 @@ func TestServerPorts(t *testing.T) {
 		{"cast from env", "QUARK_CAST_PORT", "41999", CastPort, 41999},
 		{"cast invalid env", "QUARK_CAST_PORT", "bad", CastPort, DefaultCastPort},
 		{"cast out of range", "QUARK_CAST_PORT", "70000", CastPort, DefaultCastPort},
+		{"voice default", "QUARK_VOICE_PORT", "", VoicePort, DefaultVoicePort},
+		{"voice from env", "QUARK_VOICE_PORT", "42000", VoicePort, 42000},
+		{"voice out of range", "QUARK_VOICE_PORT", "0", VoicePort, DefaultVoicePort},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,0 +1,300 @@
+// Package voice passes the sound of chat's voice rooms along with LiveKit
+// (#5935). Quark starts livekit-server when the first person joins a room and
+// stops it when Quark stops. LiveKit's API and signaling listen on loopback
+// alone; an app reaches the signaling through ServeSignal, after Quark's own
+// sign-in check. Only its one UDP port, for the sound, is open to the network.
+//
+// The sound is encrypted by the apps, so neither Quark nor LiveKit can play
+// it. Room members, tokens and addresses are never logged.
+package voice
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/autobutler-org/quark/internal/chat"
+)
+
+const (
+	// tokenLife is how long a token opens its room for.
+	tokenLife = time.Minute
+	// maxEventBytes caps a webhook's body.
+	maxEventBytes = 1 << 20
+)
+
+// Server runs LiveKit and is the chat.RoomAudio in front of it.
+type Server struct {
+	port int
+	// rooms is who is in each room. Follow sets it before the first join.
+	rooms *chat.RoomTracker
+	// ctx ends when Close is called, and every livekit-server with it.
+	ctx  context.Context
+	stop context.CancelFunc
+	// exits counts the running processes.
+	exits sync.WaitGroup
+
+	// mu is held while LiveKit starts, so one join starts it and the others
+	// wait.
+	mu   sync.Mutex
+	live *livekit
+}
+
+var _ chat.RoomAudio = (*Server)(nil)
+
+// NewServer returns a server that starts nothing until someone joins a room.
+// port is the UDP port the sound uses.
+func NewServer(port int) *Server {
+	ctx, stop := context.WithCancel(context.Background())
+	return &Server{port: port, ctx: ctx, stop: stop}
+}
+
+// Follow has the server tell rooms who connects and disconnects. Call it
+// before anyone joins.
+func (s *Server) Follow(rooms *chat.RoomTracker) { s.rooms = rooms }
+
+// Close stops LiveKit for good and returns once it is gone.
+func (s *Server) Close() {
+	if s == nil {
+		return
+	}
+	s.stop()
+	// A start under way sees ctx end; none begins after this.
+	s.mu.Lock()
+	s.live = nil
+	s.mu.Unlock()
+	s.exits.Wait()
+}
+
+// Open implements chat.RoomAudio.
+func (s *Server) Open(ctx context.Context, join chat.RoomJoin, canTalk bool) (string, error) {
+	lk, err := s.running()
+	if err != nil {
+		log.Printf("[voice] cannot start LiveKit: %v", err)
+		return "", chat.ErrVoiceUnavailable
+	}
+	room := roomName(join.ChannelID)
+	if err := lk.call(ctx, "CreateRoom", grant{RoomCreate: true}, map[string]any{
+		"name":             room,
+		"maxParticipants":  chat.MaxRoomMembers,
+		"emptyTimeout":     roomIdle,
+		"departureTimeout": roomIdle,
+	}); err != nil {
+		return "", err
+	}
+	video := grant{RoomJoin: true, Room: room, CanSubscribe: true, CanPublish: canTalk, CanPublishSources: []string{"microphone"}}
+	return sign(lk.secret, identity(join), video, time.Now()), nil
+}
+
+// running returns the LiveKit process, starting one if there is none.
+func (s *Server) running() (*livekit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.live != nil {
+		return s.live, nil
+	}
+	if s.ctx.Err() != nil {
+		return nil, errors.New("the Quark is stopping")
+	}
+	lk, err := start(s.ctx, s.port, &s.exits, s.heard, s.exited)
+	if err != nil {
+		return nil, err
+	}
+	s.live = lk
+	return lk, nil
+}
+
+// current is the running LiveKit, or nil.
+func (s *Server) current() *livekit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.live
+}
+
+// exited forgets a LiveKit that is gone and empties the rooms, unless Quark
+// is stopping. The next join starts another.
+func (s *Server) exited(lk *livekit) {
+	s.mu.Lock()
+	wasLive := s.live == lk
+	if wasLive {
+		s.live = nil
+	}
+	s.mu.Unlock()
+	if !wasLive || s.ctx.Err() != nil {
+		return
+	}
+	log.Print("[voice] LiveKit stopped; it starts again at the next join")
+	s.rooms.Empty()
+}
+
+// Remove implements chat.RoomAudio.
+func (s *Server) Remove(join chat.RoomJoin) {
+	s.revoke(join, "RemoveParticipant", nil)
+}
+
+// SetCanTalk implements chat.RoomAudio.
+func (s *Server) SetCanTalk(join chat.RoomJoin, canTalk bool) {
+	s.revoke(join, "UpdateParticipant", map[string]any{
+		"canSubscribe":      true,
+		"canPublish":        canTalk,
+		"canPublishData":    false,
+		"canPublishSources": []string{"MICROPHONE"},
+	})
+}
+
+// revoke changes what a join may do. Someone who isn't connected is fine:
+// ServeSignal refuses their token. Any other failure would leave them
+// listening or talking, so it stops LiveKit instead, and everyone rejoins
+// under the permissions they have now.
+func (s *Server) revoke(join chat.RoomJoin, method string, permission map[string]any) {
+	lk := s.current()
+	if lk == nil {
+		return
+	}
+	room := roomName(join.ChannelID)
+	body := map[string]any{"room": room, "identity": identity(join)}
+	if permission != nil {
+		body["permission"] = permission
+	}
+	err := lk.call(s.ctx, method, grant{RoomAdmin: true, Room: room}, body)
+	if err != nil && !errors.Is(err, errNotFound) && s.ctx.Err() == nil {
+		log.Printf("[voice] LiveKit did not apply a change of access, so it is stopped: %v", err)
+		lk.kill()
+	}
+}
+
+// signalPaths are the LiveKit paths an app may reach. Its API is not one.
+var signalPaths = map[string]bool{"/rtc": true, "/rtc/validate": true, "/rtc/v1": true, "/rtc/v1/validate": true}
+
+// signalHeaders are the request headers LiveKit gets. The session cookie and
+// the caller's address stay behind.
+var signalHeaders = []string{
+	"Connection", "Upgrade", "User-Agent",
+	"Sec-Websocket-Extensions", "Sec-Websocket-Key", "Sec-Websocket-Protocol", "Sec-Websocket-Version",
+}
+
+// ServeSignal implements chat.RoomAudio.
+func (s *Server) ServeSignal(w http.ResponseWriter, r *http.Request, userID int64, path string) {
+	if !signalPaths[path] {
+		http.NotFound(w, r)
+		return
+	}
+	query := r.URL.Query()
+	token := query.Get("access_token")
+	if token == "" {
+		token = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	}
+	query.Del("access_token")
+	query.Del("token")
+	lk := s.current()
+	if lk == nil || !s.admits(lk, token, userID) {
+		http.Error(w, "this voice room token is not valid; join again", http.StatusForbidden)
+		return
+	}
+	proxy := httputil.ReverseProxy{
+		Rewrite: func(p *httputil.ProxyRequest) {
+			header := http.Header{}
+			for _, name := range signalHeaders {
+				if values := p.Out.Header.Values(name); len(values) > 0 {
+					header[name] = values
+				}
+			}
+			header.Set("Authorization", "Bearer "+token)
+			p.Out.Header = header
+			p.Out.Host = ""
+			p.Out.URL = lk.api.JoinPath(path)
+			p.Out.URL.RawQuery = query.Encode()
+		},
+		Transport: client.Transport,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			w.WriteHeader(http.StatusBadGateway)
+		},
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+// admits reports whether token connects userID now: it is unexpired and
+// theirs, and the join it names is still in its room and may do what it
+// allows. LiveKit renews the tokens of the people connected, so one outlives
+// a change of access and has to be checked against it.
+func (s *Server) admits(lk *livekit, token string, userID int64) bool {
+	c, err := verify(lk.secret, token, time.Now())
+	if err != nil {
+		return false
+	}
+	join, ok := parseJoin(c.Video.Room, c.Subject)
+	canTalk, held := s.rooms.Holds(join)
+	return ok && held && join.UserID == userID && (canTalk || !c.Video.CanPublish)
+}
+
+// event is a LiveKit webhook, as far as Quark uses it.
+type event struct {
+	Event string `json:"event"`
+	Room  struct {
+		Name string `json:"name"`
+	} `json:"room"`
+	Participant struct {
+		Sid        string `json:"sid"`
+		Identity   string `json:"identity"`
+		Permission struct {
+			CanPublish bool `json:"canPublish"`
+		} `json:"permission"`
+	} `json:"participant"`
+}
+
+// webhook hands the events LiveKit signed to onEvent.
+func (lk *livekit) webhook(onEvent func(*livekit, event)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEventBytes))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		sum := sha256.Sum256(body)
+		c, err := verify(lk.secret, r.Header.Get("Authorization"), time.Now())
+		if err != nil || c.Sha256 != base64.StdEncoding.EncodeToString(sum[:]) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var evt event
+		if err := json.Unmarshal(body, &evt); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		onEvent(lk, evt)
+	}
+}
+
+// heard passes who connected and disconnected on to the rooms.
+func (s *Server) heard(lk *livekit, evt event) {
+	join, ok := parseJoin(evt.Room.Name, evt.Participant.Identity)
+	if !ok {
+		return
+	}
+	switch evt.Event {
+	case "participant_joined":
+		lk.connected.Store(join, evt.Participant.Sid)
+		s.rooms.Connected(join)
+		// Access that changed between ServeSignal's check and now reached
+		// nobody in LiveKit.
+		if canTalk, held := s.rooms.Holds(join); held && !canTalk && evt.Participant.Permission.CanPublish {
+			s.SetCanTalk(join, false)
+		}
+	case "participant_left":
+		// An app that reconnects replaces its own connection, and the old
+		// one's end says nothing about the new one.
+		if lk.connected.CompareAndDelete(join, evt.Participant.Sid) {
+			s.rooms.Disconnected(join)
+		}
+	}
+}

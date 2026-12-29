@@ -103,7 +103,7 @@ jobs:
       # errand: remove on errand-x64-quark-backend; ci-backend carries the PostgreSQL client.
       - name: Setup PostgreSQL client
         uses: ./.github/actions/setup-postgres-client
-      # errand: remove on errand-x64-quark-backend; ci-backend carries restic, zbarimg and exiftool.
+      # errand: remove on errand-x64-quark-backend; ci-backend carries restic, zbarimg, exiftool and livekit-server.
       - name: Install the programs the tests check against
         run: |
           make setup/test-tools

@@ -46,6 +46,8 @@ linters:
             - "!**/internal/photos/decode.go"
             - "!**/pkg/backup/postgres_backup.go"
             - "!**/pkg/backup/restic.go"
+            # livekit-server, which passes the sound of voice rooms along, runs as a child process (#5935).
+            - "!**/internal/voice/livekit.go"
             # restic reading a backup drive without locking or writing to it.
             - "!**/pkg/backup/drive_restore_restic.go"
             # Finds the programs tests check Quark against.
@@ -63,6 +65,8 @@ linters:
             - "!**/pkg/util/storageutil/**"
             - "!**/internal/server/server.go"
             - "!**/internal/chat/attachments.go"
+            # Has the kernel kill livekit-server when Quark dies without stopping it (#5935).
+            - "!**/internal/voice/deathsig_*.go"
           deny:
             - pkg: syscall
               desc: "low-level syscalls belong in pkg/vfs or pkg/util/storageutil"
@@ -141,6 +145,8 @@ linters:
             - "!**/internal/system/updates_platform_linux.go"
             - "!**/internal/videos/probe.go"
             - "!**/internal/videos/transcode.go"
+            # Runs livekit-server (os/exec); it opens no file (#5935).
+            - "!**/internal/voice/livekit.go"
           deny:
             - pkg: os
               desc: "user filesystem access must go through pkg/vfs (call the namespace from VFSRegistry)"

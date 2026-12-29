@@ -523,6 +523,19 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:    ListRoomsResult{},
 		Errors:      []int{401, 500},
 	},
+	"GET /chat/rooms/signal/{path}": {
+		Summary:        "Open a voice room's audio connection",
+		Description:    "Where a LiveKit client connects with the url and token POST /chat/channels/{id}/room/join answered (#5935). It adds rtc or rtc/v1 to the url and upgrades to a WebSocket, or adds rtc/validate or rtc/v1/validate to ask why that failed; any other path is a 404. The LiveKit token goes in the Authorization header or as access_token. The caller's session goes in the session cookie, because the client drops the url's own query and needs the header for its token. 403 unless the token is unexpired, the caller's own, and for a join that is still in its room and may do what the token allows. The Quark passes the connection to a server only it can reach, without the caller's session or address.",
+		Tags:           []string{"chat"},
+		ResponseStatus: 101,
+		ResponseDesc:   "Switching Protocols",
+		Response:       "",
+		Params: []serverutil.ParamSpec{
+			{Name: "path", In: "path", Required: true, Description: "rtc, rtc/v1, rtc/validate or rtc/v1/validate"},
+			{Name: "access_token", In: "query", Description: "The LiveKit token, from a browser, which can't set the header"},
+		},
+		Errors: []int{401, 403, 404, 409, 502},
+	},
 	"GET /chat/channels/{id}/room": {
 		Summary:     "Get who is in a chat channel's voice room",
 		Description: "Returns who is in the channel's or direct message's voice room (#5934), in the order they joined, each with the joinId and the sealed announcement their app joined with, which the Quark can't read. An empty room has no members. Needs read_messages; anyone else gets 404, delegated managers and admins included.",
@@ -535,7 +548,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /chat/channels/{id}/room/join": {
 		Summary:     "Join a chat channel's voice room",
-		Description: "Puts the caller in the channel's or direct message's voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller's app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, in multi-instance mode, when the room is full, and when someone else in it has that joinId. Publishes chat_room_changed.",
+		Description: "Puts the caller in the channel's or direct message's voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller's app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room's audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, in multi-instance mode, when the room is full, and when someone else in it has that joinId; and with reason voice_unavailable when the audio server isn't installed or doesn't start. Publishes chat_room_changed.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -947,6 +960,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
 		serverutil.ApiRoute("GET", "/chat/rooms", r.listRooms),
+		serverutil.ApiRoute("GET", "/chat/rooms/signal/*path", r.signalRoom),
 		serverutil.ApiRoute("GET", "/chat/channels/:id/room", r.getRoom),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/room/join", r.joinRoom),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/room/leave", r.leaveRoom),

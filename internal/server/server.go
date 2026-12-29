@@ -134,6 +134,9 @@ func (r *serviceRuntime) stop(timeout time.Duration) bool {
 	if r.deps != nil && r.deps.WebDAVAdvertiser != nil {
 		_ = r.deps.WebDAVAdvertiser.Close()
 	}
+	if r.deps != nil {
+		r.deps.Voice.Close()
+	}
 
 	done := make(chan struct{})
 	go func() {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -205,12 +206,22 @@ func TestChatRooms_MovingTellsBothRooms(t *testing.T) {
 type audioCalls struct {
 	mu    sync.Mutex
 	calls []string
+	// down is what Open fails with.
+	down error
 }
 
-func (a *audioCalls) Remove(_ int64, joinID string) { a.add("remove " + joinID) }
+func (a *audioCalls) Open(context.Context, chat.RoomJoin, bool) (string, error) {
+	return "token", a.down
+}
 
-func (a *audioCalls) SetCanTalk(_ int64, joinID string, canTalk bool) {
-	a.add("talk " + joinID + " " + strconv.FormatBool(canTalk))
+func (a *audioCalls) ServeSignal(w http.ResponseWriter, _ *http.Request, userID int64, path string) {
+	_, _ = w.Write([]byte(strconv.FormatInt(userID, 10) + " " + path))
+}
+
+func (a *audioCalls) Remove(join chat.RoomJoin) { a.add("remove " + join.JoinID) }
+
+func (a *audioCalls) SetCanTalk(join chat.RoomJoin, canTalk bool) {
+	a.add("talk " + join.JoinID + " " + strconv.FormatBool(canTalk))
 }
 
 func (a *audioCalls) add(call string) {
@@ -310,4 +321,37 @@ func TestChatRooms_LosingAccess(t *testing.T) {
 
 	h.expect(t, http.StatusNoContent, http.MethodDelete, "/chat/channels/"+strconv.FormatInt(plans.ID, 10), "bob", "", nil)
 	testkit.Eventually(t, 5*time.Second, func() bool { return audio.heard("remove " + joinID('b')) })
+}
+
+// TestChatRooms_Audio hands a joiner what connects them, passes their
+// connection on as them, and lists nobody when there is no audio server.
+func TestChatRooms_Audio(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	audio := &audioCalls{}
+	h.rooms = chat.NewRoomTracker(chat.NewRoomTrackerParams{Database: h.database, EventBus: h.bus, Audio: audio})
+	h.setRateLimiter(nil)
+	var plans chat.Channel
+	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"plans"}`, &plans)
+	join := roomPath(plans.ID) + "/join"
+
+	audio.down = chat.ErrVoiceUnavailable
+	code, body := h.do(t, http.MethodPost, join, "bob", joinBody('b'))
+	if code != http.StatusConflict || !strings.Contains(body, `"reason":"voice_unavailable"`) {
+		t.Errorf("join without an audio server = %d %s, want 409 voice_unavailable", code, body)
+	}
+	if rooms := h.occupied(t, "bob"); len(rooms) != 0 {
+		t.Errorf("a refused join is listed: %+v", rooms)
+	}
+
+	audio.down = nil
+	var joined chat.JoinRoomResult
+	h.expect(t, http.StatusOK, http.MethodPost, join, "bob", joinBody('b'), &joined)
+	if joined.URL != chat.SignalPath || joined.Token != "token" {
+		t.Errorf("join answered url %q and token %q", joined.URL, joined.Token)
+	}
+	want := strconv.FormatInt(h.users["bob"], 10) + " /rtc/v1"
+	if code, body := h.do(t, http.MethodGet, "/chat/rooms/signal/rtc/v1", "bob", ""); code != http.StatusOK || body != want {
+		t.Errorf("signal = %d %q, want 200 %q", code, body, want)
+	}
 }

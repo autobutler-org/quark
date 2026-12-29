@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
@@ -21,6 +22,13 @@ type joinRoomBody struct {
 // leaveRoomBody names the join to end, base64.
 type leaveRoomBody struct {
 	JoinID []byte `json:"joinId"`
+}
+
+// voiceUnavailableBody is the 409 for ErrVoiceUnavailable, which an app tells
+// apart from the other reasons a join is refused.
+type voiceUnavailableBody struct {
+	Error  string `json:"error"`
+	Reason string `json:"reason" enum:"voice_unavailable"`
 }
 
 func (r *router) listRooms(c *gin.Context) *serverutil.Response {
@@ -84,6 +92,10 @@ func (r *router) joinRoom(c *gin.Context) *serverutil.Response {
 		ChannelID: id, JoinID: body.JoinID, Announcement: body.Announcement, Rejoin: body.Rejoin,
 		MultiInstance: r.deps.MultiInstance,
 	})
+	if errors.Is(err, ErrVoiceUnavailable) {
+		return serverutil.NewResponse().WithStatusCode(http.StatusConflict).
+			WithData(voiceUnavailableBody{Error: err.Error(), Reason: VoiceUnavailableReason})
+	}
 	if err != nil {
 		return chatError(err)
 	}
@@ -112,4 +124,18 @@ func (r *router) leaveRoom(c *gin.Context) *serverutil.Response {
 		return chatError(err)
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+// signalRoom passes an app's audio connection on to the audio server. It
+// writes the response itself.
+func (r *router) signalRoom(c *gin.Context) *serverutil.Response {
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	if r.deps.Rooms.audio == nil {
+		return chatError(ErrVoiceUnavailable)
+	}
+	r.deps.Rooms.audio.ServeSignal(c.Writer, c.Request, principal.UserID, c.Param("path"))
+	return nil
 }

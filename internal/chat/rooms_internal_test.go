@@ -1,8 +1,10 @@
 package chat
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -16,13 +18,17 @@ type fakeRoomAudio struct {
 	calls   []string
 }
 
-func (a *fakeRoomAudio) Remove(channelID int64, joinID string) {
-	a.calls = append(a.calls, fmt.Sprintf("remove %d %s", channelID, joinID))
-	a.tracker.Disconnected(channelID, joinID)
+func (a *fakeRoomAudio) Open(context.Context, RoomJoin, bool) (string, error) { return "", nil }
+
+func (a *fakeRoomAudio) ServeSignal(http.ResponseWriter, *http.Request, int64, string) {}
+
+func (a *fakeRoomAudio) Remove(join RoomJoin) {
+	a.calls = append(a.calls, fmt.Sprintf("remove %d %s", join.ChannelID, join.JoinID))
+	a.tracker.Disconnected(join)
 }
 
-func (a *fakeRoomAudio) SetCanTalk(channelID int64, joinID string, canTalk bool) {
-	a.calls = append(a.calls, fmt.Sprintf("talk %d %s %t", channelID, joinID, canTalk))
+func (a *fakeRoomAudio) SetCanTalk(join RoomJoin, canTalk bool) {
+	a.calls = append(a.calls, fmt.Sprintf("talk %d %s %t", join.ChannelID, join.JoinID, canTalk))
 }
 
 // newAudioTracker is a tracker with a fake audio server and no database, so
@@ -64,7 +70,7 @@ func TestRoomTracker_JoinThatNeverConnects(t *testing.T) {
 		if len(tracker.rooms) != 0 {
 			t.Errorf("an empty room is still held: %v", tracker.rooms)
 		}
-		tracker.Connected(1, "a")
+		tracker.Connected(RoomJoin{1, 7, "a"})
 		if want := []string{"remove 1 a", "remove 1 a"}; !slices.Equal(audio.calls, want) {
 			t.Errorf("audio heard %v, want %v", audio.calls, want)
 		}
@@ -77,22 +83,22 @@ func TestRoomTracker_DisconnectGrace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tracker, audio := newAudioTracker()
 		mustJoin(t, tracker, joinParams{channelID: 1, userID: 7, joinID: "a"})
-		tracker.Connected(1, "a")
+		tracker.Connected(RoomJoin{1, 7, "a"})
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		wantRoom(t, tracker, 1, 7)
 
-		tracker.Disconnected(1, "a")
+		tracker.Disconnected(RoomJoin{1, 7, "a"})
 		time.Sleep(RoomGrace - time.Second)
-		tracker.Connected(1, "a")
+		tracker.Connected(RoomJoin{1, 7, "a"})
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		wantRoom(t, tracker, 1, 7)
 
-		tracker.Disconnected(1, "a")
+		tracker.Disconnected(RoomJoin{1, 7, "a"})
 		// Hearing it twice doesn't start the 30 seconds over.
 		time.Sleep(RoomGrace - time.Second)
-		tracker.Disconnected(1, "a")
+		tracker.Disconnected(RoomJoin{1, 7, "a"})
 		synctest.Wait()
 		wantRoom(t, tracker, 1, 7)
 		time.Sleep(2 * time.Second)
@@ -111,7 +117,7 @@ func TestRoomTracker_OneRoomAtATime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tracker, audio := newAudioTracker()
 		mustJoin(t, tracker, joinParams{channelID: 1, userID: 7, joinID: "phone"})
-		tracker.Connected(1, "phone")
+		tracker.Connected(RoomJoin{1, 7, "phone"})
 		mustJoin(t, tracker, joinParams{channelID: 1, userID: 8, joinID: "other"})
 		mustJoin(t, tracker, joinParams{channelID: 1, userID: 7, joinID: "laptop"})
 		wantRoom(t, tracker, 1, 8, 7)
@@ -126,7 +132,7 @@ func TestRoomTracker_OneRoomAtATime(t *testing.T) {
 			t.Errorf("audio heard %v, want %v", audio.calls, want)
 		}
 
-		tracker.Connected(2, "laptop2")
+		tracker.Connected(RoomJoin{2, 7, "laptop2"})
 		mustJoin(t, tracker, joinParams{channelID: 2, userID: 7, joinID: "laptop2", announcement: []byte("new")})
 		time.Sleep(time.Hour)
 		synctest.Wait()
@@ -182,5 +188,31 @@ func TestRoomTracker_PostMessage(t *testing.T) {
 		time.Sleep(RoomMessageInterval)
 		synctest.Wait()
 		step("five minutes later", true, joinParams{channelID: 2, userID: 8, joinID: "g", direct: true})
+	})
+}
+
+// TestRoomTracker_Empty takes everyone out when the audio server stops, and
+// Holds only ever answers for a join's own account.
+func TestRoomTracker_Empty(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tracker, _ := newAudioTracker()
+		mustJoin(t, tracker, joinParams{channelID: 1, userID: 7, joinID: "a", canTalk: true})
+		mustJoin(t, tracker, joinParams{channelID: 2, userID: 8, joinID: "b"})
+		for _, c := range []struct {
+			join           RoomJoin
+			talks, isThere bool
+		}{
+			{RoomJoin{1, 7, "a"}, true, true},
+			{RoomJoin{2, 8, "b"}, false, true},
+			{RoomJoin{1, 8, "a"}, false, false},
+			{RoomJoin{2, 7, "a"}, false, false},
+		} {
+			if talks, isThere := tracker.Holds(c.join); talks != c.talks || isThere != c.isThere {
+				t.Errorf("Holds(%v) = %t, %t, want %t, %t", c.join, talks, isThere, c.talks, c.isThere)
+			}
+		}
+		tracker.Empty()
+		wantRoom(t, tracker, 1)
+		wantRoom(t, tracker, 2)
 	})
 }

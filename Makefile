@@ -85,6 +85,11 @@ ANDROID_CMDLINE_TOOLS_VERSION := 13114758
 RESTIC_VERSION := v0.18.0
 RESTIC_SHA256_amd64 := 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
 RESTIC_SHA256_arm64 := ce18179c25dc5f2e33e3c233ba1e580f9de1a4566d2977e8d9600210363ec209
+# The LiveKit server the voice room tests run (#5935). No `# renovate:` line: bump it by hand, with
+# the hashes from the release's checksums.txt.
+LIVEKIT_VERSION := v1.14.1
+LIVEKIT_SHA256_amd64 := 29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54
+LIVEKIT_SHA256_arm64 := b1c0e69aee187f43b31bf819abd269458a1d592cea10a6b2e7b839739740d21b
 # The mermaid build the Markdown viewer draws diagrams with (#4523), committed under
 # assets/mermaid/. Bumped by hand: change it, run `make generate/frontend/mermaid` and commit.
 MERMAID_VERSION := 12.4.1
@@ -204,7 +209,7 @@ else
 endif
 
 .PHONY: setup/test-tools
-setup/test-tools: ## Install the programs the backend tests check Quark against: restic, zbarimg, exiftool
+setup/test-tools: ## Install the programs the backend tests check Quark against: restic, zbarimg, exiftool, livekit-server
 ifeq ($(UNAME_S),Linux)
 	sudo apt-get update -y
 	sudo apt-get install -y --no-install-recommends libimage-exiftool-perl zbar-tools
@@ -216,8 +221,11 @@ ifeq ($(UNAME_S),Linux)
 	mkdir -p "$$bin"
 	bzip2 -dc "$$archive" > "$$bin/restic"
 	chmod +x "$$bin/restic"
+	curl -fsSL --retry 3 -o "$$archive" "https://github.com/livekit/livekit/releases/download/$(LIVEKIT_VERSION)/livekit_$(LIVEKIT_VERSION:v%=%)_linux_$(GOARCH).tar.gz"
+	echo "$(LIVEKIT_SHA256_$(GOARCH))  $$archive" | sha256sum -c -
+	tar -xzf "$$archive" -C "$$bin" livekit-server
 else ifeq ($(UNAME_S),Darwin)
-	brew install exiftool zbar
+	brew install exiftool zbar livekit
 	$(GO) install github.com/restic/restic/cmd/restic@$(RESTIC_VERSION)
 else
 	$(error "Unsupported OS: $(UNAME_S)")

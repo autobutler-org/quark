@@ -1359,7 +1359,12 @@
     "Pairable",
     "wireplumber",
     "zbar",
-    "zbarimg"
+    "zbarimg",
+    "livekit",
+    "deathsig",
+    "pdeathsig",
+    "protowire",
+    "webrtc"
   ],
   "flagWords": []
 }
