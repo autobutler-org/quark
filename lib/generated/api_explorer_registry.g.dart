@@ -25484,7 +25484,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['updates'],
     summary: 'Update automatic update settings',
-    description: 'Turns automatic Quark updates on or off and optionally sets the local quiet hour (0-23). Publishes auto_update_settings_changed. Admin-only.',
+    description: 'Turns automatic Quark updates on or off and optionally sets the quiet hour (0-23) and timeZone, the IANA zone that hour is in. While they are on, the device checks once a day at that hour and restarts by itself to finish an update, once uploads, backups and other jobs are done. An omitted field keeps its saved value. Publishes auto_update_settings_changed. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -25494,12 +25494,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Automatic update settings',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateSettingsBody.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]},"quietHour":{"format":"int64","type":"integer"}},"required":["enabled"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateSettingsBody.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]},"quietHour":{"format":"int64","type":"integer"},"timeZone":{"type":"string"}},"required":["enabled"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"busy":{"type":"boolean"},"consecutiveFailures":{"format":"int64","type":"integer"},"enabled":{"type":"boolean"},"installedVersion":{"type":"string"},"lastCheckedAt":{"type":"string"},"lastGoodVerifiedAt":{"type":"string"},"lastGoodVersion":{"type":"string"},"message":{"type":"string"},"nextRetryAt":{"type":"string"},"quietHour":{"format":"int64","type":"integer"},"reason":{"type":"string"},"rolledBack":{"type":"boolean"},"stagedVersion":{"type":"string"},"state":{"type":"string"}},"required":["available","enabled","quietHour","state","message","installedVersion","rolledBack","consecutiveFailures","busy"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"busy":{"type":"boolean"},"consecutiveFailures":{"format":"int64","type":"integer"},"enabled":{"type":"boolean"},"installedVersion":{"type":"string"},"lastCheckedAt":{"type":"string"},"lastGoodVerifiedAt":{"type":"string"},"lastGoodVersion":{"type":"string"},"message":{"type":"string"},"nextRetryAt":{"type":"string"},"quietHour":{"format":"int64","type":"integer"},"reason":{"type":"string"},"rolledBack":{"type":"boolean"},"stagedVersion":{"type":"string"},"state":{"type":"string"},"timeZone":{"type":"string"}},"required":["available","enabled","quietHour","timeZone","state","message","installedVersion","rolledBack","consecutiveFailures","busy"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -25535,12 +25535,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['updates'],
     summary: 'Get automatic update status',
-    description: 'Reports whether automatic updates are available on this Quark, the saved on/off and quiet-hour settings, any staged or rolled-back release, failure backoff timing, and a plain-language status message. Admin-only.',
+    description: 'Reports whether automatic updates are available on this Quark, the saved on/off, quiet-hour and time zone settings, any staged or rolled-back release, failure backoff timing, and a plain-language status message, which says when the device will restart by itself while an update waits. timeZone is empty when none is stored, and quietHour is then in UTC. Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"busy":{"type":"boolean"},"consecutiveFailures":{"format":"int64","type":"integer"},"enabled":{"type":"boolean"},"installedVersion":{"type":"string"},"lastCheckedAt":{"type":"string"},"lastGoodVerifiedAt":{"type":"string"},"lastGoodVersion":{"type":"string"},"message":{"type":"string"},"nextRetryAt":{"type":"string"},"quietHour":{"format":"int64","type":"integer"},"reason":{"type":"string"},"rolledBack":{"type":"boolean"},"stagedVersion":{"type":"string"},"state":{"type":"string"}},"required":["available","enabled","quietHour","state","message","installedVersion","rolledBack","consecutiveFailures","busy"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"busy":{"type":"boolean"},"consecutiveFailures":{"format":"int64","type":"integer"},"enabled":{"type":"boolean"},"installedVersion":{"type":"string"},"lastCheckedAt":{"type":"string"},"lastGoodVerifiedAt":{"type":"string"},"lastGoodVersion":{"type":"string"},"message":{"type":"string"},"nextRetryAt":{"type":"string"},"quietHour":{"format":"int64","type":"integer"},"reason":{"type":"string"},"rolledBack":{"type":"boolean"},"stagedVersion":{"type":"string"},"state":{"type":"string"},"timeZone":{"type":"string"}},"required":["available","enabled","quietHour","timeZone","state","message","installedVersion","rolledBack","consecutiveFailures","busy"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',

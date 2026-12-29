@@ -38,6 +38,7 @@ type fakeOTA struct {
 	onStart     func()
 	statusHook  func() (system.OTAUnitStatus, error)
 	stateDir    string
+	booted      string
 }
 
 func newFakeOTA(t *testing.T) *fakeOTA {
@@ -93,9 +94,25 @@ func (f *fakeOTA) system() system.OTASystem {
 			f.reboots++
 			return f.rebootErr
 		},
+		BootedToplevel: func() string {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.booted
+		},
 		StateDir: f.stateDir,
 	}
 }
+
+// stage writes the pending.json a finished download leaves behind.
+func (f *fakeOTA) stage(t *testing.T) {
+	t.Helper()
+	raw := `{"previous_toplevel":"/nix/store/aaa-nixos-system-v1","target_toplevel":"` + stagedToplevel + `","target_version":"1.2.0"}`
+	if err := os.WriteFile(filepath.Join(f.stateDir, "pending.json"), []byte(raw), 0o640); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const stagedToplevel = "/nix/store/bbb-nixos-system-v2"
 
 func (f *fakeOTA) rebootCount() int {
 	f.mu.Lock()
@@ -141,7 +158,7 @@ func newUpdateHarness(t *testing.T, opts ...func(*system.AutoUpdaterParams)) *up
 		settings: settings,
 		queue:    queue,
 		bus:      bus,
-		nowVal:   time.Date(2026, 12, 17, 3, 15, 0, 0, time.Local),
+		nowVal:   time.Date(2026, 12, 17, 3, 15, 0, 0, time.UTC),
 	}
 
 	params := system.AutoUpdaterParams{
@@ -262,7 +279,7 @@ func TestAutoUpdate_SettingHasRealReader(t *testing.T) {
 	}
 
 	// Turn on for quiet hour 4, while clock is 3:15 -> outside quiet hour.
-	if _, err := h.updater.UpdateSettings(ctx, true, new(4)); err != nil {
+	if _, err := h.updater.UpdateSettings(ctx, true, new(4), nil); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
 	res, err = h.updater.Tick(ctx)
@@ -271,11 +288,8 @@ func TestAutoUpdate_SettingHasRealReader(t *testing.T) {
 	}
 
 	// Advance clock into quiet hour 4 -> scheduler reads the setting and runs.
-	h.setNow(time.Date(2026, 12, 17, 4, 10, 0, 0, time.Local))
-	h.ota.onStart = func() {
-		raw := `{"previous_toplevel":"/nix/store/aaa-nixos-system-v1","target_toplevel":"/nix/store/bbb-nixos-system-v2","target_version":"1.2.0"}`
-		_ = os.WriteFile(filepath.Join(h.ota.stateDir, "pending.json"), []byte(raw), 0o640)
-	}
+	h.setNow(time.Date(2026, 12, 17, 4, 10, 0, 0, time.UTC))
+	h.ota.onStart = func() { h.ota.stage(t) }
 
 	events, unsub := h.bus.Subscribe("test-reader")
 	defer unsub()
@@ -296,13 +310,6 @@ func TestAutoUpdate_SettingHasRealReader(t *testing.T) {
 	res, err = h.updater.Tick(ctx)
 	if err != nil || res.Action != system.TickSkippedAlreadyRanToday {
 		t.Fatalf("second Tick same day = %+v, %v; want %s", res, err, system.TickSkippedAlreadyRanToday)
-	}
-
-	// Next day with pending.json still present skips until reboot clears it.
-	h.setNow(time.Date(2026, 12, 18, 4, 10, 0, 0, time.Local))
-	res, err = h.updater.Tick(ctx)
-	if err != nil || res.Action != system.TickSkippedAlreadyStaged {
-		t.Fatalf("next-day Tick with pending.json = %+v, %v; want %s", res, err, system.TickSkippedAlreadyStaged)
 	}
 
 	// Confirm an auto_update_status_changed event with staged state was published.
@@ -426,7 +433,7 @@ func TestAutoUpdate_FailureBackoffAndRecovery(t *testing.T) {
 	h.startQueue(t)
 	ctx := context.Background()
 
-	if _, err := h.updater.UpdateSettings(ctx, true, new(3)); err != nil {
+	if _, err := h.updater.UpdateSettings(ctx, true, new(3), nil); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
 
@@ -446,7 +453,7 @@ func TestAutoUpdate_FailureBackoffAndRecovery(t *testing.T) {
 		7 * 24 * time.Hour,
 	}
 
-	base := time.Date(2026, 12, 17, 3, 0, 0, 0, time.Local)
+	base := time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC)
 	for i, wantDur := range wantWaits {
 		h.setNow(base)
 		jobID, err := h.updater.TriggerCheck(ctx)

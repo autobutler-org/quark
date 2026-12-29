@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
 
 // OffsiteSerial stands where a backup drive's serial does for the off-site
@@ -136,7 +137,7 @@ func (t offsiteTarget) sameRepository(other offsiteTarget) bool {
 // location is the zone the overnight window is in, UTC when the stored name
 // is one this Quark's zone database no longer knows.
 func (t offsiteTarget) location() *time.Location {
-	if zone, err := time.LoadLocation(t.TimeZone); err == nil && t.TimeZone != "" && t.TimeZone != "Local" {
+	if zone, err := settingsutil.LoadTimeZone(t.TimeZone); err == nil {
 		return zone
 	}
 	return time.UTC
@@ -251,9 +252,7 @@ func validateOffsiteTarget(provider, endpoint, bucket, region, schedule, speed, 
 	if _, ok := offsiteSpeedsKiB[speed]; !ok {
 		return offsiteTarget{}, ErrOffsiteSpeed
 	}
-	// "Local" and "" are the server's own zone, which says nothing about the
-	// household's night.
-	if _, err := time.LoadLocation(timeZone); err != nil || timeZone == "" || timeZone == "Local" {
+	if _, err := settingsutil.LoadTimeZone(timeZone); err != nil {
 		return offsiteTarget{}, ErrOffsiteTimeZone
 	}
 	return offsiteTarget{

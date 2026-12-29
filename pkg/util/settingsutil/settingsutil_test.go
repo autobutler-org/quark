@@ -356,6 +356,27 @@ func TestAutoUpdate_DefaultOffAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAutoUpdate_TimeZone(t *testing.T) {
+	store, _ := openTestStore(t, settingsFile(t))
+
+	if zone := store.GetAutoUpdate().Location(); zone != time.UTC {
+		t.Errorf("Location with no zone = %v; want UTC", zone)
+	}
+	for _, zone := range []string{"America/Los_Angeles", "Etc/GMT+8", "UTC"} {
+		if err := store.SetAutoUpdate(settingsutil.AutoUpdateSettings{Enabled: true, QuietHour: 4, TimeZone: zone}); err != nil {
+			t.Fatalf("SetAutoUpdate(zone=%q): %v", zone, err)
+		}
+		if got := store.GetAutoUpdate(); got.TimeZone != zone || got.Location().String() != zone {
+			t.Errorf("GetAutoUpdate = %+v in %v; want zone %q", got, got.Location(), zone)
+		}
+	}
+	for _, zone := range []string{"Local", "Mars/Olympus", "../etc/passwd"} {
+		if err := store.SetAutoUpdate(settingsutil.AutoUpdateSettings{Enabled: true, QuietHour: 4, TimeZone: zone}); !errors.Is(err, settingsutil.ErrInvalidTimeZone) {
+			t.Errorf("SetAutoUpdate(zone=%q) err = %v; want ErrInvalidTimeZone", zone, err)
+		}
+	}
+}
+
 func TestAutoUpdate_UnreadableFailsClosed(t *testing.T) {
 	path := settingsFile(t)
 	if err := os.WriteFile(path, []byte("{broken json"), 0o600); err != nil {
