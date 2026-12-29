@@ -421,6 +421,11 @@ jobs:
       - name: Run unit tests
         run: |
           make ${{ matrix.suite }}
+      # GitHub's x64 Linux runner carries Chrome. One leg answers for all.
+      - name: Run the browser tests
+        if: strategy.job-index == 0
+        run: |
+          make test/unit/frontend/browser
   # The ruleset requires a check named test-frontend, and a matrix leg is named
   # after its suite, so this job carries the name and fails when any leg did.
   # It stays out of a canceled run: a stack push starts two runs of one commit, the

@@ -253,6 +253,9 @@ announcement = nonce || XChaCha20-Poly1305(channelKey, signature || body,
                        aad = "quark-chat-room-join-v1" 0x00 || be64(channelId) || be64(keyVersion) || be64(userId))
 ```
 
+In the body, `joinId` is base64 and `joinedAt` is ISO 8601 in UTC. An announcement dated more than 24 hours ahead is
+refused as an old one is, so a wrong clock does not make it good for longer.
+
 The signature ties the stream to the identity key a device has pinned, so **comparing safety numbers in Chat covers
 rooms too**. An app does not play a stream that has no valid announcement, whose signer disagrees with the pin, or
 whose announcement is more than 24 hours old. It shows the people whose audio it can really play, and not only the

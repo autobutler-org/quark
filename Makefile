@@ -1914,6 +1914,11 @@ test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> S
 	# tests inside each file, so every shard still compiled and loaded all of them (#3075).
 	$(call FRONTEND_SPLIT_TEST,app)
 
+# The rest of the suite runs on the Dart VM. These also run on the web/sodium.js the web app ships.
+.PHONY: test/unit/frontend/browser
+test/unit/frontend/browser: ## Run the tests that must also pass in a browser (needs Chrome, or CHROME_EXECUTABLE=<path>)
+	flutter test --platform chrome test/services/chat_room_crypto_test.dart
+
 .PHONY: check/frontend/test-shards
 check/frontend/test-shards: ## Check CI's frontend test legs cover every test file and package exactly once
 	./scripts/frontend-test-shard-test.bash
