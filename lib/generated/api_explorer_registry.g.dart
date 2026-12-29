@@ -11001,6 +11001,14 @@ const List<ApiEndpoint> apiEndpoints = [
     tags: ['events'],
     summary: 'Stream real-time file/device events',
     description: 'Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A live connection makes its account online in chat (GET /chat/presence). A connection closes once its account is turned off, deleted, promoted or demoted.',
+    parameters: [
+      ApiParameter(
+        name: 'pushDevice',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The deviceId this app registered with PUT /push/tokens. A Mac connected under one shows its own chat alerts, and is sent no push.',
+      ),
+    ],
     responses: [
       ApiResponse(
         status: '101',
@@ -21292,7 +21300,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['push'],
     summary: 'Register or refresh a device push wake token',
-    description: 'Stores the caller\'s iOS APNs device token for zero-knowledge wake pings and returns a narrow, read-only wakeToken accepted solely by GET /push/wake-summary. Only the SHA-256 hash of wakeToken is stored. If another account previously registered the same device token, ownership transfers cleanly.',
+    description: 'Stores the caller\'s iOS or macOS APNs device token for zero-knowledge wake pings and returns a narrow, read-only wakeToken accepted solely by GET /push/wake-summary. Only the SHA-256 hash of wakeToken is stored. If another account previously registered the same device token, ownership transfers cleanly.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -21301,7 +21309,7 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'object',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/push_RegisterTokenInput.json"],"format":"uri","readOnly":true,"type":"string"},"deviceId":{"type":"string"},"platform":{"enum":["ios"],"type":"string"},"sandbox":{"type":"boolean"},"token":{"type":"string"}},"required":["deviceId","platform","token"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/push_RegisterTokenInput.json"],"format":"uri","readOnly":true,"type":"string"},"deviceId":{"type":"string"},"platform":{"enum":["ios","macos"],"type":"string"},"sandbox":{"type":"boolean"},"token":{"type":"string"}},"required":["deviceId","platform","token"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
@@ -21371,7 +21379,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['push'],
     summary: 'Fetch a minimal wake notification summary',
-    description: 'Authenticated solely with Authorization: Wake <wakeToken> from PUT /push/tokens (never a full session token). Called directly by the iOS NotificationServiceExtension after an empty APNs wake ping to resolve the newest unread chat channel or direct-message label, leaving out muted and mentions-only channels. Never returns encrypted message content.',
+    description: 'Authenticated solely with Authorization: Wake <wakeToken> from PUT /push/tokens (never a full session token). Called directly by the iOS or macOS NotificationServiceExtension after an empty APNs wake ping to resolve the newest unread chat channel or direct-message label, leaving out muted and mentions-only channels. Never returns encrypted message content.',
     responses: [
       ApiResponse(
         status: '200',

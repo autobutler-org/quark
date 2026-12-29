@@ -99,17 +99,21 @@ type DispatcherConfig struct {
 	EventBus *eventbus.Bus
 	Relay    RelayClient
 	RelayURL string
+	// OpenApps spares a Mac that has the app open the wake. Nil wakes every
+	// device.
+	OpenApps *OpenApps
 	Debounce time.Duration
 	Logger   *slog.Logger
 }
 
 // Dispatcher subscribes to EventChatMessageCreated on EventBus and sends
-// debounced zero-knowledge wake pings to eligible recipients' registered iOS
-// devices. When no iOS devices are registered, zero outbound requests are made.
+// debounced zero-knowledge wake pings to eligible recipients' registered
+// iPhones and Macs. When none are registered, zero outbound requests are made.
 type Dispatcher struct {
 	database *db.DatabaseSqlc
 	eventBus *eventbus.Bus
 	relay    RelayClient
+	openApps *OpenApps
 	debounce time.Duration
 	logger   *slog.Logger
 
@@ -147,6 +151,7 @@ func NewDispatcher(cfg DispatcherConfig) *Dispatcher {
 		database: cfg.Database,
 		eventBus: cfg.EventBus,
 		relay:    relay,
+		openApps: cfg.OpenApps,
 		debounce: debounce,
 		logger:   logger,
 		pending:  make(map[pendingKey]*time.Timer),
@@ -236,6 +241,9 @@ func (d *Dispatcher) handleChatMessage(ctx context.Context, changed eventbus.Cha
 		}
 
 		for _, tok := range tokens {
+			if tok.Platform == PlatformMacOS && d.openApps.Has(userID, tok.DeviceID) {
+				continue
+			}
 			d.scheduleWake(ctx, tok.Platform, tok.Token, tok.Sandbox)
 		}
 	}

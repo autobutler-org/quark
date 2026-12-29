@@ -459,3 +459,89 @@ func TestPushDispatcherWakesOnlyReadersAndPrunesDeadTokens(t *testing.T) {
 		return count == 0
 	})
 }
+
+// A Mac that has the app open shows its own alert, so only a closed one is
+// woken. An iPhone is woken either way: iOS suspends an app without closing its
+// socket (#5901).
+func TestPushDispatcher_SparesAMacWithTheAppOpen(t *testing.T) {
+	h := newPushHarness(t, "")
+	openApps := push.NewOpenApps()
+	relay := &recordingRelay{}
+	bob := h.users["bob"]
+	tokens := map[string]string{
+		"mac-open":    strings.Repeat("11", 32),
+		"mac-closed":  strings.Repeat("22", 32),
+		"iphone-open": strings.Repeat("33", 32),
+	}
+	for device, token := range tokens {
+		platform := "macos"
+		if device == "iphone-open" {
+			platform = "ios"
+		}
+		var reg push.RegisterTokenResult
+		h.doJSON(t, http.MethodPut, "/push/tokens", "bob", "", `{"deviceId":"`+device+`","platform":"`+platform+`","token":"`+token+`"}`, http.StatusOK, &reg)
+		if reg.Platform != platform {
+			t.Errorf("%s registered as %q, want %q", device, reg.Platform, platform)
+		}
+	}
+	release := openApps.Connect(bob, "mac-open")
+	defer openApps.Connect(bob, "iphone-open")()
+
+	dispatcher := push.NewDispatcher(push.DispatcherConfig{
+		Database: h.database, EventBus: h.bus, Relay: relay, OpenApps: openApps, Debounce: 10 * time.Millisecond,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		dispatcher.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	// The dispatcher takes a user's devices together, so once both of the others
+	// are woken the open Mac has been passed over.
+	ch, _ := createChannelWithMessage(t, h, "alice", "family", false, []int64{bob})
+	testkit.Eventually(t, 10*time.Second, func() bool {
+		return relay.woke(tokens["mac-closed"]) && relay.woke(tokens["iphone-open"])
+	})
+	time.Sleep(50 * time.Millisecond)
+	if relay.woke(tokens["mac-open"]) {
+		t.Error("a Mac with the app open was sent a push")
+	}
+
+	release()
+	if _, err := chat.PostMessage(chat.PostMessageParams{
+		Ctx: ctx, Database: h.database, EventBus: h.bus,
+		Principal: accessutil.Principal{UserID: h.users["alice"], IsAdmin: true},
+		ChannelID: ch.ID, KeyVersion: 1,
+		Ciphertext: bytes.Repeat([]byte{0x77}, chat.MinCiphertextBytes+16),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, 10*time.Second, func() bool { return relay.woke(tokens["mac-open"]) })
+}
+
+// recordingRelay is a relay that remembers which tokens it woke.
+type recordingRelay struct {
+	mu    sync.Mutex
+	woken map[string]bool
+}
+
+func (r *recordingRelay) SendWake(_ context.Context, token string, _ bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.woken == nil {
+		r.woken = map[string]bool{}
+	}
+	r.woken[token] = true
+	return nil
+}
+
+func (r *recordingRelay) woke(token string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.woken[token]
+}

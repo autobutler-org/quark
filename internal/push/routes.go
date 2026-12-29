@@ -26,7 +26,7 @@ func NewRouter(deps Deps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"PUT /push/tokens": {
 		Summary:         "Register or refresh a device push wake token",
-		Description:     "Stores the caller's iOS APNs device token for zero-knowledge wake pings and returns a narrow, read-only wakeToken accepted solely by GET /push/wake-summary. Only the SHA-256 hash of wakeToken is stored. If another account previously registered the same device token, ownership transfers cleanly.",
+		Description:     "Stores the caller's iOS or macOS APNs device token for zero-knowledge wake pings and returns a narrow, read-only wakeToken accepted solely by GET /push/wake-summary. Only the SHA-256 hash of wakeToken is stored. If another account previously registered the same device token, ownership transfers cleanly.",
 		Tags:            []string{"push"},
 		Request:         RegisterTokenInput{},
 		RequestRequired: true,
@@ -52,7 +52,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /push/wake-summary": {
 		Summary:     "Fetch a minimal wake notification summary",
-		Description: "Authenticated solely with Authorization: Wake <wakeToken> from PUT /push/tokens (never a full session token). Called directly by the iOS NotificationServiceExtension after an empty APNs wake ping to resolve the newest unread chat channel or direct-message label, leaving out muted and mentions-only channels. Never returns encrypted message content.",
+		Description: "Authenticated solely with Authorization: Wake <wakeToken> from PUT /push/tokens (never a full session token). Called directly by the iOS or macOS NotificationServiceExtension after an empty APNs wake ping to resolve the newest unread chat channel or direct-message label, leaving out muted and mentions-only channels. Never returns encrypted message content.",
 		Tags:        []string{"push"},
 		Response:    WakeSummaryResult{},
 		Errors:      []int{401, 429, 500},
