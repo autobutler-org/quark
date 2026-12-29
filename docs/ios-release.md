@@ -98,13 +98,14 @@ while CI imports a certificate and profile into a throwaway keychain and signs m
 
 ### Secrets
 
-All six are required. Add them under Settings > Secrets and variables > Actions.
+All seven are required. Add them under Settings > Secrets and variables > Actions.
 
 | Secret | What it is |
 |---|---|
 | `IOS_DIST_CERT_P12_BASE64` | base64 of the Apple Distribution certificate exported as `.p12` |
 | `IOS_DIST_CERT_PASSWORD` | the password you set when exporting that `.p12` |
-| `IOS_PROVISIONING_PROFILE_BASE64` | base64 of the App Store `.mobileprovision` |
+| `IOS_PROVISIONING_PROFILE_BASE64` | base64 of the app's App Store `.mobileprovision` |
+| `IOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64` | base64 of the notification extension's App Store `.mobileprovision` |
 | `APP_STORE_CONNECT_KEY_ID` | API key ID |
 | `APP_STORE_CONNECT_ISSUER_ID` | API issuer ID |
 | `APP_STORE_CONNECT_PRIVATE_KEY` | full contents of the `.p8`, including the BEGIN/END lines |
@@ -120,7 +121,7 @@ happens.
 base64 -i Certificates.p12 | pbcopy
 ```
 
-### Producing the profile secret
+### Producing the profile secrets
 
 Create an **App Store** distribution profile for `org.autobutler.quark` at
 <https://developer.apple.com/account/resources/profiles>, download it, then:
@@ -129,7 +130,14 @@ Create an **App Store** distribution profile for `org.autobutler.quark` at
 base64 -i Quark_App_Store.mobileprovision | pbcopy
 ```
 
-It must be a **manually managed** profile from the portal. The one Xcode generates for
+Do the same for `org.autobutler.quark.NotificationServiceExtension`, the extension that fills in chat notifications,
+and store it as `IOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64`.
+
+A profile carries the capabilities its App ID had when the profile was made. Changing them in the portal invalidates
+the profile: edit it, save it, download it and update the secret. `org.autobutler.quark` needs Push Notifications, App
+Groups (`group.org.autobutler.quark`) and AutoFill Credential Provider. The extension's App ID needs none.
+
+Each must be a **manually managed** profile from the portal. The one Xcode generates for
 you during a local archive looks identical and has the right type, but carries
 `IsXcodeManaged: true`, and manual signing refuses it:
 
@@ -138,7 +146,7 @@ Provisioning profile "..." is Xcode managed, but signing settings require a
 manually managed profile.
 ```
 
-The CI script rejects both that and development/ad-hoc profiles up front, rather than
+The CI script rejects that, development/ad-hoc profiles, and a profile of another bundle ID up front, rather than
 letting the archive discover it forty seconds in.
 
 ### Build numbers in CI
@@ -219,6 +227,8 @@ Set in `ios/Runner.xcodeproj/project.pbxproj`:
 
 - No hardcoded `CODE_SIGN_IDENTITY`. Automatic signing picks Apple Development for local
   builds and Apple Distribution for archives. Do not pin it back.
+- `APS_ENVIRONMENT`, `production` in Release and `development` otherwise. The push entitlement is signed with it, and
+  the app tells its Quark from it which of Apple's push servers its device token belongs to.
 - `IPHONEOS_DEPLOYMENT_TARGET = 15.0`. Apple rejects uploads below 15.0 from Spring 2027.
   This costs no devices — iOS 15 runs on the same hardware as iOS 13 (iPhone 6s onward).
 

@@ -815,7 +815,27 @@ check/frontend/ios/ipa: ## Verify an IPA is a real release build (IOS_IPA=path)
 		echo "Error: $$ipa has no App.framework/App binary."
 		exit 1
 	fi
-	echo "OK: $$ipa is a release build."
+	# Signed without these, the app still installs and runs, and iPhones never get a chat
+	# alert (#5846).
+	dir="$$(mktemp -d)"
+	trap 'rm -rf "$$dir"' EXIT
+	unzip -q "$$ipa" -d "$$dir"
+	app="$$dir/Payload/Runner.app"
+	signed() { codesign -d --entitlements - --xml "$$1" 2>/dev/null | plutil -convert json -o - - ; }
+	if ! signed "$$app" | grep -q '"aps-environment":"production"'; then
+		echo "Error: $$ipa is not signed for push notifications."
+		echo "  Its provisioning profile has to be made after Push Notifications was turned on"
+		echo "  for org.autobutler.quark. See docs/ios-release.md."
+		exit 1
+	fi
+	for bundle in "$$app" "$$app/PlugIns/NotificationServiceExtension.appex"; do
+		if ! signed "$$bundle" | grep -q '\.org\.autobutler\.quark\.push"'; then
+			echo "Error: $${bundle#$$dir/Payload/} is missing from $$ipa, or is not signed with the"
+			echo "  org.autobutler.quark.push keychain group the notification extension reads."
+			exit 1
+		fi
+	done
+	echo "OK: $$ipa is a release build, signed for push notifications."
 
 .PHONY: check/frontend/ios/release
 check/frontend/ios/release: ## Check iOS App Store release prerequisites

@@ -2,7 +2,8 @@
 
 # Prepares a macOS CI runner to produce a signed App Store build:
 #   1. imports the Apple Distribution certificate into a throwaway keychain
-#   2. installs the App Store provisioning profile
+#   2. installs the App Store provisioning profiles of the app and its
+#      notification extension
 #   3. writes an ExportOptions plist wired for manual signing
 #
 # Reads its inputs from the environment so nothing sensitive lands in argv or
@@ -24,7 +25,10 @@ Options:
 Required environment variables:
   IOS_DIST_CERT_P12_BASE64        base64 of the Apple Distribution .p12
   IOS_DIST_CERT_PASSWORD          password protecting that .p12
-  IOS_PROVISIONING_PROFILE_BASE64 base64 of the App Store .mobileprovision
+  IOS_PROVISIONING_PROFILE_BASE64 base64 of the app's App Store .mobileprovision
+  IOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64
+                                  base64 of the App Store .mobileprovision of
+                                  org.autobutler.quark.NotificationServiceExtension
 
 To produce the base64 values locally:
   base64 -i Certificates.p12 | pbcopy
@@ -51,7 +55,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 missing=0
-for var in IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD IOS_PROVISIONING_PROFILE_BASE64; do
+for var in IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 \
+    IOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64; do
     if [[ -z "${!var:-}" ]]; then
         echo "Error: ${var} is not set."
         missing=1
@@ -68,7 +73,6 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
 CERT_PATH="${WORK_DIR}/dist.p12"
-PROFILE_PATH="${WORK_DIR}/profile.mobileprovision"
 decode_secret() {
     local var_name="$1" out="$2" what="$3"
     if ! printf '%s' "${!var_name}" | base64 --decode > "${out}" 2>/dev/null; then
@@ -83,7 +87,6 @@ decode_secret() {
     fi
 }
 decode_secret IOS_DIST_CERT_P12_BASE64 "${CERT_PATH}" "certificate"
-decode_secret IOS_PROVISIONING_PROFILE_BASE64 "${PROFILE_PATH}" "profile"
 
 # A dedicated keychain keeps the runner's login keychain untouched and lets the
 # job leave no credentials behind. The password is ephemeral and never leaves
@@ -136,95 +139,125 @@ if ! security find-identity -v -p codesigning | grep -q "Apple Distribution"; th
     exit 1
 fi
 
-# Read the profile's own metadata rather than hardcoding a name that Apple may
-# regenerate. The profile is a CMS-signed plist.
-PROFILE_PLIST="${WORK_DIR}/profile.plist"
-# Do not silence this: under `set -e` a suppressed failure here exits the script with
-# no output at all, which is the least debuggable thing it can do.
-if ! security cms -D -i "${PROFILE_PATH}" > "${PROFILE_PLIST}" 2>"${WORK_DIR}/cms.err"; then
-    echo "Error: IOS_PROVISIONING_PROFILE_BASE64 did not decode to a valid"
-    echo "  .mobileprovision file. 'security cms' said:"
-    sed 's/^/    /' "${WORK_DIR}/cms.err"
-    echo
-    echo "  Decoded $(wc -c < "${PROFILE_PATH}" | tr -d ' ') bytes; first 16 bytes were:"
-    echo "    $(head -c 16 "${PROFILE_PATH}" | xxd -p 2>/dev/null || true)"
-    echo "  A real profile begins with an ASN.1 SEQUENCE (hex 3082...)."
-    echo
-    echo "  Regenerate the secret with:"
-    echo "    base64 -i <file>.mobileprovision \\"
-    echo "      | gh secret set IOS_PROVISIONING_PROFILE_BASE64 --repo <owner>/<repo>"
-    exit 1
-fi
-
-PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "${PROFILE_PLIST}")"
-PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "${PROFILE_PLIST}")"
-TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "${PROFILE_PLIST}")"
-APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "${PROFILE_PLIST}")"
-BUNDLE_ID="${APP_ID#"${TEAM_ID}."}"
-
-if /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "${PROFILE_PLIST}" >/dev/null 2>&1; then
-    echo "Error: '${PROFILE_NAME}' is a development or ad-hoc profile (it lists devices)."
-    echo "  App Store distribution needs a profile of type 'App Store Connect'."
-    echo "  Create one at https://developer.apple.com/account/resources/profiles"
-    exit 1
-fi
-
-# Xcode-managed profiles are the ones automatic signing generates for you. Manual
-# signing refuses them outright -- "is Xcode managed, but signing settings require a
-# manually managed profile" -- and the archive only discovers that ~40s in. Catch it now.
-if [[ "$(/usr/libexec/PlistBuddy -c 'Print :IsXcodeManaged' "${PROFILE_PLIST}" 2>/dev/null)" == "true" ]]; then
-    echo "Error: '${PROFILE_NAME}' is an Xcode-managed profile."
-    echo "  CI signs manually, and Xcode refuses to use a managed profile that way."
-    echo "  Reusing the one Xcode created locally will not work, however convenient."
-    echo
-    echo "  Fix: create a manually managed profile at"
-    echo "       https://developer.apple.com/account/resources/profiles"
-    echo "       Type 'App Store Connect', App ID '${BUNDLE_ID}', your Apple Distribution"
-    echo "       certificate. Then:"
-    echo "         base64 -i <downloaded>.mobileprovision \\"
-    echo "           | gh secret set IOS_PROVISIONING_PROFILE_BASE64 --repo <owner>/<repo>"
-    exit 1
-fi
-
-# Xcode 16 moved the profile directory. xcodebuild still reads the legacy path, but
-# which one wins depends on the toolchain version on the runner, so install to both.
-for PROFILE_DIR in \
-    "${HOME}/Library/MobileDevice/Provisioning Profiles" \
-    "${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
-    mkdir -p "${PROFILE_DIR}"
-    cp "${PROFILE_PATH}" "${PROFILE_DIR}/${PROFILE_UUID}.mobileprovision"
-done
-
-# `flutter build ipa` archives using the project's own signing settings, and the Runner
-# target specifies none -- so Xcode falls back to automatic signing, which needs an Apple
-# ID in Xcode > Settings > Accounts and fails on a runner with "No Accounts: Add a new
-# account in Accounts settings."
+# `flutter build ipa` archives using the project's own signing settings, and the targets
+# specify none -- so Xcode falls back to automatic signing, which needs an Apple ID in
+# Xcode > Settings > Accounts and fails on a runner with "No Accounts: Add a new account
+# in Accounts settings."
 #
-# The Runner target defines no CODE_SIGN_STYLE or CODE_SIGN_IDENTITY of its own and uses
-# Flutter/Release.xcconfig as the base configuration for its Release build, so settings
-# appended here reach the archive. Later assignments win in an xcconfig, so this must go
-# at the end, after the CocoaPods include.
-RELEASE_XCCONFIG="${REPO_ROOT}/ios/Flutter/Release.xcconfig"
+# No target defines a CODE_SIGN_STYLE or CODE_SIGN_IDENTITY of its own, and each uses an
+# xcconfig as the base configuration for its Release build, so settings appended there
+# reach the archive. Later assignments win in an xcconfig, so this must go at the end,
+# after the includes.
 MARKER="// --- quark ci signing (generated; not for commit) ---"
+PROFILES_PLIST=""
 
-if [[ ! -f "${RELEASE_XCCONFIG}" ]]; then
-    echo "Error: ${RELEASE_XCCONFIG} not found."
-    exit 1
-fi
-# Idempotent: drop any block a previous run left behind. Truncating by line number
-# avoids sed delimiter trouble -- the marker contains '/' characters.
-if grep -qF "${MARKER}" "${RELEASE_XCCONFIG}"; then
-    MARKER_LINE="$(grep -nF "${MARKER}" "${RELEASE_XCCONFIG}" | head -1 | cut -d: -f1)"
-    head -n "$((MARKER_LINE - 1))" "${RELEASE_XCCONFIG}" > "${RELEASE_XCCONFIG}.tmp"
-    command mv -f "${RELEASE_XCCONFIG}.tmp" "${RELEASE_XCCONFIG}"
-fi
-cat >> "${RELEASE_XCCONFIG}" <<XCCONFIG
+# install_profile SECRET BUNDLE_ID XCCONFIG
+# Installs the profile in SECRET, which has to be BUNDLE_ID's, and signs the target built
+# from XCCONFIG with it.
+install_profile() {
+    local secret="$1" bundle_id="$2" xcconfig="${REPO_ROOT}/$3"
+    local path="${WORK_DIR}/${bundle_id}.mobileprovision"
+    local plist="${WORK_DIR}/${bundle_id}.plist"
+    decode_secret "${secret}" "${path}" "profile"
+
+    # Read the profile's own metadata rather than hardcoding a name that Apple may
+    # regenerate. The profile is a CMS-signed plist.
+    #
+    # Do not silence this: under `set -e` a suppressed failure here exits the script with
+    # no output at all, which is the least debuggable thing it can do.
+    if ! security cms -D -i "${path}" > "${plist}" 2>"${WORK_DIR}/cms.err"; then
+        echo "Error: ${secret} did not decode to a valid"
+        echo "  .mobileprovision file. 'security cms' said:"
+        sed 's/^/    /' "${WORK_DIR}/cms.err"
+        echo
+        echo "  Decoded $(wc -c < "${path}" | tr -d ' ') bytes; first 16 bytes were:"
+        echo "    $(head -c 16 "${path}" | xxd -p 2>/dev/null || true)"
+        echo "  A real profile begins with an ASN.1 SEQUENCE (hex 3082...)."
+        echo
+        echo "  Regenerate the secret with:"
+        echo "    base64 -i <file>.mobileprovision \\"
+        echo "      | gh secret set ${secret} --repo <owner>/<repo>"
+        exit 1
+    fi
+
+    local name uuid app_id
+    name="$(/usr/libexec/PlistBuddy -c 'Print :Name' "${plist}")"
+    uuid="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "${plist}")"
+    TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "${plist}")"
+    app_id="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "${plist}")"
+
+    if [[ "${app_id}" != "${TEAM_ID}.${bundle_id}" ]]; then
+        echo "Error: ${secret} holds '${name}', the profile of ${app_id#"${TEAM_ID}."}."
+        echo "  It needs the App Store profile of ${bundle_id}."
+        exit 1
+    fi
+
+    if /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "${plist}" >/dev/null 2>&1; then
+        echo "Error: '${name}' is a development or ad-hoc profile (it lists devices)."
+        echo "  App Store distribution needs a profile of type 'App Store Connect'."
+        echo "  Create one at https://developer.apple.com/account/resources/profiles"
+        exit 1
+    fi
+
+    # Xcode-managed profiles are the ones automatic signing generates for you. Manual
+    # signing refuses them outright -- "is Xcode managed, but signing settings require a
+    # manually managed profile" -- and the archive only discovers that ~40s in. Catch it now.
+    if [[ "$(/usr/libexec/PlistBuddy -c 'Print :IsXcodeManaged' "${plist}" 2>/dev/null)" == "true" ]]; then
+        echo "Error: '${name}' is an Xcode-managed profile."
+        echo "  CI signs manually, and Xcode refuses to use a managed profile that way."
+        echo "  Reusing the one Xcode created locally will not work, however convenient."
+        echo
+        echo "  Fix: create a manually managed profile at"
+        echo "       https://developer.apple.com/account/resources/profiles"
+        echo "       Type 'App Store Connect', App ID '${bundle_id}', your Apple Distribution"
+        echo "       certificate. Then:"
+        echo "         base64 -i <downloaded>.mobileprovision \\"
+        echo "           | gh secret set ${secret} --repo <owner>/<repo>"
+        exit 1
+    fi
+
+    # Xcode 16 moved the profile directory. xcodebuild still reads the legacy path, but
+    # which one wins depends on the toolchain version on the runner, so install to both.
+    local dir
+    for dir in \
+        "${HOME}/Library/MobileDevice/Provisioning Profiles" \
+        "${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+        mkdir -p "${dir}"
+        cp "${path}" "${dir}/${uuid}.mobileprovision"
+    done
+
+    if [[ ! -f "${xcconfig}" ]]; then
+        echo "Error: ${xcconfig} not found."
+        exit 1
+    fi
+    # Idempotent: drop any block a previous run left behind. Truncating by line number
+    # avoids sed delimiter trouble -- the marker contains '/' characters.
+    if grep -qF "${MARKER}" "${xcconfig}"; then
+        local marker_line
+        marker_line="$(grep -nF "${MARKER}" "${xcconfig}" | head -1 | cut -d: -f1)"
+        head -n "$((marker_line - 1))" "${xcconfig}" > "${xcconfig}.tmp"
+        command mv -f "${xcconfig}.tmp" "${xcconfig}"
+    fi
+    cat >> "${xcconfig}" <<XCCONFIG
 ${MARKER}
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = Apple Distribution
-PROVISIONING_PROFILE_SPECIFIER = ${PROFILE_NAME}
+PROVISIONING_PROFILE_SPECIFIER = ${name}
 DEVELOPMENT_TEAM = ${TEAM_ID}
 XCCONFIG
+
+    PROFILES_PLIST+="
+		<key>${bundle_id}</key>
+		<string>${name}</string>"
+    echo "  ${bundle_id}: ${name} (${uuid}), pinned in ${xcconfig#"${REPO_ROOT}/"}"
+}
+
+echo "Installing profiles."
+install_profile IOS_PROVISIONING_PROFILE_BASE64 org.autobutler.quark \
+    ios/Flutter/Release.xcconfig
+install_profile IOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64 \
+    org.autobutler.quark.NotificationServiceExtension \
+    ios/NotificationServiceExtension/NotificationServiceExtension.xcconfig
 
 cat > "${OUT}" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -241,9 +274,7 @@ cat > "${OUT}" <<PLIST
 	<key>signingCertificate</key>
 	<string>Apple Distribution</string>
 	<key>provisioningProfiles</key>
-	<dict>
-		<key>${BUNDLE_ID}</key>
-		<string>${PROFILE_NAME}</string>
+	<dict>${PROFILES_PLIST}
 	</dict>
 	<key>destination</key>
 	<string>export</string>
@@ -261,8 +292,5 @@ plutil -lint "${OUT}" >/dev/null
 
 echo "Signing ready."
 echo "  Team:    ${TEAM_ID}"
-echo "  Bundle:  ${BUNDLE_ID}"
-echo "  Profile: ${PROFILE_NAME} (${PROFILE_UUID})"
 echo "  Export:  ${OUT}"
 echo "  Keychain: ${KEYCHAIN}"
-echo "  Archive signing pinned to Manual in ${RELEASE_XCCONFIG#"${REPO_ROOT}/"}"

@@ -3,6 +3,12 @@
 <!-- cspell:ignore APPL -->
 <plist version="1.0">
 <dict>
+	<!-- Which of Apple's push servers issued this build's device token. -->
+	<key>APSEnvironment</key>
+	<string>$(APS_ENVIRONMENT)</string>
+	<!-- Names the Keychain groups shared with the extensions. -->
+	<key>AppIdentifierPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>org.autobutler.quark.phone-backup</string>
