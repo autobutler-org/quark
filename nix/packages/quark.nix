@@ -24,7 +24,7 @@ buildGoModule (finalAttrs: {
 
   # Covers the third-party packages Quark imports, so a new import of a module go.mod
   # already requires changes it too. The nixos-go-modules CI job prints the new value.
-  vendorHash = "sha256-lo2hGiFYw+LKpl2j6ycShF3N73Fg9iW/UVDBE7ayn2Q=";
+  vendorHash = "sha256-XvzUkUeEtjPI+uAb89Rsoi7KU+AgnXW6h/wm/St6buE=";
 
   subPackages = [ "cmd/quark" ];
 
