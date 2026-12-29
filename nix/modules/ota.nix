@@ -133,7 +133,9 @@ let
     fi
 
     healthy=0
-    deadline=$(( $(date +%s) + ${toString otaCfg.healthTimeoutSeconds} ))
+    # Uptime, not the wall clock: a board without a clock battery jumps forward
+    # when it first reaches a time server (#5929).
+    deadline=$(( $(cut -d. -f1 /proc/uptime) + ${toString otaCfg.healthTimeoutSeconds} ))
     while true; do
       if systemctl is-active --quiet quark.service; then
         # /api/v1/auth/status is auth-exempt and queries PostgreSQL, so it
@@ -144,7 +146,7 @@ let
           break
         fi
       fi
-      if [ "$(date +%s)" -ge "$deadline" ]; then
+      if [ "$(cut -d. -f1 /proc/uptime)" -ge "$deadline" ]; then
         break
       fi
       sleep 1
