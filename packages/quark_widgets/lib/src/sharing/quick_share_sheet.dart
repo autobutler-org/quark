@@ -28,8 +28,8 @@ import 'quick_share_sheet/share_person_button.dart';
 ///
 /// Key prefixes: `quick_share_<kind>_<id>` on each face, `share_undo` on Undo,
 /// `share_send_copy` on the send button, `share_send_cancel` on Cancel beside
-/// it, `share_send_note` on the line under
-/// it, and `share_manage` on the Manage access row.
+/// it, `share_send_note` on the line under it, and `share_manage` on the
+/// Manage access row.
 ///
 /// ```dart
 /// QuickShareSheet(
@@ -55,6 +55,7 @@ class QuickShareSheet extends StatelessWidget {
     this.isSending = false,
     this.sendProgress,
     this.onCancelSend,
+    this.sendLabel,
     this.sendNote,
     this.onManage,
     this.isManaging = false,
@@ -98,6 +99,10 @@ class QuickShareSheet extends StatelessWidget {
 
   /// Stops the sending. Null leaves Cancel out.
   final VoidCallback? onCancelSend;
+
+  /// What the send button says, or null for "Send with another app". For a
+  /// device where it does something else, such as saving the file.
+  final String? sendLabel;
 
   /// A short line under the send button, or null for none.
   final String? sendNote;
@@ -205,7 +210,7 @@ class QuickShareSheet extends StatelessWidget {
                         : const Icon(QuarkIcons.share_outlined),
                     label: Text(
                       !isSending
-                          ? 'Send with another app'
+                          ? sendLabel ?? 'Send with another app'
                           : sendProgress == null
                           ? 'Getting it ready…'
                           : 'Getting it ready… ${(sendProgress * 100).floor()}%',

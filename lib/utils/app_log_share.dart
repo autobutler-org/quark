@@ -9,7 +9,7 @@ import 'package:quark/utils/file_viewer_actions.dart';
 /// the system share menu (#4927): Android, iOS, macOS and Windows. False on
 /// the web (which keeps no log) and on Linux (whose share menu takes only
 /// text).
-bool get canShareAppLogs => canSendCopy;
+bool get canShareAppLogs => hasFileShareMenu;
 
 /// Writes the scrubbed [text] to a temporary `quark-app-logs.txt` file and
 /// opens the system share menu so the user can send it with their own email

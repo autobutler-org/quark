@@ -174,11 +174,10 @@ Future<void> openViewedFileWithSystem(
   }
 }
 
-/// Whether this device has a system share menu that takes a file, which Send
-/// a copy hands the file to: Android, iOS, macOS and Windows. Not the web,
-/// where the file would have to arrive whole in memory first, nor Linux,
-/// whose share menu takes only text.
-bool get canSendCopy =>
+/// Whether this app has a system share menu that takes a file: on Android, iOS,
+/// macOS and Windows. Not on Linux, whose share menu takes only text, nor on
+/// the web, where the browser decides (`browserSending`).
+bool get hasFileShareMenu =>
     !kIsWeb &&
     switch (defaultTargetPlatform) {
       TargetPlatform.android ||

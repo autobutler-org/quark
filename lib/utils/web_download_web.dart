@@ -1,6 +1,7 @@
 // cspell:ignore HTMLI
 import 'dart:async';
 import 'dart:convert';
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
@@ -73,3 +74,17 @@ Future<String?> submitFormForDownload(
   Timer(const Duration(minutes: 1), () => frame.remove());
   return null;
 }
+
+/// Reads [body] into a blob the browser keeps, and returns its address. The
+/// file is held whole, so the caller bounds its size, and [releaseBlob] lets
+/// it go.
+Future<String> holdAsBlob(Stream<List<int>> body) async {
+  final parts = <JSUint8Array>[];
+  await for (final piece in body) {
+    parts.add((piece is Uint8List ? piece : Uint8List.fromList(piece)).toJS);
+  }
+  return web.URL.createObjectURL(web.Blob(parts.toJS));
+}
+
+/// Lets the browser forget the blob at [url].
+void releaseBlob(String url) => web.URL.revokeObjectURL(url);

@@ -71,7 +71,7 @@ typedef DocumentConversion = ({
 /// cannot remove it from that type (#4177).
 typedef SavedDownload = ({String savedAt, bool locationKept});
 
-/// A copy of a file on this device's disk, on its way to another app.
+/// A copy of a file on this device, on its way to another app.
 class SendableCopy {
   /// Creates a copy at [path], which [delete] removes through [onDelete].
   const SendableCopy({
@@ -80,7 +80,8 @@ class SendableCopy {
     Future<void> Function()? onDelete,
   }) : _onDelete = onDelete;
 
-  /// Where it is, under the name the other app gets.
+  /// Where it is: on disk, under the name the other app gets, or in a
+  /// browser the address of a blob, which has no name.
   final String path;
 
   /// Whether a photo kept its location although the account asked for it to
@@ -89,7 +90,7 @@ class SendableCopy {
 
   final Future<void> Function()? _onDelete;
 
-  /// Removes it from disk.
+  /// Removes it from disk, or from the browser's memory.
   Future<void> delete() async => _onDelete?.call();
 }
 
@@ -1469,7 +1470,8 @@ class FilesService with AuthenticatedService {
   ///
   /// The caller owns the copy until it hands it over with [keepForOtherApp],
   /// and deletes it otherwise. See [authenticatedDownload] for [abortTrigger]
-  /// and [onProgress]. Not available on web.
+  /// and [onProgress]. A browser holds the copy whole, so there the caller
+  /// stops one that is too big.
   ///
   /// api: GET /api/v1/files/download
   static Future<SendableCopy> downloadForSending(
@@ -1480,8 +1482,26 @@ class FilesService with AuthenticatedService {
     void Function(int received, int? total)? onProgress,
   }) async {
     final strip = AppSettings.instance.downloadStrip;
+    final uri = _buildDownloadUri(filePath, serial: serial, query: strip.query);
+    bool keptLocation(Map<String, String> headers) =>
+        strip.location &&
+        carriesLocation(fileName) &&
+        headers[metadataRemovedHeader] == 'false';
+    if (kIsWeb) {
+      final (:body, :headers) = await instance.authenticatedDownloadStream(
+        uri,
+        abortTrigger: abortTrigger,
+        onProgress: onProgress,
+      );
+      final url = await web_download.holdAsBlob(body);
+      return SendableCopy(
+        path: url,
+        locationKept: keptLocation(headers),
+        onDelete: () async => web_download.releaseBlob(url),
+      );
+    }
     final downloaded = await instance.authenticatedDownload(
-      _buildDownloadUri(filePath, serial: serial, query: strip.query),
+      uri,
       abortTrigger: abortTrigger,
       onProgress: onProgress,
     );
@@ -1490,10 +1510,7 @@ class FilesService with AuthenticatedService {
     final named = await source.rename('${source.parent.path}/$fileName');
     return SendableCopy(
       path: named.path,
-      locationKept:
-          strip.location &&
-          carriesLocation(fileName) &&
-          downloaded.headers[metadataRemovedHeader] == 'false',
+      locationKept: keptLocation(downloaded.headers),
       onDelete: downloaded.delete,
     );
   }

@@ -9,6 +9,7 @@ import 'package:quark/controllers/site_controller.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/sharing_service.dart';
+import 'package:quark/utils/browser_sending.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -19,8 +20,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Opens the share sheet for the file or folder at [relPath] on the device
 /// [deviceSerial], titled with its [name] (#1911).
 ///
-/// On a device with a system share menu ([canSendCopy]), the sheet also sends
-/// the file itself to another app, for someone outside the Quark (#5873). A
+/// The sheet also sends the file itself to another app, for someone outside
+/// the Quark (#5873), or saves it to attach by hand where no share menu takes
+/// a file. A
 /// file whose location cannot be removed says so under the button; one that
 /// turns out to have kept it unannounced asks first.
 ///
@@ -51,26 +53,25 @@ Future<void> showShareSheet(
       relPath: relPath,
       selfUsername: AppSettings.instance.username,
     ),
-    sendCopy: canSendCopy
-        ? SendCopyController(
-            path: relPath,
-            serial: deviceSerial.isEmpty ? null : deviceSerial,
-            name: sentName,
-            confirmKeepLocation: () async =>
-                keepsLocation ||
-                !context.mounted ||
-                await confirmDestructive(
-                  context,
-                  title: 'Send $name with its location?',
-                  body:
-                      'Location could not be removed from this file type, so '
-                      'whoever gets the copy can see where it was taken.',
-                  keyPrefix: 'send_copy_location',
-                  confirmLabel: 'Send',
-                  destructive: false,
-                ),
-          )
-        : null,
+    sendCopy: SendCopyController(
+      path: relPath,
+      serial: deviceSerial.isEmpty ? null : deviceSerial,
+      name: sentName,
+      onlySaves: browserSending == null ? !hasFileShareMenu : browserOnlySaves,
+      confirmKeepLocation: () async =>
+          keepsLocation ||
+          !context.mounted ||
+          await confirmDestructive(
+            context,
+            title: 'Send $name with its location?',
+            body:
+                'Location could not be removed from this file type, so '
+                'whoever gets the copy can see where it was taken.',
+            keyPrefix: 'send_copy_location',
+            confirmLabel: 'Send',
+            destructive: false,
+          ),
+    ),
     // The Quark has to build a folder's zip, which is work nobody asked for
     // yet.
     preparesCopy: !isFolder,
@@ -330,7 +331,17 @@ Future<void> showShareSheetFor(
           onCancelSend: sendCopy != null && sendCopy.canCancel
               ? sendCopy.cancel
               : null,
-          sendNote: sendNote,
+          sendLabel: switch (sendCopy) {
+            SendCopyController(onlySaves: true) => 'Save a copy to send',
+            SendCopyController(outcome: SendOutcome.ready) => 'Choose an app',
+            _ => null,
+          },
+          sendNote: switch (sendCopy?.outcome) {
+            SendOutcome.ready => 'It’s ready. Tap once more to choose an app.',
+            SendOutcome.saved =>
+              'Saved to this device. Attach it to your message from there.',
+            null => sendNote,
+          },
           onManage: controller.hasLoaded
               ? () => managing.value = !managing.value
               : null,

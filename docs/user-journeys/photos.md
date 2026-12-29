@@ -3102,8 +3102,8 @@ more than two days between them. The index has read their dates and positions.
 
 ### JN-PH-072: Send a copy of a photo to someone outside the Quark
 
-**Preconditions:** The app runs on Android, iOS, macOS or Windows. A Quark photo is open in the image viewer, or is
-the one photo selected on the Photos page.
+**Preconditions:** A Quark photo is open in the image viewer, or is the one photo selected on the Photos page. The app
+runs on Android, iOS, macOS or Windows; a browser and the Linux app differ as in JN-FB-067.
 
 **Steps:**
 
@@ -3125,8 +3125,7 @@ the one photo selected on the Photos page.
 **Notes:**
 
 - Nothing passes through AutoButler: the file goes from the Quark to this device, then to the app the user picks.
-- Not offered on the web, where the whole file would have to sit in memory first, nor on Linux, whose share menu
-  takes only text.
+- A browser holds the file in memory until it is sent, which is why a very big one is saved instead.
 - A link that someone outside the household can open is not available yet; it waits on how outsiders reach a
   Quark (#4211, #1338).
 - Covered by `test/widgets/sharing/show_share_sheet_test.dart`, `test/utils/file_viewer_actions_test.dart`, and

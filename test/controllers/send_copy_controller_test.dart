@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/send_copy_controller.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/browser_sending.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// Handing a file to another app (#4616, #5873).
@@ -30,6 +31,8 @@ void main() {
   tearDown(() {
     downloadCopyToSend = FilesService.downloadForSending;
     shareThroughSystem = SharePlus.instance.share;
+    saveCopyToSend = FilesService.saveFile;
+    browserSending = null;
   });
 
   SendCopyController controller({Future<bool> Function()? confirm}) =>
@@ -181,6 +184,114 @@ void main() {
     expect(await result, same(failure));
     expect(shared, isEmpty);
   });
+
+  group('without a share menu', () {
+    late List<String> saved;
+    setUp(() {
+      saved = [];
+      saveCopyToSend = (path, {serial, fileName}) async {
+        saved.add('$serial:$path:$fileName');
+        return (savedAt: 'x', locationKept: false);
+      };
+    });
+
+    SendCopyController saving() => SendCopyController(
+      path: 'Photos/a.heic',
+      serial: 'usb1',
+      name: 'a.heic',
+      onlySaves: true,
+    );
+
+    test('the file is saved, and nothing is fetched ahead', () async {
+      final send = saving();
+      await send.prepare();
+      expect(await send.send(origin), isNull);
+      expect(saved, ['usb1:Photos/a.heic:a.heic']);
+      expect(send.outcome, SendOutcome.saved);
+      expect(downloads, isEmpty);
+      expect(shared, isEmpty);
+    });
+
+    test('a save that was called off claims nothing', () async {
+      saveCopyToSend = (path, {serial, fileName}) async => null;
+      final send = saving();
+      expect(await send.send(origin), isNull);
+      expect(send.outcome, isNull);
+    });
+
+    test('a browser is not asked to hold a very big file', () async {
+      browserSending = _Browser();
+      final send = controller();
+      final result = send.send(origin);
+      await pumpEventQueue();
+      downloads.single.onProgress(0, SendCopyController.browserLimit + 1);
+      expect(await result, isNull);
+      expect(saved, ['usb1:Photos/a.heic:a.heic']);
+      expect(send.outcome, SendOutcome.saved);
+    });
+  });
+
+  group('in a browser', () {
+    late _Browser browser;
+    setUp(() => browserSending = browser = _Browser());
+
+    Future<SendCopyController> sendOnce() async {
+      final send = controller();
+      final result = send.send(origin);
+      await pumpEventQueue();
+      downloads.single.finish();
+      expect(await result, isNull);
+      return send;
+    }
+
+    test('hands the file over under its name', () async {
+      final send = await sendOnce();
+      expect(shared.single.files!.single.name, 'a.heic');
+      expect(shared.single.downloadFallbackEnabled, isFalse);
+      expect(send.outcome, isNull);
+    });
+
+    test('asks for another tap once the first one ran out', () async {
+      browser.tapIsFresh = false;
+      final send = await sendOnce();
+      expect(shared, isEmpty);
+      expect(send.outcome, SendOutcome.ready);
+      browser.tapIsFresh = true;
+      expect(await send.send(origin), isNull);
+      expect(shared, hasLength(1));
+      expect(send.outcome, isNull);
+      expect(downloads, hasLength(1));
+    });
+
+    test('saves a type the browser refuses', () async {
+      shareThroughSystem = (_) async => throw Exception('NotAllowedError');
+      final send = await sendOnce();
+      expect(browser.saved, ['/tmp/x/a.heic as a.heic']);
+      expect(send.outcome, SendOutcome.saved);
+    });
+
+    test('asks again when the tap ran out during the handover', () async {
+      shareThroughSystem = (_) async {
+        browser.tapIsFresh = false;
+        throw Exception('NotAllowedError');
+      };
+      final send = await sendOnce();
+      expect(browser.saved, isEmpty);
+      expect(send.outcome, SendOutcome.ready);
+    });
+  });
+}
+
+class _Browser implements BrowserSending {
+  @override
+  bool canShareFiles = true;
+  @override
+  bool tapIsFresh = true;
+  final List<String> saved = [];
+
+  @override
+  Future<void> save(String url, String name) async =>
+      saved.add('$url as $name');
 }
 
 class _Download {
