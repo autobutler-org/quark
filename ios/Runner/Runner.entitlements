@@ -12,7 +12,7 @@
 	</array>
 	<!-- APNs push notifications for zero-knowledge wake pings (#5526). -->
 	<key>aps-environment</key>
-	<string>production</string>
+	<string>$(APS_ENVIRONMENT)</string>
 	<key>keychain-access-groups</key>
 	<array>
 		<!-- Keep Runner's own group first so existing flutter_secure_storage

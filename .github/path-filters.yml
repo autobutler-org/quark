@@ -124,6 +124,8 @@ macos:
   - test/services/desktop_media_playback_test.dart
 frontend:
   - *flutter
+  # test/ios_project_test.dart reads the iOS app's Xcode project.
+  - ios/**
   # test/macos_project_test.dart reads the macOS app's Info.plist and entitlements.
   - macos/**
   # test/desktop_media_libraries_test.dart reads the Windows app's CMake files.
