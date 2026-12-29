@@ -239,6 +239,7 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 - Photos can also be added from plain selection mode: **Select**, pick photos, then **Add to album** in the bottom bar.
 - Picking many at once works here too (JN-PH-028), and a range or drag skips the photos the album already holds just
   as a tap does.
+- On a computer a photo can also be dragged onto the album (JN-PH-102).
 
 ---
 
@@ -888,7 +889,8 @@ results (JN-PH-023).
 **Steps:**
 
 1. On a computer, click a photo, then hold Shift and click another.
-2. Or, on a computer, press on a photo and drag the mouse across others.
+2. Or, on a computer, press on a photo's selection circle, which appears when the mouse is over the photo, and drag
+   across others. Starting beside the photos works too.
 3. Or, on a phone, long-press a photo and, without lifting the finger, swipe across others.
 
 **Expected result:**
@@ -3760,3 +3762,35 @@ has never been on for it on this phone.
   while already signed in shows only the card, never the page.
 - The card is hidden while photos are selected or the search bar is open.
 
+---
+
+### JN-PH-102: Drag photos onto an album
+
+**Preconditions:** JN-PH-001 on a computer, with a user album named `Summer`. Demo mode is off.
+
+**Steps:**
+
+1. Drag a photo from the grid and let go of it over `Summer` in the library sidebar.
+2. Choose **Undo** in the message.
+3. Select three photos (JN-PH-027), drag one of them onto `Summer`, and let go.
+
+**Expected result:**
+
+- The photo lifts as soon as the mouse moves, without being selected first, and fades where it was.
+- While it is carried, the albums that can take it are tinted and everything else in the list fades: Favorites, To-Do,
+  collections, albums shared as view only, and the album showing.
+- After step 1 the photo shrinks into the album, its count goes up by one, and a message says so with **Undo**.
+- After step 2 the photo is out of the album again. Only what that drop added comes out.
+- In step 3 the three photos travel as a stack with a **3** on it, all three go in, and the selection ends.
+- Pausing over a folded album opens it onto the ones inside. Nearing the top or bottom of the list scrolls it.
+- With the sidebar hidden, or in a window too narrow for one, the library slides in over the grid when the drag starts
+  and leaves shortly after it ends.
+- Letting go anywhere else, or pressing Escape, floats the photos back and changes nothing.
+- With reduced motion on, the same things happen without the movement.
+
+**Notes:**
+
+- A mouse carries; a finger does not. On a phone or tablet, hold and drag still selects (JN-PH-028), and **Add to
+  album** is in the menus.
+- In an album sorted by **Custom**, dragging inside the grid still rearranges it.
+- A photo only on this device cannot be carried.

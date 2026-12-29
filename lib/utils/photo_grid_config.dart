@@ -58,4 +58,8 @@ class PhotoGridConfig {
   /// How many small tiles fit across a month's row in [availableWidth].
   static int monthSlotsFor(double availableWidth) =>
       (availableWidth / minMonthTileWidth).floor().clamp(3, 16);
+
+  /// How long the hidden library sidebar stays after photos carried to it are
+  /// let go (#5876): long enough to see the album's count change.
+  static const Duration libraryPeekLinger = Duration(milliseconds: 1200);
 }

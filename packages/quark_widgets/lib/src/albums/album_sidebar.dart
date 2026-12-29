@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
+import '../core/drag_edge_scroll.dart';
 import '../core/quark_loader.dart';
 import '../models/album_item.dart';
 import '../models/album_sort.dart';
+import '../models/photo_carry.dart';
 import '../models/smart_album.dart';
 import '../theme/quark_tokens.dart';
 import 'album_sidebar/album_sidebar_create_button.dart';
@@ -119,6 +121,8 @@ class AlbumSidebar extends StatelessWidget {
     this.isSectionExpanded = true,
     this.onToggleSection,
     this.coverBuilder,
+    this.isCarrying = false,
+    this.onPhotosDropped,
     super.key,
   });
 
@@ -210,6 +214,14 @@ class AlbumSidebar extends StatelessWidget {
   /// shows every album's glyph.
   final Widget Function(BuildContext context, AlbumItem album)? coverBuilder;
 
+  /// Whether photos are being carried out of the grid. Shows the albums even
+  /// while the section is folded, tints the ones that can take the photos,
+  /// fades the rest, and scrolls the list when they near its edge (#5876).
+  final bool isCarrying;
+
+  /// Called with an album and the photos dropped on it. Null takes none.
+  final void Function(AlbumItem album, PhotoCarry photos)? onPhotosDropped;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -222,6 +234,7 @@ class AlbumSidebar extends StatelessWidget {
       if (onSmartAlbumSelected != null)
         for (final smart in smartAlbums.where(test))
           AlbumSidebarViewTile(
+            isFaded: isCarrying,
             rowKey: ValueKey('album_sidebar_${smart.id}'),
             icon: smart.icon,
             label: smart.label,
@@ -278,7 +291,8 @@ class AlbumSidebar extends StatelessWidget {
     final sharedSectionCount = sharedAlbums.isEmpty
         ? 0
         : 1 + sharedAlbums.length;
-    final list = ListView.builder(
+    Widget listWith(ScrollController? controller) => ListView.builder(
+      controller: controller,
       padding: EdgeInsets.zero,
       shrinkWrap: shrinkWrap,
       // Already inside an outer scroll view when shrink-wrapped; a nested
@@ -315,6 +329,8 @@ class AlbumSidebar extends StatelessWidget {
             onSelected: onAlbumSelected,
             onToggleExpanded: onToggleExpanded,
             coverBuilder: coverBuilder,
+            isCarrying: isCarrying,
+            onPhotosDropped: onPhotosDropped,
           );
         }
         if (row < sharedRows.length) return sharedRows[row];
@@ -332,6 +348,8 @@ class AlbumSidebar extends StatelessWidget {
           onToggleExpanded: onToggleExpanded,
           onMenu: album.isSystem ? null : onAlbumMenu,
           coverBuilder: coverBuilder,
+          isCarrying: isCarrying,
+          onPhotosDropped: onPhotosDropped,
           systemIcon: album.isInbox
               ? QuarkIcons.pending_actions_outlined
               : album.isCollection
@@ -370,9 +388,10 @@ class AlbumSidebar extends StatelessWidget {
             ],
           ),
         ),
-        if (isSectionExpanded) ...[
+        if (isSectionExpanded || isCarrying) ...[
           if (onAllPhotosSelected != null)
             AlbumSidebarViewTile(
+              isFaded: isCarrying,
               rowKey: const ValueKey('album_sidebar_all_photos'),
               icon: QuarkIcons.photo_library,
               label: 'All photos',
@@ -383,9 +402,14 @@ class AlbumSidebar extends StatelessWidget {
               onTap: onAllPhotosSelected,
             ),
           if (status.isEmpty && shrinkWrap)
-            list
+            listWith(null)
           else if (status.isEmpty)
-            Expanded(child: list)
+            Expanded(
+              child: DragEdgeScroll(
+                isActive: isCarrying,
+                builder: (context, controller) => listWith(controller),
+              ),
+            )
           else if (shrinkWrap)
             ...status
           // Scrolls in a short pane, as the album list would (#4187).

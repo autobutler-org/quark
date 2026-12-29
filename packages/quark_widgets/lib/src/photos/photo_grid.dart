@@ -7,8 +7,10 @@ import '../models/photo_grid_section.dart';
 import '../models/photo_item.dart';
 import '../theme/quark_tokens.dart';
 import 'photo_grid/lazy_sectioned_photo_grid.dart';
+import 'photo_grid/photo_carry_source.dart';
 import 'photo_grid/photo_grid_drag_selection.dart';
 import 'photo_grid/photo_grid_drag_target.dart';
+import 'photo_grid/photo_grid_empty_space.dart';
 import 'photo_grid/photo_grid_geometry.dart';
 import 'photo_grid/photo_grid_placeholder.dart';
 import 'photo_grid/photo_grid_reorder_tile.dart';
@@ -53,8 +55,10 @@ import 'photo_grid_tile.dart';
 ///
 /// - A shift-click calls [onRangeSelect] instead of [onTap], for the caller
 ///   to select from the photo picked last to this one.
-/// - A mouse drag that starts on a tile is a rubber band: the tiles in the
-///   rows and columns between where it started and the pointer.
+/// - A mouse drag is a rubber band: the tiles in the rows and columns
+///   between where it started and the pointer. It starts on a tile, or with
+///   [onCarryStart] on a tile's selection circle, since the tile itself is
+///   then carried; and always beside the tiles.
 /// - A long press that keeps going, on a phone, covers every tile between
 ///   the pressed one and the finger, in grid order. A swipe that does not
 ///   follow a long press still scrolls.
@@ -64,13 +68,22 @@ import 'photo_grid_tile.dart';
 /// the top or bottom of the scroll view, it scrolls. It only covers loaded
 /// tiles. Without [onDragSelectUpdate] a drag selects nothing.
 ///
+/// [onCarryStart] lets a mouse pick a remote photo up and carry it out of the
+/// grid, to an album (#5876). One of the [selectedIds] brings the whole
+/// selection. A `DragTarget<PhotoCarry>` takes them, as `AlbumSidebar` has;
+/// let go anywhere else, or with Escape, they float back. [onCarryEnd] says
+/// it is over either way.
+///
+/// [onSelect] gives every tile under the mouse a selection circle before
+/// anything is selected, to click, or to drag from.
+///
 /// [onReorder] lets photos be dragged onto one another, for an album's own
 /// order (#4194): a mouse drags a tile at once, a finger holds it a moment
 /// first, a shorter hold than a long press, so the hold picks the photo up
 /// and no longer opens its menu or selects. Dropping it on another tile
-/// calls [onReorder] with both indices. Outside [selectionMode] only; a
-/// caller passes no [onDragSelectUpdate] beside it, or a mouse drag would
-/// both select and move.
+/// calls [onReorder] with both indices. Outside [selectionMode] only.
+/// Without [onCarryStart] a caller passes no [onDragSelectUpdate] beside it,
+/// or a mouse drag would both select and move.
 ///
 /// A library too big to load at once can be laid out whole (#4494): an item
 /// made by [PhotoItem.placeholder] is drawn as a plain card, with nothing to
@@ -85,7 +98,8 @@ import 'photo_grid_tile.dart';
 /// section header, `photo_grid_loading_more` on the trailing spinner cell,
 /// `photo_grid_placeholder_<id>` on a placeholder, and every tile's own
 /// `photo_tile_<id>`,
-/// `photo_tile_check_<id>` and `photo_tile_menu_<id>`.
+/// `photo_tile_check_<id>` and `photo_tile_menu_<id>`; `photo_carry_count` on
+/// how many photos are carried.
 ///
 /// ```dart
 /// CustomScrollView(
@@ -123,6 +137,9 @@ class PhotoGrid extends StatefulWidget {
     this.onDragSelectStart,
     this.onDragSelectUpdate,
     this.onDragSelectEnd,
+    this.onSelect,
+    this.onCarryStart,
+    this.onCarryEnd,
     this.onPlaceholderShown,
     this.onReorder,
     this.sections,
@@ -184,6 +201,17 @@ class PhotoGrid extends StatefulWidget {
 
   /// Called when the pointer of a selecting drag lifts.
   final VoidCallback? onDragSelectEnd;
+
+  /// Called with the index of a tile whose selection circle was clicked
+  /// outside [selectionMode]. Null shows no circle there.
+  final ValueChanged<int>? onSelect;
+
+  /// Called with the [PhotoItem.id]s a mouse just picked up. Null leaves the
+  /// photos where they are.
+  final ValueChanged<List<String>>? onCarryStart;
+
+  /// Called when the photos picked up were dropped or given up on.
+  final VoidCallback? onCarryEnd;
 
   /// Called after a frame with the index of each [PhotoItem.placeholder] it
   /// built: the slots scrolled into view, or near it. Called again each time
@@ -323,6 +351,8 @@ class PhotoGridState extends State<PhotoGrid> {
       :onStackTap,
       :onRangeSelect,
       :onReorder,
+      :onSelect,
+      :onCarryStart,
       :sections,
     ) = widget;
     final gap = QuarkTokens.of(context).spacingXs / 2;
@@ -400,32 +430,52 @@ class PhotoGridState extends State<PhotoGrid> {
         onStackTap: onStackTap != null && photo.isStack
             ? () => onStackTap(index)
             : null,
+        onSelect: onSelect == null ? null : () => onSelect(index),
+        onSelectPointerDown: (event) => _drag.pointerDown(index, event),
       );
+      final carries = onCarryStart != null && photo.isRemote;
+      final reorders = onReorder != null && !selectionMode;
+      final source = !carries && !reorders
+          ? tile
+          : PhotoCarrySource(
+              index: index,
+              ids: selectionMode && selectedIds.contains(photo.id)
+                  ? [...selectedIds]
+                  : [photo.id],
+              feedback: thumbnailBuilder(context, photo),
+              canLift: (event) => !_drag.follows(event.pointer),
+              touch: reorders,
+              onStart: carries ? onCarryStart : null,
+              onEnd: carries ? widget.onCarryEnd : null,
+              child: tile,
+            );
       return PhotoGridDragTarget(
         key: ValueKey(photo.id),
         selection: _drag,
         index: index,
-        child: onReorder == null || selectionMode
-            ? tile
-            : PhotoGridReorderTile(
+        mouseCarries: carries,
+        child: reorders
+            ? PhotoGridReorderTile(
                 index: index,
-                feedback: thumbnailBuilder(context, photo),
                 onReorder: onReorder,
-                child: tile,
-              ),
+                child: source,
+              )
+            : source,
       );
     }
 
     if (sections == null || sections.isEmpty) {
-      return SliverPadding(
-        padding: EdgeInsets.all(gap),
-        sliver: SliverGrid(
-          key: const ValueKey('photo_grid'),
-          gridDelegate: gridDelegate,
-          delegate: SliverChildBuilderDelegate(
-            (context, index) =>
-                index >= photos.length ? loadingMore : tile(index),
-            childCount: photos.length + (hasMore ? 1 : 0),
+      return _selectable(
+        SliverPadding(
+          padding: EdgeInsets.all(gap),
+          sliver: SliverGrid(
+            key: const ValueKey('photo_grid'),
+            gridDelegate: gridDelegate,
+            delegate: SliverChildBuilderDelegate(
+              (context, index) =>
+                  index >= photos.length ? loadingMore : tile(index),
+              childCount: photos.length + (hasMore ? 1 : 0),
+            ),
           ),
         ),
       );
@@ -443,17 +493,23 @@ class PhotoGridState extends State<PhotoGrid> {
       if (section.count == 0) continue;
       slices.add((section: section, first: first));
     }
-    return LazySectionedPhotoGrid(
-      key: const ValueKey('photo_grid'),
-      sections: slices,
-      crossAxisCount: crossAxisCount,
-      gap: gap,
-      headerExtent: PhotoGridSectionHeader.extentOf(context),
-      photoCount: photos.length,
-      hasMore: hasMore,
-      loadingMore: loadingMore,
-      gridDelegate: gridDelegate,
-      tileBuilder: tile,
+    return _selectable(
+      LazySectionedPhotoGrid(
+        key: const ValueKey('photo_grid'),
+        sections: slices,
+        crossAxisCount: crossAxisCount,
+        gap: gap,
+        headerExtent: PhotoGridSectionHeader.extentOf(context),
+        photoCount: photos.length,
+        hasMore: hasMore,
+        loadingMore: loadingMore,
+        gridDelegate: gridDelegate,
+        tileBuilder: tile,
+      ),
     );
   }
+
+  /// Lets a mouse drag that starts beside the photos of [grid] select them.
+  Widget _selectable(Widget grid) =>
+      PhotoGridEmptySpace(onPointerDown: _drag.pointerDownBeside, sliver: grid);
 }

@@ -2644,6 +2644,54 @@ void main() {
     });
   });
 
+  group('carrying photos to an album (#5876)', () {
+    test('adds the ones carried and leaves another selection alone', () async {
+      final quark = FakePhotosQuark();
+      final controller = quark.controller();
+      await controller.refresh();
+      controller.enterSelectionMode();
+      controller.toggleSelection('sd1:camera/0.jpg');
+
+      final outcome = await controller.addCarriedToAlbum(1, [
+        'sd1:camera/2.jpg',
+      ]);
+
+      expect((outcome.added, outcome.alreadyIn, outcome.failed), (1, 0, 0));
+      expect(controller.selectedIds, {'sd1:camera/0.jpg'});
+      expect(controller.selectionMode, isTrue);
+    });
+
+    test('a carried selection is done with, and undo removes only what it '
+        'added', () async {
+      final quark = FakePhotosQuark();
+      final controller = quark.controller();
+      await controller.refresh();
+      controller.enterSelectionMode();
+      final ids = ['sd1:camera/1.jpg', 'sd1:camera/2.jpg'];
+      ids.forEach(controller.toggleSelection);
+
+      final outcome = await controller.addCarriedToAlbum(1, ids);
+      expect((outcome.added, outcome.alreadyIn), (1, 1));
+      expect(controller.selectionMode, isFalse);
+
+      await controller.undoAddToAlbum(1, outcome.addedPhotos);
+      expect(quark.albumFiles[1], ['camera/1.jpg']);
+    });
+
+    test('an undo the Quark refuses throws', () async {
+      final quark = FakePhotosQuark()..failing.add('camera/2.jpg');
+      final controller = quark.controller();
+      await controller.refresh();
+      final outcome = await controller.addCarriedToAlbum(1, [
+        'sd1:camera/2.jpg',
+      ]);
+      await expectLater(
+        controller.undoAddToAlbum(1, outcome.addedPhotos),
+        throwsA(isA<ApiException>()),
+      );
+    });
+  });
+
   group('albums', () {
     test('lists favorites, then other system albums, then the user', () async {
       final controller = FakePhotosQuark().controller();

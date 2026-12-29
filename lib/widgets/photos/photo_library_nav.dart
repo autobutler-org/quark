@@ -50,6 +50,7 @@ class PhotoLibraryNav extends StatelessWidget {
     this.onShowMediaType,
     this.showsRecentlyDeleted = false,
     this.recentlyDeletedCount,
+    this.onPhotosDropped,
     super.key,
   });
 
@@ -104,6 +105,10 @@ class PhotoLibraryNav extends StatelessWidget {
   /// How many photos the trash holds, beside Recently deleted, or null for
   /// no count.
   final int? recentlyDeletedCount;
+
+  /// Called with an album and the photos dropped on it (#5876). Null takes
+  /// none.
+  final void Function(AlbumItem album, PhotoCarry photos)? onPhotosDropped;
 
   void _show(int? albumId) {
     onShowAlbum(albumId);
@@ -199,6 +204,8 @@ class PhotoLibraryNav extends StatelessWidget {
             PhotoThumbnail(url: c.albumCoverUrl(album.id)),
         isSectionExpanded: c.albumsSectionExpanded,
         onToggleSection: c.toggleAlbumsSectionExpanded,
+        isCarrying: c.isCarryingPhotos,
+        onPhotosDropped: onPhotosDropped,
       ),
     );
   }

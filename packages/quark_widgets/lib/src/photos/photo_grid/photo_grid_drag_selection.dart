@@ -11,10 +11,10 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// Two drags select:
 ///
-/// - **A mouse drag** that starts on a tile and moves past the pan slop: a
-///   rubber band, the tiles in the rows and columns between the tile it
-///   started on and the one under the pointer. Columns count within each
-///   section, the way the grid draws them.
+/// - **A mouse drag** that starts on a tile, or beside the tiles, and moves
+///   past the pan slop: a rubber band, the tiles in the rows and columns
+///   between the tile it started on, or came to first, and the one under the
+///   pointer. Columns count within each section, the way the grid draws them.
 /// - **A long press that keeps going**: [longPressed] starts it, and it
 ///   covers every tile between the two in grid order, so a swipe down a
 ///   phone takes whole rows. A touch that moves before the long press is
@@ -51,14 +51,18 @@ class PhotoGridDragSelection {
   PointerDeviceKind _kind = PointerDeviceKind.touch;
   Offset _downAt = Offset.zero;
   Offset _lastAt = Offset.zero;
-  int _downIndex = 0;
+  // Null for a pointer that went down beside the tiles.
+  int? _downIndex;
+  bool _dragging = false;
   int? _anchor;
+  // The last pointer that went down on a tile.
+  int? _onTile;
   int? _current;
   bool _rubberBand = false;
   Timer? _scrollTimer;
 
   /// Whether a drag is selecting right now.
-  bool get isDragging => _anchor != null;
+  bool get isDragging => _dragging;
 
   /// Takes the grid's layout and callbacks from its latest build. Without
   /// [onUpdate] nothing is tracked.
@@ -82,8 +86,29 @@ class PhotoGridDragSelection {
     _onEnd = onEnd;
   }
 
+  /// Whether [pointer] is being followed, so nothing else may drag with it.
+  bool follows(int pointer) => _pointer == pointer;
+
+  /// A pointer went down on a tile that a mouse carries rather than selects
+  /// with (#5876).
+  void pressedToCarry(PointerDownEvent event) => _onTile = event.pointer;
+
+  /// A pointer went down somewhere on the grid. A mouse beside the tiles
+  /// starts a rubber band at the first one it reaches.
+  void pointerDownBeside(PointerDownEvent event) {
+    final onTile = event.pointer == _onTile;
+    _onTile = null;
+    if (event.kind != PointerDeviceKind.mouse || onTile) return;
+    _follow(null, event);
+  }
+
   /// A pointer went down on the tile at [index]. Follows it until it lifts.
   void pointerDown(int index, PointerDownEvent event) {
+    _onTile = event.pointer;
+    _follow(index, event);
+  }
+
+  void _follow(int? index, PointerDownEvent event) {
     if (_onUpdate == null || _pointer != null) return;
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons != kPrimaryMouseButton) {
@@ -131,6 +156,7 @@ class PhotoGridDragSelection {
     } else if (event is PointerUpEvent || event is PointerCancelEvent) {
       final wasDragging = isDragging;
       dispose();
+      _dragging = false;
       _anchor = null;
       _current = null;
       if (wasDragging) _onEnd?.call();
@@ -139,6 +165,7 @@ class PhotoGridDragSelection {
 
   void _start({required bool rubberBand}) {
     _rubberBand = rubberBand;
+    _dragging = true;
     _anchor = _downIndex;
     _current = null;
     _onStart?.call();
@@ -147,10 +174,9 @@ class PhotoGridDragSelection {
   /// Finds the tile under the pointer and, when it changed, reports what
   /// the drag covers.
   void _cover() {
-    final anchor = _anchor;
-    if (anchor == null) return;
-    final index = _tileAt(_lastAt) ?? _current ?? anchor;
-    if (index == _current) return;
+    final index = _tileAt(_lastAt) ?? _current ?? _anchor;
+    if (index == null || index == _current) return;
+    final anchor = _anchor ??= index;
     _current = index;
     _onUpdate?.call(
       _rubberBand ? _rectangle(anchor, index) : _run(anchor, index),

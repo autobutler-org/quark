@@ -3,8 +3,11 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/show_quark_menu.dart';
 import '../models/album_item.dart';
+import '../models/photo_carry.dart';
 import '../theme/quark_tokens.dart';
+import '../theme/reduce_motion.dart';
 import 'album_cover.dart';
+import 'album_tree_tile/album_drop_target.dart';
 
 /// One album row, indented by depth, with its expanded sub-albums underneath.
 ///
@@ -53,6 +56,8 @@ class AlbumTreeTile extends StatelessWidget {
     this.depth = 0,
     this.systemIcon,
     this.coverBuilder,
+    this.isCarrying = false,
+    this.onPhotosDropped,
     super.key,
   });
 
@@ -94,6 +99,23 @@ class AlbumTreeTile extends StatelessWidget {
   /// shows the glyph on every row. Passed down to the children.
   final Widget Function(BuildContext context, AlbumItem album)? coverBuilder;
 
+  /// Whether photos are being carried out of the grid, which tints the albums
+  /// that can take them and fades the rest (#5876).
+  final bool isCarrying;
+
+  /// Called with an album and the photos dropped on it. Null takes none.
+  final void Function(AlbumItem album, PhotoCarry photos)? onPhotosDropped;
+
+  /// Whether photos can be dropped on the row: into an album the caller fills
+  /// by hand, other than the one showing, which they come from.
+  bool get _takesPhotos =>
+      onPhotosDropped != null &&
+      album.canAddPhotos &&
+      !album.isSystem &&
+      !album.isCollection &&
+      !album.isInbox &&
+      album.id != selectedAlbumId;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -112,132 +134,154 @@ class AlbumTreeTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        GestureDetector(
-          onLongPressStart: openMenu == null
-              ? null
-              : (details) => openMenu(details.globalPosition),
-          child: InkWell(
-            mouseCursor: WidgetStateMouseCursor.clickable,
-            key: ValueKey('album_tile_${album.id}'),
-            onTap: () => onSelected(album),
-            onSecondaryTapUp: openMenu == null
+        AlbumDropTarget(
+          isCarrying: isCarrying,
+          canTake: _takesPhotos,
+          onDropped: (photos) => onPhotosDropped?.call(album, photos),
+          onOpen: hasChildren && !isExpanded
+              ? () => onToggleExpanded(album.id)
+              : null,
+          child: GestureDetector(
+            onLongPressStart: openMenu == null
                 ? null
                 : (details) => openMenu(details.globalPosition),
-            borderRadius: radius,
-            child: Container(
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? colorScheme.primary.withValues(alpha: 0.12)
-                    : Colors.transparent,
-                borderRadius: radius,
-              ),
-              // A 48dp row, the minimum touch target (#2605). The chevron's
-              // 48dp button is the row's leading gutter.
-              constraints: const BoxConstraints(
-                minHeight: kMinInteractiveDimension,
-              ),
-              padding: EdgeInsets.only(left: indent, right: tokens.spacingSm),
-              child: Row(
-                children: [
-                  if (hasChildren)
-                    IconButton(
-                      key: ValueKey('album_expand_${album.id}'),
-                      tooltip: isExpanded
-                          ? 'Collapse ${album.name}'
-                          : 'Expand ${album.name}',
-                      icon: Icon(
-                        isExpanded
-                            ? QuarkIcons.expand_more
-                            : QuarkIcons.chevron_right,
-                      ),
-                      iconSize: 16,
-                      padding: EdgeInsets.zero,
-                      color: colorScheme.onSurfaceVariant,
-                      onPressed: () => onToggleExpanded(album.id),
-                    )
-                  else
-                    const SizedBox(width: kMinInteractiveDimension),
-                  AlbumCover(
-                    album: album,
-                    size: 24,
-                    coverBuilder: systemIcon == null ? coverBuilder : null,
-                    fallback: Icon(
-                      systemIcon ?? QuarkIcons.photo_album_outlined,
-                      size: 16,
-                      color: isSelected
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  SizedBox(width: tokens.spacingSm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          album.name,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isSelected
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                            color: isSelected
-                                ? colorScheme.primary
-                                : colorScheme.onSurface,
-                          ),
-                          overflow: TextOverflow.ellipsis,
+            child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              key: ValueKey('album_tile_${album.id}'),
+              onTap: () => onSelected(album),
+              onSecondaryTapUp: openMenu == null
+                  ? null
+                  : (details) => openMenu(details.globalPosition),
+              borderRadius: radius,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? colorScheme.primary.withValues(alpha: 0.12)
+                      : Colors.transparent,
+                  borderRadius: radius,
+                ),
+                // A 48dp row, the minimum touch target (#2605). The chevron's
+                // 48dp button is the row's leading gutter.
+                constraints: const BoxConstraints(
+                  minHeight: kMinInteractiveDimension,
+                ),
+                padding: EdgeInsets.only(left: indent, right: tokens.spacingSm),
+                child: Row(
+                  children: [
+                    if (hasChildren)
+                      IconButton(
+                        key: ValueKey('album_expand_${album.id}'),
+                        tooltip: isExpanded
+                            ? 'Collapse ${album.name}'
+                            : 'Expand ${album.name}',
+                        icon: Icon(
+                          isExpanded
+                              ? QuarkIcons.expand_more
+                              : QuarkIcons.chevron_right,
                         ),
-                        if (album.sharedBy case final sharedBy?)
+                        iconSize: 16,
+                        padding: EdgeInsets.zero,
+                        color: colorScheme.onSurfaceVariant,
+                        onPressed: () => onToggleExpanded(album.id),
+                      )
+                    else
+                      const SizedBox(width: kMinInteractiveDimension),
+                    AlbumCover(
+                      album: album,
+                      size: 24,
+                      coverBuilder: systemIcon == null ? coverBuilder : null,
+                      fallback: Icon(
+                        systemIcon ?? QuarkIcons.photo_album_outlined,
+                        size: 16,
+                        color: isSelected
+                            ? colorScheme.primary
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    SizedBox(width: tokens.spacingSm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
-                            'Shared by $sharedBy',
+                            album.name,
                             style: TextStyle(
-                              fontSize: 11,
-                              color: tokens.mutedForeground,
+                              fontSize: 13,
+                              fontWeight: isSelected
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: isSelected
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurface,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
-                      ],
+                          if (album.sharedBy case final sharedBy?)
+                            Text(
+                              'Shared by $sharedBy',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: tokens.mutedForeground,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (album.isSharedByMe) ...[
-                    Icon(
-                      QuarkIcons.group_outlined,
-                      key: ValueKey('album_shared_badge_${album.id}'),
-                      size: 14,
-                      color: tokens.mutedForeground,
-                    ),
-                    SizedBox(width: tokens.spacingXs),
-                  ],
-                  if (album.itemCount > 0)
-                    Text(
-                      '${album.itemCount}',
-                      style: TextStyle(
-                        fontSize: 11,
+                    if (album.isSharedByMe) ...[
+                      Icon(
+                        QuarkIcons.group_outlined,
+                        key: ValueKey('album_shared_badge_${album.id}'),
+                        size: 14,
                         color: tokens.mutedForeground,
                       ),
-                    ),
-                  if (openMenu != null)
-                    // A Builder for the button's own box, which the menu opens
-                    // under.
-                    Builder(
-                      builder: (context) => IconButton(
-                        key: ValueKey('album_menu_${album.id}'),
-                        tooltip: 'Actions for ${album.name}',
-                        icon: const Icon(QuarkIcons.more_vert),
-                        iconSize: 16,
-                        // The row is 13px text; a default 48px button would
-                        // double its height.
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 24,
-                          height: 24,
+                      SizedBox(width: tokens.spacingXs),
+                    ],
+                    if (album.itemCount > 0)
+                      // Ticks over when photos land in the album.
+                      AnimatedSwitcher(
+                        duration: reduceMotionOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 250),
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: ScaleTransition(
+                            scale: animation,
+                            child: child,
+                          ),
                         ),
-                        color: colorScheme.onSurfaceVariant,
-                        onPressed: () => openMenu(quarkMenuAnchor(context)),
+                        child: Text(
+                          '${album.itemCount}',
+                          key: ValueKey(album.itemCount),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: tokens.mutedForeground,
+                          ),
+                        ),
                       ),
-                    ),
-                ],
+                    if (openMenu != null)
+                      // A Builder for the button's own box, which the menu opens
+                      // under.
+                      Builder(
+                        builder: (context) => IconButton(
+                          key: ValueKey('album_menu_${album.id}'),
+                          tooltip: 'Actions for ${album.name}',
+                          icon: const Icon(QuarkIcons.more_vert),
+                          iconSize: 16,
+                          // The row is 13px text; a default 48px button would
+                          // double its height.
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 24,
+                            height: 24,
+                          ),
+                          color: colorScheme.onSurfaceVariant,
+                          onPressed: () => openMenu(quarkMenuAnchor(context)),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -253,6 +297,8 @@ class AlbumTreeTile extends StatelessWidget {
               onMenu: onMenu,
               depth: depth + 1,
               coverBuilder: coverBuilder,
+              isCarrying: isCarrying,
+              onPhotosDropped: onPhotosDropped,
             ),
       ],
     );

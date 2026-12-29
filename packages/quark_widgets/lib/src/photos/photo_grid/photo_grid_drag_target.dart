@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'photo_grid_drag_selection.dart';
@@ -15,6 +16,7 @@ class PhotoGridDragTarget extends StatelessWidget {
     required this.selection,
     required this.index,
     required this.child,
+    this.mouseCarries = false,
     super.key,
   });
 
@@ -24,12 +26,19 @@ class PhotoGridDragTarget extends StatelessWidget {
   /// The tile's index into the grid's photos.
   final int index;
 
+  /// Whether a mouse pressing the tile carries it rather than selecting
+  /// (#5876).
+  final bool mouseCarries;
+
   /// The tile.
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Listener(
-    onPointerDown: (event) => selection.pointerDown(index, event),
+    onPointerDown: (event) =>
+        mouseCarries && event.kind == PointerDeviceKind.mouse
+        ? selection.pressedToCarry(event)
+        : selection.pointerDown(index, event),
     child: MetaData(
       metaData: PhotoGridDragTag(selection, index),
       behavior: HitTestBehavior.opaque,

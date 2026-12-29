@@ -55,6 +55,10 @@ void main() {
     'packages/quark_widgets/lib/src/photos/panorama_badge.dart': 2,
     // The tile's hairline, selection scrim and the button's backdrop.
     'packages/quark_widgets/lib/src/photos/photo_grid_tile.dart': 4,
+    // The selection circle's fill under the mouse; its ring is near white.
+    'packages/quark_widgets/lib/src/photos/photo_grid_tile/'
+            'photo_tile_check.dart':
+        1,
     // The G-code viewer's stroke for the layer under the one showing, a
     // faint backdrop on the canvas; the layer's own moves are full color.
     'packages/quark_widgets/lib/src/gcode_viewer/quark_gcode_viewer.dart': 1,
