@@ -36,9 +36,7 @@ import 'package:quark/utils/document_pdf.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
-import 'package:quark/utils/web_download_stub.dart'
-    if (dart.library.html) 'package:quark/utils/web_download_web.dart'
-    as web_download;
+import 'package:quark/utils/web_download.dart' as web_download;
 import 'package:quark_widgets/quark_widgets.dart'
     show
         PhotoAdjustments,
