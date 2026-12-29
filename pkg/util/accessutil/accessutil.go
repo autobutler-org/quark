@@ -821,6 +821,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		changed, ok := evt.Data.(eventbus.ChatPresenceChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
 	}
+	if evt.Kind == eventbus.EventChatRoomChanged {
+		changed, ok := evt.Data.(eventbus.ChatRoomChanged)
+		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
+	}
 	if changed, ok := evt.Data.(eventbus.ChatChannelChanged); ok &&
 		(changed.Direct || evt.Kind == eventbus.EventChatKeyNeeded || evt.Kind == eventbus.EventChatKeyGranted) {
 		return FilterEventResult{Event: evt, Deliver: slices.Contains(changed.Audience, access.principal.UserID)}

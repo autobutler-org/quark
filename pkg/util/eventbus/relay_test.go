@@ -294,6 +294,10 @@ func TestRelayWireEnvelopeRoundTripAllKinds(t *testing.T) {
 			event: Event{Kind: EventChatPresenceChanged, Data: ChatPresenceChanged{UserID: 7, Online: true, Audience: []int64{2, 8}}},
 		},
 		{
+			name:  "chat_room_changed",
+			event: Event{Kind: EventChatRoomChanged, Data: ChatRoomChanged{ChannelID: 3, UserIDs: []int64{7}, Audience: []int64{2, 7}}},
+		},
+		{
 			name:  "resync",
 			event: Event{Kind: EventResync, Data: Resync{Dropped: 12}},
 		},

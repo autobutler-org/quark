@@ -764,3 +764,26 @@ func TestFilterEvent_PhotoCommentsChanged(t *testing.T) {
 		t.Errorf("photo_comments_changed JSON = %s %v", body, err)
 	}
 }
+
+// TestFilterEventChatRoom delivers chat_room_changed to the channel's readers
+// alone, never to an admin outside it, and sends the channel and who is in
+// its room, nothing else (#5934).
+func TestFilterEventChatRoom(t *testing.T) {
+	f := newFixture(t)
+	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	reader := f.load(t, accessutil.Principal{UserID: f.userID})
+	evt := eventbus.Event{Kind: eventbus.EventChatRoomChanged, Data: eventbus.ChatRoomChanged{ChannelID: 4, UserIDs: []int64{9}, Audience: []int64{f.userID}}}
+	if !accessutil.FilterEvent(accessutil.FilterEventParams{Access: reader, Event: evt}).Deliver {
+		t.Error("a reader did not hear it")
+	}
+	if accessutil.FilterEvent(accessutil.FilterEventParams{Access: admin, Event: evt}).Deliver {
+		t.Error("an admin outside the channel heard it")
+	}
+	body, err := json.Marshal(evt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"kind":"chat_room_changed","data":{"channelId":4,"userIds":[9]}}`; string(body) != want {
+		t.Errorf("event JSON = %s, want %s", body, want)
+	}
+}

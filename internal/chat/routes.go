@@ -26,6 +26,11 @@ type Deps struct {
 	EventBus        *eventbus.Bus
 	// Presence says who is online for GET /chat/presence. Nil reports no one.
 	Presence *PresenceTracker
+	// Rooms says who is in each voice room (#5934). Nil gives the router a
+	// tracker of its own.
+	Rooms *RoomTracker
+	// MultiInstance turns voice rooms off: who is in one lives in one process.
+	MultiInstance bool
 	// DataDir overrides the Quark's data directory, where attachments and emoji
 	// are kept.
 	DataDir string
@@ -35,6 +40,9 @@ type Deps struct {
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.ChatRateLimiter == nil {
 		deps.ChatRateLimiter = ratelimitutil.NewWithRate(10, 100)
+	}
+	if deps.Rooms == nil {
+		deps.Rooms = NewRoomTracker(NewRoomTrackerParams{Database: deps.Database, EventBus: deps.EventBus})
 	}
 	return &router{deps: deps}
 }
@@ -508,6 +516,49 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{401, 403, 404, 429, 500},
 	},
+	"GET /chat/rooms": {
+		Summary:     "List the occupied voice rooms the caller may see",
+		Description: "Returns the voice rooms (#5934) with someone in them, of the channels and direct messages the caller holds read_messages on, each with the account ids in it in the order they joined, for the first paint and to catch up after a reconnect: the events socket has no replay. An admin does not see the rooms of channels they do not read. chat_room_changed with {channelId, userIds} reaches a channel's readers when its room changes. Nothing about rooms is stored or logged, and a restart empties them.",
+		Tags:        []string{"chat"},
+		Response:    ListRoomsResult{},
+		Errors:      []int{401, 500},
+	},
+	"GET /chat/channels/{id}/room": {
+		Summary:     "Get who is in a chat channel's voice room",
+		Description: "Returns who is in the channel's or direct message's voice room (#5934), in the order they joined, each with the joinId and the sealed announcement their app joined with, which the Quark can't read. An empty room has no members. Needs read_messages; anyone else gets 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Response: Room{},
+		Errors:   []int{401, 404, 500},
+	},
+	"POST /chat/channels/{id}/room/join": {
+		Summary:     "Join a chat channel's voice room",
+		Description: "Puts the caller in the channel's or direct message's voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller's app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, in multi-instance mode, when the room is full, and when someone else in it has that joinId. Publishes chat_room_changed.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         joinRoomBody{},
+		RequestRequired: true,
+		RequestDesc:     "The joinId, the sealed announcement, and whether the app is reconnecting",
+		Response:        JoinRoomResult{},
+		Errors:          []int{400, 401, 404, 409, 429, 500},
+	},
+	"POST /chat/channels/{id}/room/leave": {
+		Summary:     "Leave a chat channel's voice room",
+		Description: "Ends the caller's join named by joinId (#5934). Leaving a room the caller is not in, or naming a join that has already ended, changes nothing and still answers 204. Needs read_messages; anyone else gets 404, delegated managers and admins included. Publishes chat_room_changed when it removes the caller.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         leaveRoomBody{},
+		RequestRequired: true,
+		RequestDesc:     "The join to end",
+		ResponseStatus:  204,
+		Errors:          []int{400, 401, 404, 500},
+	},
 	"POST /chat/dms": {
 		Summary:         "Open a direct message",
 		Description:     "Opens the direct message (#2423) between the caller and the accounts named: the one these exact people already have, or a new one, which has no name, isn't listed to anyone outside it (admins included), and whose people never change. To add someone, open one with the bigger set. Each member holds the Member set. 1 to 15 other active accounts; repeats and the caller's own id are ignored. A new one publishes chat_channel_changed to its members. With fromChannelId, the caller is adding people to that direct message: they must be in it, and the set must keep everyone in it and add someone; a new one is then marked forked, so its members are told it started from an earlier conversation. Which one isn't stored.",
@@ -895,6 +946,10 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/chat/channels/:id/notices", r.listNotices),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
+		serverutil.ApiRoute("GET", "/chat/rooms", r.listRooms),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/room", r.getRoom),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/room/join", r.joinRoom),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/room/leave", r.leaveRoom),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/label", r.setLabel),
 		serverutil.ApiRoute("DELETE", "/chat/channels/:id/labels/:userId", r.clearLabel),
 		serverutil.ApiRoute("GET", "/chat/nicknames", r.listNicknames),

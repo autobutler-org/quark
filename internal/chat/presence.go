@@ -149,22 +149,12 @@ func (t *PresenceTracker) publish(userID int64) {
 // goes with an alias would unmask it, and an admin who reads none of them is
 // not a peer. The relation is symmetric.
 func PresencePeers(ctx context.Context, queries db.Querier, userID int64) ([]int64, error) {
-	rows, err := queries.ListChatChannelsForUser(ctx, sql.NullInt64{Int64: userID, Valid: true})
+	channels, err := namedReadableChannels(ctx, queries, userID)
 	if err != nil {
 		return nil, err
 	}
-	// One row per membership row: union each channel's.
-	perms := map[int64]Perms{}
-	for _, row := range rows {
-		if row.Anonymous == 0 {
-			perms[row.ID] |= Perms(row.Permissions)
-		}
-	}
 	peers := []int64{}
-	for channelID, set := range perms {
-		if !set.Has(PermReadMessages) {
-			continue
-		}
+	for _, channelID := range channels {
 		audience, err := readers(ctx, queries, channelID)
 		if err != nil {
 			return nil, err
@@ -177,6 +167,29 @@ func PresencePeers(ctx context.Context, queries db.Querier, userID int64) ([]int
 	}
 	slices.Sort(peers)
 	return peers, nil
+}
+
+// namedReadableChannels lists the channels and direct messages userID reads,
+// anonymous ones left out.
+func namedReadableChannels(ctx context.Context, queries db.Querier, userID int64) ([]int64, error) {
+	rows, err := queries.ListChatChannelsForUser(ctx, sql.NullInt64{Int64: userID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	// One row per membership row: union each channel's.
+	perms := map[int64]Perms{}
+	for _, row := range rows {
+		if row.Anonymous == 0 {
+			perms[row.ID] |= Perms(row.Permissions)
+		}
+	}
+	channels := []int64{}
+	for channelID, set := range perms {
+		if set.Has(PermReadMessages) {
+			channels = append(channels, channelID)
+		}
+	}
+	return channels, nil
 }
 
 // PresenceResult is the online accounts the caller may see.

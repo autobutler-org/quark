@@ -378,6 +378,9 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		})
 	})
 
+	// Take people out of voice rooms they may no longer read (#5934).
+	rt.goLoop(deps.ChatRooms.Watch(ctx))
+
 	// Post local Quark system notices into the configured household chat
 	// channel when enabled (#3566, #5550).
 	rt.goLoop(func() {

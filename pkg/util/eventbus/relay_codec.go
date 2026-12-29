@@ -139,6 +139,8 @@ func attachPrivateFields(env *RelayEnvelope, data any) {
 		env.Audience = d.Audience
 	case ChatPresenceChanged:
 		env.Audience = d.Audience
+	case ChatRoomChanged:
+		env.Audience = d.Audience
 	case ChatReadMarkerChanged:
 		env.UserID = d.UserID
 	case ChatSavedChanged:
@@ -392,6 +394,13 @@ func decodeEventData(env RelayEnvelope) (any, error) {
 		return nil, nil
 	case EventChatTyping:
 		var d ChatTyping
+		if err := json.Unmarshal(env.Data, &d); err != nil {
+			return nil, err
+		}
+		d.Audience = env.Audience
+		return d, nil
+	case EventChatRoomChanged:
+		var d ChatRoomChanged
 		if err := json.Unmarshal(env.Data, &d); err != nil {
 			return nil, err
 		}
