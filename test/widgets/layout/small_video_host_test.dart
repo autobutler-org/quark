@@ -153,6 +153,17 @@ void main() {
     }
   }
 
+  /// Waits for real file work, which a busy machine can make slow, until
+  /// [done]. Gives up after 10 seconds, and the test's own checks then fail.
+  Future<void> waitFor(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 500 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+  }
+
   VideoPlayerController player(WidgetTester tester) =>
       tester.widget<VideoPlayer>(find.byType(VideoPlayer)).controller;
 
@@ -321,8 +332,9 @@ void main() {
             plaintext: Stream.value([1, 2, 3]),
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 100));
       });
+      final page = find.byType(ChatLocalVideoPage);
+      await waitFor(tester, () => page.evaluate().isNotEmpty);
       await run(tester);
       temporary = File.fromUri(Uri.parse(player(tester).dataSource)).parent;
       expect(temporary.existsSync(), isTrue);
@@ -356,6 +368,7 @@ void main() {
       await tap(tester, shrink);
       await tap(tester, key('close'));
       await letGo(tester);
+      await waitFor(tester, () => !temporary.existsSync());
       expect(window, findsNothing);
       expect(platform.created, 1);
       expect(platform.disposed, [1]);
@@ -369,6 +382,7 @@ void main() {
       router.pop();
       await run(tester);
       await letGo(tester);
+      await waitFor(tester, () => !temporary.existsSync());
       expect(platform.disposed, [1]);
       expect(temporary.existsSync(), isFalse);
     });
