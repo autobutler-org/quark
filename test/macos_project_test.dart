@@ -95,4 +95,14 @@ void main() {
     expect(string(mac, reason), contains('voice messages'));
     expect(string(mac, reason), string(ios, reason));
   });
+
+  test('the photo library is explained as on iOS', () {
+    // The Mac app never opens the photo library, but photo_manager links it,
+    // and App Store Connect refuses a build without the reason (ITMS-90683).
+    final mac = read('Info.plist');
+    final ios = File('ios/Runner/Info.plist').readAsStringSync();
+    const reason = 'NSPhotoLibraryUsageDescription';
+    expect(string(mac, reason), isNotEmpty);
+    expect(string(mac, reason), string(ios, reason));
+  });
 }
