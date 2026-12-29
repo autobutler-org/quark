@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/quark_loader.dart';
 import '../theme/quark_theme.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_bar_icon_button.dart';
@@ -19,7 +20,8 @@ import 'quark_bar_icon_button.dart';
 /// [QuarkBarIconButton.tapTargetMargin] of space on either side, so chips and
 /// icon buttons sit the same distance apart in a bar (#2605).
 ///
-/// A null [onPressed] renders it disabled.
+/// A null [onPressed] renders it disabled. [isBusy] swaps the glyph for a
+/// spinner and refuses taps, for an action that is already running.
 ///
 /// On a phone — a viewport narrower than [compactBreakpoint] — a chip gives
 /// its label up to its tooltip and renders as a [QuarkBarIconButton], so a bar
@@ -49,6 +51,7 @@ class QuarkBarChip extends StatelessWidget {
     this.tooltip,
     this.keepLabel = false,
     this.iconColor,
+    this.isBusy = false,
     super.key,
   });
 
@@ -84,6 +87,10 @@ class QuarkBarChip extends StatelessWidget {
   /// label keeps its own color either way, so the chip still reads by word.
   final Color? iconColor;
 
+  /// Whether the action is already running. True shows a spinner in place of
+  /// [icon] and blocks further taps.
+  final bool isBusy;
+
   @override
   Widget build(BuildContext context) {
     if (!keepLabel && MediaQuery.sizeOf(context).width < compactBreakpoint) {
@@ -92,14 +99,17 @@ class QuarkBarChip extends StatelessWidget {
         tooltip: tooltip ?? label,
         onPressed: onPressed,
         onLongPress: onLongPress,
+        isBusy: isBusy,
       );
     }
     final tokens = QuarkTokens.of(context);
     final foreground = active ? tokens.primary : tokens.secondaryForeground;
     final chip = OutlinedButton.icon(
-      onPressed: onPressed,
-      onLongPress: onLongPress,
-      icon: Icon(icon),
+      onPressed: isBusy ? null : onPressed,
+      onLongPress: isBusy ? null : onLongPress,
+      icon: isBusy
+          ? const QuarkLoader(size: QuarkBarIconButton.glyphSize)
+          : Icon(icon),
       label: Text(label),
       style:
           OutlinedButton.styleFrom(

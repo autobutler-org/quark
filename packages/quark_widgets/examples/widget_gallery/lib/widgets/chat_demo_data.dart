@@ -279,3 +279,19 @@ final List<ChatMessageItem> galleryBranchReplies = [
     body: "I'll bring mine.",
   ),
 ];
+
+/// Someone in a voice room who is not talking.
+const galleryRoomListener = ChatRoomPersonItem(id: 'bob', name: 'Bob');
+
+/// A voice room with someone talking and someone who cannot be heard.
+const galleryRoomPeople = [
+  ChatRoomPersonItem(id: 'ada', name: 'Ada', isTalking: true),
+  ChatRoomPersonItem(
+    id: 'sam',
+    name: 'Sam',
+    unplayableReason:
+        "Sam's identity changed. Compare safety numbers to hear them again.",
+  ),
+  galleryRoomListener,
+  ChatRoomPersonItem(id: 'carol', name: 'Carol'),
+];
