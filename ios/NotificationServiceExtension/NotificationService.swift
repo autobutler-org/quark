@@ -3,7 +3,8 @@
 import Foundation
 import UserNotifications
 
-/// Signal-style zero-knowledge iOS Notification Service Extension (#5526).
+/// Signal-style zero-knowledge Notification Service Extension for the iPhone (#5526) and Mac (#5901)
+/// apps: `macos/Runner.xcodeproj` compiles this same file.
 ///
 /// Wakes when an identical static `mutable-content: 1` APNs wake ping arrives
 /// from `cmd/push-relay`, calls `GET /api/v1/push/wake-summary` directly on the

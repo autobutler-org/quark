@@ -9,7 +9,9 @@ Usage: scripts/check-macos-package.bash [--unsigned] FILE.pkg|FILE.dmg
 
 Checks a packaged macOS app: a release build, holding the real tsnetbridge library
 (scripts/check-macos-app.bash), with an intact signature. A .pkg must also be signed for
-the App Store and a .dmg notarized, unless --unsigned.
+the App Store and a .dmg notarized, unless --unsigned. An app signed for push must hold
+the notification extension, signed for the keychain group the two share, and an app that is
+not must not hold it.
 
 Exits 0 when clean, 1 naming the problem otherwise.
 USAGE
@@ -61,6 +63,19 @@ fi
 # A debug Flutter build runs from a kernel blob, and starts only from Flutter's own tools.
 if [[ -n "$(find "${app}" -name kernel_blob.bin -print -quit)" ]]; then
     die "${file} holds a debug build. Unset FLUTTER_BUILD_MODE and build it again."
+fi
+entitlements() { codesign -d --entitlements - --xml "$1" 2>/dev/null || true; }
+extension="${app}/Contents/PlugIns/NotificationServiceExtension.appex"
+if [[ "$(entitlements "${app}")" == *com.apple.developer.aps-environment* ]]; then
+    [[ -d "${extension}" ]] || die "the app in ${file} is signed for push but holds no notification extension."
+    [[ -f "${extension}/Contents/embedded.provisionprofile" ]] \
+        || die "the notification extension in ${file} has no provisioning profile."
+    for code in "${app}" "${extension}"; do
+        [[ "$(entitlements "${code}")" == *org.autobutler.quark.push* ]] \
+            || die "$(basename "${code}") in ${file} is not signed for the keychain group the app and its extension share."
+    done
+elif [[ -d "${extension}" ]]; then
+    die "${file} holds the notification extension, but its app is not signed for push."
 fi
 codesign --verify --deep --strict "${app}" || die "the app's signature in ${file} is broken."
 echo "macOS package check: ${file} is OK"

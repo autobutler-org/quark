@@ -50,7 +50,7 @@ void main() {
       );
 
       expect(
-        find.textContaining('a closed app gets none'),
+        find.textContaining('only Quark from the App Store'),
         defaultTargetPlatform == TargetPlatform.macOS
             ? findsOneWidget
             : findsNothing,

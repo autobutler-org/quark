@@ -1744,7 +1744,9 @@ Android phone that has not yet allowed Quark to show alerts.
 - **Not now** in step 1 is remembered on that phone; **Allow alerts on this device** in the same settings section asks
   again. When the phone refuses, the section says to allow notifications in the phone's settings.
 - The Mac app alerts the same way (#5901): with Quark open but behind another window, a message in any channel alerts, and
-  clicking the alert brings Quark to the front on that conversation.
+  clicking the alert brings Quark to the front on that conversation. Installed from the App Store, it also alerts after
+  Quark is quit: clicking that alert starts Quark on the conversation. Muted, **Mentions only**, Do Not Disturb and quiet
+  hours hold there as on an iPhone, and signing out ends it.
 - The web, Linux and Windows apps show no alerts, and leave out both the settings section and the menu item.
 - Keys: `chat_alerts_ask_confirm`, `chat_alerts_ask_cancel`, `chat_channel_alerts_all`,
   `chat_channel_alerts_mentions`, `chat_channel_alerts_muted`, `settings_chat_do_not_disturb`,

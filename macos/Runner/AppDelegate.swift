@@ -21,6 +21,14 @@ class AppDelegate: FlutterAppDelegate {
     }
   }
 
+  /// Apple's answer to `PushChannel` asking for this Mac's device token.
+  override func application(
+    _ application: NSApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+  ) {
+    (mainFlutterWindow as? MainFlutterWindow)?.push?.didRegister(deviceToken: deviceToken)
+  }
+
   /// Closing the window asks the app to end instead, and the window goes when the app says so.
   func closeWindow() {
     isWindowAsking = true

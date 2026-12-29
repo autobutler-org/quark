@@ -43,13 +43,16 @@ class ChatAlertsSetting extends StatelessWidget {
   });
 
   /// What the section says chat alerts are. A push wakes a closed app on iOS,
-  /// Android checks now and then, and a closed Mac app gets none.
+  /// Android checks now and then, and on a Mac only the App Store's app
+  /// is woken.
   static String get note => switch (defaultTargetPlatform) {
     TargetPlatform.iOS =>
       'Arrive even when Quark is closed; show channel name only.',
     TargetPlatform.android =>
       'Can be late while Quark is closed; show channel name only.',
-    _ => 'Only while Quark is open; show channel name only.',
+    _ =>
+      'When Quark is closed, only the App Store version alerts; show channel '
+          'name only.',
   };
 
   /// Whether every chat alert is stopped.

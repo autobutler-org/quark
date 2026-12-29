@@ -47,7 +47,7 @@ void main() {
         find.textContaining(switch (defaultTargetPlatform) {
           TargetPlatform.iOS => 'Arrive even when Quark is closed',
           TargetPlatform.android => 'Can be late while Quark is closed',
-          _ => 'Only while Quark is open',
+          _ => 'only the App Store version alerts',
         }),
         findsOneWidget,
       );

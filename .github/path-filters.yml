@@ -114,6 +114,8 @@ ios:
 macos:
   - *flutter
   - macos/**
+  # The Mac app compiles the iPhone app's notification extension.
+  - ios/NotificationServiceExtension/**
   # setup-go in build-macos reads the Go version from go.mod.
   - go.mod
   # build/frontend/macos ends with this check.

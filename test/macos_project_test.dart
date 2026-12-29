@@ -105,4 +105,57 @@ void main() {
     expect(string(mac, reason), isNotEmpty);
     expect(string(mac, reason), string(ios, reason));
   });
+
+  group('chat alerts while Quark is closed (#5901)', () {
+    final project = File(
+      'macos/Runner.xcodeproj/project.pbxproj',
+    ).readAsStringSync();
+
+    test('the app embeds the iPhone app\'s notification extension', () {
+      for (final file in ['NotificationService', 'WakeFetchClient']) {
+        expect(
+          project,
+          contains('path = ../ios/NotificationServiceExtension/$file.swift;'),
+        );
+      }
+      final target = RegExp(
+        r'/\* Runner \*/ = \{\n[^}]*?isa = PBXNativeTarget;.*?productType',
+        dotAll: true,
+      ).firstMatch(project)![0]!;
+      final embed = target.indexOf('Embed Foundation Extensions');
+      expect(embed, isNonNegative);
+      // The script seals Flutter's frameworks into the app, so it goes last.
+      expect(embed, lessThan(target.indexOf('ShellScript')));
+    });
+
+    test('the extension is sandboxed, or macOS will not run it', () {
+      expect(
+        enabled(
+          File(
+            'macos/NotificationServiceExtension/NotificationServiceExtension.entitlements',
+          ).readAsStringSync(),
+        ),
+        {'com.apple.security.app-sandbox', 'com.apple.security.network.client'},
+      );
+    });
+
+    test('only the App Store package is signed for push', () {
+      // Claimed without a provisioning profile, either of these keeps the app
+      // from starting, so scripts/macos-package.bash adds them.
+      for (final file in [
+        'Runner/Release',
+        'Runner/DebugProfile',
+        'NotificationServiceExtension/NotificationServiceExtension',
+      ]) {
+        final entitlements = File(
+          'macos/$file.entitlements',
+        ).readAsStringSync();
+        expect(
+          entitlements,
+          isNot(contains('<key>com.apple.developer.aps-environment')),
+        );
+        expect(entitlements, isNot(contains('<key>keychain-access-groups')));
+      }
+    });
+  });
 }

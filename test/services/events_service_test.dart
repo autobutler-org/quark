@@ -172,6 +172,17 @@ void main() {
         Uri.parse('wss://quark.local$apiBasePath/events?token=a-token'),
       );
     });
+
+    test('a Mac that takes pushes says which it is', () {
+      expect(
+        EventsService.eventsUri(
+          Uri.parse('https://quark.local'),
+          token: 'a-token',
+          pushDevice: 'mac-1',
+        ).queryParameters,
+        {'token': 'a-token', 'pushDevice': 'mac-1'},
+      );
+    });
   });
 
   group('listingChanges', () {

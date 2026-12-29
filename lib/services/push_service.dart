@@ -19,7 +19,7 @@ class PushRegistration {
   /// Stable device identifier registered with the Quark.
   final String deviceId;
 
-  /// Registered push platform (`ios`).
+  /// Registered push platform (`ios` or `macos`).
   final String platform;
 
   /// Narrow read-only secret accepted solely by `GET /api/v1/push/wake-summary`.
@@ -42,14 +42,14 @@ class PushStatus {
   final int registeredDevices;
 }
 
-/// Calls `/api/v1/push/*` for zero-knowledge iOS APNs wake token registration
+/// Calls `/api/v1/push/*` for zero-knowledge APNs wake token registration
 /// (#5523, #5526).
 class PushService with AuthenticatedService {
   static final PushService _instance = PushService._();
   PushService._();
   static PushService get instance => _instance;
 
-  /// Registers or refreshes this device's iOS APNs token and returns a fresh
+  /// Registers or refreshes this iPhone's or Mac's APNs token and returns a fresh
   /// narrow [PushRegistration.wakeToken] for the `NotificationServiceExtension`.
   ///
   /// api: PUT /api/v1/push/tokens
@@ -58,12 +58,15 @@ class PushService with AuthenticatedService {
     required String token,
     bool sandbox = false,
   }) async {
+    final platform = defaultTargetPlatform == TargetPlatform.macOS
+        ? 'macos'
+        : 'ios';
     final response = await instance.authenticatedPut(
       apiBaseUri.resolve('$apiBasePath/push/tokens'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'deviceId': deviceId,
-        'platform': 'ios',
+        'platform': platform,
         'token': token,
         'sandbox': sandbox,
       }),
@@ -81,7 +84,7 @@ class PushService with AuthenticatedService {
     }
     return PushRegistration(
       deviceId: decoded['deviceId'] as String? ?? deviceId,
-      platform: decoded['platform'] as String? ?? 'ios',
+      platform: decoded['platform'] as String? ?? platform,
       wakeToken: wakeToken,
     );
   }

@@ -1,20 +1,23 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Platform bridge for iOS APNs device token registration and isolated wake
-/// context storage (`PushBridge` in `AppDelegate.swift`, #5526).
+/// Platform bridge for APNs device token registration and isolated wake
+/// context storage, on iOS (`PushBridge` in `ios/Runner/AppDelegate.swift`,
+/// #5526) and macOS (`macos/Runner/PushChannel.swift`, #5901).
 ///
-/// Off iOS, [isAvailable] is false and every call is a no-op.
+/// Everywhere else [isAvailable] is false and the calls do nothing.
 abstract class PushBridge {
-  /// True on iOS only; Android stays zero-Google (#1602).
-  bool get isAvailable;
+  /// Whether this app can be woken by a push: on iOS always, and on a Mac only
+  /// the App Store's build, since the disk image for testers is not signed for
+  /// it. Android stays zero-Google (#1602).
+  Future<bool> isAvailable();
 
-  /// Listens for APNs device token callbacks from iOS.
+  /// Listens for APNs device token callbacks from the system.
   void listen({
     required Future<void> Function(String token, bool sandbox) onToken,
   });
 
-  /// Requests APNs remote notification registration from iOS.
+  /// Requests APNs remote notification registration from the system.
   Future<void> registerForRemoteNotifications();
 
   /// Stores the minimal context (`baseUrl`, `wakeToken`, optional
@@ -40,15 +43,23 @@ class PushChannel implements PushBridge {
 
   final MethodChannel _channel;
 
+  static bool get _hasChannel =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
   @override
-  bool get isAvailable =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  Future<bool> isAvailable() async {
+    if (!_hasChannel) return false;
+    if (defaultTargetPlatform == TargetPlatform.iOS) return true;
+    return await _invoke<bool>('isAvailable') ?? false;
+  }
 
   @override
   void listen({
     required Future<void> Function(String token, bool sandbox) onToken,
   }) {
-    if (!isAvailable) return;
+    if (!_hasChannel) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onToken') {
         final args = call.arguments;
@@ -67,7 +78,7 @@ class PushChannel implements PushBridge {
 
   @override
   Future<void> registerForRemoteNotifications() async {
-    if (!isAvailable) return;
+    if (!_hasChannel) return;
     await _invoke<void>('registerForRemoteNotifications');
   }
 
@@ -77,7 +88,7 @@ class PushChannel implements PushBridge {
     required String wakeToken,
     String? pinnedCertSha256,
   }) async {
-    if (!isAvailable) return;
+    if (!_hasChannel) return;
     await _invoke<void>('saveWakeContext', {
       'baseUrl': baseUrl,
       'wakeToken': wakeToken,
@@ -88,7 +99,7 @@ class PushChannel implements PushBridge {
 
   @override
   Future<void> clearWakeContext() async {
-    if (!isAvailable) return;
+    if (!_hasChannel) return;
     await _invoke<void>('clearWakeContext');
   }
 
@@ -98,7 +109,7 @@ class PushChannel implements PushBridge {
     } on PlatformException catch (e) {
       debugPrint('[push_channel.dart] $method failed: $e');
     } on MissingPluginException {
-      // Host without native iOS push channel.
+      // Host without the native push channel.
     }
     return null;
   }

@@ -8,8 +8,8 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 ///
 /// It says what a closed app gets, which differs by device: a push wakes an
 /// iPhone (#5526), while Android checks about every 15 minutes (#5524) unless
-/// Instant chat alerts are on (#5525), and a closed Mac app gets none
-/// (#5901).
+/// Instant chat alerts are on (#5525), and a push wakes only
+/// the App Store's Mac app (#5901).
 ///
 /// It asks only when [alerts] says so: on a phone that does not allow the
 /// app's alerts yet and was never asked about chat's. The chat page asks when
@@ -27,7 +27,8 @@ Future<void> askForChatAlerts(
     TargetPlatform.android =>
       '. While the app is closed, alerts can be 15 minutes late or more. To '
           'get them right away, turn on Instant chat alerts in Settings.',
-    _ => '. Alerts arrive only while the app is open: a closed app gets none.',
+    _ =>
+      '. While the app is closed, only Quark from the App Store can alert you.',
   };
   final allow = await confirmAction(
     context,

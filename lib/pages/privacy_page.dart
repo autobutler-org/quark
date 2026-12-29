@@ -499,16 +499,18 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'your Quark never contact linked sites.',
                             ),
                             PrivacyTopic(
-                              title: 'Chat alerts on iPhone',
+                              title: 'Chat alerts on iPhone and Mac',
                               body:
                                   'Apple requires its push service to wake a '
-                                  'closed app. Once you allow notifications, '
-                                  'your Quark stores a push token that Apple '
-                                  'issues for the app on your phone. When a '
+                                  'closed app. Once you allow notifications in '
+                                  'the iPhone app, or in the Mac app from the '
+                                  'App Store, your Quark stores a push token '
+                                  'that Apple issues for the app on that '
+                                  'device. When a '
                                   'chat message arrives, your Quark sends that '
                                   'token to a relay AutoButler runs '
                                   '(quark.push.autobutler.org), which asks '
-                                  'Apple to wake the phone.\n\n'
+                                  'Apple to wake the device.\n\n'
                                   'Every push says only "New activity". Neither '
                                   'the relay nor Apple receives the message, '
                                   'the channel, the sender, or your account. '
@@ -518,13 +520,14 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'hashed copies in memory, never on disk, to '
                                   'limit how often it is called. Apple can see '
                                   'the token, the time, and that the push is '
-                                  'for Quark. Your phone then asks your Quark '
+                                  'for Quark. Your device then asks your Quark '
                                   'directly which channel or person to '
                                   'name.\n\n'
                                   'Turning on chat\'s Do Not Disturb stops '
                                   'these pushes, and signing out deletes the '
-                                  'token from your Quark. Android phones use no '
-                                  'push service.',
+                                  'token from your Quark. Android phones, and '
+                                  'the Mac app downloaded outside the App '
+                                  'Store, use no push service.',
                             ),
                             PrivacyTopic(
                               title: 'Photo map tiles & offline map packs',

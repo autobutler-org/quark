@@ -170,17 +170,40 @@ class EventsService {
   /// Unlike an HTTP request, a socket address is not resolved by the browser,
   /// so `/` alone would become `ws://api/v1/events` (#4521).
   ///
+  /// [pushDevice] tells the Quark which push device this socket belongs to
+  /// (see [EventsService.pushDevice]).
+  ///
   /// api: GET /api/v1/events
   @visibleForTesting
-  static Uri eventsUri(Uri base, {String? token, Uri? page}) {
+  static Uri eventsUri(
+    Uri base, {
+    String? token,
+    String? pushDevice,
+    Uri? page,
+  }) {
     final origin = base.hasAuthority
         ? base
         : (page ?? Uri.base).resolveUri(base);
     final httpUri = origin.resolve('$apiBasePath/events');
     return httpUri.replace(
       scheme: httpUri.scheme == 'https' ? 'wss' : 'ws',
-      queryParameters: token == null ? null : {'token': token},
+      queryParameters: token == null && pushDevice == null
+          ? null
+          : {'token': ?token, 'pushDevice': ?pushDevice},
     );
+  }
+
+  String? _pushDevice;
+
+  /// The id this Mac takes pushes under, or null when it takes none.
+  ///
+  /// The Quark sends no push to a Mac whose socket names it: the app is open
+  /// and shows its own alert (#5901). Setting it reconnects an open socket.
+  String? get pushDevice => _pushDevice;
+  set pushDevice(String? id) {
+    if (id == _pushDevice) return;
+    _pushDevice = id;
+    if (_channel != null) _onTokenChanged();
   }
 
   WebSocketChannel? _channel;
@@ -290,7 +313,11 @@ class EventsService {
 
     final token = AppSettings.instance.bearerToken;
     try {
-      final wsUri = eventsUri(apiBaseUri, token: token);
+      final wsUri = eventsUri(
+        apiBaseUri,
+        token: token,
+        pushDevice: _pushDevice,
+      );
       // connectLocalTrustWs is resolved at compile time:
       //   - dart.library.io  → ws_connect_io.dart  (native: trusts local self-signed certs)
       //   - otherwise        → ws_connect_stub.dart (web: browser handles cert trust)

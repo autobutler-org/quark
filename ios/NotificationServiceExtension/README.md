@@ -24,6 +24,9 @@ iOS `NotificationServiceExtension` (`org.autobutler.quark.NotificationServiceExt
 
 ## How it is built
 
+The Mac app compiles these sources too, with entitlements of its own
+([Push notifications](../../docs/architecture/push-notifications.md#on-a-mac)). The rest of this section is the iPhone's.
+
 `NotificationServiceExtension` is a target of `ios/Runner.xcodeproj`. Runner depends on it and copies it into the app in
 **Embed Foundation Extensions**, which has to stay above Flutter's **Thin Binary** phase or Xcode reports a dependency
 cycle. `test/ios_project_test.dart` checks that and the settings below.
