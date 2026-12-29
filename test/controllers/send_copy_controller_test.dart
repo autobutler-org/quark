@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/send_copy_controller.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/services/file_clipboard.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/browser_sending.dart';
@@ -18,8 +19,11 @@ void main() {
     shared = [];
     downloads = [];
     downloadCopyToSend =
-        (path, {serial, required fileName, abortTrigger, onProgress}) {
-          final download = _Download('$serial:$path:$fileName', onProgress!);
+        (path, {serial, required fileName, format, abortTrigger, onProgress}) {
+          final download = _Download(
+            '$serial:$path:$fileName${format == null ? '' : ':${format.name}'}',
+            onProgress!,
+          );
           downloads.add(download);
           abortTrigger!.then((_) => download.fail(Exception('aborted')));
           return download.done.future;
@@ -32,7 +36,7 @@ void main() {
   tearDown(() {
     downloadCopyToSend = FilesService.downloadForSending;
     shareThroughSystem = SharePlus.instance.share;
-    saveCopyToSend = FilesService.saveFile;
+    saveCopyToSend = FilesService.saveCopy;
     copyToSend = copyFileToClipboard;
     browserSending = null;
   });
@@ -187,11 +191,75 @@ void main() {
     expect(shared, isEmpty);
   });
 
+  group('a Quark file goes out as one anyone can open', () {
+    SendCopyController quarkFile(String name) =>
+        SendCopyController(path: name, serial: null, name: name);
+
+    for (final (name, format, sent) in [
+      ('Trip.v2.qdoc', CopyFormat.pdf, 'Trip.v2.pdf'),
+      ('Budget.qsheet', CopyFormat.excel, 'Budget.xlsx'),
+      ('Talk.qslide', CopyFormat.powerPoint, 'Talk.pptx'),
+    ]) {
+      test('$name as $sent', () async {
+        final send = quarkFile(name);
+        expect(send.format, format);
+        final result = send.send(origin);
+        await pumpEventQueue();
+        expect(downloads.single.asked, 'null:$name:$sent:${format.name}');
+        downloads.single.finish();
+        expect(await result, isNull);
+        expect(shared.single.files!.single.path, isNotEmpty);
+      });
+    }
+
+    test('an ordinary file goes out as it is', () {
+      expect(controller().formats, isEmpty);
+      expect(controller().format, isNull);
+      expect(controller().name, 'a.heic');
+    });
+
+    test('a PDF is not built until it is sent', () async {
+      await quarkFile('Trip.qdoc').prepare();
+      expect(downloads, isEmpty);
+    });
+
+    test('picking another format fetches that one instead', () async {
+      final send = quarkFile('Budget.qsheet');
+      unawaited(send.prepare());
+      downloads.single.finish();
+      await pumpEventQueue();
+      send.setFormat(CopyFormat.quark);
+      await pumpEventQueue();
+      expect(downloads.single.deleted, isTrue);
+      expect(send.name, 'Budget.qsheet');
+      final result = send.send(origin);
+      await pumpEventQueue();
+      expect(downloads.last.asked, 'null:Budget.qsheet:Budget.qsheet:quark');
+      downloads.last.finish();
+      expect(await result, isNull);
+      expect(shared, hasLength(1));
+    });
+
+    test('a fetch of the format before is dropped when it lands', () async {
+      final send = quarkFile('Budget.qsheet');
+      unawaited(send.prepare());
+      final stale = downloads.single;
+      send.setFormat(CopyFormat.quark);
+      if (!stale.done.isCompleted) stale.finish();
+      await pumpEventQueue();
+      final result = send.send(origin);
+      await pumpEventQueue();
+      expect(downloads, hasLength(2));
+      downloads.last.finish();
+      expect(await result, isNull);
+    });
+  });
+
   group('without a share menu', () {
     late List<String> saved;
     setUp(() {
       saved = [];
-      saveCopyToSend = (path, {serial, fileName}) async {
+      saveCopyToSend = (path, {serial, required fileName, format}) async {
         saved.add('$serial:$path:$fileName');
         return (savedAt: 'x', locationKept: false);
       };
@@ -254,7 +322,8 @@ void main() {
     });
 
     test('a save that was called off claims nothing', () async {
-      saveCopyToSend = (path, {serial, fileName}) async => null;
+      saveCopyToSend = (path, {serial, required fileName, format}) async =>
+          null;
       final send = saving();
       expect(await send.send(origin), isNull);
       expect(send.outcome, isNull);

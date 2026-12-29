@@ -712,7 +712,14 @@ void main() {
       downloads = [];
       shared = [];
       downloadCopyToSend =
-          (path, {serial, required fileName, abortTrigger, onProgress}) async {
+          (
+            path, {
+            serial,
+            required fileName,
+            format,
+            abortTrigger,
+            onProgress,
+          }) async {
             if (failure != null) throw failure;
             downloads.add('$serial:$path:$fileName');
             return SendableCopy(
@@ -736,18 +743,18 @@ void main() {
       fakeSend();
       browserSending = _Browser()..canShareFiles = false;
       final saved = <String?>[];
-      saveCopyToSend = (path, {serial, fileName}) async {
+      saveCopyToSend = (path, {serial, required fileName, format}) async {
         saved.add(fileName);
         return (savedAt: 'x', locationKept: false);
       };
       addTearDown(() {
         browserSending = null;
-        saveCopyToSend = FilesService.saveFile;
+        saveCopyToSend = FilesService.saveCopy;
       });
       await openSheet(tester, relPath: 'talks/Family.qslide');
       expect(find.text('Save a copy to send'), findsOneWidget);
       await tapKey(tester, 'share_send_copy');
-      expect(saved, ['Family.qslide']);
+      expect(saved, ['Family.pptx']);
       expect(shared, isEmpty);
       expect(find.textContaining('Saved to this device.'), findsOneWidget);
     });
@@ -772,7 +779,7 @@ void main() {
       await openSheet(tester, relPath: 'talks/Family.qslide');
       await tester.tap(find.text('Copy it to send'));
       await tester.pumpAndSettle();
-      expect(calls, [('copyFile', '/tmp/x/Family.qslide')]);
+      expect(calls, [('copyFile', '/tmp/x/Family.pptx')]);
       expect(shared, isEmpty);
       expect(find.textContaining('Copied.'), findsOneWidget);
       debugDefaultTargetPlatformOverride = null;
@@ -801,7 +808,29 @@ void main() {
 
       await tapKey(tester, 'share_send_copy');
 
-      expect(downloads, ['ssd1:talks/Family.qslide:Family.qslide']);
+      expect(downloads, ['ssd1:talks/Family.qslide:Family.pptx']);
+    });
+
+    testWidgets('a chip says and changes what a document goes out as', (
+      tester,
+    ) async {
+      fakeSend();
+      await openSheet(tester, relPath: 'notes/Family.qdoc');
+      expect(find.text('As PDF'), findsOneWidget);
+
+      await tapKey(tester, 'share_send_format');
+      expect(find.textContaining('qdoc'), findsNothing);
+      await tapKey(tester, 'share_send_format_option_quark');
+      expect(find.text('As Quark file'), findsOneWidget);
+      await tapKey(tester, 'share_send_copy');
+
+      expect(downloads, ['ssd1:notes/Family.qdoc:Family.qdoc']);
+    });
+
+    testWidgets('an ordinary file has nothing to choose', (tester) async {
+      fakeSend();
+      await openSheet(tester, relPath: 'Family.pdf');
+      expect(find.byKey(const ValueKey('share_send_format')), findsNothing);
     });
 
     testWidgets('a folder goes out as a zip', (tester) async {
@@ -890,7 +919,14 @@ void main() {
       fakeSend();
       late void Function(int, int?) report;
       downloadCopyToSend =
-          (path, {serial, required fileName, abortTrigger, onProgress}) async {
+          (
+            path, {
+            serial,
+            required fileName,
+            format,
+            abortTrigger,
+            onProgress,
+          }) async {
             report = onProgress!;
             onProgress(0, 1 << 30);
             await abortTrigger;

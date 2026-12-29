@@ -1714,6 +1714,9 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - The other app gets the video itself, under its own name, and not a link. The person receiving it needs no Quark.
 - The folder goes out as `<name>.zip`.
 - Someone who can only view the item can send it too, since they can already download it.
+- A Quark document goes out as a PDF, a spreadsheet as an Excel file and a presentation as a PowerPoint file, since
+  nothing but Quark opens the files it stores. A small **As PDF** chip under the button says which, and changes it to
+  "Quark file, to open in another Quark". Every other file goes out as it is, with no chip.
 - For a file of 10 MiB or less, the system share menu opens right away: the app fetches the file when the sheet opens.
 - A bigger file shows how far along it is on the button ("Getting it ready… 42%"), with **Cancel** beside it. Cancel
   stops the download, leaves nothing on the device, and puts the button back.

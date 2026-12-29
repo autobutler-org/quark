@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/services/file_clipboard.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/browser_sending.dart';
@@ -12,6 +13,7 @@ Future<SendableCopy> Function(
   String path, {
   String? serial,
   required String fileName,
+  CopyFormat? format,
   Future<void>? abortTrigger,
   void Function(int received, int? total)? onProgress,
 })
@@ -30,8 +32,13 @@ Future<bool> Function(String path) copyToSend = copyFileToClipboard;
 /// What [SendCopyController] saves with where there is no share menu. A test
 /// swaps it.
 @visibleForTesting
-Future<SavedDownload?> Function(String path, {String? serial, String? fileName})
-saveCopyToSend = FilesService.saveFile;
+Future<SavedDownload?> Function(
+  String path, {
+  String? serial,
+  required String fileName,
+  CopyFormat? format,
+})
+saveCopyToSend = FilesService.saveCopy;
 
 /// How a device gets a file to another app.
 enum SendRoute {
@@ -79,14 +86,17 @@ enum SendOutcome {
 /// handed over is deleted with the controller.
 class SendCopyController extends ChangeNotifier {
   /// Creates a controller for the file at [path] on the device [serial],
-  /// which goes out as [name].
+  /// which goes out under its [name], in the first of its [formats].
   SendCopyController({
     required this.path,
     required this.serial,
-    required this.name,
+    required String name,
     this.confirmKeepLocation,
     this.route = SendRoute.shareMenu,
-  });
+  }) : _name = name,
+       formats = CopyFormat.forSending(name) {
+    _format = formats.firstOrNull;
+  }
 
   /// The most a browser is asked to hold: past it the file is saved, which
   /// streams.
@@ -102,8 +112,32 @@ class SendCopyController extends ChangeNotifier {
   /// The device it is on, or null for the internal drive.
   final String? serial;
 
+  final String _name;
+
+  /// What the file can go out as, the best choice first. Empty when it goes
+  /// out as it is.
+  final List<CopyFormat> formats;
+
+  /// What it goes out as, or null with no [formats].
+  CopyFormat? get format => _format;
+  CopyFormat? _format;
+
+  /// Sends it as [format] from now on. Ignored while [isSending].
+  void setFormat(CopyFormat format) {
+    if (_sending || format == _format) return;
+    _format = format;
+    _outcome = null;
+    _abort?.complete();
+    _abort = null;
+    _fetch = null;
+    if (!_handedOver) unawaited(_copy?.delete());
+    _copy = null;
+    _handedOver = false;
+    _notify();
+  }
+
   /// The name the other app gets.
-  final String name;
+  String get name => _format?.nameFor(_name) ?? _name;
 
   /// Asked before a photo goes out that kept its location although the
   /// account asked for it to be removed. False sends nothing. Null sends it.
@@ -140,9 +174,10 @@ class SendCopyController extends ChangeNotifier {
   bool get canCancel => _sending && _abort != null;
 
   /// Fetches the file ahead of [send] when it is no bigger than
-  /// [prepareLimit]. A failure is left for [send] to run into.
+  /// [prepareLimit]. A failure is left for [send] to run into. A PDF waits
+  /// for [send], since building one keeps this device busy.
   Future<void> prepare() async {
-    if (route == SendRoute.save) return;
+    if (route == SendRoute.save || _format == CopyFormat.pdf) return;
     try {
       await (_fetch ??= _start());
     } catch (_) {
@@ -237,7 +272,12 @@ class SendCopyController extends ChangeNotifier {
   }
 
   Future<void> _saveInstead() async {
-    final saved = await saveCopyToSend(path, serial: serial, fileName: name);
+    final saved = await saveCopyToSend(
+      path,
+      serial: serial,
+      fileName: name,
+      format: _format,
+    );
     if (saved != null) _outcome = SendOutcome.saved;
   }
 
@@ -254,6 +294,7 @@ class SendCopyController extends ChangeNotifier {
   /// [prepareLimit] and nobody asked for it yet, or over [browserLimit].
   Future<SendableCopy?> _start() async {
     final abort = _abort = Completer<void>();
+    final format = _format;
     var tooBig = false;
     _received = 0;
     _total = null;
@@ -262,6 +303,7 @@ class SendCopyController extends ChangeNotifier {
         path,
         serial: serial,
         fileName: name,
+        format: format,
         abortTrigger: abort.future,
         onProgress: (received, total) {
           if (abort.isCompleted) return;
@@ -282,7 +324,8 @@ class SendCopyController extends ChangeNotifier {
           }
         },
       );
-      if (_disposed) {
+      // The sheet closed, or another format was picked.
+      if (_disposed || format != _format) {
         await copy.delete();
         return null;
       }

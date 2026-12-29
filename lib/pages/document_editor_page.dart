@@ -7,7 +7,6 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:flutter_quill_to_pdf/flutter_quill_to_pdf.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
 import 'package:quark/controllers/document_draft_controller.dart';
@@ -19,6 +18,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_save_scheduler.dart';
 import 'package:quark/utils/document_markdown_shortcuts.dart';
+import 'package:quark/utils/document_pdf.dart';
 import 'package:quark/utils/editor_focus_restore.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -292,7 +292,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     try {
       final bytes = await _download();
       if (gone()) return;
-      _show(_documentFrom(bytes));
+      _show(documentFromBytes(bytes));
       _saves.opened(bytes);
       final draft = await session.pending(bytes);
       if (gone()) return;
@@ -315,13 +315,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         serial: _drafts.serial,
       ) ??
       Uint8List(0);
-
-  Document _documentFrom(Uint8List bytes) {
-    if (bytes.isEmpty) return Document();
-    final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>?;
-    final ops = json?['ops'];
-    return ops is List ? Document.fromJson(ops) : Document();
-  }
 
   /// Puts [document] in the editor and follows its edits.
   void _show(Document document) {
@@ -348,7 +341,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     if (restore == null || !mounted || !identical(session, _drafts)) return;
     if (!restore) return session.discard();
     try {
-      final document = _documentFrom(draft.bytes);
+      final document = documentFromBytes(draft.bytes);
       _isReadOnly = false;
       _show(document);
       session.restored(draft);
@@ -492,7 +485,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     try {
       final bytes = await _download();
       if (!mounted || !identical(session, _drafts)) return;
-      _show(_documentFrom(bytes));
+      _show(documentFromBytes(bytes));
       _saves.adopt(bytes);
     } catch (e) {
       if (!mounted || !identical(session, _drafts)) return;
@@ -585,23 +578,11 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
   }
 
-  Future<Uint8List?> _buildPdfBytes() async {
-    final converter = PDFConverter(
-      document: _controller.document.toDelta(),
-      pageFormat: PDFPageFormat.a4,
-      fallbacks: const [],
-      // ignore: experimental_member_use
-      isWeb: kIsWeb,
-    );
-    final doc = await converter.createDocument();
-    return doc?.save();
-  }
-
   Future<void> _exportPdf() async {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await _buildPdfBytes();
+      final bytes = await documentPdf(_controller.document);
       if (!mounted) return;
       if (bytes == null) {
         showMessage(context, Errors.couldNot('export the document'));
@@ -620,7 +601,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await _buildPdfBytes();
+      final bytes = await documentPdf(_controller.document);
       if (!mounted) return;
       if (bytes == null) {
         showMessage(context, Errors.couldNot('print the document'));

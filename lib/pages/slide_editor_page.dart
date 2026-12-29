@@ -258,12 +258,18 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
     if (path != null) await _controller.insertImageFromQuark(path);
   }
 
-  Future<void> _share() => showShareSheet(
-    context,
-    deviceSerial: widget.deviceSerial,
-    relPath: widget.filePath,
-    name: fileNameWithoutExtension(widget.filePath, SlidesService.extension),
-  );
+  /// Opens the share sheet. A copy sent from it is made from the presentation
+  /// as saved, so unsaved edits are saved first.
+  Future<void> _share() async {
+    await _controller.save();
+    if (!mounted) return;
+    await showShareSheet(
+      context,
+      deviceSerial: widget.deviceSerial,
+      relPath: widget.filePath,
+      name: fileNameWithoutExtension(widget.filePath, SlidesService.extension),
+    );
+  }
 
   /// Saves unsaved edits, then opens the file's version history; a restore
   /// in it reloads the presentation on the slide it was showing.
