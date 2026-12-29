@@ -17,7 +17,8 @@ const _messageDuration = Duration(seconds: 8);
 /// ([CopyFormat.forDownload]). The message afterward names it, with a
 /// **Change** that saves again in another and remembers it. A save that fails
 /// offers **Change** too: another format may work, as when the Quark is too
-/// old to write this one. Canceling the save dialog says nothing.
+/// old to write this one. A PDF that could not show every character says so
+/// (#5886). Canceling the save dialog says nothing.
 ///
 /// [beforeSaving] runs ahead of each save, for an editor to store what is on
 /// screen; the save stops when it returns false, having said why itself.
@@ -57,6 +58,8 @@ Future<void> downloadCopy(
     String message;
     try {
       if (!(await beforeSaving?.call() ?? true)) return;
+      final showsAll =
+          format != CopyFormat.pdf || await _pdfShowsAll(path, serial);
       final saved = await saveDownloadedCopy(
         path,
         serial: serial,
@@ -64,7 +67,9 @@ Future<void> downloadCopy(
         format: format,
       );
       if (saved == null) return;
-      message = format.savedMessage;
+      message = showsAll
+          ? format.savedMessage
+          : '${format.savedMessage}, but some characters won’t show in it';
     } catch (e) {
       message = Errors.message(e, 'download the file');
     }
@@ -82,6 +87,22 @@ Future<void> downloadCopy(
   final format = AppSettings.instance.downloadFormatFor(name);
   if (format != null) await save(format);
 }
+
+/// Whether a PDF of the document at [path] shows all of it. True when that
+/// could not be checked: the save says what is wrong.
+Future<bool> _pdfShowsAll(String path, String? serial) async {
+  try {
+    return await downloadedPdfShowsAll(path, serial: serial);
+  } catch (_) {
+    return true;
+  }
+}
+
+/// What [downloadCopy] checks a document with before saving it as a PDF. A
+/// test swaps it.
+@visibleForTesting
+Future<bool> Function(String path, {String? serial}) downloadedPdfShowsAll =
+    FilesService.pdfShowsAll;
 
 /// What [downloadCopy] saves with. A test, which has no save dialog, swaps it.
 @visibleForTesting

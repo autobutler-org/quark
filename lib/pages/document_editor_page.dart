@@ -607,11 +607,19 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await documentPdf(_controller.document);
+      final document = _controller.document;
+      final showsAll = await pdfShowsAllOf(document);
+      final bytes = await documentPdf(document);
       if (!mounted) return;
       if (bytes == null) {
         showMessage(context, Errors.couldNot('print the document'));
         return;
+      }
+      if (!showsAll) {
+        showMessage(
+          context,
+          'Some characters won’t print. Download it as Word to print them.',
+        );
       }
       await Printing.layoutPdf(onLayout: (_) => bytes);
     } catch (e) {

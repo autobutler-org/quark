@@ -1392,6 +1392,14 @@ class FilesService with AuthenticatedService {
   static String _exportEndpoint(CopyFormat format) =>
       '$apiBasePath/files/export/${format.extension!.substring(1)}';
 
+  /// Whether the document at [filePath] keeps every character as a PDF.
+  ///
+  /// api: none
+  static Future<bool> pdfShowsAll(String filePath, {String? serial}) async {
+    final bytes = await downloadFileBytes(filePath, serial: serial);
+    return pdfShowsAllOf(documentFromBytes(bytes ?? Uint8List(0)));
+  }
+
   /// The document at [filePath] as a PDF, built here from the file as saved.
   ///
   /// api: none

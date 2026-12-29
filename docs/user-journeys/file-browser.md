@@ -1723,6 +1723,9 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - A Quark document goes out as a PDF, a spreadsheet as an Excel file and a presentation as a PowerPoint file, since
   nothing but Quark opens the files it stores. A small **As PDF** chip under the button says which, and changes it to
   "Quark file, to open in another Quark", or for a document to Word. Every other file goes out as it is, with no chip.
+- A document with characters a PDF cannot show (Chinese, Japanese, Korean, Arabic, Hebrew, Hindi or Thai, say) goes out
+  as Word, and the sheet says why. Picking **PDF** still works, with the line "Some characters won't show in the PDF."
+  Emoji come out in black and white in a PDF.
 - For a file of 10 MiB or less, the system share menu opens right away: the app fetches the file when the sheet opens.
 - A bigger file shows how far along it is on the button ("Getting it ready… 42%"), with **Cancel** beside it. Cancel
   stops the download, leaves nothing on the device, and puts the button back.

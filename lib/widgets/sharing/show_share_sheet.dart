@@ -351,6 +351,13 @@ Future<void> showShareSheetFor(
             SendOutcome.copied => 'Copied. Paste it into your email or chat.',
             SendOutcome.saved =>
               'Saved to this device. Attach it to your message from there.',
+            null when sendCopy != null && sendCopy.pdfMissesCharacters =>
+              switch (sendCopy.format) {
+                CopyFormat.pdf => 'Some characters won’t show in the PDF.',
+                CopyFormat.word =>
+                  'As Word, because a PDF can’t show some of its characters.',
+                _ => sendNote,
+              },
             null => sendNote,
           },
           sendFormat: sendCopy?.format == null

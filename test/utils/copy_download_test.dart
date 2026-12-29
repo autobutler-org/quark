@@ -32,6 +32,7 @@ void main() {
     saves = [];
     failure = null;
     canceled = false;
+    downloadedPdfShowsAll = (path, {serial}) async => true;
     saveDownloadedCopy =
         (path, {serial, required fileName, CopyFormat? format}) async {
           saves.add('${serial ?? ''}:$path > $fileName (${format?.name})');
@@ -40,7 +41,10 @@ void main() {
         };
   });
 
-  tearDown(() => saveDownloadedCopy = FilesService.saveCopy);
+  tearDown(() {
+    saveDownloadedCopy = FilesService.saveCopy;
+    downloadedPdfShowsAll = FilesService.pdfShowsAll;
+  });
 
   Future<void> pump(
     WidgetTester tester,
@@ -125,6 +129,20 @@ void main() {
     await change(tester, CopyFormat.pdf);
     expect(saves.last, ':Trip.qdoc > Trip.pdf (pdf)');
     expect(find.text('Saved as PDF'), findsOneWidget);
+  });
+
+  testWidgets('a PDF that cannot show every character says so', (tester) async {
+    downloadedPdfShowsAll = (path, {serial}) async => false;
+    await pump(tester, (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null));
+    await go(tester);
+    expect(find.text('Saved as Word'), findsOneWidget);
+
+    await change(tester, CopyFormat.pdf);
+    expect(
+      find.text('Saved as PDF, but some characters won’t show in it'),
+      findsOneWidget,
+    );
+    expect(find.text('Change'), findsOneWidget);
   });
 
   testWidgets('a canceled save says nothing', (tester) async {

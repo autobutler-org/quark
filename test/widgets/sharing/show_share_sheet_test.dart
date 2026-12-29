@@ -708,9 +708,14 @@ void main() {
     late List<String> downloads;
     late List<ShareParams> shared;
 
-    void fakeSend({bool locationKept = false, Object? failure}) {
+    void fakeSend({
+      bool locationKept = false,
+      bool pdfShowsAll = true,
+      Object? failure,
+    }) {
       downloads = [];
       shared = [];
+      pdfToSendShowsAll = (path, {serial}) async => pdfShowsAll;
       downloadCopyToSend =
           (
             path, {
@@ -732,6 +737,7 @@ void main() {
         return const ShareResult('', ShareResultStatus.success);
       };
       addTearDown(() {
+        pdfToSendShowsAll = FilesService.pdfShowsAll;
         downloadCopyToSend = FilesService.downloadForSending;
         shareThroughSystem = SharePlus.instance.share;
       });
@@ -825,6 +831,25 @@ void main() {
       await tapKey(tester, 'share_send_copy');
 
       expect(downloads, ['ssd1:notes/Family.qdoc:Family.qdoc']);
+    });
+
+    testWidgets('a document a PDF cannot show goes out as Word, saying why', (
+      tester,
+    ) async {
+      fakeSend(pdfShowsAll: false);
+      await openSheet(tester, relPath: 'notes/Family.qdoc');
+      expect(find.text('As Word'), findsOneWidget);
+      expect(
+        find.text('As Word, because a PDF can’t show some of its characters.'),
+        findsOneWidget,
+      );
+
+      await tapKey(tester, 'share_send_format');
+      await tapKey(tester, 'share_send_format_option_pdf');
+      expect(
+        find.text('Some characters won’t show in the PDF.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('an ordinary file has nothing to choose', (tester) async {

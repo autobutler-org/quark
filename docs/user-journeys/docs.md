@@ -290,6 +290,8 @@ save lands (JN-DOC-010). A second account exists on the same Quark.
   about the format. The message reads **Saved as Word**. If the edits cannot be saved, it says so and downloads nothing.
 - Step 2 shows what was on screen: headings, bold, italic, underline, strikethrough, colors, sizes, links, alignment,
   quotes, code, and bulleted, numbered and checked lists with their nesting.
-- Step 3 saves it again as a PDF. **Plain text** and the Quark file are offered too.
+- Step 3 saves it again as a PDF. **Plain text** and the Quark file are offered too. If the document has characters a
+  PDF cannot show, such as Chinese or Arabic, the message says so, and **Change** goes back to Word. Printing one says so
+  too.
 - Step 4 saves a PDF straight away: the choice is remembered on this device for documents (JN-FB-008).
 - Someone who can only view the document can download it.
