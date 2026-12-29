@@ -75,7 +75,10 @@ class QuarkAvatar extends StatelessWidget {
     // the code units by hand.
     final hash = id.codeUnits.fold<int>(0, (h, c) => (h * 31 + c) & 0x7fffffff);
     final base = HSLColor.fromColor(baseColor);
-    return base.withHue((base.hue + hash % 360) % 360).toColor();
+    // Ids that follow each other hash to neighbors, which would all look alike.
+    // Steps of about the golden angle put them far apart.
+    final turn = hash % 360 * 137 % 360;
+    return base.withHue((base.hue + turn) % 360).toColor();
   }
 
   /// The color of the initials on [background]: white or black, whichever

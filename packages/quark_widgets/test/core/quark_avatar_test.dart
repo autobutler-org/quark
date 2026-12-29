@@ -63,6 +63,23 @@ void main() {
     expect(QuarkAvatar.colorFor('ada'), isNot(QuarkAvatar.colorFor('bob')));
   });
 
+  test('people whose ids follow each other get clearly different colors', () {
+    final hues = [
+      for (var id = 1; id <= 6; id++)
+        HSLColor.fromColor(QuarkAvatar.colorFor('$id')).hue,
+    ];
+    for (var a = 0; a < hues.length; a++) {
+      for (var b = a + 1; b < hues.length; b++) {
+        final apart = (hues[a] - hues[b]).abs();
+        expect(
+          apart > 180 ? 360 - apart : apart,
+          greaterThan(30),
+          reason: '${a + 1} and ${b + 1}',
+        );
+      }
+    }
+  });
+
   test('the initials are legible on every color an id can land on', () {
     final base = HSLColor.fromColor(QuarkAvatar.baseColor);
     for (var hue = 0.0; hue < 360; hue++) {
