@@ -21,8 +21,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [deviceSerial], titled with its [name] (#1911).
 ///
 /// The sheet also sends the file itself to another app, for someone outside
-/// the Quark (#5873), or saves it to attach by hand where no share menu takes
-/// a file. A
+/// the Quark (#5873). Where no share menu takes a file, it copies the file to
+/// paste on Linux, and saves it to attach by hand in a browser. A
 /// file whose location cannot be removed says so under the button; one that
 /// turns out to have kept it unannounced asks first.
 ///
@@ -57,7 +57,11 @@ Future<void> showShareSheet(
       path: relPath,
       serial: deviceSerial.isEmpty ? null : deviceSerial,
       name: sentName,
-      onlySaves: browserSending == null ? !hasFileShareMenu : browserOnlySaves,
+      route: browserOnlySaves
+          ? SendRoute.save
+          : browserSending == null && !hasFileShareMenu
+          ? SendRoute.clipboard
+          : SendRoute.shareMenu,
       confirmKeepLocation: () async =>
           keepsLocation ||
           !context.mounted ||
@@ -332,12 +336,14 @@ Future<void> showShareSheetFor(
               ? sendCopy.cancel
               : null,
           sendLabel: switch (sendCopy) {
-            SendCopyController(onlySaves: true) => 'Save a copy to send',
+            SendCopyController(route: SendRoute.save) => 'Save a copy to send',
+            SendCopyController(route: SendRoute.clipboard) => 'Copy it to send',
             SendCopyController(outcome: SendOutcome.ready) => 'Choose an app',
             _ => null,
           },
           sendNote: switch (sendCopy?.outcome) {
             SendOutcome.ready => 'It’s ready. Tap once more to choose an app.',
+            SendOutcome.copied => 'Copied. Paste it into your email or chat.',
             SendOutcome.saved =>
               'Saved to this device. Attach it to your message from there.',
             null => sendNote,

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/send_copy_controller.dart';
+import 'package:quark/services/file_clipboard.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/browser_sending.dart';
 import 'package:share_plus/share_plus.dart';
@@ -32,6 +33,7 @@ void main() {
     downloadCopyToSend = FilesService.downloadForSending;
     shareThroughSystem = SharePlus.instance.share;
     saveCopyToSend = FilesService.saveFile;
+    copyToSend = copyFileToClipboard;
     browserSending = null;
   });
 
@@ -199,7 +201,7 @@ void main() {
       path: 'Photos/a.heic',
       serial: 'usb1',
       name: 'a.heic',
-      onlySaves: true,
+      route: SendRoute.save,
     );
 
     test('the file is saved, and nothing is fetched ahead', () async {
@@ -210,6 +212,45 @@ void main() {
       expect(send.outcome, SendOutcome.saved);
       expect(downloads, isEmpty);
       expect(shared, isEmpty);
+    });
+
+    test('on Linux the file is copied to paste, and kept for it', () async {
+      final copied = <String>[];
+      copyToSend = (path) async {
+        copied.add(path);
+        return true;
+      };
+      final send = SendCopyController(
+        path: 'Photos/a.heic',
+        serial: null,
+        name: 'a.heic',
+        route: SendRoute.clipboard,
+      );
+      unawaited(send.prepare());
+      downloads.single.finish();
+      expect(await send.send(origin), isNull);
+      expect(copied, ['/tmp/x/a.heic']);
+      expect(send.outcome, SendOutcome.copied);
+      expect(shared, isEmpty);
+      send.dispose();
+      await pumpEventQueue();
+      expect(downloads.single.deleted, isFalse, reason: 'not pasted yet');
+    });
+
+    test('a file that cannot be copied is saved', () async {
+      copyToSend = (path) async => false;
+      final send = SendCopyController(
+        path: 'Photos/a.heic',
+        serial: 'usb1',
+        name: 'a.heic',
+        route: SendRoute.clipboard,
+      );
+      final result = send.send(origin);
+      await pumpEventQueue();
+      downloads.single.finish();
+      expect(await result, isNull);
+      expect(saved, ['usb1:Photos/a.heic:a.heic']);
+      expect(send.outcome, SendOutcome.saved);
     });
 
     test('a save that was called off claims nothing', () async {

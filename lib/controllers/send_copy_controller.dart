@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:quark/services/file_clipboard.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/browser_sending.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,17 +23,37 @@ downloadCopyToSend = FilesService.downloadForSending;
 Future<ShareResult> Function(ShareParams params) shareThroughSystem =
     SharePlus.instance.share;
 
+/// What [SendCopyController] copies with on Linux. A test swaps it.
+@visibleForTesting
+Future<bool> Function(String path) copyToSend = copyFileToClipboard;
+
 /// What [SendCopyController] saves with where there is no share menu. A test
 /// swaps it.
 @visibleForTesting
 Future<SavedDownload?> Function(String path, {String? serial, String? fileName})
 saveCopyToSend = FilesService.saveFile;
 
+/// How a device gets a file to another app.
+enum SendRoute {
+  /// Through a share menu, the system's or the browser's.
+  shareMenu,
+
+  /// On the clipboard, to paste into an email or a chat: Linux, whose share
+  /// menu takes only text.
+  clipboard,
+
+  /// Saved to the device, to attach by hand: a browser with no share menu.
+  save,
+}
+
 /// What [SendCopyController.send] ended in when the file did not go straight
 /// to the share menu.
 enum SendOutcome {
   /// The file is here, and the browser wants another tap to open its menu.
   ready,
+
+  /// The file is on the clipboard, for the user to paste.
+  copied,
 
   /// The file was saved to this device, for the user to attach by hand.
   saved,
@@ -45,8 +66,8 @@ enum SendOutcome {
 /// its menu only shortly after a tap, so after a long fetch [outcome] is
 /// [SendOutcome.ready] and the next [send] opens it. It refuses some file
 /// types, and it holds the file in memory, so one it will not take or one over
-/// [browserLimit] is saved instead. With [onlySaves], for a device with no
-/// share menu at all, every file is.
+/// [browserLimit] is saved instead. A device with no share menu takes another
+/// [route].
 ///
 /// [prepare] fetches a small file as the sheet opens, so the menu appears at
 /// once when [send] is called. A bigger one waits for [send], which shows
@@ -64,7 +85,7 @@ class SendCopyController extends ChangeNotifier {
     required this.serial,
     required this.name,
     this.confirmKeepLocation,
-    this.onlySaves = false,
+    this.route = SendRoute.shareMenu,
   });
 
   /// The most a browser is asked to hold: past it the file is saved, which
@@ -88,9 +109,8 @@ class SendCopyController extends ChangeNotifier {
   /// account asked for it to be removed. False sends nothing. Null sends it.
   final Future<bool> Function()? confirmKeepLocation;
 
-  /// Whether this device has no share menu that takes a file, so [send] saves
-  /// it.
-  final bool onlySaves;
+  /// How [send] gets the file to another app.
+  final SendRoute route;
 
   Future<SendableCopy?>? _fetch;
   Completer<void>? _abort;
@@ -122,7 +142,7 @@ class SendCopyController extends ChangeNotifier {
   /// Fetches the file ahead of [send] when it is no bigger than
   /// [prepareLimit]. A failure is left for [send] to run into.
   Future<void> prepare() async {
-    if (onlySaves) return;
+    if (route == SendRoute.save) return;
     try {
       await (_fetch ??= _start());
     } catch (_) {
@@ -141,7 +161,7 @@ class SendCopyController extends ChangeNotifier {
     _outcome = null;
     _notify();
     try {
-      if (onlySaves) {
+      if (route == SendRoute.save) {
         await _saveInstead();
         return null;
       }
@@ -162,6 +182,14 @@ class SendCopyController extends ChangeNotifier {
       }
       _handedOver = true;
       await FilesService.keepForOtherApp(copy);
+      if (route == SendRoute.clipboard) {
+        if (await copyToSend(copy.path)) {
+          _outcome = SendOutcome.copied;
+        } else {
+          await _saveInstead();
+        }
+        return null;
+      }
       try {
         await shareThroughSystem(
           ShareParams(

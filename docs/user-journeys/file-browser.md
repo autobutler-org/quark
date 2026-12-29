@@ -1722,8 +1722,10 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - In a phone's browser, over HTTPS, the browser's own share menu opens. After a long fetch the button turns into
   **Choose an app** and wants one more tap, because a browser opens the menu only shortly after one. A file type the
   browser refuses, or a file over 100 MiB, is saved to the device instead, and the sheet says to attach it from there.
-- In the Linux app, and in a browser with no share menu for files (most computer browsers, and any browser over plain
-  HTTP), the button reads **Save a copy to send** and saves the file.
+- In the Linux app the button reads **Copy it to send**. The file is then on the clipboard, and pasting into an email or
+  a chat attaches the file itself, never its path. One that cannot be copied is saved instead.
+- In a browser with no share menu for files (most computer browsers, and any browser over plain HTTP), the button reads
+  **Save a copy to send** and saves the file.
 
 ---
 

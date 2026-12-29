@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -729,21 +730,51 @@ void main() {
       });
     }
 
-    testWidgets('saves the file where no share menu takes one', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    testWidgets('saves the file in a browser with no share menu', (
+      tester,
+    ) async {
       fakeSend();
+      browserSending = _Browser()..canShareFiles = false;
       final saved = <String?>[];
       saveCopyToSend = (path, {serial, fileName}) async {
         saved.add(fileName);
         return (savedAt: 'x', locationKept: false);
       };
-      addTearDown(() => saveCopyToSend = FilesService.saveFile);
+      addTearDown(() {
+        browserSending = null;
+        saveCopyToSend = FilesService.saveFile;
+      });
       await openSheet(tester, relPath: 'talks/Family.qslide');
       expect(find.text('Save a copy to send'), findsOneWidget);
       await tapKey(tester, 'share_send_copy');
       expect(saved, ['Family.qslide']);
       expect(shared, isEmpty);
       expect(find.textContaining('Saved to this device.'), findsOneWidget);
+    });
+
+    testWidgets('copies the file on Linux', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      fakeSend();
+      final calls = <Object?>[];
+      const channel = MethodChannel('org.autobutler.quark/clipboard');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add((call.method, call.arguments));
+        return true;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      await openSheet(tester, relPath: 'talks/Family.qslide');
+      await tester.tap(find.text('Copy it to send'));
+      await tester.pumpAndSettle();
+      expect(calls, [('copyFile', '/tmp/x/Family.qslide')]);
+      expect(shared, isEmpty);
+      expect(find.textContaining('Copied.'), findsOneWidget);
       debugDefaultTargetPlatformOverride = null;
     });
 
