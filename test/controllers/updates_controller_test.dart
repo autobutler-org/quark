@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/controllers/restart_controller.dart';
 import 'package:quark/controllers/updates_controller.dart';
 import 'package:quark/models/job.dart';
+import 'package:quark/models/restart_status.dart';
 import 'package:quark/models/update_status.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -305,18 +307,22 @@ void main() {
     }) {
       final controller = UpdatesController(
         getStatus: getStatus,
-        restartDevice: restartDevice ?? () async {},
+        restart: RestartController(
+          getStatus: () async =>
+              const RestartStatus(available: true, restartsDevice: true),
+          getUpdateStatus: getStatus,
+          restart: restartDevice ?? () async {},
+          devicePollInterval: const Duration(milliseconds: 1),
+          deviceTimeout: restartTimeout,
+        ),
         listJobs: ({required kinds}) async => const [],
         events: () => const Stream.empty(),
-        restartPollInterval: const Duration(milliseconds: 1),
-        restartTimeout: restartTimeout,
       );
       addTearDown(controller.dispose);
       return controller;
     }
 
-    UpdateStatus staged({bool busy = false}) =>
-        makeStatus(state: UpdatePhase.staged, message: '', busy: busy);
+    UpdateStatus staged() => makeStatus(state: UpdatePhase.staged, message: '');
 
     test('is offered only while an update is staged', () async {
       for (final phase in UpdatePhase.values) {
@@ -338,17 +344,9 @@ void main() {
       expect(controller.statusMessage, contains('when the device restarts'));
     });
 
-    test('warns when uploads or other tasks are running', () async {
-      final idle = restarting(getStatus: () async => staged());
-      final busy = restarting(getStatus: () async => staged(busy: true));
-      await idle.load();
-      await busy.load();
-      expect(idle.restartDeviceWarning, isNot(contains('right now')));
-      expect(busy.restartDeviceWarning, contains('right now'));
-    });
-
     test('waits through the outage until the update is finished', () async {
       final answers = <Future<UpdateStatus> Function()>[
+        () async => staged(),
         () async => staged(),
         () async => staged(),
         () async => throw const ApiException(502, 'load update status'),
@@ -363,6 +361,7 @@ void main() {
         restartDevice: () async => restarts++,
       );
       await controller.load();
+      await controller.restart.load();
       final done = controller.restartDevice();
       expect(controller.isRestartingDevice, isTrue);
       expect(controller.canRestartDevice, isFalse);
@@ -391,6 +390,7 @@ void main() {
         restartDevice: () async => restarted = true,
       );
       await controller.load();
+      await controller.restart.load();
       await controller.restartDevice();
       expect(controller.visualState, QuarkUpdateState.rolledBack);
       expect(controller.statusActionError, isNull);
@@ -403,12 +403,10 @@ void main() {
         restartDevice: () async => throw refusal,
       );
       await controller.load();
+      await controller.restart.load();
       await controller.restartDevice();
       expect(controller.isRestartingDevice, isFalse);
-      expect(
-        controller.statusActionError,
-        Errors.message(refusal, 'restart the device'),
-      );
+      expect(controller.statusActionError, Errors.message(refusal, 'restart'));
       expect(controller.canRestartDevice, isTrue);
     });
 
@@ -418,6 +416,7 @@ void main() {
         restartTimeout: const Duration(milliseconds: 20),
       );
       await controller.load();
+      await controller.restart.load();
       await controller.restartDevice();
       expect(controller.statusActionError, Errors.deviceRestartDidNotFinish);
     });

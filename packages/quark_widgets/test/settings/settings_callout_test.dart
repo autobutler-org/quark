@@ -17,14 +17,14 @@ void main() {
       tester,
       SettingsCallout(
         key: _key,
-        title: 'Restart Quark',
+        title: 'Restart',
         child: Text('Turn Quark off and back on. ' * 10),
       ),
       size: size,
     );
 
-    expect(find.byKey(const ValueKey('section_restart_quark')), findsOneWidget);
-    expect(find.text('Restart Quark'), findsOneWidget);
+    expect(find.byKey(const ValueKey('section_restart')), findsOneWidget);
+    expect(find.text('Restart'), findsOneWidget);
     final card = find.descendant(
       of: find.byKey(_key),
       matching: find.byType(Card),

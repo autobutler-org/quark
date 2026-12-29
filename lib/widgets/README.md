@@ -726,9 +726,9 @@ lib/widgets/
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache
                                 and saves the budget through AppSettings
-    restart_quark_section.dart  hosts RestartController: the restart button,
-                                its confirmation, and the wait until the
-                                Quark answers again
+    restart_quark_section.dart  hosts RestartController: the restart button
+                                and the wait until the device or the Quark
+                                is back; asks through utils/confirm_restart
     reset_quark_section.dart    hosts AccountActionsController: the admin's
                                 Reset this Quark entry at the end of the
                                 Updates tab's Maintenance group, its dialog,

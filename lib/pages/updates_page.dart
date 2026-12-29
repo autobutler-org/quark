@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/updates_controller.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
-import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/confirm_restart.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,7 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 /// Shows the current and available Quark version, plain-language status (up to
 /// date, update ready, installing, waiting, returned to previous version, or
 /// paused), an automatic-updates toggle with a local quiet-time picker, manual
-/// check and postpone buttons, a confirmed device restart that finishes a
+/// check and postpone buttons, a confirmed restart that finishes a
 /// downloaded update, and recent update activity.
 ///
 /// A drill-down at `/settings/maintenance/updates`, gated to admins by the router.
@@ -65,14 +65,7 @@ class _UpdatesPageState extends State<UpdatesPage>
   Future<void> _restartDevice() async {
     await _controller.load();
     if (!mounted || !_controller.canRestartDevice) return;
-    final confirmed = await confirmAction(
-      context,
-      title: 'Restart the device?',
-      message: _controller.restartDeviceWarning,
-      confirmLabel: 'Restart device',
-      keyPrefix: 'updates_restart_device',
-    );
-    if (confirmed != true) return;
+    if (!await confirmRestart(context, _controller.restart)) return;
     await _controller.restartDevice();
   }
 

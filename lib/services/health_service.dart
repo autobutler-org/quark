@@ -19,6 +19,7 @@ class HealthStatus {
     required this.diskTotalBytes,
     required this.temperatureCelsius,
     this.hostname = '',
+    this.instanceId = '',
   });
 
   factory HealthStatus.fromJson(Map<String, dynamic> json) {
@@ -43,6 +44,7 @@ class HealthStatus {
       diskTotalBytes: (json['diskTotalBytes'] as num?)?.toInt() ?? 0,
       temperatureCelsius: (json['temperatureCelsius'] as num?)?.toDouble() ?? 0,
       hostname: json['hostname'] as String? ?? '',
+      instanceId: json['instanceId'] as String? ?? '',
     );
   }
 
@@ -61,6 +63,9 @@ class HealthStatus {
   /// The OS hostname of the quark device (e.g. "openclaw").
   /// Used to display accurate LAN mount paths in Settings.
   final String hostname;
+
+  /// Names the Quark process that answered. New each time it starts.
+  final String instanceId;
 }
 
 /// Calls `/api/v1/health` for the device metrics the Health page shows.

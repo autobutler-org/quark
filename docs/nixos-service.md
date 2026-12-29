@@ -53,7 +53,8 @@ Their endpoints answer like `GET /api/v1/admin/restart`: `available: false` with
 change is refused with 409 before anything on the machine is touched. `GET /api/v1/storage/devices/status` carries
 the same pair as `hardware`.
 
-**Restart Quark** stays, because it works here: Quark exits and `Restart=always` starts it again. Updates were
+**Restart** stays, because it works here: Quark exits and `Restart=always` starts it again. It never reboots the
+computer, and `GET /api/v1/admin/restart` says so with `restarts: quark`. Updates were
 already read-only, since a rebuild installs them. Casting, remote access and TLS are untouched, which is why this
 is not `--multi-instance`: that mode is for several instances behind a load balancer and turns those off too.
 
@@ -159,7 +160,7 @@ that none of them change. `nix/checks/service-vm.nix` boots two hosts: one with 
 another virtual host and database, bound to loopback only, and one that uses a second PostgreSQL server with a
 password from a file and answers the first host over the network. On the first it creates the owner account and
 signs in through nginx, checks that SSH, the hostname, Bluetooth and drive management answer `shared_host` and that
-a rename is refused, restarts Quark from the API, and loads the web app: its page, the scripts that start it, and
+a rename is refused, restarts Quark from the API without rebooting the host, and loads the web app: its page, the scripts that start it, and
 the same page for a route only the app knows. It fetches them with `curl`; no browser runs the app.
 
 Flutter does not build inside Nix here, so the web app comes from outside: `make build/frontend/web`, then

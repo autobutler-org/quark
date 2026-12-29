@@ -15,7 +15,7 @@ import '../theme/quark_tokens.dart';
 ///
 /// ```dart
 /// SettingsCallout(
-///   title: 'Restart Quark',
+///   title: 'Restart',
 ///   child: FilledButton(onPressed: restart, child: const Text('Restart')),
 /// );
 /// ```

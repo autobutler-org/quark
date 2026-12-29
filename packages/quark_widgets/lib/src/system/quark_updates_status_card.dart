@@ -14,7 +14,7 @@ import 'quark_updates_status_card/quark_update_version_row.dart';
 ///
 /// Data in, callbacks out: the caller supplies all plain-language copy, version
 /// labels, and error sentences, and decides what happens when the user taps
-/// Check for updates, Postpone for now, Restart device, or a release-notes
+/// Check for updates, Postpone for now, Restart, or a release-notes
 /// link. Restarting interrupts everyone, so the caller asks first.
 ///
 /// Honors reduced motion through `QuarkUpdateStatusBadge` and `QuarkLoader`.
@@ -106,7 +106,7 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
   final bool isDeferring;
 
   /// Whether a downloaded update is waiting and the device can restart to
-  /// finish it. Shows the Restart device button.
+  /// finish it. Shows the Restart button.
   final bool canRestartDevice;
 
   /// Caller-composed error sentence to display below the actions, or null.
@@ -118,7 +118,7 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
   /// Called when the admin taps Postpone for now. Null disables the button.
   final VoidCallback? onDefer;
 
-  /// Called when the admin taps Restart device. Null disables the button.
+  /// Called when the admin taps Restart. Null disables the button.
   final VoidCallback? onRestartDevice;
 
   /// Called when the admin taps "What's in this release" for the installed
@@ -259,7 +259,7 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
                       key: const ValueKey('updates_restart_device_button'),
                       onPressed: onRestartDevice,
                       icon: const Icon(QuarkIcons.restart, size: 18),
-                      label: const Text('Restart device'),
+                      label: const Text('Restart'),
                     ),
                   FilledButton.icon(
                     key: const ValueKey('updates_check_now_button'),
