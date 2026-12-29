@@ -27,7 +27,7 @@ dependencies:
     sdk: flutter
   # The device joins the tailnet itself (#1881, #4097, #5676, #5677). hook/build.dart
   # compiles cmd/tsnetbridge for iOS, Android, Linux, macOS, and Windows. cspell:words ffi tsnetbridge
-  code_assets: ^2.1.0
+  code_assets: ^2.2.0
   ffi: ^2.2.0
   hooks: ^2.2.0
   path_provider: ^2.1.6

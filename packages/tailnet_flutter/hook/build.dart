@@ -98,8 +98,8 @@ Future<void> _buildGo(HookInput input, CodeConfig code, Uri out) async {
   final sdkPath = await _xcrun(['--sdk', sdk, '--show-sdk-path']);
   final arch = _clangArch(code.targetArchitecture);
   final min = sdk == IOSSdk.iPhoneSimulator.type
-      ? '-mios-simulator-version-min=${code.iOS.targetVersion}.0'
-      : '-miphoneos-version-min=${code.iOS.targetVersion}.0';
+      ? '-mios-simulator-version-min=${code.iOS.deploymentVersion.major}.0'
+      : '-miphoneos-version-min=${code.iOS.deploymentVersion.major}.0';
   final flags = '-arch $arch -isysroot $sdkPath $min';
   final compiler =
       code.cCompiler?.compiler.toFilePath() ??
@@ -182,7 +182,7 @@ Future<Map<String, String>> _macCgoEnv(CodeConfig code) async {
   final sdkPath = await _xcrun(const ['--sdk', 'macosx', '--show-sdk-path']);
   final flags =
       '-arch ${_clangArch(code.targetArchitecture)} -isysroot $sdkPath '
-      '-mmacosx-version-min=${code.macOS.targetVersion}.0';
+      '-mmacosx-version-min=${code.macOS.deploymentVersion.major}.0';
   return {
     'CGO_ENABLED': '1',
     'GOOS': 'darwin',
