@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/restart_controller.dart';
 import 'package:quark/controllers/updates_controller.dart';
 import 'package:quark/models/job.dart';
+import 'package:quark/models/restart_status.dart';
 import 'package:quark/models/update_status.dart';
 import 'package:quark/pages/updates_page.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -214,19 +216,25 @@ void main() {
     tester,
   ) async {
     var restarts = 0;
+    Future<UpdateStatus> getStatus() async => restarts == 0
+        ? sampleStatus()
+        : sampleStatus(
+            state: UpdatePhase.upToDate,
+            message: 'Quark is up to date.',
+            installedVersion: '0.43.0',
+            stagedVersion: null,
+          );
     final controller = UpdatesController(
-      getStatus: () async => restarts == 0
-          ? sampleStatus()
-          : sampleStatus(
-              state: UpdatePhase.upToDate,
-              message: 'Quark is up to date.',
-              installedVersion: '0.43.0',
-              stagedVersion: null,
-            ),
-      restartDevice: () async => restarts++,
+      getStatus: getStatus,
+      restart: RestartController(
+        getStatus: () async =>
+            const RestartStatus(available: true, restartsDevice: true),
+        getUpdateStatus: getStatus,
+        restart: () async => restarts++,
+        devicePollInterval: const Duration(milliseconds: 10),
+      ),
       listJobs: ({required kinds}) async => const [],
       events: () => const Stream.empty(),
-      restartPollInterval: const Duration(milliseconds: 10),
     );
     addTearDown(controller.dispose);
     await pumpPage(tester, controller: controller, size: const Size(360, 640));
@@ -235,18 +243,15 @@ void main() {
     await tester.ensureVisible(restart);
     await tester.tap(restart);
     await tester.pumpAndSettle();
-    expect(find.text('Restart the device?'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey('updates_restart_device_cancel')),
-    );
+    expect(find.text('Restart?'), findsOneWidget);
+    expect(find.textContaining('will finish installing.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('restart_cancel')));
     await tester.pumpAndSettle();
     expect(restarts, 0);
 
     await tester.tap(restart);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('updates_restart_device_confirm')),
-    );
+    await tester.tap(find.byKey(const ValueKey('restart_confirm')));
     await tester.pumpAndSettle();
     expect(restarts, 1);
     expect(find.text('v0.43.0'), findsOneWidget);

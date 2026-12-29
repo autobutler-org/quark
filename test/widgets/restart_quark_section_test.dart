@@ -15,6 +15,7 @@ import '../support/tap_target_guidelines.dart'
 /// again, and a Quark nothing would start again shows nothing.
 void main() {
   final button = find.byKey(const ValueKey('restart_quark_button'));
+  final confirm = find.byKey(const ValueKey('restart_confirm'));
 
   /// Pumps the section. The Quark answers a version request only once
   /// [back] completes, so a test can look at the restarting state first.
@@ -30,6 +31,7 @@ void main() {
     final calls = <String>[];
     final controller = RestartController(
       getStatus: () async => status,
+      getUpdateStatus: () async => throw const ApiException(500, 'updates'),
       restart: () async => calls.add('restart'),
       getInstalledVersion: () async {
         if (back != null && !back.isCompleted) {
@@ -101,14 +103,15 @@ void main() {
 
     await tester.tap(button);
     await tester.pumpAndSettle();
-    expect(find.text('Restart Quark?'), findsOneWidget);
+    expect(find.text('Restart?'), findsOneWidget);
+    expect(find.textContaining('for a few seconds'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(calls, isEmpty);
 
     await tester.tap(button);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Restart'));
+    await tester.tap(confirm);
     // The loader animates, so pump a fixed time rather than settling.
     await tester.pump(const Duration(milliseconds: 50));
     expect(calls, ['restart']);
@@ -134,7 +137,7 @@ void main() {
     );
     await tester.tap(button);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Restart'));
+    await tester.tap(confirm);
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text(Errors.restartDidNotFinish), findsOneWidget);
@@ -152,7 +155,7 @@ void main() {
         reason: RestartStatus.notSupervised,
       ),
     );
-    expect(find.text('Restart Quark'), findsNothing);
+    expect(find.text('Restart'), findsNothing);
     expect(button, findsNothing);
   });
 }

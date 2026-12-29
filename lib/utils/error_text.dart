@@ -1940,7 +1940,7 @@ abstract final class Errors {
     _ => "This Quark can't be renamed.",
   };
 
-  /// Why restarting Quark from Settings is unavailable (#2969).
+  /// Why restarting from Settings is unavailable (#2969).
   /// [reason] is the code `GET /api/v1/admin/restart` sends.
   static String restartUnavailable(String? reason) => switch (reason) {
     'multi_instance' =>
@@ -2766,8 +2766,8 @@ abstract final class Errors {
       "Quark didn't come back after restarting. Check that it's running on "
       'the device, then reload this page.';
 
-  /// An admin restarted the device to finish an update, and the update was
-  /// still not finished when the page stopped waiting (#5276).
+  /// An admin restarted the device, and it was not back, or the update it was
+  /// finishing still wasn't, when the page stopped waiting (#5276).
   static const String deviceRestartDidNotFinish =
       "The device hasn't finished restarting. Check that it's plugged in and "
       'turned on, then reload this page.';

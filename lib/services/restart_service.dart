@@ -20,7 +20,8 @@ class RestartService with AuthenticatedService {
   /// api: none
   static Uri get _uri => apiBaseUri.resolve('$apiBasePath/admin/restart');
 
-  /// Whether the Quark can restart itself, and why not when it can't.
+  /// Whether the Quark can restart, why not when it can't, and whether its
+  /// whole device restarts with it.
   ///
   /// api: GET /api/v1/admin/restart
   static Future<RestartStatus> getStatus() async {
@@ -31,15 +32,15 @@ class RestartService with AuthenticatedService {
     );
   }
 
-  /// Asks the Quark to restart.
+  /// Asks the Quark to restart its device, or itself where it can't.
   ///
-  /// The answer is an empty 200 sent about two seconds before the process
-  /// exits, so there is no body to read.
+  /// The answer is an empty 200 sent before anything goes down, so there is no
+  /// body to read.
   ///
   /// api: POST /api/v1/admin/restart
   static Future<void> restart() async {
     final response = await instance.authenticatedPost(_uri);
-    _check(response, 'restart Quark');
+    _check(response, 'restart');
   }
 
   static void _check(http.Response response, String context) =>

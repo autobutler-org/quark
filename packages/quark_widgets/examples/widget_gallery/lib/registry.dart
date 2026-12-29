@@ -11432,7 +11432,7 @@ final List<GalleryEntry> registry = [
     name: 'SettingsCallout',
     group: 'Settings',
     build: (context, log) => SettingsCallout(
-      title: 'Restart Quark',
+      title: 'Restart',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
@@ -11443,7 +11443,7 @@ final List<GalleryEntry> registry = [
           ),
           FilledButton(
             onPressed: () => log('SettingsCallout child onPressed(restart)'),
-            child: const Text('Restart Quark'),
+            child: const Text('Restart'),
           ),
         ],
       ),

@@ -1,15 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark/controllers/restart_controller.dart';
-import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/confirm_restart.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The admin's restart Quark card on the settings page (#4019).
+/// The admin's **Restart** card on the settings page (#4019), which restarts
+/// the device, or only the Quark where it can't reboot its device (#5930).
 ///
-/// Owns a [RestartController]. Offers **Restart Quark** after asking first,
-/// shows "Restarting…" until the Quark answers again, then says it is back.
-/// Renders nothing unless the Quark says something will start it again
-/// after it exits.
+/// Owns a [RestartController]. Asks first, shows "Restarting…" until the
+/// Quark is back, then says so and how a waiting update ended. Renders nothing
+/// unless the Quark says it will come back after a restart.
 ///
 /// Key prefixes: `restart_quark_button`.
 class RestartQuarkSection extends StatefulWidget {
@@ -49,13 +49,7 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
   }
 
   Future<void> _restart() async {
-    final confirmed = await confirmAction(
-      context,
-      title: 'Restart Quark?',
-      message: 'Quark will restart and stop active uploads for a few seconds.',
-      confirmLabel: 'Restart',
-    );
-    if (confirmed != true) return;
+    if (!await confirmRestart(context, _controller)) return;
     await _controller.restart();
   }
 
@@ -70,13 +64,14 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
         }
         final tokens = QuarkTokens.of(context);
         final error = _controller.error;
-        final busy = _controller.isWorking || _controller.isRestarting;
+        final busy = _controller.isBusy;
+        final outcome = _controller.outcome;
         final content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (widget.embedded) ...[
               Text(
-                'Restart Quark',
+                'Restart',
                 style: Theme.of(
                   context,
                 ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
@@ -89,13 +84,13 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
                 key: const ValueKey('restart_quark_unavailable'),
               )
             else
-              const Text('Restart Quark if something stops working.'),
+              const Text('A restart can help if something stops working.'),
             SizedBox(height: tokens.spacingSm),
             FilledButton.icon(
               key: const ValueKey('restart_quark_button'),
               onPressed: unavailableReason != null || busy ? null : _restart,
               icon: const Icon(QuarkIcons.restart),
-              label: const Text('Restart Quark'),
+              label: const Text('Restart'),
             ),
             if (_controller.isRestarting) ...[
               SizedBox(height: tokens.spacingSm),
@@ -107,9 +102,9 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
                 ],
               ),
             ],
-            if (_controller.isBack) ...[
+            if (outcome != null) ...[
               SizedBox(height: tokens.spacingSm),
-              const Text('Quark is back.'),
+              Text(outcome),
             ],
             if (error != null) ...[
               SizedBox(height: tokens.spacingSm),
@@ -132,7 +127,7 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
             ),
           );
         }
-        return SettingsCallout(title: 'Restart Quark', child: content);
+        return SettingsCallout(title: 'Restart', child: content);
       },
     );
   }

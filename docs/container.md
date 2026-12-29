@@ -109,7 +109,7 @@ docker run -d --name quark --restart unless-stopped -p 8080:8080 \
 Quark no longer downloads or replaces binaries inside the container; all application updates arrive
 through the container image.
 
-**Restart Quark** in Settings exits the process so its supervisor can start it again. The image
+**Restart** in Settings exits the Quark process so its supervisor can start it again. The image
 cannot inspect the container's restart policy, so the button stays hidden unless you tell Quark one
 exists: set `QUARK_RESTART_SUPERVISED=1` alongside `--restart unless-stopped` (or `always`), or in
 the Kubernetes Deployment's `env`. Without a restart policy, leave it unset so the button does not
@@ -164,7 +164,7 @@ spec:
             - name: QUARK_TRUSTED_PROXIES
               value: "10.244.0.0/16,127.0.0.1,::1"
             # The Deployment starts Quark again when it exits, so Settings can
-            # offer Restart Quark; see "Updating" above.
+            # offer Restart; see "Updating" above.
             - name: QUARK_RESTART_SUPERVISED
               value: "1"
           volumeMounts:

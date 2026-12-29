@@ -208,6 +208,7 @@ void main() {
     expect(find.byKey(key), findsNothing);
 
     await pumpAt(tester, card(canRestartDevice: true));
+    expect(find.widgetWithText(FilledButton, 'Restart'), findsOneWidget);
     await tester.tap(find.byKey(key));
     expect(restarts, 1);
   });

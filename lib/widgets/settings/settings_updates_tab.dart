@@ -9,7 +9,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The content of Settings' Maintenance section (#4152), which was Settings'
 /// Updates tab (#2350): **Updates**, the Quark's installed version; then, for
-/// an admin, **Keep it running**: restarting Quark, scanning the music library
+/// an admin, **Keep it running**: restarting, scanning the music library
 /// again (#3283) and the offline map (#4278); the [betaFeatures] (#2542); and
 /// last, in a danger-tinted box, resetting the Quark (#4151). OS and Quark
 /// updates are managed by NixOS rather than in-place self-update.
@@ -198,7 +198,7 @@ class SettingsUpdatesTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Renders nothing unless something starts Quark again (#4019).
+                // Renders nothing unless a restart brings Quark back (#4019).
                 RestartQuarkSection(embedded: true),
                 // Queues a scan of every drive's music (#3283).
                 RescanMusicSection(embedded: true),

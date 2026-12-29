@@ -35,7 +35,7 @@ The admin-only sections under **This Quark** that this file covers:
 | Section | URL | Holds |
 | --- | --- | --- |
 | **Network** | `/settings/network` | Connect a device, the Quark's remote access, connected devices, the device name and SSH access |
-| **Maintenance** | `/settings/maintenance` | **Updates** (the Quark's version, a note that updates are managed for you), **Keep it running** (Restart Quark, Rescan music library, Offline map), **Beta features** (only while a beta exists), and last **Reset this Quark** in a red-tinted box |
+| **Maintenance** | `/settings/maintenance` | **Updates** (the Quark's version, a note that updates are managed for you), **Keep it running** (Restart, Rescan music library, Offline map), **Beta features** (only while a beta exists), and last **Reset this Quark** in a red-tinted box |
 
 ---
 
@@ -866,28 +866,33 @@ IP) that it has connected to before.
 
 ---
 
-### JN-ST-039: Restart Quark
+### JN-ST-039: Restart
 
-**Preconditions:** Logged in as an admin (JN-AUTH-002). Something starts Quark again after it exits: it runs under
-systemd, as on the NixOS appliance, or in a container with a restart policy and `QUARK_RESTART_SUPERVISED=1`
+**Preconditions:** Logged in as an admin (JN-AUTH-002). Either Quark runs on an appliance, where a restart reboots the
+whole device, or something starts Quark again after it exits, where only Quark restarts: the
+[NixOS service](../nixos-service.md), or a container with a restart policy and `QUARK_RESTART_SUPERVISED=1`
 ([container.md](../container.md#updating)).
 
 **Steps:**
 
-1. Navigate to `/settings/maintenance` and find **Restart Quark** under **Keep it running**.
-2. Tap **Restart Quark**, then **Cancel** in the confirmation.
-3. Tap **Restart Quark** again and confirm **Restart**.
+1. Navigate to `/settings/maintenance` and find **Restart** under **Keep it running**.
+2. Tap **Restart**, then **Cancel** in the confirmation.
+3. Tap **Restart** again and confirm **Restart**.
 4. Wait.
 
 **Expected result:**
 
-- Step 2 does nothing; the confirmation says Quark will be unavailable for a few seconds.
-- Step 3 shows "Restarting…" with a loader, and the button is disabled. Quark exits about two seconds later and its
-  supervisor starts it again.
-- After step 4 the section says "Quark is back." and the button is enabled again.
-- If Quark does not answer within 90 seconds, the section says it didn't come back and to check that it's running.
-- A second restart, a repair, or an update while one is under way is refused with "An update or restart is already in
-  progress."
+- Step 2 restarts nothing. On an appliance the confirmation says the device will be off for a few minutes, and that a
+  waiting update will finish installing. Elsewhere it says Quark will be away for a few seconds. It adds a line when
+  uploads or other tasks are running.
+- Step 3 shows "Restarting…" with a loader, and the button is disabled. The device reboots, or Quark exits about two
+  seconds later and its supervisor starts it again.
+- After step 4 the section says "The device is back." or "Quark is back." and the button is enabled again. When an
+  update was waiting, it says whether the update was installed or undone.
+- If the device is not back within 10 minutes, or Quark within 90 seconds, the section says so and what to check.
+- A second restart while one is under way, and a restart while an update is being checked for or downloaded, are
+  refused with the reason.
+- When the device refuses to reboot, the section shows an error, and Quark keeps running.
 - On a Quark nothing would start again (a container without `QUARK_RESTART_SUPERVISED`, `quark serve` by hand), the
   section does not appear at all.
 
@@ -1255,23 +1260,24 @@ is downloaded: Settings › Maintenance › Updates (`/settings/maintenance/upda
 
 **Steps:**
 
-1. Tap **Restart device**, then **Cancel** in the confirmation.
-2. Tap **Restart device** again and confirm **Restart device**.
+1. Tap **Restart**, then **Cancel** in the confirmation.
+2. Tap **Restart** again and confirm **Restart**.
 3. Leave the page open and wait a few minutes.
 
 **Expected result:**
 
-- Step 1 restarts nothing. The confirmation says the whole device turns off and back on, that nobody can use Quark for a
-  few minutes, and that anything in progress will stop. It adds a line when uploads or other tasks are running.
+- Step 1 restarts nothing. The confirmation is the one in JN-ST-039: the device will be off for a few minutes, anything
+  in progress will stop, and the waiting update will finish installing. It adds a line when uploads or other tasks are
+  running.
 - Step 2 shows "Restarting the device", and the page's other buttons are disabled.
 - After step 3 the status is **Up to date** with the new version as the current one, or **Returned to previous version**
   when the new version did not start properly.
 - If the update is still unfinished after 10 minutes, the page says the device hasn't finished restarting and to check
   that it's plugged in and turned on.
-- **Restart device** does not appear when no update is ready. **Restart Quark** (JN-ST-039) restarts only the app, so it
-  does not finish an update.
+- **Restart** does not appear on this page when no update is ready. The one in **Keep it running** (JN-ST-039) is the
+  same restart and is always there.
 
-**Notes:** Admin-only; `/api/v1/updates/restart-device` answers other accounts 403. How updates are staged and undone is
+**Notes:** Admin-only; `/api/v1/admin/restart` answers other accounts 403. How updates are staged and undone is
 in [nixos-ota.md](../architecture/nixos-ota.md).
 
 ---

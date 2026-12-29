@@ -70,14 +70,6 @@ void main() {
     expect(status.quietHour, 2);
   });
 
-  test('asks the device to restart', () async {
-    answer(202, null);
-
-    await UpdatesService.restartDevice();
-    expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '$apiBasePath/updates/restart-device');
-  });
-
   test('queues a manual update check and reads jobId on 202', () async {
     answer(202, {'jobId': 42});
 

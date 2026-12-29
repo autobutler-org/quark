@@ -65,17 +65,6 @@ class UpdatesService with AuthenticatedService {
     return (decoded['jobId'] as num?)?.toInt() ?? 0;
   }
 
-  /// Restarts the whole device so a staged update finishes installing. The
-  /// Quark accepts, then goes away for a few minutes.
-  ///
-  /// api: POST /api/v1/updates/restart-device
-  static Future<void> restartDevice() async {
-    final response = await instance.authenticatedPost(
-      apiBaseUri.resolve('$apiBasePath/updates/restart-device'),
-    );
-    _check(response, 'restart the device');
-  }
-
   static void _check(http.Response response, String context) =>
       throwUnlessOk(response, context, clientErrorsOnly: true);
 }
