@@ -332,7 +332,7 @@ FormulaValue _concat(List<ResolvedArgument> arguments) {
       if (value is ErrorValue) {
         return value;
       }
-      values.add(_stringify(value));
+      values.add(value.toText());
     }
   }
   return StringValue(values.join());
@@ -703,7 +703,7 @@ _StringResult _expectStringArg(
   if (checked is ErrorValue) {
     return (value: null, error: checked);
   }
-  return (value: _stringify(checked), error: null);
+  return (value: checked.toText(), error: null);
 }
 
 _BoolResult _expectBoolArg(
@@ -788,15 +788,6 @@ FormulaValue _singleValue(ResolvedArgument argument) {
     return argument.cells.single;
   }
   return valueError('Expected a scalar argument');
-}
-
-String _stringify(FormulaValue value) {
-  return switch (value) {
-    NumberValue(:final value) => value.toString(),
-    StringValue(:final value) => value,
-    BoolValue(:final value) => value ? 'TRUE' : 'FALSE',
-    ErrorValue(:final code) => code,
-  };
 }
 
 bool Function(FormulaValue) _parseCountIfCriteria(FormulaValue criteria) {
