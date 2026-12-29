@@ -27,7 +27,8 @@ stub() {
 }
 stub uname 'echo Darwin'
 stub security 'echo "  1) AAAA \"Developer ID Application: Autobutler LLC (4NK7MWUA57)\""'
-stub codesign ''
+# Notes any file it signs that other users cannot read, which App Store Connect rejects.
+stub codesign 'find "${@: -1}" ! -type l ! -perm -004 2>/dev/null | sed "s/^/unreadable /" >>"${CALLS}"'
 stub ditto 'cp -R "$1" "$2"'
 stub xattr ''
 # The image is the last argument.
@@ -78,6 +79,8 @@ expect 1 'APP_STORE_CONNECT_KEY_ID is not set' 'Developer ID without the API key
 app="${WORK_DIR}/quark.app"
 mkdir -p "${app}/Contents/Frameworks/Outer.framework/Versions/A/Frameworks/inner.framework"
 touch "${app}/Contents/Frameworks/plain.dylib"
+touch "${app}/Contents/private.plist"
+chmod 600 "${app}/Contents/private.plist"
 dmg="${WORK_DIR}/quark.dmg"
 key="${HOME}/.appstoreconnect/private_keys/AuthKey_K.p8"
 
@@ -97,6 +100,7 @@ assert 'an accepted image is stapled' grep -q 'stapler staple' "${CALLS}"
 order="$(grep '^codesign.*--sign AAAA' "${CALLS}" | sed -E 's|.*/||' | tr '\n' ' ')"
 assert "nested code is signed before what holds it (${order})" \
     grep -Eq 'inner\.framework .*Outer\.framework .*quark\.app quark\.dmg $' <<<"${order}"
+assert 'every file in the app is readable by every user' not grep -q '^unreadable .*private.plist' "${CALLS}"
 assert 'plain libraries are signed too' grep -q 'plain.dylib' <<<"${order}"
 
 expect 0 "${dmg}" 'an unsigned image needs no identity' env NOTARY_STATUS=Invalid "${PACKAGE}" dmg --unsigned "${app}" "${dmg}"

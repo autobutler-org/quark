@@ -129,6 +129,9 @@ else
     sign=(codesign --force --timestamp --options runtime --sign "${app_identity%% *}")
 fi
 
+# App Store Connect rejects files that only their owner can read. The profile is one,
+# because macos-ci-signing.bash installs it under umask 077.
+chmod -R a+rX "${signed}"
 # App Store Connect rejects a package holding files with the quarantine attribute, which a
 # profile downloaded in a browser carries.
 xattr -cr "${signed}"
