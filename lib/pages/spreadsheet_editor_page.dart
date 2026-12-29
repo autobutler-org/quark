@@ -11,6 +11,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_save_scheduler.dart';
 import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_page_navigation.dart';
@@ -27,11 +28,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/services/app_settings.dart';
 
 /// The editor for one spreadsheet: a tab per sheet, which can be added, renamed or deleted, all saved back to the
-/// Quark. Once the sheet has loaded, the title renames the file itself, and the control bar exports every tab as one
-/// Excel workbook.
+/// Quark. Once the sheet has loaded, the title renames the file itself, and the control bar downloads every tab as
+/// one Excel workbook.
 ///
 /// On a phone (#4229) the title carries the sheet and its save state under the name, the bar holds Undo and a More
-/// menu (Redo, Save, Export Excel workbook), and the grid edits in its formula bar.
+/// menu (Redo, Save, Download), and the grid edits in its formula bar.
 class SpreadsheetEditorPage extends StatefulWidget {
   final String filePath;
   final String deviceSerial;
@@ -261,32 +262,34 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
     }
   }
 
-  /// Saves every tab as one Excel workbook, through the platform's save
-  /// dialog or the browser's download (#2696).
+  /// Downloads every tab as one Excel workbook, or as what was picked last
+  /// (#2696, #5875).
   ///
   /// The Quark builds the workbook from the file, so a dirty sheet is saved
-  /// first; [_doSave] reports a failure itself and leaves the sheet dirty, so
-  /// a failed save stops here instead of exporting stale content.
-  Future<void> _exportXlsx() async {
+  /// first.
+  Future<void> _download() async {
     if (_exporting) return;
     _exporting = true;
     try {
-      if (_dirty) {
-        _autoSave.cancel();
-        await _doSave();
-        if (!mounted || _dirty) return;
-      }
-      await FilesService.saveSheetAsXlsx(
-        widget.filePath,
+      await downloadCopy(
+        context,
+        path: widget.filePath,
         serial: serialOrNull(widget.deviceSerial),
-        fileName: '$_displayName.xlsx',
+        beforeSaving: _storeEdits,
       );
-    } catch (e) {
-      if (!mounted) return;
-      showMessage(context, Errors.message(e, 'export the sheet'));
     } finally {
       _exporting = false;
     }
+  }
+
+  /// Saves a dirty sheet, for an action that reads the stored file. False when
+  /// it could not be: [_doSave] reports that itself and leaves the sheet dirty,
+  /// so the action stops instead of using stale content.
+  Future<bool> _storeEdits() async {
+    if (!mounted || !_dirty) return true;
+    _autoSave.cancel();
+    await _doSave();
+    return mounted && !_dirty;
   }
 
   /// Renames the spreadsheet file from the title.
@@ -298,11 +301,7 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
     if (_renaming) return;
     _renaming = true;
     try {
-      if (_dirty) {
-        _autoSave.cancel();
-        await _doSave();
-        if (!mounted || _dirty) return;
-      }
+      if (!await _storeEdits() || !mounted) return;
 
       final List<FileNode> siblings;
       try {
@@ -378,7 +377,7 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
           key: ObjectKey(tab),
           controller: tab.controller,
           table: tab.table,
-          onExportXlsx: _exportXlsx,
+          onDownload: _download,
         );
       }
 
@@ -471,7 +470,7 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
                         controller: tab.controller,
                         isSaving: _saving,
                         onSave: _manualSave,
-                        onExportXlsx: _exportXlsx,
+                        onDownload: _download,
                       ),
                     ]
                   : [
@@ -490,7 +489,7 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
           controller: tab.controller,
           table: tab.table,
           // A phone exports from the More menu.
-          onExportXlsx: phone ? null : _exportXlsx,
+          onDownload: phone ? null : _download,
         ),
         bottomNavigationBar: SafeArea(
           top: false,

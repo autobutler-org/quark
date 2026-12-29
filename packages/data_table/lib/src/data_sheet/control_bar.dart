@@ -35,8 +35,8 @@ import 'freeze_menu_button.dart';
 /// Clear filters carries a badge counting the filtered columns, and its
 /// tooltip says how many rows are shown.
 ///
-/// With [onExportXlsx] set, `data_sheet_export_xlsx` sits beside Export CSV.
-/// The bar only reports the tap: producing the workbook (every sheet of it,
+/// With [onDownload] set, `data_sheet_download` sits beside Export CSV.
+/// The bar only reports the tap: producing the file (every sheet of it,
 /// where the host has several) is the host's to do.
 class DataSheetControlBar extends StatelessWidget {
   final DataSheetController controller;
@@ -45,14 +45,14 @@ class DataSheetControlBar extends StatelessWidget {
   /// `DataSheet`. Defaults to [DataSheetClipboard.memory].
   final DataSheetClipboard? clipboard;
 
-  /// Called when "Export Excel workbook" is tapped. Null hides the button.
-  final VoidCallback? onExportXlsx;
+  /// Called when "Download" is tapped. Null hides the button.
+  final VoidCallback? onDownload;
 
   const DataSheetControlBar({
     super.key,
     required this.controller,
     this.clipboard,
-    this.onExportXlsx,
+    this.onDownload,
   });
 
   @override
@@ -306,12 +306,12 @@ class DataSheetControlBar extends StatelessWidget {
                         ? () => _showExportCsvDialog(context, controller)
                         : null,
                   ),
-                  if (onExportXlsx != null)
+                  if (onDownload != null)
                     _btn(
-                      QuarkIcons.table_chart,
-                      'Export Excel workbook',
-                      onExportXlsx,
-                      key: 'data_sheet_export_xlsx',
+                      QuarkIcons.download_outlined,
+                      'Download',
+                      onDownload,
+                      key: 'data_sheet_download',
                     ),
                   _btn(
                     QuarkIcons.import_csv,

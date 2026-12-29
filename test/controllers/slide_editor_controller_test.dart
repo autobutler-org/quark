@@ -29,7 +29,6 @@ void main() {
     bool disposeAtEnd = true,
     LoadPresentationFn? loadPresentation,
     SavePresentationFn? savePresentation,
-    ExportPresentationFn? exportPresentation,
     PickImageFileFn? pickImageFile,
     UploadImageFn? uploadImage,
     ReadImageSizeFn? readImageSize,
@@ -62,8 +61,6 @@ void main() {
             if (failure != null) throw failure;
             saved.add(p);
           }),
-      exportPresentation:
-          exportPresentation ?? FilesService.savePresentationAsPptx,
       pickImageFile: pickImageFile ?? SlidesService.pickImageFile,
       uploadImage: uploadImage ?? SlidesService.uploadImage,
       readImageSize: readImageSize ?? SlidesService.readImageSize,
@@ -879,99 +876,20 @@ void main() {
     });
   });
 
-  group('export to PowerPoint (#1172)', () {
-    late List<String> events;
-    late Object? exportFailure;
-
-    SlideEditorController exportController() {
-      return controllerFor(
-        deck(2),
-        filePath: 'talks/Quarterly review.qslide',
-        savePresentation: (path, p, {serial}) async {
-          final failure = saveFailure;
-          if (failure != null) throw failure;
-          events.add('save');
-        },
-        exportPresentation: (path, {serial, required fileName}) async {
-          final failure = exportFailure;
-          if (failure != null) throw failure;
-          events.add('export $path $serial $fileName');
-          return '/downloads/$fileName';
-        },
-      );
-    }
-
-    setUp(() {
-      events = [];
-      exportFailure = null;
-    });
-
-    test('exports the saved presentation under its own name', () async {
-      final c = exportController();
-      await c.load();
-      await c.exportPptx();
-      expect(events, [
-        'export talks/Quarterly review.qslide usb1 Quarterly review.pptx',
-      ]);
-      expect(c.isExporting, isFalse);
-    });
-
-    test('saves unsaved edits first', () async {
-      final c = exportController();
-      await c.load();
-      c.addSlide();
-      expect(c.saveState, SlideSaveState.dirty);
-      await c.exportPptx();
-      expect(events, [
-        'save',
-        'export talks/Quarterly review.qslide usb1 Quarterly review.pptx',
-      ]);
-      expect(c.saveState, SlideSaveState.saved);
-    });
-
-    test('a failed save stops the export, which would be stale', () async {
-      final c = exportController();
-      final exportErrors = <Object>[];
-      c.onExportFailed = exportErrors.add;
-      await c.load();
-      c.addSlide();
-      saveFailure = Exception('offline');
-      await c.exportPptx();
-      expect(events, isEmpty);
-      // The save reports its own failure; the export adds nothing.
-      expect(exportErrors, isEmpty);
-      expect(c.isExporting, isFalse);
-    });
-
-    test('a failed export is reported as the thrown object', () async {
-      final c = exportController();
-      final exportErrors = <Object>[];
-      c.onExportFailed = exportErrors.add;
-      await c.load();
-      final failure = Exception('500');
-      exportFailure = failure;
-      await c.exportPptx();
-      expect(exportErrors, [same(failure)]);
-      expect(c.isExporting, isFalse);
-    });
-
+  group('download (#1172)', () {
     test('a second tap while one is running does nothing', () async {
-      final gate = Completer<String?>();
+      final gate = Completer<void>();
       var calls = 0;
-      final c = controllerFor(
-        deck(1),
-        internalStorage: true,
-        exportPresentation: (path, {serial, required fileName}) {
+      final c = controllerFor(deck(1), internalStorage: true)
+        ..onDownload = () {
           calls++;
           return gate.future;
-        },
-      );
+        };
       await c.load();
-      final first = c.exportPptx();
-      await Future<void>.delayed(Duration.zero);
+      final first = c.download();
       expect(c.isExporting, isTrue);
-      await c.exportPptx();
-      gate.complete(null);
+      await c.download();
+      gate.complete();
       await first;
       expect(calls, 1);
       expect(c.isExporting, isFalse);

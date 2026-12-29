@@ -18,20 +18,20 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Sheets and Excel. Where the browser blocks the clipboard (plain HTTP) they
 /// fall back to an in-app one.
 ///
-/// [onExportXlsx] puts the control bar's Excel export button up; exporting
+/// [onDownload] puts the control bar's Download button up; downloading
 /// the whole spreadsheet, every tab of it, is the page's to do.
 class SheetTabView extends StatelessWidget {
   final DataSheetController controller;
   final DataTable table;
 
-  /// Called when the control bar's "Export Excel workbook" is tapped. Null
+  /// Called when the control bar's "Download" is tapped. Null
   /// hides the button.
-  final VoidCallback? onExportXlsx;
+  final VoidCallback? onDownload;
 
   const SheetTabView({
     required this.controller,
     required this.table,
-    this.onExportXlsx,
+    this.onDownload,
     super.key,
   });
 
@@ -49,7 +49,7 @@ class SheetTabView extends StatelessWidget {
       DataSheetControlBar(
         controller: controller,
         clipboard: clipboard,
-        onExportXlsx: onExportXlsx,
+        onDownload: onDownload,
       ),
       DataSheetFormatBar(
         controller: controller,

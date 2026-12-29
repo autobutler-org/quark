@@ -207,7 +207,7 @@ void main() {
     }) async {
       final phone = size.width < 600;
       final exportButton = ValueKey(
-        phone ? 'spreadsheet_editor_export_xlsx' : 'data_sheet_export_xlsx',
+        phone ? 'spreadsheet_editor_download' : 'data_sheet_download',
       );
       if (phone) {
         await tester.tap(find.byKey(const ValueKey('spreadsheet_editor_more')));
@@ -643,7 +643,7 @@ void main() {
       await tester.tap(key('spreadsheet_editor_more'));
       await tester.pumpAndSettle();
       expect(find.text('Redo'), findsOneWidget);
-      expect(find.text('Export Excel workbook'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
       await tester.tap(key('spreadsheet_editor_save'));
       await tester.pumpAndSettle();
 
@@ -704,7 +704,7 @@ void main() {
       // The format bar is laid out in full, not folded into a menu.
       expect(key('format_menu'), findsNothing);
       // Export lives in the More menu instead.
-      expect(key('data_sheet_export_xlsx'), findsNothing);
+      expect(key('data_sheet_download'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -719,7 +719,7 @@ void main() {
       expect(key('spreadsheet_editor_undo'), findsNothing);
       expect(key('spreadsheet_editor_more'), findsNothing);
       expect(find.byType(DataSheetFormatBar), findsOneWidget);
-      expect(key('data_sheet_export_xlsx'), findsOneWidget);
+      expect(key('data_sheet_download'), findsOneWidget);
       expect(tester.getSize(key('r0c0')).height, 24);
     });
   });

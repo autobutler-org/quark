@@ -129,3 +129,22 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 - Macros are never opened, and formulas display their cached values.
 - A password-protected `.ods` or `.xls` is refused, never prompted for, and the viewer shows a plain error.
 - **Properties** is not shown for an `.xls`, whose metadata the Quark does not read.
+
+---
+
+### JN-SH-008: Download a spreadsheet as Excel
+
+**Preconditions:** A spreadsheet with two tabs is open in the editor (JN-SH-002).
+
+**Steps:**
+
+1. Edit a cell, and before it saves, tap **Download** in the control bar (**More** › **Download** on a phone).
+2. Open the file that was saved in Excel, Google Sheets, Numbers or LibreOffice.
+
+**Expected result:**
+
+- The sheet is saved first, then a workbook named after it (`Budget.qsheet` saves as `Budget.xlsx`), with no question
+  about the format. If the save fails it says so and nothing is downloaded.
+- The message reads **Saved as Excel**. **Change** offers the Quark file too, and is remembered (JN-FB-008).
+- Each tab is a worksheet, with its values, bold, italic, colors, alignment, number formats, column widths and frozen
+  panes. A formula arrives as its text.

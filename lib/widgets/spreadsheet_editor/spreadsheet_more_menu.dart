@@ -4,21 +4,21 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The spreadsheet editor's More menu on a phone (#4229): Redo, Save, and
-/// Export Excel workbook, the bar actions that do not fit beside Undo.
+/// Download, the bar actions that do not fit beside Undo.
 ///
 /// Redo follows [controller]'s history and Save is disabled while
 /// [isSaving]. The sheet autosaves, so Save is only for saving now.
 ///
 /// Key prefixes: `spreadsheet_editor_more` on the button, and
 /// `spreadsheet_editor_redo`, `spreadsheet_editor_save` and
-/// `spreadsheet_editor_export_xlsx` on its entries.
+/// `spreadsheet_editor_download` on its entries.
 class SpreadsheetMoreMenu extends StatelessWidget {
   /// Creates the menu over the selected sheet's [controller].
   const SpreadsheetMoreMenu({
     required this.controller,
     required this.isSaving,
     required this.onSave,
-    required this.onExportXlsx,
+    required this.onDownload,
     super.key,
   });
 
@@ -31,8 +31,8 @@ class SpreadsheetMoreMenu extends StatelessWidget {
   /// Saves the spreadsheet now.
   final VoidCallback onSave;
 
-  /// Exports every sheet as one Excel workbook.
-  final VoidCallback onExportXlsx;
+  /// Downloads every sheet as one file other apps open.
+  final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -56,12 +56,7 @@ class SpreadsheetMoreMenu extends StatelessWidget {
               isSaving ? 'Saving…' : 'Save',
               isSaving ? null : onSave,
             ),
-            (
-              'export_xlsx',
-              QuarkIcons.table_chart,
-              'Export Excel workbook',
-              onExportXlsx,
-            ),
+            ('download', QuarkIcons.download_outlined, 'Download', onDownload),
           ])
             MenuItemButton(
               key: ValueKey('spreadsheet_editor_$key'),
