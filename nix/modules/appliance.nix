@@ -262,6 +262,9 @@ in
     };
 
     services.udisks2.enable = true;
+    # The SanDisk Extreme 55DD can stop responding over UAS, so it uses the slower
+    # usb-storage driver (#5954). A kernel parameter, because usb_storage can be built in.
+    boot.kernelParams = [ "usb-storage.quirks=0781:55dd:u" ];
     boot.supportedFilesystems = [
       "vfat"
       "exfat"
