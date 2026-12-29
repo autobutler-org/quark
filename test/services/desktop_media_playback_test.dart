@@ -116,13 +116,15 @@ void main() {
       final player = await silentPlayer();
       addTearDown(player.dispose);
       await (player.platform! as NativePlayer).setProperty('vid', 'auto');
+      // The size is an event of its own, which can come after the position's.
+      final width = player.stream.width.firstWhere((w) => (w ?? 0) > 0);
       await player.open(Media('$url'), play: false);
       await player.stream.duration.firstWhere((d) => d > Duration.zero);
       const target = Duration(seconds: 2);
       await player.seek(target);
       await player.play();
       await player.stream.position.firstWhere((p) => p > target);
-      expect(player.state.width, greaterThan(0));
+      expect(await width, greaterThan(0));
       expect(proxy.lastUpstreamError, isNull);
     });
 
