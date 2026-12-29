@@ -801,6 +801,9 @@ lib/widgets/
                                 ShareController for the ShareTarget; confirms owner changes
                                 and, for a channel, key-rotating ones; for a
                                 folder, publishes it through SiteController
+    share_file_button.dart      Share in the bar of a page showing one file,
+                                which FileRouteChrome adds; saves unsaved edits
+                                first
   slides/
     chart/                      charts (#1160): the kind picker with live
                                 previews, the Edit data dialog (reads the

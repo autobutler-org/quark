@@ -7,15 +7,16 @@ import 'package:quark_icons/quark_icons.dart';
 /// It always offers a download and printing. With [showDocumentDetails] — on
 /// a phone, whose bar holds only Find and More (#4228) — it also carries what
 /// a wide screen keeps in the bar and the status strip: Save, the auto-save
-/// switch, the page brightness switch, the word count and the privacy note.
+/// switch, the page brightness switch, the word count, the privacy note and
+/// Share.
 ///
 /// The switches follow [autoSave] and [darkPage] while the sheet is open, so
 /// flipping one shows the change without closing it. Every other row closes
 /// the sheet before it runs.
 ///
 /// Keys: `document_more_save`, `document_more_autosave`,
-/// `document_more_dark_page`, `document_more_words`, `document_more_download` and
-/// `document_more_print`.
+/// `document_more_dark_page`, `document_more_words`, `document_more_share`,
+/// `document_more_download` and `document_more_print`.
 class DocumentMoreSheet extends StatelessWidget {
   /// Adds the rows a phone moved out of its bar and status strip.
   final bool showDocumentDetails;
@@ -34,6 +35,11 @@ class DocumentMoreSheet extends StatelessWidget {
 
   /// Saves the document to this device as a file other apps open (#5875).
   final VoidCallback onDownload;
+
+  /// Opens the share sheet. Null leaves the row out: the bar has it.
+  final VoidCallback? onShare;
+
+  /// Prints the document.
   final VoidCallback onPrint;
 
   const DocumentMoreSheet({
@@ -45,6 +51,7 @@ class DocumentMoreSheet extends StatelessWidget {
     required this.onToggleDarkPage,
     required this.wordCount,
     required this.onDownload,
+    this.onShare,
     required this.onPrint,
     super.key,
   });
@@ -52,6 +59,7 @@ class DocumentMoreSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onSave = this.onSave;
+    final onShare = this.onShare;
     void closeThen(VoidCallback action) {
       Navigator.pop(context);
       action();
@@ -111,6 +119,14 @@ class DocumentMoreSheet extends StatelessWidget {
           ),
           const Divider(),
         ],
+        if (onShare != null)
+          ListTile(
+            key: const ValueKey('document_more_share'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(QuarkIcons.share_outlined),
+            title: const Text('Share…'),
+            onTap: () => closeThen(onShare),
+          ),
         ListTile(
           key: const ValueKey('document_more_download'),
           contentPadding: EdgeInsets.zero,

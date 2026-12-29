@@ -9,6 +9,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -189,6 +190,16 @@ class _GenericFileViewerPageState extends State<GenericFileViewerPage> {
                           ? const QuarkLoader(size: 18)
                           : const Icon(QuarkIcons.download_outlined),
                       label: const Text('Download'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('generic_file_viewer_share'),
+                      onPressed: () => shareOpenFile(
+                        context,
+                        path: widget.node.apiPath,
+                        deviceSerial: widget.node.deviceSerial,
+                      ),
+                      icon: const Icon(QuarkIcons.share_outlined),
+                      label: const Text('Share…'),
                     ),
                     if (!kIsWeb)
                       OutlinedButton.icon(

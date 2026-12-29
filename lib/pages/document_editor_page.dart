@@ -37,6 +37,7 @@ import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/settings_service.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Swallows Ctrl/Cmd+F inside a [QuillEditor] and runs [onToggle] instead.
@@ -603,6 +604,13 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     return !_saves.hasUnsavedEdits;
   }
 
+  Future<void> _share() => shareOpenFile(
+    context,
+    path: _drafts.path,
+    deviceSerial: _drafts.serial ?? '',
+    beforeSharing: _storeEdits,
+  );
+
   Future<void> _printDocument() async {
     if (_exporting) return;
     setState(() => _exporting = true);
@@ -759,6 +767,11 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           tooltip: _autoSaveEnabled ? 'Auto-save on' : 'Auto-save off',
           onPressed: () => _setAutoSaveEnabled(!_autoSaveEnabled),
         ),
+      ShareFileButton(
+        path: _drafts.path,
+        deviceSerial: _drafts.serial ?? '',
+        beforeSharing: _storeEdits,
+      ),
       more,
       if (_offersSave)
         QuarkBarChip(
@@ -846,6 +859,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         darkPage: AppSettings.instance.documentDarkPage,
         onToggleDarkPage: _toggleDarkPage,
         wordCount: _wordCount,
+        onShare: compact ? _share : null,
         onDownload: _downloadToDevice,
         onPrint: _printDocument,
       ),

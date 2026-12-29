@@ -21,6 +21,7 @@ import 'package:quark/utils/sheet_tab_names.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark/widgets/spreadsheet_editor/sheet_tab_view.dart';
 import 'package:quark/widgets/spreadsheet_editor/spreadsheet_more_menu.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -470,10 +471,21 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
                         controller: tab.controller,
                         isSaving: _saving,
                         onSave: _manualSave,
+                        onShare: () => shareOpenFile(
+                          context,
+                          path: widget.filePath,
+                          deviceSerial: widget.deviceSerial,
+                          beforeSharing: _storeEdits,
+                        ),
                         onDownload: _download,
                       ),
                     ]
                   : [
+                      ShareFileButton(
+                        path: widget.filePath,
+                        deviceSerial: widget.deviceSerial,
+                        beforeSharing: _storeEdits,
+                      ),
                       QuarkBarChip(
                         key: const ValueKey('spreadsheet_editor_save'),
                         icon: QuarkIcons.save,

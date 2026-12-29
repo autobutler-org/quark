@@ -16,6 +16,7 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/audio_player/play_queue_sheet.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark/widgets/video_viewer/chapter_sheet.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/audio_player/add_bookmark_dialog.dart';
@@ -483,6 +484,15 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
             tooltip: 'More options',
             isBusy: _edit.renaming,
             menuChildren: [
+              MenuItemButton(
+                key: const ValueKey('audio_player_share'),
+                onPressed: () => shareOpenFile(
+                  context,
+                  path: track.relPath,
+                  deviceSerial: track.serial,
+                ),
+                child: const Text('Share…'),
+              ),
               MenuItemButton(
                 key: const ValueKey('audio_player_rename'),
                 onPressed: _rename,

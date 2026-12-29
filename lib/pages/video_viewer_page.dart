@@ -28,6 +28,7 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/media_autoplay.dart';
 import 'package:quark/utils/video_frame_capture.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark/widgets/video_viewer/fullscreen_video_page.dart';
 import 'package:quark/widgets/video_viewer/inline_video_player.dart';
 import 'package:quark/widgets/video_viewer/convert_video.dart';
@@ -847,6 +848,12 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     }
   }
 
+  Future<void> _share() => shareOpenFile(
+    context,
+    path: widget.url.queryParameters['filePath'] ?? '',
+    deviceSerial: widget.url.queryParameters['serial'] ?? '',
+  );
+
   Future<void> _convert() {
     final params = widget.url.queryParameters;
     return convertVideo(
@@ -961,6 +968,12 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
               // Saving a frame or reverting spins here until finished.
               isBusy: _savingFrame || (videoEdit?.isReverting ?? false),
               menuChildren: [
+                if ((widget.url.queryParameters['filePath'] ?? '').isNotEmpty)
+                  MenuItemButton(
+                    key: const ValueKey('video_viewer_share'),
+                    onPressed: _share,
+                    child: const Text('Share…'),
+                  ),
                 MenuItemButton(
                   key: const ValueKey('video_viewer_save_frame'),
                   onPressed: _saveFrame,
