@@ -3114,8 +3114,8 @@ the one photo selected on the Photos page.
 **Expected result:**
 
 - The share sheet shows the people on this Quark as faces, as in JN-PH-016, with **Send with another app** under them.
-- Step 2 shows progress on the button while the photo downloads, then opens the system share menu with the photo
-  as a file under its own name. On an iPad the menu points at the button.
+- Step 2 opens the system share menu right away with the photo as a file under its own name. A photo over 10 MiB
+  shows progress on the button first, with **Cancel** beside it. On an iPad the menu points at the button.
 - The photo loses what the account chose to remove from downloads, by default its location (JN-PH-042).
 - When the location cannot be removed from that file type (HEIC, TIFF, RAW, video), or the account keeps it, a line
   under the button says **May include where it was taken**, and nothing is asked. A photo that turns out to have kept

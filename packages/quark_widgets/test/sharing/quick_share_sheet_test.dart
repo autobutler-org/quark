@@ -103,6 +103,22 @@ void main() {
     expect(find.byType(QuarkLoader), findsOneWidget);
   });
 
+  testWidgets('says how far along it is, with a way out', (tester) async {
+    var canceled = 0;
+    await pumpInSheet(
+      tester,
+      QuickShareSheet(
+        onSend: (_) {},
+        isSending: true,
+        sendProgress: 0.429,
+        onCancelSend: () => canceled++,
+      ),
+    );
+    expect(find.text('Getting it ready… 42%'), findsOneWidget);
+    await tester.tap(key('share_send_cancel'));
+    expect(canceled, 1);
+  });
+
   testWidgets('can send while the people load', (tester) async {
     await pumpInSheet(tester, QuickShareSheet(isLoading: true, onSend: (_) {}));
     expect(key('share_send_copy'), findsOneWidget);

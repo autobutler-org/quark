@@ -27,7 +27,8 @@ import 'quick_share_sheet/share_person_button.dart';
 /// a file gets the send button alone.
 ///
 /// Key prefixes: `quick_share_<kind>_<id>` on each face, `share_undo` on Undo,
-/// `share_send_copy` on the send button, `share_send_note` on the line under
+/// `share_send_copy` on the send button, `share_send_cancel` on Cancel beside
+/// it, `share_send_note` on the line under
 /// it, and `share_manage` on the Manage access row.
 ///
 /// ```dart
@@ -52,6 +53,8 @@ class QuickShareSheet extends StatelessWidget {
     this.onUndo,
     this.onSend,
     this.isSending = false,
+    this.sendProgress,
+    this.onCancelSend,
     this.sendNote,
     this.onManage,
     this.isManaging = false,
@@ -89,6 +92,13 @@ class QuickShareSheet extends StatelessWidget {
   /// Whether the file is on its way, which shows progress on the button.
   final bool isSending;
 
+  /// How much of the file is ready, 0 to 1, shown while [isSending]. Null
+  /// shows a spinner.
+  final double? sendProgress;
+
+  /// Stops the sending. Null leaves Cancel out.
+  final VoidCallback? onCancelSend;
+
   /// A short line under the send button, or null for none.
   final String? sendNote;
 
@@ -112,6 +122,8 @@ class QuickShareSheet extends StatelessWidget {
     final onUndo = this.onUndo;
     final onSend = this.onSend;
     final sendNote = this.sendNote;
+    final sendProgress = this.sendProgress;
+    final onCancelSend = this.onCancelSend;
     final onManage = this.onManage;
     final managePanel = this.managePanel;
 
@@ -164,26 +176,52 @@ class QuickShareSheet extends StatelessWidget {
           ),
         if (error != null) Text(error, style: TextStyle(color: tokens.error)),
         if (onSend != null) ...[
-          Builder(
-            builder: (buttonContext) => FilledButton.icon(
-              key: const ValueKey('share_send_copy'),
-              onPressed: isSending
-                  ? null
-                  : () {
-                      final box = buttonContext.findRenderObject();
-                      onSend(
-                        box is RenderBox && box.hasSize
-                            ? box.localToGlobal(Offset.zero) & box.size
-                            : Rect.zero,
-                      );
-                    },
-              icon: isSending
-                  ? const QuarkLoader(size: 18)
-                  : const Icon(QuarkIcons.share_outlined),
-              label: Text(
-                isSending ? 'Getting it ready…' : 'Send with another app',
+          Row(
+            children: [
+              Expanded(
+                child: Builder(
+                  builder: (buttonContext) => FilledButton.icon(
+                    key: const ValueKey('share_send_copy'),
+                    onPressed: isSending
+                        ? null
+                        : () {
+                            final box = buttonContext.findRenderObject();
+                            onSend(
+                              box is RenderBox && box.hasSize
+                                  ? box.localToGlobal(Offset.zero) & box.size
+                                  : Rect.zero,
+                            );
+                          },
+                    icon: isSending
+                        ? sendProgress == null
+                              ? const QuarkLoader(size: 18)
+                              : SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    value: sendProgress,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                        : const Icon(QuarkIcons.share_outlined),
+                    label: Text(
+                      !isSending
+                          ? 'Send with another app'
+                          : sendProgress == null
+                          ? 'Getting it ready…'
+                          : 'Getting it ready… ${(sendProgress * 100).floor()}%',
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (isSending && onCancelSend != null) ...[
+                SizedBox(width: tokens.spacingSm),
+                TextButton(
+                  key: const ValueKey('share_send_cancel'),
+                  onPressed: onCancelSend,
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ],
           ),
           if (sendNote != null)
             Text(

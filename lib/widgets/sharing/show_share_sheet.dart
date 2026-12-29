@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/send_copy_controller.dart';
 import 'package:quark/controllers/share_controller.dart';
 import 'package:quark/controllers/share_links_controller.dart';
 import 'package:quark/controllers/share_target.dart';
@@ -51,15 +52,15 @@ Future<void> showShareSheet(
       selfUsername: AppSettings.instance.username,
     ),
     sendCopy: canSendCopy
-        ? (sheetContext, origin) => sendFileCopy(
+        ? SendCopyController(
             path: relPath,
             serial: deviceSerial.isEmpty ? null : deviceSerial,
             name: sentName,
-            origin: origin,
             confirmKeepLocation: () async =>
                 keepsLocation ||
+                !context.mounted ||
                 await confirmDestructive(
-                  sheetContext,
+                  context,
                   title: 'Send $name with its location?',
                   body:
                       'Location could not be removed from this file type, so '
@@ -70,6 +71,9 @@ Future<void> showShareSheet(
                 ),
           )
         : null,
+    // The Quark has to build a folder's zip, which is work nobody asked for
+    // yet.
+    preparesCopy: !isFolder,
     sendNote: keepsLocation ? 'May include where it was taken' : null,
   );
 }
@@ -97,8 +101,9 @@ String _sentName(String relPath, {required bool isFolder}) {
 /// channel opens on the full controls.
 ///
 /// With [sendCopy], the sheet also offers to send a copy outside the Quark,
-/// with [sendNote] under the button: it is called with the sheet's context and the button's bounds, and
-/// answers why it failed, or null, which the sheet shows like a refusal.
+/// with [sendNote] under the button, and shows why one failed like a refusal.
+/// With [preparesCopy] a small file is fetched as the sheet opens. The sheet
+/// disposes [sendCopy], which stops a copy still on its way.
 ///
 /// With [site], the sheet also publishes a folder as a website, once the Quark
 /// has said whether it is. The sheet disposes it.
@@ -106,7 +111,8 @@ Future<void> showShareSheetFor(
   BuildContext context, {
   required ShareTarget target,
   required String name,
-  Future<Object?> Function(BuildContext sheetContext, Rect origin)? sendCopy,
+  SendCopyController? sendCopy,
+  bool preparesCopy = false,
   String? sendNote,
   SiteController? site,
   ShareLinksController? shareLinks,
@@ -118,10 +124,10 @@ Future<void> showShareSheetFor(
     isAdmin: settings.isAdmin.value,
   );
   final message = ValueNotifier<String?>(null);
-  final sendingCopy = ValueNotifier<bool>(false);
   final managing = ValueNotifier<bool>(false);
   final justShared = ValueNotifier<PrincipalItem?>(null);
   unawaited(controller.load());
+  if (preparesCopy) unawaited(sendCopy?.prepare());
   unawaited(site?.load());
   unawaited(shareLinks?.load());
 
@@ -132,7 +138,7 @@ Future<void> showShareSheetFor(
       listenable: Listenable.merge([
         controller,
         message,
-        sendingCopy,
+        sendCopy,
         managing,
         justShared,
         site,
@@ -318,16 +324,12 @@ Future<void> showShareSheetFor(
                 },
           onSend: sendCopy == null
               ? null
-              : (origin) async {
-                  sendingCopy.value = true;
-                  final failure = await sendCopy(sheetContext, origin);
-                  if (!sheetContext.mounted) return;
-                  sendingCopy.value = false;
-                  message.value = failure == null
-                      ? null
-                      : Errors.message(failure, 'send it');
-                },
-          isSending: sendingCopy.value,
+              : (origin) => report(sendCopy.send(origin), 'send it'),
+          isSending: sendCopy?.isSending ?? false,
+          sendProgress: sendCopy?.progress,
+          onCancelSend: sendCopy != null && sendCopy.canCancel
+              ? sendCopy.cancel
+              : null,
           sendNote: sendNote,
           onManage: controller.hasLoaded
               ? () => managing.value = !managing.value
@@ -340,7 +342,7 @@ Future<void> showShareSheetFor(
   );
 
   message.dispose();
-  sendingCopy.dispose();
+  sendCopy?.dispose();
   managing.dispose();
   justShared.dispose();
   controller.dispose();

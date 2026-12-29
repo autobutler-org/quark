@@ -13290,29 +13290,45 @@ final List<GalleryEntry> registry = [
     group: 'Sharing',
     build: (context, log) {
       const maya = PrincipalItem(kind: PrincipalKind.user, id: 2, name: 'maya');
-      return SizedBox(
-        width: 420,
-        child: QuickShareSheet(
-          people: const [
-            PrincipalItem(kind: PrincipalKind.user, id: 1, name: 'sam'),
-            maya,
-            PrincipalItem(kind: PrincipalKind.user, id: 3, name: 'leo'),
-            PrincipalItem(
-              kind: PrincipalKind.group,
-              id: 1,
-              name: 'everyone',
-              isBuiltin: true,
+      return Wrap(
+        spacing: 24,
+        runSpacing: 24,
+        children: [
+          SizedBox(
+            width: 420,
+            child: QuickShareSheet(
+              people: const [
+                PrincipalItem(kind: PrincipalKind.user, id: 1, name: 'sam'),
+                maya,
+                PrincipalItem(kind: PrincipalKind.user, id: 3, name: 'leo'),
+                PrincipalItem(
+                  kind: PrincipalKind.group,
+                  id: 1,
+                  name: 'everyone',
+                  isBuiltin: true,
+                ),
+              ],
+              sharedKeys: const {'user_2'},
+              justShared: maya,
+              onShare: (person) =>
+                  log('QuickShareSheet.onShare(${person.keySuffix})'),
+              onUndo: () => log('QuickShareSheet.onUndo'),
+              onSend: (origin) => log('QuickShareSheet.onSend'),
+              sendNote: 'May include where it was taken',
+              onManage: () => log('QuickShareSheet.onManage'),
             ),
-          ],
-          sharedKeys: const {'user_2'},
-          justShared: maya,
-          onShare: (person) =>
-              log('QuickShareSheet.onShare(${person.keySuffix})'),
-          onUndo: () => log('QuickShareSheet.onUndo'),
-          onSend: (origin) => log('QuickShareSheet.onSend'),
-          sendNote: 'May include where it was taken',
-          onManage: () => log('QuickShareSheet.onManage'),
-        ),
+          ),
+          // A big file on its way.
+          SizedBox(
+            width: 420,
+            child: QuickShareSheet(
+              onSend: (origin) => log('QuickShareSheet.onSend'),
+              isSending: true,
+              sendProgress: 0.42,
+              onCancelSend: () => log('QuickShareSheet.onCancelSend'),
+            ),
+          ),
+        ],
       );
     },
   ),

@@ -73,6 +73,38 @@ void main() {
     );
   });
 
+  test('reports progress, and a download that stops leaves nothing', () async {
+    final temp = await Directory.systemTemp.createTemp('download_test_');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = _TestService(
+      _StubClient(
+        (_) => http.StreamedResponse(
+          () async* {
+            yield [1, 2, 3];
+            throw http.RequestAbortedException();
+          }(),
+          200,
+          contentLength: 9,
+        ),
+      ),
+    );
+    final progress = <(int, int?)>[];
+
+    await IOOverrides.runZoned(
+      () => expectLater(
+        service.authenticatedDownload(
+          Uri.parse('https://quark.local/big'),
+          onProgress: (received, total) => progress.add((received, total)),
+        ),
+        throwsA(isA<http.RequestAbortedException>()),
+      ),
+      getSystemTempDirectory: () => temp,
+    );
+
+    expect(progress, [(0, 9), (3, 9)]);
+    expect(temp.listSync(), isEmpty);
+  });
+
   /// A failed download must surface as an ApiException rather than a temp file
   /// holding an error body.
   test('throws on a non-success status', () async {
