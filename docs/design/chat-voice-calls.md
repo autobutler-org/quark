@@ -2,11 +2,10 @@
 
 <!-- cspell:ignore audioswitch autogroup callkit cryptor derp dtls ICEUDP jitpack keyframes libwebrtc livekit Mbit pion pushkit sframe SFU simulcast srtp ssrc stun tailnet tailscaled tsnet tsnetbridge uncrypted voip webrtc -->
 
-**Status: Proposed** ([#5843](https://github.com/autobutler-org/quark/issues/5843), part of
-[#5842](https://github.com/autobutler-org/quark/issues/5842)). It waits for the results of the spike on real devices
-([#5844](https://github.com/autobutler-org/quark/issues/5844)). Merging this document does not approve it: the owner
-decides once the spike has reported. No app code changes here, and the build slices at the end are drafts that are
-filed after approval.
+**Status: Being built** ([#5842](https://github.com/autobutler-org/quark/issues/5842)). The owner made the open
+[decisions](#decisions) on December 29, 2026, and chose to build before the test on real devices
+([#5844](https://github.com/autobutler-org/quark/issues/5844)) reports. Voice rooms stay switched off in the app until
+it has.
 
 It replaces an earlier design, written for #2431, in which people placed ringing calls to each other. The file keeps
 its old name so links to it still work.
@@ -23,7 +22,7 @@ nothing to create, nobody to call, and nothing rings.
 | **Encryption** | Every frame is encrypted on the sender's device with a key derived from the channel key. The Quark forwards audio it cannot play. |
 | **Away from home** | `tsnetbridge` forwards one UDP port through the tunnel the app already has. No router port, no third-party STUN or TURN server. |
 | **Where state lives** | In the Quark's memory, as presence does. No table and no migration. |
-| **Which SFU** | [Open](#livekit-or-our-own): LiveKit, or a small server of our own on `pion/webrtc`. |
+| **Which SFU** | [LiveKit](#livekit-or-our-own), which Quark starts as a separate program. |
 | **How many people** | Not promised anywhere until it is [measured on both supported boards](#how-many-people-measure-first). |
 
 Voice comes first. Cameras join the same rooms later (#5845), and [Leaving room for cameras](#leaving-room-for-cameras)
@@ -170,8 +169,8 @@ flowchart LR
     w2 -->|"home network"| s
 ```
 
-- **On the Quark** the SFU listens on one UDP port, 41911, next to the one for casting. It is open only while somebody
-  is in a room.
+- **On the Quark** the SFU listens on one UDP port, 41911, next to the one for casting. It opens when the
+  first person joins a room.
 - **In the app** `tsnetbridge` gets a call that opens a UDP socket on `127.0.0.1` and copies packets to that port with
   `tsnet.Server.Dial("udp", …)`: one mapping per local source port, closed after a minute idle. The destination is
   fixed to the Quark's room port. Another app on the phone can send to the socket, but the SFU ignores anything
@@ -283,8 +282,9 @@ because each fails silently:
 
 ## LiveKit or our own
 
-This is open, and is decided with the spike's results. Whichever it is, the rooms, routes, keys and tunnel in this
-document stay the same. LiveKit facts are from its source at 1.14.1.
+**Decided: LiveKit.** Cameras in these rooms stay planned, and almost everything LiveKit saves is video work. Quark
+starts `livekit-server` itself when the first person joins a room and leaves it running until Quark stops, so there is
+no second service to manage on the appliance or in the container. LiveKit facts are from its source at 1.14.1.
 
 | | Our own, on `pion/webrtc` | LiveKit (Apache 2.0, written in Go on Pion) |
 | --- | --- | --- |
@@ -298,7 +298,7 @@ document stay the same. LiveKit facts are from its source at 1.14.1.
 | **Client dependency** | `flutter_webrtc` | `livekit_client`, which pins an exact `flutter_webrtc` version, plus its own dependencies. |
 | **Keeping it current** | `pion/webrtc` updates, and our own bugs. | LiveKit updates, which move often. |
 
-If it is LiveKit:
+How it is used:
 
 - **Tokens.** The join handler checks membership, then signs a LiveKit token for that one room, with the account and
   `joinId` as the identity and permission to publish only if the caller holds `send_messages`. It lives for a minute,
@@ -315,10 +315,8 @@ If it is LiveKit:
 - **ICE Lite** covers only part of what LiveKit does (`use_ice_lite` in its sample configuration), so check whether it
   still sends to addresses a client names.
 
-**Recommended, before the spike's results:** LiveKit, run beside `quark`, as long as cameras in these rooms stay
-planned. Almost everything it saves is video work, and starting on our own server for voice means writing that work or
-switching later. Choose our own server if LiveKit's idle memory is too much for the slower board, if it cannot be kept
-off outside servers, or if cameras are dropped, since voice alone does not justify its size.
+Reconsider our own server only if LiveKit cannot be kept off outside servers, or if cameras are dropped, since voice alone
+does not justify its size.
 
 ## How many people: measure first
 
@@ -351,11 +349,10 @@ size hint at who is speaking either way, and the security page has to say so.
 - **Pass:** at the 99th percentile the Quark adds under 20 ms, it loses under 0.5% of packets, no core stays above
   70%, and the photo grid takes at most a quarter longer than with nobody in a room.
 - **The limit that ships** is half the largest N that passes on the slower board while busy, enforced by the Quark: the
-  next person to join sees that the room is full. If the spike measured a different SFU from the one that ships, the
-  steps run again on the real one. Results go on #5844 and into this document.
+  next person to join sees that the room is full. Results go on #5844 and into this document.
 
-**Stop rule:** if the slower board cannot pass with N = 8, stop before building the interface and ask the owner whether
-the limit is acceptable.
+**Stop rule:** the smallest limit worth shipping is two people, so the slower board has to pass with N = 4. If it cannot,
+voice rooms are not turned on and the owner decides what to do.
 
 ## With the phone locked or another app open
 
@@ -397,8 +394,8 @@ rule them out:
 | Dependency | License | Why, and what to watch |
 | --- | --- | --- |
 | `flutter_webrtc` 1.8.0 | MIT | Covers iOS, Android, Linux, macOS, Windows and the web in one plugin. It brings a prebuilt libwebrtc: the Android archive alone is 49 MB for all processor types, so measure what it adds to each download. Android also pulls `audioswitch` from JitPack at a commit hash, and the Linux and Windows builds download libwebrtc from GitHub. |
-| `github.com/pion/webrtc/v4` | MIT | Our own SFU, if that is the choice, and the load program either way. |
-| LiveKit server and `livekit_client` | Apache 2.0 | If that is the choice. |
+| `github.com/pion/webrtc/v4` | MIT | The load program only. |
+| LiveKit server and `livekit_client` | Apache 2.0 | The SFU, as a separate program, and its client. |
 
 - **On the web** frame encryption runs in a worker script (`e2ee.worker`) that has to be compiled and shipped with the
   app, and rebuilt when the plugin changes. That is true of both choices.
@@ -427,74 +424,25 @@ This becomes a **Voice rooms** section in `docs/chat-security.md` when rooms are
 - **Nothing is logged** beyond a count of joins and failures. Room members, announcements, addresses and credentials
   stay out of the logs, by the redaction rules of #3613.
 
-## Build slices
+## Build issues
 
-Ticket drafts, in order, filed once the design is approved. Each is one reviewable pull request. A backend change is
-stacked under the app change that uses it. Everything in the app stays behind one constant that is off until the last
-slice, because nothing ships before frame encryption works on every platform.
+Each is one reviewable piece of work, and a backend change is stacked under the app change that uses it. The app hides voice
+rooms unless it is built with `--dart-define=VOICE_ROOMS=true`, until the last issue removes that switch.
 
-The spike (#5844) comes before all of them.
-
-### 1. feat: keep track of who is in each voice room
-
-**Difficulty: standard (backend).** `RoomTracker`, the four routes, `chat_room_changed` and its rule in `FilterEvent`.
-No audio. Tests: 404 for outsiders and admins, 409 in anonymous channels, when full and in multi-instance mode, one
-room at a time across devices, the 30-second grace period, losing access, and when to post the direct message.
-
-### 2. feat: forward room audio through the Quark
-
-**Difficulty: hard (backend).** The chosen SFU on one UDP port, started and stopped with the rooms, tied to
-`RoomTracker` for joining, talking and removal. Tests: two clients hear each other, a listener cannot send, a removed
-person stops receiving at once, and no outside server is ever named.
-
-### 3. chore: open the voice port on the appliance and in the container
-
-**Difficulty: standard.** The firewall port and its check, the second service if the choice is LiveKit, and
-`docs/container.md`.
-
-### 4. feat: derive room keys and seal announcements
-
-**Difficulty: hard (cryptography, app only).** The frame key, the announcement and its checks in `ChatCrypto`, with
-fixed test vectors. No audio and no interface.
-
-### 5. feat: add the voice room widgets
-
-**Difficulty: standard (`quark_widgets` only).** Who is in the room, for the header and the list, the bar with mute and
-leave, and their gallery entries.
-
-### 6. feat: talk in a voice room at home
-
-**Difficulty: hard (new native dependency).** `flutter_webrtc`, a room controller with the media engine injected, frame
-encryption with the [settings above](#settings-that-have-to-be-right), rejoining, the bar on every page, and the
-microphone texts on iOS and macOS.
-
-### 7. feat: encrypt room audio in the browser
-
-**Difficulty: standard.** Compile and ship the worker script, check it in Chrome, Safari and Firefox against the
-apps, and show the plain-HTTP message.
-
-### 8. feat: reach a voice room away from home
-
-**Difficulty: hard.** The UDP forwarder in `tsnetbridge`, its Dart call, and its use when the app is on the tunnel.
-Tests: it forwards only to the Quark's room port, closes idle mappings and stops with the node.
-
-### 9. feat: keep a voice room going in the background
-
-**Difficulty: standard.** The Android foreground service and its notification, the iOS audio session, phone calls
-interrupting, and the choice of speaker, earpiece or Bluetooth.
-
-### 10. feat: pause other sound in a voice room
-
-**Difficulty: standard.** Music, videos, voice messages and Read Aloud pause on joining.
-
-### 11. feat: say in a direct message that someone is in voice
-
-**Difficulty: standard.** The message, its **Join** button and how older apps show it.
-
-### 12. feat: turn voice rooms on
-
-**Difficulty: standard.** Run the measurement plan on the SFU that ships, set the limit, remove the constant, and write
-the section in `docs/chat-security.md` and the journeys in `docs/user-journeys/chat.md`.
+| Issue | What |
+| --- | --- |
+| [#5934](https://github.com/autobutler-org/quark/issues/5934) | Keep track of who is in each room |
+| [#5935](https://github.com/autobutler-org/quark/issues/5935) | Pass the sound along with LiveKit |
+| [#5936](https://github.com/autobutler-org/quark/issues/5936) | Ship LiveKit and open its port |
+| [#5937](https://github.com/autobutler-org/quark/issues/5937) | Derive room keys and seal announcements |
+| [#5938](https://github.com/autobutler-org/quark/issues/5938) | The widgets |
+| [#5939](https://github.com/autobutler-org/quark/issues/5939) | Join a room and talk at home |
+| [#5940](https://github.com/autobutler-org/quark/issues/5940) | Talk from a browser |
+| [#5941](https://github.com/autobutler-org/quark/issues/5941) | Reach a room from away from home |
+| [#5942](https://github.com/autobutler-org/quark/issues/5942) | Keep talking with the phone locked |
+| [#5943](https://github.com/autobutler-org/quark/issues/5943) | Pause other sound on joining |
+| [#5944](https://github.com/autobutler-org/quark/issues/5944) | Say in a direct message that someone is in voice |
+| [#5945](https://github.com/autobutler-org/quark/issues/5945) | Turn voice rooms on, after #5844 |
 
 ## Deliberately not covered
 
@@ -503,13 +451,14 @@ the section in `docs/chat-security.md` and the journeys in `docs/user-journeys/c
 - **Calling phone numbers.** Rooms cannot reach emergency services, and the help text says so.
 - **Rooms between two Quarks.** That belongs with federation, which #2414 lists as not filed.
 
-## Open decisions for the owner
+## Decisions
 
-1. **LiveKit, or our own server on `pion/webrtc`?** Recommended: decide after the spike, leaning to LiveKit beside
-   `quark` while cameras stay planned. [LiveKit or our own](#livekit-or-our-own) says what would change that.
-2. **What is the smallest limit worth shipping, if the boards cannot carry many?** Recommended: four. That
-   covers a direct message and a small household, and it is what the [stop rule](#how-many-people-measure-first) allows:
-   eight people measured on the slower board ship as a limit of four. Below that, stop and rethink.
+Made by the owner on December 29, 2026:
+
+- **LiveKit**, and not our own server on `pion/webrtc`.
+- **Two people** is the smallest limit worth shipping.
+- **Building starts before the device test.** Some of it may need redoing. Turning rooms on waits for the test.
+- **Cameras** (#5845) are designed once voice works.
 
 The earlier document asked four more questions, now settled:
 
