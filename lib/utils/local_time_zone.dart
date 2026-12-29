@@ -10,3 +10,20 @@ import 'package:quark/utils/local_time_zone_io.dart'
 /// is moved. An event saved with an empty name, as every phone's was before
 /// #3732, is stepped in UTC.
 Future<String> localTimeZoneName() => localTimeZoneNamePlatform();
+
+/// The zone the Quark is told the household is in, for something it does at a
+/// chosen hour: the off-site copy's night and automatic updates (#5931).
+Future<String> householdTimeZone() async =>
+    timeZoneOrOffset(await localTimeZoneName(), DateTime.now().timeZoneOffset);
+
+/// [name] when the platform gave one. Desktop gives none (see
+/// [localTimeZoneName]), so there it is the fixed-offset zone for [offset],
+/// which is right until the clocks change and then an hour off. An offset that
+/// is not whole hours has no such zone and reads as UTC.
+String timeZoneOrOffset(String name, Duration offset) {
+  if (name.isNotEmpty) return name;
+  final hours = offset.inHours;
+  if (offset != Duration(hours: hours) || hours == 0) return 'UTC';
+  // The Etc zones count the other way: Etc/GMT+8 is eight hours behind UTC.
+  return 'Etc/GMT${hours > 0 ? '-' : '+'}${hours.abs()}';
+}

@@ -77,6 +77,32 @@ void main() {
     expect(hourChanges, [22]);
   });
 
+  testWidgets('offers the admin their own time zone', (tester) async {
+    var used = 0;
+    Widget card({bool isSaving = false}) => QuarkAutoUpdateSettingsCard(
+      isAvailable: true,
+      enabled: true,
+      quietHour: 3,
+      scheduleSummary: 'Quark will install updates around 3:00 AM UTC.',
+      quietHourOptions: options,
+      isSaving: isSaving,
+      timeZoneNote: 'This hour is in UTC, not your own time.',
+      onUseLocalTime: () => used++,
+    );
+    final button = find.byKey(const ValueKey('updates_use_local_time'));
+
+    await pumpAt(tester, card());
+    expect(
+      find.byKey(const ValueKey('updates_time_zone_note')),
+      findsOneWidget,
+    );
+    await tester.tap(button);
+    expect(used, 1);
+
+    await pumpAt(tester, card(isSaving: true));
+    expect(tester.widget<TextButton>(button).onPressed, isNull);
+  });
+
   testWidgets('disables controls while saving and renders caller error', (
     tester,
   ) async {

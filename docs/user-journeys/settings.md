@@ -212,7 +212,8 @@ The admin-only sections under **This Quark** that this file covers:
 ### JN-ST-010: Enable auto-update (retired)
 
 Retired by #2792: the switch stored a setting nothing read, so a Quark never updated itself. The Maintenance tab now
-says updates are manual, and an admin starts each one (JN-ST-009). Designed automatic updates are tracked in #3113.
+says updates are manual, and an admin starts each one (JN-ST-009). Automatic updates came back with #3113: see
+JN-ST-059.
 
 ---
 
@@ -1272,6 +1273,7 @@ is downloaded: Settings › Maintenance › Updates (`/settings/maintenance/upda
 - Step 2 shows "Restarting the device", and the page's other buttons are disabled.
 - After step 3 the status is **Up to date** with the new version as the current one, or **Returned to previous version**
   when the new version did not start properly.
+- With automatic updates on, the page also says when the device will restart by itself instead (JN-ST-059).
 - If the update is still unfinished after 10 minutes, the page says the device hasn't finished restarting and to check
   that it's plugged in and turned on.
 - **Restart** does not appear on this page when no update is ready. The one in **Keep it running** (JN-ST-039) is the
@@ -1573,3 +1575,34 @@ network, the phone is already signed in to it.
 `PUT /api/v1/settings/remote-access/config` (#5656, #5660). The Quark is on one service at a time, so a phone that is away
 when its Quark leaves the old service usually has to come home. The QR code holds
 `quark://app/settings/network?connect=<address>`.
+
+### JN-ST-059: Have Quark update itself at a chosen hour
+
+**Preconditions:** Logged in as an admin (JN-AUTH-002) on a Quark appliance with automatic updates available, at
+Settings › Maintenance › Updates (`/settings/maintenance/updates`).
+
+**Steps:**
+
+1. Turn on **Automatic updates** (`updates_auto_switch`).
+2. Choose an hour in **Quiet time** (`updates_quiet_hour_picker`).
+3. Come back after that hour, once a newer version is out.
+
+**Expected result:**
+
+- The switch says that Quark restarts the device around that hour to finish an update and is away for a few minutes.
+- The hour is in the admin's own time zone and stays there when the clocks change. The desktop apps send a fixed offset
+  instead of a zone, so an hour chosen there is an hour off after a clock change.
+- At that hour the device downloads the new version, restarts, and comes back on it. Nobody has to touch it. The page
+  then says **Up to date**, or **Returned to previous version** when the new version did not start properly. A version
+  that was undone is not tried again.
+- While an update waits, the page says when the device will restart.
+- Uploads, backups and other jobs are not cut off. If they are still running half an hour later, the update waits for
+  the same hour the next day.
+- The device restarts by itself at most once a day, and never with automatic updates off. **Check for updates** downloads
+  an update and leaves the restart to the admin (JN-ST-051) or to the next chosen hour.
+- A schedule saved before Quark kept a time zone still runs in UTC. The page names the hour as UTC and offers
+  **Use my time zone** (`updates_use_local_time`). Nothing changes until an admin taps it, turns automatic updates on
+  again, or picks an hour.
+
+**Notes:** Admin-only. Backed by `UpdatesController`, `AutoUpdater` and `PUT /api/v1/updates/settings` (#3113, #5931).
+See [nixos-ota.md](../architecture/nixos-ota.md).

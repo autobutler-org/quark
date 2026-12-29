@@ -56,6 +56,7 @@ class UpdateStatus {
     required this.state,
     required this.message,
     required this.installedVersion,
+    this.timeZone,
     this.reason,
     this.stagedVersion,
     this.lastGoodVersion,
@@ -80,8 +81,13 @@ class UpdateStatus {
   /// Whether automatic updates are turned on.
   final bool enabled;
 
-  /// Local hour of day (0–23) when automatic updates run.
+  /// Hour of day (0–23) in [timeZone] when automatic updates run.
   final int quietHour;
+
+  /// The IANA zone [quietHour] is in. Empty when none is stored, which runs in
+  /// UTC. Null from a Quark older than #5931, which never restarts the device
+  /// by itself.
+  final String? timeZone;
 
   /// Current update phase.
   final UpdatePhase state;
@@ -129,6 +135,7 @@ class UpdateStatus {
       reason: _nonEmpty(json['reason']),
       enabled: json['enabled'] == true,
       quietHour: quietHour,
+      timeZone: json['timeZone'] as String?,
       state: UpdatePhase.parse(json['state'] as String?),
       message: (json['message'] as String?) ?? '',
       installedVersion: (json['installedVersion'] as String?) ?? '',

@@ -10,6 +10,7 @@ import 'package:quark/services/jobs_service.dart';
 import 'package:quark/services/updates_service.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/local_time_zone.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -26,7 +27,11 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller wired to the real services unless overridden.
   UpdatesController({
     Future<UpdateStatus> Function() getStatus = UpdatesService.getStatus,
-    Future<UpdateStatus> Function({required bool enabled, int? quietHour})
+    Future<UpdateStatus> Function({
+          required bool enabled,
+          int? quietHour,
+          String? timeZone,
+        })
         updateSettings =
         UpdatesService.updateSettings,
     Future<int> Function() triggerCheck = UpdatesService.triggerCheck,
@@ -35,23 +40,30 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
         JobsService.listJobs,
     Future<Job> Function(int id) cancelJob = JobsService.cancelJob,
     Stream<FileEvent> Function() events = _appEvents,
+    Future<String> Function() timeZone = householdTimeZone,
   }) : _getStatus = getStatus,
        _updateSettings = updateSettings,
        _triggerCheck = triggerCheck,
        restart = restart ?? RestartController(),
        _listJobs = listJobs,
        _cancelJob = cancelJob,
-       _events = events {
+       _events = events,
+       _timeZone = timeZone {
     this.restart.addListener(notifyListeners);
   }
 
   final Future<UpdateStatus> Function() _getStatus;
-  final Future<UpdateStatus> Function({required bool enabled, int? quietHour})
+  final Future<UpdateStatus> Function({
+    required bool enabled,
+    int? quietHour,
+    String? timeZone,
+  })
   _updateSettings;
   final Future<int> Function() _triggerCheck;
   final Future<List<Job>> Function({required List<String> kinds}) _listJobs;
   final Future<Job> Function(int id) _cancelJob;
   final Stream<FileEvent> Function() _events;
+  final Future<String> Function() _timeZone;
 
   /// The restart shared with Settings > Maintenance (#5930). Owned and
   /// disposed here.
@@ -121,7 +133,22 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
   /// Whether automatic updates are turned on.
   bool get enabled => _status?.enabled ?? false;
 
-  /// The saved local quiet hour (0–23), defaulting to 3:00 AM.
+  /// Whether this Quark restarts the device by itself to finish an update.
+  bool get _restartsItself => _status?.timeZone != null;
+
+  /// Whether automatic updates run in UTC because no time zone was ever stored
+  /// (#5931), so the page offers to use the admin's own.
+  bool get needsTimeZone => enabled && _status?.timeZone == '';
+
+  bool get _runsInUtc => needsTimeZone || _status?.timeZone == 'UTC';
+
+  /// What [useLocalTime] offers, or null when a time zone is stored.
+  String? get timeZoneNote => needsTimeZone
+      ? 'This hour is in UTC, not your own time. Quark can use '
+            '${formatHour(quietHour)} where you are instead.'
+      : null;
+
+  /// The saved quiet hour (0–23), defaulting to 3:00 AM.
   int get quietHour => _status?.quietHour ?? UpdateStatus.defaultQuietHour;
 
   /// The currently pending or running `auto-update` job, if any.
@@ -288,21 +315,36 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
 
   /// Plain-language description of the current automatic update schedule.
   String get scheduleSummary {
+    final clock = '${formatHour(quietHour)}${_runsInUtc ? ' UTC' : ''}';
     if (!enabled) {
-      return 'Turn this on so Quark keeps itself up to date while you sleep.';
+      return _restartsItself
+          ? 'Turn this on so Quark keeps itself up to date. It will restart '
+                'the device around $clock to finish an update, and be away for '
+                'a few minutes.'
+          : 'Turn this on so Quark keeps itself up to date while you sleep.';
+    }
+    if (_runsInUtc) {
+      return 'Quark will install updates around $clock, once uploads and '
+          'backups are done. It restarts the device to finish an update, and '
+          'is away for a few minutes.';
     }
     final partOfDay = describePartOfDay(quietHour);
-    final clock = formatHour(quietHour);
-    return 'Quark will install updates $partOfDay around $clock, only when '
-        'nobody is uploading or backing up.';
+    return _restartsItself
+        ? 'Quark will install updates $partOfDay around $clock, once uploads '
+              'and backups are done. It restarts the device to finish an '
+              'update, and is away for a few minutes.'
+        : 'Quark will install updates $partOfDay around $clock, only when '
+              'nobody is uploading or backing up.';
   }
 
-  /// All 24 local quiet-hour choices for `QuarkAutoUpdateSettingsCard`.
-  List<QuarkQuietHourOption> get quietHourOptions => _quietHourOptions;
-
-  static final List<QuarkQuietHourOption> _quietHourOptions = [
+  /// All 24 quiet-hour choices for `QuarkAutoUpdateSettingsCard`.
+  /// They name UTC while that is what the hour is in.
+  List<QuarkQuietHourOption> get quietHourOptions => [
     for (var hour = 0; hour < 24; hour++)
-      QuarkQuietHourOption(hour: hour, label: formatHourOption(hour)),
+      QuarkQuietHourOption(
+        hour: hour,
+        label: _runsInUtc ? '${formatHour(hour)} UTC' : formatHourOption(hour),
+      ),
   ];
 
   /// Recent update jobs mapped into immutable package items.
@@ -354,34 +396,46 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Turns automatic updates on or off, keeping the saved quiet hour.
-  Future<void> setEnabled(bool value) async {
-    if (_isSaving || !isAvailable) return;
-    _isSaving = true;
-    _settingsError = null;
-    notifyListeners();
-    try {
-      _status = await _updateSettings(enabled: value, quietHour: quietHour);
-    } catch (e) {
-      debugPrint('[updates_controller.dart] Failed to save enabled: $e');
-      _settingsError = Errors.message(e, 'save your update settings');
-    } finally {
-      _isSaving = false;
-      notifyListeners();
-    }
-  }
+  /// Turns automatic updates on or off, keeping the saved quiet hour. Turning
+  /// them on puts that hour in the admin's time zone.
+  Future<void> setEnabled(bool value) => _save(
+    enabled: value,
+    quietHour: quietHour,
+    withTimeZone: value,
+    action: 'save your update settings',
+  );
 
-  /// Saves the preferred local quiet hour (0–23).
-  Future<void> setQuietHour(int hour) async {
+  /// Saves the preferred quiet hour (0–23), in the admin's time zone.
+  Future<void> setQuietHour(int hour) => _save(
+    enabled: enabled,
+    quietHour: hour,
+    withTimeZone: true,
+    action: 'save the quiet time',
+  );
+
+  /// Keeps the saved hour but puts it in the admin's time zone, for a setting
+  /// that has none.
+  Future<void> useLocalTime() => setQuietHour(quietHour);
+
+  Future<void> _save({
+    required bool enabled,
+    required int quietHour,
+    required bool withTimeZone,
+    required String action,
+  }) async {
     if (_isSaving || !isAvailable) return;
     _isSaving = true;
     _settingsError = null;
     notifyListeners();
     try {
-      _status = await _updateSettings(enabled: enabled, quietHour: hour);
+      _status = await _updateSettings(
+        enabled: enabled,
+        quietHour: quietHour,
+        timeZone: withTimeZone ? await _timeZone() : null,
+      );
     } catch (e) {
-      debugPrint('[updates_controller.dart] Failed to save quiet hour: $e');
-      _settingsError = Errors.message(e, 'save the quiet time');
+      debugPrint('[updates_controller.dart] Failed to $action: $e');
+      _settingsError = Errors.message(e, action);
     } finally {
       _isSaving = false;
       notifyListeners();

@@ -123,7 +123,7 @@ void main() {
         stagedVersion: null,
         message: active ? 'Checking for updates...' : 'Quark is up to date.',
       ),
-      updateSettings: ({required enabled, quietHour}) async {
+      updateSettings: ({required enabled, quietHour, timeZone}) async {
         return sampleStatus(
           enabled: enabled,
           quietHour: quietHour ?? 3,

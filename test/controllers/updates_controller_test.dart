@@ -17,6 +17,7 @@ void main() {
     String? reason,
     bool enabled = true,
     int quietHour = 3,
+    String? timeZone,
     UpdatePhase state = UpdatePhase.upToDate,
     String message = 'Quark is up to date.',
     String installedVersion = '0.42.0',
@@ -31,6 +32,7 @@ void main() {
     reason: reason,
     enabled: enabled,
     quietHour: quietHour,
+    timeZone: timeZone,
     state: state,
     message: message,
     installedVersion: installedVersion,
@@ -165,13 +167,14 @@ void main() {
       var shouldFail = false;
       final controller = UpdatesController(
         getStatus: () async => makeStatus(enabled: false, quietHour: 3),
-        updateSettings: ({required enabled, quietHour}) async {
+        updateSettings: ({required enabled, quietHour, timeZone}) async {
           calls.add((enabled, quietHour));
           if (shouldFail) throw const ApiException(500);
           return makeStatus(enabled: enabled, quietHour: quietHour ?? 3);
         },
         listJobs: ({required kinds}) async => const [],
         events: () => const Stream.empty(),
+        timeZone: () async => 'UTC',
       );
       addTearDown(controller.dispose);
 
@@ -193,6 +196,76 @@ void main() {
       );
     },
   );
+
+  group('time zone (#5931)', () {
+    UpdatesController make(
+      UpdateStatus status, [
+      List<(bool, int?, String?)>? calls,
+    ]) {
+      final controller = UpdatesController(
+        getStatus: () async => status,
+        updateSettings: ({required enabled, quietHour, timeZone}) async {
+          calls?.add((enabled, quietHour, timeZone));
+          return makeStatus(
+            enabled: enabled,
+            quietHour: quietHour ?? 3,
+            timeZone: timeZone ?? status.timeZone,
+          );
+        },
+        listJobs: ({required kinds}) async => const [],
+        events: () => const Stream.empty(),
+        timeZone: () async => 'America/Los_Angeles',
+      );
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    test('goes with turning on and the hour, not with turning off', () async {
+      final calls = <(bool, int?, String?)>[];
+      final controller = make(makeStatus(enabled: false, timeZone: ''), calls);
+      await controller.load();
+      expect(controller.timeZoneNote, isNull);
+
+      await controller.setEnabled(true);
+      await controller.setQuietHour(14);
+      await controller.setEnabled(false);
+      expect(calls, [
+        (true, 3, 'America/Los_Angeles'),
+        (true, 14, 'America/Los_Angeles'),
+        (false, 14, null),
+      ]);
+    });
+
+    test('names UTC until the admin asks for their own time', () async {
+      final calls = <(bool, int?, String?)>[];
+      final controller = make(makeStatus(quietHour: 14, timeZone: ''), calls);
+      await controller.load();
+      expect(calls, isEmpty);
+      expect(controller.scheduleSummary, contains('around 2:00 PM UTC'));
+      expect(controller.quietHourOptions[14].label, '2:00 PM UTC');
+      expect(controller.timeZoneNote, contains('2:00 PM where you are'));
+
+      await controller.useLocalTime();
+      expect(calls, [(true, 14, 'America/Los_Angeles')]);
+      expect(controller.timeZoneNote, isNull);
+      expect(controller.scheduleSummary, isNot(contains('UTC')));
+    });
+
+    test('says the device restarts only where Quark restarts it', () async {
+      for (final enabled in [true, false]) {
+        final now = make(makeStatus(enabled: enabled, timeZone: 'Etc/GMT+8'));
+        await now.load();
+        expect(
+          now.scheduleSummary,
+          allOf(contains('the device'), contains('3:00 AM'), contains('away')),
+        );
+        final older = make(makeStatus(enabled: enabled));
+        await older.load();
+        expect(older.scheduleSummary, isNot(contains('restart')));
+        expect(older.timeZoneNote, isNull);
+      }
+    });
+  });
 
   test('triggers manual check and postpones active check job', () async {
     var triggered = 0;

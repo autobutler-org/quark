@@ -52,10 +52,7 @@ class OffsiteBackupService {
       body: jsonEncode(
         settings.toJson(
           password: secret.authKey,
-          timeZone: offsiteTimeZone(
-            await localTimeZoneName(),
-            DateTime.now().timeZoneOffset,
-          ),
+          timeZone: await householdTimeZone(),
         ),
       ),
     );
@@ -89,17 +86,4 @@ class OffsiteBackupService {
     );
     throwUnlessOk(response, 'start the off-site copy', clientErrorsOnly: true);
   }
-}
-
-/// The zone the Quark is told the household's night is in: [name] when the
-/// platform gave one. Desktop gives none (see [localTimeZoneName]), so there
-/// it is the fixed-offset zone for [offset], which is right until the clocks
-/// change and then an hour off, close enough for a 1-to-6 window. An offset
-/// that is not whole hours has no such zone and reads as UTC.
-String offsiteTimeZone(String name, Duration offset) {
-  if (name.isNotEmpty) return name;
-  final hours = offset.inHours;
-  if (offset != Duration(hours: hours) || hours == 0) return 'UTC';
-  // The Etc zones count the other way: Etc/GMT+8 is eight hours behind UTC.
-  return 'Etc/GMT${hours > 0 ? '-' : '+'}${hours.abs()}';
 }
