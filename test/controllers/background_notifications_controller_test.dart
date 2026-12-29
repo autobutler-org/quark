@@ -272,8 +272,17 @@ void main() {
       // Muted channel suppressed, DM uses nickname.
       await controller.runOnce();
       expect(shownChat, hasLength(1));
-      expect(shownChat.single.title, startsWith('New message'));
-      expect(shownChat.single.title, endsWith(' from Ali'));
+      expect(shownChat.single.title, 'New message from Ali');
+
+      // #5846: with names hidden, not even the nickname.
+      stored = const BackgroundNotificationsState(initialized: true);
+      mySettings = const {
+        'mutedChatChannels': [1],
+        'chatAlertsHideNames': true,
+      };
+      await controller.runOnce();
+      expect(shownChat.last.title, 'You have chat updates');
+      shownChat.removeLast();
 
       // When skipChatFallback is true (e.g. Android instant chat service active), no chat fallback runs.
       stored = const BackgroundNotificationsState(initialized: true);

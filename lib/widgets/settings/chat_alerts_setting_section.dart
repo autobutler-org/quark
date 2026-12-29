@@ -7,7 +7,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Settings section for chat alerts (#2427): renders `ChatAlertsSetting`
 /// from [ChatAlertsController], reads the account's choices again when it
-/// first shows, and saves each flip of Do Not Disturb through it.
+/// first shows, and saves each flip of Do Not Disturb and Hide names through it.
 ///
 /// App-coupled: the controller talks to the phone and the Quark. Shown on
 /// iOS, Android and macOS while signed in to an account that has Chat.
@@ -59,6 +59,10 @@ class ChatAlertsSettingSectionState extends State<ChatAlertsSettingSection> {
             showPhoneAlerts: _alerts.isSupported,
             onDoNotDisturbChanged: _alerts.hasLoaded && !_alerts.isSaving
                 ? _alerts.setDoNotDisturb
+                : null,
+            hideNames: _alerts.hideNames,
+            onHideNamesChanged: _alerts.hasLoaded && !_alerts.isSaving
+                ? _alerts.setHideNames
                 : null,
             blocked: widget.showPermissionStatus && _alerts.isBlocked,
             onAllow: widget.showPermissionStatus && !_alerts.isAllowed

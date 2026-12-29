@@ -276,6 +276,15 @@ func WakeSummary(ctx context.Context, database *db.DatabaseSqlc, wakeToken strin
 		return WakeSummaryResult{Title: "Quark", Body: "New activity", UnreadCount: 0, Suppress: true}, nil
 	}
 
+	if settings.Settings.ChatAlertsHideNames {
+		return WakeSummaryResult{
+			Title:       "Quark",
+			Body:        "You have chat updates",
+			Link:        fmt.Sprintf("quark://app/chat/%d", best.ID),
+			UnreadCount: totalUnread,
+		}, nil
+	}
+
 	nicknames := map[int64]string{}
 	if best.Kind == chat.KindDirect {
 		if list, err := chat.ListNicknames(ctx, database); err == nil {

@@ -11375,6 +11375,9 @@ final List<GalleryEntry> registry = [
         ),
         ChatAlertsSetting(
           doNotDisturb: false,
+          hideNames: true,
+          onHideNamesChanged: (on) =>
+              log('ChatAlertsSetting.onHideNamesChanged($on)'),
           showPhoneAlerts: false,
           onDoNotDisturbChanged: (on) =>
               log('ChatAlertsSetting.onDoNotDisturbChanged($on)'),

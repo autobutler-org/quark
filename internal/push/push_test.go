@@ -303,6 +303,24 @@ func TestPushWakeSummaryFilteringAndDirectMessageNicknames(t *testing.T) {
 		t.Fatalf("dm summary = %+v, want New message from Ali, unreadCount=1", summary)
 	}
 
+	// With names hidden, nothing the phone gets names the channel or the person.
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries:  h.database.Queries,
+		UserID:   h.users["bob"],
+		Settings: usersettingsutil.Settings{ChatAlertsHideNames: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw = h.doJSON(t, http.MethodGet, "/push/wake-summary", "", "Wake "+bobReg.WakeToken, "", http.StatusOK, &summary)
+	if summary.Suppress || summary.Body != "You have chat updates" {
+		t.Fatalf("summary with names hidden = %+v", summary)
+	}
+	for _, name := range []string{"Ali", "alice", "family"} {
+		if strings.Contains(raw, name) {
+			t.Errorf("summary with names hidden contains %q: %s", name, raw)
+		}
+	}
+
 	// Chat Do Not Disturb suppresses everything.
 	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
 		Queries:  h.database.Queries,

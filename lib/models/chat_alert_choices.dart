@@ -41,13 +41,15 @@ class ChatAlertChoices {
     this.doNotDisturb = false,
     this.muted = const {},
     this.mentionsOnly = const {},
+    this.hideNames = false,
   });
 
   /// Reads them out of the account's [settings].
   ChatAlertChoices.fromSettings(Map<String, dynamic> settings)
     : doNotDisturb = settings[doNotDisturbKey] == true,
       muted = _idsIn(settings[mutedKey]),
-      mentionsOnly = _idsIn(settings[mentionsOnlyKey]);
+      mentionsOnly = _idsIn(settings[mentionsOnlyKey]),
+      hideNames = settings[hideNamesKey] == true;
 
   /// The key in the account's settings of [doNotDisturb].
   static const String doNotDisturbKey = 'chatDoNotDisturb';
@@ -58,6 +60,9 @@ class ChatAlertChoices {
   /// The key in the account's settings of [mentionsOnly].
   static const String mentionsOnlyKey = 'mentionsOnlyChatChannels';
 
+  /// The key in the account's settings of [hideNames].
+  static const String hideNamesKey = 'chatAlertsHideNames';
+
   /// Whether the account stopped every chat alert, whatever the level.
   final bool doNotDisturb;
 
@@ -67,6 +72,9 @@ class ChatAlertChoices {
   /// The ids of the channels at [ChatAlertLevel.mentions], unless also in
   /// [muted].
   final Set<int> mentionsOnly;
+
+  /// Whether alerts leave out the names of channels and people (#5846).
+  final bool hideNames;
 
   /// The level of channel [channelId].
   ChatAlertLevel levelOf(int channelId) => muted.contains(channelId)

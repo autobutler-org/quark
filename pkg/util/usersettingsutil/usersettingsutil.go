@@ -234,6 +234,10 @@ type Settings struct {
 	// devices can find one: the Quark holds the choice and sends no push for
 	// these channels. It is the account's own: Copy leaves it out.
 	MentionsOnlyChatChannels []int64 `json:"mentionsOnlyChatChannels,omitempty"`
+	// ChatAlertsHideNames keeps every channel's and person's name out of this
+	// account's chat alerts (#5846): they say only that there are chat updates.
+	// It is the account's own: Copy leaves it out.
+	ChatAlertsHideNames bool `json:"chatAlertsHideNames,omitempty"`
 	// DrawerOrder is the order this account gave the apps in the drawer
 	// (#5264), by drawer row name such as "photos" or "music". The app adds
 	// one it leaves out at the end. Empty keeps the app's own order. Pinned
@@ -533,8 +537,9 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 // CalendarRemindEveryone, which nobody gets unless they turn it on (#4857),
 // ReadingHistoryEnabled, which is the account's own privacy choice (#4917),
 // ReadingDailyGoalMinutes and ReadingYearlyGoalBooks, which start off for each
-// new account (#4919), and ChatDoNotDisturb, MutedChatChannels and
-// MentionsOnlyChatChannels, so no account starts out silenced (#2427).
+// new account (#4919), ChatDoNotDisturb, MutedChatChannels and
+// MentionsOnlyChatChannels, so no account starts out silenced (#2427), and
+// ChatAlertsHideNames, which is the account's own privacy choice (#5846).
 func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	stored, err := params.Queries.GetUserSettings(ctx, params.FromUserID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -561,6 +566,7 @@ func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	delete(fields, "chatDoNotDisturb")
 	delete(fields, "mutedChatChannels")
 	delete(fields, "mentionsOnlyChatChannels")
+	delete(fields, "chatAlertsHideNames")
 	delete(fields, "photoMapEnabled")
 	copied, err := json.Marshal(fields)
 	if err != nil {

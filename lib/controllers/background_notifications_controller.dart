@@ -307,6 +307,7 @@ class BackgroundNotificationsController {
                 at: now,
                 reason: reason,
                 nicknames: cachedNicknames ?? ChatNicknames.none,
+                hideNames: choices.hideNames,
               ),
             );
           }

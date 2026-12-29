@@ -27,7 +27,7 @@ void main() {
       size: size,
     );
 
-    expect(find.textContaining('channel name only'), findsOneWidget);
+    expect(find.textContaining('never show the message'), findsOneWidget);
     expect(find.byKey(_allow), findsNothing);
     expect(find.byKey(_blocked), findsNothing);
 
@@ -58,6 +58,25 @@ void main() {
       TargetPlatform.macOS,
     }),
   );
+
+  testBothViewports('reports a flip of Hide names', (tester, size) async {
+    final changes = <bool>[];
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: ChatAlertsSetting(
+          doNotDisturb: false,
+          hideNames: true,
+          onHideNamesChanged: changes.add,
+        ),
+      ),
+      size: size,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('settings_chat_hide_names')));
+    expect(changes, [false]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('offers to ask the phone', (tester) async {
     var asks = 0;
