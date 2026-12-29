@@ -79,6 +79,7 @@ void main() {
 
     expect(find.byType(ShareSheet), findsOneWidget);
     expect(find.text('Share Family'), findsOneWidget);
+    expect(find.byKey(const ValueKey('share_send_copy')), findsOneWidget);
     final load = requests.firstWhere(
       (r) => r.url.path == '$apiBasePath/access',
     );

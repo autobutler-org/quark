@@ -1692,6 +1692,26 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 ---
 
+### JN-FB-067: Send a file or folder to someone outside the Quark
+
+**Preconditions:** The app runs on Android, iOS, macOS or Windows. User can view a file or folder in Files.
+
+**Steps:**
+
+1. Open **Share…** on a video, and tap **Send a copy** at the top of the sheet.
+2. Pick an app in the system share menu, such as Messages or email, and send.
+3. Do the same with a folder.
+
+**Expected result:**
+
+- The other app gets the video itself, under its own name, and not a link. The person receiving it needs no Quark.
+- The folder goes out as `<name>.zip`.
+- Someone who can only view the item can send it too, since they can already download it.
+- The rest is as for a photo (JN-PH-072): progress on the button, the question about a location that could not be
+  removed, and a failure shown in the sheet.
+
+---
+
 ### JN-FB-066: Mount Quark as a network drive
 
 **Preconditions:** Logged in (JN-AUTH-002) to an account granted the Files app. An admin has turned **Network drive** on in Settings › Apps, and the user has added a device password there (**Can view and change files** or **View only**) for the device they are connecting (JN-ST-054). The device is on the home Wi-Fi (or connected via Quark remote access).

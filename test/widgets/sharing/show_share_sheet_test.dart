@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -164,8 +165,8 @@ void main() {
   Future<void> openSheet(
     WidgetTester tester, {
     bool setView = true,
-    bool offerSendCopy = false,
-    bool offerWebsite = false,
+    String relPath = 'Family',
+    bool isFolder = false,
   }) async {
     if (setView) {
       setViewport(tester, const Size(1280, 800));
@@ -180,10 +181,9 @@ void main() {
               onPressed: () => showShareSheet(
                 context,
                 deviceSerial: 'ssd1',
-                relPath: 'Family',
+                relPath: relPath,
                 name: 'Family',
-                offerSendCopy: offerSendCopy,
-                offerWebsite: offerWebsite,
+                isFolder: isFolder,
               ),
               child: const Text('open'),
             ),
@@ -206,7 +206,7 @@ void main() {
       requests.where((r) => r.method == 'PUT' || r.method == 'DELETE');
 
   testWidgets('publishes a folder and takes it down again', (tester) async {
-    await openSheet(tester, offerWebsite: true);
+    await openSheet(tester, isFolder: true);
     expect(find.byKey(const ValueKey('share_site_url')), findsNothing);
 
     await tapKey(tester, 'share_publish');
@@ -229,13 +229,13 @@ void main() {
 
   testWidgets('a Quark that cannot say leaves the website out', (tester) async {
     siteStatus = 404;
-    await openSheet(tester, offerWebsite: true);
+    await openSheet(tester, isFolder: true);
     expect(find.byKey(const ValueKey('share_publish')), findsNothing);
     expect(find.text('Who has access'), findsOneWidget);
   });
 
   testWidgets('a refused publish says why and stays off', (tester) async {
-    await openSheet(tester, offerWebsite: true);
+    await openSheet(tester, isFolder: true);
     siteStatus = 400;
     await tapKey(tester, 'share_publish');
     expect(find.byKey(const ValueKey('share_site_url')), findsNothing);
@@ -693,14 +693,37 @@ void main() {
       });
     }
 
-    testWidgets('is offered only when asked for', (tester) async {
+    testWidgets('is left out where no share menu takes a file', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       await openSheet(tester);
       expect(find.byKey(const ValueKey('share_send_copy')), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('a file goes out under its own name, not the title', (
+      tester,
+    ) async {
+      fakeSend();
+      await openSheet(tester, relPath: 'talks/Family.qslide');
+
+      await tapKey(tester, 'share_send_copy');
+
+      expect(downloads, ['ssd1:talks/Family.qslide:Family.qslide']);
+    });
+
+    testWidgets('a folder goes out as a zip', (tester) async {
+      fakeSend();
+      await openSheet(tester, relPath: 'trips/Family/', isFolder: true);
+
+      await tapKey(tester, 'share_send_copy');
+
+      expect(downloads, ['ssd1:trips/Family/:Family.zip']);
+      expect(shared.single.files!.single.path, '/tmp/x/Family.zip');
     });
 
     testWidgets('sends the item through the system share menu', (tester) async {
       fakeSend();
-      await openSheet(tester, offerSendCopy: true);
+      await openSheet(tester);
 
       await tapKey(tester, 'share_send_copy');
 
@@ -714,7 +737,7 @@ void main() {
       tester,
     ) async {
       fakeSend(locationKept: true);
-      await openSheet(tester, offerSendCopy: true);
+      await openSheet(tester);
 
       // The button keeps spinning under the question, so nothing settles.
       Future<void> pumpDialog() async {
@@ -743,7 +766,7 @@ void main() {
     testWidgets('a failure shows in the sheet', (tester) async {
       final failure = Exception('offline');
       fakeSend(failure: failure);
-      await openSheet(tester, offerSendCopy: true);
+      await openSheet(tester);
 
       await tapKey(tester, 'share_send_copy');
 
