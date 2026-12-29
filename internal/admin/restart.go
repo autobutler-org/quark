@@ -27,6 +27,14 @@ const (
 	RestartReasonMultiInstance RestartReason = "multi_instance"
 )
 
+// What a restart takes down, as GET /admin/restart reports it.
+const (
+	// RestartsDevice means the whole device reboots.
+	RestartsDevice = "device"
+	// RestartsQuark means only the Quark process restarts.
+	RestartsQuark = "quark"
+)
+
 var (
 	// ErrUnsupervised is returned by Restart when nothing would start Quark again.
 	ErrUnsupervised = errors.New("nothing on this device would start Quark again, so it can't restart itself")

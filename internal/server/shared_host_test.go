@@ -118,8 +118,8 @@ func TestSharedHost_HidesHostSettingsOnly(t *testing.T) {
 
 	// What stays Quark's own: none of it answers as multi-instance does.
 	t.Setenv(admin.SupervisedEnv, "1")
-	if code, body := do(http.MethodGet, "/api/v1/admin/restart", ""); code != http.StatusOK || body["available"] != true {
-		t.Errorf("GET /admin/restart = %d %v, want available=true", code, body)
+	if code, body := do(http.MethodGet, "/api/v1/admin/restart", ""); code != http.StatusOK || body["available"] != true || body["restarts"] != admin.RestartsQuark {
+		t.Errorf("GET /admin/restart = %d %v, want available=true, restarts=quark", code, body)
 	}
 	if code, body := do(http.MethodGet, "/api/v1/settings/remote-access", ""); code != http.StatusOK || body["available"] != true {
 		t.Errorf("GET /settings/remote-access = %d %v, want available=true", code, body)

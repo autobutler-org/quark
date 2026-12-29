@@ -85,6 +85,9 @@ var (
 	// ErrNoUpdateToFinish is returned when a device restart is requested with no
 	// downloaded update waiting for one.
 	ErrNoUpdateToFinish error = serverutil.NewHttpError(http.StatusConflict, "There's no update waiting for a restart.")
+	// ErrDeviceRestarting is returned when the device has already accepted a
+	// restart and is on its way down.
+	ErrDeviceRestarting error = serverutil.NewHttpError(http.StatusConflict, "A restart is already in progress.")
 	// ErrInvalidQuietHour is returned when quietHour is outside 0..23.
 	ErrInvalidQuietHour error = serverutil.NewHttpError(http.StatusBadRequest, "Quiet hour must be between 0 and 23.")
 )
@@ -237,6 +240,9 @@ type AutoUpdater struct {
 	unitPollInterval time.Duration
 
 	enqueueMu sync.Mutex
+	// rebooting is set, under enqueueMu, once the device accepts a reboot, and
+	// stays set until the process goes down with it.
+	rebooting bool
 }
 
 // NewAutoUpdater builds an AutoUpdater with production defaults for omitted
@@ -455,11 +461,30 @@ func (u *AutoUpdater) TriggerCheck(ctx context.Context) (int64, error) {
 	return res.Job.ID, nil
 }
 
-// RestartDevice reboots the device so a staged update finishes installing. An
+// CanRebootDevice reports whether Quark may reboot this device: only on an
+// appliance whose updates it manages, never in a container or beside other
+// software on a shared host (#5930).
+func (u *AutoUpdater) CanRebootDevice(ctx context.Context) bool {
+	return u.ota.Unavailable(ctx) == ReasonNone
+}
+
+// RebootDevice reboots the device, which also finishes a staged update. An
 // update is staged as the next boot entry, so restarting Quark alone leaves the
-// old version running (#5276). It refuses when nothing is staged, and while an
-// update check runs, since that may be rewriting the boot entry.
+// old version running (#5276). It refuses while an update check runs, since
+// that may be rewriting the boot entry. It returns once the device has accepted
+// or refused the reboot; the caller can still answer its request then, because
+// shutting down lets Quark finish the requests it is serving.
+func (u *AutoUpdater) RebootDevice(ctx context.Context) error {
+	return u.reboot(ctx, false)
+}
+
+// RestartDevice is RebootDevice for the older endpoint that only finishes
+// updates: it also refuses when no update is staged.
 func (u *AutoUpdater) RestartDevice(ctx context.Context) error {
+	return u.reboot(ctx, true)
+}
+
+func (u *AutoUpdater) reboot(ctx context.Context, onlyWhenStaged bool) error {
 	if reason := u.ota.Unavailable(ctx); reason != ReasonNone {
 		return ErrUpdatesUnavailable
 	}
@@ -471,12 +496,18 @@ func (u *AutoUpdater) RestartDevice(ctx context.Context) error {
 	} else if inFlight {
 		return ErrUpdateAlreadyRunning
 	}
-	pending := readOTAStateFiles(u.ota.StateDir).Pending
-	if pending == nil {
+	if onlyWhenStaged && readOTAStateFiles(u.ota.StateDir).Pending == nil {
 		return ErrNoUpdateToFinish
 	}
-	log.Printf("[updates] restarting the device to finish installing %s", pending.TargetVersion)
-	return u.ota.RebootDevice(ctx)
+	if u.rebooting {
+		return ErrDeviceRestarting
+	}
+	log.Println("[updates] restarting the device")
+	if err := u.ota.RebootDevice(ctx); err != nil {
+		return err
+	}
+	u.rebooting = true
+	return nil
 }
 
 // Tick evaluates whether a scheduled automatic update should start right now
@@ -1000,7 +1031,7 @@ var updatesRouteOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /updates/restart-device": {
 		Summary:        "Restart the device to finish an update",
-		Description:    "Reboots the whole device through systemd-logind so a staged update finishes installing. Everything on the device stops, and it is unreachable for a few minutes. Afterwards GET /updates/status no longer reports staged: it reports up_to_date, or rolled_back when the new version did not start properly. Answers 409 when automatic updates are unavailable, no update is staged, or an update check is running. Admin-only.",
+		Description:    "Reboots the whole device through systemd-logind so a staged update finishes installing. Everything on the device stops, and it is unreachable for a few minutes. Afterwards GET /updates/status no longer reports staged: it reports up_to_date, or rolled_back when the new version did not start properly. Answers 409 when automatic updates are unavailable, no update is staged, an update check is running, or a restart is already in progress. Kept for installed apps; POST /admin/restart also restarts the device when no update is staged. Admin-only.",
 		Tags:           []string{"updates"},
 		ResponseStatus: http.StatusAccepted,
 		Errors:         []int{401, 403, 409, 500},

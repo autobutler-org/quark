@@ -70,6 +70,8 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		return testkit.DoBearer(engine, method, path, token, nil).Code
 	}
 
+	t.Setenv("INVOCATION_ID", "")
+	t.Setenv("QUARK_RESTART_SUPERVISED", "")
 	gated := []struct{ method, path string }{
 		{http.MethodPost, "/api/v1/storage/devices/usb/serial-1"},
 		{http.MethodDelete, "/api/v1/storage/devices/usb/serial-1"},
@@ -120,6 +122,10 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		// OTASystem reports unavailable, so the admin stops at a 409.
 		{http.MethodPost, "/api/v1/updates/check"},
 		{http.MethodPost, "/api/v1/updates/restart-device"},
+		// The device can't be rebooted and nothing would start Quark again, so
+		// the admin stops at a 409.
+		{http.MethodGet, "/api/v1/admin/restart"},
+		{http.MethodPost, "/api/v1/admin/restart"},
 		// The graph has no job queue, so the admin's scan is never queued.
 		{http.MethodPost, "/api/v1/music/rescan"},
 		// The photo index status names failed files on every device, and

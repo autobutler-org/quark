@@ -183,23 +183,42 @@ func (r *router) publishGroupChanged(feed eventbus.FeedChanged, feeds bool) {
 	}
 }
 
-func (r *router) getRestartStatus(_ *gin.Context) *serverutil.Response {
+func (r *router) getRestartStatus(c *gin.Context) *serverutil.Response {
 	if r.deps.MultiInstance {
 		return serverutil.Ok().WithData(restartStatusResponse{
 			Available: false,
 			Reason:    string(RestartReasonMultiInstance),
+			Restarts:  RestartsQuark,
 		})
+	}
+	if r.restartsDevice(c) {
+		return serverutil.Ok().WithData(restartStatusResponse{Available: true, Restarts: RestartsDevice})
 	}
 	result := GetRestartStatus()
 	return serverutil.Ok().WithData(restartStatusResponse{
 		Available: result.Available,
 		Reason:    string(result.Reason),
+		Restarts:  RestartsQuark,
 	})
 }
 
-func (r *router) restartQuark(_ *gin.Context) *serverutil.Response {
+// restartsDevice reports whether a restart reboots the whole device rather
+// than only the Quark process.
+func (r *router) restartsDevice(c *gin.Context) bool {
+	return r.deps.Updater != nil && r.deps.Updater.CanRebootDevice(c.Request.Context())
+}
+
+func (r *router) restart(c *gin.Context) *serverutil.Response {
 	if r.deps.MultiInstance {
 		return serverutil.Conflict(ErrRestartMultiInstance)
+	}
+	if r.restartsDevice(c) {
+		// A refused reboot is an error, never a restart of Quark alone: that
+		// would leave a downloaded update unfinished (#5930).
+		if err := r.deps.Updater.RebootDevice(c.Request.Context()); err != nil {
+			return serverutil.ErrorResponse(err)
+		}
+		return serverutil.Ok()
 	}
 	if err := Restart(); err != nil {
 		if errors.Is(err, ErrUnsupervised) || errors.Is(err, ErrRestartInProgress) {

@@ -184,8 +184,12 @@ pkgs.testers.runNixOSTest {
     assert renamed == "409", renamed
     beside.succeed("test \"$(hostname)\" = beside")
 
-    # Restart is Quark's own: it exits and systemd starts it again.
-    assert api("/admin/restart")["available"] is True
+    # Restart is Quark's own: it exits, systemd starts it again, and the host
+    # is not rebooted (#5930).
+    restart_status = api("/admin/restart")
+    assert restart_status["available"] is True and restart_status["restarts"] == "quark", restart_status
+    boot_id = "cat /proc/sys/kernel/random/boot_id"
+    before_boot = beside.succeed(boot_id)
     main_pid = "systemctl show -p MainPID --value quark.service"
     before_restart = beside.succeed(main_pid).strip()
     beside.succeed(f"curl -sf -X POST {signed_in} {proxy}/api/v1/admin/restart")
@@ -194,6 +198,7 @@ pkgs.testers.runNixOSTest {
         timeout=wait_timeout,
     )
     assert api("/auth/status")["username"] == "owner"
+    assert beside.succeed(boot_id) == before_boot
 
     # The web app, when the package was built with one: its page, the scripts
     # that start it, and the same page for a route only the app knows.
