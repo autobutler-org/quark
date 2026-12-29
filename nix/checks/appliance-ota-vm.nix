@@ -28,6 +28,33 @@ pkgs.testers.runNixOSTest {
           modules = [
             {
               environment.etc."quark-ota-generation".text = lib.mkForce "v2-good\n";
+
+              # On the first boot after the update, the clock jumps an hour while
+              # the health check waits, and Quark only answers afterward (#5929).
+              systemd.services.clock-jump = {
+                wantedBy = [ "multi-user.target" ];
+                unitConfig.ConditionPathExists = "/var/lib/quark/ota/pending.json";
+                serviceConfig.Type = "oneshot";
+                script = ''
+                  until [ "$(systemctl show -p ActiveState --value quark-ota-healthcheck.service)" = activating ]; do
+                    sleep 0.2
+                  done
+                  sleep 2
+                  date -s "+1 hour"
+                  touch /run/clock-jumped
+                '';
+              };
+              systemd.services.quark.serviceConfig.ExecStart = lib.mkForce (
+                pkgs.writeShellScript "quark-after-clock-jump" ''
+                  if [ -e /var/lib/quark/ota/pending.json ]; then
+                    until [ -e /run/clock-jumped ]; do
+                      sleep 0.2
+                    done
+                    sleep 3
+                  fi
+                  exec ${lib.getExe quarkPkg} serve
+                ''
+              );
             }
           ];
         };
@@ -72,7 +99,7 @@ pkgs.testers.runNixOSTest {
             manifestPublicKey = testManifestPubKey;
             trustedPublicKeys = [ testCachePubKey ];
             autoReboot = false;
-            healthTimeoutSeconds = 10;
+            healthTimeoutSeconds = 30;
             rollbackAction = "reboot";
           };
         };
@@ -335,6 +362,7 @@ pkgs.testers.runNixOSTest {
       )
       appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v2_good}'")
       appliance.succeed("test \"$(tr -d '\\n' </etc/quark-ota-generation)\" = v2-good")
+      appliance.succeed("test -e /run/clock-jumped")
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
       last_good = json.loads(appliance.succeed("runuser -u quark -- cat /var/lib/quark/ota/last-good.json"))
       assert last_good["toplevel"] == v2_good, last_good
