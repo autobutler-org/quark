@@ -45,6 +45,8 @@
 	<string>Quark finds Quark servers on your local network and connects to them to browse files, photos, and device settings.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Quark needs access to your photo library so it can show and back up your photos alongside the files on your Quark server.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>
