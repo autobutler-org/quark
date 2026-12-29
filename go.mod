@@ -24,7 +24,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/mholt/archiver/v4 v4.0.0-alpha.9
-	github.com/nwaples/rardecode/v2 v2.4.6
+	github.com/nwaples/rardecode/v2 v2.4.7
 	github.com/richardlehane/mscfb v1.0.10
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/spf13/cobra v1.10.2
