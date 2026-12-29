@@ -1688,7 +1688,7 @@ Android phone that has not yet allowed Quark to show alerts.
 
 **Steps:**
 
-1. As `carol`, open Chat on the phone. On **Get chat alerts on this phone?**, tap **Allow alerts**, then allow them
+1. As `carol`, open Chat on the phone. On **Get chat alerts on this device?**, tap **Allow alerts**, then allow them
    when the phone asks.
 2. Open Files. As `dave`, send `Dinner at 7` in `family`.
 3. As `carol`, tap the alert.
@@ -1741,9 +1741,11 @@ Android phone that has not yet allowed Quark to show alerts.
   another device, and replies in side conversations it is not part of raise none.
 - Levels and Do Not Disturb belong to the account (`mutedChatChannels`, `mentionsOnlyChatChannels` and
   `chatDoNotDisturb` in `PUT /settings/me`), so they hold on every phone it signs in on. The phone's permission is each phone's own.
-- **Not now** in step 1 is remembered on that phone; **Allow alerts on this phone** in the same settings section asks
+- **Not now** in step 1 is remembered on that phone; **Allow alerts on this device** in the same settings section asks
   again. When the phone refuses, the section says to allow notifications in the phone's settings.
-- The web and desktop apps show no alerts, and leave out both the settings section and the menu item.
+- The Mac app alerts the same way (#5901): with Quark open but behind another window, a message in any channel alerts, and
+  clicking the alert brings Quark to the front on that conversation.
+- The web, Linux and Windows apps show no alerts, and leave out both the settings section and the menu item.
 - Keys: `chat_alerts_ask_confirm`, `chat_alerts_ask_cancel`, `chat_channel_alerts_all`,
   `chat_channel_alerts_mentions`, `chat_channel_alerts_muted`, `settings_chat_do_not_disturb`,
   `settings_chat_alerts_allow`.

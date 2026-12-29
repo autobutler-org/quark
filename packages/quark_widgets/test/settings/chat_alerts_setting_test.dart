@@ -46,7 +46,8 @@ void main() {
       expect(
         find.textContaining(switch (defaultTargetPlatform) {
           TargetPlatform.iOS => 'Arrive even when Quark is closed',
-          _ => 'Can be late while Quark is closed',
+          TargetPlatform.android => 'Can be late while Quark is closed',
+          _ => 'Only while Quark is open',
         }),
         findsOneWidget,
       );
@@ -54,6 +55,7 @@ void main() {
     variant: const TargetPlatformVariant({
       TargetPlatform.iOS,
       TargetPlatform.android,
+      TargetPlatform.macOS,
     }),
   );
 

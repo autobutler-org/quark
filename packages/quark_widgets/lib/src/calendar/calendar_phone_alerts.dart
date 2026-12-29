@@ -6,21 +6,23 @@
 enum CalendarPhoneAlerts {
   /// A device that cannot alert, such as a browser or a computer: the
   /// reminder shows in the app, and phones with the app alert.
-  elsewhere('Shows in Upcoming, and as an alert on phones with the Quark app.'),
+  elsewhere(
+    'Shows in Upcoming, and as an alert on phones and Macs with the Quark app.',
+  ),
 
   /// This phone alerts when the reminder is due.
-  on("You'll get an alert on this phone."),
+  on("You'll get an alert on this device."),
 
   /// Calendar alerts are turned off for this phone in Settings.
   switchedOff(
-    'Alerts are off for this phone. To get them, turn on Calendar alerts '
+    'Alerts are off for this device. To get them, turn on Calendar alerts '
     'in Settings.',
   ),
 
   /// The phone does not let the app show notifications.
   blocked(
-    "Alerts are off for this phone. To get them, allow notifications for "
-    "Quark in your phone's settings.",
+    "Alerts are off for this device. To get them, allow notifications for "
+    "Quark in your device's settings.",
   );
 
   const CalendarPhoneAlerts(this.note);

@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:quark/services/local_alerts.dart';
 
 /// The app's own channel to the phone's scheduled alerts (#4852):
-/// `LocalAlertsChannel.kt` on Android and `LocalAlerts` in
-/// `AppDelegate.swift` on iOS.
+/// `LocalAlertsChannel.kt` on Android, `LocalAlerts` in `AppDelegate.swift`
+/// on iOS, and `LocalAlertsChannel.swift` on macOS (#5901).
 const _channel = MethodChannel('org.autobutler.quark/local_alerts');
 
-/// iOS and Android schedule alerts; desktop has no channel and does not.
+/// iOS, Android and macOS schedule alerts; Linux and Windows have no channel
+/// and do not.
 bool localAlertsSupported() =>
+    defaultTargetPlatform == TargetPlatform.macOS ||
     defaultTargetPlatform == TargetPlatform.iOS ||
     defaultTargetPlatform == TargetPlatform.android;
 
@@ -57,6 +59,24 @@ Future<void> localAlertsShowNotification(LocalAlert alert) async {
 Future<void> localAlertsCancel(int id) async {
   if (!localAlertsSupported()) return;
   await _channel.invokeMethod<void>('cancel', {'id': id});
+}
+
+/// See `LocalAlerts.listenForTaps`.
+Future<void> localAlertsListenForTaps(void Function(Uri link) onTap) async {
+  if (defaultTargetPlatform != TargetPlatform.macOS) return;
+  void open(Object? link) {
+    final uri = link is String ? Uri.tryParse(link) : null;
+    if (uri != null) onTap(uri);
+  }
+
+  _channel.setMethodCallHandler((call) async {
+    if (call.method == 'tapped') open(call.arguments);
+  });
+  try {
+    open(await _channel.invokeMethod<String>('listenForTaps'));
+  } on MissingPluginException {
+    // A test, or a Mac app from before the channel.
+  }
 }
 
 /// A yes-or-no question for the phone. A platform without the channel says

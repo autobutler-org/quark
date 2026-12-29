@@ -6,9 +6,10 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 /// Asks, in plain words, whether this phone should alert for new chat
 /// messages (#2427), then lets the phone ask its own question.
 ///
-/// It says what a closed app gets, which differs by phone: a push wakes an
+/// It says what a closed app gets, which differs by device: a push wakes an
 /// iPhone (#5526), while Android checks about every 15 minutes (#5524) unless
-/// Instant chat alerts are on (#5525).
+/// Instant chat alerts are on (#5525), and a closed Mac app gets none
+/// (#5901).
 ///
 /// It asks only when [alerts] says so: on a phone that does not allow the
 /// app's alerts yet and was never asked about chat's. The chat page asks when
@@ -21,16 +22,19 @@ Future<void> askForChatAlerts(
   ChatAlertsController alerts,
 ) async {
   if (!alerts.shouldAsk) return;
-  final whenClosed = defaultTargetPlatform == TargetPlatform.iOS
-      ? ', even when the app is closed.'
-      : '. While the app is closed, alerts can be 15 minutes late or more. To '
-            'get them right away, turn on Instant chat alerts in Settings.';
+  final whenClosed = switch (defaultTargetPlatform) {
+    TargetPlatform.iOS => ', even when the app is closed.',
+    TargetPlatform.android =>
+      '. While the app is closed, alerts can be 15 minutes late or more. To '
+          'get them right away, turn on Instant chat alerts in Settings.',
+    _ => '. Alerts arrive only while the app is open: a closed app gets none.',
+  };
   final allow = await confirmAction(
     context,
-    title: 'Get chat alerts on this phone?',
+    title: 'Get chat alerts on this device?',
     message:
-        'Quark can show an alert on this phone when a message arrives in '
-        "another channel$whenClosed Your phone will ask if that's OK.",
+        'Quark can show an alert on this device when a message arrives in '
+        "another channel$whenClosed Your device will ask if that's OK.",
     confirmLabel: 'Allow alerts',
     cancelLabel: 'Not now',
     keyPrefix: 'chat_alerts_ask',

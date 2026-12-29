@@ -66,7 +66,7 @@ void main() {
     expect(find.text('5:00 PM'), findsOneWidget);
     expect(
       find.text(
-        'Shows in Upcoming, and as an alert on phones with the Quark app.',
+        'Shows in Upcoming, and as an alert on phones and Macs with the Quark app.',
       ),
       findsOneWidget,
     );

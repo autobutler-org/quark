@@ -178,9 +178,9 @@ directly.
 
 **Expected result:**
 
-- On a phone with alerts on, the form notes "You'll get an alert on this phone." In a browser or on a computer it
-  notes "Shows in Upcoming, and as an alert on phones with the Quark app."
-- The first time a reminder is saved on a phone, the app asks **Get alerts on this phone?**; **Allow alerts** brings
+- On a phone or a Mac with alerts on, the form notes "You'll get an alert on this device." In a browser,
+  or on a Linux or Windows computer, it notes "Shows in Upcoming, and as an alert on phones and Macs with the Quark app."
+- The first time a reminder is saved on one, the app asks **Get alerts on this device?**; **Allow alerts** brings
   up the phone's own question. It never asks at sign-in.
 - In Upcoming the event shows a bell with "15 min before"; once due, "Starts in 15 min" in the warning color.
 - Day, Week and Month show a reminder bar above the view, with **Open** and **Dismiss**.

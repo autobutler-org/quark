@@ -49,6 +49,13 @@ void main() {
             : findsNothing,
       );
 
+      expect(
+        find.textContaining('a closed app gets none'),
+        defaultTargetPlatform == TargetPlatform.macOS
+            ? findsOneWidget
+            : findsNothing,
+      );
+
       await tester.tap(find.byKey(const ValueKey('chat_alerts_ask_confirm')));
       await tester.pumpAndSettle();
 
@@ -58,6 +65,7 @@ void main() {
     variant: const TargetPlatformVariant({
       TargetPlatform.iOS,
       TargetPlatform.android,
+      TargetPlatform.macOS,
     }),
   );
 
@@ -72,7 +80,7 @@ void main() {
 
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('Get chat alerts on this phone?'), findsNothing);
+    expect(find.text('Get chat alerts on this device?'), findsNothing);
   });
 
   testWidgets('asks nothing when the phone already allows alerts', (
@@ -80,6 +88,6 @@ void main() {
   ) async {
     fake.allowed = true;
     await open(tester);
-    expect(find.text('Get chat alerts on this phone?'), findsNothing);
+    expect(find.text('Get chat alerts on this device?'), findsNothing);
   });
 }

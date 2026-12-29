@@ -7,7 +7,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// flip through it. Turning alerts on asks the phone for permission when it
 /// does not have it yet.
 ///
-/// App-coupled: the controller talks to the phone. Shown on iOS and Android
+/// App-coupled: the controller talks to the phone. Shown on iOS, Android and macOS
 /// while signed in.
 ///
 /// ```dart

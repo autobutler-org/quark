@@ -53,6 +53,7 @@ import 'package:quark/services/computer_background.dart';
 import 'package:quark/services/download_notices.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/instant_chat_service_channel.dart';
+import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/local_trust_overrides_stub.dart'
     if (dart.library.io) 'package:quark/services/local_trust_overrides_io.dart';
 import 'package:quark/services/video_playback_backend.dart';
@@ -235,13 +236,24 @@ Future<void> _startServices() async {
   // nothing off Linux and macOS, or with backup off.
   ComputerBackupScheduler.instance.start();
   // Tracks OS notification permission once for every phone alert controller
-  // (#5469). Does nothing off iOS and Android.
+  // (#5469). Does nothing off iOS, Android and macOS.
   unawaited(LocalAlertsPermissionController.instance.start());
+  // A click on one of the Mac's alerts opens what it is about (#5901).
+  unawaited(
+    LocalAlerts.listenForTaps(
+      (link) => router.go(
+        Uri(
+          path: link.path,
+          query: link.hasQuery ? link.query : null,
+        ).toString(),
+      ),
+    ),
+  );
   // The phone's own reminder that a week went by without a backup (#5572).
   // Does nothing off iOS and Android.
   unawaited(BackupReminderController.instance.start());
   // Plans the phone's morning summary of the calendar (#4852). Does nothing
-  // off iOS and Android, or with the summary off.
+  // off iOS, Android and macOS, or with the summary off.
   MorningSummaryController.instance.start();
   // Keeps this phone's dedicated Quark calendar container in step with the
   // household calendar when enabled (#4890, #5485). Started before
@@ -249,11 +261,11 @@ Future<void> _startServices() async {
   // phone calendar sync is active and healthy.
   unawaited(PhoneCalendarSyncController.instance.start());
   // The phone's own alerts for calendar reminders (#4845), kept in step
-  // with the calendar. Does nothing off iOS and Android. Not awaited: the
+  // with the calendar. Does nothing off iOS, Android and macOS. Not awaited: the
   // first sync loads events.
   unawaited(CalendarAlertsController.instance.start());
   // Account-wide chat alert preferences on every platform, plus phone alerts
-  // while the app is open on iOS and Android (#2427, #5469).
+  // while the app is open on iOS, Android and macOS (#2427, #5469).
   unawaited(ChatAlertsController.instance.start());
   // Periodic background sync for bell alerts, calendar resyncs, and fallback
   // chat alerts on Android (WorkManager) and iOS (BGAppRefreshTask) (#5524).
