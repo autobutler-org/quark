@@ -9,31 +9,30 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Opens the share sheet for the file or folder at [relPath] on the device
 /// [deviceSerial], titled with its [name] (#1911).
 ///
-/// With [offerSendCopy], on a device with a system share menu
-/// ([canSendCopy]), the sheet also sends a copy of the file to another app,
-/// for someone outside the Quark. A photo whose location could not be
-/// removed asks first.
+/// On a device with a system share menu ([canSendCopy]), the sheet also sends
+/// the file itself to another app, for someone outside the Quark (#5873). A
+/// photo whose location could not be removed asks first.
 ///
-/// With [offerWebsite], for a folder, the sheet also publishes it as a website
-/// (#1754).
+/// With [isFolder], the copy goes out as a zip, and the sheet also publishes
+/// the folder as a website (#1754).
 Future<void> showShareSheet(
   BuildContext context, {
   required String deviceSerial,
   required String relPath,
   required String name,
-  bool offerSendCopy = false,
-  bool offerWebsite = false,
+  bool isFolder = false,
 }) => showShareSheetFor(
   context,
   target: PathShareTarget(deviceSerial: deviceSerial, relPath: relPath),
   name: name,
-  site: offerWebsite
+  site: isFolder
       ? SiteController(deviceSerial: deviceSerial, relPath: relPath)
       : null,
   shareLinks: ShareLinksController(
@@ -41,11 +40,11 @@ Future<void> showShareSheet(
     relPath: relPath,
     selfUsername: AppSettings.instance.username,
   ),
-  sendCopy: offerSendCopy && canSendCopy
+  sendCopy: canSendCopy
       ? (sheetContext, origin) => sendFileCopy(
           path: relPath,
           serial: deviceSerial.isEmpty ? null : deviceSerial,
-          name: name,
+          name: _sentName(relPath, isFolder: isFolder),
           origin: origin,
           confirmKeepLocation: () => confirmDestructive(
             sheetContext,
@@ -60,6 +59,13 @@ Future<void> showShareSheet(
         )
       : null,
 );
+
+/// What the item at [relPath] is called when it is sent: its own name, not the
+/// sheet's title, which Slides shows without the extension the other app needs.
+String _sentName(String relPath, {required bool isFolder}) {
+  final fileName = trimTrailingSlashes(relPath).split('/').last;
+  return isFolder ? '$fileName.zip' : fileName;
+}
 
 /// Opens the share sheet for [target], a path or a chat channel (#2422),
 /// titled with its [name].

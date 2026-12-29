@@ -715,7 +715,7 @@ same drive as the presentation (`photos/cover.jpg`).
 
 **Expected result:**
 
-- The share sheet is the one Files uses, titled with the presentation's name.
+- The share sheet is the one Files uses, titled with the presentation's name, **Send a copy** included (JN-FB-067).
 - The person sees the presentation in their Slides list. With **Can edit** they edit as the owner does.
 - With **Can view** the editor opens, and the first save the Quark refuses turns it view only, with no error message:
   the bar shows a lock and **View only** (on a phone, "View only" after the slide position under the title) in place

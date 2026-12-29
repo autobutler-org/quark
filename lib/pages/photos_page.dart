@@ -1262,7 +1262,6 @@ class PhotosPageState extends State<PhotosPage>
       deviceSerial: path.serial,
       relPath: path.relPath,
       name: path.relPath.split('/').last,
-      offerSendCopy: true,
     );
   }
 
@@ -1471,7 +1470,6 @@ class PhotosPageState extends State<PhotosPage>
         deviceSerial: path.serial,
         relPath: path.relPath,
         name: photo.name,
-        offerSendCopy: true,
       ),
       // A video is no picture for the clipboard, and duplicating is a
       // photo's (#3428).

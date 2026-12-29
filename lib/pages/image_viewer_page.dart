@@ -1695,7 +1695,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       deviceSerial: _currentSerial ?? '',
       relPath: relPath,
       name: _currentName,
-      offerSendCopy: true,
     );
   }
 
