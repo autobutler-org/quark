@@ -12563,6 +12563,51 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v1/files/export/docx',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Download a Quark document as a Word document',
+    description: 'Streams a .qdoc back as a .docx attachment (#5874). Headings, bold, italic, underline, strikethrough, inline code, superscript and subscript, text size, text and highlight colors, links, alignment, indents, line spacing, right-to-left lines, quotes, code blocks, and bulleted, numbered and checked lists with their nesting carry across. Pictures, other embedded objects and font choices are left out. Only reads: nothing is written beside the document. Needs read access on the .qdoc.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .qdoc file to export',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'The document',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v1/files/export/pptx',
     inSwagger: true,
     tags: ['files'],
@@ -12606,6 +12651,51 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.downloadForSending', 'FilesService.savePresentationAsPptx'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v1/files/export/txt',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Download a Quark document as plain text',
+    description: 'Streams a .qdoc back as a UTF-8 .txt attachment, a line per paragraph (#5874). List items keep a marker and their nesting, and a link is followed by its address. Other formatting, pictures and other embedded objects are left out. Only reads: nothing is written beside the document. Needs read access on the .qdoc.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .qdoc file to export',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'The document',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',

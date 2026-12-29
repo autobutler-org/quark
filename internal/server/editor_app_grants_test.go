@@ -372,6 +372,9 @@ func TestEditorAppGrants_Sheets(t *testing.T) {
 	assertByTypeContains(t, h.doJSON(http.MethodGet, "/api/v1/files/by-type?fileType=qsheet", sheetsUser.token, nil), "shared/budget.qsheet")
 	assertContentSearchPaths(t, h.doJSON(http.MethodGet, "/api/v1/files/search/content?q=unicorn", sheetsUser.token, nil), "shared/budget.qsheet")
 	assertVersionsRoundTrip(t, h, sheetsUser.token, "shared/budget.qsheet")
+	for _, target := range []string{"/api/v1/files/export/docx?filePath=shared/plan.qdoc", "/api/v1/files/export/txt?filePath=shared/plan.qdoc"} {
+		assertAppRefused(t, "sheets refused "+target, h.doJSON(http.MethodGet, target, sheetsUser.token, nil))
+	}
 	assertStatus200(t, "export qsheet xlsx", h.doJSON(http.MethodGet, "/api/v1/files/export/xlsx?filePath=shared/budget.qsheet", sheetsUser.token, nil))
 
 	assertStatus200(t, "upload temp qsheet", h.doMultipart(http.MethodPost, "/api/v1/files/upload/shared", sheetsUser.token, "files", "temp.qsheet", []byte("{}")))
