@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
-import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/push_channel.dart';
 import 'package:quark/services/push_service.dart';
 import 'package:quark/utils/emulator_loopback.dart';
@@ -22,6 +21,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// A Mac also names itself on the events socket, so the Quark sends it no push
 /// while the app is open and showing its own alerts.
+///
+/// Registers at [start], when the session or host changes, and as soon as the
+/// device allows notifications, wherever in the app or in its own settings that
+/// happened ([LocalAlertsPermissionController]).
 class PushNotificationsController {
   /// Creates a controller talking to real services unless overridden.
   PushNotificationsController({
@@ -30,8 +33,7 @@ class PushNotificationsController {
     ValueListenable<String?> Function() activeHost = _appActiveHost,
     String? Function() resolvedBaseUrl = _defaultResolvedBaseUrl,
     String? Function(String url) pinnedCertFor = _defaultPinnedCertFor,
-    Future<bool> Function() areAllowed = LocalAlerts.areAllowed,
-    Listenable Function() permission = _appPermission,
+    LocalAlertsPermissionController? permission,
     void Function(String deviceId) nameSocket = _nameAppSocket,
     Future<PushRegistration> Function({
           required String deviceId,
@@ -48,8 +50,7 @@ class PushNotificationsController {
        _activeHost = activeHost,
        _resolvedBaseUrl = resolvedBaseUrl,
        _pinnedCertFor = pinnedCertFor,
-       _areAllowed = areAllowed,
-       _permission = permission,
+       _permission = permission ?? LocalAlertsPermissionController.instance,
        _nameSocket = nameSocket,
        _registerToken = registerToken,
        _unregisterToken = unregisterToken,
@@ -67,8 +68,7 @@ class PushNotificationsController {
   final ValueListenable<String?> Function() _activeHost;
   final String? Function() _resolvedBaseUrl;
   final String? Function(String url) _pinnedCertFor;
-  final Future<bool> Function() _areAllowed;
-  final Listenable Function() _permission;
+  final LocalAlertsPermissionController _permission;
   final void Function(String deviceId) _nameSocket;
   final Future<PushRegistration> Function({
     required String deviceId,
@@ -81,12 +81,12 @@ class PushNotificationsController {
 
   ValueListenable<String?>? _sessionToken;
   ValueListenable<String?>? _host;
-  Listenable? _permissionChanges;
   bool _started = false;
   String? _deviceId;
   String? _lastToken;
   bool _lastSandbox = false;
   bool _registered = false;
+  bool _wasAllowed = false;
 
   /// Starts listening for APNs tokens and session, host and permission
   /// changes. Safe to call more than once; no-op where [PushBridge.isAvailable]
@@ -100,7 +100,11 @@ class PushNotificationsController {
     _bridge.listen(onToken: _onApnsToken);
     _sessionToken = _session()..addListener(_onSessionOrHostChanged);
     _host = _activeHost()..addListener(_onSessionOrHostChanged);
-    _permissionChanges = _permission()..addListener(_onPermissionChanged);
+    // Listens only once the first read is in, so that read is not taken for a
+    // grant and registered a second time.
+    await _permission.start();
+    _wasAllowed = _permission.isAllowed;
+    _permission.addListener(_onPermissionChanged);
     await _syncRegistration();
   }
 
@@ -127,10 +131,13 @@ class PushNotificationsController {
     unawaited(_syncRegistration());
   }
 
-  /// Alerts allowed after the app opened work from then on, rather than from
-  /// the next time it opens.
+  /// Registers when notifications go from not allowed to allowed. The
+  /// permission controller can notify more than once for one grant: for the
+  /// answer, and for the app's return from the phone's prompt.
   void _onPermissionChanged() {
-    if (!_registered) unawaited(_syncRegistration());
+    final granted = !_wasAllowed && _permission.isAllowed;
+    _wasAllowed = _permission.isAllowed;
+    if (granted) unawaited(_syncRegistration());
   }
 
   Future<void> _syncRegistration() async {
@@ -140,11 +147,7 @@ class PushNotificationsController {
       await _bridge.clearWakeContext();
       return;
     }
-    try {
-      if (!await _areAllowed()) return;
-    } catch (_) {
-      return;
-    }
+    if (!_permission.isAllowed) return;
     await _bridge.registerForRemoteNotifications();
     if (_lastToken != null) {
       await _registerWithServer(_lastToken!, _lastSandbox);
@@ -208,7 +211,7 @@ class PushNotificationsController {
   void dispose() {
     _sessionToken?.removeListener(_onSessionOrHostChanged);
     _host?.removeListener(_onSessionOrHostChanged);
-    _permissionChanges?.removeListener(_onPermissionChanged);
+    _permission.removeListener(_onPermissionChanged);
   }
 
   static Future<String> _defaultLoadOrCreateDeviceId() async {
@@ -223,9 +226,6 @@ class PushNotificationsController {
     await prefs.setString(_deviceIdPrefKey, generated);
     return generated;
   }
-
-  static Listenable _appPermission() =>
-      LocalAlertsPermissionController.instance;
 
   static void _nameAppSocket(String deviceId) =>
       EventsService.instance.pushDevice = deviceId;
