@@ -549,11 +549,9 @@ final class PushBridge: NSObject {
   }
 
   private func sendToken(_ hex: String) {
-    #if DEBUG
-      let sandbox = true
-    #else
-      let sandbox = false
-    #endif
+    // APS_ENVIRONMENT, the build setting aps-environment is signed with.
+    let sandbox =
+      Bundle.main.object(forInfoDictionaryKey: "APSEnvironment") as? String == "development"
     DispatchQueue.main.async {
       self.channel?.invokeMethod("onToken", arguments: ["token": hex, "sandbox": sandbox])
     }
