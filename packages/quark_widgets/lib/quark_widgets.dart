@@ -665,6 +665,7 @@ export 'src/settings/settings_callout.dart';
 export 'src/settings/settings_row.dart';
 export 'src/settings/ssh_access_panel.dart';
 export 'src/settings/support_info_dialog.dart';
+export 'src/sharing/quick_share_sheet.dart';
 export 'src/sharing/share_links_card.dart';
 export 'src/sharing/share_sheet.dart';
 export 'src/sheets/quark_workbook_view.dart';

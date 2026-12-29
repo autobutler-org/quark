@@ -77,7 +77,7 @@ void main() {
     await tester.tap(find.text('share'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ShareSheet), findsOneWidget);
+    expect(find.byType(QuickShareSheet), findsOneWidget);
     expect(find.text('Share Family'), findsOneWidget);
     expect(find.byKey(const ValueKey('share_send_copy')), findsOneWidget);
     final load = requests.firstWhere(

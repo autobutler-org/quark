@@ -5,7 +5,9 @@ import 'package:quark/controllers/share_controller.dart';
 import 'package:quark/controllers/share_links_controller.dart';
 import 'package:quark/controllers/share_target.dart';
 import 'package:quark/controllers/site_controller.dart';
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/sharing_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -18,7 +20,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// On a device with a system share menu ([canSendCopy]), the sheet also sends
 /// the file itself to another app, for someone outside the Quark (#5873). A
-/// photo whose location could not be removed asks first.
+/// file whose location cannot be removed says so under the button; one that
+/// turns out to have kept it unannounced asks first.
 ///
 /// With [isFolder], the copy goes out as a zip, and the sheet also publishes
 /// the folder as a website (#1754).
@@ -28,37 +31,48 @@ Future<void> showShareSheet(
   required String relPath,
   required String name,
   bool isFolder = false,
-}) => showShareSheetFor(
-  context,
-  target: PathShareTarget(deviceSerial: deviceSerial, relPath: relPath),
-  name: name,
-  site: isFolder
-      ? SiteController(deviceSerial: deviceSerial, relPath: relPath)
-      : null,
-  shareLinks: ShareLinksController(
-    deviceSerial: deviceSerial,
-    relPath: relPath,
-    selfUsername: AppSettings.instance.username,
-  ),
-  sendCopy: canSendCopy
-      ? (sheetContext, origin) => sendFileCopy(
-          path: relPath,
-          serial: deviceSerial.isEmpty ? null : deviceSerial,
-          name: _sentName(relPath, isFolder: isFolder),
-          origin: origin,
-          confirmKeepLocation: () => confirmDestructive(
-            sheetContext,
-            title: 'Send $name with its location?',
-            body:
-                'Location could not be removed from this file type, so '
-                'whoever gets the copy can see where it was taken.',
-            keyPrefix: 'send_copy_location',
-            confirmLabel: 'Send',
-            destructive: false,
-          ),
-        )
-      : null,
-);
+}) {
+  final sentName = _sentName(relPath, isFolder: isFolder);
+  final keepsLocation =
+      !isFolder &&
+      carriesLocation(sentName) &&
+      !(AppSettings.instance.downloadStrip.location &&
+          canRemoveLocation(sentName));
+  return showShareSheetFor(
+    context,
+    target: PathShareTarget(deviceSerial: deviceSerial, relPath: relPath),
+    name: name,
+    site: isFolder
+        ? SiteController(deviceSerial: deviceSerial, relPath: relPath)
+        : null,
+    shareLinks: ShareLinksController(
+      deviceSerial: deviceSerial,
+      relPath: relPath,
+      selfUsername: AppSettings.instance.username,
+    ),
+    sendCopy: canSendCopy
+        ? (sheetContext, origin) => sendFileCopy(
+            path: relPath,
+            serial: deviceSerial.isEmpty ? null : deviceSerial,
+            name: sentName,
+            origin: origin,
+            confirmKeepLocation: () async =>
+                keepsLocation ||
+                await confirmDestructive(
+                  sheetContext,
+                  title: 'Send $name with its location?',
+                  body:
+                      'Location could not be removed from this file type, so '
+                      'whoever gets the copy can see where it was taken.',
+                  keyPrefix: 'send_copy_location',
+                  confirmLabel: 'Send',
+                  destructive: false,
+                ),
+          )
+        : null,
+    sendNote: keepsLocation ? 'May include where it was taken' : null,
+  );
+}
 
 /// What the item at [relPath] is called when it is sent: its own name, not the
 /// sheet's title, which Slides shows without the extension the other app needs.
@@ -78,8 +92,12 @@ String _sentName(String relPath, {required bool isFolder}) {
 /// removing them or changing their set, warns first that the key will
 /// rotate and that they keep what they already downloaded.
 ///
-/// With [sendCopy], the sheet also offers to send a copy outside the Quark:
-/// it is called with the sheet's context and the button's bounds, and
+/// A path opens as a [QuickShareSheet]: a tap on someone's face lets them view
+/// it, with an Undo, and every finer control folds under Manage access. A
+/// channel opens on the full controls.
+///
+/// With [sendCopy], the sheet also offers to send a copy outside the Quark,
+/// with [sendNote] under the button: it is called with the sheet's context and the button's bounds, and
 /// answers why it failed, or null, which the sheet shows like a refusal.
 ///
 /// With [site], the sheet also publishes a folder as a website, once the Quark
@@ -89,6 +107,7 @@ Future<void> showShareSheetFor(
   required ShareTarget target,
   required String name,
   Future<Object?> Function(BuildContext sheetContext, Rect origin)? sendCopy,
+  String? sendNote,
   SiteController? site,
   ShareLinksController? shareLinks,
 }) async {
@@ -100,6 +119,8 @@ Future<void> showShareSheetFor(
   );
   final message = ValueNotifier<String?>(null);
   final sendingCopy = ValueNotifier<bool>(false);
+  final managing = ValueNotifier<bool>(false);
+  final justShared = ValueNotifier<PrincipalItem?>(null);
   unawaited(controller.load());
   unawaited(site?.load());
   unawaited(shareLinks?.load());
@@ -112,14 +133,17 @@ Future<void> showShareSheetFor(
         controller,
         message,
         sendingCopy,
+        managing,
+        justShared,
         site,
         shareLinks,
       ]),
       builder: (sheetContext, _) {
-        Future<void> report(Future<Object?> change, String action) async {
+        Future<bool> report(Future<Object?> change, String action) async {
           final error = await change;
-          if (!sheetContext.mounted) return;
+          if (!sheetContext.mounted) return false;
           message.value = error == null ? null : Errors.message(error, action);
+          return error == null;
         }
 
         // The share form and a row's level both land here, so neither
@@ -164,7 +188,13 @@ Future<void> showShareSheetFor(
         }
 
         final loadError = controller.error;
-        return ShareSheet(
+        final error =
+            message.value ??
+            (loadError == null
+                ? null
+                : Errors.message(loadError, 'load sharing'));
+        final isPath = controller.heldPermissions == null;
+        final access = ShareSheet(
           grants: controller.grants,
           principals: controller.principals,
           canManage: controller.canManage,
@@ -172,11 +202,7 @@ Future<void> showShareSheetFor(
           lockedKeys: controller.lockedKeys,
           busyKeys: controller.busyKeys,
           isLoading: !controller.hasLoaded && loadError == null,
-          error:
-              message.value ??
-              (loadError == null
-                  ? null
-                  : Errors.message(loadError, 'load sharing')),
+          error: isPath ? null : error,
           onAdd: (principal, level) => setLevel(principal, level, 'share this'),
           onSetLevel: (principal, level) =>
               setLevel(principal, level, 'change access'),
@@ -185,18 +211,6 @@ Future<void> showShareSheetFor(
               setPermissions(principal, permissions, 'add them'),
           onSetPermissions: (principal, permissions) =>
               setPermissions(principal, permissions, 'change permissions'),
-          onSendCopy: sendCopy == null
-              ? null
-              : (origin) async {
-                  sendingCopy.value = true;
-                  final error = await sendCopy(sheetContext, origin);
-                  if (!sheetContext.mounted) return;
-                  sendingCopy.value = false;
-                  message.value = error == null
-                      ? null
-                      : Errors.message(error, 'send a copy');
-                },
-          isSendingCopy: sendingCopy.value,
           siteUrl: site?.url?.toString(),
           onSetPublished: site == null || !site.hasLoaded
               ? null
@@ -267,12 +281,68 @@ Future<void> showShareSheetFor(
             await report(controller.revoke(principal), 'remove access');
           },
         );
+        if (!isPath) return access;
+
+        // Someone who may not manage sharing can still send the file, so
+        // that refusal is only worth reading when there is nothing else.
+        final onlySends =
+            sendCopy != null && loadError is SharingRefusedException;
+        final shared = justShared.value;
+        return QuickShareSheet(
+          people: controller.people,
+          sharedKeys: controller.sharedKeys,
+          busyKeys: controller.busyKeys,
+          isLoading: !controller.hasLoaded && loadError == null,
+          error: onlySends ? message.value : error,
+          onShare: controller.canManage
+              ? (person) async {
+                  justShared.value = null;
+                  if (await report(
+                    controller.share(person, AccessLevel.read),
+                    'share this',
+                  )) {
+                    justShared.value = person;
+                  }
+                }
+              : null,
+          justShared:
+              shared != null && controller.sharedKeys.contains(shared.keySuffix)
+              ? shared
+              : null,
+          onUndo: shared == null
+              ? null
+              : () async {
+                  if (await report(controller.revoke(shared), 'undo that')) {
+                    justShared.value = null;
+                  }
+                },
+          onSend: sendCopy == null
+              ? null
+              : (origin) async {
+                  sendingCopy.value = true;
+                  final failure = await sendCopy(sheetContext, origin);
+                  if (!sheetContext.mounted) return;
+                  sendingCopy.value = false;
+                  message.value = failure == null
+                      ? null
+                      : Errors.message(failure, 'send it');
+                },
+          isSending: sendingCopy.value,
+          sendNote: sendNote,
+          onManage: controller.hasLoaded
+              ? () => managing.value = !managing.value
+              : null,
+          isManaging: managing.value,
+          managePanel: access,
+        );
       },
     ),
   );
 
   message.dispose();
   sendingCopy.dispose();
+  managing.dispose();
+  justShared.dispose();
   controller.dispose();
   site?.dispose();
   shareLinks?.dispose();

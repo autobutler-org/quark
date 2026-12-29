@@ -14,7 +14,6 @@ import 'share_sheet/add_permission_grant_form.dart';
 import 'share_sheet/grant_row.dart';
 import 'share_sheet/permission_grant_row.dart';
 import 'share_sheet/publish_section.dart';
-import 'share_sheet/send_copy_section.dart';
 import 'share_sheet/share_link_section.dart';
 
 /// Who has access to one file or folder, or who is in a chat channel,
@@ -49,11 +48,8 @@ import 'share_sheet/share_link_section.dart';
 /// [canGrantOwner]. A row whose [PrincipalItem.keySuffix] is in [lockedKeys]
 /// stays read-only either way, such as the caller's own ownership.
 ///
-/// With [onSendCopy], the sheet opens with **Outside this Quark**: a button
-/// that sends a copy of the item through another app, and a line saying the
-/// copy is the recipient's to keep. It shows whether or not the access has
-/// loaded, and shows progress while [isSendingCopy]. The callback gets the
-/// button's global bounds, where an iPad anchors the system share menu.
+/// For a file or folder this is the **Manage access** part of a
+/// `QuickShareSheet`, which shares and sends in one tap (#5873).
 ///
 /// With [onSetPublished] and [onCopySite], a manager's sheet ends with
 /// **Website**: a switch that publishes the folder to anyone who can reach the
@@ -80,9 +76,7 @@ import 'share_sheet/share_link_section.dart';
 /// `share_add_level_<level>` on the form's level choices,
 /// `share_add_level_help` on the line explaining the chosen one,
 /// `share_add_everyone_help` on the line explaining a picked built-in group,
-/// `share_add_submit` on the share button, `share_send_copy` on the Send a
-/// copy button, `share_send_copy_help` on the line above it, `share_publish`
-/// on the publish switch, `share_site_url` on the site's address, and the
+/// `share_add_submit` on the share button, `share_publish` on the publish switch, `share_site_url` on the site's address, and the
 /// principal picker's
 /// `principal_search` and
 /// `principal_option_<kind>_<id>`. Sharing permission sets, each row's picker
@@ -123,8 +117,6 @@ class ShareSheet extends StatelessWidget {
     this.heldPermissions,
     this.onAddPermissions,
     this.onSetPermissions,
-    this.onSendCopy,
-    this.isSendingCopy = false,
     this.siteUrl,
     this.onSetPublished,
     this.isPublishing = false,
@@ -195,13 +187,6 @@ class ShareSheet extends StatelessWidget {
   final void Function(PrincipalItem principal, Set<ChatPermission> permissions)?
   onSetPermissions;
 
-  /// Called with the Send a copy button's global bounds when it is tapped.
-  /// Null leaves the Outside this Quark section out.
-  final ValueChanged<Rect>? onSendCopy;
-
-  /// Whether a copy is on its way, which shows progress on its button.
-  final bool isSendingCopy;
-
   /// The address a published folder is served at. Null when it is not
   /// published.
   final String? siteUrl;
@@ -255,7 +240,6 @@ class ShareSheet extends StatelessWidget {
     final heldPermissions = this.heldPermissions;
     final onAddPermissions = this.onAddPermissions;
     final onSetPermissions = this.onSetPermissions;
-    final onSendCopy = this.onSendCopy;
     final onSetPublished = this.onSetPublished;
     final onCopySite = this.onCopySite;
     final onCreateShareLink = this.onCreateShareLink;
@@ -281,10 +265,6 @@ class ShareSheet extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (onSendCopy != null) ...[
-          SendCopySection(onSend: onSendCopy, isSending: isSendingCopy),
-          SizedBox(height: tokens.spacingMd),
-        ],
         if (error != null) ...[
           Text(error, style: TextStyle(color: tokens.error)),
           SizedBox(height: tokens.spacingSm),

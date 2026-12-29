@@ -1471,8 +1471,8 @@ photo with location services on).
 - **Download as JPEG** of a HEIC, which this device converts, writes the JPEG's EXIF without the location (and
   without the camera details when that is on).
 - **Open with** in a viewer hands the other app a copy without the location too.
-- **Send a copy** in the share sheet (JN-PH-072) does the same, and asks before sending a photo whose location
-  could not be removed.
+- **Send with another app** in the share sheet (JN-PH-072) does the same, and says when a file may still hold its
+  location.
 - A HEIC, TIFF, camera RAW or video goes out unchanged, since its location cannot be removed yet. The download then
   says "Location could not be removed from this file type". A zip holding one ends with `location-not-removed.txt`
   naming it. A photo whose metadata the Quark cannot read is left out of a zip rather than sent with its location,
@@ -3106,18 +3106,18 @@ the one photo selected on the Photos page.
 **Steps:**
 
 1. Tap **Share** in the viewer, or **Share…** with one photo selected.
-2. Under **Outside this Quark**, tap **Send a copy**.
+2. Tap **Send with another app**.
 3. Pick an app in the system share menu, such as Messages or email, and send.
 
 **Expected result:**
 
-- The share sheet opens with **Outside this Quark** first: a line saying the copy is the recipient's to keep, and
-  **Send a copy**. The access list and form for accounts on this Quark follow, as in JN-PH-016.
+- The share sheet shows the people on this Quark as faces, as in JN-PH-016, with **Send with another app** under them.
 - Step 2 shows progress on the button while the photo downloads, then opens the system share menu with the photo
   as a file under its own name. On an iPad the menu points at the button.
 - The photo loses what the account chose to remove from downloads, by default its location (JN-PH-042).
-- When the location could not be removed from that file type (HEIC, TIFF, RAW, video), the app asks
-  **Send `<name>` with its location?** first. **Cancel** sends nothing.
+- When the location cannot be removed from that file type (HEIC, TIFF, RAW, video), or the account keeps it, a line
+  under the button says **May include where it was taken**, and nothing is asked. A photo that turns out to have kept
+  its location without that line asks **Send `<name>` with its location?** first.
 - A failed download says why in the sheet, the way a refused change does, and nothing is sent.
 
 **Notes:**
@@ -3128,7 +3128,7 @@ the one photo selected on the Photos page.
 - A link that someone outside the household can open is not available yet; it waits on how outsiders reach a
   Quark (#4211, #1338).
 - Covered by `test/widgets/sharing/show_share_sheet_test.dart`, `test/utils/file_viewer_actions_test.dart`, and
-  `packages/quark_widgets/test/sharing/share_sheet_test.dart`.
+  `packages/quark_widgets/test/sharing/quick_share_sheet_test.dart`.
 
 ---
 
