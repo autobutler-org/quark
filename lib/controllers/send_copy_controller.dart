@@ -40,6 +40,12 @@ Future<SavedDownload?> Function(
 })
 saveCopyToSend = FilesService.saveCopy;
 
+/// What [SendCopyController] checks a document with before it goes out as a
+/// PDF. A test swaps it.
+@visibleForTesting
+Future<bool> Function(String path, {String? serial}) pdfToSendShowsAll =
+    FilesService.pdfShowsAll;
+
 /// How a device gets a file to another app.
 enum SendRoute {
   /// Through a share menu, the system's or the browser's.
@@ -81,6 +87,9 @@ enum SendOutcome {
 /// [progress] and can be called off with [cancel]. Either way there is one
 /// fetch: [send] takes over the one [prepare] started.
 ///
+/// A document with characters a PDF cannot show goes out as Word instead
+/// (#5886), unless the user picks PDF all the same.
+///
 /// The file streams to disk, never whole into memory, and a photo loses what
 /// the account chose to remove from downloads (#4177). A copy that was never
 /// handed over is deleted with the controller.
@@ -121,10 +130,19 @@ class SendCopyController extends ChangeNotifier {
   /// What it goes out as, or null with no [formats].
   CopyFormat? get format => _format;
   CopyFormat? _format;
+  bool _formatPicked = false;
+
+  /// Whether a PDF of the document would have boxes for some characters.
+  /// False until that is known.
+  bool get pdfMissesCharacters => _pdfMissesCharacters;
+  bool _pdfMissesCharacters = false;
+  Future<void>? _pdfCheck;
 
   /// Sends it as [format] from now on. Ignored while [isSending].
   void setFormat(CopyFormat format) {
-    if (_sending || format == _format) return;
+    if (_sending) return;
+    _formatPicked = true;
+    if (format == _format) return;
     _format = format;
     _outcome = null;
     _abort?.complete();
@@ -175,8 +193,11 @@ class SendCopyController extends ChangeNotifier {
 
   /// Fetches the file ahead of [send] when it is no bigger than
   /// [prepareLimit]. A failure is left for [send] to run into. A PDF waits
-  /// for [send], since building one keeps this device busy.
+  /// for [send], since building one keeps this device busy, but whether it
+  /// would show everything is checked now.
   Future<void> prepare() async {
+    if (_format == CopyFormat.pdf) await _checkPdf();
+    if (_disposed) return;
     if (route == SendRoute.save || _format == CopyFormat.pdf) return;
     try {
       await (_fetch ??= _start());
@@ -196,6 +217,8 @@ class SendCopyController extends ChangeNotifier {
     _outcome = null;
     _notify();
     try {
+      if (_format == CopyFormat.pdf) await _checkPdf();
+      if (!isOn()) return null;
       if (route == SendRoute.save) {
         await _saveInstead();
         return null;
@@ -270,6 +293,19 @@ class SendCopyController extends ChangeNotifier {
     if (!_handedOver) unawaited(_copy?.delete());
     super.dispose();
   }
+
+  /// Finds out [pdfMissesCharacters], and moves to Word when it is so and
+  /// nobody asked for the PDF. A failed check leaves the PDF be.
+  Future<void> _checkPdf() => _pdfCheck ??= () async {
+    try {
+      _pdfMissesCharacters = !await pdfToSendShowsAll(path, serial: serial);
+    } catch (_) {
+      return;
+    }
+    if (!_pdfMissesCharacters) return;
+    if (!_formatPicked) _format = CopyFormat.word;
+    _notify();
+  }();
 
   Future<void> _saveInstead() async {
     final saved = await saveCopyToSend(

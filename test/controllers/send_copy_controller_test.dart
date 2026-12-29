@@ -18,6 +18,7 @@ void main() {
   setUp(() {
     shared = [];
     downloads = [];
+    pdfToSendShowsAll = (path, {serial}) async => true;
     downloadCopyToSend =
         (path, {serial, required fileName, format, abortTrigger, onProgress}) {
           final download = _Download(
@@ -34,6 +35,7 @@ void main() {
     };
   });
   tearDown(() {
+    pdfToSendShowsAll = FilesService.pdfShowsAll;
     downloadCopyToSend = FilesService.downloadForSending;
     shareThroughSystem = SharePlus.instance.share;
     saveCopyToSend = FilesService.saveCopy;
@@ -221,6 +223,61 @@ void main() {
     test('a PDF is not built until it is sent', () async {
       await quarkFile('Trip.qdoc').prepare();
       expect(downloads, isEmpty);
+    });
+
+    group('a document a PDF cannot show all of', () {
+      setUp(() => pdfToSendShowsAll = (path, {serial}) async => false);
+
+      test('goes out as Word, fetched ahead', () async {
+        final send = quarkFile('Trip.qdoc');
+        await Future.wait([
+          send.prepare(),
+          pumpEventQueue().then((_) => downloads.single.finish()),
+        ]);
+        expect(send.format, CopyFormat.word);
+        expect(send.pdfMissesCharacters, isTrue);
+        expect(await send.send(origin), isNull);
+        expect(downloads.single.asked, 'null:Trip.qdoc:Trip.docx:word');
+        expect(shared, hasLength(1));
+      });
+
+      test('goes out as Word when sent before that is known', () async {
+        final known = Completer<bool>();
+        pdfToSendShowsAll = (path, {serial}) => known.future;
+        final send = quarkFile('Trip.qdoc');
+        unawaited(send.prepare());
+        final result = send.send(origin);
+        await pumpEventQueue();
+        expect(downloads, isEmpty);
+        known.complete(false);
+        await pumpEventQueue();
+        downloads.single.finish();
+        expect(await result, isNull);
+        expect(downloads.single.asked, 'null:Trip.qdoc:Trip.docx:word');
+        expect(shared, hasLength(1));
+      });
+
+      test('still goes out as a PDF when that is picked', () async {
+        final send = quarkFile('Trip.qdoc');
+        unawaited(send.prepare());
+        await pumpEventQueue();
+        send.setFormat(CopyFormat.pdf);
+        await send.prepare();
+        expect(send.format, CopyFormat.pdf);
+        final result = send.send(origin);
+        await pumpEventQueue();
+        downloads.last.finish();
+        expect(await result, isNull);
+        expect(downloads.last.asked, 'null:Trip.qdoc:Trip.pdf:pdf');
+      });
+    });
+
+    test('a check that fails leaves the PDF be', () async {
+      pdfToSendShowsAll = (path, {serial}) async => throw Exception('offline');
+      final send = quarkFile('Trip.qdoc');
+      await send.prepare();
+      expect(send.format, CopyFormat.pdf);
+      expect(send.pdfMissesCharacters, isFalse);
     });
 
     test('picking another format fetches that one instead', () async {
