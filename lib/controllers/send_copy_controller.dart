@@ -1,0 +1,203 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:quark/services/files_service.dart';
+import 'package:share_plus/share_plus.dart';
+
+/// What [SendCopyController] downloads with. A test, which has no Quark, swaps it.
+@visibleForTesting
+Future<SendableCopy> Function(
+  String path, {
+  String? serial,
+  required String fileName,
+  Future<void>? abortTrigger,
+  void Function(int received, int? total)? onProgress,
+})
+downloadCopyToSend = FilesService.downloadForSending;
+
+/// What [SendCopyController] opens the system share menu with. A test, which has no
+/// share menu, swaps it.
+@visibleForTesting
+Future<ShareResult> Function(ShareParams params) shareThroughSystem =
+    SharePlus.instance.share;
+
+/// Hands a file to another app through the system's share menu, for the share
+/// sheet (#5873).
+///
+/// [prepare] fetches a small file as the sheet opens, so the menu appears at
+/// once when [send] is called. A bigger one waits for [send], which shows
+/// [progress] and can be called off with [cancel]. Either way there is one
+/// fetch: [send] takes over the one [prepare] started.
+///
+/// The file streams to disk, never whole into memory, and a photo loses what
+/// the account chose to remove from downloads (#4177). A copy that was never
+/// handed over is deleted with the controller.
+class SendCopyController extends ChangeNotifier {
+  /// Creates a controller for the file at [path] on the device [serial],
+  /// which goes out as [name].
+  SendCopyController({
+    required this.path,
+    required this.serial,
+    required this.name,
+    this.confirmKeepLocation,
+  });
+
+  /// The most [prepare] fetches before anyone asked for it: a photo or a
+  /// document, not a video.
+  static const int prepareLimit = 10 * 1024 * 1024;
+
+  /// Where the file is on the Quark.
+  final String path;
+
+  /// The device it is on, or null for the internal drive.
+  final String? serial;
+
+  /// The name the other app gets.
+  final String name;
+
+  /// Asked before a photo goes out that kept its location although the
+  /// account asked for it to be removed. False sends nothing. Null sends it.
+  final Future<bool> Function()? confirmKeepLocation;
+
+  Future<SendableCopy?>? _fetch;
+  Completer<void>? _abort;
+  SendableCopy? _copy;
+  bool _handedOver = false;
+  Object? _turn;
+  bool _disposed = false;
+  int _received = 0;
+  int? _total;
+
+  /// Whether [send] is working.
+  bool get isSending => _sending;
+  bool get _sending => _turn != null;
+
+  /// How much of the file has arrived, 0 to 1, or null while its size is not
+  /// known.
+  double? get progress => switch (_total) {
+    final total? when total > 0 => (_received / total).clamp(0, 1),
+    _ => null,
+  };
+
+  /// Whether [cancel] can still stop the sending: while the file arrives.
+  bool get canCancel => _sending && _abort != null;
+
+  /// Fetches the file ahead of [send] when it is no bigger than
+  /// [prepareLimit]. A failure is left for [send] to run into.
+  Future<void> prepare() async {
+    try {
+      await (_fetch ??= _start());
+    } catch (_) {
+      // Nobody asked for the file yet.
+    }
+  }
+
+  /// Opens the share menu with the file, anchored on an iPad at [origin].
+  /// Returns why it failed, raw for the caller to compose, or null when it
+  /// went out or was canceled.
+  Future<Object?> send(Rect origin) async {
+    if (_sending) return null;
+    // A canceled send can still be winding down when the next one starts.
+    final turn = _turn = Object();
+    bool isOn() => identical(_turn, turn);
+    _notify();
+    try {
+      var copy = _copy ?? await _awaitPrepared();
+      if (copy == null && isOn()) copy = await (_fetch = _start());
+      if (copy == null || !isOn()) return null;
+      if (copy.locationKept && !(await confirmKeepLocation?.call() ?? true)) {
+        return null;
+      }
+      _handedOver = true;
+      await FilesService.keepForOtherApp(copy);
+      await shareThroughSystem(
+        ShareParams(
+          files: [XFile(copy.path)],
+          sharePositionOrigin: origin == Rect.zero ? null : origin,
+        ),
+      );
+      return null;
+    } catch (e) {
+      return isOn() ? e : null;
+    } finally {
+      if (isOn()) _turn = null;
+      _notify();
+    }
+  }
+
+  /// Stops [send] while the file is still arriving.
+  void cancel() {
+    if (!canCancel) return;
+    _turn = null;
+    _abort?.complete();
+    _abort = null;
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _turn = null;
+    _abort?.complete();
+    _abort = null;
+    if (!_handedOver) unawaited(_copy?.delete());
+    super.dispose();
+  }
+
+  /// What [prepare] fetched or is fetching, or null when it did not.
+  Future<SendableCopy?> _awaitPrepared() async {
+    try {
+      return await _fetch;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Fetches the file. Answers null when it stopped because it is over
+  /// [prepareLimit] and nobody asked for it yet.
+  Future<SendableCopy?> _start() async {
+    final abort = _abort = Completer<void>();
+    var tooBig = false;
+    _received = 0;
+    _total = null;
+    try {
+      final copy = await downloadCopyToSend(
+        path,
+        serial: serial,
+        fileName: name,
+        abortTrigger: abort.future,
+        onProgress: (received, total) {
+          if (abort.isCompleted) return;
+          if (!_sending && (total ?? received) > prepareLimit) {
+            tooBig = true;
+            abort.complete();
+            return;
+          }
+          final shown = (progress ?? 0) * 100 ~/ 1;
+          final sized = _total == null && total != null;
+          _received = received;
+          _total = total;
+          // A big file arrives in tens of thousands of pieces.
+          if (_sending && (sized || (progress ?? 0) * 100 ~/ 1 != shown)) {
+            _notify();
+          }
+        },
+      );
+      if (_disposed) {
+        await copy.delete();
+        return null;
+      }
+      return _copy = copy;
+    } catch (_) {
+      if (tooBig) return null;
+      rethrow;
+    } finally {
+      if (identical(_abort, abort)) _abort = null;
+      _notify();
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+}

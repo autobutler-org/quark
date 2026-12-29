@@ -241,16 +241,25 @@ mixin AuthenticatedService {
   /// With [fields], the request is a form POST of them instead of a GET, for
   /// a download whose input is too large for a query string (#4195).
   ///
+  /// [onProgress] is told how many bytes have arrived, of how many when the
+  /// Quark said, first as the headers come in and then for every piece.
+  /// Completing [abortTrigger] cancels the download; it then throws
+  /// [http.RequestAbortedException] and leaves nothing on disk.
+  ///
   /// api: none
   Future<DownloadedFile> authenticatedDownload(
     Uri uri, {
     Map<String, String>? fields,
+    Future<void>? abortTrigger,
+    void Function(int received, int? total)? onProgress,
   }) async {
-    final response = await authenticatedSend(
-      fields == null
-          ? http.Request('GET', uri)
-          : (http.Request('POST', uri)..bodyFields = fields),
+    final request = http.AbortableRequest(
+      fields == null ? 'GET' : 'POST',
+      uri,
+      abortTrigger: abortTrigger,
     );
+    if (fields != null) request.bodyFields = fields;
+    final response = await authenticatedSend(request);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.stream.drain<void>();
@@ -259,13 +268,25 @@ mixin AuthenticatedService {
 
     final dir = await Directory.systemTemp.createTemp('quark_download_');
     final file = File('${dir.path}/download');
+    final downloaded = DownloadedFile._(dir, file.path, response.headers);
     final sink = file.openWrite();
     try {
-      await response.stream.pipe(sink);
-    } finally {
-      await sink.close();
+      var received = 0;
+      onProgress?.call(0, response.contentLength);
+      // Closes the file whether it finishes or fails. Closing it again after a
+      // failure throws, which would hide what went wrong.
+      await response.stream
+          .map((piece) {
+            received += piece.length;
+            onProgress?.call(received, response.contentLength);
+            return piece;
+          })
+          .pipe(sink);
+    } catch (_) {
+      await downloaded.delete();
+      rethrow;
     }
-    return DownloadedFile._(dir, file.path, response.headers);
+    return downloaded;
   }
 
   /// Authenticated streamed send: adds [authHeaders] to [request], sends it on

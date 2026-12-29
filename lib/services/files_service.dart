@@ -71,6 +71,28 @@ typedef DocumentConversion = ({
 /// cannot remove it from that type (#4177).
 typedef SavedDownload = ({String savedAt, bool locationKept});
 
+/// A copy of a file on this device's disk, on its way to another app.
+class SendableCopy {
+  /// Creates a copy at [path], which [delete] removes through [onDelete].
+  const SendableCopy({
+    required this.path,
+    this.locationKept = false,
+    Future<void> Function()? onDelete,
+  }) : _onDelete = onDelete;
+
+  /// Where it is, under the name the other app gets.
+  final String path;
+
+  /// Whether a photo kept its location although the account asked for it to
+  /// be removed.
+  final bool locationKept;
+
+  final Future<void> Function()? _onDelete;
+
+  /// Removes it from disk.
+  Future<void> delete() async => _onDelete?.call();
+}
+
 /// Calls `/api/v1/files` and its neighbors: listing, searching, uploading and downloading files, archives, photos
 /// and thumbnails; deleting, moving, converting and extracting them; video edits; and the installed version and
 /// updates.
@@ -1430,44 +1452,65 @@ class FilesService with AuthenticatedService {
     String filePath, {
     String? serial,
     required String fileName,
-  }) async => (await downloadForSending(
-    filePath,
-    serial: serial,
-    fileName: fileName,
-  )).savedAt;
+  }) async {
+    final copy = await downloadForSending(
+      filePath,
+      serial: serial,
+      fileName: fileName,
+    );
+    await keepForOtherApp(copy);
+    return copy.path;
+  }
 
-  /// [downloadForOpenWith] for Send a copy, which hands the file to the
-  /// system's share menu: also says whether the photo kept its location
-  /// although the account asked for it to be removed, because the Quark
-  /// cannot remove it from that type (#4177). It shares the one file on disk
-  /// with [downloadForOpenWith]. Not available on web.
+  /// Fetches a copy of a file for the system's share menu, under the name
+  /// [fileName], and says whether a photo kept its location although the
+  /// account asked for it to be removed, because the Quark cannot remove it
+  /// from that type (#4177).
+  ///
+  /// The caller owns the copy until it hands it over with [keepForOtherApp],
+  /// and deletes it otherwise. See [authenticatedDownload] for [abortTrigger]
+  /// and [onProgress]. Not available on web.
   ///
   /// api: GET /api/v1/files/download
-  static Future<SavedDownload> downloadForSending(
+  static Future<SendableCopy> downloadForSending(
     String filePath, {
     String? serial,
     required String fileName,
+    Future<void>? abortTrigger,
+    void Function(int received, int? total)? onProgress,
   }) async {
     final strip = AppSettings.instance.downloadStrip;
     final downloaded = await instance.authenticatedDownload(
       _buildDownloadUri(filePath, serial: serial, query: strip.query),
+      abortTrigger: abortTrigger,
+      onProgress: onProgress,
     );
-    final previous = _openWithDownload;
-    _openWithDownload = downloaded;
-    await previous?.delete();
     // The other app picks a handler by extension, so the file needs its name.
     final source = File(downloaded.path);
     final named = await source.rename('${source.parent.path}/$fileName');
-    return (
-      savedAt: named.path,
+    return SendableCopy(
+      path: named.path,
       locationKept:
           strip.location &&
           carriesLocation(fileName) &&
           downloaded.headers[metadataRemovedHeader] == 'false',
+      onDelete: downloaded.delete,
     );
   }
 
-  static DownloadedFile? _openWithDownload;
+  /// Says [copy] is going to another app, which reads it after this returns.
+  /// The one handed over before it is deleted, which keeps at most one such
+  /// file on disk.
+  ///
+  /// api: none
+  static Future<void> keepForOtherApp(SendableCopy copy) async {
+    final previous = _handedOver;
+    if (identical(previous, copy)) return;
+    _handedOver = copy;
+    await previous?.delete();
+  }
+
+  static SendableCopy? _handedOver;
 
   /// Streams the file at [filePath] onto a temporary file, never whole into
   /// memory: what Save to phone hands the photo library (#4167). The caller

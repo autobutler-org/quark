@@ -8,7 +8,6 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_jpeg_download.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:share_plus/share_plus.dart';
 
 /// Saves the file at [path] to this device and reports the outcome in a snack
 /// bar: that it downloaded, or why it could not. Canceling the save dialog says
@@ -188,52 +187,3 @@ bool get canSendCopy =>
       TargetPlatform.windows => true,
       TargetPlatform.fuchsia || TargetPlatform.linux => false,
     };
-
-/// What [sendFileCopy] downloads with. A test, which has no Quark, swaps it.
-@visibleForTesting
-Future<SavedDownload> Function(
-  String path, {
-  String? serial,
-  required String fileName,
-})
-downloadCopyToSend = FilesService.downloadForSending;
-
-/// What [sendFileCopy] opens the system share menu with. A test, which has no
-/// share menu, swaps it.
-@visibleForTesting
-Future<ShareResult> Function(ShareParams params) shareThroughSystem =
-    SharePlus.instance.share;
-
-/// Sends a copy of the file at [path] on the device [serial], named [name],
-/// to another app through the system's share menu, anchored on an iPad at
-/// [origin]. Returns why it failed, or null, raw for the caller to compose.
-///
-/// The file streams to disk first, never whole into memory, and a photo loses
-/// what the account chose to remove from downloads (#4177). When its location
-/// could not be removed, [confirmKeepLocation] is asked before it leaves, and
-/// false sends nothing. Only where [canSendCopy].
-Future<Object?> sendFileCopy({
-  required String path,
-  required String? serial,
-  required String name,
-  required Rect origin,
-  required Future<bool> Function() confirmKeepLocation,
-}) async {
-  try {
-    final download = await downloadCopyToSend(
-      path,
-      serial: serial,
-      fileName: name,
-    );
-    if (download.locationKept && !await confirmKeepLocation()) return null;
-    await shareThroughSystem(
-      ShareParams(
-        files: [XFile(download.savedAt)],
-        sharePositionOrigin: origin == Rect.zero ? null : origin,
-      ),
-    );
-    return null;
-  } catch (e) {
-    return e;
-  }
-}

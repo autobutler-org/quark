@@ -9,9 +9,9 @@ import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/controllers/send_copy_controller.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:share_plus/share_plus.dart';
@@ -723,11 +723,15 @@ void main() {
     void fakeSend({bool locationKept = false, Object? failure}) {
       downloads = [];
       shared = [];
-      downloadCopyToSend = (path, {serial, required fileName}) async {
-        if (failure != null) throw failure;
-        downloads.add('$serial:$path:$fileName');
-        return (savedAt: '/tmp/x/$fileName', locationKept: locationKept);
-      };
+      downloadCopyToSend =
+          (path, {serial, required fileName, abortTrigger, onProgress}) async {
+            if (failure != null) throw failure;
+            downloads.add('$serial:$path:$fileName');
+            return SendableCopy(
+              path: '/tmp/x/$fileName',
+              locationKept: locationKept,
+            );
+          };
       shareThroughSystem = (params) async {
         shared.add(params);
         return const ShareResult('', ShareResultStatus.success);
@@ -817,6 +821,48 @@ void main() {
 
       await tapKey(tester, 'share_send_copy');
       expect(shared, hasLength(1));
+    });
+
+    testWidgets('a file is ready before it is asked for, a folder is not', (
+      tester,
+    ) async {
+      fakeSend();
+      await openSheet(tester, relPath: 'a.pdf');
+      expect(downloads, ['ssd1:a.pdf:a.pdf']);
+      await tapKey(tester, 'share_send_copy');
+      expect(downloads, hasLength(1));
+      expect(shared, hasLength(1));
+    });
+
+    testWidgets('a folder waits to be asked for', (tester) async {
+      fakeSend();
+      await openSheet(tester, relPath: 'trips/Family', isFolder: true);
+      expect(downloads, isEmpty);
+    });
+
+    testWidgets('a big file shows how far along it is, and can be canceled', (
+      tester,
+    ) async {
+      fakeSend();
+      late void Function(int, int?) report;
+      downloadCopyToSend =
+          (path, {serial, required fileName, abortTrigger, onProgress}) async {
+            report = onProgress!;
+            onProgress(0, 1 << 30);
+            await abortTrigger;
+            throw Exception('aborted');
+          };
+      await openSheet(tester, relPath: 'Beach.mov', manage: false);
+      await tester.tap(find.byKey(const ValueKey('share_send_copy')));
+      await tester.pump();
+      report(1 << 29, 1 << 30);
+      await tester.pump();
+      expect(find.textContaining('50%'), findsOneWidget);
+
+      await tapKey(tester, 'share_send_cancel');
+      expect(find.text('Send with another app'), findsOneWidget);
+      expect(find.textContaining("Couldn't"), findsNothing);
+      expect(shared, isEmpty);
     });
 
     testWidgets('a failure shows in the sheet', (tester) async {
