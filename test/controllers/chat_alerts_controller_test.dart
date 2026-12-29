@@ -51,8 +51,8 @@ void main() {
     await receive(2);
 
     final alert = fake.shown.single;
-    expect(alert.title, 'New message');
-    expect(alert.body, '#family');
+    expect(alert.title, 'New message in #family');
+    expect(alert.body, isEmpty);
     expect(alert.link, 'quark://app/chat/2');
   });
 
@@ -72,14 +72,51 @@ void main() {
     await alerts.start();
     await receive(5);
 
-    expect(fake.shown.single.body, 'sam');
+    expect(fake.shown.single.title, 'New message from sam');
 
     // #5386: by the nickname they chose, once they have.
     fake.nicknames = ChatNicknames([
       (userId: 8, username: 'sam', nickname: 'Sammy'),
     ]);
     await receive(5, id: 100);
-    expect(fake.shown.last.body, 'Sammy');
+    expect(fake.shown.last.title, 'New message from Sammy');
+  });
+
+  test('says where the messages are, and never who wrote to a group', () {
+    ChatChannel direct(List<int> others) => ChatChannel(
+      id: 5,
+      name: '',
+      kind: ChatChannel.directKind,
+      members: [
+        const ChatMemberUser(id: 7, username: 'me'),
+        for (final id in others)
+          ChatMemberUser(id: id, username: const ['ada', 'ben', 'cy'][id - 1]),
+      ],
+    );
+    String title(ChatChannel channel) => ChatAlertsController.alertFor(
+      channel,
+      me: 7,
+      at: DateTime.utc(2026),
+    ).title;
+
+    expect(
+      title(
+        const ChatChannel(
+          id: 2,
+          name: 'family',
+          unreadCount: 1,
+          branchUnreadCount: 1,
+        ),
+      ),
+      'New messages in #family',
+    );
+    expect(title(direct([1])), 'New message from ada');
+    expect(title(direct([1, 2])), 'New message in your chat with ada and ben');
+    expect(
+      title(direct([1, 2, 3])),
+      'New message in your chat with ada, ben, and cy',
+    );
+    expect(title(direct([])), 'New direct message');
   });
 
   test('one alert per channel, apart from every other alert\'s id', () async {
@@ -178,7 +215,7 @@ void main() {
     await receive(2);
     expect(fake.shown, isEmpty);
     await receive(1);
-    expect(fake.shown.single.body, '#general');
+    expect(fake.shown.single.title, 'New message in #general');
 
     await alerts.setLevel(2, ChatAlertLevel.all);
     expect(fake.settings, {'themeColor': 'teal'});
@@ -218,14 +255,14 @@ void main() {
 
       await receive(2, text: 'secret, @Ada', id: 101);
       final alert = fake.shown.single;
-      expect(alert.title, 'You were mentioned');
-      expect(alert.body, '#family');
+      expect(alert.title, 'You were mentioned in #family');
+      expect(alert.body, isEmpty);
       expect(alert.link, 'quark://app/chat/2');
     });
 
     test('leaves the other channels at all messages, unopened', () async {
       await receive(1, text: 'hi @ada');
-      expect(fake.shown.single.title, 'New message');
+      expect(fake.shown.single.title, 'New message in #general');
       expect(fake.opens, 0);
     });
 
@@ -312,7 +349,7 @@ void main() {
       await receive(2, author: -80, text: '@ada');
       expect(fake.shown, isEmpty);
       await receive(2, author: -80, text: '@Heron', id: 100);
-      expect(fake.shown.single.body, '#secret');
+      expect(fake.shown.single.title, 'You were mentioned in #secret');
 
       // Without its pseudonym the account is not looked up by its own id.
       fake.channels = [secret()];
@@ -334,7 +371,7 @@ void main() {
       ];
     await alerts.start();
     await receive(5);
-    expect(fake.shown.single.title, 'New message');
+    expect(fake.shown.single.title, 'New direct message');
   });
 
   test('each level is stored on its own, beside the other settings', () async {

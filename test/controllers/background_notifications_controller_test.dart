@@ -132,8 +132,8 @@ void main() {
       expect(shownBell.single.link, 'quark://app/photos?album=9');
 
       expect(shownChat, hasLength(1));
-      expect(shownChat.single.title, 'New message');
-      expect(shownChat.single.body, '#general');
+      expect(shownChat.single.title, 'New messages in #general');
+      expect(shownChat.single.body, isEmpty);
       expect(shownChat.single.link, 'quark://app/chat/1');
 
       // Third run with same server state deduplicates both alerts.
@@ -272,7 +272,8 @@ void main() {
       // Muted channel suppressed, DM uses nickname.
       await controller.runOnce();
       expect(shownChat, hasLength(1));
-      expect(shownChat.single.body, 'Ali');
+      expect(shownChat.single.title, startsWith('New message'));
+      expect(shownChat.single.title, endsWith(' from Ali'));
 
       // When skipChatFallback is true (e.g. Android instant chat service active), no chat fallback runs.
       stored = const BackgroundNotificationsState(initialized: true);
@@ -369,8 +370,8 @@ void main() {
     // An edited message is read as it stands now.
     post('sorry, @ada', editedAt: DateTime.utc(2026, 12, 25, 1));
     await controller.runOnce();
-    expect(shown.single.title, 'You were mentioned');
-    expect(shown.single.body, '#family');
+    expect(shown.single.title, 'You were mentioned in #family');
+    expect(shown.single.body, isEmpty);
 
     await controller.runOnce();
     expect(shown, hasLength(1));

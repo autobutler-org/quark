@@ -275,9 +275,8 @@ func WakeSummary(ctx context.Context, database *db.DatabaseSqlc, wakeToken strin
 		return WakeSummaryResult{Title: "Quark", Body: "New activity", UnreadCount: 0, Suppress: true}, nil
 	}
 
-	body := "#" + best.Name
+	nicknames := map[int64]string{}
 	if best.Kind == chat.KindDirect {
-		nicknames := map[int64]string{}
 		if list, err := chat.ListNicknames(ctx, database); err == nil {
 			for _, n := range list.Nicknames {
 				if n.Nickname != "" {
@@ -285,12 +284,11 @@ func WakeSummary(ctx context.Context, database *db.DatabaseSqlc, wakeToken strin
 				}
 			}
 		}
-		body = directMessageLabel(best, user.ID, nicknames)
 	}
 
 	return WakeSummaryResult{
-		Title:       "New message",
-		Body:        body,
+		Title:       "Quark",
+		Body:        wakeLabel(best, user.ID, best.UnreadCount+best.BranchUnreadCount, nicknames),
 		Link:        fmt.Sprintf("quark://app/chat/%d", best.ID),
 		UnreadCount: totalUnread,
 	}, nil
@@ -312,7 +310,18 @@ func isMoreRecent(candidate, current *chat.Channel) bool {
 	return candidate.ID > current.ID
 }
 
-func directMessageLabel(ch *chat.Channel, me int64, nicknames map[int64]string) string {
+// wakeLabel says where the unread messages are, such as "New messages in
+// #family" or "New message from Ada". A chat with several people names them all
+// rather than the sender. ChatAlertsController.alertFor words the app's own
+// alerts the same way.
+func wakeLabel(ch *chat.Channel, me, unread int64, nicknames map[int64]string) string {
+	noun := "message"
+	if unread > 1 {
+		noun = "messages"
+	}
+	if ch.Kind != chat.KindDirect {
+		return "New " + noun + " in #" + ch.Name
+	}
 	others := make([]string, 0, len(ch.Members))
 	for _, m := range ch.Members {
 		if m.ID == me {
@@ -324,11 +333,18 @@ func directMessageLabel(ch *chat.Channel, me int64, nicknames map[int64]string) 
 			others = append(others, m.Username)
 		}
 	}
-	if len(others) == 0 {
-		return "Direct message"
-	}
 	slices.Sort(others)
-	return strings.Join(others, ", ")
+	switch len(others) {
+	case 0:
+		return "New direct " + noun
+	case 1:
+		return "New " + noun + " from " + others[0]
+	case 2:
+		return "New " + noun + " in your chat with " + others[0] + " and " + others[1]
+	default:
+		last := len(others) - 1
+		return "New " + noun + " in your chat with " + strings.Join(others[:last], ", ") + ", and " + others[last]
+	}
 }
 
 func validateDeviceID(raw string) (string, error) {

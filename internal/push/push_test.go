@@ -226,7 +226,7 @@ func TestPushWakeSummaryFilteringAndDirectMessageNicknames(t *testing.T) {
 	ch, _ := createChannelWithMessage(t, h, "alice", "family", false, []int64{h.users["bob"]})
 
 	raw := h.doJSON(t, http.MethodGet, "/push/wake-summary", "", "Wake "+bobReg.WakeToken, "", http.StatusOK, &summary)
-	if summary.Suppress || summary.Title != "New message" || summary.Body != "#family" || summary.UnreadCount != 1 {
+	if summary.Suppress || summary.Title != "Quark" || summary.Body != "New message in #family" || summary.UnreadCount != 1 {
 		t.Fatalf("channel summary = %+v", summary)
 	}
 	if !strings.HasPrefix(summary.Link, "quark://app/chat/") {
@@ -299,8 +299,8 @@ func TestPushWakeSummaryFilteringAndDirectMessageNicknames(t *testing.T) {
 	}
 
 	h.doJSON(t, http.MethodGet, "/push/wake-summary", "", "Wake "+bobReg.WakeToken, "", http.StatusOK, &summary)
-	if summary.Suppress || summary.Body != "Ali" || summary.UnreadCount != 1 {
-		t.Fatalf("dm summary = %+v, want body=Ali unreadCount=1", summary)
+	if summary.Suppress || summary.Body != "New message from Ali" || summary.UnreadCount != 1 {
+		t.Fatalf("dm summary = %+v, want New message from Ali, unreadCount=1", summary)
 	}
 
 	// Chat Do Not Disturb suppresses everything.

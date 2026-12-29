@@ -326,28 +326,50 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// The alert for a new message in [channel]: its name, or for a direct
-  /// message the other people's as [me] sees them, by nickname, and nothing
-  /// of the message but, for [ChatAlertReason.mention], that it mentions the
-  /// account.
+  /// The alert for new messages in [channel]. It says where they are, such as
+  /// "New messages in #family" or "New message from Ada", with the people of a
+  /// direct message as [me] sees them, by nickname. It carries nothing of the
+  /// message but, for [ChatAlertReason.mention], that it mentions the account.
+  /// A chat with several people names them all rather than the sender.
+  ///
+  /// `wakeLabel` in `internal/push/service.go` words an iPhone's push the same
+  /// way.
   static LocalAlert alertFor(
     ChatChannel channel, {
     required int? me,
     required DateTime at,
     ChatAlertReason reason = ChatAlertReason.message,
     ChatNicknames nicknames = ChatNicknames.none,
-  }) => LocalAlert(
-    id: idBase + channel.id % _idCount,
-    at: at,
-    title: switch (reason) {
-      ChatAlertReason.message => 'New message',
-      ChatAlertReason.mention => 'You were mentioned',
-    },
-    body: channel.isDirect
-        ? channel.directName(me, nicknames)
-        : '#${channel.name}',
-    link: 'quark://app${AppRoutes.chatChannel('${channel.id}')}',
-  );
+  }) {
+    final others = [
+      if (channel.isDirect)
+        for (final member in channel.members)
+          if (member.id != me) nicknames.nameOf(member),
+    ];
+    final place = switch (others) {
+      _ when !channel.isDirect => 'in #${channel.name}',
+      [] => '',
+      [final one] => 'from $one',
+      [final one, final two] => 'in your chat with $one and $two',
+      [...final most, final last] =>
+        'in your chat with ${most.join(', ')}, and $last',
+    };
+    final noun = channel.unreadCount + channel.branchUnreadCount > 1
+        ? 'messages'
+        : 'message';
+    return LocalAlert(
+      id: idBase + channel.id % _idCount,
+      at: at,
+      title: switch (reason) {
+        // Only channels can be on mentions only, so a place is never missing.
+        ChatAlertReason.mention => 'You were mentioned $place',
+        ChatAlertReason.message when place.isEmpty => 'New direct $noun',
+        ChatAlertReason.message => 'New $noun $place',
+      },
+      body: '',
+      link: 'quark://app${AppRoutes.chatChannel('${channel.id}')}',
+    );
+  }
 
   /// Asks the phone to let the app show alerts. True once they are allowed.
   Future<bool> requestPermission() async {
