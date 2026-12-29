@@ -310,6 +310,18 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:     createDownloadTokenResponse{},
 		Errors:       []int{401, 404, 500},
 	},
+	"GET /files/export/docx": {
+		Summary:     "Download a Quark document as a Word document",
+		Description: "Streams a .qdoc back as a .docx attachment (#5874). Headings, bold, italic, underline, strikethrough, inline code, superscript and subscript, text size, text and highlight colors, links, alignment, indents, line spacing, right-to-left lines, quotes, code blocks, and bulleted, numbered and checked lists with their nesting carry across. Pictures, other embedded objects and font choices are left out. Only reads: nothing is written beside the document. Needs read access on the .qdoc.",
+		Tags:        []string{"files"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "query", Required: true, Description: "Path to the .qdoc file to export"},
+			{Name: "serial", In: "query", Description: "Device serial number"},
+		},
+		ResponseDesc: "The document",
+		ResponseType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		Errors:       []int{400, 404, 500},
+	},
 	"GET /files/export/pptx": {
 		Summary:     "Download a Quark presentation as a PowerPoint file",
 		Description: "Streams a .qslide back as a .pptx attachment, one slide per slide in show order. Shapes, lines and arrows, rich text, pictures, groups, rotation, stacking order, backgrounds and speaker notes carry across. Pictures are read from the files they name on the same device and embedded; one the caller cannot read, or that is missing, too large, or not a PNG, JPEG, GIF or BMP, is drawn as a gray placeholder with its alt text. Only reads: nothing is written beside the presentation. Needs read access on the .qslide.",
@@ -320,6 +332,18 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		ResponseDesc: "The presentation",
 		ResponseType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		Errors:       []int{400, 404, 500},
+	},
+	"GET /files/export/txt": {
+		Summary:     "Download a Quark document as plain text",
+		Description: "Streams a .qdoc back as a UTF-8 .txt attachment, a line per paragraph (#5874). List items keep a marker and their nesting, and a link is followed by its address. Other formatting, pictures and other embedded objects are left out. Only reads: nothing is written beside the document. Needs read access on the .qdoc.",
+		Tags:        []string{"files"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "query", Required: true, Description: "Path to the .qdoc file to export"},
+			{Name: "serial", In: "query", Description: "Device serial number"},
+		},
+		ResponseDesc: "The document",
+		ResponseType: "text/plain",
 		Errors:       []int{400, 404, 500},
 	},
 	"GET /files/export/xlsx": {
@@ -559,6 +583,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/files/download", r.downloadFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken(), serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("HEAD", "/files/download", r.downloadFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken(), serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("POST", "/files/download-selection", r.downloadSelection, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
+		serverutil.ApiRoute("GET", "/files/export/docx", r.exportDocx, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/export/txt", r.exportTxt, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/export/xlsx", r.exportXlsx, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/extract", r.extractFile, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/known-hashes", r.knownFiles, serverutil.WithQueryToken()),

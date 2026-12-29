@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
+	"github.com/autobutler-org/quark/pkg/util/docwriteutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/odputil"
 	"github.com/autobutler-org/quark/pkg/util/odsutil"
@@ -313,6 +314,7 @@ func convertError(err error) error {
 		xlsxutil.ErrNotSpreadsheet, xlsxutil.ErrNotQsheet, xlsxutil.ErrTooLarge,
 		odsutil.ErrMalformed, odsutil.ErrTooLarge, odsutil.ErrEncrypted,
 		xlsutil.ErrNotSpreadsheet, xlsutil.ErrTooLarge, xlsutil.ErrEncrypted,
+		docwriteutil.ErrNotDocument, docwriteutil.ErrTooLarge,
 	} {
 		if errors.Is(err, fault) {
 			return &UnsupportedError{Err: err}
@@ -409,6 +411,48 @@ func ExportQsheetToXlsx(params ExportXlsxParams) (ExportXlsxResult, error) {
 func XlsxExportName(filePath string) string {
 	base := filepath.Base(filePath)
 	return strings.TrimSuffix(base, filepath.Ext(base)) + ".xlsx"
+}
+
+// ExportDocumentParams is one .qdoc to stream out in another format.
+type ExportDocumentParams struct {
+	// Ctx bounds the read.
+	Ctx context.Context
+	// Registry holds the namespace of the device Serial names.
+	Registry vfs.Registry
+	// FilePath is the files-relative path of the .qdoc.
+	FilePath string
+	// Serial identifies the device, empty for the internal one.
+	Serial string
+	// Write is the format, [docwriteutil.WriteDocx] or
+	// [docwriteutil.WriteText], which say what carries across.
+	Write func(docwriteutil.Params) (docwriteutil.Result, error)
+	// Out receives the export as the document is read.
+	Out io.Writer
+}
+
+// ExportQdoc streams the .qdoc at params.FilePath to params.Out as params.Write
+// has it (#5874). It only reads: nothing is written beside the document, so
+// there is no event to publish.
+func ExportQdoc(params ExportDocumentParams) error {
+	if !strings.EqualFold(filepath.Ext(params.FilePath), ".qdoc") {
+		return &UnsupportedError{
+			Err: fmt.Errorf("not a Quark document: %s", filepath.Base(params.FilePath)),
+		}
+	}
+	source, _, err := openExportFile(params.Ctx, params.Registry, params.FilePath, params.Serial)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	_, err = params.Write(docwriteutil.Params{Source: source, Out: params.Out})
+	return convertError(err)
+}
+
+// DocumentExportName is the name to offer the export of the .qdoc at filePath
+// under: the document's own, with ext in place of .qdoc.
+func DocumentExportName(filePath, ext string) string {
+	base := filepath.Base(filePath)
+	return strings.TrimSuffix(base, filepath.Ext(base)) + ext
 }
 
 // openExportFile opens the file an export reads, as a stream, with its size

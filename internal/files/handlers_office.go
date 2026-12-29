@@ -5,6 +5,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/docwriteutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -142,6 +143,49 @@ func (r *router) exportXlsx(c *gin.Context) *serverutil.Response {
 			Out:      c.Writer,
 		})
 		return err
+	})
+}
+
+// docxContentType is the media type of a .docx document.
+const docxContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+func (r *router) exportDocx(c *gin.Context) *serverutil.Response {
+	return r.exportDocument(c, docxContentType, ".docx", docwriteutil.WriteDocx)
+}
+
+func (r *router) exportTxt(c *gin.Context) *serverutil.Response {
+	return r.exportDocument(c, "text/plain; charset=utf-8", ".txt", docwriteutil.WriteText)
+}
+
+func (r *router) exportDocument(
+	c *gin.Context, contentType, ext string,
+	write func(docwriteutil.Params) (docwriteutil.Result, error),
+) *serverutil.Response {
+	filePath := c.Query("filePath")
+	if filePath == "" {
+		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
+	}
+	if resp := requireExportApp(c, r.deps.Database, filePath, storageutil.FileTypeQdoc, authutil.AppDocs); resp != nil {
+		return resp
+	}
+	serial := c.Query("serial")
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(serial, filePath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrFileNotFound)
+	}
+	return writeExport(c, filePath, contentType, DocumentExportName(filePath, ext), "export: document export stopped partway", func() error {
+		return ExportQdoc(ExportDocumentParams{
+			Ctx:      c.Request.Context(),
+			Registry: r.deps.VFSRegistry,
+			FilePath: filePath,
+			Serial:   serial,
+			Write:    write,
+			Out:      c.Writer,
+		})
 	})
 }
 
