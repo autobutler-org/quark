@@ -1353,47 +1353,16 @@ class FilesService with AuthenticatedService {
     );
   }
 
-  /// Saves the spreadsheet at [filePath] as an Excel workbook under
-  /// [fileName], every tab a worksheet (#2696): `GET
-  /// /api/v1/files/export/xlsx`. The Quark builds it from the sheet as last
-  /// saved, so a caller with unsaved edits saves them first. Returns where it
-  /// was saved, or null when the save was canceled.
-  ///
-  /// api: GET /api/v1/files/export/xlsx
-  static Future<String?> saveSheetAsXlsx(
-    String filePath, {
-    String? serial,
-    required String fileName,
-  }) => _saveExport(
-    filePath,
-    serial: serial,
-    fileName: fileName,
-    endpoint: '$apiBasePath/files/export/xlsx',
-  );
-
-  /// Saves the presentation at [filePath] as a PowerPoint file under
-  /// [fileName], its pictures embedded (#1172): `GET
-  /// /api/v1/files/export/pptx`. The Quark builds it from the presentation as
-  /// last saved, so a caller with unsaved edits saves them first. Returns
-  /// where it was saved, or null when the save was canceled.
-  ///
-  /// api: GET /api/v1/files/export/pptx
-  static Future<String?> savePresentationAsPptx(
-    String filePath, {
-    String? serial,
-    required String fileName,
-  }) => _saveExport(
-    filePath,
-    serial: serial,
-    fileName: fileName,
-    endpoint: '$apiBasePath/files/export/pptx',
-  );
-
   /// Saves a copy of the file at [filePath] in [format] under [fileName], or
   /// as [saveFile] does with none. Null when the save was canceled.
   ///
+  /// The copy is of the file as last saved, so a caller with unsaved edits
+  /// saves them first.
+  ///
   /// api: GET /api/v1/files/export/docx
+  /// api: GET /api/v1/files/export/pptx
   /// api: GET /api/v1/files/export/txt
+  /// api: GET /api/v1/files/export/xlsx
   static Future<SavedDownload?> saveCopy(
     String filePath, {
     String? serial,

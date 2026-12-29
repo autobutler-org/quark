@@ -214,9 +214,7 @@ void main() {
     );
 
     expect(
-      find.text(
-        Errors.message(ApiException(500, ''), 'export the presentation'),
-      ),
+      find.text(Errors.message(ApiException(500, ''), 'download the file')),
       findsOneWidget,
     );
     // The dialog was answered before the export failed, so the empty file

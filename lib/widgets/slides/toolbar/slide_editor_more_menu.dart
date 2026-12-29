@@ -180,7 +180,7 @@ class SlideEditorMoreMenu extends StatelessWidget {
             'slide_more_export',
             QuarkIcons.download_outlined,
             'Download',
-            hasPresentation && !c.isExporting ? c.exportPptx : null,
+            hasPresentation && !c.isExporting ? c.download : null,
           ),
         ],
       );

@@ -2,17 +2,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The slide editor's bar action that saves the presentation as a PowerPoint
-/// file (#1172): a download glyph explained by its tooltip, which is also
-/// what a screen reader announces it as. While [isExporting] it shows a spinner and
-/// refuses taps, so an export runs once however often it is tapped.
+/// The slide editor's bar action that saves the presentation to this device,
+/// as PowerPoint unless another format was picked (#1172, #5875): a download
+/// glyph explained by its tooltip, which is also what a screen reader
+/// announces it as. While [isExporting] it shows a spinner and refuses taps,
+/// so a download runs once however often it is tapped.
 ///
 /// Key prefixes: `slide_editor_export_pptx` on the button.
 ///
 /// ```dart
 /// SlideExportButton(
 ///   isExporting: controller.isExporting,
-///   onPressed: controller.exportPptx,
+///   onPressed: controller.download,
 /// );
 /// ```
 class SlideExportButton extends StatelessWidget {
@@ -24,7 +25,7 @@ class SlideExportButton extends StatelessWidget {
   });
 
   /// What the tooltip and a screen reader call the action.
-  static const label = 'Export as PowerPoint (.pptx)';
+  static const label = 'Download';
 
   /// Whether an export is running.
   final bool isExporting;

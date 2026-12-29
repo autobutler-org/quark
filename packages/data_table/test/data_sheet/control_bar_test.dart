@@ -14,21 +14,21 @@ void main() {
   Future<void> pumpBar(
     WidgetTester tester,
     DataSheetController controller, {
-    VoidCallback? onExportXlsx,
+    VoidCallback? onDownload,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: DataSheetControlBar(
             controller: controller,
-            onExportXlsx: onExportXlsx,
+            onDownload: onDownload,
           ),
         ),
       ),
     );
   }
 
-  const exportXlsx = ValueKey('data_sheet_export_xlsx');
+  const download = ValueKey('data_sheet_download');
 
   testWidgets('the Excel export shows only when the host handles it', (
     tester,
@@ -39,14 +39,14 @@ void main() {
     addTearDown(controller.dispose);
 
     await pumpBar(tester, controller);
-    expect(find.byKey(exportXlsx), findsNothing);
+    expect(find.byKey(download), findsNothing);
 
-    var exports = 0;
-    await pumpBar(tester, controller, onExportXlsx: () => exports++);
-    expect(find.byTooltip('Export Excel workbook'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(exportXlsx));
-    await tester.tap(find.byKey(exportXlsx));
-    expect(exports, 1);
+    var downloads = 0;
+    await pumpBar(tester, controller, onDownload: () => downloads++);
+    expect(find.byTooltip('Download'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(download));
+    await tester.tap(find.byKey(download));
+    expect(downloads, 1);
   });
 
   testWidgets('a screen reader can name every button (#5741)', (tester) async {
@@ -57,7 +57,7 @@ void main() {
     addTearDown(controller.dispose);
     controller.selection.setHighlighted(0, 0);
 
-    await pumpBar(tester, controller, onExportXlsx: () {});
+    await pumpBar(tester, controller, onDownload: () {});
 
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
   });

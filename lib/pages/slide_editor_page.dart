@@ -6,9 +6,11 @@ import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/slides_service.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_page_navigation.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
@@ -183,7 +185,13 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
     _controller
       ..onSaveFailed = _reportFailure('save the presentation')
       ..onImageInsertFailed = _reportFailure('add the picture')
-      ..onExportFailed = _reportFailure('export the presentation');
+      ..onDownload = () => downloadCopy(
+        context,
+        path: widget.filePath,
+        serial: serialOrNull(widget.deviceSerial),
+        // Change can still be tapped after the editor is gone.
+        beforeSaving: () async => !mounted || await _controller.save(),
+      );
     _controller.load();
   }
 
@@ -193,7 +201,7 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
     _propertiesPane.dispose();
     _controller.onSaveFailed = null;
     _controller.onImageInsertFailed = null;
-    _controller.onExportFailed = null;
+    _controller.onDownload = null;
     _find.dispose();
     if (widget.controller == null) _controller.dispose();
     super.dispose();
@@ -402,7 +410,7 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
             isExporting: _controller.isExporting,
             onPressed: _controller.presentation == null
                 ? null
-                : _controller.exportPptx,
+                : _controller.download,
           ),
           SlideShareBarButton(
             onPressed: _controller.presentation == null ? null : _share,

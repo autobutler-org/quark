@@ -9,7 +9,6 @@ import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
-import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_slides/quark_slides.dart';
 
@@ -45,15 +44,6 @@ typedef UploadImageFn =
 /// Reads the size of a picture on the Quark from its header.
 typedef ReadImageSizeFn =
     Future<SlideImageSize?> Function(String path, {String? serial});
-
-/// Saves the presentation at a path as a PowerPoint file named [fileName];
-/// returns where it was saved, or null when the save was canceled.
-typedef ExportPresentationFn =
-    Future<String?> Function(
-      String path, {
-      String? serial,
-      required String fileName,
-    });
 
 /// Lists a folder on the Quark.
 typedef ListFolderFn =
@@ -161,10 +151,8 @@ enum SlideSaveState {
 /// Quark, without the upload. [imageUpload] says how far an upload has got;
 /// a failure goes to [onImageInsertFailed].
 ///
-/// **Export** (#1172). [exportPptx] saves unsaved edits, then hands the
-/// presentation as the Quark builds it to the platform's save dialog or the
-/// browser's download as a `.pptx`; [isExporting] is true meanwhile, and a
-/// failure goes to [onExportFailed].
+/// **Download** (#1172, #5875). [download] runs the page's [onDownload], once
+/// at a time; [isExporting] is true meanwhile.
 ///
 /// Service calls are parameters defaulting to [SlidesService], so a test
 /// passes fakes.
@@ -183,7 +171,6 @@ class SlideEditorController extends ChangeNotifier with SafeNotifier {
     this.uploadImage = SlidesService.uploadImage,
     this.readImageSize = SlidesService.readImageSize,
     this.listFolder = _listFolder,
-    this.exportPresentation = FilesService.savePresentationAsPptx,
     SlideClipboard? clipboard,
     bool readOnly = false,
   }) : _readOnly = readOnly,
@@ -225,9 +212,6 @@ class SlideEditorController extends ChangeNotifier with SafeNotifier {
   /// Lists a folder on the Quark, for picking a picture there.
   final ListFolderFn listFolder;
 
-  /// Saves the presentation as a PowerPoint file.
-  final ExportPresentationFn exportPresentation;
-
   /// Where copy and cut write and paste reads, for the toolbar and the
   /// canvas's keys alike.
   final SlideClipboard clipboard;
@@ -255,8 +239,10 @@ class SlideEditorController extends ChangeNotifier with SafeNotifier {
   /// Called with the thrown object when a picture cannot be put on a slide.
   void Function(Object error)? onImageInsertFailed;
 
-  /// Called with the thrown object when an export fails.
-  void Function(Object error)? onExportFailed;
+  /// Saves the presentation to this device as a file other apps open. It
+  /// calls [save] first, since the Quark builds the file from the presentation
+  /// as saved, and reports its own failures.
+  Future<void> Function()? onDownload;
 
   /// The tool the canvas draws with, shared with the toolbar.
   final SlideToolController tools = SlideToolController();
@@ -1413,27 +1399,14 @@ class SlideEditorController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Saves the presentation as a PowerPoint file named after it.
-  ///
-  /// The Quark builds the file from the presentation as saved, so unsaved
-  /// edits are saved first; a save that fails reports itself through
-  /// [onSaveFailed] and stops the export rather than exporting stale slides.
-  /// A tap while one export runs does nothing.
-  Future<void> exportPptx() async {
+  /// Downloads the presentation through [onDownload]. A tap while one download
+  /// runs does nothing.
+  Future<void> download() async {
     if (_exporting || presentation == null) return;
     _exporting = true;
     notifyListeners();
     try {
-      if (!await save() || isDisposed) return;
-      await exportPresentation(
-        filePath,
-        serial: _serial,
-        fileName:
-            '${fileNameWithoutExtension(filePath, SlidesService.extension)}'
-            '.pptx',
-      );
-    } catch (e) {
-      if (!isDisposed) onExportFailed?.call(e);
+      await onDownload?.call();
     } finally {
       _exporting = false;
       notifyListeners();
