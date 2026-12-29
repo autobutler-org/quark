@@ -374,10 +374,11 @@ func problemOf(err error) string {
 }
 
 // nodeStateFrom is the node's state from tailscaled's BackendState, whether
+// that counts as connected (connectionFromStatus), whether
 // this Manager runs it, and whether a failure is on record.
-func nodeStateFrom(backend string, running, failed bool) NodeState {
+func nodeStateFrom(backend string, connected, running, failed bool) NodeState {
 	switch {
-	case backend == stateRunning:
+	case connected:
 		return NodeConnected
 	case failed:
 		return NodeFailed
@@ -493,7 +494,7 @@ func (m *Manager) Status() StatusResult {
 			failingNow = true
 		}
 	}
-	result.State = nodeStateFrom(backend, running, result.Error != "")
+	result.State = nodeStateFrom(backend, result.Connected, running, result.Error != "")
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1089,7 +1090,7 @@ func (m *Manager) ensureStarted(freshKey bool, provisionFn func() (string, error
 		st, err := m.localClient().StatusWithoutPeers(ctx)
 		cancel()
 		if err == nil {
-			if st.BackendState == stateRunning {
+			if st.BackendState == stateRunning && !needsInteractiveLogin(st) {
 				m.mu.Lock()
 				if !m.running {
 					ch := make(chan struct{})
@@ -1203,7 +1204,7 @@ func (m *Manager) superviseLogin(fromState bool, provisionFn func() (string, err
 	}
 }
 
-// waitForLoginPrompt polls tailscaled until it is Running (false), control asks
+// waitForLoginPrompt polls tailscaled until it is signed in (false), control asks
 // for an interactive login (true), ch stops being the current run (false), or
 // loginTimeout passes (false).
 func (m *Manager) waitForLoginPrompt(ch chan struct{}) bool {
@@ -1219,7 +1220,7 @@ func (m *Manager) waitForLoginPrompt(ch chan struct{}) bool {
 			return false
 		}
 		if st, err := m.localClient().StatusWithoutPeers(ctx); err == nil {
-			if st.BackendState == stateRunning {
+			if signedIn(st) {
 				return false
 			}
 			if needsInteractiveLogin(st) {
@@ -1240,8 +1241,21 @@ func (m *Manager) waitForLoginPrompt(ch chan struct{}) bool {
 // human login: NeedsLogin with an auth URL. NeedsLogin alone is not enough,
 // because a node presenting a fresh pre-auth key sits in NeedsLogin with no
 // auth URL until its first network map arrives.
+//
+// A node that was connected when its coordination service forgot it stays
+// Running, offline, with the auth URL beside it (#5903).
 func needsInteractiveLogin(st *localStatus) bool {
-	return st != nil && st.BackendState == stateNeedsLogin && st.AuthURL != ""
+	if st == nil || st.AuthURL == "" {
+		return false
+	}
+	return st.BackendState == stateNeedsLogin || st.BackendState == stateRunning && !signedIn(st)
+}
+
+// signedIn reports whether the coordination service has the node online.
+// Running alone does not say so: tailscaled stays Running on its last network
+// map through an outage, and for good when the service was replaced (#5903).
+func signedIn(st *localStatus) bool {
+	return st.BackendState == stateRunning && (st.Self == nil || st.Self.Online)
 }
 
 // connectionFromStatus maps a tailscaled status to whether the node is on the
@@ -1259,6 +1273,11 @@ func connectionFromStatus(st *localStatus) StatusResult {
 	if st == nil {
 		return StatusResult{}
 	}
+	// A fresh pre-auth key also sits in NeedsLogin until its first network
+	// map; only an auth URL means control wants a human.
+	if needsInteractiveLogin(st) {
+		return StatusResult{Error: errKeyRejected, Problem: ProblemKeyRejected}
+	}
 	switch st.BackendState {
 	case stateRunning:
 		dnsName := ""
@@ -1270,11 +1289,6 @@ func connectionFromStatus(st *localStatus) StatusResult {
 		}
 		return StatusResult{Connected: true, RemoteURL: tailnetURL(st.TailscaleIPs[0]), DNSName: dnsName}
 	case stateNeedsLogin:
-		// A fresh pre-auth key also sits in NeedsLogin until its first network
-		// map; only an auth URL means control wants a human.
-		if needsInteractiveLogin(st) {
-			return StatusResult{Error: errKeyRejected, Problem: ProblemKeyRejected}
-		}
 		return loginFailure(st.Health)
 	default:
 		return StatusResult{}

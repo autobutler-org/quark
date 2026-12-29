@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -66,6 +67,12 @@ func DeviceID() string {
 // household, and its credential is stored for next time (#2358). A connection
 // service with no provisioning service gives an empty key and no error: the
 // node then signs in with its saved key or a login an admin completes.
+//
+// A service that refuses the stored credential was replaced by one with other
+// keys, and will refuse it every time, so Enroll asks for a new household
+// (#5903). The phones in the old one have to pair again, but they had lost the
+// Quark already: a key is only asked for when its node is not signed in. Any
+// other failure leaves the credential stored.
 func Enroll(settings *settingsutil.Store) (EnrollResult, error) {
 	stored := settings.GetRemoteAccessConfig()
 	cfg := resolveRemoteConfig(stored)
@@ -73,12 +80,18 @@ func Enroll(settings *settingsutil.Store) (EnrollResult, error) {
 		return EnrollResult{}, nil
 	}
 	household, token := settings.GetHousehold()
-	result, err := ProvisionAuthKey(ProvisionAuthKeyParams{
+	params := ProvisionAuthKeyParams{
 		URL:            cfg.provisioningURL,
 		PublicOnly:     cfg.publicOnly,
 		Household:      household,
 		HouseholdToken: token,
-	})
+	}
+	result, err := ProvisionAuthKey(params)
+	if household != "" && errors.Is(err, errCredentialRefused) {
+		log.Printf("[remote] the connection service no longer knows this Quark's household, asking for a new one")
+		params.Household, params.HouseholdToken = "", ""
+		result, err = ProvisionAuthKey(params)
+	}
 	if err != nil {
 		return EnrollResult{}, err
 	}
@@ -139,6 +152,9 @@ func ProvisionAuthKey(params ProvisionAuthKeyParams) (ProvisionAuthKeyResult, er
 	if len(respBody) > maxResponseBytes {
 		return ProvisionAuthKeyResult{}, fmt.Errorf("provision response is over %d bytes", maxResponseBytes)
 	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return ProvisionAuthKeyResult{}, fmt.Errorf("%w: %s", errCredentialRefused, respBody)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return ProvisionAuthKeyResult{}, fmt.Errorf("provisioning service returned %d: %s", resp.StatusCode, respBody)
 	}
@@ -151,6 +167,10 @@ func ProvisionAuthKey(params ProvisionAuthKeyParams) (ProvisionAuthKeyResult, er
 	}
 	return ProvisionAuthKeyResult(pResp), nil
 }
+
+// errCredentialRefused is the provisioning service answering 401: it did not
+// issue the household credential it was sent.
+var errCredentialRefused = errors.New("provisioning service returned 401")
 
 // requestTimeout bounds the whole exchange, so a hung provisioning service
 // fails an enable rather than holding it open.

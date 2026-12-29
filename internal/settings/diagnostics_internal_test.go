@@ -28,7 +28,7 @@ func TestNodeStateFrom(t *testing.T) {
 		{"NoState", true, false, NodeStarting},
 	}
 	for _, tc := range cases {
-		if got := nodeStateFrom(tc.backend, tc.running, tc.failed); got != tc.want {
+		if got := nodeStateFrom(tc.backend, tc.backend == stateRunning, tc.running, tc.failed); got != tc.want {
 			t.Errorf("nodeStateFrom(%q, running=%v, failed=%v) = %q; want %q", tc.backend, tc.running, tc.failed, got, tc.want)
 		}
 	}
