@@ -7,6 +7,7 @@
 
 #include <sys/stat.h>
 
+#include "file_clipboard.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -16,6 +17,8 @@ struct _MyApplication {
   GtkWindow* window;
   // Dart asks it to hide or show the window, and is asked to make room.
   FlMethodChannel* window_channel;
+  // Dart asks it to copy a file.
+  FlMethodChannel* clipboard_channel;
   // Whether the window stays hidden, as after `--background`.
   gboolean background;
   gboolean had_first_frame;
@@ -110,6 +113,23 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   }
 }
 
+// Handles a call from Dart's `copyFileToClipboard`.
+static void clipboard_method_cb(FlMethodChannel* channel, FlMethodCall* call,
+                                gpointer user_data) {
+  g_autoptr(GError) error = nullptr;
+  FlValue* path = fl_method_call_get_args(call);
+  if (g_strcmp0(fl_method_call_get_name(call), "copyFile") != 0 ||
+      fl_value_get_type(path) != FL_VALUE_TYPE_STRING) {
+    fl_method_call_respond_not_implemented(call, &error);
+    return;
+  }
+  g_autoptr(FlValue) copied =
+      fl_value_new_bool(copy_file_to_clipboard(fl_value_get_string(path)));
+  if (!fl_method_call_respond_success(call, copied, &error)) {
+    g_warning("Failed to answer copyFile: %s", error->message);
+  }
+}
+
 static void window_destroy_cb(MyApplication* self) { self->window = nullptr; }
 
 // Implements GApplication::activate.
@@ -182,6 +202,11 @@ static void my_application_activate(GApplication* application) {
       "org.autobutler.quark/window", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->window_channel,
                                             window_method_cb, self, nullptr);
+  self->clipboard_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "org.autobutler.quark/clipboard", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->clipboard_channel,
+                                            clipboard_method_cb, self, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -300,6 +325,7 @@ static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->window_channel);
+  g_clear_object(&self->clipboard_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
