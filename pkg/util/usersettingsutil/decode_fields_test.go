@@ -78,7 +78,7 @@ func TestPushesChatChannel(t *testing.T) {
 func TestCopy_LeavesOutChatAlerts(t *testing.T) {
 	queries := dbtest.NewDB(t).Queries
 	admin, member := addUser(t, queries, "admin"), addUser(t, queries, "member")
-	save(t, queries, admin, usersettingsutil.Settings{ThemeMode: ptr("dark"), ChatDoNotDisturb: true, MutedChatChannels: []int64{1}, MentionsOnlyChatChannels: []int64{2}})
+	save(t, queries, admin, usersettingsutil.Settings{ThemeMode: ptr("dark"), ChatDoNotDisturb: true, MutedChatChannels: []int64{1}, MentionsOnlyChatChannels: []int64{2}, ChatAlertsHideNames: true})
 	if !copySettings(t, queries, admin, member) {
 		t.Fatal("Copy reported nothing copied")
 	}

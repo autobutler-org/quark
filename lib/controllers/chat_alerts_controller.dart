@@ -165,6 +165,9 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   /// Whether the account stopped every chat alert.
   bool get doNotDisturb => _choices.doNotDisturb;
 
+  /// Whether alerts leave out the names of channels and people (#5846).
+  bool get hideNames => _choices.hideNames;
+
   /// Whether the account muted channel [channelId]'s alerts.
   bool isMuted(int channelId) => levelOf(channelId) == ChatAlertLevel.muted;
 
@@ -322,6 +325,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
           at: _clock(),
           reason: reason,
           nicknames: nicknames,
+          hideNames: _choices.hideNames,
         ),
       );
     } catch (e) {
@@ -333,7 +337,8 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   /// "New messages in #family" or "New message from Ada", with the people of a
   /// direct message as [me] sees them, by nickname. It carries nothing of the
   /// message but, for [ChatAlertReason.mention], that it mentions the account.
-  /// A chat with several people names them all rather than the sender.
+  /// A chat with several people names them all rather than the sender. With
+  /// [hideNames] it says only that there are chat updates.
   ///
   /// `wakeLabel` in `internal/push/service.go` words an iPhone's push the same
   /// way.
@@ -343,6 +348,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     required DateTime at,
     ChatAlertReason reason = ChatAlertReason.message,
     ChatNicknames nicknames = ChatNicknames.none,
+    bool hideNames = false,
   }) {
     final others = [
       if (channel.isDirect)
@@ -364,6 +370,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
       id: idBase + channel.id % _idCount,
       at: at,
       title: switch (reason) {
+        _ when hideNames => 'You have chat updates',
         // Only channels can be on mentions only, so a place is never missing.
         ChatAlertReason.mention => 'You were mentioned $place',
         ChatAlertReason.message when place.isEmpty => 'New direct $noun',
@@ -406,12 +413,23 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
 
   /// Stops every chat alert for the account, or lets them through again. The
   /// switch moves at once; a failed save puts it back and sets [error].
-  Future<void> setDoNotDisturb(bool on) async {
+  Future<void> setDoNotDisturb(bool on) =>
+      _setSwitch(ChatAlertChoices.doNotDisturbKey, on);
+
+  /// Keeps the names of channels and people out of the account's alerts, or
+  /// shows them again (#5846), saved the way [setDoNotDisturb] is.
+  Future<void> setHideNames(bool on) =>
+      _setSwitch(ChatAlertChoices.hideNamesKey, on);
+
+  Future<void> _setSwitch(String key, bool on) async {
     final before = _choices;
     _choices = ChatAlertChoices(
-      doNotDisturb: on,
+      doNotDisturb: key == ChatAlertChoices.doNotDisturbKey
+          ? on
+          : before.doNotDisturb,
       muted: before.muted,
       mentionsOnly: before.mentionsOnly,
+      hideNames: key == ChatAlertChoices.hideNamesKey ? on : before.hideNames,
     );
     _isSaving = true;
     _error = null;
@@ -420,10 +438,8 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
       _take(
         await _updateMySettings(
           // Left out when off, which is how the Quark spells the default.
-          (current) => {...current, ChatAlertChoices.doNotDisturbKey: true}
-            ..removeWhere(
-              (key, _) => !on && key == ChatAlertChoices.doNotDisturbKey,
-            ),
+          (current) =>
+              {...current, key: true}..removeWhere((k, _) => !on && k == key),
         ),
       );
     } catch (e) {

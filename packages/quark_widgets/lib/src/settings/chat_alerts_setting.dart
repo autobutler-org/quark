@@ -19,7 +19,8 @@ import 'settings_row.dart';
 /// Keys: `settings_chat_alerts_note` on the explanation,
 /// `settings_chat_alerts_allow` on the row that asks the phone,
 /// `settings_chat_alerts_blocked` on the line about the phone's settings,
-/// `settings_chat_do_not_disturb` on the switch row, and
+/// `settings_chat_do_not_disturb` and `settings_chat_hide_names` on the
+/// switch rows, and
 /// `settings_chat_alerts_error` on the error line.
 ///
 /// ```dart
@@ -35,6 +36,8 @@ class ChatAlertsSetting extends StatelessWidget {
   const ChatAlertsSetting({
     required this.doNotDisturb,
     this.onDoNotDisturbChanged,
+    this.hideNames = false,
+    this.onHideNamesChanged,
     this.showPhoneAlerts = true,
     this.onAllow,
     this.blocked = false,
@@ -47,12 +50,12 @@ class ChatAlertsSetting extends StatelessWidget {
   /// is woken.
   static String get note => switch (defaultTargetPlatform) {
     TargetPlatform.iOS =>
-      'Arrive even when Quark is closed; show channel name only.',
+      'Arrive even when Quark is closed; never show the message.',
     TargetPlatform.android =>
-      'Can be late while Quark is closed; show channel name only.',
+      'Can be late while Quark is closed; never show the message.',
     _ =>
-      'When Quark is closed, only the App Store version alerts; show channel '
-          'name only.',
+      'When Quark is closed, only the App Store version alerts; never show '
+          'the message.',
   };
 
   /// Whether every chat alert is stopped.
@@ -60,6 +63,13 @@ class ChatAlertsSetting extends StatelessWidget {
 
   /// Called with the new value when the switch is flipped. Null disables it.
   final ValueChanged<bool>? onDoNotDisturbChanged;
+
+  /// Whether alerts leave out the names of channels and people.
+  final bool hideNames;
+
+  /// Called with the new value when the Hide names switch is flipped. Null
+  /// disables it.
+  final ValueChanged<bool>? onHideNamesChanged;
 
   /// Whether this device supports phone alerts (iOS, Android and macOS). When false
   /// (web, Linux and Windows), phone-only notes and permission prompts stay hidden
@@ -114,6 +124,15 @@ class ChatAlertsSetting extends StatelessWidget {
             subtitle: const Text('Mute all chat alerts.'),
             value: doNotDisturb,
             onChanged: onDoNotDisturbChanged,
+          ),
+          SettingsRow.toggle(
+            key: const ValueKey('settings_chat_hide_names'),
+            title: const Text('Hide names'),
+            subtitle: const Text(
+              'Alerts say "You have chat updates", not which channel or person.',
+            ),
+            value: hideNames,
+            onChanged: onHideNamesChanged,
           ),
           if (error != null)
             Text(

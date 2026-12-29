@@ -1706,7 +1706,7 @@ Android phone that has not yet allowed Quark to show alerts.
 - In step 1 the question on an iPhone says that alerts arrive even when the app is closed. On Android it says they can
   be 15 minutes late or more while the app is closed, and to turn on **Instant chat alerts** in Settings to get them
   right away.
-- In step 2 the phone shows **New message** with `#family` under it. `Dinner at 7` is nowhere in the alert.
+- In step 2 the phone shows **New message in #family**. `Dinner at 7` is nowhere in the alert.
 - In step 3 the app opens on `family`.
 - In step 4 there is no alert: the channel is on screen.
 - In step 5 the menu lists **All messages**, **Mentions only** and **Muted** under **Alerts**, with the one in force
@@ -1714,8 +1714,8 @@ Android phone that has not yet allowed Quark to show alerts.
   message in the channel list, but lights no dot on **Chat** in the drawer; `garden`'s message does.
 - In step 6 there is no alert. The settings section says that alerts arrive even when Quark is closed on an iPhone, and
   that they can be late while it is closed on Android.
-- In step 7 only the second message alerts: **You were mentioned** with `#family` under it, and none of its text.
-- In step 8 an iPhone alerts within moments. It shows **New message** with `#garden`, or **Quark** with **New
+- In step 7 only the second message alerts: **You were mentioned in #family**, and none of its text.
+- In step 8 an iPhone alerts within moments. It shows **New message in #garden**, or **Quark** with **New
   activity** when it can't reach the Quark. Android alerts at its next background check, which can take 15 minutes or
   more, or right away with **Instant chat alerts** on.
 
@@ -1729,6 +1729,8 @@ Android phone that has not yet allowed Quark to show alerts.
 - On Android nothing goes through Google or a relay. The phone checks for unread messages in the background, at most
   every 15 minutes (#5524). **Settings > Notifications > Instant chat alerts** keeps the connection open instead, behind
   a quiet status icon (#5525).
+- **Settings > Notifications > Chat alerts > Hide names** makes every alert say only **You have chat updates**, on all
+  the account's phones (`chatAlertsHideNames`).
 - A direct message's alert names the other people in place of a channel. It offers only **All messages** and
   **Muted**.
 - At **Mentions only** the phone opens each new message itself to look for the mention, and the Quark is not told what

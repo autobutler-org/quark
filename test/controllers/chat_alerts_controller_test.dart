@@ -435,6 +435,25 @@ void main() {
     expect(fake.shown, hasLength(1));
   });
 
+  test('with names hidden an alert names no channel or person', () async {
+    await alerts.start();
+    await alerts.setHideNames(true);
+    expect(fake.settings['chatAlertsHideNames'], isTrue);
+    await receive(2);
+    expect(fake.shown.single.title, 'You have chat updates');
+    expect(fake.shown.single.body, isEmpty);
+
+    // The two switches leave each other alone.
+    await alerts.setDoNotDisturb(true);
+    await alerts.setDoNotDisturb(false);
+    expect(alerts.hideNames, isTrue);
+
+    await alerts.setHideNames(false);
+    expect(fake.settings, {'themeColor': 'teal'});
+    await receive(2, id: 100);
+    expect(fake.shown.last.title, 'New message in #family');
+  });
+
   test('Do Not Disturb goes back when it will not save', () async {
     await alerts.start();
     fake.settingsError = Exception('offline');
