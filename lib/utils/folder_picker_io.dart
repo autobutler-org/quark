@@ -9,7 +9,7 @@ import 'package:quark/utils/upload_tree_utils.dart';
 
 /// Desktop can open a directory chooser; mobile cannot.
 ///
-/// [FilePicker.getDirectoryPath] is implemented for Linux, macOS and Windows.
+/// [FilePicker.pickDirectory] is implemented for Linux, macOS and Windows.
 /// On Android it returns protected or unusable paths and on iOS there is no
 /// equivalent at all, so folder upload is not offered there.
 bool get isFolderPickerSupportedPlatform =>
@@ -26,14 +26,14 @@ Future<List<PendingUpload>> pickFolderUploadsPlatform() async {
     return const [];
   }
 
-  final rootPath = await FilePicker.getDirectoryPath(
+  final rootUri = await FilePicker.pickDirectory(
     dialogTitle: 'Select folder to upload',
   );
-  if (rootPath == null || rootPath.trim().isEmpty) {
+  if (rootUri == null) {
     return const [];
   }
 
-  final root = Directory(rootPath);
+  final root = Directory.fromUri(rootUri);
   if (!root.existsSync()) {
     return const [];
   }

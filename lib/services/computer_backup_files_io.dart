@@ -129,12 +129,14 @@ class LocalComputerBackupFiles implements ComputerBackupFiles {
   }
 
   @override
-  Future<String?> chooseFolder({String? startIn}) =>
-      FilePicker.getDirectoryPath(
-        dialogTitle: 'Choose a folder to back up',
-        // The Windows chooser takes no `/`.
-        initialDirectory: startIn == null ? null : shownPath(startIn),
-      );
+  Future<String?> chooseFolder({String? startIn}) async {
+    final folder = await FilePicker.pickDirectory(
+      dialogTitle: 'Choose a folder to back up',
+      // The Windows chooser takes no `/`.
+      initialDirectory: startIn == null ? null : shownPath(startIn),
+    );
+    return folder?.toFilePath();
+  }
 
   @override
   Future<({String? path, ComputerFolderRefusal? refusal})> checkFolder(

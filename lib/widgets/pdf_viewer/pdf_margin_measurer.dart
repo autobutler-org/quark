@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:pdfrx/pdfrx.dart';
+import 'package:pdfrx/pdfrx.dart' hide PdfPixelFormat;
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
 
