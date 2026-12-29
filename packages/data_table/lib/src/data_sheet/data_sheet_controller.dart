@@ -195,7 +195,7 @@ class DataSheetController extends ChangeNotifier {
   String displayValueAt(int row, int col, {bool precise = false}) {
     final computed = _computedValues[(row, col)];
     if (computed != null) {
-      return _formatFormulaValue(computed, precise: precise);
+      return computed.toText(precise: precise);
     }
     return cellAt(row, col).value.toString();
   }
@@ -246,32 +246,6 @@ class DataSheetController extends ChangeNotifier {
     _refColors = _computeRefColors();
     super.notifyListeners();
   }
-
-  /// The text a formula result shows. A number that is not whole is rounded
-  /// to [_displayPrecision] significant digits, so binary rounding error
-  /// (`650 - 512.40` = `137.60000000000002`) shows as `137.6`; with
-  /// [precise], it keeps every digit for a number format to round instead.
-  /// Either way the computed value itself is untouched.
-  static String _formatFormulaValue(FormulaValue v, {bool precise = false}) =>
-      switch (v) {
-        NumberValue(:final value) when value == value.truncateToDouble() =>
-          value.toInt().toString(),
-        NumberValue(:final value) when precise || !value.isFinite =>
-          value.toString(),
-        NumberValue(:final value) => _formatFormulaValue(
-          NumberValue(
-            double.parse(value.toStringAsPrecision(_displayPrecision)),
-          ),
-          precise: true,
-        ),
-        StringValue(:final value) => value,
-        BoolValue(:final value) => value ? 'TRUE' : 'FALSE',
-        ErrorValue(:final code) => code,
-      };
-
-  /// How many significant digits a formula result that is not a whole number
-  /// shows under the general format.
-  static const int _displayPrecision = 10;
 
   /// A controller over [table].
   ///

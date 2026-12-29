@@ -15,6 +15,11 @@ DataSheetController _make(String formula, {String b1 = ''}) {
 
 void main() {
   group('formula result display (#4225)', () {
+    test('a very large result shows every digit, or that it is too large', () {
+      expect(_make('=10^20').displayValueAt(0, 0), '100000000000000000000');
+      expect(_make('=10^400').displayValueAt(0, 0), 'Infinity');
+    });
+
     test('650 - 512.40 shows 137.6', () {
       expect(_make('=650-512.40').displayValueAt(0, 0), '137.6');
     });

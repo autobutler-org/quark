@@ -3,6 +3,32 @@ sealed class FormulaValue {
   const FormulaValue();
 
   bool get isError => this is ErrorValue;
+
+  /// The text this value shows in a cell, and becomes where a function such as
+  /// `CONCAT` wants text.
+  ///
+  /// A whole number has no decimal point. Any other is rounded to
+  /// [_displayPrecision] significant digits, so binary rounding error
+  /// (`650 - 512.40` = `137.60000000000002`) reads as `137.6`; with [precise],
+  /// it keeps every digit for a number format to round instead. The value
+  /// itself is untouched.
+  String toText({bool precise = false}) => switch (this) {
+    NumberValue(value: 0) => '0',
+    NumberValue(:final value) when value == value.truncateToDouble() =>
+      value.toStringAsFixed(0),
+    NumberValue(:final value) when precise || !value.isFinite =>
+      value.toString(),
+    NumberValue(:final value) => NumberValue(
+      double.parse(value.toStringAsPrecision(_displayPrecision)),
+    ).toText(precise: true),
+    StringValue(:final value) => value,
+    BoolValue(:final value) => value ? 'TRUE' : 'FALSE',
+    ErrorValue(:final code) => code,
+  };
+
+  /// How many significant digits a number that is not whole shows under the
+  /// general format.
+  static const int _displayPrecision = 10;
 }
 
 final class NumberValue extends FormulaValue {
