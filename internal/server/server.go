@@ -1379,17 +1379,24 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// (#1876). In the background, so a slow provisioning service cannot hold
 	// up the server's own listener. Disabled in multi-instance mode, where
 	// external traffic enters through a load balancer (#2969).
-	if !opts.MultiInstance && deps.Settings.GetRemoteAccess() {
+	//
+	// KeepConnected runs even with remote access off, since an admin can turn
+	// it on later.
+	if !opts.MultiInstance {
 		go func() {
 			if ctx.Err() != nil {
 				return
 			}
-			if err := deps.Remote.EnsureStarted(portNum, !plainHTTP, func() (string, error) {
+			enroll := func() (string, error) {
 				result, err := settings.Enroll(deps.Settings)
 				return result.AuthKey, err
-			}); err != nil {
-				log.Printf("[remote] failed to start: %v", err)
 			}
+			if deps.Settings.GetRemoteAccess() {
+				if err := deps.Remote.EnsureStarted(portNum, !plainHTTP, enroll); err != nil {
+					log.Printf("[remote] failed to start: %v", err)
+				}
+			}
+			deps.Remote.KeepConnected(ctx, enroll)
 		}()
 	}
 

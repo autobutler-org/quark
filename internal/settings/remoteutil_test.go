@@ -138,6 +138,8 @@ func TestNeedsInteractiveLogin(t *testing.T) {
 		{"control asks for a login", &localStatus{BackendState: stateNeedsLogin, AuthURL: "https://control/register/x"}, true},
 		{"starting", &localStatus{BackendState: stateStarting}, false},
 		{"running", &localStatus{BackendState: stateRunning}, false},
+		{"running and online", &localStatus{BackendState: stateRunning, AuthURL: "https://control/register/x", Self: &localPeerStatus{Online: true}}, false},
+		{"running, offline and asked for a login", &localStatus{BackendState: stateRunning, AuthURL: "https://control/register/x", Self: &localPeerStatus{}}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
