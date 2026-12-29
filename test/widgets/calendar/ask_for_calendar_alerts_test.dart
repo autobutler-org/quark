@@ -65,7 +65,7 @@ void main() {
     await tester.runAsync(c.start);
     await ask(tester, c);
 
-    expect(find.text('Get alerts on this phone?'), findsOneWidget);
+    expect(find.text('Get alerts on this device?'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('calendar_alerts_ask_confirm')));
     await tester.pumpAndSettle();
 
@@ -95,7 +95,7 @@ void main() {
     await tester.runAsync(c.start);
     await ask(tester, c);
 
-    expect(find.text('Get alerts on this phone?'), findsNothing);
+    expect(find.text('Get alerts on this device?'), findsNothing);
     c.dispose();
   });
 

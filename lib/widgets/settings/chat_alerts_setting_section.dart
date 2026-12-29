@@ -10,7 +10,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// first shows, and saves each flip of Do Not Disturb through it.
 ///
 /// App-coupled: the controller talks to the phone and the Quark. Shown on
-/// iOS and Android while signed in to an account that has Chat.
+/// iOS, Android and macOS while signed in to an account that has Chat.
 ///
 /// ```dart
 /// if (ChatAlertsController.instance.isSupported)

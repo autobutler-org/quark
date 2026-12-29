@@ -47,7 +47,7 @@ class LocalAlertsPermissionController extends ChangeNotifier with SafeNotifier {
   bool _asked = false;
   Future<void>? _loading;
 
-  /// Whether this device supports local OS notifications (iOS and Android).
+  /// Whether this device supports local OS notifications (iOS, Android and macOS).
   bool get isSupported => _isSupported();
 
   /// Whether the initial OS permission check has completed.

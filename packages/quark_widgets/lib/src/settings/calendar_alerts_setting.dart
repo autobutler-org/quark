@@ -48,10 +48,10 @@ class CalendarAlertsSetting extends StatelessWidget {
   Widget build(BuildContext context) {
     final row = SettingsRow.toggle(
       key: const ValueKey('settings_calendar_alerts'),
-      title: Text(embedded ? 'Calendar alerts' : 'Alert me on this phone'),
+      title: Text(embedded ? 'Calendar alerts' : 'Alert me on this device'),
       subtitle: Text(
         enabled && blocked
-            ? "Allow notifications for Quark in your phone's settings."
+            ? "Allow notifications for Quark in your device's settings."
             : 'Even when closed.',
       ),
       value: enabled,
