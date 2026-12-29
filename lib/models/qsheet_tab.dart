@@ -70,10 +70,12 @@ class QsheetTab {
   /// Lets go of [controller].
   void dispose() => controller.dispose();
 
-  /// The tab's saved form, the inverse of [QsheetTab.fromJson].
+  /// The tab's saved form, the inverse of [QsheetTab.fromJson], with each
+  /// formula's result beside it for the Quark's Excel export (#5892).
   Map<String, dynamic> toJson() => {
     'name': name,
     'data': table.toJson(),
     ...controller.layoutToJson(),
+    'results': controller.resultsToJson(),
   };
 }

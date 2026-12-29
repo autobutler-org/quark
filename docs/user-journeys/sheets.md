@@ -138,7 +138,7 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 
 **Steps:**
 
-1. Edit a cell, and before it saves, tap **Download** in the control bar (**More** › **Download** on a phone).
+1. Add a total such as `=SUM(A1:A3)`, and before it saves, tap **Download** in the control bar (**More** › **Download** on a phone).
 2. Open the file that was saved in Excel, Google Sheets, Numbers or LibreOffice.
 
 **Expected result:**
@@ -147,4 +147,6 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
   about the format. If the save fails it says so and nothing is downloaded.
 - The message reads **Saved as Excel**. **Change** offers the Quark file too, and is remembered (JN-FB-008).
 - Each tab is a worksheet, with its values, bold, italic, colors, alignment, number formats, column widths and frozen
-  panes. A formula arrives as its text.
+  panes.
+- The total shows its number, in a phone's preview too, and changing a cell it adds up updates it. A formula Excel has no
+  counterpart for arrives as its result.

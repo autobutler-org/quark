@@ -379,6 +379,25 @@ class DataSheetController extends ChangeNotifier {
     ],
   };
 
+  /// What each formula came to, for a reader of the saved sheet that cannot
+  /// calculate: a list of `{row, col, value}`, or `{row, col, error}` with the
+  /// error's code. A number JSON cannot carry is left out. It is never read
+  /// back, since the formulas themselves are.
+  List<Map<String, Object>> resultsToJson() => [
+    for (final MapEntry(key: (r, c), :value) in _computedValues.entries)
+      if (value is! NumberValue || value.value.isFinite)
+        {
+          'row': r,
+          'col': c,
+          ...switch (value) {
+            NumberValue(:final value) => {'value': value},
+            StringValue(:final value) => {'value': value},
+            BoolValue(:final value) => {'value': value},
+            ErrorValue(:final code) => {'error': code},
+          },
+        },
+  ];
+
   static List<double> _fitSizes(
     List<double>? sizes,
     int count,

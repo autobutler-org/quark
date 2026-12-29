@@ -155,11 +155,12 @@ type ExportQsheetResult struct {
 // workbook to params.Out, one worksheet per tab, in tab order.
 //
 // A cell whose text is a plain decimal number is written as a number, so the
-// tab's number formats apply to it in Excel; everything else is text. A
-// formula is written as its text ("=SUM(A1:A3)") rather than as a formula:
-// the editor's dialect is not Excel's (it has == and !=, for one), and Quark
-// has no evaluator on the server to supply the cached result Excel expects
-// beside a formula. Bold, italic, text and fill colors, alignment and number
+// tab's number formats apply to it in Excel, and TRUE and FALSE as booleans;
+// everything else is text. A formula is translated into Excel's dialect, and
+// the result the editor saved goes beside it, for a preview that calculates
+// nothing. Without one Excel still calculates it on opening. A formula Excel
+// has no counterpart for is written as its result, or as its text when that is
+// not known. Bold, italic, text and fill colors, alignment and number
 // formats carry across, as do column widths and frozen rows and columns.
 //
 // Only one tab is held in memory at a time. Errors wrap [ErrNotQsheet]

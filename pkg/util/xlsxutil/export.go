@@ -37,9 +37,10 @@ const (
 
 // plainNumber is the cell text written as a number: an optional minus, digits
 // with no leading zero (a zip code keeps its zero as text), an optional
-// fraction and exponent. Anything ParseFloat would also accept beyond this —
+// fraction and exponent. A fraction with no zero before it (".5") is one too:
+// the editor adds it up as one. Anything ParseFloat would also accept beyond this —
 // hex, "Inf", underscores — stays text.
-var plainNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$`)
+var plainNumber = regexp.MustCompile(`^-?((0|[1-9][0-9]*)(\.[0-9]+)?|\.[0-9]+)([eE][-+]?[0-9]+)?$`)
 
 // writeXlsx streams the .qsheet in src onto w as a workbook. Each tab is
 // decoded whole and written as its worksheet part before the next is read;
@@ -202,6 +203,11 @@ func writeWorksheet(zw *zip.Writer, index int, tab qsheetTab, styles *styleTable
 	if err != nil {
 		return err
 	}
+	results := make(map[[2]int]qsheetResult, len(tab.Results))
+	for _, r := range tab.Results {
+		results[[2]int{r.Row, r.Col}] = r
+	}
+
 	out := partWriter{bufio.NewWriter(part)}
 	out.put(xmlHeader + `<worksheet xmlns="` + nsMain + `">`)
 	out.put(sheetView(tab.FrozenRows, tab.FrozenColumns))
@@ -223,7 +229,13 @@ func writeWorksheet(zw *zip.Writer, index int, tab qsheetTab, styles *styleTable
 				out.printf(`<row r="%d">`, r+1)
 				opened = true
 			}
-			writeCell(out, columnName(c)+strconv.Itoa(r+1), text, xf)
+			ref := columnName(c) + strconv.Itoa(r+1)
+			if strings.HasPrefix(text, "=") {
+				formulaResult, known := results[[2]int{r, c}]
+				writeFormula(out, ref, text, xf, formulaResult, known)
+			} else {
+				writeCell(out, ref, text, xf)
+			}
 			if text != "" {
 				result.Cells++
 			}
@@ -259,18 +271,89 @@ func cellText(v any) string {
 	return fmt.Sprint(v)
 }
 
-// writeCell writes one <c>: a number when the text is a plain one, text
-// otherwise. Formulas are text — see [ExportQsheet].
-func writeCell(out partWriter, ref, text string, xf int) {
+// writeFormula writes the cell of a formula, with what it came to beside it
+// when that is known: a phone's preview shows only that. A formula Excel has
+// no counterpart for is written as its result, or as its text without one.
+func writeFormula(out partWriter, ref, text string, xf int, result qsheetResult, known bool) {
+	kind, value := "", ""
+	if known {
+		kind, value = resultValue(result)
+	}
+	formula, ok := excelFormula(text)
+	// #REF! is a circular reference, which Excel stops to warn about.
+	if value == "#REF!" {
+		ok = false
+	}
+	if !ok && kind == "" {
+		writeCell(out, ref, text, xf)
+		return
+	}
+	openCell(out, ref, xf)
+	if kind != "" && kind != "n" {
+		out.put(` t="` + kind + `"`)
+	}
+	out.put(`>`)
+	if ok {
+		out.put(`<f>`)
+		escape(out, formula)
+		out.put(`</f>`)
+	}
+	if kind != "" {
+		out.put(`<v>`)
+		escape(out, truncateRunes(value, maxCellText))
+		out.put(`</v>`)
+	}
+	out.put(`</c>`)
+}
+
+// resultValue is a formula's result as a cell stores it: the cell's type and
+// its value. The type is empty for a result that says nothing usable.
+func resultValue(result qsheetResult) (kind, value string) {
+	switch result.Error {
+	case "#DIV/0!", "#NAME?", "#REF!", "#VALUE!":
+		return "e", result.Error
+	}
+	switch v := result.Value.(type) {
+	case json.Number:
+		if f, err := v.Float64(); err == nil && !math.IsInf(f, 0) {
+			return "n", v.String()
+		}
+	case bool:
+		return "b", boolValue(v)
+	case string:
+		return "str", v
+	}
+	return "", ""
+}
+
+func boolValue(v bool) string {
+	if v {
+		return "1"
+	}
+	return "0"
+}
+
+func openCell(out partWriter, ref string, xf int) {
 	out.put(`<c r="` + ref + `"`)
 	if xf > 0 {
 		out.printf(` s="%d"`, xf)
 	}
+}
+
+// writeCell writes one <c>: a number when the text is a plain one, a boolean
+// for TRUE and FALSE, which formulas read as one, and text otherwise.
+func writeCell(out partWriter, ref, text string, xf int) {
+	openCell(out, ref, xf)
 	switch {
 	case text == "":
 		out.put(`/>`)
 	case isPlainNumber(text):
+		if whole, fraction, ok := strings.Cut(text, "."); ok && (whole == "" || whole == "-") {
+			text = whole + "0." + fraction
+		}
 		out.put(`><v>` + text + `</v></c>`)
+	case strings.EqualFold(text, "true"), strings.EqualFold(text, "false"):
+		out.put(` t="b"><v>` + boolValue(strings.EqualFold(text, "true")) + `</v></c>`)
 	default:
 		out.put(` t="inlineStr"><is><t xml:space="preserve">`)
 		escape(out, truncateRunes(text, maxCellText))
@@ -408,7 +491,9 @@ func workbookPart(names []string) string {
 		escape(&b, name)
 		fmt.Fprintf(&b, `" sheetId="%d" r:id="rId%d"/>`, i+1, i+1)
 	}
-	b.WriteString(`</sheets></workbook>`)
+	// Excel calculates every formula as it opens the workbook, so one with no
+	// result beside it shows a value too.
+	b.WriteString(`</sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>`)
 	return b.String()
 }
 
