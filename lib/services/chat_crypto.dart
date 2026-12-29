@@ -34,6 +34,9 @@ import 'package:sodium/sodium_sumo.dart';
 ///   plaintext is split into [attachmentChunkBytes] chunks, and each chunk
 ///   is sealed under a nonce of the file's prefix plus the chunk index, so
 ///   a reordered or truncated ciphertext fails to open.
+/// - Voice rooms (#5937): [newJoinId], [roomFrameKey] and [roomKeyIndex] for
+///   the sound, and [sealRoomJoin] and [openRoomJoin] for the announcement
+///   that says whose stream it is.
 class ChatCrypto {
   /// Wraps an initialized libsodium.
   ChatCrypto(this.sodium) : account = AccountCrypto(sodium);
@@ -865,9 +868,225 @@ class ChatCrypto {
     key: key,
     additionalData: _attachmentAad(index, totalBytes),
   );
+
+  /// The length of a `joinId`.
+  static const joinIdBytes = 16;
+
+  /// The oldest announcement [openRoomJoin] accepts, which bounds how old a
+  /// recording the Quark replays into a room can be.
+  static const roomJoinMaxAge = Duration(hours: 24);
+
+  static const _roomJoinContext = 'quark-chat-room-join-v1';
+
+  /// A new random `joinId` for one stay in a voice room (#5937). Never reuse
+  /// one, on rejoining included: two streams under one [roomFrameKey] could
+  /// repeat a nonce.
+  Uint8List newJoinId() => sodium.randombytes.buf(joinIdBytes);
+
+  /// The key index a frame under key [version] names, 0 to 15 (#5937).
+  static int roomKeyIndex(int version) => version % 16;
+
+  /// The 32-byte key [userId]'s sound is encrypted under while they are in
+  /// the voice room of channel [channelId] as [joinId] (#5937):
+  ///
+  /// `HKDF-SHA256(channelKey, info = "quark-chat-room-v1" 0x00 ||
+  /// be64(channelId) || be64(version) || be64(userId) || joinId)`
+  ///
+  /// [channelKey] is the channel's key at [version]. The caller disposes the
+  /// result.
+  SecureKey roomFrameKey(
+    SecureKey channelKey, {
+    required int channelId,
+    required int version,
+    required int userId,
+    required Uint8List joinId,
+  }) {
+    _checkJoinId(joinId);
+    final hkdf = sodium.crypto.kdfHkdfSha256;
+    // `hkdf.expand` takes its info as text, and this one is binary. Expanding
+    // to one block is HMAC-SHA256(prk, info || 0x01) (RFC 5869, 2.3), and
+    // `extract` is HMAC-SHA256 keyed on its salt.
+    final block = Uint8List.fromList([
+      ...utf8.encode('quark-chat-room-v1'),
+      0,
+      ..._be64(channelId),
+      ..._be64(version),
+      ..._be64(userId),
+      ...joinId,
+      1,
+    ]);
+    final prk = channelKey.runUnlockedSync((ikm) => hkdf.extract(ikm: ikm));
+    try {
+      return prk.runUnlockedSync(
+        (salt) => hkdf.extract(salt: salt, ikm: block),
+      );
+    } finally {
+      prk.dispose();
+    }
+  }
+
+  /// Announces that [userId], signing as [identity], is in the voice room of
+  /// channel [channelId] as [joinId] (#5937), so the others know whose stream
+  /// it is:
+  ///
+  /// ```text
+  /// body         = JSON {joinId, joinedAt}
+  /// signature    = Ed25519("quark-chat-room-join-v1" 0x00 || be64(channelId) || be64(userId) || BLAKE2b-256(body))
+  /// announcement = nonce || XChaCha20-Poly1305(channelKey, signature || body,
+  ///                        aad = "quark-chat-room-join-v1" 0x00 || be64(channelId) || be64(keyVersion) || be64(userId))
+  /// ```
+  ///
+  /// In the body, `joinId` is base64 and `joinedAt` ISO 8601 in UTC.
+  /// [keyVersion] is [channelKey]'s version, and travels beside the
+  /// announcement as a message's does.
+  Uint8List sealRoomJoin(
+    ChatIdentity identity,
+    SecureKey channelKey, {
+    required int channelId,
+    required int keyVersion,
+    required int userId,
+    required Uint8List joinId,
+    required DateTime joinedAt,
+  }) {
+    _checkJoinId(joinId);
+    final body = utf8.encode(
+      jsonEncode({
+        'joinId': base64Encode(joinId),
+        'joinedAt': joinedAt.toUtc().toIso8601String(),
+      }),
+    );
+    final signature = sign(_roomJoinMessage(channelId, userId, body), identity);
+    return encrypt(
+      Uint8List.fromList([...signature, ...body]),
+      channelKey,
+      additionalData: _roomJoinAad(channelId, keyVersion, userId),
+    );
+  }
+
+  /// Opens what [sealRoomJoin] produced and returns its verified `joinId`, or
+  /// throws a [RoomJoinException] saying why not.
+  ///
+  /// [signPublicKey] is the key the Quark publishes for [userId], and
+  /// [pinnedSignPublicKey] the one this device has pinned for them. [now] is
+  /// the current time unless a test passes another. An announcement dated
+  /// more than [roomJoinMaxAge] ahead is refused as an old one is, or a wrong
+  /// clock would make it good for longer.
+  Uint8List openRoomJoin(
+    Uint8List announcement,
+    SecureKey channelKey, {
+    required int channelId,
+    required int keyVersion,
+    required int userId,
+    required Uint8List signPublicKey,
+    required Uint8List pinnedSignPublicKey,
+    DateTime? now,
+  }) {
+    final Uint8List plaintext;
+    try {
+      plaintext = decrypt(
+        announcement,
+        channelKey,
+        additionalData: _roomJoinAad(channelId, keyVersion, userId),
+      );
+    } on SodiumException {
+      throw const RoomJoinException(RoomJoinRefusal.unreadable);
+    } on FormatException {
+      throw const RoomJoinException(RoomJoinRefusal.unreadable);
+    }
+    final signatureBytes = sodium.crypto.sign.bytes;
+    if (plaintext.length < signatureBytes) {
+      throw const RoomJoinException(RoomJoinRefusal.unreadable);
+    }
+    final body = Uint8List.sublistView(plaintext, signatureBytes);
+    if (!verify(
+      _roomJoinMessage(channelId, userId, body),
+      Uint8List.sublistView(plaintext, 0, signatureBytes),
+      signPublicKey,
+    )) {
+      throw const RoomJoinException(RoomJoinRefusal.badSignature);
+    }
+    if (_compareBytes(signPublicKey, pinnedSignPublicKey) != 0) {
+      throw const RoomJoinException(RoomJoinRefusal.notPinnedKey);
+    }
+    final (:joinId, :joinedAt) = _readRoomJoin(body);
+    if ((now ?? DateTime.now()).difference(joinedAt).abs() > roomJoinMaxAge) {
+      throw const RoomJoinException(RoomJoinRefusal.expired);
+    }
+    return joinId;
+  }
+
+  static ({Uint8List joinId, DateTime joinedAt}) _readRoomJoin(Uint8List body) {
+    try {
+      if (jsonDecode(utf8.decode(body)) case {
+        'joinId': final String joinId,
+        'joinedAt': final String joinedAt,
+      }) {
+        final id = base64Decode(joinId);
+        _checkJoinId(id);
+        return (joinId: id, joinedAt: DateTime.parse(joinedAt));
+      }
+    } on FormatException {
+      // Refused below, with a body of another shape.
+    }
+    throw const RoomJoinException(RoomJoinRefusal.unreadable);
+  }
+
+  static void _checkJoinId(Uint8List joinId) {
+    if (joinId.length != joinIdBytes) {
+      throw const FormatException('a joinId is 16 bytes');
+    }
+  }
+
+  Uint8List _roomJoinMessage(int channelId, int userId, Uint8List body) =>
+      Uint8List.fromList([
+        ...utf8.encode(_roomJoinContext),
+        0,
+        ..._be64(channelId),
+        ..._be64(userId),
+        ...sodium.crypto.genericHash(message: body, outLen: 32),
+      ]);
+
+  Uint8List _roomJoinAad(int channelId, int keyVersion, int userId) =>
+      Uint8List.fromList([
+        ...utf8.encode(_roomJoinContext),
+        0,
+        ..._be64(channelId),
+        ..._be64(keyVersion),
+        ..._be64(userId),
+      ]);
 }
 
 int _smaller(int a, int b) => a < b ? a : b;
+
+/// Why [ChatCrypto.openRoomJoin] refused an announcement (#5937).
+enum RoomJoinRefusal {
+  /// It does not decrypt under this channel, key version and account, or what
+  /// it holds is not an announcement.
+  unreadable,
+
+  /// The account's published key did not sign it.
+  badSignature,
+
+  /// The account's published key signed it, and this device has pinned
+  /// another.
+  notPinnedKey,
+
+  /// It is dated more than [ChatCrypto.roomJoinMaxAge] from now.
+  expired,
+}
+
+/// Thrown by [ChatCrypto.openRoomJoin] for an announcement whose stream must
+/// not be played (#5937).
+class RoomJoinException implements Exception {
+  /// Refuses an announcement for [reason].
+  const RoomJoinException(this.reason);
+
+  /// Why it was refused.
+  final RoomJoinRefusal reason;
+
+  @override
+  String toString() => 'RoomJoinException: ${reason.name}';
+}
 
 /// A user's unlocked chat identity (#2416): an X-Wing keypair key grants are
 /// sealed to (#5244), an X25519 keypair published beside it, and an Ed25519
