@@ -129,6 +129,9 @@ assert cfg.services.tailscale.disableUpstreamLogging;
 assert cfg.services.tailscale.port == 41641;
 assert cfg.services.tailscale.openFirewall;
 assert cfg.services.udisks2.enable;
+# The SanDisk Extreme 55DD stays off UAS (#5954), on a board that sets kernel parameters of its own too.
+assert builtins.elem "usb-storage.quirks=0781:55dd:u" cfg.boot.kernelParams;
+assert builtins.elem "usb-storage.quirks=0781:55dd:u" n2Cfg.boot.kernelParams;
 # A TV answers the search for it, and fetches the photos cast to it (#4191), on serverutil.DefaultCastPort.
 assert builtins.elem 41910 cfg.networking.firewall.allowedTCPPorts;
 assert builtins.elem 41910 cfg.networking.firewall.allowedUDPPorts;
