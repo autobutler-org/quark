@@ -714,6 +714,15 @@ class QuarkIcons {
   /// Records a voice memo from the microphone (#4930). Outlined, an object.
   static const IconData mic = Icons.mic_none_outlined;
 
+  /// The microphone is muted in a voice room (#5938). The pair of [mic].
+  static const IconData mic_off = Icons.mic_off_outlined;
+
+  /// A channel's voice room can't be joined (#5938).
+  static const IconData headset_off = Icons.headset_off_outlined;
+
+  /// Leaves a voice room (#5938). Leaving the channel itself is [logout].
+  static const IconData leave_room = Icons.call_end_outlined;
+
   /// Stops a recording and keeps it. Sharp, like the playback glyphs.
   static const IconData stop = Icons.stop;
   static const IconData forward_10 = Icons.forward_10;

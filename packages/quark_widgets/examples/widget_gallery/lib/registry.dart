@@ -9923,6 +9923,99 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkRoomPeople',
+    group: 'Chat',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        const QuarkRoomPeople(people: [galleryRoomListener]),
+        const QuarkRoomPeople(people: galleryRoomPeople),
+        const QuarkRoomPeople(people: galleryRoomPeople, maxShown: 2),
+        // Under reduced motion the ring holds still.
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: const QuarkRoomPeople(people: galleryRoomPeople),
+        ),
+        // An empty room draws nothing.
+        const QuarkRoomPeople(people: []),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkRoomButton',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      children: [
+        for (final state in ChatRoomButtonState.values)
+          QuarkRoomButton(
+            state: state,
+            unavailableReason: 'Voice is off on this Quark.',
+            onJoin: () => log('QuarkRoomButton.onJoin'),
+            onLeave: () => log('QuarkRoomButton.onLeave'),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkRoomBar',
+    group: 'Chat',
+    build: (context, log) => Column(
+      spacing: 16,
+      children: [
+        for (final (names, isMuted, canTalk, isReconnecting, hasOutput)
+            in const [
+              (<String>[], false, true, false, false),
+              (['Ada'], false, true, false, true),
+              (['Ada', 'Sam'], true, true, false, true),
+              (['Ada', 'Sam', 'Bob'], false, false, false, true),
+              (<String>[], false, true, true, true),
+            ])
+          QuarkRoomBar(
+            title: '#general',
+            talkingNames: names,
+            isMuted: isMuted,
+            canTalk: canTalk,
+            isReconnecting: isReconnecting,
+            onMutedChanged: (muted) =>
+                log('QuarkRoomBar.onMutedChanged($muted)'),
+            onLeave: () => log('QuarkRoomBar.onLeave'),
+            onOpen: () => log('QuarkRoomBar.onOpen'),
+            soundOutput: hasOutput
+                ? QuarkBarIconButton(
+                    icon: QuarkIcons.volume_up,
+                    tooltip: 'Sound output',
+                    onPressed: () => log('QuarkRoomBar.soundOutput'),
+                  )
+                : null,
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkRoomPanel',
+    group: 'Chat',
+    build: (context, log) => const Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        SizedBox(width: 320, child: QuarkRoomPanel(people: galleryRoomPeople)),
+        SizedBox(width: 320, child: QuarkRoomPanel(people: [])),
+        SizedBox(
+          width: 320,
+          child: QuarkRoomPanel(people: [], isLoading: true),
+        ),
+        SizedBox(
+          width: 320,
+          child: QuarkRoomPanel(
+            people: [],
+            error: "Couldn't load who is in voice.",
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkVoiceMessage',
     group: 'Chat',
     build: (context, log) {
