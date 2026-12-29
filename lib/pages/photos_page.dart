@@ -1350,11 +1350,25 @@ class PhotosPageState extends State<PhotosPage>
     );
   }
 
-  /// The share sheet for the one photo selected; the sheet shares one path.
+  /// The share sheet for the one photo selected, or several sent at once to
+  /// another app (#5898).
   void _shareSelection() {
-    final id = _controller.selectedIds.single;
-    final path = _controller.quarkPathOf(id);
-    if (path == null) return;
+    final paths = [
+      for (final id in _controller.selectedIds) ?_controller.quarkPathOf(id),
+    ];
+    if (paths.isEmpty) return;
+    if (paths.length > 1) {
+      showSendSheet(
+        context,
+        title: 'Send ${paths.length} photos',
+        files: [
+          for (final path in paths)
+            (deviceSerial: path.serial, relPath: path.relPath, isFolder: false),
+        ],
+      );
+      return;
+    }
+    final path = paths.single;
     showShareSheet(
       context,
       deviceSerial: path.serial,
@@ -2421,8 +2435,7 @@ class PhotosPageState extends State<PhotosPage>
                           ? null
                           : _locateSelection,
                       onAdjustDate: _demo ? null : _adjustSelectionDates,
-                      // The share sheet takes one path.
-                      onShare: _demo || selectedIds.length != 1
+                      onShare: _demo || selectedIds.isEmpty
                           ? null
                           : _shareSelection,
                       onCopy: _demo ? null : _copySelection,

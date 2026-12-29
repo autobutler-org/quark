@@ -60,6 +60,10 @@ class FileSelectionBar extends StatelessWidget implements PreferredSizeWidget {
   /// The bar's height below any top inset.
   static const double height = 56;
 
+  /// The room "99 selected" takes. With less, on a phone with several actions,
+  /// the count is only its number.
+  static const double _countWidth = 88;
+
   /// How many entries are selected, shown in the count label.
   final int selectedCount;
 
@@ -144,14 +148,23 @@ class FileSelectionBar extends StatelessWidget implements PreferredSizeWidget {
                 // the free width, used a sliver of it, and left the actions
                 // stranded mid-row (#2246).
                 Expanded(
-                  child: Text(
-                    title ?? '$selectedCount selected',
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      color: tokens.foreground,
-                      // Equal-width digits, so the label does not shift as
-                      // each tap changes the count.
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Text(
+                      title ??
+                          (constraints.maxWidth <
+                                  MediaQuery.textScalerOf(
+                                    context,
+                                  ).scale(_countWidth)
+                              ? '$selectedCount'
+                              : '$selectedCount selected'),
+                      semanticsLabel: title ?? '$selectedCount selected',
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: tokens.foreground,
+                        // Equal-width digits, so the label does not shift as
+                        // each tap changes the count.
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),

@@ -785,10 +785,64 @@ void main() {
       await openSheet(tester, relPath: 'talks/Family.qslide');
       await tester.tap(find.text('Copy it to send'));
       await tester.pumpAndSettle();
-      expect(calls, [('copyFile', '/tmp/x/Family.pptx')]);
+      expect(calls.single, isA<(String, Object?)>());
+      final (method, paths) = calls.single! as (String, Object?);
+      expect(method, 'copyFiles');
+      expect(paths, ['/tmp/x/Family.pptx']);
       expect(shared, isEmpty);
       expect(find.textContaining('Copied.'), findsOneWidget);
       debugDefaultTargetPlatformOverride = null;
+    });
+
+    group('several', () {
+      Future<void> openSeveral(WidgetTester tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showSendSheet(
+                    context,
+                    title: 'Send 2 photos',
+                    files: const [
+                      (deviceSerial: '', relPath: 'a/1.jpg', isFolder: false),
+                      (deviceSerial: 's', relPath: 'b/2.jpg', isFolder: false),
+                    ],
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('go straight to the share menu, and the sheet closes', (
+        tester,
+      ) async {
+        fakeSend();
+        await openSeveral(tester);
+        expect(downloads, ['null:a/1.jpg:1.jpg', 's:b/2.jpg:2.jpg']);
+        expect(shared.single.files, hasLength(2));
+        expect(shared.single.sharePositionOrigin, isNotNull);
+        expect(find.text('Send 2 photos'), findsNothing);
+      });
+
+      testWidgets('a failure stays to be read and tried again', (tester) async {
+        fakeSend(failure: Exception('gone'));
+        await openSeveral(tester);
+        expect(
+          find.text(Errors.message(Exception('gone'), 'send them')),
+          findsOneWidget,
+        );
+        fakeSend();
+        await tapKey(tester, 'share_send_copy');
+        expect(shared, hasLength(1));
+        expect(find.text('Send 2 photos'), findsNothing);
+      });
     });
 
     testWidgets('a browser that wants another tap says so', (tester) async {

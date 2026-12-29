@@ -1722,6 +1722,10 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - The same sheet opens from the file itself: **Share** is in the bar of an open document, spreadsheet, presentation,
   Office, text, code, SVG or 3D file, and under **More** for a book, a PDF, a video, a song, and a document or
   spreadsheet on a phone. An editor saves unsaved edits first, and does not share when that fails.
+- With several items selected in Files or Photos, **Share** gets them ready one after another and opens the system
+  share menu by itself. The other app gets separate files, not a zip; a folder still goes as a zip, and a Quark file as
+  a PDF, Word, Excel or PowerPoint file. Cancel stops all of them. On Linux they are all on the clipboard. A browser
+  with no share menu saves plain files as one zip, and a selection with a folder or a Quark file one by one.
 - Someone who can only view the item can send it too, since they can already download it.
 - A Quark document goes out as a PDF, a spreadsheet as an Excel file and a presentation as a PowerPoint file, since
   nothing but Quark opens the files it stores. A small **As PDF** chip under the button says which, and changes it to

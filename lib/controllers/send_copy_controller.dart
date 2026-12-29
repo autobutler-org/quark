@@ -27,7 +27,7 @@ Future<ShareResult> Function(ShareParams params) shareThroughSystem =
 
 /// What [SendCopyController] copies with on Linux. A test swaps it.
 @visibleForTesting
-Future<bool> Function(String path) copyToSend = copyFileToClipboard;
+Future<bool> Function(List<String> paths) copyToSend = copyFilesToClipboard;
 
 /// What [SendCopyController] saves with where there is no share menu. A test
 /// swaps it.
@@ -40,11 +40,21 @@ Future<SavedDownload?> Function(
 })
 saveCopyToSend = FilesService.saveCopy;
 
+/// What [SendCopyController] saves several files with, as one zip, where there
+/// is no share menu. A test swaps it.
+@visibleForTesting
+Future<String?> Function(List<({String serial, String filePath})> paths)
+saveSeveralToSend = FilesService.saveSelectionZip;
+
 /// What [SendCopyController] checks a document with before it goes out as a
 /// PDF. A test swaps it.
 @visibleForTesting
 Future<bool> Function(String path, {String? serial}) pdfToSendShowsAll =
     FilesService.pdfShowsAll;
+
+/// A file or folder to send: where it is on the Quark, the device it is on or
+/// null for the internal drive, and the name it goes out under.
+typedef SendItem = ({String path, String? serial, String name, bool isFolder});
 
 /// How a device gets a file to another app.
 enum SendRoute {
@@ -90,6 +100,10 @@ enum SendOutcome {
 /// A document with characters a PDF cannot show goes out as Word instead
 /// (#5886), unless the user picks PDF all the same.
 ///
+/// [SendCopyController.several] sends a selection the same way (#5898), each
+/// file on its own rather than in a zip, and each Quark file in the format it
+/// would go out in alone.
+///
 /// The file streams to disk, never whole into memory, and a photo loses what
 /// the account chose to remove from downloads (#4177). A copy that was never
 /// handed over is deleted with the controller.
@@ -97,15 +111,23 @@ class SendCopyController extends ChangeNotifier {
   /// Creates a controller for the file at [path] on the device [serial],
   /// which goes out under its [name], in the first of its [formats].
   SendCopyController({
-    required this.path,
-    required this.serial,
+    required String path,
+    required String? serial,
     required String name,
     this.confirmKeepLocation,
     this.route = SendRoute.shareMenu,
-  }) : _name = name,
+  }) : items = [(path: path, serial: serial, name: name, isFolder: false)],
        formats = CopyFormat.forSending(name) {
     _format = formats.firstOrNull;
   }
+
+  /// Creates a controller for all of [items], at least one.
+  SendCopyController.several({
+    required this.items,
+    this.confirmKeepLocation,
+    this.route = SendRoute.shareMenu,
+  }) : assert(items.isNotEmpty),
+       formats = const [];
 
   /// The most a browser is asked to hold: past it the file is saved, which
   /// streams.
@@ -115,16 +137,11 @@ class SendCopyController extends ChangeNotifier {
   /// document, not a video.
   static const int prepareLimit = 10 * 1024 * 1024;
 
-  /// Where the file is on the Quark.
-  final String path;
-
-  /// The device it is on, or null for the internal drive.
-  final String? serial;
-
-  final String _name;
+  /// What goes out.
+  final List<SendItem> items;
 
   /// What the file can go out as, the best choice first. Empty when it goes
-  /// out as it is.
+  /// out as it is, or when there are several.
   final List<CopyFormat> formats;
 
   /// What it goes out as, or null with no [formats].
@@ -148,14 +165,17 @@ class SendCopyController extends ChangeNotifier {
     _abort?.complete();
     _abort = null;
     _fetch = null;
-    if (!_handedOver) unawaited(_copy?.delete());
-    _copy = null;
+    _deleteUnsent();
+    _copies = null;
     _handedOver = false;
     _notify();
   }
 
-  /// The name the other app gets.
-  String get name => _format?.nameFor(_name) ?? _name;
+  /// The name the other app gets for the first of [items].
+  String get name => _nameAs(items.first, _format);
+
+  String _nameAs(SendItem item, CopyFormat? format) =>
+      format?.nameFor(item.name) ?? item.name;
 
   /// Asked before a photo goes out that kept its location although the
   /// account asked for it to be removed. False sends nothing. Null sends it.
@@ -164,13 +184,17 @@ class SendCopyController extends ChangeNotifier {
   /// How [send] gets the file to another app.
   final SendRoute route;
 
-  Future<SendableCopy?>? _fetch;
+  Future<List<SendableCopy>?>? _fetch;
   Completer<void>? _abort;
-  SendableCopy? _copy;
+  List<SendableCopy>? _copies;
+
+  /// What the other app gets each of [_copies] as.
+  List<String> _names = const [];
   bool _handedOver = false;
   Object? _turn;
   SendOutcome? _outcome;
   bool _disposed = false;
+  int _finished = 0;
   int _received = 0;
   int? _total;
 
@@ -181,12 +205,21 @@ class SendCopyController extends ChangeNotifier {
   /// What the last [send] ended in, or null when the share menu took over.
   SendOutcome? get outcome => _outcome;
 
-  /// How much of the file has arrived, 0 to 1, or null while its size is not
-  /// known.
-  double? get progress => switch (_total) {
-    final total? when total > 0 => (_received / total).clamp(0, 1),
-    _ => null,
-  };
+  /// Whether the share menu took the last [send] over, which leaves nothing
+  /// more to say.
+  bool get wentOut => _handedOver && !_sending && _outcome == null;
+
+  /// How much has arrived, 0 to 1, each of several files counting the same, or
+  /// null while the size of a single one is not known.
+  double? get progress {
+    final double? current = switch (_total) {
+      final total? when total > 0 => (_received / total).clamp(0, 1),
+      _ => null,
+    };
+    return items.length == 1
+        ? current
+        : (_finished + (current ?? 0)) / items.length;
+  }
 
   /// Whether [cancel] can still stop the sending: while the file arrives.
   bool get canCancel => _sending && _abort != null;
@@ -223,14 +256,15 @@ class SendCopyController extends ChangeNotifier {
         await _saveInstead();
         return null;
       }
-      var copy = _copy ?? await _awaitPrepared();
-      if (copy == null && isOn()) copy = await (_fetch = _start());
+      var copies = _copies ?? await _awaitPrepared();
+      if (copies == null && isOn()) copies = await (_fetch = _start());
       if (!isOn()) return null;
-      if (copy == null) {
+      if (copies == null) {
         await _saveInstead();
         return null;
       }
-      if (copy.locationKept && !(await confirmKeepLocation?.call() ?? true)) {
+      if (copies.any((copy) => copy.locationKept) &&
+          !(await confirmKeepLocation?.call() ?? true)) {
         return null;
       }
       final browser = browserSending;
@@ -239,9 +273,9 @@ class SendCopyController extends ChangeNotifier {
         return null;
       }
       _handedOver = true;
-      await FilesService.keepForOtherApp(copy);
+      await FilesService.keepForOtherApp(copies);
       if (route == SendRoute.clipboard) {
-        if (await copyToSend(copy.path)) {
+        if (await copyToSend([for (final copy in copies) copy.path])) {
           _outcome = SendOutcome.copied;
         } else {
           await _saveInstead();
@@ -251,7 +285,10 @@ class SendCopyController extends ChangeNotifier {
       try {
         await shareThroughSystem(
           ShareParams(
-            files: [XFile(copy.path, name: name)],
+            files: [
+              for (final (i, copy) in copies.indexed)
+                XFile(copy.path, name: _names[i]),
+            ],
             sharePositionOrigin: origin == Rect.zero ? null : origin,
             downloadFallbackEnabled: false,
           ),
@@ -260,7 +297,9 @@ class SendCopyController extends ChangeNotifier {
         if (browser == null) rethrow;
         // Either the tap ran out on the way or it will not take this type.
         if (browser.tapIsFresh) {
-          await browser.save(copy.path, name);
+          for (final (i, copy) in copies.indexed) {
+            await browser.save(copy.path, _names[i]);
+          }
           _outcome = SendOutcome.saved;
         } else {
           _outcome = SendOutcome.ready;
@@ -290,15 +329,22 @@ class SendCopyController extends ChangeNotifier {
     _turn = null;
     _abort?.complete();
     _abort = null;
-    if (!_handedOver) unawaited(_copy?.delete());
+    _deleteUnsent();
     super.dispose();
   }
+
+  void _deleteUnsent() {
+    if (!_handedOver) unawaited(_deleteAll(_copies ?? const []));
+  }
+
+  static Future<void> _deleteAll(List<SendableCopy> copies) =>
+      Future.wait([for (final copy in copies) copy.delete()]);
 
   /// Finds out [pdfMissesCharacters], and moves to Word when it is so and
   /// nobody asked for the PDF. A failed check leaves the PDF be.
   Future<void> _checkPdf() => _pdfCheck ??= () async {
     try {
-      _pdfMissesCharacters = !await pdfToSendShowsAll(path, serial: serial);
+      _pdfMissesCharacters = !await _pdfShows(items.first);
     } catch (_) {
       return;
     }
@@ -307,18 +353,54 @@ class SendCopyController extends ChangeNotifier {
     _notify();
   }();
 
+  static Future<bool> _pdfShows(SendItem item) =>
+      pdfToSendShowsAll(item.path, serial: item.serial);
+
+  /// What [item], one of several, goes out as: the best that shows all of it.
+  static Future<CopyFormat?> _formatFor(SendItem item) async {
+    final format = CopyFormat.forSending(item.name).firstOrNull;
+    if (format != CopyFormat.pdf) return format;
+    try {
+      return await _pdfShows(item) ? format : CopyFormat.word;
+    } catch (_) {
+      return format;
+    }
+  }
+
   Future<void> _saveInstead() async {
-    final saved = await saveCopyToSend(
-      path,
-      serial: serial,
-      fileName: name,
-      format: _format,
-    );
-    if (saved != null) _outcome = SendOutcome.saved;
+    // One zip takes one save dialog. It holds files as the Quark stores them,
+    // so a folder or a Quark file is saved by itself, as something others open.
+    if (items.length > 1 &&
+        items.length <= FilesService.maxSelectionZipPaths &&
+        items.every(
+          (item) => !item.isFolder && CopyFormat.forSending(item.name).isEmpty,
+        )) {
+      final savedAt = await saveSeveralToSend([
+        for (final item in items)
+          (serial: item.serial ?? '', filePath: item.path),
+      ]);
+      // A browser never says where it put the file.
+      if (savedAt != null || browserSending != null) {
+        _outcome = SendOutcome.saved;
+      }
+      return;
+    }
+    for (final item in items) {
+      final format = items.length == 1 ? _format : await _formatFor(item);
+      final saved = await saveCopyToSend(
+        item.path,
+        serial: item.serial,
+        fileName: _nameAs(item, format),
+        format: format,
+      );
+      // Calling one save dialog off calls off the rest.
+      if (saved == null) return;
+      _outcome = SendOutcome.saved;
+    }
   }
 
   /// What [prepare] fetched or is fetching, or null when it did not.
-  Future<SendableCopy?> _awaitPrepared() async {
+  Future<List<SendableCopy>?> _awaitPrepared() async {
     try {
       return await _fetch;
     } catch (_) {
@@ -326,48 +408,65 @@ class SendCopyController extends ChangeNotifier {
     }
   }
 
-  /// Fetches the file. Answers null when it stopped because it is over
+  /// Fetches the files, one after another. Answers null when it stopped because it is over
   /// [prepareLimit] and nobody asked for it yet, or over [browserLimit].
-  Future<SendableCopy?> _start() async {
+  Future<List<SendableCopy>?> _start() async {
     final abort = _abort = Completer<void>();
-    final format = _format;
+    final picked = _format;
+    final copies = <SendableCopy>[];
+    final names = <String>[];
     var tooBig = false;
-    _received = 0;
-    _total = null;
+    var earlier = 0;
+    _finished = 0;
     try {
-      final copy = await downloadCopyToSend(
-        path,
-        serial: serial,
-        fileName: name,
-        format: format,
-        abortTrigger: abort.future,
-        onProgress: (received, total) {
-          if (abort.isCompleted) return;
-          final size = total ?? received;
-          if (!_sending && size > prepareLimit ||
-              browserSending != null && size > browserLimit) {
-            tooBig = true;
-            abort.complete();
-            return;
-          }
-          final shown = (progress ?? 0) * 100 ~/ 1;
-          final sized = _total == null && total != null;
-          _received = received;
-          _total = total;
-          // A big file arrives in tens of thousands of pieces.
-          if (_sending && (sized || (progress ?? 0) * 100 ~/ 1 != shown)) {
-            _notify();
-          }
-        },
-      );
-      // The sheet closed, or another format was picked.
-      if (_disposed || format != _format) {
-        await copy.delete();
-        return null;
+      for (final item in items) {
+        _received = 0;
+        _total = null;
+        final format = items.length == 1 ? picked : await _formatFor(item);
+        if (abort.isCompleted) throw const _Stopped();
+        final name = _nameAs(item, format);
+        final copy = await downloadCopyToSend(
+          item.path,
+          serial: item.serial,
+          fileName: name,
+          format: format,
+          abortTrigger: abort.future,
+          onProgress: (received, total) {
+            if (abort.isCompleted) return;
+            final size = earlier + (total ?? received);
+            if (!_sending && size > prepareLimit ||
+                browserSending != null && size > browserLimit) {
+              tooBig = true;
+              abort.complete();
+              return;
+            }
+            final shown = (progress ?? 0) * 100 ~/ 1;
+            final sized = _total == null && total != null;
+            _received = received;
+            _total = total;
+            // A big file arrives in tens of thousands of pieces.
+            if (_sending && (sized || (progress ?? 0) * 100 ~/ 1 != shown)) {
+              _notify();
+            }
+          },
+        );
+        copies.add(copy);
+        names.add(name);
+        earlier += _received;
+        if (items.length > 1) {
+          _finished++;
+          _received = 0;
+          _total = null;
+          _notify();
+        }
+        // The sheet closed, or another format was picked.
+        if (_disposed || picked != _format) throw const _Stopped();
       }
-      return _copy = copy;
-    } catch (_) {
-      if (tooBig) return null;
+      _names = names;
+      return _copies = copies;
+    } catch (e) {
+      await _deleteAll(copies);
+      if (tooBig || e is _Stopped) return null;
       rethrow;
     } finally {
       if (identical(_abort, abort)) _abort = null;
@@ -378,4 +477,9 @@ class SendCopyController extends ChangeNotifier {
   void _notify() {
     if (!_disposed) notifyListeners();
   }
+}
+
+/// Ends a fetch nobody wants any more.
+class _Stopped implements Exception {
+  const _Stopped();
 }

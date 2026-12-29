@@ -113,20 +113,31 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   }
 }
 
-// Handles a call from Dart's `copyFileToClipboard`.
+// Handles a call from Dart's `copyFilesToClipboard`.
 static void clipboard_method_cb(FlMethodChannel* channel, FlMethodCall* call,
                                 gpointer user_data) {
   g_autoptr(GError) error = nullptr;
-  FlValue* path = fl_method_call_get_args(call);
-  if (g_strcmp0(fl_method_call_get_name(call), "copyFile") != 0 ||
-      fl_value_get_type(path) != FL_VALUE_TYPE_STRING) {
+  FlValue* list = fl_method_call_get_args(call);
+  if (g_strcmp0(fl_method_call_get_name(call), "copyFiles") != 0 ||
+      fl_value_get_type(list) != FL_VALUE_TYPE_LIST) {
     fl_method_call_respond_not_implemented(call, &error);
     return;
   }
+  const size_t count = fl_value_get_length(list);
+  // Borrows the strings from `list`.
+  g_autofree const gchar** paths = g_new0(const gchar*, count + 1);
+  for (size_t i = 0; i < count; i++) {
+    FlValue* path = fl_value_get_list_value(list, i);
+    if (fl_value_get_type(path) != FL_VALUE_TYPE_STRING) {
+      fl_method_call_respond_not_implemented(call, &error);
+      return;
+    }
+    paths[i] = fl_value_get_string(path);
+  }
   g_autoptr(FlValue) copied =
-      fl_value_new_bool(copy_file_to_clipboard(fl_value_get_string(path)));
+      fl_value_new_bool(copy_files_to_clipboard(paths));
   if (!fl_method_call_respond_success(call, copied, &error)) {
-    g_warning("Failed to answer copyFile: %s", error->message);
+    g_warning("Failed to answer copyFiles: %s", error->message);
   }
 }
 

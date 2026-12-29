@@ -76,6 +76,7 @@ import 'package:quark/widgets/file_browser/shared_roots_sheet.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/layout/remote_access_banner.dart';
 import 'package:quark/widgets/quark_connect_form.dart';
+import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_slides/quark_slides.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -1070,6 +1071,40 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     if (changed && mounted && _fileTags.hasFilter) {
       setState(_reloadTagFilter);
     }
+  }
+
+  /// The share sheet for the one item selected, or several sent at once to
+  /// another app (#5898).
+  Future<void> _shareSelected() async {
+    final nodes = _allCurrentFiles
+        .where((node) => _selectedPaths.contains(node.apiPath))
+        .toList();
+    if (nodes.isEmpty) return;
+    if (nodes.length == 1) {
+      final node = nodes.single;
+      await showShareSheet(
+        context,
+        deviceSerial: node.deviceSerial,
+        relPath: node.apiPath,
+        name: trimTrailingSlashes(node.name),
+        isFolder: node.isDir,
+      );
+      return;
+    }
+    await showSendSheet(
+      context,
+      title: nodes.any((node) => node.isDir)
+          ? 'Send ${nodes.length} items'
+          : 'Send ${nodes.length} files',
+      files: [
+        for (final node in nodes)
+          (
+            deviceSerial: node.deviceSerial,
+            relPath: node.apiPath,
+            isFolder: node.isDir,
+          ),
+      ],
+    );
   }
 
   Future<void> _moveSelected() async {
@@ -2547,6 +2582,12 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               onCancel: _exitSelectionMode,
               onDelete: _selectedPaths.isNotEmpty ? _deleteSelected : null,
               actions: [
+                QuarkBarIconButton(
+                  key: const ValueKey('file_selection_share'),
+                  icon: QuarkIcons.share_outlined,
+                  tooltip: 'Share',
+                  onPressed: _selectedPaths.isNotEmpty ? _shareSelected : null,
+                ),
                 QuarkBarIconButton(
                   key: const ValueKey('file_selection_tag'),
                   icon: QuarkIcons.photo_tag,
