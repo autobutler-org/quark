@@ -25,7 +25,7 @@ sequenceDiagram
     R->>A: HTTP/2 POST /3/device/<token> {"aps":{"alert":{"title":"Quark","body":"New activity"},"mutable-content":1}}
     A->>E: Wake extension with static alert
     E->>Q: GET /api/v1/push/wake-summary (Authorization: Wake <secret>, pinned TLS cert)
-    Q-->>E: {"title":"New message","body":"#general","link":"quark://app/chat/1"}
+    Q-->>E: {"title":"Quark","body":"New message in #general","link":"quark://app/chat/1"}
     Note over E: If Quark is unreachable, shows fallback "New activity"
 ```
 

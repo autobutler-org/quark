@@ -939,10 +939,14 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
       );
     }
 
-    // Horizontal only. Vertical padding here would drop the attach button
-    // below the poll button, which sits outside this composer.
+    // The top gap keeps the field off whatever the caller puts above it.
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: tokens.spacingSm),
+      padding: EdgeInsets.fromLTRB(
+        tokens.spacingSm,
+        tokens.spacingSm,
+        tokens.spacingSm,
+        0,
+      ),
       child: ListenableBuilder(
         listenable: _text,
         builder: (context, _) {
