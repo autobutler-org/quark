@@ -2678,6 +2678,49 @@ void main() {
       expect(quark.albumFiles[1], ['camera/1.jpg']);
     });
 
+    test('makes an album under a free name, and undo takes it away', () async {
+      final quark = FakePhotosQuark()
+        ..countFiles = true
+        ..albums = [fakePhotoAlbum(1, 'new album')];
+      final controller = quark.controller();
+      await controller.refresh();
+
+      final (:album, :outcome) = await controller.addCarriedToNewAlbum([
+        'sd1:camera/2.jpg',
+      ]);
+      expect(album.name, 'New album 2');
+      expect(controller.namingAlbum?.itemCount, 1);
+
+      await controller.undoNewAlbum(album.id, outcome.addedPhotos);
+      expect(controller.namingAlbum, isNull);
+      expect(quark.calls, contains('delete(${album.id})'));
+    });
+
+    test('undo keeps an album something else went into', () async {
+      final quark = FakePhotosQuark()..countFiles = true;
+      final controller = quark.controller();
+      await controller.refresh();
+      final (:album, :outcome) = await controller.addCarriedToNewAlbum([
+        'sd1:camera/2.jpg',
+      ]);
+      await controller.addCarriedToAlbum(album.id, ['sd1:camera/0.jpg']);
+      await controller.undoNewAlbum(album.id, outcome.addedPhotos);
+      expect(quark.calls, isNot(contains('delete(${album.id})')));
+      expect(quark.albumFiles[album.id], ['camera/0.jpg']);
+    });
+
+    test('no album is left when nothing could go in', () async {
+      final quark = FakePhotosQuark()..failingAdds.add('camera/2.jpg');
+      final controller = quark.controller();
+      await controller.refresh();
+      final (:album, :outcome) = await controller.addCarriedToNewAlbum([
+        'sd1:camera/2.jpg',
+      ]);
+      expect(outcome.failed, 1);
+      expect(quark.calls, contains('delete(${album.id})'));
+      expect(controller.namingAlbum, isNull);
+    });
+
     test('an undo the Quark refuses throws', () async {
       final quark = FakePhotosQuark()..failing.add('camera/2.jpg');
       final controller = quark.controller();

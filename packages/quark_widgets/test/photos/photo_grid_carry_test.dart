@@ -39,6 +39,7 @@ void main() {
     int? showing,
   }) async {
     var carrying = false;
+    AlbumItem? made;
     final expanded = <int>{};
     await pumpAt(
       tester,
@@ -60,6 +61,17 @@ void main() {
                     onToggleExpanded: (id) => setState(() => expanded.add(id)),
                     onCreateAlbum: () {},
                     isCarrying: carrying,
+                    newAlbum: made,
+                    newAlbumNameProblem: (name) =>
+                        name == 'Summer' ? 'Taken' : null,
+                    onPhotosDroppedOnNew: (photos) => setState(() {
+                      log.add('new: ${photos.ids.join(',')}');
+                      made = const AlbumItem(id: 9, name: 'New album');
+                    }),
+                    onNewAlbumNamed: (name) => setState(() {
+                      log.add('named $name');
+                      made = null;
+                    }),
                     onPhotosDropped: (album, photos) =>
                         log.add('${album.name}: ${photos.ids.join(',')}'),
                   ),
@@ -271,6 +283,52 @@ void main() {
     await drop(tester, await lift(tester, tile(0)), album(1));
     expect(log, ['move 0 to 2', 'end', 'Summer: p0', 'end']);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  group('New album', () {
+    final row = find.byKey(const ValueKey('album_sidebar_new_album'));
+    final field = find.byKey(const ValueKey('album_sidebar_name'));
+
+    Future<void> make(WidgetTester tester) async {
+      await pump(tester);
+      expect(row, findsNothing);
+      await drop(tester, await lift(tester, tile(0)), row);
+      expect(log, ['new: p0', 'end']);
+      log.clear();
+    }
+
+    testWidgets('typing replaces the name, and Enter keeps it', (tester) async {
+      await make(tester);
+      final text = tester.widget<TextField>(field).controller!;
+      expect(text.selection.textInside(text.text), 'New album');
+      await tester.enterText(field, ' Garden ');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(log, ['named Garden']);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('a name it cannot have says why, and is not kept', (
+      tester,
+    ) async {
+      await make(tester);
+      await tester.enterText(field, 'Summer');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Taken'), findsOneWidget);
+      expect(log, isEmpty);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+      expect(log, ['named New album']);
+    });
+
+    testWidgets('Escape keeps the name it has', (tester) async {
+      await make(tester);
+      await tester.enterText(field, 'Garden');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(log, ['named New album']);
+    });
+  });
 
   testWidgets('reduced motion lands at once', (tester) async {
     await pump(tester, reduceMotion: true);

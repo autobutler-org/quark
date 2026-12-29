@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/photo_visibility.dart';
+import 'package:quark/widgets/photos/album_name_dialog.dart';
 import 'package:quark/widgets/photos/photo_thumbnail.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -51,6 +52,8 @@ class PhotoLibraryNav extends StatelessWidget {
     this.showsRecentlyDeleted = false,
     this.recentlyDeletedCount,
     this.onPhotosDropped,
+    this.onPhotosDroppedOnNew,
+    this.onNewAlbumNamed,
     super.key,
   });
 
@@ -109,6 +112,12 @@ class PhotoLibraryNav extends StatelessWidget {
   /// Called with an album and the photos dropped on it (#5876). Null takes
   /// none.
   final void Function(AlbumItem album, PhotoCarry photos)? onPhotosDropped;
+
+  /// Called with the photos dropped on New album. Null leaves it out.
+  final ValueChanged<PhotoCarry>? onPhotosDroppedOnNew;
+
+  /// Called with the name for [PhotosController.namingAlbum].
+  final ValueChanged<String>? onNewAlbumNamed;
 
   void _show(int? albumId) {
     onShowAlbum(albumId);
@@ -206,6 +215,14 @@ class PhotoLibraryNav extends StatelessWidget {
         onToggleSection: c.toggleAlbumsSectionExpanded,
         isCarrying: c.isCarryingPhotos,
         onPhotosDropped: onPhotosDropped,
+        onPhotosDroppedOnNew: onPhotosDroppedOnNew,
+        newAlbum: c.namingAlbum,
+        newAlbumNameProblem: (name) => AlbumNameDialog.problemWith(
+          name,
+          isNameTaken: (name) =>
+              c.albumNameTaken(name, except: c.namingAlbum?.id),
+        ),
+        onNewAlbumNamed: onNewAlbumNamed,
       ),
     );
   }

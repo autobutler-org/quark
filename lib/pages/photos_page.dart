@@ -940,9 +940,42 @@ class PhotosPageState extends State<PhotosPage>
   void _endCarry() {
     if (!mounted) return;
     _controller.endCarry();
+    _lingerPeek();
+  }
+
+  void _lingerPeek() {
+    _peekTimer?.cancel();
     _peekTimer = Timer(PhotoGridConfig.libraryPeekLinger, () {
       if (mounted) setState(() => _libraryPeeks = false);
     });
+  }
+
+  /// Makes an album of the photos dropped on New album, which the library
+  /// then holds open for its name.
+  Future<void> _dropOnNewAlbum(PhotoCarry photos) async {
+    try {
+      final (:album, :outcome) = await _controller.addCarriedToNewAlbum(
+        photos.ids,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      _reportAdded(
+        album.name,
+        outcome,
+        undo: () => _undoDrop(album.id, outcome.addedPhotos, isNew: true),
+      );
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.album(e, 'create the album'));
+    }
+  }
+
+  Future<void> _nameNewAlbum(String name) async {
+    _lingerPeek();
+    try {
+      await _controller.nameNewAlbum(name);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.album(e, 'rename the album'));
+    }
   }
 
   /// Puts the photos carried out of the grid into the album they were dropped
@@ -962,10 +995,13 @@ class PhotosPageState extends State<PhotosPage>
 
   Future<void> _undoDrop(
     int albumId,
-    List<({String serial, String relPath})> photos,
-  ) async {
+    List<({String serial, String relPath})> photos, {
+    bool isNew = false,
+  }) async {
     try {
-      await _controller.undoAddToAlbum(albumId, photos);
+      await (isNew
+          ? _controller.undoNewAlbum(albumId, photos)
+          : _controller.undoAddToAlbum(albumId, photos));
     } catch (e) {
       if (mounted) showMessage(context, Errors.message(e, 'undo that'));
     }
@@ -2551,9 +2587,12 @@ class PhotosPageState extends State<PhotosPage>
                           isSidebarCollapsed: _libraryPane.isCollapsed,
                           onSidebarWidthChanged: _libraryPane.setWidth,
                           onSidebarCollapsedChanged: _libraryPane.setCollapsed,
-                          isSidebarPeeking: _libraryPeeks,
+                          isSidebarPeeking:
+                              _libraryPeeks || c.namingAlbum != null,
                           sidebar: PhotoLibraryNav(
                             onPhotosDropped: _dropOnAlbum,
+                            onPhotosDroppedOnNew: _dropOnNewAlbum,
+                            onNewAlbumNamed: _nameNewAlbum,
                             controller: c,
                             onShowAlbum: _showAlbum,
                             onCreateAlbum: _createAlbum,

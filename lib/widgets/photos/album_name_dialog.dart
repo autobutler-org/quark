@@ -46,8 +46,14 @@ class AlbumNameDialog extends StatelessWidget {
   /// Null checks nothing, leaving the Quark's 409 to catch a clash.
   final bool Function(String name)? isNameTaken;
 
-  /// Why [name] cannot be an album's name, or null when it can.
-  String? _problem(String name) {
+  String? _problem(String name) => problemWith(name, isNameTaken: isNameTaken);
+
+  /// Why [name] cannot be an album's name, or null when it can. See
+  /// [AlbumNameDialog.isNameTaken].
+  static String? problemWith(
+    String name, {
+    bool Function(String name)? isNameTaken,
+  }) {
     if (name.contains('/')) return Errors.albumNameHasSlash;
     if (isNameTaken?.call(name) ?? false) return Errors.albumNameTaken;
     return null;

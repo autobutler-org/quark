@@ -9,6 +9,7 @@ import '../models/photo_carry.dart';
 import '../models/smart_album.dart';
 import '../theme/quark_tokens.dart';
 import 'album_sidebar/album_sidebar_create_button.dart';
+import 'album_sidebar/album_sidebar_new_album.dart';
 import 'album_sidebar/album_sidebar_section_toggle.dart';
 import 'album_sidebar/album_sidebar_sort_button.dart';
 import 'album_sidebar/album_sidebar_view_tile.dart';
@@ -123,6 +124,10 @@ class AlbumSidebar extends StatelessWidget {
     this.coverBuilder,
     this.isCarrying = false,
     this.onPhotosDropped,
+    this.onPhotosDroppedOnNew,
+    this.newAlbum,
+    this.newAlbumNameProblem,
+    this.onNewAlbumNamed,
     super.key,
   });
 
@@ -222,11 +227,33 @@ class AlbumSidebar extends StatelessWidget {
   /// Called with an album and the photos dropped on it. Null takes none.
   final void Function(AlbumItem album, PhotoCarry photos)? onPhotosDropped;
 
+  /// Called with the photos dropped on the "New album" row, which leads the
+  /// section while photos are carried. Null leaves the row out.
+  final ValueChanged<PhotoCarry>? onPhotosDroppedOnNew;
+
+  /// The album a drop on that row just made. The row stays, holding its name
+  /// to type over, until [onNewAlbumNamed]; it joins the others after.
+  final AlbumItem? newAlbum;
+
+  /// Why [newAlbum] cannot have a name, or null when it can.
+  final String? Function(String name)? newAlbumNameProblem;
+
+  /// Called with the name [newAlbum] keeps, the one it has when nothing else
+  /// was typed.
+  final ValueChanged<String>? onNewAlbumNamed;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = QuarkTokens.of(context);
     final error = this.error;
+    final onPhotosDroppedOnNew = this.onPhotosDroppedOnNew;
+    final albums = newAlbum == null || isCarrying
+        ? this.albums
+        : [
+            for (final album in this.albums)
+              if (album.id != newAlbum?.id) album,
+          ];
     final onAllPhotosSelected = this.onAllPhotosSelected;
     final onSortChanged = this.onSortChanged;
     final onSmartAlbumSelected = this.onSmartAlbumSelected;
@@ -388,6 +415,13 @@ class AlbumSidebar extends StatelessWidget {
             ],
           ),
         ),
+        if (onPhotosDroppedOnNew != null && (isCarrying || newAlbum != null))
+          AlbumSidebarNewAlbum(
+            album: isCarrying ? null : newAlbum,
+            onDropped: onPhotosDroppedOnNew,
+            nameProblem: newAlbumNameProblem,
+            onNamed: (name) => onNewAlbumNamed?.call(name),
+          ),
         if (isSectionExpanded || isCarrying) ...[
           if (onAllPhotosSelected != null)
             AlbumSidebarViewTile(
