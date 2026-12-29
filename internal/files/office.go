@@ -385,7 +385,7 @@ type ExportXlsxResult struct {
 // an .xlsx that Excel, Numbers, LibreOffice and Google Sheets open, every tab
 // a worksheet (#2696). It only reads: nothing is written beside the sheet, so
 // the file tree does not change and there is no event to publish. What carries
-// across, and why formulas go as text, is [xlsxutil.ExportQsheet]'s to say.
+// across, and how formulas do, is [xlsxutil.ExportQsheet]'s to say.
 //
 // The .qsheet is read front to back one tab at a time and the workbook is
 // written as it goes, so neither is held whole.

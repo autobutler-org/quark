@@ -115,7 +115,7 @@ to memory where the browser blocks the clipboard.
 - ✅ Export CSV — `exportCsv()` returns RFC-4180 string; shown in copy-able dialog
 - ✅ Import CSV — `loadFromCsv(csv)` replaces table; dialog accepts pasted text
 - ✅ Download — `DataSheetControlBar(onDownload:)` adds the button; the host builds the file. Quark streams
-  every tab from its server as an `.xlsx`, formulas as text
+  every tab from its server as an `.xlsx`, formulas included
 - 🔜 Save / Load named templates
 
 ## View & Layout

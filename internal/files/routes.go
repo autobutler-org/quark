@@ -348,7 +348,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /files/export/xlsx": {
 		Summary:     "Download a Quark spreadsheet as an Excel workbook",
-		Description: "Streams a .qsheet back as an .xlsx attachment, one worksheet per tab in tab order. Values, bold, italic, colors, alignment, number formats, column widths and frozen panes carry across; formulas are written as their text, since the editor's formula dialect is not Excel's and the server has no evaluator to supply the cached results Excel expects. Only reads: nothing is written beside the sheet. Needs read access on the .qsheet.",
+		Description: "Streams a .qsheet back as an .xlsx attachment, one worksheet per tab in tab order. Values, bold, italic, colors, alignment, number formats, column widths and frozen panes carry across; a formula arrives as a working Excel formula with the result it had when the sheet was last saved, or as that result when Excel has no counterpart for it. Only reads: nothing is written beside the sheet. Needs read access on the .qsheet.",
 		Tags:        []string{"files"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "query", Required: true, Description: "Path to the .qsheet file to export"},

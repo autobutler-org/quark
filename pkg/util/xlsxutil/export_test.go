@@ -74,32 +74,32 @@ func TestExportQsheetRoundTripsEveryTab(t *testing.T) {
 	assertRows(t, got.Tabs[1].Data.Rows, [][]string{{"a <b> & \"c\"", ""}, {"", "x"}})
 }
 
-func TestExportQsheetWritesNumbersAsNumbersAndFormulasAsText(t *testing.T) {
+func TestExportQsheetWritesNumbersAsNumbers(t *testing.T) {
 	t.Parallel()
 	book, result := export(t, `{"tabs":[{"name":"S","data":{"rows":[
-		["42","-3.5","1e3","007","1234567890123456","=SUM(A1:B1)","0x1F","Inf","TRUE"]
+		["42","-3.5","1e3","007","1234567890123456","0x1F","Inf","TRUE",".5","-.25"]
 	]}}]}`)
 	sheet := readPart(t, book, "xl/worksheets/sheet1.xml")
 	for _, want := range []string{
 		`<c r="A1"><v>42</v></c>`,
 		`<c r="B1"><v>-3.5</v></c>`,
 		`<c r="C1"><v>1e3</v></c>`,
+		`<c r="H1" t="b"><v>1</v></c>`,
+		`<c r="I1"><v>0.5</v></c>`,
+		`<c r="J1"><v>-0.25</v></c>`,
 	} {
 		if !strings.Contains(sheet, want) {
 			t.Errorf("sheet lacks %s:\n%s", want, sheet)
 		}
 	}
-	// A leading zero, more digits than Excel keeps, a formula, and what
+	// A leading zero, more digits than Excel keeps, and what
 	// ParseFloat accepts beyond plain decimals all stay text.
-	for _, ref := range []string{"D1", "E1", "F1", "G1", "H1", "I1"} {
+	for _, ref := range []string{"D1", "E1", "F1", "G1"} {
 		if !strings.Contains(sheet, `<c r="`+ref+`" t="inlineStr">`) {
 			t.Errorf("%s is not text:\n%s", ref, sheet)
 		}
 	}
-	if !strings.Contains(sheet, `<t xml:space="preserve">=SUM(A1:B1)</t>`) {
-		t.Errorf("formula text missing:\n%s", sheet)
-	}
-	if result.Tabs != 1 || result.Rows != 1 || result.Cells != 9 {
+	if result.Tabs != 1 || result.Rows != 1 || result.Cells != 10 {
 		t.Errorf("result = %+v", result)
 	}
 }

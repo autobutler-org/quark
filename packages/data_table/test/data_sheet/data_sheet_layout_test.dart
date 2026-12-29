@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:data_table/data_sheet.dart';
 import 'package:data_table/data_table.dart'
     show CellAlign, DataCell, DataRow, DataTable;
@@ -175,6 +177,20 @@ void main() {
       expect(b.frozenRows, 1);
       expect(b.frozenColumns, 2);
     });
+  });
+
+  // #5892: Quark's Excel export writes these beside the formulas.
+  test('resultsToJson says what each formula came to', () {
+    final c = sheetOf([
+      ['2', '=A1*2', '=A1>3', '=CONCAT("a","b")', '=A1/0', '=10^400'],
+    ]);
+    addTearDown(c.dispose);
+    expect(jsonDecode(jsonEncode(c.resultsToJson())), [
+      {'row': 0, 'col': 1, 'value': 4},
+      {'row': 0, 'col': 2, 'value': false},
+      {'row': 0, 'col': 3, 'value': 'ab'},
+      {'row': 0, 'col': 4, 'error': '#DIV/0!'},
+    ]);
   });
 
   group('freeze', () {

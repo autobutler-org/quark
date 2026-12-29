@@ -85,7 +85,8 @@ const (
 )
 
 // qsheetTab is one tab of a .qsheet as the editor saves it: the cells, and
-// the layout and formats that sit beside them. Keys the export does not use
+// the layout, formats
+// and formula results that sit beside them. Keys the export does not use
 // (filters, row heights) are not decoded.
 type qsheetTab struct {
 	Name string `json:"name"`
@@ -96,6 +97,18 @@ type qsheetTab struct {
 	FrozenRows    int            `json:"frozenRows"`
 	FrozenColumns int            `json:"frozenColumns"`
 	Formats       []qsheetFormat `json:"formats"`
+	// Results is what each formula came to when the editor last saved. A sheet
+	// saved before #5892, or not by the editor, has none.
+	Results []qsheetResult `json:"results"`
+}
+
+// qsheetResult is what the formula in one cell came to: a value, or the code
+// of an error such as #DIV/0!.
+type qsheetResult struct {
+	Row   int    `json:"row"`
+	Col   int    `json:"col"`
+	Value any    `json:"value"`
+	Error string `json:"error"`
 }
 
 // qsheetFormat is one formatted cell, as the editor's CellFormat.toJson
