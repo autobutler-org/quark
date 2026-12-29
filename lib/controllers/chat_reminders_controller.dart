@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/models/chat_message_reminder.dart';
 import 'package:quark/router.dart' show AppRoutes;
 import 'package:quark/services/app_settings.dart';
@@ -45,8 +46,7 @@ class ChatRemindersController extends ChangeNotifier
     Listenable? scopeChanges,
     bool Function()? isAlertsSupported,
     Future<bool> Function() areAlertsAllowed = LocalAlerts.areAllowed,
-    Future<bool> Function() requestAlertsPermission =
-        LocalAlerts.requestPermission,
+    LocalAlertsPermissionController? permission,
     Future<void> Function(LocalAlert alert) scheduleAlert =
         LocalAlerts.schedule,
     Future<void> Function(int id) cancelAlert = LocalAlerts.cancel,
@@ -62,7 +62,7 @@ class ChatRemindersController extends ChangeNotifier
        _isAlertsSupported =
            isAlertsSupported ?? (() => LocalAlerts.isSupported),
        _areAlertsAllowed = areAlertsAllowed,
-       _requestAlertsPermission = requestAlertsPermission,
+       _permission = permission ?? LocalAlertsPermissionController.instance,
        _scheduleAlert = scheduleAlert,
        _cancelAlert = cancelAlert,
        _now = now ?? (() => DateTime.now().toUtc()),
@@ -95,7 +95,7 @@ class ChatRemindersController extends ChangeNotifier
   final Listenable? _providedScopeChanges;
   final bool Function() _isAlertsSupported;
   final Future<bool> Function() _areAlertsAllowed;
-  final Future<bool> Function() _requestAlertsPermission;
+  final LocalAlertsPermissionController _permission;
   final Future<void> Function(LocalAlert alert) _scheduleAlert;
   final Future<void> Function(int id) _cancelAlert;
   final DateTime Function() _now;
@@ -289,7 +289,7 @@ class ChatRemindersController extends ChangeNotifier
       try {
         var allowed = await _areAlertsAllowed();
         if (!allowed) {
-          allowed = await _requestAlertsPermission();
+          allowed = await _permission.requestPermission();
         }
         if (allowed && !isDisposed && _desiredScope == scope) {
           await _scheduleAlert(

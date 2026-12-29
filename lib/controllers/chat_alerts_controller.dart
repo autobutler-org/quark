@@ -24,12 +24,15 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 /// The phone's own alerts for new chat messages, for the whole app session
 /// (#2427).
 ///
-/// It listens to the events socket the app already holds open, so an alert
-/// arrives only while the app is running: a closed app gets none, and nothing
-/// goes through a push service. An alert names the channel, or the people in
-/// a direct message, and never the message, which stays encrypted. Only for a
-/// channel at [ChatAlertLevel.mentions] is a message opened, on this device,
-/// to see whether it mentions the account (#5629).
+/// It listens to the events socket the app already holds open, so it alerts
+/// only while the app is running. A closed app's alerts come from a push on
+/// iOS (`PushNotificationsController`), and on Android from the periodic check
+/// (`BackgroundNotificationsController`) or, when opted in, the service that
+/// keeps the socket open (`InstantChatServiceController`). An alert names the
+/// channel, or the people in a direct message, and never the message, which
+/// stays encrypted. Only for a channel at [ChatAlertLevel.mentions] is a
+/// message opened, on this device, to see whether it mentions the account
+/// (#5629).
 ///
 /// A `chat_message_created` event alerts unless
 ///

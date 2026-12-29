@@ -166,7 +166,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                       ),
                       SizedBox(height: tokens.spacingXs),
                       Text(
-                        'Last updated: December 26, 2026',
+                        'Last updated: December 29, 2026',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: tokens.mutedForeground,
                         ),
@@ -321,9 +321,9 @@ class _PrivacyPageState extends State<PrivacyPage> {
                               platforms: 'Android',
                               purpose:
                                   'Shows progress during long background phone '
-                                  'backups, shows chat alerts while the app is '
-                                  'open (they name the channel, never the '
-                                  'message, and pass through no push service), '
+                                  'backups, shows chat alerts whether the app is '
+                                  'open or closed (they name the channel, never '
+                                  'the message, and pass through no push service), '
                                   'delivers scheduled calendar alerts and '
                                   'morning summaries on time, reminds you when '
                                   'your phone has not backed up in 7 days '
@@ -334,6 +334,21 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'Only when you enable chat alerts, calendar '
                                   'alerts, morning summaries, feed or backup '
                                   'notifications, or background phone backup.',
+                            ),
+                            PrivacyPermissionRow(
+                              icon: QuarkIcons.notifications_outlined,
+                              title: 'Notifications',
+                              platforms: 'iOS',
+                              purpose:
+                                  'Shows chat alerts whether the app is open or '
+                                  'closed (they name the channel or person, '
+                                  'never the message), calendar alerts, the '
+                                  'notices in Quark\'s bell, morning summaries, '
+                                  'and a reminder when your phone has not backed '
+                                  'up in 7 days. While the app is closed, chat '
+                                  'alerts use Apple\'s push service. The others '
+                                  'do not.',
+                              whenUsed: 'Only after you allow notifications.',
                             ),
                             PrivacyPermissionRow(
                               icon: QuarkIcons.cloud_sync_outlined,
@@ -482,6 +497,34 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'that card inside your message. You can dismiss '
                                   'it before sending. Recipients, the web app, and '
                                   'your Quark never contact linked sites.',
+                            ),
+                            PrivacyTopic(
+                              title: 'Chat alerts on iPhone',
+                              body:
+                                  'Apple requires its push service to wake a '
+                                  'closed app. Once you allow notifications, '
+                                  'your Quark stores a push token that Apple '
+                                  'issues for the app on your phone. When a '
+                                  'chat message arrives, your Quark sends that '
+                                  'token to a relay AutoButler runs '
+                                  '(quark.push.autobutler.org), which asks '
+                                  'Apple to wake the phone.\n\n'
+                                  'Every push says only "New activity". Neither '
+                                  'the relay nor Apple receives the message, '
+                                  'the channel, the sender, or your account. '
+                                  'The relay can see your home\'s IP address, '
+                                  'the token, and the time, and does not log or '
+                                  'store the address or the token. It keeps '
+                                  'hashed copies in memory, never on disk, to '
+                                  'limit how often it is called. Apple can see '
+                                  'the token, the time, and that the push is '
+                                  'for Quark. Your phone then asks your Quark '
+                                  'directly which channel or person to '
+                                  'name.\n\n'
+                                  'Turning on chat\'s Do Not Disturb stops '
+                                  'these pushes, and signing out deletes the '
+                                  'token from your Quark. Android phones use no '
+                                  'push service.',
                             ),
                             PrivacyTopic(
                               title: 'Photo map tiles & offline map packs',

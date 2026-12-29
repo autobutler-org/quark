@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/services/chat_reminders_store.dart';
 import 'package:quark/services/local_alerts.dart';
@@ -108,6 +109,19 @@ void main() {
       final scheduledAlerts = <LocalAlert>[];
       final canceledAlertIds = <int>[];
 
+      // The shared controller asks, so the rest of the app hears the answer.
+      final permission = LocalAlertsPermissionController(
+        isSupported: () => true,
+        areAllowed: () async => allowed,
+        askPermission: () async {
+          permissionRequested++;
+          return allowed = true;
+        },
+        loadAsked: () async => false,
+        saveAsked: () async {},
+      );
+      addTearDown(permission.dispose);
+
       final controller = ChatRemindersController(
         store: store,
         activeHost: () => host.value,
@@ -116,11 +130,7 @@ void main() {
         scopeChanges: scopeChanges,
         isAlertsSupported: () => true,
         areAlertsAllowed: () async => allowed,
-        requestAlertsPermission: () async {
-          permissionRequested++;
-          allowed = true;
-          return true;
-        },
+        permission: permission,
         scheduleAlert: (alert) async => scheduledAlerts.add(alert),
         cancelAlert: (id) async => canceledAlertIds.add(id),
         now: () => clock.now,

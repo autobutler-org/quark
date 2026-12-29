@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/widgets/chat/ask_for_chat_alerts.dart';
@@ -31,18 +32,42 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('says a closed app gets none, then asks the phone', (
-    tester,
-  ) async {
-    await open(tester);
-    expect(find.textContaining('a closed app gets none'), findsOneWidget);
+  testWidgets(
+    'says what a closed app gets on this phone, then asks the phone',
+    (tester) async {
+      await open(tester);
+      expect(
+        find.textContaining('even when the app is closed'),
+        defaultTargetPlatform == TargetPlatform.iOS
+            ? findsOneWidget
+            : findsNothing,
+      );
+      expect(
+        find.textContaining('turn on Instant chat alerts in Settings'),
+        defaultTargetPlatform == TargetPlatform.android
+            ? findsOneWidget
+            : findsNothing,
+      );
 
-    await tester.tap(find.byKey(const ValueKey('chat_alerts_ask_confirm')));
-    await tester.pumpAndSettle();
+      expect(
+        find.textContaining('a closed app gets none'),
+        defaultTargetPlatform == TargetPlatform.macOS
+            ? findsOneWidget
+            : findsNothing,
+      );
 
-    expect(fake.asks, 1);
-    expect(fake.controller.isAllowed, isTrue);
-  });
+      await tester.tap(find.byKey(const ValueKey('chat_alerts_ask_confirm')));
+      await tester.pumpAndSettle();
+
+      expect(fake.asks, 1);
+      expect(fake.controller.isAllowed, isTrue);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    }),
+  );
 
   testWidgets('Not now is remembered and never reaches the phone', (
     tester,
