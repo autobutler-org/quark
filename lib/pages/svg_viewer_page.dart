@@ -47,12 +47,16 @@ class SvgViewerPage extends StatefulWidget {
   /// which pops the route this viewer was pushed on.
   final VoidCallback? onClose;
 
+  /// The bar's buttons: Share, for a file with an address.
+  final List<Widget> actions;
+
   const SvgViewerPage({
     super.key,
     required this.bytes,
     required this.name,
     this.error,
     this.onClose,
+    this.actions = const [],
   });
 
   @override
@@ -84,6 +88,7 @@ class _SvgViewerPageState extends State<SvgViewerPage> {
     return FileViewerChrome(
       name: widget.name,
       onClose: widget.onClose,
+      actions: widget.actions,
       pull: _pull,
       body: switch ((bytes, error)) {
         (_, final String error) => EmptyStateWidget(

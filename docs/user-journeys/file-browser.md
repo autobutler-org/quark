@@ -1719,6 +1719,9 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 - The other app gets the video itself, under its own name, and not a link. The person receiving it needs no Quark.
 - The folder goes out as `<name>.zip`.
+- The same sheet opens from the file itself: **Share** is in the bar of an open document, spreadsheet, presentation,
+  Office, text, code, SVG or 3D file, and under **More** for a book, a PDF, a video, a song, and a document or
+  spreadsheet on a phone. An editor saves unsaved edits first, and does not share when that fails.
 - Someone who can only view the item can send it too, since they can already download it.
 - A Quark document goes out as a PDF, a spreadsheet as an Excel file and a presentation as a PowerPoint file, since
   nothing but Quark opens the files it stores. A small **As PDF** chip under the button says which, and changes it to

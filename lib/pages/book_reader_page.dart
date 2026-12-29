@@ -35,6 +35,7 @@ import 'package:quark/widgets/book_reader/book_picture_page.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/reader_style_name_dialog.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -402,6 +403,12 @@ class _BookReaderPageState extends State<BookReaderPage>
     name: _name,
   );
 
+  void _share() => shareOpenFile(
+    context,
+    path: widget.filePath,
+    deviceSerial: widget.deviceSerial,
+  );
+
   void _openWith() => openViewedFileWithSystem(
     context,
     path: widget.filePath,
@@ -627,6 +634,7 @@ class _BookReaderPageState extends State<BookReaderPage>
             builder: (themedContext) => QuarkReaderWarmthFilter(
               warmth: settings.warmth,
               child: FileRouteChrome(
+                showsShare: false,
                 filePath: widget.filePath,
                 deviceSerial: widget.deviceSerial,
                 title: _controller.title,
@@ -713,6 +721,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                       final offline = BookOfflineController.instance;
                       return BookReaderMenu(
                         onDownload: _download,
+                        onShare: _share,
                         onOpenWith: kIsWeb ? null : _openWith,
                         offlineState: offline.isSupported
                             ? offline.stateFor(_offlineBook.key)

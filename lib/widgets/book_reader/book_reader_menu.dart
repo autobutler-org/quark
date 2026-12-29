@@ -15,6 +15,9 @@ class BookReaderMenu extends StatelessWidget {
   /// Saves a copy of the book file to the user's device.
   final VoidCallback onDownload;
 
+  /// Opens the share sheet for the book. Null hides the item.
+  final VoidCallback? onShare;
+
   /// Opens the book in another app; null leaves the entry out, as on the web.
   final VoidCallback? onOpenWith;
 
@@ -43,6 +46,7 @@ class BookReaderMenu extends StatelessWidget {
 
   const BookReaderMenu({
     required this.onDownload,
+    this.onShare,
     this.onOpenWith,
     this.onOpenInBrowser,
     this.offlineState,
@@ -58,6 +62,7 @@ class BookReaderMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final onOpenWith = this.onOpenWith;
     final onOpenInBrowser = this.onOpenInBrowser;
+    final onShare = this.onShare;
     final status = offlineState?.status;
     return QuarkBarMenuButton(
       buttonKey: const ValueKey('book_reader_menu'),
@@ -93,6 +98,13 @@ class BookReaderMenu extends StatelessWidget {
           onPressed: onDownload,
           child: const Text('Download'),
         ),
+        if (onShare != null)
+          MenuItemButton(
+            key: const ValueKey('book_reader_share'),
+            leadingIcon: const Icon(QuarkIcons.share_outlined),
+            onPressed: onShare,
+            child: const Text('Share…'),
+          ),
         if (onOpenWith != null)
           MenuItemButton(
             key: const ValueKey('book_reader_open_with'),

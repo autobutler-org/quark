@@ -91,6 +91,13 @@ class _PlaintextEditorPageState extends State<PlaintextEditorPage> {
     }
   }
 
+  /// Saves unsaved edits, for an action that reads the stored file. False when
+  /// they could not be, which [_saveFile] reports.
+  Future<bool> _storeEdits() async {
+    if (_dirty) await _saveFile();
+    return mounted && !_dirty;
+  }
+
   Future<void> _saveFile() async {
     if (_saving) return;
     setState(() => _saving = true);
@@ -126,6 +133,7 @@ class _PlaintextEditorPageState extends State<PlaintextEditorPage> {
       filePath: widget.filePath,
       deviceSerial: widget.deviceSerial,
       dirty: _dirty,
+      beforeSharing: _storeEdits,
       actions: [
         if (embedded?.onClosePlaintextEdit != null)
           QuarkBarChip(

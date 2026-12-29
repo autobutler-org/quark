@@ -13,6 +13,7 @@ import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/book_reader/comic_reader_body.dart';
 import 'package:quark/widgets/book_reader/comic_reader_layout_menu.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -76,6 +77,12 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     name: _name,
   );
 
+  void _share() => shareOpenFile(
+    context,
+    path: widget.filePath,
+    deviceSerial: widget.deviceSerial,
+  );
+
   void _openWith() => openViewedFileWithSystem(
     context,
     path: widget.filePath,
@@ -126,6 +133,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
             _controller.refusal == null &&
             _controller.error == null;
         return FileRouteChrome(
+          showsShare: false,
           filePath: widget.filePath,
           deviceSerial: widget.deviceSerial,
           title: _controller.title,
@@ -153,6 +161,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
                 final offline = BookOfflineController.instance;
                 return BookReaderMenu(
                   onDownload: _download,
+                  onShare: _share,
                   onOpenWith: kIsWeb ? null : _openWith,
                   offlineState: offline.isSupported
                       ? offline.stateFor(_offlineBook.key)

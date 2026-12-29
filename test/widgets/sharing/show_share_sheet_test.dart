@@ -840,7 +840,7 @@ void main() {
       await openSheet(tester, relPath: 'notes/Family.qdoc');
       expect(find.text('As Word'), findsOneWidget);
       expect(
-        find.text('As Word, because a PDF can’t show some of its characters.'),
+        find.text('A PDF can’t show some of its characters.'),
         findsOneWidget,
       );
 

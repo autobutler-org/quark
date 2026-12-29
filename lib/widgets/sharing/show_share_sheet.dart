@@ -354,8 +354,7 @@ Future<void> showShareSheetFor(
             null when sendCopy != null && sendCopy.pdfMissesCharacters =>
               switch (sendCopy.format) {
                 CopyFormat.pdf => 'Some characters won’t show in the PDF.',
-                CopyFormat.word =>
-                  'As Word, because a PDF can’t show some of its characters.',
+                CopyFormat.word => 'A PDF can’t show some of its characters.',
                 _ => sendNote,
               },
             null => sendNote,

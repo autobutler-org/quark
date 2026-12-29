@@ -21,6 +21,7 @@ import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/layout/file_viewer_unavailable.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The page at `/view/<path>`: the viewer for one file, picked by its kind.
@@ -305,6 +306,12 @@ class _FileViewerPageState extends State<FileViewerPage> {
                 ? Errors.message(snapshot.error, 'open the file')
                 : null,
             onClose: _close,
+            actions: [
+              ShareFileButton(
+                path: widget.filePath,
+                deviceSerial: _serial ?? '',
+              ),
+            ],
           ),
         ),
         // Audio has no video track, so the video viewer paints only its black

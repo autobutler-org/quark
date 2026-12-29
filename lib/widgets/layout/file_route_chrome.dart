@@ -4,6 +4,7 @@ import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 
 /// The scaffold of a viewer or editor opened at its own file URL (the code,
 /// Markdown, plaintext and 3D model pages): the file name as the title, a
@@ -13,6 +14,9 @@ import 'package:quark/widgets/layout/leave_pop_scope.dart';
 /// Back is [leaveFilePage], and a system back does the same through
 /// [LeavePopScope], so a page with nothing underneath never closes the app
 /// (#2078).
+///
+/// The bar ends with Share ([ShareFileButton]), unless [showsShare] is false
+/// for a page that has it in a menu.
 ///
 /// A false [showBar] leaves the bar out, so [body] fills the screen; the book
 /// reader hides it while the reader reads (#4842).
@@ -29,6 +33,8 @@ class FileRouteChrome extends StatelessWidget {
     this.dirty = false,
     this.actions = const [],
     this.hasDownloadAction = false,
+    this.showsShare = true,
+    this.beforeSharing,
     this.title,
     this.showBar = true,
     this.backStep,
@@ -59,6 +65,12 @@ class FileRouteChrome extends StatelessWidget {
   /// Whether [actions] or [body] already provides a download control.
   final bool hasDownloadAction;
 
+  /// Whether the bar ends with Share.
+  final bool showsShare;
+
+  /// Stores unsaved edits before Share sends the file; false stops it.
+  final Future<bool> Function()? beforeSharing;
+
   /// The page's content.
   final Widget body;
 
@@ -66,6 +78,15 @@ class FileRouteChrome extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = filePath.split('/').last;
     final shown = title ?? name;
+    final actions = [
+      ...this.actions,
+      if (showsShare)
+        ShareFileButton(
+          path: filePath,
+          deviceSerial: deviceSerial,
+          beforeSharing: beforeSharing,
+        ),
+    ];
     if (EmbeddedFilePaneScope.maybeOf(context) != null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -40,6 +40,7 @@ import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_margin_measurer.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_reader_body.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_view_layout.dart';
+import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -902,6 +903,12 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     name: widget.name,
   );
 
+  void _share() => shareOpenFile(
+    context,
+    path: widget.filePath,
+    deviceSerial: widget.serial ?? '',
+  );
+
   void _openWith() => openViewedFileWithSystem(
     context,
     path: widget.filePath,
@@ -1068,6 +1075,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                     final offline = BookOfflineController.instance;
                     return BookReaderMenu(
                       onDownload: _download,
+                      onShare: _share,
                       onOpenWith: kIsWeb ? null : _openWith,
                       onOpenInBrowser: kIsWeb && browserHasPdfViewer
                           ? _openInBrowser
