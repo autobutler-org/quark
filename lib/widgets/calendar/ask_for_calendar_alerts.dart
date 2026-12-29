@@ -19,10 +19,10 @@ Future<void> askForCalendarAlerts(
   if (!alerts.shouldAsk) return;
   final allow = await confirmAction(
     context,
-    title: 'Get alerts on this phone?',
+    title: 'Get alerts on this device?',
     message:
-        'Quark can show an alert on this phone when a calendar reminder is '
-        "due, even when the app is closed. Your phone will ask if that's OK.",
+        'Quark can show an alert on this device when a calendar reminder is '
+        "due, even when the app is closed. Your device will ask if that's OK.",
     confirmLabel: 'Allow alerts',
     cancelLabel: 'Not now',
     keyPrefix: 'calendar_alerts_ask',

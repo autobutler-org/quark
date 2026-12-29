@@ -19,11 +19,11 @@ Future<void> askForChatAlerts(
   if (!alerts.shouldAsk) return;
   final allow = await confirmAction(
     context,
-    title: 'Get chat alerts on this phone?',
+    title: 'Get chat alerts on this device?',
     message:
-        'Quark can show an alert on this phone when a message arrives in '
+        'Quark can show an alert on this device when a message arrives in '
         'another channel. Alerts arrive only while the app is open: a closed '
-        "app gets none. Your phone will ask if that's OK.",
+        "app gets none. Your device will ask if that's OK.",
     confirmLabel: 'Allow alerts',
     cancelLabel: 'Not now',
     keyPrefix: 'chat_alerts_ask',

@@ -65,9 +65,9 @@ class PhoneAlertsPermissionBanner extends StatelessWidget {
                   SizedBox(height: tokens.spacingXs),
                   Text(
                     blocked
-                        ? "Enable notifications for Quark in your phone's "
+                        ? "Enable notifications for Quark in your device's "
                               'settings.'
-                        : 'Needed for phone alerts.',
+                        : 'Needed for alerts on this device.',
                     key: ValueKey(
                       blocked
                           ? 'settings_phone_alerts_blocked'

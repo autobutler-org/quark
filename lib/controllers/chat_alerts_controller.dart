@@ -137,7 +137,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   bool _isSaving = false;
   String? _error;
 
-  /// Whether this device alerts at all: iOS and Android.
+  /// Whether this device alerts at all: iOS, Android and macOS.
   bool get isSupported => _permission?.isSupported ?? _isSupported();
 
   /// Whether the phone lets the app show alerts.
@@ -182,7 +182,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
 
   /// Tracks the signed-in account's chat alert preferences on every platform
   /// (so Do Not Disturb and mutes stay in sync on web and desktop too), and
-  /// starts phone alert delivery on iOS and Android. Safe to call more than
+  /// starts phone alert delivery on iOS, Android and macOS. Safe to call more than
   /// once.
   Future<void> start() async {
     if (!_accountStarted) {

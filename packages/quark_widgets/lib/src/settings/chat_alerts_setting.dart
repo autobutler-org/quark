@@ -50,8 +50,8 @@ class ChatAlertsSetting extends StatelessWidget {
   /// Called with the new value when the switch is flipped. Null disables it.
   final ValueChanged<bool>? onDoNotDisturbChanged;
 
-  /// Whether this device supports phone alerts (iOS and Android). When false
-  /// (web and desktop), phone-only notes and permission prompts stay hidden
+  /// Whether this device supports phone alerts (iOS, Android and macOS). When false
+  /// (web, Linux and Windows), phone-only notes and permission prompts stay hidden
   /// while the account-wide Do Not Disturb switch remains available.
   final bool showPhoneAlerts;
 
@@ -86,14 +86,14 @@ class ChatAlertsSetting extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.only(top: tokens.spacingSm),
                 child: const Text(
-                  "Allow notifications for Quark in your phone's settings.",
+                  "Allow notifications for Quark in your device's settings.",
                   key: ValueKey('settings_chat_alerts_blocked'),
                 ),
               )
             else if (onAllow != null)
               SettingsRow(
                 key: const ValueKey('settings_chat_alerts_allow'),
-                title: const Text('Allow alerts on this phone'),
+                title: const Text('Allow alerts on this device'),
                 onTap: onAllow,
               ),
           ],

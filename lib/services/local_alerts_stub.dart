@@ -20,3 +20,6 @@ Future<void> localAlertsShowNotification(LocalAlert alert) async {}
 
 /// See `LocalAlerts.cancel`.
 Future<void> localAlertsCancel(int id) async {}
+
+/// See `LocalAlerts.listenForTaps`.
+Future<void> localAlertsListenForTaps(void Function(Uri link) onTap) async {}

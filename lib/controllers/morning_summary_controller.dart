@@ -47,7 +47,7 @@ typedef SaveMorningSummaryFn =
 /// the account's settings with each plan. All-day ones come first. A day with
 /// none of them gets no alert. Signing out cancels every one.
 ///
-/// Off until turned on, and only on iOS and Android ([isSupported]).
+/// Off until turned on, and only on iOS, Android and macOS ([isSupported]).
 /// Turning it on asks the phone's permission; a refusal leaves it off and
 /// sets [alertsBlocked], which Settings words.
 class MorningSummaryController extends ChangeNotifier
@@ -126,7 +126,7 @@ class MorningSummaryController extends ChangeNotifier
   Future<void>? _planning;
   bool _planAgain = false;
 
-  /// Whether this platform can show the summary: iOS and Android.
+  /// Whether this platform can show the summary: iOS, Android and macOS.
   bool get isSupported => _permission?.isSupported ?? _isSupported();
 
   /// Whether [start] has been called on a supported platform.
@@ -178,7 +178,7 @@ class MorningSummaryController extends ChangeNotifier
   }
 
   /// Plans now and again whenever the session, the calendar or the app's
-  /// place on screen changes. Does nothing off iOS and Android.
+  /// place on screen changes. Does nothing off iOS, Android and macOS.
   void start() {
     if (_started || !isSupported) return;
     _started = true;

@@ -50,13 +50,14 @@ class LocalAlert {
 
 /// The phone's own alerts (#4852), scheduled or shown at once: `LocalAlertsChannel.kt` on
 /// Android (AlarmManager, kept across a restart) and `LocalAlerts` in
-/// `AppDelegate.swift` on iOS (UNUserNotificationCenter). No cloud service is
+/// `AppDelegate.swift` on iOS (UNUserNotificationCenter), as
+/// `LocalAlertsChannel.swift` does on macOS (#5901). No cloud service is
 /// involved, so an alert knows only what the app knew when it scheduled it.
 ///
-/// Web and desktop schedule nothing: [isSupported] is false and every call
+/// Web, Linux and Windows schedule nothing: [isSupported] is false and every call
 /// does nothing.
 abstract final class LocalAlerts {
-  /// Whether this platform can schedule alerts: iOS and Android.
+  /// Whether this platform can schedule alerts: iOS, Android and macOS.
   static bool get isSupported => localAlertsSupported();
 
   /// Whether the phone lets the app show alerts now, without asking.
@@ -81,4 +82,10 @@ abstract final class LocalAlerts {
 
   /// Cancels the alert [id], if one is scheduled.
   static Future<void> cancel(int id) => localAlertsCancel(id);
+
+  /// Calls [onTap] with the link of each alert clicked on macOS from now on,
+  /// and of the one that started the app. A phone opens the link itself, so
+  /// there this does nothing.
+  static Future<void> listenForTaps(void Function(Uri link) onTap) =>
+      localAlertsListenForTaps(onTap);
 }

@@ -5,6 +5,7 @@ class MainFlutterWindow: NSWindow {
   private let project = FlutterDartProject()
   private var flutterViewController: FlutterViewController?
   private var computerBackup: ComputerBackupChannel?
+  private var localAlerts: LocalAlertsChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController(project: project)
@@ -16,6 +17,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     computerBackup = ComputerBackupChannel(
       messenger: flutterViewController.engine.binaryMessenger, window: self)
+    localAlerts = LocalAlertsChannel(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

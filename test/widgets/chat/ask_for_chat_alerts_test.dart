@@ -55,7 +55,7 @@ void main() {
 
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('Get chat alerts on this phone?'), findsNothing);
+    expect(find.text('Get chat alerts on this device?'), findsNothing);
   });
 
   testWidgets('asks nothing when the phone already allows alerts', (
@@ -63,6 +63,6 @@ void main() {
   ) async {
     fake.allowed = true;
     await open(tester);
-    expect(find.text('Get chat alerts on this phone?'), findsNothing);
+    expect(find.text('Get chat alerts on this device?'), findsNothing);
   });
 }

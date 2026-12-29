@@ -151,7 +151,7 @@ class CalendarAlertsController extends ChangeNotifier {
   Future<void>? _syncing;
   bool _syncAgain = false;
 
-  /// Whether this device alerts at all: iOS and Android.
+  /// Whether this device alerts at all: iOS, Android and macOS.
   bool get isSupported => _permission?.isSupported ?? _isSupported();
 
   /// Whether calendar alerts are on for this device. On until turned off.
@@ -192,7 +192,7 @@ class CalendarAlertsController extends ChangeNotifier {
 
   /// Reads what this phone keeps and whether it allows alerts, subscribes to
   /// the events stream, the session and the app's lifecycle, and syncs. Does
-  /// nothing off iOS and Android. Safe to call more than once.
+  /// nothing off iOS, Android and macOS. Safe to call more than once.
   Future<void> start() async {
     if (_started || !isSupported) return;
     _started = true;
