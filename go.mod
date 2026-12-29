@@ -81,7 +81,7 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.67.0 // indirect
-	github.com/rcarmo/go-264 v0.0.0-20261219203137-9456755012ae // indirect
+	github.com/rcarmo/go-264 v0.0.0-20260918175710-241fd4164612 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/sorairolake/lzip-go v0.3.8 // indirect
