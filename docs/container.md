@@ -384,8 +384,9 @@ the pod name through the Kubernetes downward API. It names the instance's scratc
 the instance that ran it. Two running instances must never share one: the second
 refuses to start. Left unset, each start picks a random id.
 
-Run **one Quark instance per container or host** so port bindings and `GOMEMLIMIT` (60% of container/host
-memory) do not conflict.
+Run **one Quark instance per container or host** so port bindings and the Go memory limit do not
+conflict. That limit is 60% of the container's memory limit (`--memory`), or of the host's RAM when that is
+smaller or the container has no limit. Set `GOMEMLIMIT` to choose it yourself.
 
 In multi-instance mode:
 
