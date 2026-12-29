@@ -386,12 +386,13 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		})
 	})
 
-	// Deliver zero-knowledge iOS APNs wake pings on new chat messages (#5523).
-	// Sends zero outbound traffic when no iOS device has registered a token.
+	// Deliver zero-knowledge APNs wake pings on new chat messages (#5523).
+	// Sends zero outbound traffic when no iPhone or Mac has registered a token.
 	if pushDispatcher := push.NewDispatcher(push.DispatcherConfig{
 		Database: deps.Database,
 		EventBus: deps.EventBus,
 		RelayURL: deps.PushRelayURL,
+		OpenApps: deps.OpenApps,
 	}); pushDispatcher != nil {
 		rt.goLoop(func() { pushDispatcher.Run(ctx) })
 	}

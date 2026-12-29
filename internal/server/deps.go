@@ -68,9 +68,11 @@ type Deps struct {
 	// Certificate returns the certificate the server serves, set by
 	// StartServer; nil for plain HTTP. A connect code carries its fingerprint
 	// (#2345).
-	Certificate            func(*tls.ClientHelloInfo) (*tls.Certificate, error)
-	ChatRateLimiter        *ratelimitutil.Limiter
-	ChatPresence           *chat.PresenceTracker
+	Certificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	ChatRateLimiter *ratelimitutil.Limiter
+	ChatPresence    *chat.PresenceTracker
+	// OpenApps knows which push devices have the app open (#5901).
+	OpenApps               *push.OpenApps
 	Database               *db.DatabaseSqlc
 	Doctor                 *doctorutil.Cache
 	DownloadTokens         *downloadutil.TokenStore
@@ -289,6 +291,7 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 		Database: database,
 	})
 	deps.EventBus = eventbus.New()
+	deps.OpenApps = push.NewOpenApps()
 	deps.FeedSync = feeds.NewSyncEngine(feeds.DefaultSyncConfig(database, deps.EventBus))
 	deps.JobQueue = jobutil.NewQueue(jobutil.NewQueueParams{
 		Database: database,

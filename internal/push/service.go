@@ -29,12 +29,13 @@ import (
 
 const (
 	// DefaultRelayURL is the default stateless zero-knowledge APNs wake relay.
-	// Quark never contacts it unless at least one iOS device has registered a token.
+	// Quark never contacts it unless at least one Apple device has registered a token.
 	DefaultRelayURL = "https://quark.push.autobutler.org"
 
-	// PlatformIOS is the only remote-push platform Quark supports; Android stays
-	// Google-free (#1602).
-	PlatformIOS = "ios"
+	// PlatformIOS and PlatformMacOS are the remote-push platforms Quark supports,
+	// both through APNs under one bundle ID; Android stays Google-free (#1602).
+	PlatformIOS   = "ios"
+	PlatformMacOS = "macos"
 
 	maxDeviceIDLen = 128
 	minTokenHexLen = 64
@@ -45,8 +46,8 @@ const (
 var (
 	// ErrInvalidDeviceID reports a missing or malformed device identifier.
 	ErrInvalidDeviceID error = serverutil.NewHttpError(http.StatusBadRequest, "deviceId must be 1 to 128 printable characters with no whitespace")
-	// ErrUnsupportedPlatform reports a push platform other than ios.
-	ErrUnsupportedPlatform error = serverutil.NewHttpError(http.StatusBadRequest, "platform must be ios")
+	// ErrUnsupportedPlatform reports a push platform other than ios or macos.
+	ErrUnsupportedPlatform error = serverutil.NewHttpError(http.StatusBadRequest, "platform must be ios or macos")
 	// ErrInvalidToken reports a device push token that is not valid hex.
 	ErrInvalidToken error = serverutil.NewHttpError(http.StatusBadRequest, "token must be 64 to 256 hex characters")
 	// ErrInvalidWakeToken reports a missing, unknown, or revoked wake secret.
@@ -71,7 +72,7 @@ func ResolveRelayURL(raw string) string {
 // RegisterTokenInput is the request payload for PUT /api/v1/push/tokens.
 type RegisterTokenInput struct {
 	DeviceID string `json:"deviceId"`
-	Platform string `json:"platform" enum:"ios"`
+	Platform string `json:"platform" enum:"ios,macos"`
 	Token    string `json:"token"`
 	Sandbox  bool   `json:"sandbox,omitempty"`
 }
@@ -90,7 +91,7 @@ type StatusResult struct {
 	RegisteredDevices int64 `json:"registeredDevices"`
 }
 
-// WakeSummaryResult is returned by GET /api/v1/push/wake-summary to an iOS
+// WakeSummaryResult is returned by GET /api/v1/push/wake-summary to a
 // NotificationServiceExtension waking on an empty APNs ping. It carries only
 // display labels (channel or direct-message names) and never message ciphertext.
 type WakeSummaryResult struct {
@@ -113,7 +114,7 @@ func RegisterToken(ctx context.Context, database *db.DatabaseSqlc, userID int64,
 		return RegisterTokenResult{}, err
 	}
 	platform := strings.ToLower(strings.TrimSpace(input.Platform))
-	if platform != PlatformIOS {
+	if platform != PlatformIOS && platform != PlatformMacOS {
 		return RegisterTokenResult{}, ErrUnsupportedPlatform
 	}
 	token, err := normalizeHexToken(input.Token)

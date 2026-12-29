@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/push"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -25,6 +26,9 @@ type EventsDeps struct {
 	// Presence counts each account's live sockets for chat presence
 	// (#4636). Nil counts nothing.
 	Presence *chat.PresenceTracker
+	// OpenApps counts the live sockets of each push device, so a Mac with the
+	// app open is not also sent a push (#5901). Nil counts nothing.
+	OpenApps *push.OpenApps
 	// Shutdown is closed when the server begins graceful shutdown (#2970).
 	// Open event sockets close with websocket.StatusServiceRestart (1012) so
 	// clients reconnect immediately. Nil disables shutdown notifications.
@@ -72,9 +76,12 @@ func (r *eventsRouter) reload(ctx context.Context, access accessutil.Access, seq
 
 var eventsRouteOps = map[string]serverutil.OperationSpec{
 	"GET /events": {
-		Summary:        "Stream real-time file/device events",
-		Description:    "Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A live connection makes its account online in chat (GET /chat/presence). A connection closes once its account is turned off, deleted, promoted or demoted.",
-		Tags:           []string{"events"},
+		Summary:     "Stream real-time file/device events",
+		Description: "Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A live connection makes its account online in chat (GET /chat/presence). A connection closes once its account is turned off, deleted, promoted or demoted.",
+		Tags:        []string{"events"},
+		Params: []serverutil.ParamSpec{
+			{Name: "pushDevice", In: "query", Description: "The deviceId this app registered with PUT /push/tokens. A Mac connected under one shows its own chat alerts, and is sent no push."},
+		},
 		ResponseStatus: 101,
 		ResponseDesc:   "Switching Protocols",
 		Response:       "",
@@ -130,6 +137,7 @@ func (r *eventsRouter) streamEvents(c *gin.Context) {
 	defer func() { _ = conn.CloseNow() }()
 	// A live socket is what makes its account online in chat (#4636).
 	defer r.deps.Presence.Connect(access.Principal().UserID)()
+	defer r.deps.OpenApps.Connect(access.Principal().UserID, c.Query("pushDevice"))()
 
 	ctx := conn.CloseRead(c.Request.Context())
 	for {

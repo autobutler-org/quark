@@ -252,6 +252,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Database:    deps.Database,
 			EventBus:    deps.EventBus,
 			Presence:    deps.ChatPresence,
+			OpenApps:    deps.OpenApps,
 			Shutdown:    deps.Shutdown,
 			Storage:     deps.StorageService,
 		}),

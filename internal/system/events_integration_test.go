@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/push"
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -106,6 +107,35 @@ func TestStreamEvents_CountsPresence(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	waitOnline(false)
+}
+
+// TestStreamEvents_CountsOpenApps knows a push device's app is open for as long
+// as the socket naming it is (#5901).
+func TestStreamEvents_CountsOpenApps(t *testing.T) {
+	const userID = 7
+	openApps := push.NewOpenApps()
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal {
+			return accessutil.Principal{UserID: userID, IsAdmin: true}
+		}),
+		testkit.WithRouter(system.NewEventsRouter(system.EventsDeps{EventBus: eventbus.New(), OpenApps: openApps})),
+	)
+	srv := testkit.NewServer(t, engine)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, wsURL(srv, "/api/v1/events?pushDevice=mac-1"), &websocket.DialOptions{})
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	testkit.Eventually(t, 3*time.Second, func() bool { return openApps.Has(userID, "mac-1") })
+	if openApps.Has(userID, "mac-2") || openApps.Has(userID+1, "mac-1") {
+		t.Error("another device or account counts as open")
+	}
+	if err := conn.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	testkit.Eventually(t, 3*time.Second, func() bool { return !openApps.Has(userID, "mac-1") })
 }
 
 // TestStreamEvents_ClosesWithServiceRestartOnShutdown verifies that closing
