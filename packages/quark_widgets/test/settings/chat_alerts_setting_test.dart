@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -26,7 +27,6 @@ void main() {
       size: size,
     );
 
-    expect(find.textContaining('Only while Quark is open'), findsOneWidget);
     expect(find.textContaining('channel name only'), findsOneWidget);
     expect(find.byKey(_allow), findsNothing);
     expect(find.byKey(_blocked), findsNothing);
@@ -37,6 +37,25 @@ void main() {
     expect(changes, [true]);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'says what a closed app gets on this phone',
+    (tester) async {
+      await pumpAt(tester, const ChatAlertsSetting(doNotDisturb: false));
+
+      expect(
+        find.textContaining(switch (defaultTargetPlatform) {
+          TargetPlatform.iOS => 'Arrive even when Quark is closed',
+          _ => 'Can be late while Quark is closed',
+        }),
+        findsOneWidget,
+      );
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
 
   testWidgets('offers to ask the phone', (tester) async {
     var asks = 0;

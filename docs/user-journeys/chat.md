@@ -1695,30 +1695,40 @@ Android phone that has not yet allowed Quark to show alerts.
 4. With `family` on screen, as `dave`, send another message there.
 5. As `carol`, open the `family` header's settings and choose **Muted** under **Alerts**, then open Files. As
    `dave`, send a message in `family` and one in `garden`.
-6. As `carol`, turn on **Settings > General > Chat alerts > Do Not Disturb**. As `dave`, send a message in `garden`.
+6. As `carol`, turn on **Settings > Notifications > Chat alerts > Do Not Disturb**. As `dave`, send a message in
+   `garden`.
 7. Turn **Do Not Disturb** off. In the `family` header's settings choose **Mentions only**, then open Files. As
    `dave`, send `Dinner at 7` in `family`, then `@carol are you in?`.
 8. Close the app fully. As `dave`, send a message in `garden`.
 
 **Expected result:**
 
-- In step 1 the question says that alerts arrive only while the app is open and that a closed app gets none.
+- In step 1 the question on an iPhone says that alerts arrive even when the app is closed. On Android it says they can
+  be 15 minutes late or more while the app is closed, and to turn on **Instant chat alerts** in Settings to get them
+  right away.
 - In step 2 the phone shows **New message** with `#family` under it. `Dinner at 7` is nowhere in the alert.
 - In step 3 the app opens on `family`.
 - In step 4 there is no alert: the channel is on screen.
 - In step 5 the menu lists **All messages**, **Mentions only** and **Muted** under **Alerts**, with the one in force
   ticked. Only `garden` alerts. `family` still counts its unread
   message in the channel list, but lights no dot on **Chat** in the drawer; `garden`'s message does.
-- In step 6 there is no alert, and the settings section says in plain words that alerts arrive only while the app is
-  open.
+- In step 6 there is no alert. The settings section says that alerts arrive even when Quark is closed on an iPhone, and
+  that they can be late while it is closed on Android.
 - In step 7 only the second message alerts: **You were mentioned** with `#family` under it, and none of its text.
-- In step 8 there is no alert, then or when the app opens again. The unread count shows the message.
+- In step 8 an iPhone alerts within moments. It shows **New message** with `#garden`, or **Quark** with **New
+  activity** when it can't reach the Quark. Android alerts at its next background check, which can take 15 minutes or
+  more, or right away with **Instant chat alerts** on.
 
 **Notes:**
 
-- The alert comes from the app itself, off the events socket it already holds open. Nothing goes through Google,
-  Apple or a relay. A phone soon pauses an app in the background, iOS within seconds, and a paused app gets no
-  alerts either.
+- While the app is open, the alert comes from the app itself, off the events socket it already holds open. A phone soon
+  pauses an app in the background, iOS within seconds, and a paused app is alerted the way a closed one is.
+- A closed iPhone app is woken by a push through the relay and Apple, which carries no message, sender, channel or Quark
+  address (#5526). The phone then asks the Quark for the channel's name. The phone registers for that push as soon as
+  notifications are allowed, in the app or in iOS Settings.
+- On Android nothing goes through Google or a relay. The phone checks for unread messages in the background, at most
+  every 15 minutes (#5524). **Settings > Notifications > Instant chat alerts** keeps the connection open instead, behind
+  a quiet status icon (#5525).
 - A direct message's alert names the other people in place of a channel. It offers only **All messages** and
   **Muted**.
 - At **Mentions only** the phone opens each new message itself to look for the mention, and the Quark is not told what

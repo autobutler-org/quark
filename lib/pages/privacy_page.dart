@@ -166,7 +166,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                       ),
                       SizedBox(height: tokens.spacingXs),
                       Text(
-                        'Last updated: December 26, 2026',
+                        'Last updated: December 29, 2026',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: tokens.mutedForeground,
                         ),
@@ -321,9 +321,9 @@ class _PrivacyPageState extends State<PrivacyPage> {
                               platforms: 'Android',
                               purpose:
                                   'Shows progress during long background phone '
-                                  'backups, shows chat alerts while the app is '
-                                  'open (they name the channel, never the '
-                                  'message, and pass through no push service), '
+                                  'backups, shows chat alerts whether the app is '
+                                  'open or closed (they name the channel, never '
+                                  'the message, and pass through no push service), '
                                   'delivers scheduled calendar alerts and '
                                   'morning summaries on time, reminds you when '
                                   'your phone has not backed up in 7 days '

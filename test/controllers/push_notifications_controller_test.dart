@@ -1,18 +1,20 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/push_notifications_controller.dart';
 import 'package:quark/services/push_channel.dart';
 import 'package:quark/services/push_service.dart';
 
 class _FakePushBridge implements PushBridge {
   Future<void> Function(String token, bool sandbox)? onToken;
+  bool available = true;
   int registerCalls = 0;
   int clearCalls = 0;
   final List<({String baseUrl, String wakeToken, String? pin})> savedContexts =
       [];
 
   @override
-  bool get isAvailable => true;
+  bool get isAvailable => available;
 
   @override
   void listen({
@@ -45,7 +47,29 @@ class _FakePushBridge implements PushBridge {
   }
 }
 
+/// The phone's notification permission, answering [areAllowed] and running
+/// [ask] when the app asks for it.
+LocalAlertsPermissionController _permission({
+  required bool Function() areAllowed,
+  void Function()? ask,
+}) {
+  final permission = LocalAlertsPermissionController(
+    isSupported: () => true,
+    areAllowed: () async => areAllowed(),
+    askPermission: () async {
+      ask?.call();
+      return areAllowed();
+    },
+    loadAsked: () async => false,
+    saveAsked: () async {},
+  );
+  addTearDown(permission.dispose);
+  return permission;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test(
     'registers APNs token with Quark and stores isolated wake context',
     () async {
@@ -61,7 +85,7 @@ void main() {
         activeHost: () => host,
         resolvedBaseUrl: () => 'https://quark.local',
         pinnedCertFor: (_) => 'deadbeef',
-        areAllowed: () async => true,
+        permission: _permission(areAllowed: () => true),
         loadOrCreateDeviceId: () async => 'ios-device-1',
         registerToken:
             ({required deviceId, required token, sandbox = false}) async {
@@ -116,7 +140,7 @@ void main() {
         activeHost: () => host,
         resolvedBaseUrl: () => 'http://127.0.0.1:41234',
         pinnedCertFor: (url) => url == 'https://home.local' ? 'home-pin' : null,
-        areAllowed: () async => true,
+        permission: _permission(areAllowed: () => true),
         loadOrCreateDeviceId: () async => 'ios-device-2',
         registerToken:
             ({required deviceId, required token, sandbox = false}) async =>
@@ -146,4 +170,104 @@ void main() {
       controller.dispose();
     },
   );
+
+  group('when notifications become allowed after launch', () {
+    late bool allowed;
+    late _FakePushBridge bridge;
+    late LocalAlertsPermissionController permission;
+    late PushNotificationsController controller;
+
+    setUp(() {
+      allowed = false;
+      bridge = _FakePushBridge();
+      permission = _permission(
+        areAllowed: () => allowed,
+        ask: () => allowed = true,
+      );
+      final session = ValueNotifier<String?>('session-tok');
+      final host = ValueNotifier<String?>('https://quark.local');
+      controller = PushNotificationsController(
+        bridge: bridge,
+        session: () => session,
+        activeHost: () => host,
+        resolvedBaseUrl: () => 'https://quark.local',
+        pinnedCertFor: (_) => null,
+        permission: permission,
+        loadOrCreateDeviceId: () async => 'ios-device-3',
+        registerToken:
+            ({required deviceId, required token, sandbox = false}) async =>
+                PushRegistration(
+                  deviceId: deviceId,
+                  platform: 'ios',
+                  wakeToken: 'wake',
+                ),
+        unregisterToken: (_) async {},
+      );
+      addTearDown(controller.dispose);
+    });
+
+    Future<void> leaveAndReturn() async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+          state,
+        );
+      }
+      await pumpEventQueue();
+    }
+
+    test('registers once for a grant given in the app', () async {
+      await controller.start();
+      expect(bridge.registerCalls, 0);
+
+      await permission.requestPermission();
+      await leaveAndReturn();
+      await permission.requestPermission();
+      await pumpEventQueue();
+
+      expect(bridge.registerCalls, 1);
+    });
+
+    test('registers on return from iOS Settings', () async {
+      await controller.start();
+      await leaveAndReturn();
+      expect(bridge.registerCalls, 0);
+
+      allowed = true;
+      await leaveAndReturn();
+
+      expect(bridge.registerCalls, 1);
+    });
+
+    test('registers once at launch when already allowed', () async {
+      allowed = true;
+      await Future.wait([permission.start(), controller.start()]);
+      await pumpEventQueue();
+
+      expect(bridge.registerCalls, 1);
+    });
+
+    test('does nothing off iOS or once disposed', () async {
+      bridge.available = false;
+      await controller.start();
+      await permission.requestPermission();
+      await pumpEventQueue();
+      expect(bridge.registerCalls, 0);
+
+      allowed = false;
+      await permission.refresh();
+      bridge.available = true;
+      await controller.start();
+      controller.dispose();
+      await permission.requestPermission();
+      await pumpEventQueue();
+      expect(bridge.registerCalls, 0);
+    });
+  });
 }

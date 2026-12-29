@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../layout/quark_section.dart';
@@ -6,8 +7,8 @@ import 'settings_row.dart';
 
 /// The Settings section for **Chat alerts** (#2427, #5469): the account's
 /// **Do Not Disturb** switch on every platform, plus on mobile
-/// ([showPhoneAlerts]) the note saying phone alerts arrive only while Quark is
-/// open and optional phone-permission status rows.
+/// ([showPhoneAlerts]) the note saying what phone alerts show and whether they
+/// arrive while Quark is closed, and optional phone-permission status rows.
 ///
 /// The value is the caller's, [doNotDisturb] in and [onDoNotDisturbChanged]
 /// out. A null [onDoNotDisturbChanged] disables the switch. With [onAllow]
@@ -41,8 +42,11 @@ class ChatAlertsSetting extends StatelessWidget {
     super.key,
   });
 
-  /// What the section says chat alerts are.
-  static const note = 'Only while Quark is open; shows channel name only.';
+  /// What the section says chat alerts are. A push wakes a closed app on iOS;
+  /// Android checks now and then.
+  static String get note => defaultTargetPlatform == TargetPlatform.iOS
+      ? 'Arrive even when Quark is closed; show channel name only.'
+      : 'Can be late while Quark is closed; show channel name only.';
 
   /// Whether every chat alert is stopped.
   final bool doNotDisturb;
