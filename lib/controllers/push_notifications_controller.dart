@@ -2,20 +2,26 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/push_channel.dart';
 import 'package:quark/services/push_service.dart';
 import 'package:quark/utils/emulator_loopback.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Manages iOS zero-knowledge APNs wake registration (#5526).
+/// Manages zero-knowledge APNs wake registration on iOS (#5526) and macOS
+/// (#5901).
 ///
-/// Registers this iOS install's APNs device token with the signed-in Quark
+/// Registers this install's APNs device token with the signed-in Quark
 /// (`PUT /api/v1/push/tokens`), stores the returned narrow `wakeToken` (along
 /// with the Quark's direct URL and optional TLS certificate SHA-256 pin) in the
 /// push-isolated Keychain group for `NotificationServiceExtension`, and
 /// unregisters + wipes the wake context immediately on sign-out.
+///
+/// A Mac also names itself on the events socket, so the Quark sends it no push
+/// while the app is open and showing its own alerts.
 class PushNotificationsController {
   /// Creates a controller talking to real services unless overridden.
   PushNotificationsController({
@@ -25,6 +31,8 @@ class PushNotificationsController {
     String? Function() resolvedBaseUrl = _defaultResolvedBaseUrl,
     String? Function(String url) pinnedCertFor = _defaultPinnedCertFor,
     Future<bool> Function() areAllowed = LocalAlerts.areAllowed,
+    Listenable Function() permission = _appPermission,
+    void Function(String deviceId) nameSocket = _nameAppSocket,
     Future<PushRegistration> Function({
           required String deviceId,
           required String token,
@@ -41,6 +49,8 @@ class PushNotificationsController {
        _resolvedBaseUrl = resolvedBaseUrl,
        _pinnedCertFor = pinnedCertFor,
        _areAllowed = areAllowed,
+       _permission = permission,
+       _nameSocket = nameSocket,
        _registerToken = registerToken,
        _unregisterToken = unregisterToken,
        _loadOrCreateDeviceId =
@@ -58,6 +68,8 @@ class PushNotificationsController {
   final String? Function() _resolvedBaseUrl;
   final String? Function(String url) _pinnedCertFor;
   final Future<bool> Function() _areAllowed;
+  final Listenable Function() _permission;
+  final void Function(String deviceId) _nameSocket;
   final Future<PushRegistration> Function({
     required String deviceId,
     required String token,
@@ -69,31 +81,33 @@ class PushNotificationsController {
 
   ValueListenable<String?>? _sessionToken;
   ValueListenable<String?>? _host;
+  Listenable? _permissionChanges;
   bool _started = false;
   String? _deviceId;
   String? _lastToken;
   bool _lastSandbox = false;
   bool _registered = false;
 
-  /// True on iOS only.
-  bool get isSupported => _bridge.isAvailable;
-
-  /// Starts listening for APNs tokens and session/host transitions. Safe to
-  /// call more than once; no-op off iOS.
+  /// Starts listening for APNs tokens and session, host and permission
+  /// changes. Safe to call more than once; no-op where [PushBridge.isAvailable]
+  /// says no.
   Future<void> start() async {
-    if (_started || !isSupported) return;
+    if (_started) return;
     _started = true;
-    _deviceId = await _loadOrCreateDeviceId();
+    if (!await _bridge.isAvailable()) return;
+    final id = _deviceId = await _loadOrCreateDeviceId();
+    if (defaultTargetPlatform == TargetPlatform.macOS) _nameSocket(id);
     _bridge.listen(onToken: _onApnsToken);
     _sessionToken = _session()..addListener(_onSessionOrHostChanged);
     _host = _activeHost()..addListener(_onSessionOrHostChanged);
+    _permissionChanges = _permission()..addListener(_onPermissionChanged);
     await _syncRegistration();
   }
 
   /// Explicitly unregisters this device from the active Quark and clears the
   /// wake context before session credentials are wiped on sign-out.
   Future<void> unregisterCurrentDevice() async {
-    if (!isSupported) return;
+    if (!await _bridge.isAvailable()) return;
     final id = _deviceId ?? await _loadOrCreateDeviceId();
     _deviceId = id;
     if (_registered && (_sessionToken ?? _session()).value != null) {
@@ -111,6 +125,12 @@ class PushNotificationsController {
 
   void _onSessionOrHostChanged() {
     unawaited(_syncRegistration());
+  }
+
+  /// Alerts allowed after the app opened work from then on, rather than from
+  /// the next time it opens.
+  void _onPermissionChanged() {
+    if (!_registered) unawaited(_syncRegistration());
   }
 
   Future<void> _syncRegistration() async {
@@ -163,7 +183,7 @@ class PushNotificationsController {
     }
   }
 
-  /// Picks a direct URL reachable from the out-of-process iOS extension.
+  /// Picks a direct URL reachable from the out-of-process extension.
   /// Loopback Tailnet proxy URLs live inside the main app process and are
   /// unreachable when the app is closed, so fall back to the saved home URL.
   String? _extensionReachableBaseUrl() {
@@ -188,6 +208,7 @@ class PushNotificationsController {
   void dispose() {
     _sessionToken?.removeListener(_onSessionOrHostChanged);
     _host?.removeListener(_onSessionOrHostChanged);
+    _permissionChanges?.removeListener(_onPermissionChanged);
   }
 
   static Future<String> _defaultLoadOrCreateDeviceId() async {
@@ -202,6 +223,12 @@ class PushNotificationsController {
     await prefs.setString(_deviceIdPrefKey, generated);
     return generated;
   }
+
+  static Listenable _appPermission() =>
+      LocalAlertsPermissionController.instance;
+
+  static void _nameAppSocket(String deviceId) =>
+      EventsService.instance.pushDevice = deviceId;
 
   static ValueListenable<String?> _appSession() =>
       AppSettings.instance.sessionTokenNotifier;

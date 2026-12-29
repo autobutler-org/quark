@@ -273,7 +273,8 @@ Future<void> _startServices() async {
   // Opt-in zero-Google Android foreground service for instant chat alerts
   // (#5525). Does nothing off Android.
   unawaited(InstantChatServiceController.instance.start());
-  // Zero-knowledge iOS APNs wake registration (#5526). Does nothing off iOS.
+  // Zero-knowledge APNs wake registration for iPhones (#5526) and the App
+  // Store's Mac app (#5901). Does nothing anywhere else.
   unawaited(PushNotificationsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();

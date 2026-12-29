@@ -79,6 +79,7 @@ expect 1 'APP_STORE_CONNECT_KEY_ID is not set' 'Developer ID without the API key
 app="${WORK_DIR}/quark.app"
 mkdir -p "${app}/Contents/Frameworks/Outer.framework/Versions/A/Frameworks/inner.framework"
 touch "${app}/Contents/Frameworks/plain.dylib"
+mkdir -p "${app}/Contents/PlugIns/NotificationServiceExtension.appex"
 touch "${app}/Contents/private.plist"
 chmod 600 "${app}/Contents/private.plist"
 dmg="${WORK_DIR}/quark.dmg"
@@ -101,6 +102,7 @@ order="$(grep '^codesign.*--sign AAAA' "${CALLS}" | sed -E 's|.*/||' | tr '\n' '
 assert "nested code is signed before what holds it (${order})" \
     grep -Eq 'inner\.framework .*Outer\.framework .*quark\.app quark\.dmg $' <<<"${order}"
 assert 'every file in the app is readable by every user' not grep -q '^unreadable .*private.plist' "${CALLS}"
+assert 'the image leaves out the notification extension' not grep -q 'appex' "${CALLS}"
 assert 'plain libraries are signed too' grep -q 'plain.dylib' <<<"${order}"
 
 expect 0 "${dmg}" 'an unsigned image needs no identity' env NOTARY_STATUS=Invalid "${PACKAGE}" dmg --unsigned "${app}" "${dmg}"

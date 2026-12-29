@@ -6,6 +6,7 @@ class MainFlutterWindow: NSWindow {
   private var flutterViewController: FlutterViewController?
   private var computerBackup: ComputerBackupChannel?
   private var localAlerts: LocalAlertsChannel?
+  private(set) var push: PushChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController(project: project)
@@ -18,6 +19,7 @@ class MainFlutterWindow: NSWindow {
     computerBackup = ComputerBackupChannel(
       messenger: flutterViewController.engine.binaryMessenger, window: self)
     localAlerts = LocalAlertsChannel(messenger: flutterViewController.engine.binaryMessenger)
+    push = PushChannel(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

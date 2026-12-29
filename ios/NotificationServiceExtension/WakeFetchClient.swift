@@ -4,7 +4,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Context written by `Runner`'s `PushBridge` to the isolated
+/// Context written by the app (`PushBridge` on iOS, `PushChannel` on macOS) to the isolated
 /// `org.autobutler.quark.push` Keychain access group (#5526).
 /// Contains only the Quark URL, optional pinned leaf-certificate SHA-256 hex,
 /// and narrow read-only `wakeToken` accepted solely by
@@ -83,7 +83,7 @@ final class WakeFetchClient: NSObject, URLSessionDelegate {
     task.resume()
   }
 
-  /// Cancels any in-flight request when iOS reclaims extension execution time.
+  /// Cancels any in-flight request when the system reclaims extension execution time.
   func cancel() {
     activeTask?.cancel()
     activeTask = nil
@@ -98,6 +98,8 @@ final class WakeFetchClient: NSObject, URLSessionDelegate {
       kSecAttrAccount as String: Self.keychainAccount,
       kSecReturnData as String: true,
       kSecMatchLimit as String: kSecMatchLimitOne,
+      // Access groups exist only in this keychain on a Mac. iOS has no other.
+      kSecUseDataProtectionKeychain as String: true,
     ]
     if let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
       !prefix.isEmpty,

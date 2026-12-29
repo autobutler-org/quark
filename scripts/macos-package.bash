@@ -3,6 +3,10 @@
 
 # Signs a built macOS app and packages it for the Mac App Store (.pkg) or for testers
 # (a notarized .dmg). Both sign a copy, so one build serves both.
+#
+# Only the .pkg can be woken by a push (#5901), and only with the notification extension's
+# profile: macOS refuses to run code that claims push or a keychain group without one. Any
+# other package leaves the extension out, and the app sees it is not signed for push.
 
 set -euo pipefail
 
@@ -21,6 +25,10 @@ Usage: scripts/macos-package.bash pkg APP OUT
 Environment:
   MACOS_PROVISIONING_PROFILE   the Mac App Store profile, for pkg. Default:
                                ~/.config/quark/macos-app-store.provisionprofile
+  MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE
+                               the notification extension's Mac App Store profile, for pkg.
+                               Without one, Quark shows no chat alerts while it is closed.
+                               Default: ~/.config/quark/macos-notification-service-app-store.provisionprofile
   APP_STORE_CONNECT_KEY_ID     the API key that notarizes, for dmg. Its .p8 is read from
   APP_STORE_CONNECT_ISSUER_ID  ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
 
@@ -41,6 +49,10 @@ TEAM_ID="4NK7MWUA57"
 APP_ID="${TEAM_ID}.org.autobutler.quark"
 ENTITLEMENTS="${REPO_ROOT}/macos/Runner/Release.entitlements"
 PROFILE="${MACOS_PROVISIONING_PROFILE:-${HOME}/.config/quark/macos-app-store.provisionprofile}"
+EXTENSION_ID="${APP_ID}.NotificationServiceExtension"
+EXTENSION_ENTITLEMENTS="${REPO_ROOT}/macos/NotificationServiceExtension/NotificationServiceExtension.entitlements"
+EXTENSION_PROFILE="${MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE:-${HOME}/.config/quark/macos-notification-service-app-store.provisionprofile}"
+KEYCHAIN_GROUP="${APP_ID}.push"
 # The tests stub the Apple tools, which leaves nothing real to check.
 CHECK="${MACOS_PACKAGE_CHECK:-${REPO_ROOT}/scripts/check-macos-package.bash}"
 
@@ -76,20 +88,40 @@ identity() {
 
 profile_value() { /usr/libexec/PlistBuddy -c "Print :$1" "${WORK_DIR}/profile.plist" 2>/dev/null; }
 
+# check_profile FILE ID exits unless FILE is a Mac App Store profile for the App ID ID, and
+# leaves it open for profile_value.
+check_profile() {
+    local file="$1" id="$2"
+    [[ -f "${file}" ]] || die "no Mac App Store provisioning profile at ${file}." \
+        "Fix: create one at https://developer.apple.com/account/resources/profiles and save it" \
+        "     there. See docs/macos-release.md."
+    security cms -D -i "${file}" >"${WORK_DIR}/profile.plist" 2>/dev/null \
+        || die "${file} is not a provisioning profile."
+    if [[ "$(profile_value Platform:0)" != OSX ]] || profile_value ProvisionedDevices >/dev/null \
+        || [[ "$(profile_value ProvisionsAllDevices)" == true ]] \
+        || [[ "$(profile_value Entitlements:com.apple.application-identifier)" != "${id}" ]]; then
+        die "${file} is not a Mac App Store profile for ${id}." \
+            "Fix: create one of type 'Mac App Store Connect' at" \
+            "     https://developer.apple.com/account/resources/profiles"
+    fi
+}
+
+push=false
 if [[ "${kind}" == pkg ]]; then
     app_identity="$(identity 'Apple Distribution')"
     installer_identity="$(identity '3rd Party Mac Developer Installer')"
-    [[ -f "${PROFILE}" ]] || die "no Mac App Store provisioning profile at ${PROFILE}." \
-        "Fix: create one at https://developer.apple.com/account/resources/profiles and save it" \
-        "     there, or point MACOS_PROVISIONING_PROFILE at it. See docs/macos-release.md."
-    security cms -D -i "${PROFILE}" >"${WORK_DIR}/profile.plist" 2>/dev/null \
-        || die "${PROFILE} is not a provisioning profile."
-    if [[ "$(profile_value Platform:0)" != OSX ]] || profile_value ProvisionedDevices >/dev/null \
-        || [[ "$(profile_value ProvisionsAllDevices)" == true ]] \
-        || [[ "$(profile_value Entitlements:com.apple.application-identifier)" != "${APP_ID}" ]]; then
-        die "${PROFILE} is not a Mac App Store profile for ${APP_ID}." \
-            "Fix: create one of type 'Mac App Store Connect' at" \
-            "     https://developer.apple.com/account/resources/profiles"
+    if [[ -n "${MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE:-}" || -f "${EXTENSION_PROFILE}" ]]; then
+        push=true
+        check_profile "${EXTENSION_PROFILE}" "${EXTENSION_ID}"
+    else
+        echo "No profile for ${EXTENSION_ID}, so this build shows no chat alerts while Quark is closed." \
+            "See docs/macos-release.md."
+    fi
+    check_profile "${PROFILE}" "${APP_ID}"
+    if [[ "${push}" == true && "$(profile_value Entitlements:com.apple.developer.aps-environment)" != production ]]; then
+        die "${PROFILE} does not allow push notifications." \
+            "Fix: turn on Push Notifications for org.autobutler.quark at" \
+            "     https://developer.apple.com/account/resources/identifiers, then create the profile again."
     fi
 elif [[ "${unsigned}" == false ]]; then
     app_identity="$(identity 'Developer ID Application')"
@@ -113,6 +145,8 @@ mkdir "${WORK_DIR}/image"
 signed="${WORK_DIR}/image/quark.app"
 ditto "${app}" "${signed}"
 cp "${ENTITLEMENTS}" "${WORK_DIR}/app.entitlements"
+extension="${signed}/Contents/PlugIns/NotificationServiceExtension.appex"
+if [[ "${push}" == false ]]; then rm -rf "${extension}"; fi
 
 if [[ "${kind}" == pkg ]]; then
     sign=(codesign --force --timestamp --sign "${app_identity%% *}")
@@ -122,6 +156,26 @@ if [[ "${kind}" == pkg ]]; then
         -c "Add :com.apple.application-identifier string ${APP_ID}" \
         -c "Add :com.apple.developer.team-identifier string ${TEAM_ID}" \
         "${WORK_DIR}/app.entitlements"
+    if [[ "${push}" == true ]]; then
+        [[ -d "${extension}" ]] || die "${app} holds no NotificationServiceExtension.appex." \
+            "Fix: build it again with 'make build/frontend/macos'."
+        cp "${EXTENSION_PROFILE}" "${extension}/Contents/embedded.provisionprofile"
+        # The app's own group comes first, because what it saves without naming a group (the
+        # session among it) goes to the first one, and the extension must not see that.
+        /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.developer.aps-environment string production" \
+            -c "Add :keychain-access-groups array" \
+            -c "Add :keychain-access-groups:0 string ${APP_ID}" \
+            -c "Add :keychain-access-groups:1 string ${KEYCHAIN_GROUP}" \
+            "${WORK_DIR}/app.entitlements"
+        cp "${EXTENSION_ENTITLEMENTS}" "${WORK_DIR}/extension.entitlements"
+        /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.application-identifier string ${EXTENSION_ID}" \
+            -c "Add :com.apple.developer.team-identifier string ${TEAM_ID}" \
+            -c "Add :keychain-access-groups array" \
+            -c "Add :keychain-access-groups:0 string ${KEYCHAIN_GROUP}" \
+            "${WORK_DIR}/extension.entitlements"
+    fi
 elif [[ "${unsigned}" == true ]]; then
     # No hardened runtime: its library validation refuses frameworks that carry no team.
     sign=(codesign --force --sign -)
@@ -137,7 +191,11 @@ chmod -R a+rX "${signed}"
 xattr -cr "${signed}"
 # Deepest first, because signing a bundle seals the code inside it.
 while IFS= read -r -d '' code; do
-    "${sign[@]}" "${code}"
+    if [[ "${code}" == "${extension}" ]]; then
+        "${sign[@]}" --entitlements "${WORK_DIR}/extension.entitlements" "${code}"
+    else
+        "${sign[@]}" "${code}"
+    fi
 done < <(find "${signed}/Contents" -depth \
     \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' -o -name '*.xpc' -o -name '*.app' \) \
     ! -type l -print0)

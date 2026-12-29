@@ -37,6 +37,18 @@ At <https://developer.apple.com/account/resources/profiles>, create a **Mac App 
 
 Set `MACOS_PROVISIONING_PROFILE` to keep it somewhere else. The `.dmg` needs no profile.
 
+Chat alerts while Quark is closed need a second profile, also **Mac App Store Connect** and with the same certificate,
+for `org.autobutler.quark.NotificationServiceExtension`:
+
+```text
+~/.config/quark/macos-notification-service-app-store.provisionprofile
+```
+
+Without it the package still builds, and Quark on a Mac shows chat alerts only while it is open. With it, the app's own
+profile must allow push notifications too. If `macos-package.bash` says it does not, turn on **Push Notifications** for
+`org.autobutler.quark` and create that profile again. The `.dmg` never has these alerts
+([Push notifications](./architecture/push-notifications.md#on-a-mac)).
+
 ### 3. App Store Connect API key
 
 The same key and `.env` lines as [iOS](./ios-release.md#2-app-store-connect-api-key). Uploading, choosing a build
@@ -91,6 +103,7 @@ unsigned `.dmg` instead.
 | `MACOS_DIST_CERTS_P12_BASE64` | `.pkg` | base64 of one `.p12` holding Apple Distribution and Mac Installer Distribution |
 | `MACOS_DIST_CERTS_PASSWORD` | `.pkg` | the password of that `.p12` |
 | `MACOS_PROVISIONING_PROFILE_BASE64` | `.pkg` | base64 of the `.provisionprofile` |
+| `MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64` | `.pkg` | base64 of the notification extension's `.provisionprofile`. Optional: without it, no chat alerts while Quark is closed |
 | `MACOS_DEVELOPER_ID_CERT_P12_BASE64` | `.dmg` | base64 of the Developer ID Application `.p12` |
 | `MACOS_DEVELOPER_ID_CERT_PASSWORD` | `.dmg` | the password of that `.p12` |
 | `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY` | both | the API key the iOS release already uses |

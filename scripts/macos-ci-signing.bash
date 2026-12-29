@@ -25,6 +25,11 @@ Mac App Store, skipped when none of these are set:
   MACOS_DIST_CERTS_PASSWORD           password protecting that .p12
   MACOS_PROVISIONING_PROFILE_BASE64   base64 of the Mac App Store .provisionprofile
 
+  MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64
+                                      base64 of the notification extension's Mac App Store
+                                      .provisionprofile. Optional: without it the app shows
+                                      no chat alerts while it is closed.
+
 Notarized .dmg, skipped when none of these are set:
   MACOS_DEVELOPER_ID_CERT_P12_BASE64  base64 of the Developer ID Application .p12
   MACOS_DEVELOPER_ID_CERT_PASSWORD    password protecting that .p12
@@ -122,6 +127,10 @@ if [[ "${app_store}" == true ]]; then
     PROFILE="${MACOS_PROVISIONING_PROFILE:-${HOME}/.config/quark/macos-app-store.provisionprofile}"
     mkdir -p "$(dirname "${PROFILE}")"
     decode MACOS_PROVISIONING_PROFILE_BASE64 "${PROFILE}"
+    if [[ -n "${MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64:-}" ]]; then
+        decode MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64 \
+            "${HOME}/.config/quark/macos-notification-service-app-store.provisionprofile"
+    fi
 fi
 if [[ "${developer_id}" == true ]]; then
     import MACOS_DEVELOPER_ID_CERT_P12_BASE64 MACOS_DEVELOPER_ID_CERT_PASSWORD

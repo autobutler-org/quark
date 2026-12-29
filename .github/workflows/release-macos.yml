@@ -26,6 +26,8 @@ on:
         required: false
       MACOS_PROVISIONING_PROFILE_BASE64:
         required: false
+      MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64:
+        required: false
       MACOS_DEVELOPER_ID_CERT_P12_BASE64:
         required: false
       MACOS_DEVELOPER_ID_CERT_PASSWORD:
@@ -79,6 +81,7 @@ jobs:
           MACOS_DIST_CERTS_P12_BASE64: ${{ secrets.MACOS_DIST_CERTS_P12_BASE64 }}
           MACOS_DIST_CERTS_PASSWORD: ${{ secrets.MACOS_DIST_CERTS_PASSWORD }}
           MACOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}
+          MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_NOTIFICATION_SERVICE_PROVISIONING_PROFILE_BASE64 }}
           MACOS_DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_CERT_P12_BASE64 }}
           MACOS_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_CERT_PASSWORD }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
@@ -117,5 +120,5 @@ jobs:
       - name: Clean up signing material
         if: always()
         run: |
-          rm -rf ~/.appstoreconnect/private_keys ~/.config/quark/macos-app-store.provisionprofile
+          rm -rf ~/.appstoreconnect/private_keys ~/.config/quark/macos-*.provisionprofile
           security delete-keychain ~/Library/Keychains/quark-signing.keychain-db || true

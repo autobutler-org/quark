@@ -2,7 +2,7 @@
 
 # Push Notifications and Background Sync
 
-Quark delivers phone notifications without leaking message content, senders, channels, or Quark hostnames to any cloud
+Quark delivers phone and Mac notifications without leaking message content, senders, channels, or Quark hostnames to any cloud
 service, and without adding Firebase or Google Play Services on Android (#1602).
 
 ## Platform Split
@@ -11,15 +11,17 @@ service, and without adding Firebase or Google Play Services on Android (#1602).
 | --- | --- | --- |
 | **Android** (zero Google / F-Droid clean) | Periodic 15-minute `WorkManager` background sync (`NotificationSyncWorker`) | Opt-in `remoteMessaging` foreground service holding `/api/v1/events` open |
 | **iOS** | Periodic `BGAppRefreshTask` (`org.autobutler.quark.notifications-refresh`) | Signal-style zero-knowledge APNs wake-ping via `cmd/push-relay` + `NotificationServiceExtension` |
+| **macOS**, from the App Store | Calendar alerts, kept by macOS itself | The iOS path, with the same relay and extension |
+| **macOS**, the `.dmg` for testers | Calendar alerts, kept by macOS itself | None |
 
-## Signal-Style Zero-Knowledge iOS Wake Flow
+## Signal-Style Zero-Knowledge Wake Flow
 
 ```mermaid
 sequenceDiagram
     participant Q as User's Quark (home)
     participant R as push-relay (stateless)
     participant A as Apple APNs
-    participant E as iOS NotificationServiceExtension
+    participant E as NotificationServiceExtension (iPhone or Mac)
 
     Q->>R: POST /v1/wake {"token":"<hex>","sandbox":false}
     R->>A: HTTP/2 POST /3/device/<token> {"aps":{"alert":{"title":"Quark","body":"New activity"},"mutable-content":1}}
@@ -43,9 +45,22 @@ sequenceDiagram
   `AppChat`, `chatDoNotDisturb`, `mutedChatChannels`, `mentionsOnlyChatChannels`, and `notificationQuietHours`, and returns only channel/DM display
   labels (never ciphertext). Signing out (`DELETE /api/v1/push/tokens/{deviceId}`) or deleting the account revokes the
   secret immediately.
-- **Zero outbound traffic by default:** Quark never calls the push relay unless at least one iOS device has registered a
+- **Zero outbound traffic by default:** Quark never calls the push relay unless at least one iPhone or Mac has registered a
   push token. Operators can point `QUARK_PUSH_RELAY_URL` at their own relay or set `QUARK_PUSH_RELAY_URL=off` to disable
   outbound wakes completely.
+
+### On a Mac
+
+The Mac app has the iPhone app's bundle ID, so the same relay and APNs key serve it, and `macos/Runner.xcodeproj`
+compiles the extension from `ios/NotificationServiceExtension/`. Two things differ (#5901):
+
+- **An open Mac app is not sent a push.** It keeps running behind other windows, where it shows its own alert, so a push
+  would be a second one. It opens `/api/v1/events` with its push device id in `pushDevice`, and the dispatcher leaves
+  out a Mac while such a socket is open. A Mac that goes to sleep can miss a push until the Quark notices the socket is
+  gone. An iPhone is always woken: iOS suspends an app without closing its socket.
+- **Only the App Store build is signed for push.** macOS refuses to run code that claims `aps-environment` or a keychain
+  group without a provisioning profile, so `scripts/macos-package.bash` adds both when it signs the `.pkg`. Every other
+  package leaves the extension out. The app reads its own signature to know which it is (`macos/Runner/PushChannel.swift`).
 
 ## Deploying `cmd/push-relay`
 
@@ -60,6 +75,6 @@ To run one yourself, build the binary with `make build/push-relay` or the contai
 | `APNS_KEY_PATH` or `APNS_KEY_B64` | Yes (one) | Apple Push Notifications `.p8` ECDSA P-256 private key (file path or standard base64) |
 | `APNS_KEY_ID` | Yes | 10-character Apple Key ID |
 | `APNS_TEAM_ID` | Yes | Apple Developer Team ID (`4NK7MWUA57` for official builds) |
-| `APNS_BUNDLE_ID` | No | Target iOS bundle ID (default `org.autobutler.quark`) |
+| `APNS_BUNDLE_ID` | No | Target app bundle ID (default `org.autobutler.quark`) |
 | `PORT` | No | Listen port (default `8080`) |
 | `TRUST_PROXY_HEADERS` | No | Set `true` behind a reverse proxy to read `X-Forwarded-For` / `X-Real-IP` for IP rate limits |

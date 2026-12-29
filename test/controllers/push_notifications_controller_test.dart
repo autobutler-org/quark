@@ -11,8 +11,10 @@ class _FakePushBridge implements PushBridge {
   final List<({String baseUrl, String wakeToken, String? pin})> savedContexts =
       [];
 
+  bool available = true;
+
   @override
-  bool get isAvailable => true;
+  Future<bool> isAvailable() async => available;
 
   @override
   void listen({
@@ -146,4 +148,80 @@ void main() {
       controller.dispose();
     },
   );
+
+  group('on a Mac', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.macOS);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    ({PushNotificationsController controller, List<String> sockets}) mac(
+      _FakePushBridge bridge, {
+      Future<bool> Function()? areAllowed,
+      Listenable? permission,
+    }) {
+      final sockets = <String>[];
+      final session = ValueNotifier<String?>('session-tok');
+      final host = ValueNotifier<String?>('https://quark.local');
+      final controller = PushNotificationsController(
+        bridge: bridge,
+        session: () => session,
+        activeHost: () => host,
+        resolvedBaseUrl: () => 'https://quark.local',
+        pinnedCertFor: (_) => null,
+        areAllowed: areAllowed ?? () async => true,
+        permission: () => permission ?? ValueNotifier(0),
+        nameSocket: sockets.add,
+        loadOrCreateDeviceId: () async => 'mac-1',
+        registerToken:
+            ({required deviceId, required token, sandbox = false}) async =>
+                PushRegistration(
+                  deviceId: deviceId,
+                  platform: 'macos',
+                  wakeToken: 'wake',
+                ),
+        unregisterToken: (_) async {},
+      );
+      addTearDown(controller.dispose);
+      return (controller: controller, sockets: sockets);
+    }
+
+    test('the open app names itself, so it gets no push as well', () async {
+      final bridge = _FakePushBridge();
+      final (:controller, :sockets) = mac(bridge);
+      await controller.start();
+      expect(sockets, ['mac-1']);
+      expect(bridge.registerCalls, 1);
+    });
+
+    test('a build not signed for push stays out of it', () async {
+      final bridge = _FakePushBridge()..available = false;
+      final (:controller, :sockets) = mac(bridge);
+      await controller.start();
+      await controller.unregisterCurrentDevice();
+      expect(sockets, isEmpty);
+      expect(bridge.registerCalls, 0);
+      expect(bridge.onToken, isNull);
+    });
+
+    test('allowing alerts registers at once, and only once', () async {
+      final bridge = _FakePushBridge();
+      final permission = ValueNotifier(0);
+      var allowed = false;
+      final (:controller, sockets: _) = mac(
+        bridge,
+        areAllowed: () async => allowed,
+        permission: permission,
+      );
+      await controller.start();
+      expect(bridge.registerCalls, 0);
+
+      allowed = true;
+      permission.value++;
+      await pumpEventQueue();
+      expect(bridge.registerCalls, 1);
+      await bridge.onToken!('aa', false);
+      permission.value++;
+      await pumpEventQueue();
+      expect(bridge.registerCalls, 1);
+    });
+  });
 }
