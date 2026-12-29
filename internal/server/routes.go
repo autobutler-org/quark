@@ -594,6 +594,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			VFSRegistry:   deps.VFSRegistry,
 			Settings:      deps.Settings,
 			MultiInstance: deps.MultiInstance,
+			Updater:       autoUpdater,
 		}),
 		audit.NewAdminRouter(audit.Deps{Database: deps.Database}),
 		system.NewDevicesAdminRouter(system.DevicesDeps{

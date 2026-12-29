@@ -1274,13 +1274,13 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v1/admin/restart',
     inSwagger: true,
     tags: ['admin'],
-    summary: 'Get whether Quark can restart itself',
-    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again) or multi_instance (container restarts are managed by the orchestrator). Admin-only.',
+    summary: 'Get whether and what a restart restarts',
+    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again) or multi_instance (container restarts are managed by the orchestrator). restarts says what goes down: device where Quark can reboot the device it runs on, or quark where only the Quark process restarts. Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_RestartStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"reason":{"type":"string"}},"required":["available","reason"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_RestartStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"reason":{"type":"string"},"restarts":{"type":"string"}},"required":["available","reason","restarts"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -1305,8 +1305,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v1/admin/restart',
     inSwagger: true,
     tags: ['admin'],
-    summary: 'Restart Quark',
-    description: 'Restarts Quark. The response goes out first; the process exits about two seconds later, its supervisor starts it again, and it is unavailable for a few seconds. Admin-only.',
+    summary: 'Restart the device, or Quark where it cannot reboot the device',
+    description: 'Restarts what GET /admin/restart names. device: the whole device reboots through systemd-logind, which also finishes a staged update, and it is unreachable for a few minutes; a refused reboot answers 500 and restarts nothing. quark: the response goes out first, the process exits about two seconds later, its supervisor starts it again, and it is unavailable for a few seconds. Answers 409 when a restart is unavailable or already in progress, or while an update is being checked for or downloaded. Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -25450,7 +25450,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['updates'],
     summary: 'Restart the device to finish an update',
-    description: 'Reboots the whole device through systemd-logind so a staged update finishes installing. Everything on the device stops, and it is unreachable for a few minutes. Afterwards GET /updates/status no longer reports staged: it reports up_to_date, or rolled_back when the new version did not start properly. Answers 409 when automatic updates are unavailable, no update is staged, or an update check is running. Admin-only.',
+    description: 'Reboots the whole device through systemd-logind so a staged update finishes installing. Everything on the device stops, and it is unreachable for a few minutes. Afterwards GET /updates/status no longer reports staged: it reports up_to_date, or rolled_back when the new version did not start properly. Answers 409 when automatic updates are unavailable, no update is staged, an update check is running, or a restart is already in progress. Kept for installed apps; POST /admin/restart also restarts the device when no update is staged. Admin-only.',
     responses: [
       ApiResponse(
         status: '202',

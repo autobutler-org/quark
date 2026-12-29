@@ -6,6 +6,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -29,6 +30,9 @@ type Deps struct {
 	VFSRegistry   vfs.Registry
 	Settings      *settingsutil.Store
 	MultiInstance bool
+	// Updater reboots the device where Quark manages its updates. Nil restarts
+	// only the Quark process.
+	Updater *system.AutoUpdater
 }
 
 func NewRouter(deps Deps) serverutil.Router {
@@ -191,15 +195,15 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors: []int{400, 401, 403, 404, 500},
 	},
 	"GET /admin/restart": {
-		Summary:     "Get whether Quark can restart itself",
-		Description: "Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again) or multi_instance (container restarts are managed by the orchestrator). Admin-only.",
+		Summary:     "Get whether and what a restart restarts",
+		Description: "Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again) or multi_instance (container restarts are managed by the orchestrator). restarts says what goes down: device where Quark can reboot the device it runs on, or quark where only the Quark process restarts. Admin-only.",
 		Tags:        []string{"admin"},
 		Response:    restartStatusResponse{},
 		Errors:      []int{401, 403, 500},
 	},
 	"POST /admin/restart": {
-		Summary:     "Restart Quark",
-		Description: "Restarts Quark. The response goes out first; the process exits about two seconds later, its supervisor starts it again, and it is unavailable for a few seconds. Admin-only.",
+		Summary:     "Restart the device, or Quark where it cannot reboot the device",
+		Description: "Restarts what GET /admin/restart names. device: the whole device reboots through systemd-logind, which also finishes a staged update, and it is unreachable for a few minutes; a refused reboot answers 500 and restarts nothing. quark: the response goes out first, the process exits about two seconds later, its supervisor starts it again, and it is unavailable for a few seconds. Answers 409 when a restart is unavailable or already in progress, or while an update is being checked for or downloaded. Admin-only.",
 		Tags:        []string{"admin"},
 		Errors:      []int{401, 403, 409, 500},
 	},
@@ -303,7 +307,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/admin/groups/:id/members/:userId", r.addGroupMember),
 		serverutil.ApiRoute("DELETE", "/admin/groups/:id/members/:userId", r.removeGroupMember),
 		serverutil.ApiRoute("GET", "/admin/restart", r.getRestartStatus),
-		serverutil.ApiRoute("POST", "/admin/restart", r.restartQuark),
+		serverutil.ApiRoute("POST", "/admin/restart", r.restart),
 	}, routeOps)
 }
 
@@ -395,6 +399,8 @@ type restartStatusResponse struct {
 	// Reason is why not, when available is false: not_supervised or
 	// multi_instance. Empty when available.
 	Reason string `json:"reason"`
+	// Restarts is what a restart takes down: device or quark.
+	Restarts string `json:"restarts"`
 }
 
 // idParam reads a numeric id from the URL. One that is not a number names

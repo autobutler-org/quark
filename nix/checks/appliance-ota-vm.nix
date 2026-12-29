@@ -309,6 +309,7 @@ pkgs.testers.runNixOSTest {
 
       # The quark user may reboot to finish the update, but not power off, and
       # restarting quark.service alone leaves the old generation running (#5276).
+      # An admin restart reboots the device here, so it finishes the update (#5930).
       appliance.succeed("systemctl restart quark.service")
       appliance.wait_until_succeeds(
           f"curl -skf -H 'Authorization: Bearer {admin_token}' "
@@ -320,9 +321,12 @@ pkgs.testers.runNixOSTest {
           "runuser -u quark -- busctl call org.freedesktop.login1 /org/freedesktop/login1 "
           "org.freedesktop.login1.Manager PowerOff b false"
       )
+      restart_status = api_json("GET", "/api/v1/admin/restart")
+      assert restart_status["available"] is True, restart_status
+      assert restart_status["restarts"] == "device", restart_status
       appliance.succeed(
           f"curl -skf -X POST -H 'Authorization: Bearer {admin_token}' "
-          "https://127.0.0.1/api/v1/updates/restart-device"
+          "https://127.0.0.1/api/v1/admin/restart"
       )
       appliance.wait_for_shutdown(timeout=reboot_timeout)
       appliance.start()
