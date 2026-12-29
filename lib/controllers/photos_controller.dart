@@ -835,6 +835,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   /// Whether photos are being carried out of the grid.
   bool _carryingPhotos = false;
+
+  /// The album a drop just made, until it has its name.
+  int? _namingAlbumId;
   AlbumItem? _addingToAlbum;
 
   /// The photos [_addingToAlbum] already holds, which cannot be picked.
@@ -3065,6 +3068,55 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
     if (outcome.added > 0) await loadAlbums();
     return outcome;
+  }
+
+  /// Makes an album of the photos [ids], dropped on New album (#5876), under
+  /// a name nothing else has, and leaves it as [namingAlbum] to be named.
+  /// Takes the album away again when no photo could go in. Throws what the
+  /// Quark threw when it could not make one.
+  Future<({AlbumItem album, AddToAlbumOutcome outcome})> addCarriedToNewAlbum(
+    List<String> ids,
+  ) async {
+    var name = 'New album';
+    for (var n = 2; albumNameTaken(name); n++) {
+      name = 'New album $n';
+    }
+    final album = (await _createAlbum(name)).toAlbumItem();
+    final outcome = await addCarriedToAlbum(album.id, ids);
+    if (outcome.added == 0) {
+      await deleteAlbum(album.id);
+    } else {
+      _namingAlbumId = album.id;
+      notifyListeners();
+    }
+    return (album: album, outcome: outcome);
+  }
+
+  /// The album a drop just made, waiting for its name, or null.
+  AlbumItem? get namingAlbum => switch (_namingAlbumId) {
+    final id? => albumById(id)?.toAlbumItem(),
+    null => null,
+  };
+
+  /// Gives [namingAlbum] the name [name], or leaves it the one it has. Throws
+  /// what the Quark threw.
+  Future<void> nameNewAlbum(String name) async {
+    final album = namingAlbum;
+    _namingAlbumId = null;
+    notifyListeners();
+    if (album == null || name == album.name) return;
+    await renameAlbum(album.id, name);
+  }
+
+  /// Takes back a drop on New album: [photos] come out, and the album goes
+  /// too unless something else is in it by now.
+  Future<void> undoNewAlbum(
+    int albumId,
+    List<({String serial, String relPath})> photos,
+  ) async {
+    if (_namingAlbumId == albumId) _namingAlbumId = null;
+    await undoAddToAlbum(albumId, photos);
+    if (albumById(albumId)?.itemCount == 0) await deleteAlbum(albumId);
   }
 
   /// Takes [photos], what one drop added, back out of [albumId]. Reloads the

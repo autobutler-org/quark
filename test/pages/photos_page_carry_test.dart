@@ -94,6 +94,36 @@ void main() {
     expect(count('1'), findsOneWidget);
   });
 
+  testWidgets('a drop on New album makes one, ready to be named', (
+    tester,
+  ) async {
+    final quark = FakePhotosQuark(isWeb: true)..countFiles = true;
+    await pumpPage(tester, quark, size: const Size(800, 800));
+    final mouse = await lift(tester, 2);
+    await mouse.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('album_sidebar_new_album'))),
+    );
+    await tester.pump();
+    await mouse.up();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(quark.albumFiles[9], ['camera/2.jpg']);
+    // The hidden library waits for the name.
+    final field = find.byKey(const ValueKey('album_sidebar_name'));
+    expect(field, findsOneWidget);
+    await tester.enterText(field, 'a/b');
+    await tester.pump();
+    expect(find.text("Album names can't contain a slash."), findsOneWidget);
+    await tester.enterText(field, 'New album');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(field, findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(trips, findsNothing);
+  });
+
   testWidgets('dropping one already there offers no Undo', (tester) async {
     final quark = FakePhotosQuark(isWeb: true);
     await pumpPage(tester, quark);

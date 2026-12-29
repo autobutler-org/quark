@@ -3773,6 +3773,7 @@ has never been on for it on this phone.
 1. Drag a photo from the grid and let go of it over `Summer` in the library sidebar.
 2. Choose **Undo** in the message.
 3. Select three photos (JN-PH-027), drag one of them onto `Summer`, and let go.
+4. Drag a photo onto **New album**, which leads the list while a photo is carried. Type `Garden` and press Enter.
 
 **Expected result:**
 
@@ -3782,6 +3783,9 @@ has never been on for it on this phone.
 - After step 1 the photo shrinks into the album, its count goes up by one, and a message says so with **Undo**.
 - After step 2 the photo is out of the album again. Only what that drop added comes out.
 - In step 3 the three photos travel as a stack with a **3** on it, all three go in, and the selection ends.
+- After step 4 there is an album named `Garden` with the photo in it, and no dialog was shown. Its row holds the name
+  **New album**, selected, until something else is typed; Escape or clicking away keeps it. A name already taken or
+  with a slash is refused as in JN-PH-010. **Undo** takes the album away again.
 - Pausing over a folded album opens it onto the ones inside. Nearing the top or bottom of the list scrolls it.
 - With the sidebar hidden, or in a window too narrow for one, the library slides in over the grid when the drag starts
   and leaves shortly after it ends.
