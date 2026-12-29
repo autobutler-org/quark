@@ -83,7 +83,11 @@ void main() {
     final origins = <Rect>[];
     await pumpInSheet(
       tester,
-      QuickShareSheet(onSend: origins.add, sendNote: 'May include a place'),
+      QuickShareSheet(
+        onSend: origins.add,
+        sendNote: 'May include a place',
+        sendFormat: const Text('As PDF'),
+      ),
       size: size,
     );
     await tester.tap(key('share_send_copy'));

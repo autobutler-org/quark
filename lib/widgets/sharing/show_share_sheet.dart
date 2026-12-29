@@ -6,6 +6,7 @@ import 'package:quark/controllers/share_controller.dart';
 import 'package:quark/controllers/share_links_controller.dart';
 import 'package:quark/controllers/share_target.dart';
 import 'package:quark/controllers/site_controller.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/sharing_service.dart';
@@ -15,6 +16,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Opens the share sheet for the file or folder at [relPath] on the device
@@ -25,6 +27,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// paste on Linux, and saves it to attach by hand in a browser. A
 /// file whose location cannot be removed says so under the button; one that
 /// turns out to have kept it unannounced asks first.
+///
+/// A Quark document, spreadsheet or presentation goes out as a file anyone can
+/// open ([CopyFormat], #5875), and a chip under the button changes which.
 ///
 /// With [isFolder], the copy goes out as a zip, and the sheet also publishes
 /// the folder as a website (#1754).
@@ -348,6 +353,29 @@ Future<void> showShareSheetFor(
               'Saved to this device. Attach it to your message from there.',
             null => sendNote,
           },
+          sendFormat: sendCopy?.format == null
+              ? null
+              : QuarkChoiceMenu<CopyFormat>(
+                  keyPrefix: 'share_send_format',
+                  icon: QuarkIcons.insert_drive_file_outlined,
+                  label: 'As ${sendCopy!.format!.label}',
+                  tooltip: 'What they get',
+                  options: [
+                    for (final format in sendCopy.formats)
+                      (
+                        id: format.name,
+                        label: format == CopyFormat.quark
+                            ? 'Quark file, to open in another Quark'
+                            : format.label,
+                        value: format,
+                      ),
+                  ],
+                  selected: sendCopy.format!,
+                  onChanged: (format) {
+                    sendCopy.setFormat(format);
+                    if (preparesCopy) unawaited(sendCopy.prepare());
+                  },
+                ),
           onManage: controller.hasLoaded
               ? () => managing.value = !managing.value
               : null,

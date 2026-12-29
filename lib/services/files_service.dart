@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File;
+import 'dart:io' show Directory, File;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/document_draft_controller.dart';
 import 'package:quark/models/cleanup_queue.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/duplicate_group.dart';
 import 'package:quark/models/file_node.dart';
@@ -31,6 +32,7 @@ import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/thumbnail_backfill.dart';
 import 'package:quark/services/upload_batch.dart';
+import 'package:quark/utils/document_pdf.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
@@ -1387,6 +1389,52 @@ class FilesService with AuthenticatedService {
     endpoint: '$apiBasePath/files/export/pptx',
   );
 
+  /// Saves a copy of the file at [filePath] in [format] under [fileName], or
+  /// as [saveFile] does with none. Null when the save was canceled.
+  ///
+  /// api: none
+  static Future<SavedDownload?> saveCopy(
+    String filePath, {
+    String? serial,
+    required String fileName,
+    CopyFormat? format,
+  }) async {
+    if (format == null || format == CopyFormat.quark) {
+      return saveFile(filePath, serial: serial, fileName: fileName);
+    }
+    final savedAt = format == CopyFormat.pdf
+        ? await saveBytesToFile(
+            await _documentPdf(filePath, serial: serial),
+            fileName,
+          )
+        : await _saveExport(
+            filePath,
+            serial: serial,
+            fileName: fileName,
+            endpoint: _exportEndpoint(format),
+          );
+    return savedAt == null ? null : (savedAt: savedAt, locationKept: false);
+  }
+
+  /// Where the Quark exports a file as [format].
+  ///
+  /// api: none
+  static String _exportEndpoint(CopyFormat format) =>
+      '$apiBasePath/files/export/${format.extension!.substring(1)}';
+
+  /// The document at [filePath] as a PDF, built here from the file as saved.
+  ///
+  /// api: none
+  static Future<Uint8List> _documentPdf(
+    String filePath, {
+    String? serial,
+  }) async {
+    final bytes = await downloadFileBytes(filePath, serial: serial);
+    final pdf = await documentPdf(documentFromBytes(bytes ?? Uint8List(0)));
+    if (pdf == null) throw Exception('No PDF came of $filePath');
+    return pdf;
+  }
+
   /// Saves what [endpoint] exports the file at [filePath] as, under
   /// [fileName]: through the browser's download on the web, the platform's
   /// save dialog everywhere else.
@@ -1463,8 +1511,8 @@ class FilesService with AuthenticatedService {
     return copy.path;
   }
 
-  /// Fetches a copy of a file for the system's share menu, under the name
-  /// [fileName], and says whether a photo kept its location although the
+  /// Fetches a copy of a file for the system's share menu, in [format] or as
+  /// it is stored, under the name [fileName], and says whether a photo kept its location although the
   /// account asked for it to be removed, because the Quark cannot remove it
   /// from that type (#4177).
   ///
@@ -1474,15 +1522,40 @@ class FilesService with AuthenticatedService {
   /// stops one that is too big.
   ///
   /// api: GET /api/v1/files/download
+  /// api: GET /api/v1/files/export/pptx
+  /// api: GET /api/v1/files/export/xlsx
   static Future<SendableCopy> downloadForSending(
     String filePath, {
     String? serial,
     required String fileName,
+    CopyFormat? format,
     Future<void>? abortTrigger,
     void Function(int received, int? total)? onProgress,
   }) async {
+    if (format == CopyFormat.pdf) {
+      final pdf = await _documentPdf(filePath, serial: serial);
+      if (kIsWeb) {
+        final url = await web_download.holdAsBlob(Stream.value(pdf));
+        return SendableCopy(
+          path: url,
+          onDelete: () async => web_download.releaseBlob(url),
+        );
+      }
+      final dir = await Directory.systemTemp.createTemp('quark_send_');
+      final file = await File('${dir.path}/$fileName').writeAsBytes(pdf);
+      return SendableCopy(
+        path: file.path,
+        onDelete: () => dir.delete(recursive: true),
+      );
+    }
     final strip = AppSettings.instance.downloadStrip;
-    final uri = _buildDownloadUri(filePath, serial: serial, query: strip.query);
+    final uri = format == null || format == CopyFormat.quark
+        ? _buildDownloadUri(filePath, serial: serial, query: strip.query)
+        : _buildDownloadUri(
+            filePath,
+            serial: serial,
+            endpoint: _exportEndpoint(format),
+          );
     bool keptLocation(Map<String, String> headers) =>
         strip.location &&
         carriesLocation(fileName) &&

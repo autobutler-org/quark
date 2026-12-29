@@ -57,6 +57,7 @@ class QuickShareSheet extends StatelessWidget {
     this.onCancelSend,
     this.sendLabel,
     this.sendNote,
+    this.sendFormat,
     this.onManage,
     this.isManaging = false,
     this.managePanel,
@@ -107,6 +108,10 @@ class QuickShareSheet extends StatelessWidget {
   /// A short line under the send button, or null for none.
   final String? sendNote;
 
+  /// Says and changes what kind of file goes out, under the send button:
+  /// usually a `QuarkChoiceMenu`. Null for a file that goes out as it is.
+  final Widget? sendFormat;
+
   /// Opens or folds [managePanel]. Null leaves the row out.
   final VoidCallback? onManage;
 
@@ -127,6 +132,7 @@ class QuickShareSheet extends StatelessWidget {
     final onUndo = this.onUndo;
     final onSend = this.onSend;
     final sendNote = this.sendNote;
+    final sendFormat = this.sendFormat;
     final sendProgress = this.sendProgress;
     final onCancelSend = this.onCancelSend;
     final onManage = this.onManage;
@@ -228,6 +234,7 @@ class QuickShareSheet extends StatelessWidget {
               ],
             ],
           ),
+          if (sendFormat != null) Center(child: sendFormat),
           if (sendNote != null)
             Text(
               sendNote,

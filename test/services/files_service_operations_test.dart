@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/download_strip.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/code_viewer_service.dart';
@@ -406,6 +407,50 @@ void main() {
       );
 
       await File(second).parent.delete(recursive: true);
+    });
+  });
+
+  // #5875: nothing but Quark opens what it stores.
+  group('sending in a format', () {
+    setUp(() => answer(200, {}));
+
+    for (final (path, format, route) in [
+      ('a/Budget.qsheet', CopyFormat.excel, 'export/xlsx'),
+      ('a/Talk.qslide', CopyFormat.powerPoint, 'export/pptx'),
+      ('a/Talk.qslide', CopyFormat.quark, 'download'),
+    ]) {
+      test('${format.name} comes from $route', () async {
+        final copy = await FilesService.downloadForSending(
+          path,
+          serial: 'usb1',
+          fileName: format.nameFor(path.split('/').last),
+          format: format,
+        );
+        addTearDown(copy.delete);
+        final url = requests.single.url;
+        expect(url.path, '$apiBasePath/files/$route');
+        expect(url.queryParameters['filePath'], path);
+        expect(url.queryParameters['serial'], 'usb1');
+        expect(copy.path, endsWith('/${format.nameFor(path.split('/').last)}'));
+      });
+    }
+
+    test('a PDF is built here from the document', () async {
+      answer(200, {
+        'ops': [
+          {'insert': 'Hello\n'},
+        ],
+      });
+      final copy = await FilesService.downloadForSending(
+        'a/Trip.qdoc',
+        fileName: 'Trip.pdf',
+        format: CopyFormat.pdf,
+      );
+      expect(copy.path, endsWith('/Trip.pdf'));
+      final bytes = await File(copy.path).readAsBytes();
+      expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+      await copy.delete();
+      expect(File(copy.path).existsSync(), isFalse);
     });
   });
 
