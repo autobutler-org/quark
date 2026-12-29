@@ -52,6 +52,7 @@ type harness struct {
 	database *db.DatabaseSqlc
 	bus      *eventbus.Bus
 	presence *chat.PresenceTracker
+	rooms    *chat.RoomTracker
 }
 
 func newHarness(t *testing.T) harness {
@@ -75,6 +76,7 @@ func newHarness(t *testing.T) harness {
 		database: database,
 		bus:      bus,
 		presence: chat.NewPresenceTracker(chat.NewPresenceTrackerParams{Database: database, EventBus: bus, Grace: presenceGrace}),
+		rooms:    chat.NewRoomTracker(chat.NewRoomTrackerParams{Database: database, EventBus: bus}),
 	}
 	h.setRateLimiter(nil)
 	srv := httptest.NewServer(h.handler)
@@ -94,6 +96,7 @@ func (h harness) setRateLimiter(limiter *ratelimitutil.Limiter) {
 			Database:        h.database,
 			EventBus:        h.bus,
 			Presence:        h.presence,
+			Rooms:           h.rooms,
 			DataDir:         h.dataDir,
 		})),
 	)

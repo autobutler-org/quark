@@ -219,6 +219,10 @@ const (
 	// (#4636). Data is a ChatPresenceChanged. Nothing about it is stored or
 	// logged.
 	EventChatPresenceChanged EventKind = "chat_presence_changed"
+	// EventChatRoomChanged fires when someone joins or leaves a channel's
+	// voice room (#5934). Data is a ChatRoomChanged. Nothing about it is
+	// stored or logged.
+	EventChatRoomChanged EventKind = "chat_room_changed"
 
 	// EventResync tells a subscriber it missed events and should refetch or
 	// reconcile everything it holds (#2753). Data is a Resync; Path is empty.
@@ -483,6 +487,17 @@ type ChatPresenceChanged struct {
 	UserID int64 `json:"userId"`
 	Online bool  `json:"online"`
 	// Audience is the account's presence peers. It is never sent.
+	Audience []int64 `json:"-"`
+}
+
+// ChatRoomChanged is the data of a chat_room_changed event: who is in a
+// channel's voice room now. It reaches only the channel's readers.
+type ChatRoomChanged struct {
+	ChannelID int64 `json:"channelId"`
+	// UserIDs are the accounts in the room in the order they joined, empty
+	// once the last one left.
+	UserIDs []int64 `json:"userIds"`
+	// Audience is the channel's readers. It is never sent.
 	Audience []int64 `json:"-"`
 }
 

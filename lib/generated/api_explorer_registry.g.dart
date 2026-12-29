@@ -9527,6 +9527,158 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ChatChannelsService.setRetention'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v1/chat/channels/{id}/room',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Get who is in a chat channel\'s voice room',
+    description: 'Returns who is in the channel\'s or direct message\'s voice room (#5934), in the order they joined, each with the joinId and the sealed announcement their app joined with, which the Quark can\'t read. An empty room has no members. Needs read_messages; anyone else gets 404, delegated managers and admins included.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Room.json"],"format":"uri","readOnly":true,"type":"string"},"channelId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"announcement":{"contentEncoding":"base64","type":"string"},"joinId":{"type":"string"},"joinedAt":{"format":"date-time","type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId","joinId","announcement","joinedAt"],"type":"object"},"type":["array","null"]}},"required":["channelId","members"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v1/chat/channels/{id}/room/join',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Join a chat channel\'s voice room',
+    description: 'Puts the caller in the channel\'s or direct message\'s voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller\'s app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, in multi-instance mode, when the room is full, and when someone else in it has that joinId. Publishes chat_room_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The joinId, the sealed announcement, and whether the app is reconnecting',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_JoinRoomBody.json"],"format":"uri","readOnly":true,"type":"string"},"announcement":{"contentEncoding":"base64","type":"string"},"joinId":{"contentEncoding":"base64","type":"string"},"rejoin":{"type":"boolean"}},"required":["joinId","announcement"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_JoinRoomResult.json"],"format":"uri","readOnly":true,"type":"string"},"canTalk":{"type":"boolean"},"postMessage":{"type":"boolean"},"room":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Room.json"],"format":"uri","readOnly":true,"type":"string"},"channelId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"announcement":{"contentEncoding":"base64","type":"string"},"joinId":{"type":"string"},"joinedAt":{"format":"date-time","type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId","joinId","announcement","joinedAt"],"type":"object"},"type":["array","null"]}},"required":["channelId","members"],"type":"object"}},"required":["room","canTalk","postMessage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v1/chat/channels/{id}/room/leave',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Leave a chat channel\'s voice room',
+    description: 'Ends the caller\'s join named by joinId (#5934). Leaving a room the caller is not in, or naming a join that has already ended, changes nothing and still answers 204. Needs read_messages; anyone else gets 404, delegated managers and admins included. Publishes chat_room_changed when it removes the caller.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The join to end',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_LeaveRoomBody.json"],"format":"uri","readOnly":true,"type":"string"},"joinId":{"contentEncoding":"base64","type":"string"}},"required":["joinId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v1/chat/channels/{id}/typing',
     inSwagger: true,
@@ -10742,6 +10894,31 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['ChatMessagesService.deleteReaction'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v1/chat/rooms',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List the occupied voice rooms the caller may see',
+    description: 'Returns the voice rooms (#5934) with someone in them, of the channels and direct messages the caller holds read_messages on, each with the account ids in it in the order they joined, for the first paint and to catch up after a reconnect: the events socket has no replay. An admin does not see the rooms of channels they do not read. chat_room_changed with {channelId, userIds} reaches a channel\'s readers when its room changes. Nothing about rooms is stored or logged, and a restart empties them.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListRoomsResult.json"],"format":"uri","readOnly":true,"type":"string"},"rooms":{"items":{"additionalProperties":false,"properties":{"channelId":{"format":"int64","type":"integer"},"userIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["channelId","userIds"],"type":"object"},"type":["array","null"]}},"required":["rooms"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',

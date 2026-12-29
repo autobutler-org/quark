@@ -71,6 +71,8 @@ type Deps struct {
 	Certificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	ChatRateLimiter *ratelimitutil.Limiter
 	ChatPresence    *chat.PresenceTracker
+	// ChatRooms knows who is in each chat voice room (#5934).
+	ChatRooms *chat.RoomTracker
 	// OpenApps knows which push devices have the app open (#5901).
 	OpenApps               *push.OpenApps
 	Database               *db.DatabaseSqlc
@@ -300,6 +302,7 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	})
 	deps.IOSemaphore = iosemutil.New()
 	deps.AutoUpdater = deps.ensureAutoUpdater()
+	deps.ChatRooms = chat.NewRoomTracker(chat.NewRoomTrackerParams{Database: deps.Database, EventBus: deps.EventBus})
 	return deps.WithChatPresence(ChatPresenceGrace), nil
 }
 
