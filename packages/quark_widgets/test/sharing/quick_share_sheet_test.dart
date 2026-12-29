@@ -103,6 +103,15 @@ void main() {
     expect(find.byType(QuarkLoader), findsOneWidget);
   });
 
+  testWidgets('the button can say it does something else', (tester) async {
+    await pumpInSheet(
+      tester,
+      QuickShareSheet(onSend: (_) {}, sendLabel: 'Save a copy to send'),
+    );
+    expect(find.text('Save a copy to send'), findsOneWidget);
+    expect(find.text('Send with another app'), findsNothing);
+  });
+
   testWidgets('says how far along it is, with a way out', (tester) async {
     var canceled = 0;
     await pumpInSheet(

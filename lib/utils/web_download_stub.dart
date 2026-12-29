@@ -16,3 +16,10 @@ Future<String?> submitFormForDownload(
 ) async {
   return null;
 }
+
+/// Never called off the web, where a download streams to a file.
+Future<String> holdAsBlob(Stream<List<int>> body) =>
+    throw UnsupportedError('Only a browser has blobs');
+
+/// Never called off the web.
+void releaseBlob(String url) {}

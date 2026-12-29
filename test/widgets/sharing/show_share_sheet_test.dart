@@ -11,6 +11,7 @@ import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/controllers/send_copy_controller.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/browser_sending.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -382,20 +383,6 @@ void main() {
     expect(find.byKey(const ValueKey('share_manage')), findsNothing);
   });
 
-  testWidgets('a reader who cannot send sees why', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    loadStatus = 403;
-
-    await openSheet(tester);
-
-    expect(
-      find.text('Only the owner or an admin can change sharing.'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('principal_search')), findsNothing);
-    debugDefaultTargetPlatformOverride = null;
-  });
-
   group('for a chat channel (#2422)', () {
     const member = {
       ChatPermission.readMessages,
@@ -742,11 +729,37 @@ void main() {
       });
     }
 
-    testWidgets('is left out where no share menu takes a file', (tester) async {
+    testWidgets('saves the file where no share menu takes one', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      await openSheet(tester);
-      expect(find.byKey(const ValueKey('share_send_copy')), findsNothing);
+      fakeSend();
+      final saved = <String?>[];
+      saveCopyToSend = (path, {serial, fileName}) async {
+        saved.add(fileName);
+        return (savedAt: 'x', locationKept: false);
+      };
+      addTearDown(() => saveCopyToSend = FilesService.saveFile);
+      await openSheet(tester, relPath: 'talks/Family.qslide');
+      expect(find.text('Save a copy to send'), findsOneWidget);
+      await tapKey(tester, 'share_send_copy');
+      expect(saved, ['Family.qslide']);
+      expect(shared, isEmpty);
+      expect(find.textContaining('Saved to this device.'), findsOneWidget);
       debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('a browser that wants another tap says so', (tester) async {
+      fakeSend();
+      final browser = _Browser();
+      browserSending = browser;
+      addTearDown(() => browserSending = null);
+      await openSheet(tester);
+      await tapKey(tester, 'share_send_copy');
+      expect(shared, isEmpty);
+      expect(find.text('Choose an app'), findsOneWidget);
+      browser.tapIsFresh = true;
+      await tapKey(tester, 'share_send_copy');
+      expect(shared, hasLength(1));
+      expect(find.text('Send with another app'), findsOneWidget);
     });
 
     testWidgets('a file goes out under its own name, not the title', (
@@ -915,4 +928,14 @@ void main() {
       expect(find.byKey(const ValueKey('share_link_row_1')), findsNothing);
     });
   });
+}
+
+class _Browser implements BrowserSending {
+  @override
+  bool canShareFiles = true;
+  @override
+  bool tapIsFresh = false;
+
+  @override
+  Future<void> save(String url, String name) async {}
 }

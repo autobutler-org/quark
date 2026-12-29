@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/browser_sending.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// What [SendCopyController] downloads with. A test, which has no Quark, swaps it.
@@ -21,8 +22,31 @@ downloadCopyToSend = FilesService.downloadForSending;
 Future<ShareResult> Function(ShareParams params) shareThroughSystem =
     SharePlus.instance.share;
 
+/// What [SendCopyController] saves with where there is no share menu. A test
+/// swaps it.
+@visibleForTesting
+Future<SavedDownload?> Function(String path, {String? serial, String? fileName})
+saveCopyToSend = FilesService.saveFile;
+
+/// What [SendCopyController.send] ended in when the file did not go straight
+/// to the share menu.
+enum SendOutcome {
+  /// The file is here, and the browser wants another tap to open its menu.
+  ready,
+
+  /// The file was saved to this device, for the user to attach by hand.
+  saved,
+}
+
 /// Hands a file to another app through the system's share menu, for the share
 /// sheet (#5873).
+///
+/// In a browser ([browserSending]) three things can get in the way. It opens
+/// its menu only shortly after a tap, so after a long fetch [outcome] is
+/// [SendOutcome.ready] and the next [send] opens it. It refuses some file
+/// types, and it holds the file in memory, so one it will not take or one over
+/// [browserLimit] is saved instead. With [onlySaves], for a device with no
+/// share menu at all, every file is.
 ///
 /// [prepare] fetches a small file as the sheet opens, so the menu appears at
 /// once when [send] is called. A bigger one waits for [send], which shows
@@ -40,7 +64,12 @@ class SendCopyController extends ChangeNotifier {
     required this.serial,
     required this.name,
     this.confirmKeepLocation,
+    this.onlySaves = false,
   });
+
+  /// The most a browser is asked to hold: past it the file is saved, which
+  /// streams.
+  static const int browserLimit = 100 * 1024 * 1024;
 
   /// The most [prepare] fetches before anyone asked for it: a photo or a
   /// document, not a video.
@@ -59,11 +88,16 @@ class SendCopyController extends ChangeNotifier {
   /// account asked for it to be removed. False sends nothing. Null sends it.
   final Future<bool> Function()? confirmKeepLocation;
 
+  /// Whether this device has no share menu that takes a file, so [send] saves
+  /// it.
+  final bool onlySaves;
+
   Future<SendableCopy?>? _fetch;
   Completer<void>? _abort;
   SendableCopy? _copy;
   bool _handedOver = false;
   Object? _turn;
+  SendOutcome? _outcome;
   bool _disposed = false;
   int _received = 0;
   int? _total;
@@ -71,6 +105,9 @@ class SendCopyController extends ChangeNotifier {
   /// Whether [send] is working.
   bool get isSending => _sending;
   bool get _sending => _turn != null;
+
+  /// What the last [send] ended in, or null when the share menu took over.
+  SendOutcome? get outcome => _outcome;
 
   /// How much of the file has arrived, 0 to 1, or null while its size is not
   /// known.
@@ -85,6 +122,7 @@ class SendCopyController extends ChangeNotifier {
   /// Fetches the file ahead of [send] when it is no bigger than
   /// [prepareLimit]. A failure is left for [send] to run into.
   Future<void> prepare() async {
+    if (onlySaves) return;
     try {
       await (_fetch ??= _start());
     } catch (_) {
@@ -100,22 +138,48 @@ class SendCopyController extends ChangeNotifier {
     // A canceled send can still be winding down when the next one starts.
     final turn = _turn = Object();
     bool isOn() => identical(_turn, turn);
+    _outcome = null;
     _notify();
     try {
+      if (onlySaves) {
+        await _saveInstead();
+        return null;
+      }
       var copy = _copy ?? await _awaitPrepared();
       if (copy == null && isOn()) copy = await (_fetch = _start());
-      if (copy == null || !isOn()) return null;
+      if (!isOn()) return null;
+      if (copy == null) {
+        await _saveInstead();
+        return null;
+      }
       if (copy.locationKept && !(await confirmKeepLocation?.call() ?? true)) {
+        return null;
+      }
+      final browser = browserSending;
+      if (browser != null && !browser.tapIsFresh) {
+        _outcome = SendOutcome.ready;
         return null;
       }
       _handedOver = true;
       await FilesService.keepForOtherApp(copy);
-      await shareThroughSystem(
-        ShareParams(
-          files: [XFile(copy.path)],
-          sharePositionOrigin: origin == Rect.zero ? null : origin,
-        ),
-      );
+      try {
+        await shareThroughSystem(
+          ShareParams(
+            files: [XFile(copy.path, name: name)],
+            sharePositionOrigin: origin == Rect.zero ? null : origin,
+            downloadFallbackEnabled: false,
+          ),
+        );
+      } catch (_) {
+        if (browser == null) rethrow;
+        // Either the tap ran out on the way or it will not take this type.
+        if (browser.tapIsFresh) {
+          await browser.save(copy.path, name);
+          _outcome = SendOutcome.saved;
+        } else {
+          _outcome = SendOutcome.ready;
+        }
+      }
       return null;
     } catch (e) {
       return isOn() ? e : null;
@@ -144,6 +208,11 @@ class SendCopyController extends ChangeNotifier {
     super.dispose();
   }
 
+  Future<void> _saveInstead() async {
+    final saved = await saveCopyToSend(path, serial: serial, fileName: name);
+    if (saved != null) _outcome = SendOutcome.saved;
+  }
+
   /// What [prepare] fetched or is fetching, or null when it did not.
   Future<SendableCopy?> _awaitPrepared() async {
     try {
@@ -154,7 +223,7 @@ class SendCopyController extends ChangeNotifier {
   }
 
   /// Fetches the file. Answers null when it stopped because it is over
-  /// [prepareLimit] and nobody asked for it yet.
+  /// [prepareLimit] and nobody asked for it yet, or over [browserLimit].
   Future<SendableCopy?> _start() async {
     final abort = _abort = Completer<void>();
     var tooBig = false;
@@ -168,7 +237,9 @@ class SendCopyController extends ChangeNotifier {
         abortTrigger: abort.future,
         onProgress: (received, total) {
           if (abort.isCompleted) return;
-          if (!_sending && (total ?? received) > prepareLimit) {
+          final size = total ?? received;
+          if (!_sending && size > prepareLimit ||
+              browserSending != null && size > browserLimit) {
             tooBig = true;
             abort.complete();
             return;

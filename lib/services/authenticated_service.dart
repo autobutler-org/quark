@@ -238,16 +238,52 @@ mixin AuthenticatedService {
   /// The caller owns the returned file and must [DownloadedFile.delete] it.
   /// Not available on web, which has no filesystem to stream onto.
   ///
+  /// The arguments are those of [authenticatedDownloadStream]. A download that
+  /// stops part way leaves nothing on disk.
+  ///
+  /// api: none
+  Future<DownloadedFile> authenticatedDownload(
+    Uri uri, {
+    Map<String, String>? fields,
+    Future<void>? abortTrigger,
+    void Function(int received, int? total)? onProgress,
+  }) async {
+    final response = await authenticatedDownloadStream(
+      uri,
+      fields: fields,
+      abortTrigger: abortTrigger,
+      onProgress: onProgress,
+    );
+
+    final dir = await Directory.systemTemp.createTemp('quark_download_');
+    final file = File('${dir.path}/download');
+    final downloaded = DownloadedFile._(dir, file.path, response.headers);
+    final sink = file.openWrite();
+    try {
+      // Closes the file whether it finishes or fails. Closing it again after a
+      // failure throws, which would hide what went wrong.
+      await response.body.pipe(sink);
+    } catch (_) {
+      await downloaded.delete();
+      rethrow;
+    }
+    return downloaded;
+  }
+
+  /// Authenticated GET whose body the caller reads as it arrives. Throws an
+  /// [ApiException] unless the Quark answered with a success.
+  ///
   /// With [fields], the request is a form POST of them instead of a GET, for
   /// a download whose input is too large for a query string (#4195).
   ///
   /// [onProgress] is told how many bytes have arrived, of how many when the
   /// Quark said, first as the headers come in and then for every piece.
-  /// Completing [abortTrigger] cancels the download; it then throws
-  /// [http.RequestAbortedException] and leaves nothing on disk.
+  /// Completing [abortTrigger] cancels the download; the body then ends in an
+  /// [http.RequestAbortedException].
   ///
   /// api: none
-  Future<DownloadedFile> authenticatedDownload(
+  Future<({Stream<List<int>> body, Map<String, String> headers})>
+  authenticatedDownloadStream(
     Uri uri, {
     Map<String, String>? fields,
     Future<void>? abortTrigger,
@@ -260,33 +296,21 @@ mixin AuthenticatedService {
     );
     if (fields != null) request.bodyFields = fields;
     final response = await authenticatedSend(request);
-
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.stream.drain<void>();
       throw ApiException(response.statusCode, 'Failed to download file');
     }
 
-    final dir = await Directory.systemTemp.createTemp('quark_download_');
-    final file = File('${dir.path}/download');
-    final downloaded = DownloadedFile._(dir, file.path, response.headers);
-    final sink = file.openWrite();
-    try {
-      var received = 0;
-      onProgress?.call(0, response.contentLength);
-      // Closes the file whether it finishes or fails. Closing it again after a
-      // failure throws, which would hide what went wrong.
-      await response.stream
-          .map((piece) {
-            received += piece.length;
-            onProgress?.call(received, response.contentLength);
-            return piece;
-          })
-          .pipe(sink);
-    } catch (_) {
-      await downloaded.delete();
-      rethrow;
-    }
-    return downloaded;
+    var received = 0;
+    onProgress?.call(0, response.contentLength);
+    return (
+      body: response.stream.map((piece) {
+        received += piece.length;
+        onProgress?.call(received, response.contentLength);
+        return piece;
+      }),
+      headers: response.headers,
+    );
   }
 
   /// Authenticated streamed send: adds [authHeaders] to [request], sends it on

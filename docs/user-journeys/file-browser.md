@@ -1701,7 +1701,7 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 ### JN-FB-067: Send a file or folder to someone outside the Quark
 
-**Preconditions:** The app runs on Android, iOS, macOS or Windows. User can view a file or folder in Files.
+**Preconditions:** User can view a file or folder in Files.
 
 **Steps:**
 
@@ -1719,6 +1719,11 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
   stops the download, leaves nothing on the device, and puts the button back.
 - The rest is as for a photo (JN-PH-072): the line about a location that cannot be removed, and a failure shown in the
   sheet.
+- In a phone's browser, over HTTPS, the browser's own share menu opens. After a long fetch the button turns into
+  **Choose an app** and wants one more tap, because a browser opens the menu only shortly after one. A file type the
+  browser refuses, or a file over 100 MiB, is saved to the device instead, and the sheet says to attach it from there.
+- In the Linux app, and in a browser with no share menu for files (most computer browsers, and any browser over plain
+  HTTP), the button reads **Save a copy to send** and saves the file.
 
 ---
 
