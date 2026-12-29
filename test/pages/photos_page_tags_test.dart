@@ -8,6 +8,7 @@ import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/controllers/send_copy_controller.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
@@ -17,11 +18,13 @@ import 'package:quark/models/photo_tag.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/demo_photos_service.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/photos/collection_dialog.dart';
 import 'package:quark/widgets/photos/photo_tag_sheet.dart';
 import 'package:quark/widgets/photos/photo_tags_manage_sheet.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/reconnecting_events.dart';
@@ -126,6 +129,45 @@ void main() {
     expect(find.text('garden'), findsOneWidget);
     expect(key('photo_tag_chip_3'), findsOneWidget);
     expect(library.onPhoto['camera/beach.jpg'], {1, 3});
+  });
+
+  // #5898
+  testWidgets('sends many photos at once from the selection bar on a phone', (
+    tester,
+  ) async {
+    final shared = <ShareParams>[];
+    downloadCopyToSend =
+        (
+          path, {
+          serial,
+          required fileName,
+          format,
+          abortTrigger,
+          onProgress,
+        }) async => SendableCopy(path: '/tmp/x/$fileName');
+    shareThroughSystem = (params) async {
+      shared.add(params);
+      return const ShareResult('', ShareResultStatus.success);
+    };
+    addTearDown(() {
+      downloadCopyToSend = FilesService.downloadForSending;
+      shareThroughSystem = SharePlus.instance.share;
+    });
+    final library = _Library();
+    await pumpPhotos(tester, library, narrowViewport);
+
+    await tester.tap(key('photos_select'));
+    await settle(tester);
+    await tester.tap(tile('beach.jpg'));
+    await tester.tap(tile('school.jpg'));
+    await settle(tester);
+    await tapSelectionAction(tester, 'photo_selection_share');
+
+    expect(shared.single.files!.map((file) => file.path), [
+      '/tmp/x/beach.jpg',
+      '/tmp/x/school.jpg',
+    ]);
+    expect(find.text('Send 2 photos'), findsNothing);
   });
 
   testWidgets('tags many photos at once and takes a tag off', (tester) async {

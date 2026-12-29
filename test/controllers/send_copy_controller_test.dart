@@ -39,7 +39,8 @@ void main() {
     downloadCopyToSend = FilesService.downloadForSending;
     shareThroughSystem = SharePlus.instance.share;
     saveCopyToSend = FilesService.saveCopy;
-    copyToSend = copyFileToClipboard;
+    copyToSend = copyFilesToClipboard;
+    saveSeveralToSend = FilesService.saveSelectionZip;
     browserSending = null;
   });
 
@@ -312,6 +313,159 @@ void main() {
     });
   });
 
+  group('several at once', () {
+    SendCopyController several(
+      List<String> names, {
+      SendRoute route = SendRoute.shareMenu,
+      Future<bool> Function()? confirm,
+    }) => SendCopyController.several(
+      route: route,
+      confirmKeepLocation: confirm,
+      items: [
+        for (final name in names)
+          (
+            path: 'in/$name',
+            serial: 'usb1',
+            name: name.endsWith('/') ? '${name}zip' : name,
+            isFolder: name.endsWith('/'),
+          ),
+      ],
+    );
+
+    test('go out as separate files, each in its own format', () async {
+      pdfToSendShowsAll = (path, {serial}) async => !path.contains('Chinese');
+      final send = several(['a.jpg', 'Trip.qdoc', 'Chinese.qdoc', 'B.qsheet']);
+      final result = send.send(origin);
+      final progress = <double?>[];
+      for (var i = 0; i < 4; i++) {
+        await pumpEventQueue();
+        expect(downloads, hasLength(i + 1), reason: 'one at a time');
+        downloads[i].onProgress(50, 100);
+        progress.add(send.progress);
+        downloads[i].finish();
+      }
+      expect(await result, isNull);
+      expect(progress, [0.125, 0.375, 0.625, 0.875]);
+      expect(downloads.map((d) => d.asked), [
+        'usb1:in/a.jpg:a.jpg',
+        'usb1:in/Trip.qdoc:Trip.pdf:pdf',
+        'usb1:in/Chinese.qdoc:Chinese.docx:word',
+        'usb1:in/B.qsheet:B.xlsx:excel',
+      ]);
+      expect(shared.single.files!.map((file) => file.name), hasLength(4));
+      expect(send.wentOut, isTrue);
+    });
+
+    test('canceling part way deletes what arrived', () async {
+      final send = several(['a.jpg', 'b.jpg']);
+      final result = send.send(origin);
+      await pumpEventQueue();
+      downloads.first.finish();
+      await pumpEventQueue();
+      send.cancel();
+      expect(await result, isNull);
+      await pumpEventQueue();
+      expect(downloads.first.deleted, isTrue);
+      expect(shared, isEmpty);
+      expect(send.wentOut, isFalse);
+    });
+
+    test('one that fails stops the rest and says why', () async {
+      final failure = Exception('download');
+      final send = several(['a.jpg', 'b.jpg', 'c.jpg']);
+      final result = send.send(origin);
+      await pumpEventQueue();
+      downloads.first.finish();
+      await pumpEventQueue();
+      downloads.last.fail(failure);
+      expect(await result, same(failure));
+      expect(downloads, hasLength(2));
+      expect(downloads.first.deleted, isTrue);
+      expect(shared, isEmpty);
+    });
+
+    test('ask about a kept location once', () async {
+      var asked = 0;
+      final send = several(
+        ['a.heic', 'b.heic'],
+        confirm: () async {
+          asked++;
+          return true;
+        },
+      );
+      final result = send.send(origin);
+      for (var i = 0; i < 2; i++) {
+        await pumpEventQueue();
+        downloads[i].finish(locationKept: true);
+      }
+      expect(await result, isNull);
+      expect(asked, 1);
+      expect(shared, hasLength(1));
+    });
+
+    test('are copied together on Linux', () async {
+      late List<String> copied;
+      copyToSend = (paths) async {
+        copied = paths;
+        return true;
+      };
+      final send = several(['a.jpg', 'b.jpg'], route: SendRoute.clipboard);
+      final result = send.send(origin);
+      for (var i = 0; i < 2; i++) {
+        await pumpEventQueue();
+        downloads[i].finish();
+      }
+      expect(await result, isNull);
+      expect(copied, hasLength(2));
+      expect(send.outcome, SendOutcome.copied);
+      expect(send.wentOut, isFalse);
+    });
+
+    test(
+      'are saved as one zip, or one by one where a zip would not do',
+      () async {
+        final zipped = <List<String>>[];
+        final saved = <String>[];
+        saveSeveralToSend = (paths) async {
+          zipped.add([for (final path in paths) path.filePath]);
+          return '/me/selection.zip';
+        };
+        saveCopyToSend = (path, {serial, required fileName, format}) async {
+          saved.add(fileName);
+          return (savedAt: 'x', locationKept: false);
+        };
+        final photos = several(['a.jpg', 'b.jpg'], route: SendRoute.save);
+        expect(await photos.send(origin), isNull);
+        expect(zipped, [
+          ['in/a.jpg', 'in/b.jpg'],
+        ]);
+        expect(photos.outcome, SendOutcome.saved);
+
+        final mixed = several(['a.jpg', 'Trip.qdoc'], route: SendRoute.save);
+        expect(await mixed.send(origin), isNull);
+        expect(saved, ['a.jpg', 'Trip.pdf']);
+        expect(zipped, hasLength(1));
+      },
+    );
+
+    test('a browser is not asked to hold too much in all', () async {
+      browserSending = _Browser();
+      saveSeveralToSend = (paths) async => null;
+      final send = several(['a.jpg', 'b.jpg']);
+      final result = send.send(origin);
+      const most = SendCopyController.browserLimit;
+      await pumpEventQueue();
+      downloads.first
+        ..onProgress(most, most)
+        ..finish();
+      await pumpEventQueue();
+      downloads.last.onProgress(1, 10);
+      expect(await result, isNull);
+      expect(send.outcome, SendOutcome.saved);
+      expect(shared, isEmpty);
+    });
+  });
+
   group('without a share menu', () {
     late List<String> saved;
     setUp(() {
@@ -341,8 +495,8 @@ void main() {
 
     test('on Linux the file is copied to paste, and kept for it', () async {
       final copied = <String>[];
-      copyToSend = (path) async {
-        copied.add(path);
+      copyToSend = (paths) async {
+        copied.addAll(paths);
         return true;
       };
       final send = SendCopyController(
@@ -363,7 +517,7 @@ void main() {
     });
 
     test('a file that cannot be copied is saved', () async {
-      copyToSend = (path) async => false;
+      copyToSend = (paths) async => false;
       final send = SendCopyController(
         path: 'Photos/a.heic',
         serial: 'usb1',

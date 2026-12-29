@@ -4,19 +4,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/controllers/send_copy_controller.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
 /// #3989: the Files selection bar offers Move, and only leaves selection once
-/// every selected item has moved.
+/// every selected item has moved. #5898: and Share.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -157,6 +160,48 @@ void main() {
     expect(find.text('Moved 1 item.'), findsOneWidget);
     expect(moveButton(), findsNothing);
     expect(find.text('b.txt'), findsWidgets);
+    await drain(tester);
+  });
+
+  // #5898
+  testWidgets('Share sends everything selected as separate files', (
+    tester,
+  ) async {
+    final shared = <ShareParams>[];
+    downloadCopyToSend =
+        (
+          path, {
+          serial,
+          required fileName,
+          format,
+          abortTrigger,
+          onProgress,
+        }) async => SendableCopy(path: '/tmp/x/$fileName');
+    shareThroughSystem = (params) async {
+      shared.add(params);
+      return const ShareResult('', ShareResultStatus.success);
+    };
+    addTearDown(() {
+      downloadCopyToSend = FilesService.downloadForSending;
+      shareThroughSystem = SharePlus.instance.share;
+    });
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const ValueKey('file_top_bar_select')));
+    await tester.pumpAndSettle();
+    final share = find.byKey(const ValueKey('file_selection_share'));
+    expect(tester.widget<QuarkBarIconButton>(share).onPressed, isNull);
+
+    await tester.tap(find.text('a.txt').first);
+    await tester.pump();
+    await tester.tap(find.text('Docs').first);
+    await tester.pump();
+    await tester.tap(share);
+    await tester.pumpAndSettle();
+
+    expect(shared.single.files!.map((file) => file.path), [
+      '/tmp/x/a.txt',
+      '/tmp/x/Docs.zip',
+    ]);
     await drain(tester);
   });
 }

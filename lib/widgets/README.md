@@ -800,7 +800,8 @@ lib/widgets/
                                 alone for a chat channel's members, around a
                                 ShareController for the ShareTarget; confirms owner changes
                                 and, for a channel, key-rotating ones; for a
-                                folder, publishes it through SiteController
+                                folder, publishes it through SiteController;
+                                showSendSheet sends a selection to another app
     share_file_button.dart      Share in the bar of a page showing one file,
                                 which FileRouteChrome adds; saves unsaved edits
                                 first

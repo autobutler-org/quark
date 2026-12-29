@@ -62,11 +62,7 @@ Future<void> showShareSheet(
       path: relPath,
       serial: deviceSerial.isEmpty ? null : deviceSerial,
       name: sentName,
-      route: browserOnlySaves
-          ? SendRoute.save
-          : browserSending == null && !hasFileShareMenu
-          ? SendRoute.clipboard
-          : SendRoute.shareMenu,
+      route: _sendRoute,
       confirmKeepLocation: () async =>
           keepsLocation ||
           !context.mounted ||
@@ -86,6 +82,116 @@ Future<void> showShareSheet(
     preparesCopy: !isFolder,
     sendNote: keepsLocation ? 'May include where it was taken' : null,
   );
+}
+
+/// How this device gets a file to another app.
+SendRoute get _sendRoute => browserOnlySaves
+    ? SendRoute.save
+    : browserSending == null && !hasFileShareMenu
+    ? SendRoute.clipboard
+    : SendRoute.shareMenu;
+
+/// What the send button says when it does something else than open the share
+/// menu, or null.
+String? _sendLabel(SendCopyController? send) => switch (send) {
+  SendCopyController(route: SendRoute.save) => 'Save a copy to send',
+  SendCopyController(route: SendRoute.clipboard) => 'Copy it to send',
+  SendCopyController(outcome: SendOutcome.ready) => 'Choose an app',
+  _ => null,
+};
+
+/// Sends copies of the [files] picked in a selection, [title] naming them, such
+/// as "Send 5 photos" (#5898).
+///
+/// Nobody has to press anything more: the fetching starts as the sheet opens,
+/// with its progress and Cancel, then the share menu takes over and the sheet
+/// closes. It stays where there is something to read or tap: a failure, a
+/// browser that wants another tap, or a device with no share menu.
+Future<void> showSendSheet(
+  BuildContext context, {
+  required String title,
+  required List<({String deviceSerial, String relPath, bool isFolder})> files,
+}) async {
+  final send = SendCopyController.several(
+    items: [
+      for (final file in files)
+        (
+          path: file.relPath,
+          serial: file.deviceSerial.isEmpty ? null : file.deviceSerial,
+          name: _sentName(file.relPath, isFolder: file.isFolder),
+          isFolder: file.isFolder,
+        ),
+    ],
+    route: _sendRoute,
+    confirmKeepLocation: () async =>
+        !context.mounted ||
+        await confirmDestructive(
+          context,
+          title: 'Send them with their location?',
+          body:
+              'Location could not be removed from some of these files, so '
+              'whoever gets them can see where they were taken.',
+          keyPrefix: 'send_copy_location',
+          confirmLabel: 'Send',
+          destructive: false,
+        ),
+  );
+  final error = ValueNotifier<Object?>(null);
+  final content = GlobalKey();
+  final navigator = Navigator.of(context);
+  var open = true;
+
+  Future<void> run(Rect origin) async {
+    final failure = await send.send(origin);
+    if (!open) return;
+    error.value = failure;
+    if (failure == null && send.wentOut) navigator.pop();
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    // An iPad points its share menu at the sheet.
+    final box = content.currentContext?.findRenderObject();
+    unawaited(
+      run(
+        box is RenderBox && box.hasSize
+            ? box.localToGlobal(Offset.zero) & box.size
+            : Rect.zero,
+      ),
+    );
+  });
+  await showQuarkSheet<void>(
+    context,
+    title: title,
+    builder: (_) => ListenableBuilder(
+      key: content,
+      listenable: Listenable.merge([send, error]),
+      builder: (_, _) => QuickShareSheet(
+        error: switch (error.value) {
+          null => null,
+          final failure => Errors.message(failure, 'send them'),
+        },
+        onSend: run,
+        isSending: send.isSending,
+        sendProgress: send.progress,
+        onCancelSend: send.canCancel ? send.cancel : null,
+        sendLabel: send.route == SendRoute.clipboard
+            ? 'Copy them to send'
+            : send.route == SendRoute.save
+            ? 'Save copies to send'
+            : _sendLabel(send),
+        sendNote: switch (send.outcome) {
+          SendOutcome.ready => 'They’re ready. Tap once more to choose an app.',
+          SendOutcome.copied => 'Copied. Paste them into your email or chat.',
+          SendOutcome.saved =>
+            'Saved to this device. Attach them to your message from there.',
+          null => null,
+        },
+      ),
+    ),
+  );
+  open = false;
+  send.dispose();
+  error.dispose();
 }
 
 /// What the item at [relPath] is called when it is sent: its own name, not the
@@ -340,12 +446,7 @@ Future<void> showShareSheetFor(
           onCancelSend: sendCopy != null && sendCopy.canCancel
               ? sendCopy.cancel
               : null,
-          sendLabel: switch (sendCopy) {
-            SendCopyController(route: SendRoute.save) => 'Save a copy to send',
-            SendCopyController(route: SendRoute.clipboard) => 'Copy it to send',
-            SendCopyController(outcome: SendOutcome.ready) => 'Choose an app',
-            _ => null,
-          },
+          sendLabel: _sendLabel(sendCopy),
           sendNote: switch (sendCopy?.outcome) {
             SendOutcome.ready => 'It’s ready. Tap once more to choose an app.',
             SendOutcome.copied => 'Copied. Paste it into your email or chat.',

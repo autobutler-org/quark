@@ -62,7 +62,7 @@ void main() {
 
     final controls = <String, Finder>{
       'the close button': find.byTooltip('Cancel selection'),
-      'the count label': find.text('3 selected'),
+      'the count label': find.bySemanticsLabel('3 selected'),
       'Deselect all': find.text('Deselect all'),
       'the delete button': find.byTooltip('Delete selected'),
     };
@@ -268,6 +268,42 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('done')));
     await tester.pump();
     expect(events, ['done']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('shortens the count rather than cutting it off', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      Column(
+        children: [
+          FileSelectionBar(
+            selectedCount: 12,
+            totalCount: 40,
+            onSelectAll: () {},
+            onDeselectAll: () {},
+            onCancel: () {},
+            onDelete: () {},
+            actions: [
+              for (final name in ['Share', 'Tags', 'Move'])
+                QuarkBarIconButton(
+                  icon: QuarkIcons.check,
+                  tooltip: name,
+                  onPressed: () {},
+                ),
+            ],
+          ),
+        ],
+      ),
+      size: size,
+    );
+    expect(
+      find.text(size == narrowViewport ? '12' : '12 selected'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('12 selected'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

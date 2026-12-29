@@ -1485,7 +1485,7 @@ class FilesService with AuthenticatedService {
       serial: serial,
       fileName: fileName,
     );
-    await keepForOtherApp(copy);
+    await keepForOtherApp([copy]);
     return copy.path;
   }
 
@@ -1568,19 +1568,21 @@ class FilesService with AuthenticatedService {
     );
   }
 
-  /// Says [copy] is going to another app, which reads it after this returns.
-  /// The one handed over before it is deleted, which keeps at most one such
-  /// file on disk.
+  /// Says [copies] are going to another app, which reads them after this
+  /// returns. The ones handed over before them are deleted, which keeps at most
+  /// one such set on disk.
   ///
   /// api: none
-  static Future<void> keepForOtherApp(SendableCopy copy) async {
+  static Future<void> keepForOtherApp(List<SendableCopy> copies) async {
     final previous = _handedOver;
-    if (identical(previous, copy)) return;
-    _handedOver = copy;
-    await previous?.delete();
+    if (identical(previous, copies)) return;
+    _handedOver = copies;
+    for (final copy in previous) {
+      await copy.delete();
+    }
   }
 
-  static SendableCopy? _handedOver;
+  static List<SendableCopy> _handedOver = const [];
 
   /// Streams the file at [filePath] onto a temporary file, never whole into
   /// memory: what Save to phone hands the photo library (#4167). The caller
