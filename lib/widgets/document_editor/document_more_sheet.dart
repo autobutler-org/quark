@@ -4,7 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 /// What the document editor's More button opens.
 ///
-/// It always offers PDF export and printing. With [showDocumentDetails] — on
+/// It always offers a download and printing. With [showDocumentDetails] — on
 /// a phone, whose bar holds only Find and More (#4228) — it also carries what
 /// a wide screen keeps in the bar and the status strip: Save, the auto-save
 /// switch, the page brightness switch, the word count and the privacy note.
@@ -14,7 +14,7 @@ import 'package:quark_icons/quark_icons.dart';
 /// the sheet before it runs.
 ///
 /// Keys: `document_more_save`, `document_more_autosave`,
-/// `document_more_dark_page`, `document_more_words`, `document_more_pdf` and
+/// `document_more_dark_page`, `document_more_words`, `document_more_download` and
 /// `document_more_print`.
 class DocumentMoreSheet extends StatelessWidget {
   /// Adds the rows a phone moved out of its bar and status strip.
@@ -31,7 +31,9 @@ class DocumentMoreSheet extends StatelessWidget {
   final VoidCallback onToggleDarkPage;
 
   final ValueListenable<int> wordCount;
-  final VoidCallback onExportPdf;
+
+  /// Saves the document to this device as a file other apps open (#5875).
+  final VoidCallback onDownload;
   final VoidCallback onPrint;
 
   const DocumentMoreSheet({
@@ -42,7 +44,7 @@ class DocumentMoreSheet extends StatelessWidget {
     required this.darkPage,
     required this.onToggleDarkPage,
     required this.wordCount,
-    required this.onExportPdf,
+    required this.onDownload,
     required this.onPrint,
     super.key,
   });
@@ -110,11 +112,11 @@ class DocumentMoreSheet extends StatelessWidget {
           const Divider(),
         ],
         ListTile(
-          key: const ValueKey('document_more_pdf'),
+          key: const ValueKey('document_more_download'),
           contentPadding: EdgeInsets.zero,
-          leading: const Icon(QuarkIcons.picture_as_pdf_outlined),
-          title: const Text('Export as PDF'),
-          onTap: () => closeThen(onExportPdf),
+          leading: const Icon(QuarkIcons.download_outlined),
+          title: const Text('Download'),
+          onTap: () => closeThen(onDownload),
         ),
         ListTile(
           key: const ValueKey('document_more_print'),

@@ -17,6 +17,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_save_scheduler.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/document_markdown_shortcuts.dart';
 import 'package:quark/utils/document_pdf.dart';
 import 'package:quark/utils/editor_focus_restore.dart';
@@ -532,15 +533,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     if (_renaming) return;
     _renaming = true;
     try {
-      if (_saves.hasUnsavedEdits) {
-        final failure = await _saves.saveNow();
-        if (!mounted) return;
-        if (failure != null) {
-          _showSaveProblem(failure);
-          return;
-        }
-        if (_saves.hasUnsavedEdits) return;
-      }
+      if (!await _storeEdits() || !mounted) return;
 
       final List<FileNode> siblings;
       try {
@@ -578,23 +571,36 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
   }
 
-  Future<void> _exportPdf() async {
+  /// Downloads the document as it is on screen, as Word or what was picked
+  /// last (#5874). The Quark writes the copy from the file it holds, so unsaved
+  /// edits are saved first and a failed save stops here.
+  Future<void> _downloadToDevice() async {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await documentPdf(_controller.document);
-      if (!mounted) return;
-      if (bytes == null) {
-        showMessage(context, Errors.couldNot('export the document'));
-        return;
-      }
-      await Printing.sharePdf(bytes: bytes, filename: '$_displayName.pdf');
-    } catch (e) {
-      if (!mounted) return;
-      showMessage(context, Errors.message(e, 'export the document'));
+      await downloadCopy(
+        context,
+        path: _drafts.path,
+        serial: _drafts.serial,
+        beforeSaving: _storeEdits,
+      );
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
+  }
+
+  /// Saves unsaved edits, for an action that reads the stored file. False when
+  /// they could not be, which it reports.
+  Future<bool> _storeEdits() async {
+    if (!mounted) return true;
+    if (!_saves.hasUnsavedEdits) return true;
+    final failure = await _saves.saveNow();
+    if (!mounted) return false;
+    if (failure != null) {
+      _showSaveProblem(failure);
+      return false;
+    }
+    return !_saves.hasUnsavedEdits;
   }
 
   Future<void> _printDocument() async {
@@ -823,7 +829,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   void _showOverflowMenu(BuildContext context, bool compact) {
     showQuarkSheet<void>(
       context,
-      title: compact ? 'More' : 'Export or print',
+      title: compact ? 'More' : 'Download or print',
       builder: (_) => DocumentMoreSheet(
         showDocumentDetails: compact,
         onSave: _offersSave ? _saveDocument : null,
@@ -832,7 +838,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         darkPage: AppSettings.instance.documentDarkPage,
         onToggleDarkPage: _toggleDarkPage,
         wordCount: _wordCount,
-        onExportPdf: _exportPdf,
+        onDownload: _downloadToDevice,
         onPrint: _printDocument,
       ),
     );

@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/models/calendar_view.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/models/file_browser_view_mode.dart';
 import 'package:quark/models/file_list_column.dart';
@@ -764,6 +765,9 @@ class AppSettings {
   static const _documentAutoSaveKey = 'document_editor_auto_save';
   static const _documentDarkPageKey = 'document_editor_dark_page';
   static const _photoDownloadFormatKey = 'photoDownloadFormat';
+
+  /// Followed by the file extension a download format was picked for.
+  static const _downloadFormatKeyPrefix = 'downloadFormat.';
   static const _removeDownloadLocationKey = 'removeDownloadLocation';
   static const _removeDownloadCameraKey = 'removeDownloadCamera';
   static const _highContrastKey = 'highContrast';
@@ -2524,6 +2528,28 @@ class AppSettings {
     await _prefs?.setString(_photoDownloadFormatKey, format.name);
     await _savePersonalSetting(_photoDownloadFormatKey, format.name);
   }
+
+  /// What a download of the Quark document, spreadsheet or presentation
+  /// [name] is saved as (#5875): the format last picked on this device for
+  /// that kind of file, or the best one. Null for a file that downloads as it
+  /// is.
+  CopyFormat? downloadFormatFor(String name) {
+    final formats = CopyFormat.forDownload(name);
+    if (formats.isEmpty) return null;
+    final picked = _prefs?.getString(_downloadFormatKey(name));
+    return formats.firstWhere(
+      (format) => format.name == picked,
+      orElse: () => formats.first,
+    );
+  }
+
+  /// Remembers [format] for every file of [name]'s kind on this device.
+  Future<void> setDownloadFormat(String name, CopyFormat format) async {
+    await _prefs?.setString(_downloadFormatKey(name), format.name);
+  }
+
+  static String _downloadFormatKey(String name) =>
+      '$_downloadFormatKeyPrefix${name.split('.').last.toLowerCase()}';
 
   Future<void> setRemoveDownloadLocation(bool enabled) async {
     removeDownloadLocation.value = enabled;

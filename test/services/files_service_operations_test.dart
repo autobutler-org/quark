@@ -415,6 +415,8 @@ void main() {
     setUp(() => answer(200, {}));
 
     for (final (path, format, route) in [
+      ('a/Trip.qdoc', CopyFormat.word, 'export/docx'),
+      ('a/Trip.qdoc', CopyFormat.text, 'export/txt'),
       ('a/Budget.qsheet', CopyFormat.excel, 'export/xlsx'),
       ('a/Talk.qslide', CopyFormat.powerPoint, 'export/pptx'),
       ('a/Talk.qslide', CopyFormat.quark, 'download'),

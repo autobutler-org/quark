@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/pages/generic_file_viewer_open_stub.dart'
     if (dart.library.io) 'package:quark/pages/generic_file_viewer_open_native.dart'
     as native_open;
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_jpeg_download.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// Saves the file at [path] to this device and reports the outcome in a snack
@@ -18,6 +20,9 @@ import 'package:quark/utils/error_text.dart';
 /// A photo loses what [strip] names, by default the account's choice
 /// (#4177), and the message says when its location could not be removed.
 /// The save goes through [saveViewedFile].
+///
+/// A Quark document, spreadsheet or presentation goes through [downloadCopy]
+/// instead, which saves a file other apps open (#5875).
 Future<void> downloadViewedFile(
   BuildContext context, {
   required String path,
@@ -25,6 +30,9 @@ Future<void> downloadViewedFile(
   required String name,
   DownloadStrip? strip,
 }) async {
+  if (CopyFormat.forDownload(path).isNotEmpty) {
+    return downloadCopy(context, path: path, serial: serial);
+  }
   final messenger = ScaffoldMessenger.of(context);
   String message;
   try {

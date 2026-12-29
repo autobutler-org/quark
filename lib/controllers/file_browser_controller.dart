@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/models/takeout_import.dart';
@@ -19,6 +20,7 @@ import 'package:quark/services/slides_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/takeout_import_service.dart';
 import 'package:quark/utils/calendar_import_config.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_landing_config.dart';
@@ -551,6 +553,15 @@ class FileBrowserController {
                       .keepsLocationOf(node.name),
                 ),
         );
+      // Saved as a file other apps open, with a message of its own (#5875).
+      case FileMenuAction.download
+          when !node.isDir && CopyFormat.forDownload(node.name).isNotEmpty:
+        await downloadCopy(
+          context,
+          path: node.apiPath,
+          serial: serialOrNull(node.deviceSerial),
+        );
+        return null;
       case FileMenuAction.download:
         final saved = await saveNode(node: node);
         if (saved == null) return null;

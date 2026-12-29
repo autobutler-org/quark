@@ -151,6 +151,12 @@ Covers browsing, uploading, downloading, and managing files via the file browser
 
 - File download begins.
 - File is saved to the client device's downloads location.
+- A Quark document saves as Word, a spreadsheet as Excel and a presentation as PowerPoint, with no question first, since
+  nothing but Quark opens the files it stores. The message reads **Saved as Word**, with **Change** beside it. Change
+  offers the other formats (a document: Word, PDF, Plain text, "Quark file, to open in another Quark"), saves again in
+  the one picked, and is remembered on this device for that kind of file.
+- If one of those cannot be saved, the message says why and still offers **Change**.
+- Every other file, a folder, and a selection download exactly as stored.
 
 ---
 
@@ -1716,7 +1722,7 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - Someone who can only view the item can send it too, since they can already download it.
 - A Quark document goes out as a PDF, a spreadsheet as an Excel file and a presentation as a PowerPoint file, since
   nothing but Quark opens the files it stores. A small **As PDF** chip under the button says which, and changes it to
-  "Quark file, to open in another Quark". Every other file goes out as it is, with no chip.
+  "Quark file, to open in another Quark", or for a document to Word. Every other file goes out as it is, with no chip.
 - For a file of 10 MiB or less, the system share menu opens right away: the app fetches the file when the sheet opens.
 - A bigger file shows how far along it is on the button ("Getting it ready… 42%"), with **Cancel** beside it. Cancel
   stops the download, leaves nothing on the device, and puts the button back.

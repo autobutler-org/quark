@@ -270,3 +270,26 @@ save lands (JN-DOC-010). A second account exists on the same Quark.
 - Restoring a version of the document shown in the Files split view (JN-FB-046) opens it afresh. Edits that were not saved
   are offered back.
 - An unplugged drive reads **Couldn't save** (JN-DOC-008), not **Document is gone**.
+
+---
+
+### JN-DOC-012: Download a document as Word
+
+**Preconditions:** A document is open in the editor (JN-DOC-002) with headings, a list and some bold text.
+
+**Steps:**
+
+1. Type something, and before it saves, open **More** and tap **Download**.
+2. Open the file that was saved in Word, Google Docs, Pages or LibreOffice.
+3. Back in Quark, tap **Change** in the message and pick **PDF**.
+4. Download the document again.
+
+**Expected result:**
+
+- Step 1 saves the document first, then a Word file named after it (`Trip.qdoc` saves as `Trip.docx`), with no question
+  about the format. The message reads **Saved as Word**. If the edits cannot be saved, it says so and downloads nothing.
+- Step 2 shows what was on screen: headings, bold, italic, underline, strikethrough, colors, sizes, links, alignment,
+  quotes, code, and bulleted, numbered and checked lists with their nesting.
+- Step 3 saves it again as a PDF. **Plain text** and the Quark file are offered too.
+- Step 4 saves a PDF straight away: the choice is remembered on this device for documents (JN-FB-008).
+- Someone who can only view the document can download it.
