@@ -6,9 +6,7 @@ import 'package:quark/services/chat_save_canceled.dart';
 import 'package:quark/services/decrypted_media.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
-import 'package:quark/utils/web_download_stub.dart'
-    if (dart.library.html) 'package:quark/utils/web_download_web.dart'
-    as web_download;
+import 'package:quark/utils/web_download.dart' as web_download;
 
 /// How long the browser gets to start reading the download before its blob is
 /// let go.

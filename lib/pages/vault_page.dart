@@ -18,9 +18,7 @@ import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/utils/vault_export.dart';
 import 'package:quark/utils/vault_import.dart';
 import 'package:quark/utils/vault_import_summary.dart';
-import 'package:quark/utils/web_download_stub.dart'
-    if (dart.library.html) 'package:quark/utils/web_download_web.dart'
-    as web_download;
+import 'package:quark/utils/web_download.dart' as web_download;
 import 'package:quark/widgets/recovery_phrase_wrap_banner.dart';
 import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
