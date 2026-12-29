@@ -329,6 +329,10 @@ type RemoteAccessResponse struct {
 	// AuthURL is where to sign the Quark in, while it waits for that. Only an
 	// admin is told: whoever opens it picks the tailnet the Quark joins.
 	AuthURL string `json:"authUrl,omitempty"`
+	// PhonesNeedPairing is true for a while after the Quark had to join a new
+	// household because its connection service no longer knew the old one. Each
+	// phone pairs again by itself once it is opened at home (#5903).
+	PhonesNeedPairing bool `json:"phonesNeedPairing,omitempty"`
 }
 
 // PairDeviceResponse is what a device needs to join the Quark's household
@@ -486,6 +490,7 @@ func remoteAccessResponse(remote *Manager, enabled bool, customDomain string) Re
 		response.DNSName = status.DNSName
 		response.Error = status.Error
 		response.AuthURL = status.AuthURL
+		response.PhonesNeedPairing = status.Connected && remote.phonesNeedPairing()
 	}
 	return response
 }

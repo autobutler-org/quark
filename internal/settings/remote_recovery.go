@@ -17,6 +17,16 @@ var (
 	reconnectLongestWait = time.Hour
 )
 
+// phonesNeedPairingFor is how long Settings asks for the phones to be opened at
+// home after a household was replaced. The Quark cannot tell which phones are
+// left, so the note goes by time.
+const phonesNeedPairingFor = 30 * 24 * time.Hour
+
+// phonesNeedPairing reports whether the household was replaced recently.
+func (m *Manager) phonesNeedPairing() bool {
+	return time.Since(m.settings.HouseholdReplacedAt()) < phonesNeedPairingFor
+}
+
 // KeepConnected brings remote access back on its own, until ctx ends (#5903).
 // It looks at the node every reconnectInterval while an admin has remote access
 // on, and repairs two things nothing else does:

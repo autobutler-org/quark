@@ -64,6 +64,11 @@ class RemoteAccessStatus {
   /// waits for that. Only an admin is told.
   final String? authUrl;
 
+  /// Whether the Quark recently had to join the connection service afresh, so
+  /// each phone has to be opened at home once to work away from home again
+  /// (#5903).
+  final bool phonesNeedPairing;
+
   const RemoteAccessStatus({
     required this.enabled,
     this.available = true,
@@ -79,6 +84,7 @@ class RemoteAccessStatus {
     this.mode,
     this.controlUrl,
     this.authUrl,
+    this.phonesNeedPairing = false,
   });
 
   factory RemoteAccessStatus.fromJson(Map<String, dynamic> json) =>
@@ -97,6 +103,7 @@ class RemoteAccessStatus {
         mode: RemoteAccessMode.parse(json['mode'] as String?),
         controlUrl: _nonEmpty(json['controlUrl']),
         authUrl: _nonEmpty(json['authUrl']),
+        phonesNeedPairing: json['phonesNeedPairing'] as bool? ?? false,
       );
 
   static String? _nonEmpty(Object? value) =>
