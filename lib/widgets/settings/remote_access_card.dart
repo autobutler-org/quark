@@ -17,7 +17,10 @@ import 'package:url_launcher/url_launcher.dart';
 /// the app's own error copy from [Errors], and the Quark's support ID
 /// (#4543) copied through the app's clipboard.
 ///
-/// Keys: those of [RemoteAccessPanel].
+/// While the phones have to pair again, a note above says how (#5903).
+///
+/// Keys: those of [RemoteAccessPanel], and
+/// `remote_access_phones_need_pairing`.
 class RemoteAccessCard extends StatelessWidget {
   /// Creates the card.
   const RemoteAccessCard({
@@ -86,6 +89,11 @@ class RemoteAccessCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (status?.phonesNeedPairing ?? false)
+          const QuarkInfoNote(
+            key: ValueKey('remote_access_phones_need_pairing'),
+            text: Errors.phonesNeedPairing,
+          ),
         RemoteAccessPanel(
           state: RemoteAccessController.stateOf(status),
           isAdmin: isAdmin,

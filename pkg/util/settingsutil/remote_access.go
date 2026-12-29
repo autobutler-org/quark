@@ -1,5 +1,7 @@
 package settingsutil
 
+import "time"
+
 // RemoteAccessMode is whose connection service the Quark joins (#5656).
 type RemoteAccessMode string
 
@@ -71,8 +73,31 @@ func (s *Store) SetRemoteAccessConfig(cfg RemoteAccessConfig, forgetHousehold bo
 	if forgetHousehold {
 		values["remoteAccessHousehold"] = ""
 		values["remoteAccessHouseholdToken"] = ""
+		values["remoteAccessHouseholdReplacedAt"] = ""
 	}
 	return s.setAll(values)
+}
+
+// ReplaceHousehold is SetHousehold for a household that takes the place of one
+// its service no longer knew. The phones are still in the old one, so when it
+// happened is kept too (#5903).
+func (s *Store) ReplaceHousehold(household, token string, at time.Time) error {
+	return s.setAll(map[string]any{
+		"remoteAccessHousehold":           household,
+		"remoteAccessHouseholdToken":      token,
+		"remoteAccessAuthMode":            RemoteAccessAuthProvision,
+		"remoteAccessHouseholdReplacedAt": at.UTC().Format(time.RFC3339),
+	})
+}
+
+// HouseholdReplacedAt is when ReplaceHousehold last ran, or zero for never.
+func (s *Store) HouseholdReplacedAt() time.Time {
+	loaded, err := s.Load()
+	if err != nil {
+		return time.Time{}
+	}
+	at, _ := time.Parse(time.RFC3339, loaded.RemoteAccessHouseholdReplacedAt)
+	return at
 }
 
 // SetRemoteAccessAuthMode persists how the node signs in.

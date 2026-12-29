@@ -204,6 +204,44 @@ func TestEnroll_RefusedCredential(t *testing.T) {
 			if got, _ := settings.GetHousehold(); got != tc.wantHousehold || requests != tc.wantRequests {
 				t.Errorf("household %q after %d requests; want %q after %d", got, requests, tc.wantHousehold, tc.wantRequests)
 			}
+			if got := NewManager(settings).phonesNeedPairing(); got != (tc.refusal == http.StatusUnauthorized) {
+				t.Errorf("phonesNeedPairing() = %v", got)
+			}
 		})
+	}
+}
+
+// TestRemoteAccessResponse_PhonesNeedPairing verifies the note is there only
+// while connected and for a while, and goes with the service it was about.
+func TestRemoteAccessResponse_PhonesNeedPairing(t *testing.T) {
+	rig := newRecoveryRig(t, runningNode(true, ""))
+	asks := func() bool { return remoteAccessResponse(rig.mgr, true, "").PhonesNeedPairing }
+	if asks() {
+		t.Error("asked for phones to pair with no household replaced")
+	}
+	for _, tc := range []struct {
+		ago  time.Duration
+		want bool
+	}{{time.Hour, true}, {phonesNeedPairingFor + time.Hour, false}, {time.Hour, true}} {
+		if err := rig.settings.ReplaceHousehold("new", "token", time.Now().Add(-tc.ago)); err != nil {
+			t.Fatal(err)
+		}
+		if got := asks(); got != tc.want {
+			t.Errorf("%v after the change: phonesNeedPairing = %v; want %v", tc.ago, got, tc.want)
+		}
+	}
+	rig.mock.setStatus(runningNode(false, "https://control/register/1"))
+	if asks() {
+		t.Error("asked for phones to pair while the Quark itself is not connected")
+	}
+	rig.mock.setStatus(runningNode(true, ""))
+	if err := rig.settings.SetRemoteAccessConfig(rig.settings.GetRemoteAccessConfig(), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.settings.SetHousehold("other", "token"); err != nil {
+		t.Fatal(err)
+	}
+	if asks() {
+		t.Error("still asked after switching to another service")
 	}
 }

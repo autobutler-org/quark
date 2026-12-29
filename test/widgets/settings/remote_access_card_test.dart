@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/remote_access_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
 import 'package:quark/widgets/settings/remote_access_card.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -192,5 +193,37 @@ void main() {
     expect(find.textContaining('multi-instance mode'), findsOneWidget);
     expect(find.byKey(const ValueKey('remote_access_set_up')), findsNothing);
     expect(find.byKey(const ValueKey('remote_access_switch')), findsNothing);
+  });
+
+  // #5903: a Quark that joined a new household left its phones in the old one.
+  testWidgets('says the phones have to be opened at home again', (
+    tester,
+  ) async {
+    Future<void> pump(Map<String, dynamic> json) => tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RemoteAccessCard(
+              status: RemoteAccessStatus.fromJson(json),
+              isLoading: false,
+              isWorking: false,
+              error: null,
+              disconnected: false,
+              isAdmin: false,
+              onRetry: () {},
+              onSetUp: () {},
+              onTurnOff: () {},
+              onTryAgain: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await pump({'enabled': true, 'connected': true});
+    expect(find.text(Errors.phonesNeedPairing), findsNothing);
+    await pump({'enabled': true, 'connected': true, 'phonesNeedPairing': true});
+    expect(find.text(Errors.phonesNeedPairing), findsOneWidget);
   });
 }

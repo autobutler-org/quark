@@ -1893,6 +1893,13 @@ abstract final class Errors {
     'Try again. If the problem was temporary, this fixes it.',
   ];
 
+  /// The Quark had to join the connection service afresh, which left the
+  /// phones behind (#5903).
+  static const String phonesNeedPairing =
+      'Remote access was set up again, so your phones need a moment at home. '
+      'Open Quark on each one while it is on your home Wi‑Fi, and it will '
+      'work away from home again.';
+
   /// Demo mode's samples are bundled with the app, so there is no Quark to
   /// change them on.
   static const String demoModeReadOnly =

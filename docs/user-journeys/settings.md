@@ -247,6 +247,9 @@ says updates are manual, and an admin starts each one (JN-ST-009). Designed auto
   try, with **Try again**, **Turn off** and **Get help**, which opens the support page in the browser and leaves the
   section where it is (#2902). The reason is in the Quark's log, never on screen.
 - After a restart the Quark reconnects with its saved enrollment and does not fetch a new key.
+- If the connection service was replaced and no longer knows the Quark, the Quark joins it again by itself, within
+  about ten minutes and with no restart. For 30 days the section then says that phones have to be opened at home
+  once, where each one pairs again on its own (#5903).
 
 ---
 

@@ -87,7 +87,8 @@ func Enroll(settings *settingsutil.Store) (EnrollResult, error) {
 		HouseholdToken: token,
 	}
 	result, err := ProvisionAuthKey(params)
-	if household != "" && errors.Is(err, errCredentialRefused) {
+	refused := household != "" && errors.Is(err, errCredentialRefused)
+	if refused {
 		log.Printf("[remote] the connection service no longer knows this Quark's household, asking for a new one")
 		params.Household, params.HouseholdToken = "", ""
 		result, err = ProvisionAuthKey(params)
@@ -100,7 +101,11 @@ func Enroll(settings *settingsutil.Store) (EnrollResult, error) {
 	if settings.GetRemoteAccessConfig() != stored {
 		return EnrollResult{}, errConfigChanged
 	}
-	if result.Household != household || result.HouseholdToken != token || cfg.authMode == settingsutil.RemoteAccessAuthManual {
+	if refused {
+		if err := settings.ReplaceHousehold(result.Household, result.HouseholdToken, time.Now()); err != nil {
+			return EnrollResult{}, fmt.Errorf("store household credential: %w", err)
+		}
+	} else if result.Household != household || result.HouseholdToken != token || cfg.authMode == settingsutil.RemoteAccessAuthManual {
 		if err := settings.SetHousehold(result.Household, result.HouseholdToken); err != nil {
 			return EnrollResult{}, fmt.Errorf("store household credential: %w", err)
 		}

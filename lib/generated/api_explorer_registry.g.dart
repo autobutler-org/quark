@@ -22346,7 +22346,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"phonesNeedPairing":{"type":"boolean"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
     ],
     callers: ['RemoteAccessService.getStatus'],
@@ -22371,7 +22371,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"phonesNeedPairing":{"type":"boolean"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -22407,7 +22407,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"phonesNeedPairing":{"type":"boolean"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '403',
@@ -22448,7 +22448,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessResponse.json"],"format":"uri","readOnly":true,"type":"string"},"authUrl":{"type":"string"},"available":{"type":"boolean"},"connected":{"type":"boolean"},"controlUrl":{"type":"string"},"customDomain":{"type":"string"},"dnsName":{"type":"string"},"enabled":{"type":"boolean"},"error":{"type":"string"},"household":{"type":"string"},"mode":{"type":"string"},"needsSetup":{"type":"boolean"},"nodeName":{"type":"string"},"phonesNeedPairing":{"type":"boolean"},"reason":{"type":"string"},"remoteUrl":{"type":"string"}},"required":["available","enabled","connected"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

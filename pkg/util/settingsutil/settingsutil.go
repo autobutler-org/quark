@@ -73,6 +73,9 @@ type Settings struct {
 	// household.
 	RemoteAccessHousehold      string `json:"remoteAccessHousehold,omitempty"`
 	RemoteAccessHouseholdToken string `json:"remoteAccessHouseholdToken,omitempty"`
+	// RemoteAccessHouseholdReplacedAt is when the household took the place of
+	// one its service no longer knew, which left the phones behind (#5903).
+	RemoteAccessHouseholdReplacedAt string `json:"remoteAccessHouseholdReplacedAt,omitempty"`
 	// RemoteAccessMode, RemoteAccessControlURL, RemoteAccessProvisioningURL and
 	// RemoteAccessAuthMode are the fields of RemoteAccessConfig (#5656).
 	RemoteAccessMode            RemoteAccessMode     `json:"remoteAccessMode,omitempty"`
