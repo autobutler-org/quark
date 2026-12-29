@@ -100,6 +100,14 @@ void main() {
     );
   }
 
+  testBothViewports('keeps a gap above the field', (tester, size) async {
+    await pumpComposer(tester, size: size, alignBottom: true);
+
+    final composer = tester.getRect(find.byType(QuarkMessageComposer));
+    final input = tester.getRect(find.byKey(field));
+    expect(input.top - composer.top, greaterThanOrEqualTo(8));
+  });
+
   testWidgets('sends the trimmed text from the button and clears', (
     tester,
   ) async {
