@@ -424,6 +424,7 @@ void main() {
         isSidebarOpen: true,
         sidebar: const Text('Albums'),
         contentBuilder: (context, content) => Stack(
+          key: const ValueKey('wrapper'),
           children: [
             content,
             const Positioned(
@@ -453,7 +454,7 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.ancestor(of: overlay, matching: find.byType(Stack)).first,
+        of: find.byKey(const ValueKey('wrapper')),
         matching: find.text('row 0'),
       ),
       findsOne,
@@ -467,11 +468,41 @@ void main() {
       expect(
         find.ancestor(
           of: find.byKey(const ValueKey('split_view_sidebar')),
-          matching: find.byType(Stack),
+          matching: find.byKey(const ValueKey('wrapper')),
         ),
         findsNothing,
       );
       expect(tester.getTopLeft(overlay).dx, greaterThan(sidebar.right));
     }
+  });
+
+  testBothViewports('a hidden sidebar peeks over content that keeps its size '
+      '(#5876)', (tester, size) async {
+    final peek = find.byKey(const ValueKey('split_view_peek'));
+    Future<Rect> pump({required bool peeking}) async {
+      await pumpAt(
+        tester,
+        QuarkSplitView(
+          isSidebarOpen: false,
+          isSidebarCollapsed: true,
+          isSidebarPeeking: peeking,
+          sidebar: const Text('Albums'),
+          slivers: const [SliverToBoxAdapter(child: Text('row'))],
+        ),
+        size: size,
+      );
+      await tester.pumpAndSettle();
+      return tester.getRect(find.byType(CustomScrollView));
+    }
+
+    final before = await pump(peeking: false);
+    expect(find.text('Albums'), findsNothing);
+    expect(await pump(peeking: true), before);
+    expect(find.text('Albums'), findsOne);
+    expect(tester.getRect(peek).left, 0);
+    expect(tester.getRect(peek).height, before.height);
+    await pump(peeking: false);
+    expect(find.text('Albums'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

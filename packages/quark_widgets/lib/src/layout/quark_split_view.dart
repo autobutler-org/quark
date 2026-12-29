@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
+import '../core/drag_edge_scroll.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_resizable_pane.dart';
+import 'quark_split_view/split_view_peek.dart';
 
 /// A sidebar beside a scrolling content pane on a wide window, and the same
 /// sidebar stacked above that content on a narrow one.
@@ -69,6 +71,7 @@ class QuarkSplitView extends StatelessWidget {
     this.onSidebarWidthChanged,
     this.onSidebarCollapsedChanged,
     this.contentBuilder,
+    this.isSidebarPeeking = false,
     super.key,
   });
 
@@ -169,6 +172,11 @@ class QuarkSplitView extends StatelessWidget {
   /// view as it is.
   final Widget Function(BuildContext context, Widget content)? contentBuilder;
 
+  /// Slides the [sidebar] in over the content while it is hidden, for a drag
+  /// that needs something in it to land on (#5876). Does nothing while the
+  /// sidebar shows. The content keeps its size.
+  final bool isSidebarPeeking;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -204,47 +212,62 @@ class QuarkSplitView extends StatelessWidget {
           );
 
     if (wide) {
-      return Row(
-        children: [
-          QuarkResizablePane(
-            id: 'split_view',
-            semanticLabel: 'Resize sidebar',
-            width: sidebarWidth,
-            defaultWidth: defaultSidebarWidth,
-            isCollapsed: isSidebarCollapsed,
-            onWidthChanged: onSidebarWidthChanged,
-            onCollapsedChanged: onSidebarCollapsedChanged,
-            child: KeyedSubtree(
-              key: const ValueKey('split_view_sidebar'),
-              child: sidebar,
-            ),
-          ),
-          Expanded(child: content([?toggle, ...slivers])),
-        ],
-      );
-    }
-
-    return content([
-      ?toggle,
-      if (isSidebarOpen)
-        SliverToBoxAdapter(
-          child: Column(
-            key: collapsedSidebarKey,
-            mainAxisSize: MainAxisSize.min,
-            // Stretched so the collapsed sidebar spans the viewport the way
-            // the pane fills its width, rather than shrinking to its widest
-            // child.
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              KeyedSubtree(
+      return SplitViewPeek(
+        isPeeking: isSidebarPeeking && !showing,
+        width: sidebarWidth,
+        sidebar: sidebar,
+        child: Row(
+          children: [
+            QuarkResizablePane(
+              id: 'split_view',
+              semanticLabel: 'Resize sidebar',
+              width: sidebarWidth,
+              defaultWidth: defaultSidebarWidth,
+              isCollapsed: isSidebarCollapsed,
+              onWidthChanged: onSidebarWidthChanged,
+              onCollapsedChanged: onSidebarCollapsedChanged,
+              child: KeyedSubtree(
                 key: const ValueKey('split_view_sidebar'),
                 child: sidebar,
               ),
-              Divider(height: dividerWidth, color: tokens.border),
-            ],
-          ),
+            ),
+            Expanded(child: content([?toggle, ...slivers])),
+          ],
         ),
-      ...slivers,
-    ]);
+      );
+    }
+
+    return SplitViewPeek(
+      isPeeking: isSidebarPeeking && !showing,
+      width: defaultSidebarWidth,
+      // A sidebar sizes itself to its rows in a window this narrow.
+      sidebar: DragEdgeScroll(
+        isActive: isSidebarPeeking && !showing,
+        builder: (context, controller) =>
+            SingleChildScrollView(controller: controller, child: sidebar),
+      ),
+      child: content([
+        ?toggle,
+        if (isSidebarOpen)
+          SliverToBoxAdapter(
+            child: Column(
+              key: collapsedSidebarKey,
+              mainAxisSize: MainAxisSize.min,
+              // Stretched so the collapsed sidebar spans the viewport the way
+              // the pane fills its width, rather than shrinking to its widest
+              // child.
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                KeyedSubtree(
+                  key: const ValueKey('split_view_sidebar'),
+                  child: sidebar,
+                ),
+                Divider(height: dividerWidth, color: tokens.border),
+              ],
+            ),
+          ),
+        ...slivers,
+      ]),
+    );
   }
 }

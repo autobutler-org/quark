@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/quark_tokens.dart';
+import '../../theme/reduce_motion.dart';
+import '../album_tree_tile/album_drop_target.dart';
 
 /// A row of an `AlbumSidebar` that shows a view of the library rather than an
 /// album: "All photos", "Recently added", "Recently deleted".
@@ -30,6 +32,7 @@ class AlbumSidebarViewTile extends StatelessWidget {
     required this.isSelected,
     required this.onTap,
     this.count,
+    this.isFaded = false,
     super.key,
   });
 
@@ -52,6 +55,9 @@ class AlbumSidebarViewTile extends StatelessWidget {
   /// either, the way an empty album's row does.
   final int? count;
 
+  /// Whether the row fades, while photos it cannot take are being carried.
+  final bool isFaded;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -59,52 +65,62 @@ class AlbumSidebarViewTile extends StatelessWidget {
     final radius = BorderRadius.circular(tokens.radiusMd);
     final count = this.count;
 
-    return InkWell(
-      mouseCursor: WidgetStateMouseCursor.clickable,
-      key: rowKey,
-      onTap: onTap,
-      borderRadius: radius,
-      child: Container(
-        decoration: BoxDecoration(
-          color: isSelected
-              ? colorScheme.primary.withValues(alpha: 0.12)
-              : Colors.transparent,
-          borderRadius: radius,
-        ),
-        // As tall as an album row, and indented past the same 48dp chevron
-        // gutter, so the icon lines up with the albums' below it.
-        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
-        padding: EdgeInsets.only(right: tokens.spacingSm),
-        child: Row(
-          children: [
-            const SizedBox(width: kMinInteractiveDimension),
-            Icon(
-              icon,
-              size: 16,
-              color: isSelected
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant,
-            ),
-            SizedBox(width: tokens.spacingSm),
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color: isSelected
-                      ? colorScheme.primary
-                      : colorScheme.onSurface,
+    return AnimatedOpacity(
+      duration: reduceMotionOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 150),
+      opacity: isFaded ? AlbumDropTarget.fadedOpacity : 1,
+      child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        key: rowKey,
+        onTap: onTap,
+        borderRadius: radius,
+        child: Container(
+          decoration: BoxDecoration(
+            color: isSelected
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: radius,
+          ),
+          // As tall as an album row, and indented past the same 48dp chevron
+          // gutter, so the icon lines up with the albums' below it.
+          constraints: const BoxConstraints(
+            minHeight: kMinInteractiveDimension,
+          ),
+          padding: EdgeInsets.only(right: tokens.spacingSm),
+          child: Row(
+            children: [
+              const SizedBox(width: kMinInteractiveDimension),
+              Icon(
+                icon,
+                size: 16,
+                color: isSelected
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              SizedBox(width: tokens.spacingSm),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isSelected
+                        ? FontWeight.w600
+                        : FontWeight.normal,
+                    color: isSelected
+                        ? colorScheme.primary
+                        : colorScheme.onSurface,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            if (count != null && count > 0)
-              Text(
-                '$count',
-                style: TextStyle(fontSize: 11, color: tokens.mutedForeground),
-              ),
-          ],
+              if (count != null && count > 0)
+                Text(
+                  '$count',
+                  style: TextStyle(fontSize: 11, color: tokens.mutedForeground),
+                ),
+            ],
+          ),
         ),
       ),
     );

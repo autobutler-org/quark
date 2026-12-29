@@ -75,10 +75,15 @@ class AddToAlbumOutcome {
     required this.skipped,
     required this.failed,
     this.error,
+    this.addedPhotos = const [],
   });
 
   /// Photos the Quark added.
   final int added;
+
+  /// Where the photos the Quark added are stored, for
+  /// [PhotosController.undoAddToAlbum]. Empty from an upload.
+  final List<({String serial, String relPath})> addedPhotos;
 
   /// Photos the album already held, which the Quark left as they were
   /// (#3361).
@@ -827,6 +832,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// What was selected when a drag began, which every update of the drag
   /// adds to, or null with no drag running (#4171).
   Set<String>? _dragBase;
+
+  /// Whether photos are being carried out of the grid.
+  bool _carryingPhotos = false;
   AlbumItem? _addingToAlbum;
 
   /// The photos [_addingToAlbum] already holds, which cannot be picked.
@@ -2997,6 +3005,22 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// Ends the running drag, keeping what it selected.
   void endDragSelection() => _dragBase = null;
 
+  /// Whether photos are being carried out of the grid to an album (#5876).
+  bool get isCarryingPhotos => _carryingPhotos;
+
+  /// Photos were picked up in the grid.
+  void beginCarry() {
+    _carryingPhotos = true;
+    notifyListeners();
+  }
+
+  /// The photos carried were dropped, or given up on.
+  void endCarry() {
+    if (!_carryingPhotos) return;
+    _carryingPhotos = false;
+    notifyListeners();
+  }
+
   /// Turns selection mode on for plain selection, with nothing selected,
   /// unless it is on already.
   void _startSelecting() {
@@ -3019,12 +3043,64 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// already in, and a photo the Quark refuses as failed, so the page can say
   /// what happened.
   Future<AddToAlbumOutcome> addSelectedToAlbum(int albumId) async {
-    var added = 0;
+    final outcome = await _addToAlbum(albumId, _selectedPhotos());
+    if (outcome.added + outcome.alreadyIn > 0 || _addingToAlbum == null) {
+      exitSelectionMode();
+    }
+    if (outcome.added > 0) await loadAlbums();
+    return outcome;
+  }
+
+  /// Adds the photos [ids], carried out of the grid and dropped on [albumId]
+  /// (#5876), and reloads the tree when any went in. When they were the
+  /// selection it is done with, unless none of them could go in.
+  Future<AddToAlbumOutcome> addCarriedToAlbum(
+    int albumId,
+    List<String> ids,
+  ) async {
+    final wereSelected = _selectionMode && ids.every(_selectedIds.contains);
+    final outcome = await _addToAlbum(albumId, _photosById(ids.toSet()));
+    if (wereSelected && outcome.added + outcome.alreadyIn > 0) {
+      exitSelectionMode();
+    }
+    if (outcome.added > 0) await loadAlbums();
+    return outcome;
+  }
+
+  /// Takes [photos], what one drop added, back out of [albumId]. Reloads the
+  /// album too when it is showing by now. Throws the last thing the Quark
+  /// threw, once it has tried them all.
+  Future<void> undoAddToAlbum(
+    int albumId,
+    List<({String serial, String relPath})> photos,
+  ) async {
+    Object? error;
+    for (final photo in photos) {
+      try {
+        await _removePhotoFromAlbum(
+          albumId,
+          deviceSerial: photo.serial,
+          relPath: photo.relPath,
+        );
+      } catch (e) {
+        error = e;
+      }
+    }
+    _albumsCache.dropItems(albumId);
+    await albumsChanged();
+    if (error != null) throw error;
+  }
+
+  Future<AddToAlbumOutcome> _addToAlbum(
+    int albumId,
+    List<_Photo> photos,
+  ) async {
+    final added = <({String serial, String relPath})>[];
     var alreadyIn = 0;
     var skipped = 0;
     var failed = 0;
     Object? error;
-    for (final photo in _selectedPhotos()) {
+    for (final photo in photos) {
       final relPath = photo.relPath;
       if (relPath == null) {
         skipped++;
@@ -3036,16 +3112,17 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           deviceSerial: photo.serial ?? '',
           relPath: relPath,
         );
-        isNew ? added++ : alreadyIn++;
+        isNew
+            ? added.add((serial: photo.serial ?? '', relPath: relPath))
+            : alreadyIn++;
       } catch (e) {
         failed++;
         error = e;
       }
     }
-    if (added + alreadyIn > 0 || _addingToAlbum == null) exitSelectionMode();
-    if (added > 0) await loadAlbums();
     return AddToAlbumOutcome(
-      added: added,
+      added: added.length,
+      addedPhotos: added,
       alreadyIn: alreadyIn,
       skipped: skipped,
       failed: failed,
@@ -3793,8 +3870,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   ];
 
   /// The selected photos, each once, wherever the grid found them.
-  List<_Photo> _selectedPhotos() {
-    if (_selectedIds.isEmpty) return const [];
+  List<_Photo> _selectedPhotos() => _photosById(_selectedIds);
+
+  /// The photos with these [ids] among everything loaded.
+  List<_Photo> _photosById(Set<String> ids) {
+    if (ids.isEmpty) return const [];
     final found = <String, _Photo>{};
     for (final photo in [
       ..._quark,
@@ -3803,7 +3883,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       ...?_searchResults?.photos,
       ..._recent,
     ]) {
-      if (_selectedIds.contains(photo.id)) {
+      if (ids.contains(photo.id)) {
         found.putIfAbsent(photo.id, () => photo);
       }
     }

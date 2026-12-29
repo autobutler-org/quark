@@ -6,6 +6,7 @@ import '../models/panorama_kind.dart';
 import '../models/photo_item.dart';
 import 'guest_upload_badge.dart';
 import 'photo_comment_badge.dart';
+import 'photo_grid_tile/photo_tile_check.dart';
 import 'live_badge.dart';
 import 'panorama_badge.dart';
 import 'shared_library_badge.dart';
@@ -55,7 +56,8 @@ import 'video_badge.dart';
 /// Tab and opens it with Enter or Space, as a [QuarkTappable] (#2604).
 ///
 /// Key prefixes: `photo_tile_<id>` on the tile, `photo_tile_check_<id>` on
-/// the selection checkbox, which is only rendered in [selectionMode],
+/// the selection checkbox, which is only rendered in [selectionMode] or, with
+/// [onSelect], under the mouse,
 /// `photo_tile_menu_<id>` on the menu button, which is only rendered with
 /// [onMenu], and `photo_tile_stack_<id>` on a stack's badge.
 ///
@@ -82,6 +84,8 @@ class PhotoGridTile extends StatelessWidget {
     this.onMenu,
     this.longPressOpensMenu = true,
     this.onStackTap,
+    this.onSelect,
+    this.onSelectPointerDown,
     super.key,
   });
 
@@ -122,6 +126,14 @@ class PhotoGridTile extends StatelessWidget {
   /// Called when a stack's badge is tapped, to open or fold the stack. Null
   /// draws the badge without making it a button.
   final VoidCallback? onStackTap;
+
+  /// Called when the selection circle is clicked outside [selectionMode],
+  /// where it appears under the mouse. Null shows it in [selectionMode] only.
+  final VoidCallback? onSelect;
+
+  /// Called with each pointer that goes down on the selection circle, for a
+  /// drag from it to select.
+  final ValueChanged<PointerDownEvent>? onSelectPointerDown;
 
   /// Width of the dark disc behind the menu glyph.
   static const double menuDiscSize = 20;
@@ -334,36 +346,13 @@ class PhotoGridTile extends StatelessWidget {
                     border: Border.all(color: colorScheme.primary, width: 3),
                   ),
                 ),
-              if (selectionMode)
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: AnimatedContainer(
-                    key: ValueKey('photo_tile_check_${item.id}'),
-                    duration: const Duration(milliseconds: 150),
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isSelected
-                          ? colorScheme.primary
-                          : Colors.transparent,
-                      border: Border.all(
-                        color: isSelected
-                            ? colorScheme.primary
-                            : Colors.white.withValues(alpha: 0.8),
-                        width: 2,
-                      ),
-                    ),
-                    child: isSelected
-                        ? Icon(
-                            QuarkIcons.check,
-                            size: 14,
-                            color: colorScheme.onPrimary,
-                          )
-                        : null,
-                  ),
-                ),
+              PhotoTileCheck(
+                id: item.id,
+                isSelected: isSelected,
+                selectionMode: selectionMode,
+                onSelect: onSelect,
+                onPointerDown: onSelectPointerDown,
+              ),
             ],
           ),
         ),

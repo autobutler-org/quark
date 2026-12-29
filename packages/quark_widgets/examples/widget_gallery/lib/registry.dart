@@ -5881,6 +5881,9 @@ final List<GalleryEntry> registry = [
             onDragSelectUpdate: (indices) =>
                 log('PhotoGrid.onDragSelectUpdate($indices)'),
             onDragSelectEnd: () => log('PhotoGrid.onDragSelectEnd()'),
+            onSelect: (i) => log('PhotoGrid.onSelect($i)'),
+            onCarryStart: (ids) => log('PhotoGrid.onCarryStart($ids)'),
+            onCarryEnd: () => log('PhotoGrid.onCarryEnd()'),
           ),
         ],
       ),

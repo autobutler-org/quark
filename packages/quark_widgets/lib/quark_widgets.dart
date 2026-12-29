@@ -472,6 +472,7 @@ export 'src/models/quark_bottom_toolbar_item.dart';
 export 'src/models/panorama_kind.dart';
 export 'src/models/photo_adjustments.dart';
 export 'src/models/raw_develop_recipe.dart';
+export 'src/models/photo_carry.dart';
 export 'src/models/photo_category_entry.dart';
 export 'src/models/photo_color_bands.dart';
 export 'src/models/photo_filter_item.dart';

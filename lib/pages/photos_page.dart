@@ -259,6 +259,11 @@ class PhotosPageState extends State<PhotosPage>
     defaultWidth: QuarkSplitView.defaultSidebarWidth,
   );
 
+  /// Whether the hidden library sidebar shows for a drag, and the timer that
+  /// keeps it a moment after, for the album's new count to be seen (#5876).
+  bool _libraryPeeks = false;
+  Timer? _peekTimer;
+
   /// Whether a phone's upload button shows: it fades while the grid scrolls
   /// down and comes back on the way up (#4150).
   bool _fabVisible = true;
@@ -418,6 +423,7 @@ class PhotosPageState extends State<PhotosPage>
   void dispose() {
     _eventSub?.cancel();
     _trashSub?.cancel();
+    _peekTimer?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _monthsScrollController.dispose();
@@ -921,8 +927,57 @@ class PhotosPageState extends State<PhotosPage>
     }
   }
 
-  Future<void> _addSelectedTo(AlbumItem album) async {
-    final outcome = await _controller.addSelectedToAlbum(album.id);
+  Future<void> _addSelectedTo(AlbumItem album) async =>
+      _reportAdded(album.name, await _controller.addSelectedToAlbum(album.id));
+
+  void _beginCarry(List<String> ids) {
+    if (!mounted) return;
+    _peekTimer?.cancel();
+    _libraryPeeks = true;
+    _controller.beginCarry();
+  }
+
+  void _endCarry() {
+    if (!mounted) return;
+    _controller.endCarry();
+    _peekTimer = Timer(PhotoGridConfig.libraryPeekLinger, () {
+      if (mounted) setState(() => _libraryPeeks = false);
+    });
+  }
+
+  /// Puts the photos carried out of the grid into the album they were dropped
+  /// on (#5876), and offers to take them back out.
+  Future<void> _dropOnAlbum(AlbumItem album, PhotoCarry photos) async {
+    final outcome = await _controller.addCarriedToAlbum(album.id, photos.ids);
+    if (!mounted) return;
+    // The drop is what the user is looking at, so it goes ahead of whatever
+    // an earlier one said.
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    _reportAdded(
+      album.name,
+      outcome,
+      undo: () => _undoDrop(album.id, outcome.addedPhotos),
+    );
+  }
+
+  Future<void> _undoDrop(
+    int albumId,
+    List<({String serial, String relPath})> photos,
+  ) async {
+    try {
+      await _controller.undoAddToAlbum(albumId, photos);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'undo that'));
+    }
+  }
+
+  /// Says how adding photos to the album called [name] went, with Undo when
+  /// [undo] is given and there is something to take back.
+  void _reportAdded(
+    String name,
+    AddToAlbumOutcome outcome, {
+    VoidCallback? undo,
+  }) {
     if (!mounted) return;
 
     final added = outcome.added;
@@ -936,8 +991,8 @@ class PhotosPageState extends State<PhotosPage>
       showMessage(
         context,
         outcome.alreadyIn == 1
-            ? 'Already in "${album.name}"'
-            : '${outcome.alreadyIn} photos already in "${album.name}"',
+            ? 'Already in "$name"'
+            : '${outcome.alreadyIn} photos already in "$name"',
       );
     } else if (added > 0) {
       final notes = [
@@ -946,13 +1001,20 @@ class PhotosPageState extends State<PhotosPage>
       ];
       showMessage(
         context,
-        '$added ${added == 1 ? 'photo' : 'photos'} added to "${album.name}"'
+        '$added ${added == 1 ? 'photo' : 'photos'} added to "$name"'
         '${notes.isEmpty ? '' : ' (${notes.join(', ')})'}',
+        action: undo == null
+            ? null
+            : SnackBarAction(
+                key: const ValueKey('photo_drop_undo'),
+                label: 'Undo',
+                onPressed: undo,
+              ),
       );
     } else {
       showMessage(
         context,
-        Errors.message(outcome.error, 'add photos to "${album.name}"'),
+        Errors.message(outcome.error, 'add photos to "$name"'),
       );
     }
   }
@@ -2489,7 +2551,9 @@ class PhotosPageState extends State<PhotosPage>
                           isSidebarCollapsed: _libraryPane.isCollapsed,
                           onSidebarWidthChanged: _libraryPane.setWidth,
                           onSidebarCollapsedChanged: _libraryPane.setCollapsed,
+                          isSidebarPeeking: _libraryPeeks,
                           sidebar: PhotoLibraryNav(
+                            onPhotosDropped: _dropOnAlbum,
                             controller: c,
                             onShowAlbum: _showAlbum,
                             onCreateAlbum: _createAlbum,
@@ -2633,14 +2697,24 @@ class PhotosPageState extends State<PhotosPage>
                                       onRangeSelect: (i) =>
                                           c.selectRangeTo(photos[i].id),
                                       onDragSelectStart: c.beginDragSelection,
+                                      onDragSelectUpdate: (indices) =>
+                                          c.updateDragSelection([
+                                            for (final i in indices)
+                                              photos[i].id,
+                                          ]),
+                                      onSelect: (i) =>
+                                          c.selectFromLongPress(photos[i].id),
+                                      // A mouse carries photos to an album,
+                                      // but for while picking the ones to add
+                                      // to one (#5876). The sample library's
+                                      // albums take none.
+                                      onCarryStart:
+                                          !_demo && c.addingToAlbum == null
+                                          ? _beginCarry
+                                          : null,
+                                      onCarryEnd: _endCarry,
                                       // In its custom order an album's photos
                                       // are dragged to move them (#4194).
-                                      onDragSelectUpdate: c.customOrder
-                                          ? null
-                                          : (indices) => c.updateDragSelection([
-                                              for (final i in indices)
-                                                photos[i].id,
-                                            ]),
                                       onReorder: c.customOrder
                                           ? (from, to) => _movePhoto(
                                               photos[from].id,
