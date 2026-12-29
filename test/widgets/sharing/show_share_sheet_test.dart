@@ -28,6 +28,7 @@ void main() {
   final requests = <http.Request>[];
   late int loadStatus;
   late int siteStatus;
+  late bool noneShared;
   late List<Map<String, Object?>> shareLinks;
 
   const bobOwner = {
@@ -57,6 +58,7 @@ void main() {
     requests.clear();
     loadStatus = 200;
     siteStatus = 200;
+    noneShared = false;
     shareLinks = [];
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
@@ -151,7 +153,7 @@ void main() {
           {...bobOwner, 'level': 'write'},
           everyoneFromTop,
         ],
-        _ => [bobOwner, everyoneFromTop],
+        _ => [if (!noneShared) bobOwner, if (!noneShared) everyoneFromTop],
       };
       return http.Response(jsonEncode(access(grants)), 200);
     });
@@ -167,6 +169,7 @@ void main() {
     bool setView = true,
     String relPath = 'Family',
     bool isFolder = false,
+    bool manage = true,
   }) async {
     if (setView) {
       setViewport(tester, const Size(1280, 800));
@@ -193,6 +196,11 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    final manageRow = find.byKey(const ValueKey('share_manage'));
+    if (manage && manageRow.evaluate().isNotEmpty) {
+      await tester.tap(manageRow);
+      await tester.pumpAndSettle();
+    }
   }
 
   Future<void> tapKey(WidgetTester tester, String key) async {
@@ -245,6 +253,32 @@ void main() {
           .value,
       isFalse,
     );
+  });
+
+  testWidgets('opens on faces, with the full controls folded away', (
+    tester,
+  ) async {
+    await openSheet(tester, manage: false);
+    expect(find.byKey(const ValueKey('quick_share_user_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick_share_group_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('principal_search')), findsNothing);
+    expect(find.text('Share link'), findsNothing);
+  });
+
+  testWidgets('one tap on a face shares, and Undo takes it back', (
+    tester,
+  ) async {
+    noneShared = true;
+    await openSheet(tester, manage: false);
+    expect(find.bySemanticsLabel('Share with bob'), findsOneWidget);
+
+    await tapKey(tester, 'quick_share_user_2');
+    expect(jsonDecode(changes().single.body)['level'], 'read');
+    expect(find.text('bob can view this'), findsOneWidget);
+
+    await tapKey(tester, 'share_undo');
+    expect(changes().last.method, 'DELETE');
+    expect(find.text('bob can view this'), findsNothing);
   });
 
   testWidgets('loads who has access to the item', (tester) async {
@@ -339,7 +373,17 @@ void main() {
     expect(jsonDecode(changes().single.body)['level'], 'write');
   });
 
-  testWidgets('a reader sees why they cannot manage sharing', (tester) async {
+  testWidgets('a reader can still send the file', (tester) async {
+    loadStatus = 403;
+    await openSheet(tester);
+
+    expect(find.byKey(const ValueKey('share_send_copy')), findsOneWidget);
+    expect(find.textContaining('Only the owner'), findsNothing);
+    expect(find.byKey(const ValueKey('share_manage')), findsNothing);
+  });
+
+  testWidgets('a reader who cannot send sees why', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     loadStatus = 403;
 
     await openSheet(tester);
@@ -349,6 +393,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('principal_search')), findsNothing);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   group('for a chat channel (#2422)', () {
@@ -763,6 +808,17 @@ void main() {
       expect(shared, hasLength(1));
     });
 
+    testWidgets('a video says it may hold a location, and just goes', (
+      tester,
+    ) async {
+      fakeSend(locationKept: true);
+      await openSheet(tester, relPath: 'Beach.mov', manage: false);
+      expect(find.text('May include where it was taken'), findsOneWidget);
+
+      await tapKey(tester, 'share_send_copy');
+      expect(shared, hasLength(1));
+    });
+
     testWidgets('a failure shows in the sheet', (tester) async {
       final failure = Exception('offline');
       fakeSend(failure: failure);
@@ -770,7 +826,7 @@ void main() {
 
       await tapKey(tester, 'share_send_copy');
 
-      expect(find.text(Errors.message(failure, 'send a copy')), findsOneWidget);
+      expect(find.text(Errors.message(failure, 'send it')), findsOneWidget);
       expect(shared, isEmpty);
     });
   });

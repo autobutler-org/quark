@@ -564,17 +564,22 @@ it, so what changed while the client was away shows without a manual refresh.
 **Steps:**
 
 1. Open the context menu on `Recipes` and select **Share…**.
-2. Under **Share with**, search for `bob` and tap his row.
-3. Choose **Can edit** and tap **Share**.
+2. Tap **bob** in the row of faces.
+3. Tap **Undo**.
+4. Open **Manage access**, search for `bob` under **Share with**, choose **Can edit** and tap **Share**.
 
 **Expected result:**
 
-- The share sheet opens, titled **Share Recipes**, listing who has access.
-- After step 3 **bob** is listed under **Who has access** as **Can edit**.
+- The share sheet opens, titled **Share Recipes**, with everyone else on the Quark as a row of faces, people before
+  groups. Nothing about levels, links or access shows until **Manage access** is opened.
+- Step 2 shares at once at **Can view**: his face gets a check and a line reads **bob can view this**, with **Undo**.
+  Step 3 takes it back.
+- After step 4 **bob** is listed under **Who has access** as **Can edit**.
 - `Recipes` appears in bob's Files without a refresh (JN-FB-024), and bob can add, rename and delete inside it.
 
 **Notes:**
 
+- Tapping the face of someone who already has access opens **Manage access**, where it can be changed.
 - **Can view** lets someone open and download; **Owner** also lets them change who has access, including making other
   owners.
 - **Share…** isn't offered inside an archive or in the trash.
@@ -587,7 +592,7 @@ it, so what changed while the client was away shows without a manual refresh.
 
 **Steps:**
 
-1. Open **Share…** on `Recipes`.
+1. Open **Share…** on `Recipes`, then **Manage access**.
 2. Pick **Family**, keep **Can view**, and tap **Share**.
 3. Pick **everyone** and tap **Share**.
 
@@ -605,7 +610,7 @@ it, so what changed while the client was away shows without a manual refresh.
 
 **Steps:**
 
-1. Open **Share…** on `Recipes`.
+1. Open **Share…** on `Recipes`, then **Manage access**.
 2. Open bob's level menu and choose **Can view**.
 3. Tap the remove button on bob's row.
 4. Tap the remove button on cy's row, read the confirmation, and tap **Remove**.
@@ -626,7 +631,7 @@ it, so what changed while the client was away shows without a manual refresh.
 
 **Steps:**
 
-1. Open **Share…** on `Family/Recipes`.
+1. Open **Share…** on `Family/Recipes`, then **Manage access**.
 2. Move `Recipes` out of `Family`, then open **Share…** on it again.
 
 **Expected result:**
@@ -654,7 +659,9 @@ it, so what changed while the client was away shows without a manual refresh.
 
 **Expected result:**
 
-- The sheet reads "Only the owner or an admin can change sharing." and shows nothing else.
+- The sheet offers **Send with another app** (JN-FB-067) and nothing else.
+- On Linux and the web, which have no share menu to send to, it reads "Only the owner or an admin can change
+  sharing."
 
 **Notes:**
 
@@ -669,7 +676,7 @@ it, so what changed while the client was away shows without a manual refresh.
 
 **Steps:**
 
-1. Open **Share…** on `Recipes`.
+1. Open **Share…** on `Recipes`, then **Manage access**.
 2. Find your own row under **Who has access**.
 
 **Expected result:**
@@ -1640,7 +1647,7 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 **Steps:**
 
-1. Open **Share…** on `My Blog` and turn on **Publish as a website**.
+1. Open **Share…** on `My Blog`, then **Manage access**, and turn on **Publish as a website**.
 2. Copy the address under the switch and open it in a private browser window, with no Quark session.
 3. Add `notes/` to the address.
 4. Rename `My Blog` to `Journal` and reload the private window.
@@ -1668,7 +1675,7 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 **Steps:**
 
-1. Open **Share…** on `beach.jpg` and scroll to **Share link**.
+1. Open **Share…** on `beach.jpg`, then **Manage access**, and scroll to **Share link**.
 2. Leave **Link expires after** on **7 days** (or pick **1 day**, **30 days**, or **Never**), optionally enter a password, and tap **Create link**.
 3. Copy the link and open it in a private browser window with no Quark session.
 4. Once the link has passed its expiry time, open the same link again in a private window.
@@ -1698,7 +1705,7 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 **Steps:**
 
-1. Open **Share…** on a video, and tap **Send a copy** at the top of the sheet.
+1. Open **Share…** on a video, and tap **Send with another app**.
 2. Pick an app in the system share menu, such as Messages or email, and send.
 3. Do the same with a folder.
 
@@ -1707,8 +1714,8 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - The other app gets the video itself, under its own name, and not a link. The person receiving it needs no Quark.
 - The folder goes out as `<name>.zip`.
 - Someone who can only view the item can send it too, since they can already download it.
-- The rest is as for a photo (JN-PH-072): progress on the button, the question about a location that could not be
-  removed, and a failure shown in the sheet.
+- The rest is as for a photo (JN-PH-072): progress on the button, the line about a location that cannot be removed,
+  and a failure shown in the sheet.
 
 ---
 

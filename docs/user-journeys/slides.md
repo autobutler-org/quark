@@ -710,12 +710,12 @@ same drive as the presentation (`photos/cover.jpg`).
 
 1. On `/slides`, open a presentation row's menu and choose **Share**, or in the editor tap **Share** in the bar (on a
    phone, **More** › **Share**).
-2. Pick a person or group and a level: **Can view**, **Can edit** or **Owner**.
+2. Tap someone's face to let them view it, or open **Manage access** and pick a person or group and a level: **Can view**, **Can edit** or **Owner**.
 3. As a person with **Can view**, open the presentation from your Slides list and make an edit.
 
 **Expected result:**
 
-- The share sheet is the one Files uses, titled with the presentation's name, **Send a copy** included (JN-FB-067).
+- The share sheet is the one Files uses, titled with the presentation's name, **Send with another app** included (JN-FB-067).
 - The person sees the presentation in their Slides list. With **Can edit** they edit as the owner does.
 - With **Can view** the editor opens, and the first save the Quark refuses turns it view only, with no error message:
   the bar shows a lock and **View only** (on a phone, "View only" after the slide position under the title) in place

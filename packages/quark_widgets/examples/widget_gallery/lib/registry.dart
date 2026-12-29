@@ -13283,6 +13283,37 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'QuickShareSheet',
+    group: 'Sharing',
+    build: (context, log) {
+      const maya = PrincipalItem(kind: PrincipalKind.user, id: 2, name: 'maya');
+      return SizedBox(
+        width: 420,
+        child: QuickShareSheet(
+          people: const [
+            PrincipalItem(kind: PrincipalKind.user, id: 1, name: 'sam'),
+            maya,
+            PrincipalItem(kind: PrincipalKind.user, id: 3, name: 'leo'),
+            PrincipalItem(
+              kind: PrincipalKind.group,
+              id: 1,
+              name: 'everyone',
+              isBuiltin: true,
+            ),
+          ],
+          sharedKeys: const {'user_2'},
+          justShared: maya,
+          onShare: (person) =>
+              log('QuickShareSheet.onShare(${person.keySuffix})'),
+          onUndo: () => log('QuickShareSheet.onUndo'),
+          onSend: (origin) => log('QuickShareSheet.onSend'),
+          sendNote: 'May include where it was taken',
+          onManage: () => log('QuickShareSheet.onManage'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'ShareSheet',
     group: 'Sharing',
     build: (context, log) => Wrap(
@@ -13355,7 +13386,6 @@ final List<GalleryEntry> registry = [
               ),
               onRevoke: (principal) =>
                   log('ShareSheet.onRevoke(${principal.keySuffix})'),
-              onSendCopy: (origin) => log('ShareSheet.onSendCopy'),
               siteUrl: 'https://quark.local/sites/recipes/',
               onSetPublished: (published) =>
                   log('ShareSheet.onSetPublished($published)'),

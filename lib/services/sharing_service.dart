@@ -7,6 +7,13 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
+/// The signed-in account may not see or change who has access to an item, in
+/// the Quark's own words. It can still open the item, and send it.
+class SharingRefusedException extends MessageException {
+  /// Creates the refusal.
+  const SharingRefusedException(super.message);
+}
+
 /// The sharing routes under `/api/v1/access` (#1911), open to any signed-in
 /// account.
 ///
@@ -19,7 +26,8 @@ class SharingService with AuthenticatedService {
   static final SharingService instance = SharingService._();
 
   /// Who has access to [relPath] on [deviceSerial], and whether the signed-in
-  /// account may change it. A reader or writer is refused with 403.
+  /// account may change it. A reader or writer is refused with a
+  /// [SharingRefusedException].
   ///
   /// api: GET /api/v1/access
   static Future<PathAccess> load({
@@ -31,7 +39,12 @@ class SharingService with AuthenticatedService {
         queryParameters: {'serial': deviceSerial, 'relPath': relPath},
       ),
     );
-    return _access(response, 'load access');
+    try {
+      return _access(response, 'load access');
+    } on MessageException catch (e) {
+      if (response.statusCode != 403) rethrow;
+      throw SharingRefusedException(e.message);
+    }
   }
 
   /// Gives the account [userId] or the group [groupId] [level] access to the

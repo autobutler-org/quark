@@ -795,9 +795,10 @@ lib/widgets/
                                 BookResumeNotice and a page-by-page
                                 QuarkBookScrubber, fed from PdfReaderController
   sharing/
-    show_share_sheet.dart       opens ShareSheet around a ShareController for
-                                a ShareTarget, a file or folder or a chat
-                                channel's members; confirms owner changes
+    show_share_sheet.dart       opens QuickShareSheet for a file or folder,
+                                with ShareSheet folded inside it, or ShareSheet
+                                alone for a chat channel's members, around a
+                                ShareController for the ShareTarget; confirms owner changes
                                 and, for a channel, key-rotating ones; for a
                                 folder, publishes it through SiteController
   slides/

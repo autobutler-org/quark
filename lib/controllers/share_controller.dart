@@ -103,6 +103,25 @@ class ShareController extends ChangeNotifier with SafeNotifier {
     ].where((principal) => !locked.contains(principal.keySuffix)).toList();
   }
 
+  /// The faces the share sheet offers in one tap (#5873): everyone in
+  /// [principals] but the signed-in account, accounts before groups, since a
+  /// person is who most things are shared with.
+  List<PrincipalItem> get people {
+    final others = principals.where(
+      (p) => p.kind != PrincipalKind.user || p.name != selfUsername,
+    );
+    return [
+      ...others.where((p) => p.kind == PrincipalKind.user),
+      ...others.where((p) => p.kind == PrincipalKind.group),
+    ];
+  }
+
+  /// Key suffixes of everyone with access of their own, set on the item or
+  /// inherited from a folder it is in.
+  Set<String> get sharedKeys => {
+    for (final grant in grants) grant.principal.keySuffix,
+  };
+
   /// Rows the signed-in account can't change: those the [target] fixes, and
   /// its own ownership set on the item unless it is an admin. The Quark
   /// refuses that change, so no one locks themselves out by accident.
