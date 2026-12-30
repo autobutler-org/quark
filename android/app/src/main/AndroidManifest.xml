@@ -32,6 +32,12 @@
          microphone and saves the memo on the user's Quark. Voice messages
          (#5837) and voice rooms (#5939) use it too. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Cameras in voice rooms (#5845). Asked for when one is first turned on.
+         Declaring it alone would hide Quark from devices without a camera, so
+         none is required. cspell:ignore autofocus -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Voice rooms (#5939) play through the speaker, not the earpiece. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Biometric vault unlock (#3595): guards the cached vault key with

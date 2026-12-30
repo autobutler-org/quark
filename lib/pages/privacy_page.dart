@@ -270,13 +270,20 @@ class _PrivacyPageState extends State<PrivacyPage> {
                             PrivacyPermissionRow(
                               icon: QuarkIcons.camera_alt_outlined,
                               title: 'Camera',
-                              platforms: 'iOS',
+                              platforms:
+                                  'iOS, Android, macOS, Windows & web browsers',
                               purpose:
-                                  'Takes a photo directly when you choose the '
-                                  'camera inside a file upload picker.',
+                                  "Shows you to the people in a channel's voice "
+                                  'room, and on iOS takes a photo when you choose '
+                                  'the camera inside a file upload picker. Your '
+                                  'picture in a voice room is end-to-end '
+                                  'encrypted and is not recorded.',
                               whenUsed:
-                                  'Only when you explicitly select the camera to '
-                                  'upload a new photo.',
+                                  'Only while your camera is turned on in a voice '
+                                  'room you joined, or when you pick it to upload '
+                                  'a new photo. You join every voice room with it '
+                                  'off, and on a phone it stops while the app is '
+                                  'in the background.',
                             ),
                             PrivacyPermissionRow(
                               icon: QuarkIcons.mic,

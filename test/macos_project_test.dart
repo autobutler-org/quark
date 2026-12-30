@@ -25,6 +25,8 @@ void main() {
     'com.apple.security.app-sandbox',
     // The microphone, for voice memos and voice messages (#5837).
     'com.apple.security.device.audio-input',
+    // The camera, for voice rooms (#5845).
+    'com.apple.security.device.camera',
     // Keeps the folders chosen for backup open after a restart (#5683).
     'com.apple.security.files.bookmarks.app-scope',
     'com.apple.security.files.user-selected.read-write',
@@ -96,22 +98,20 @@ void main() {
     expect(string(mac, reason), string(ios, reason));
   });
 
+  test('the camera is explained as on iOS, voice rooms included', () {
+    final mac = read('Info.plist');
+    final ios = File('ios/Runner/Info.plist').readAsStringSync();
+    const reason = 'NSCameraUsageDescription';
+    expect(string(mac, reason), contains('voice room'));
+    expect(string(mac, reason), string(ios, reason));
+  });
+
   test('the photo library is explained as on iOS', () {
     // The Mac app never opens the photo library, but photo_manager links it,
     // and App Store Connect refuses a build without the reason (ITMS-90683).
     final mac = read('Info.plist');
     final ios = File('ios/Runner/Info.plist').readAsStringSync();
     const reason = 'NSPhotoLibraryUsageDescription';
-    expect(string(mac, reason), isNotEmpty);
-    expect(string(mac, reason), string(ios, reason));
-  });
-
-  test('the camera is explained as on iOS', () {
-    // The Mac app never opens the camera, but flutter_webrtc links it (#5939),
-    // which App Store Connect refuses without the reason (ITMS-90683).
-    final mac = read('Info.plist');
-    final ios = File('ios/Runner/Info.plist').readAsStringSync();
-    const reason = 'NSCameraUsageDescription';
     expect(string(mac, reason), isNotEmpty);
     expect(string(mac, reason), string(ios, reason));
   });
