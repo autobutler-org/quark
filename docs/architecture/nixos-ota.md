@@ -28,7 +28,7 @@ flowchart TD
   Update -->|"3. Fetch latest.json + latest.json.sig"| Verify["ssh-keygen -Y verify + store path regex"]
   Verify -->|"Valid & not current / failed-toplevel"| Pull["nix copy --from cacheUrl (require-sigs = true)"]
   Pull --> Stage["Write pending.json + nix-env --set + switch-to-configuration boot"]
-  Stage -->|"autoReboot = true or next reboot"| Boot["Boot target_toplevel"]
+  Stage -->|"chosen hour, admin restart, or any reboot"| Boot["Boot target_toplevel"]
   Boot --> Health["quark-ota-healthcheck.service"]
   Health -->|"quark.service active & /api/v1/auth/status 200"| Bless["Write last-good.json & clear pending.json"]
   Health -->|"Timeout / mismatch"| Rollback["Record failed-toplevel, restore previous_toplevel, reboot or switch"]
@@ -61,13 +61,24 @@ When `services.quark-appliance.ota.enable = true`:
 
 ## Atomic Staging, Health Check, and Rollback
 
-State lives under `/var/lib/quark/ota/` (`0750 root:quark`, state files `0640 root:quark`), so unprivileged `quark.service` can read update status without being able to write or forge state files. A scoped polkit rule lets `quark` start and stop `quark-ota-update.service` over systemd D-Bus, and reboot the device through logind (power off and overriding an inhibitor stay refused). By default (`services.quark-appliance.ota.schedule = null`), no static `daily` timer runs; `quark.service` schedules updates according to the admin's automatic-update setting and quiet hour, deferring while uploads, backups, or other background jobs are active. Setting `ota.schedule` explicitly still enables `quark-ota-update.timer` when desired.
+State lives under `/var/lib/quark/ota/` (`0750 root:quark`, state files `0640 root:quark`), so unprivileged `quark.service` can read update status without being able to write or forge state files. A scoped polkit rule lets `quark` start and stop `quark-ota-update.service` over systemd D-Bus, and reboot the device through logind (power off and overriding an inhibitor stay refused). By default (`services.quark-appliance.ota.schedule = null`), no static `daily` timer runs; `quark.service` schedules updates according to the admin's automatic-update setting and quiet hour, deferring while uploads, backups, or other background jobs are active. See [Automatic updates](#automatic-updates). Setting `ota.schedule` explicitly still enables `quark-ota-update.timer` when desired.
 
 - **`pending.json`**: Written atomically (`mktemp`, `chmod 0640`, `sync`, `mv -f`) with `previous_toplevel`, `target_toplevel`, and `target_version` before mutating `/nix/var/nix/profiles/system` and running `"$toplevel/bin/switch-to-configuration" boot`. If staging fails, `pending.json` is cleared and the profile is restored.
-- **Finishing a staged update**: The new system is only the next boot entry, so restarting `quark.service` keeps running the old one. An admin finishes the update with **Restart** in Settings › Maintenance or on its Updates page (`POST /api/v1/admin/restart`), which calls `org.freedesktop.login1.Manager.Reboot` on an appliance, with or without an update staged. It answers 409 while an update check is running, and an error when logind refuses. `POST /api/v1/updates/restart-device` stays for apps already installed and also answers 409 when no update is staged. Any other reboot finishes the update too, and `ota.autoReboot` (off by default) reboots right after staging.
+- **Finishing a staged update**: The new system is only the next boot entry, so restarting `quark.service` keeps running the old one. An admin finishes the update with **Restart** in Settings › Maintenance or on its Updates page (`POST /api/v1/admin/restart`), which calls `org.freedesktop.login1.Manager.Reboot` on an appliance, with or without an update staged. It answers 409 while an update check is running, and an error when logind refuses. `POST /api/v1/updates/restart-device` stays for apps already installed and also answers 409 when no update is staged. With automatic updates on, Quark calls the same reboot itself at the chosen hour. Any other reboot finishes the update too, and `ota.autoReboot` (off by default) reboots right after staging, without checking what Quark is doing.
 - **Post-boot verification (`quark-ota-healthcheck.service`)**: Ordered `after = [ "quark.service" ]` and `wants = [ "quark.service" ]`, and pulled into `multi-user.target`. If `pending.json` is absent, it exits `0` immediately. Otherwise it verifies `/run/current-system` matches `target_toplevel` and polls `systemctl is-active --quiet quark.service` plus `https://127.0.0.1:${httpsPort}/api/v1/auth/status` (which is auth-exempt and queries PostgreSQL, so it works on configured appliances as well as fresh ones) up to `healthTimeoutSeconds` (default `120`).
 - **Blessing**: Once healthy, it atomically writes `last-good.json` (`toplevel`, `version`, `verified_at`) and deletes `pending.json`.
 - **Rollback & boot-loop prevention**: On health-check timeout or boot-target mismatch, it atomically writes `target_toplevel` to `failed-toplevel`, deletes `pending.json`, restores `/nix/var/nix/profiles/system` to `previous_toplevel`, runs `"$previous_toplevel/bin/switch-to-configuration" boot`, and either calls `systemctl --no-block reboot` (`rollbackAction = "reboot"`, default) or switches live (`rollbackAction = "switch"`). Subsequent runs of `quark-ota-update.service` skip any manifest whose `toplevel` matches `failed-toplevel` until a newer release is published.
+
+## Automatic Updates
+
+`AutoUpdater` in [`internal/system/updates.go`](../../internal/system/updates.go) and [`update_schedule.go`](../../internal/system/update_schedule.go) runs once a day at the chosen hour while an admin has automatic updates on:
+
+1. It downloads and stages a new version through `quark-ota-update.service`. If an update is already waiting, it skips the download, and failed downloads do not hold the restart back.
+2. It waits up to 30 minutes for uploads, backups, conversions, and other jobs to finish. If they are still running then, the update stays staged until the next chosen hour.
+3. It reboots the device through logind. The day is saved before the reboot, so the device never restarts twice for one run.
+
+- **Hour and time zone**: The setting stores the IANA zone the admin's app sent, and the hour and the "once a day" date are worked out in it. A setting saved without a zone runs in UTC. On a day when the clocks skip the chosen hour, the run is in the next one. On a day when they repeat it, only the first counts.
+- **What never restarts the device**: automatic updates being off or turned off mid-run, a changed schedule, **Check for updates**, a build recorded in `failed-toplevel`, an update that is booted and still being checked, a run an admin postponed, and a run held up for more than two hours, such as by a power cut.
 
 ## System Identity
 

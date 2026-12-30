@@ -133,6 +133,7 @@ pkgs.testers.runNixOSTest {
         nix.settings.experimental-features = [ "nix-command" ];
         nix.settings.substituters = lib.mkForce [ ];
         virtualisation.additionalPaths = [
+          nodes.appliance.system.build.toplevel
           nodes.appliance.system.build.otaV2Good
           nodes.appliance.system.build.otaV2Bad
         ];
@@ -224,7 +225,7 @@ pkgs.testers.runNixOSTest {
           cache.succeed(
               f"nix --extra-experimental-features nix-command copy "
               f"--to 'file:///var/lib/ota-cache/cache?compression=none&secret-key=/run/ota-keys/nix-cache.sec' "
-              f"'{v2_good}' '{v2_bad}'"
+              f"'{v1}' '{v2_good}' '{v2_bad}'"
           )
           cache.succeed("grep -q 'Sig: quark-ota-cache-test-1:' /var/lib/ota-cache/cache/*.narinfo")
           cache.succeed("chmod -R a+rX /var/lib/ota-cache")
@@ -293,9 +294,14 @@ pkgs.testers.runNixOSTest {
       assert initial_status["quietHour"] == 3, initial_status
       assert initial_status["state"] == "idle", initial_status
 
-      updated_status = api_json("PUT", "/api/v1/updates/settings", {"enabled": True, "quietHour": 4})
+      # Half a day away, so the schedule restarts the device only where (c) moves the clock to it.
+      chosen_hour = (int(appliance.succeed("date -u +%H")) + 12) % 24
+      updated_status = api_json(
+          "PUT", "/api/v1/updates/settings", {"enabled": True, "quietHour": chosen_hour, "timeZone": "Etc/UTC"}
+      )
       assert updated_status["enabled"] is True, updated_status
-      assert updated_status["quietHour"] == 4, updated_status
+      assert updated_status["quietHour"] == chosen_hour, updated_status
+      assert updated_status["timeZone"] == "Etc/UTC", updated_status
 
       # Initial state: running v1, target closures not pre-populated, no --no-check-sigs.
       appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v1}'")
@@ -380,15 +386,37 @@ pkgs.testers.runNixOSTest {
       assert post_boot_status["state"] == "up_to_date", post_boot_status
       assert post_boot_status["lastGoodVersion"] == "v2-good", post_boot_status
       assert post_boot_status["enabled"] is True, post_boot_status
-      assert post_boot_status["quietHour"] == 4, post_boot_status
+      assert post_boot_status["quietHour"] == chosen_hour, post_boot_status
       appliance.fail("ls /nix/store | grep -E 'ffmpeg|x265'")
 
-      # (c) Signed broken v2Bad closure triggers healthcheck rollback back to v2Good.
+      # (c) At the chosen hour the device downloads v3 (v1's closure under a new version) and
+      # restarts into it by itself. No request asks for either (#5931).
+      publish_manifest("v3", v1, tamper=False)
+      appliance.succeed(f"date -u -s \"$(date -u -d tomorrow +%F) {chosen_hour:02d}:02:00\"")
+      # The scheduler looks every 30 seconds, and waits out any nightly job the jump makes due.
+      appliance.wait_for_shutdown(timeout=datetime.timedelta(seconds=600))
+      appliance.start()
+      appliance.wait_for_unit("multi-user.target")
+      appliance.wait_for_unit("quark.service")
+      appliance.wait_until_succeeds("test ! -e /var/lib/quark/ota/pending.json", timeout=wait_timeout)
+      appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v1}'")
+      last_good = json.loads(appliance.succeed("runuser -u quark -- cat /var/lib/quark/ota/last-good.json"))
+      assert last_good["version"] == "v3", last_good
+      appliance.wait_until_succeeds(
+          f"curl -skf -H 'Authorization: Bearer {admin_token}' "
+          "https://127.0.0.1/api/v1/health | grep -q '\"healthy\":true'",
+          timeout=wait_timeout,
+      )
+      scheduled_status = api_json("GET", "/api/v1/updates/status")
+      assert scheduled_status["state"] == "up_to_date", scheduled_status
+      assert scheduled_status["lastGoodVersion"] == "v3", scheduled_status
+
+      # (d) Signed broken v2Bad closure triggers healthcheck rollback back to v3.
       publish_manifest("v2-bad", v2_bad, tamper=False)
       appliance.succeed("systemctl start quark-ota-update.service")
       appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v2_bad}'")
       pending = json.loads(appliance.succeed("cat /var/lib/quark/ota/pending.json"))
-      assert pending["previous_toplevel"] == v2_good, pending
+      assert pending["previous_toplevel"] == v1, pending
       assert pending["target_toplevel"] == v2_bad, pending
 
       appliance.shutdown()
@@ -398,9 +426,9 @@ pkgs.testers.runNixOSTest {
       appliance.start()
       appliance.wait_for_unit("multi-user.target")
       appliance.wait_for_unit("quark.service")
-      appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v2_good}'")
-      appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v2_good}'")
-      appliance.succeed("test \"$(tr -d '\\n' </etc/quark-ota-generation)\" = v2-good")
+      appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v1}'")
+      appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v1}'")
+      appliance.succeed("test \"$(tr -d '\\n' </etc/quark-ota-generation)\" = v1")
       appliance.succeed(f"test \"$(runuser -u quark -- cat /var/lib/quark/ota/failed-toplevel | tr -d '\\n')\" = '{v2_bad}'")
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
       appliance.wait_until_succeeds(
@@ -412,9 +440,9 @@ pkgs.testers.runNixOSTest {
       assert rolled_back_status["rolledBack"] is True, rolled_back_status
       assert rolled_back_status["state"] == "rolled_back", rolled_back_status
 
-      # (d) Running quark-ota-update while v2Bad is still advertised skips cleanly (no boot loop).
+      # (e) Running quark-ota-update while v2Bad is still advertised skips cleanly (no boot loop).
       appliance.succeed("systemctl start quark-ota-update.service")
-      appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v2_good}'")
+      appliance.succeed(f"test \"$(readlink -f /nix/var/nix/profiles/system)\" = '{v1}'")
       appliance.succeed("test ! -e /var/lib/quark/ota/pending.json")
     '';
 }

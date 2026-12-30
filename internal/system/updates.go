@@ -73,6 +73,7 @@ const (
 	msgUpdateFailed       = "Couldn't install the update right now. Your files are safe, and Quark will try again later."
 	msgUpdateTimedOut     = "The update took too long to finish. Your files are safe, and Quark will try again later."
 	msgDeferredNextWindow = "Quark was busy with uploads or other tasks, so the update will try again at the next quiet hour."
+	msgRestartFailed      = "Couldn't restart the device to finish the update. Quark will try again at the next quiet hour."
 )
 
 var (
@@ -90,6 +91,8 @@ var (
 	ErrDeviceRestarting error = serverutil.NewHttpError(http.StatusConflict, "A restart is already in progress.")
 	// ErrInvalidQuietHour is returned when quietHour is outside 0..23.
 	ErrInvalidQuietHour error = serverutil.NewHttpError(http.StatusBadRequest, "Quiet hour must be between 0 and 23.")
+	// ErrUpdateTimeZone is returned when timeZone is not a known IANA zone.
+	ErrUpdateTimeZone error = serverutil.NewHttpError(http.StatusBadRequest, "Quark couldn't tell what time zone you are in.")
 )
 
 // OTAUnitStatus is the systemd state of quark-ota-update.service.
@@ -117,6 +120,8 @@ type OTASystem struct {
 	StopUpdate func(ctx context.Context) error
 	// RebootDevice reboots the whole device over systemd-logind D-Bus.
 	RebootDevice func(ctx context.Context) error
+	// BootedToplevel is the store path of the running system, "" when unknown.
+	BootedToplevel func() string
 	// StateDir holds pending.json, last-good.json, and failed-toplevel.
 	StateDir string
 }
@@ -124,13 +129,23 @@ type OTASystem struct {
 // DefaultOTASystem is the real NixOS host.
 func DefaultOTASystem() OTASystem {
 	return OTASystem{
-		Unavailable:  otaUnavailableReason,
-		UnitStatus:   dbusOTAUnitStatus,
-		StartUpdate:  dbusOTAStartUnit,
-		StopUpdate:   dbusOTAStopUnit,
-		RebootDevice: dbusRebootDevice,
-		StateDir:     DefaultOTAStateDir,
+		Unavailable:    otaUnavailableReason,
+		UnitStatus:     dbusOTAUnitStatus,
+		StartUpdate:    dbusOTAStartUnit,
+		StopUpdate:     dbusOTAStopUnit,
+		RebootDevice:   dbusRebootDevice,
+		BootedToplevel: bootedToplevel,
+		StateDir:       DefaultOTAStateDir,
 	}
+}
+
+// bootedToplevel resolves the running NixOS system, as nix/modules/ota.nix does.
+func bootedToplevel() string {
+	path, err := filepath.EvalSymlinks("/run/current-system")
+	if err != nil {
+		return ""
+	}
+	return path
 }
 
 // OTAPendingFile mirrors /var/lib/quark/ota/pending.json written by nix/modules/ota.nix.
@@ -159,7 +174,12 @@ type OTAStateFiles struct {
 type AutoUpdateJobParams struct {
 	// Trigger is "scheduled" or "manual".
 	Trigger string `json:"trigger"`
+	// QueuedAt is when a scheduled run was queued. It names the day the run
+	// belongs to and bounds how late it may restart the device (#5931).
+	QueuedAt time.Time `json:"queuedAt,omitzero"`
 }
+
+func (p AutoUpdateJobParams) scheduled() bool { return p.Trigger == "scheduled" }
 
 // AutoUpdateJobDetail is the JSON progress detail saved on an auto-update job.
 type AutoUpdateJobDetail struct {
@@ -177,7 +197,7 @@ const (
 	TickSkippedUnavailable      TickAction = "unavailable"
 	TickSkippedOutsideQuietHour TickAction = "outside_quiet_hour"
 	TickSkippedAlreadyRanToday  TickAction = "already_ran_today"
-	TickSkippedAlreadyStaged    TickAction = "already_staged"
+	TickSkippedVerifying        TickAction = "verifying"
 	TickSkippedBackoff          TickAction = "backoff"
 	TickSkippedAlreadyRunning   TickAction = "already_running"
 )
@@ -195,6 +215,7 @@ type UpdateStatusResponse struct {
 	Reason              string `json:"reason,omitempty"`
 	Enabled             bool   `json:"enabled"`
 	QuietHour           int    `json:"quietHour"`
+	TimeZone            string `json:"timeZone"`
 	State               string `json:"state"`
 	Message             string `json:"message"`
 	InstalledVersion    string `json:"installedVersion"`
@@ -225,7 +246,7 @@ type AutoUpdaterParams struct {
 
 // AutoUpdater coordinates automatic NixOS OTA updates: reading admin settings,
 // waiting for the quiet hour, deferring while uploads or background jobs run,
-// backing off on failures, and exposing plain-language status (#3113).
+// restarting the device to finish a scheduled update (#5931), backing off on failures, and exposing plain-language status (#3113).
 type AutoUpdater struct {
 	settings         *settingsutil.Store
 	jobQueue         *jobutil.Queue
@@ -266,6 +287,9 @@ func NewAutoUpdater(params AutoUpdaterParams) *AutoUpdater {
 	}
 	if ota.RebootDevice == nil {
 		ota.RebootDevice = DefaultOTASystem().RebootDevice
+	}
+	if ota.BootedToplevel == nil {
+		ota.BootedToplevel = DefaultOTASystem().BootedToplevel
 	}
 	now := params.Now
 	if now == nil {
@@ -336,6 +360,7 @@ func (u *AutoUpdater) Status(ctx context.Context) UpdateStatusResponse {
 	resp := UpdateStatusResponse{
 		Enabled:             cfg.Enabled,
 		QuietHour:           cfg.QuietHour,
+		TimeZone:            cfg.TimeZone,
 		InstalledVersion:    installedVersionLabel(),
 		ConsecutiveFailures: state.ConsecutiveFailures,
 		Busy:                busy,
@@ -380,6 +405,9 @@ func (u *AutoUpdater) Status(ctx context.Context) UpdateStatusResponse {
 	case otaFiles.Pending != nil:
 		resp.State = "staged"
 		resp.Message = stagedUpdateMessage(otaFiles.Pending.TargetVersion)
+		if cfg.Enabled {
+			resp.Message = scheduledStagedMessage(otaFiles.Pending.TargetVersion, nextRunLabel(cfg, state, u.now()))
+		}
 	case state.LastOutcome == "failed" && state.ConsecutiveFailures > 0:
 		resp.State = "failed"
 		resp.Message = nonEmpty(state.LastError, msgUpdateFailed)
@@ -401,7 +429,7 @@ func (u *AutoUpdater) Status(ctx context.Context) UpdateStatusResponse {
 
 // UpdateSettings validates and persists the admin's automatic update choice,
 // publishes auto_update_settings_changed, and returns the updated status.
-func (u *AutoUpdater) UpdateSettings(ctx context.Context, enabled bool, quietHour *int) (UpdateStatusResponse, error) {
+func (u *AutoUpdater) UpdateSettings(ctx context.Context, enabled bool, quietHour *int, timeZone *string) (UpdateStatusResponse, error) {
 	if reason := u.ota.Unavailable(ctx); reason != ReasonNone {
 		return UpdateStatusResponse{}, ErrUpdatesUnavailable
 	}
@@ -415,6 +443,12 @@ func (u *AutoUpdater) UpdateSettings(ctx context.Context, enabled bool, quietHou
 			return UpdateStatusResponse{}, ErrInvalidQuietHour
 		}
 		cfg.QuietHour = *quietHour
+	}
+	if timeZone != nil {
+		if _, err := settingsutil.LoadTimeZone(*timeZone); err != nil {
+			return UpdateStatusResponse{}, ErrUpdateTimeZone
+		}
+		cfg.TimeZone = *timeZone
 	}
 	if err := u.settings.SetAutoUpdate(cfg); err != nil {
 		return UpdateStatusResponse{}, err
@@ -499,6 +533,11 @@ func (u *AutoUpdater) reboot(ctx context.Context, onlyWhenStaged bool) error {
 	if onlyWhenStaged && readOTAStateFiles(u.ota.StateDir).Pending == nil {
 		return ErrNoUpdateToFinish
 	}
+	return u.rebootLocked(ctx)
+}
+
+// rebootLocked reboots the device once. The caller holds enqueueMu.
+func (u *AutoUpdater) rebootLocked(ctx context.Context) error {
 	if u.rebooting {
 		return ErrDeviceRestarting
 	}
@@ -510,9 +549,10 @@ func (u *AutoUpdater) reboot(ctx context.Context, onlyWhenStaged bool) error {
 	return nil
 }
 
-// Tick evaluates whether a scheduled automatic update should start right now
-// based on the stored admin setting, quiet hour, daily run guard, staged state,
-// and failure backoff.
+// Tick evaluates whether a scheduled automatic update should start right now,
+// based on the stored admin setting and its time zone, the daily run guard, and
+// failure backoff. An update that is already waiting only needs a restart, so
+// failed downloads do not hold it back.
 func (u *AutoUpdater) Tick(ctx context.Context) (TickResult, error) {
 	cfg := u.readSettings()
 	if !cfg.Enabled {
@@ -521,20 +561,20 @@ func (u *AutoUpdater) Tick(ctx context.Context) (TickResult, error) {
 	if reason := u.ota.Unavailable(ctx); reason != ReasonNone {
 		return TickResult{Action: TickSkippedUnavailable}, nil
 	}
-	now := u.now()
-	if now.Hour() != cfg.QuietHour {
+	now := u.now().In(cfg.Location())
+	if !scheduledRunDue(now, cfg.QuietHour) {
 		return TickResult{Action: TickSkippedOutsideQuietHour}, nil
 	}
 	state := u.readState()
-	today := now.Format("2006-01-02")
-	if state.LastScheduledDay == today {
+	if state.LastScheduledDay == now.Format(dayFormat) {
 		return TickResult{Action: TickSkippedAlreadyRanToday}, nil
 	}
-	if state.NextRetryAt != nil && now.Before(*state.NextRetryAt) {
-		return TickResult{Action: TickSkippedBackoff}, nil
+	pending := readOTAStateFiles(u.ota.StateDir).Pending
+	if u.isBooted(pending) {
+		return TickResult{Action: TickSkippedVerifying}, nil
 	}
-	if otaFiles := readOTAStateFiles(u.ota.StateDir); otaFiles.Pending != nil {
-		return TickResult{Action: TickSkippedAlreadyStaged}, nil
+	if pending == nil && state.NextRetryAt != nil && now.Before(*state.NextRetryAt) {
+		return TickResult{Action: TickSkippedBackoff}, nil
 	}
 	if u.jobQueue == nil {
 		return TickResult{}, errors.New("job queue is not available")
@@ -552,7 +592,7 @@ func (u *AutoUpdater) Tick(ctx context.Context) (TickResult, error) {
 	res, err := u.jobQueue.Enqueue(ctx, jobutil.EnqueueParams{
 		Kind:   AutoUpdateKind,
 		Name:   "Automatic Quark update",
-		Params: AutoUpdateJobParams{Trigger: "scheduled"},
+		Params: AutoUpdateJobParams{Trigger: "scheduled", QueuedAt: now},
 		UserID: 0,
 	})
 	if err != nil {
@@ -561,28 +601,67 @@ func (u *AutoUpdater) Tick(ctx context.Context) (TickResult, error) {
 	return TickResult{Action: TickEnqueued, JobID: res.Job.ID}, nil
 }
 
+// isBooted reports whether the device already runs pending and the health check
+// has yet to confirm it, so there is nothing to restart for.
+func (u *AutoUpdater) isBooted(pending *OTAPendingFile) bool {
+	return pending != nil && pending.TargetToplevel != "" && pending.TargetToplevel == u.ota.BootedToplevel()
+}
+
 // JobHandler returns the jobutil.Handler that runs automatic and manual update
 // checks with busy-work deferral, D-Bus triggering, backoff, and SSE events.
 func (u *AutoUpdater) JobHandler() jobutil.Handler {
 	return jobutil.Handler{
-		Run: u.runJob,
+		Run:      u.runJob,
+		OnCancel: u.cancelScheduledRun,
 	}
 }
 
 func (u *AutoUpdater) runJob(ctx context.Context, rawParams json.RawMessage, report func(float64)) error {
 	var params AutoUpdateJobParams
 	_ = json.Unmarshal(rawParams, &params)
-	scheduled := params.Trigger == "scheduled"
 	jobID := jobutil.JobID(ctx)
 
 	if reason := u.ota.Unavailable(ctx); reason != ReasonNone {
 		return ErrUpdatesUnavailable
 	}
+	if !params.scheduled() {
+		return u.downloadUpdate(ctx, jobID, "", report)
+	}
 
+	queuedAt := params.QueuedAt
+	if queuedAt.IsZero() {
+		queuedAt = u.now()
+	}
+	cfg := u.readSettings()
+	if !cfg.Enabled {
+		return nil
+	}
+	day := queuedAt.In(cfg.Location()).Format(dayFormat)
+	pending := readOTAStateFiles(u.ota.StateDir).Pending
+	// A restart puts the interrupted job back in the queue, so a run that
+	// already restarted the device can start again after it.
+	if u.readState().LastScheduledDay == day || u.isBooted(pending) {
+		return nil
+	}
+	if pending == nil {
+		if err := u.downloadUpdate(ctx, jobID, day, report); err != nil {
+			return err
+		}
+		if readOTAStateFiles(u.ota.StateDir).Pending == nil {
+			return nil
+		}
+	}
+	return u.finishScheduledUpdate(ctx, jobID, cfg, queuedAt)
+}
+
+// downloadUpdate runs quark-ota-update.service, which downloads and stages a
+// newer version, and records how it went. scheduledDay is the day a scheduled
+// run belongs to, "" for a check an admin started.
+func (u *AutoUpdater) downloadUpdate(ctx context.Context, jobID int64, scheduledDay string, report func(float64)) error {
 	// Never start an update while uploads, backups, conversions, or other jobs
 	// are running: wait up to busyWaitMax, then defer cleanly without counting
 	// as a failure.
-	deferred, err := u.waitUntilIdle(ctx, jobID, scheduled)
+	deferred, err := u.waitUntilIdle(ctx, jobID, scheduledDay)
 	if err != nil {
 		return err
 	}
@@ -628,8 +707,10 @@ func (u *AutoUpdater) runJob(ctx context.Context, rawParams json.RawMessage, rep
 	state.LastAttemptAt = &now
 	state.ConsecutiveFailures = 0
 	state.NextRetryAt = nil
-	if scheduled {
-		state.LastScheduledDay = now.Format("2006-01-02")
+	// A scheduled run that staged an update is not over until it has restarted
+	// the device.
+	if scheduledDay != "" && otaFiles.Pending == nil {
+		state.LastScheduledDay = scheduledDay
 	}
 
 	var eventState, msg, version string
@@ -661,8 +742,8 @@ var errOTAUnitTimeout = errors.New("timed out waiting for quark-ota-update.servi
 
 // waitUntilIdle waits up to busyWaitMax while uploads or other background jobs
 // are active. It returns deferred=true if work was still active when the wait
-// expired.
-func (u *AutoUpdater) waitUntilIdle(ctx context.Context, jobID int64, scheduled bool) (bool, error) {
+// expired, which also ends the run of scheduledDay, if any.
+func (u *AutoUpdater) waitUntilIdle(ctx context.Context, jobID int64, scheduledDay string) (bool, error) {
 	busyKind, busy := u.busyState(ctx)
 	if !busy {
 		return false, nil
@@ -697,8 +778,8 @@ func (u *AutoUpdater) waitUntilIdle(ctx context.Context, jobID int64, scheduled 
 				state.LastAttemptAt = &now
 				state.LastOutcome = "deferred"
 				state.LastError = msgDeferredNextWindow
-				if scheduled {
-					state.LastScheduledDay = now.Format("2006-01-02")
+				if scheduledDay != "" {
+					state.LastScheduledDay = scheduledDay
 				}
 				u.saveState(state)
 				u.recordDetailAndPublish(ctx, jobID, "deferred", msgDeferredNextWindow, "")
@@ -886,7 +967,7 @@ func idleMessage(cfg settingsutil.AutoUpdateSettings) string {
 	if !cfg.Enabled {
 		return msgUpdatesOff
 	}
-	return fmt.Sprintf("Automatic updates are on and will check around %s.", formatQuietHour(cfg.QuietHour))
+	return fmt.Sprintf("Automatic updates are on and will check around %s.", quietHourLabel(cfg))
 }
 
 func formatQuietHour(hour int) string {
@@ -916,7 +997,8 @@ func nonEmpty(s, fallback string) string {
 
 // readOTAStateFiles reads the small host-owned state files written by
 // nix/modules/ota.nix under stateDir. Missing files are normal; corrupt files
-// are logged and recorded without failing status reads.
+// are logged and recorded without failing status reads. A pending update recorded
+// as failed is not waiting for anything, so it is left out.
 func readOTAStateFiles(stateDir string) OTAStateFiles {
 	var out OTAStateFiles
 	if stateDir == "" {
@@ -954,6 +1036,9 @@ func readOTAStateFiles(stateDir string) OTAStateFiles {
 		out.CorruptFiles = append(out.CorruptFiles, "failed-toplevel")
 	} else if ok {
 		out.FailedToplevel = strings.TrimSpace(string(data))
+	}
+	if out.Pending != nil && out.FailedToplevel != "" && out.Pending.TargetToplevel == out.FailedToplevel {
+		out.Pending = nil
 	}
 
 	return out
@@ -995,8 +1080,9 @@ type updatesRouter struct {
 }
 
 type updateSettingsBody struct {
-	Enabled   *bool `json:"enabled" binding:"required"`
-	QuietHour *int  `json:"quietHour,omitempty"`
+	Enabled   *bool   `json:"enabled" binding:"required"`
+	QuietHour *int    `json:"quietHour,omitempty"`
+	TimeZone  *string `json:"timeZone,omitempty"`
 }
 
 type checkUpdateResponse struct {
@@ -1006,14 +1092,14 @@ type checkUpdateResponse struct {
 var updatesRouteOps = map[string]serverutil.OperationSpec{
 	"GET /updates/status": {
 		Summary:     "Get automatic update status",
-		Description: "Reports whether automatic updates are available on this Quark, the saved on/off and quiet-hour settings, any staged or rolled-back release, failure backoff timing, and a plain-language status message. Admin-only.",
+		Description: "Reports whether automatic updates are available on this Quark, the saved on/off, quiet-hour and time zone settings, any staged or rolled-back release, failure backoff timing, and a plain-language status message, which says when the device will restart by itself while an update waits. timeZone is empty when none is stored, and quietHour is then in UTC. Admin-only.",
 		Tags:        []string{"updates"},
 		Response:    UpdateStatusResponse{},
 		Errors:      []int{401, 403, 500},
 	},
 	"PUT /updates/settings": {
 		Summary:         "Update automatic update settings",
-		Description:     "Turns automatic Quark updates on or off and optionally sets the local quiet hour (0-23). Publishes auto_update_settings_changed. Admin-only.",
+		Description:     "Turns automatic Quark updates on or off and optionally sets the quiet hour (0-23) and timeZone, the IANA zone that hour is in. While they are on, the device checks once a day at that hour and restarts by itself to finish an update, once uploads, backups and other jobs are done. An omitted field keeps its saved value. Publishes auto_update_settings_changed. Admin-only.",
 		Tags:            []string{"updates"},
 		Request:         updateSettingsBody{},
 		RequestRequired: true,
@@ -1062,7 +1148,7 @@ func (r *updatesRouter) updateSettings(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	status, err := r.deps.Updater.UpdateSettings(c.Request.Context(), *req.Enabled, req.QuietHour)
+	status, err := r.deps.Updater.UpdateSettings(c.Request.Context(), *req.Enabled, req.QuietHour, req.TimeZone)
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}

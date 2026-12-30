@@ -134,14 +134,40 @@ const DefaultAutoUpdateQuietHour = 3
 // ErrInvalidQuietHour reports a quiet hour outside 0..23.
 var ErrInvalidQuietHour = errors.New("quiet hour must be between 0 and 23")
 
+// ErrInvalidTimeZone reports a time zone that is not a known IANA name.
+var ErrInvalidTimeZone = errors.New("time zone must be a known IANA name")
+
 // AutoUpdateSettings is what an admin chose for automatic Quark updates (#3113).
 type AutoUpdateSettings struct {
 	// Enabled is whether Quark checks for and installs updates on its own
 	// during the quiet hour.
 	Enabled bool `json:"enabled"`
-	// QuietHour is the local hour of the day (0-23) when automatic updates
-	// may run.
+	// QuietHour is the hour of the day (0-23) in TimeZone when automatic
+	// updates run and restart the device.
 	QuietHour int `json:"quietHour"`
+	// TimeZone is the IANA zone QuietHour is in: the admin's, as their app
+	// named it. Empty for a setting saved before zones were, which runs in UTC
+	// (#5931).
+	TimeZone string `json:"timeZone,omitempty"`
+}
+
+// Location is the zone the quiet hour is in, UTC when none is stored.
+func (cfg AutoUpdateSettings) Location() *time.Location {
+	if zone, err := LoadTimeZone(cfg.TimeZone); err == nil {
+		return zone
+	}
+	return time.UTC
+}
+
+// LoadTimeZone returns the IANA zone an app named. "Local" and "" are the
+// server's own zone, which says nothing about the household's, so they are
+// ErrInvalidTimeZone, as is a name the zone database does not know.
+func LoadTimeZone(name string) (*time.Location, error) {
+	zone, err := time.LoadLocation(name)
+	if err != nil || name == "" || name == "Local" {
+		return nil, ErrInvalidTimeZone
+	}
+	return zone, nil
 }
 
 // AutoUpdateState holds the persisted outcome and backoff state of automatic
@@ -162,8 +188,9 @@ type AutoUpdateState struct {
 	// NextRetryAt is the earliest time the automatic scheduler will try again
 	// after a failure.
 	NextRetryAt *time.Time `json:"nextRetryAt,omitempty"`
-	// LastScheduledDay is the local calendar date ("2006-01-02") on which a
-	// scheduled run already finished, so the scheduler runs at most once per day.
+	// LastScheduledDay is the calendar date ("2006-01-02"), in the setting's
+	// time zone, whose scheduled run is over, so the scheduler runs, and
+	// restarts the device, at most once per day.
 	LastScheduledDay string `json:"lastScheduledDay,omitempty"`
 }
 
@@ -186,6 +213,9 @@ func (s *Store) GetAutoUpdate() AutoUpdateSettings {
 	if ValidateQuietHour(cfg.QuietHour) != nil {
 		cfg.QuietHour = DefaultAutoUpdateQuietHour
 	}
+	if _, err := LoadTimeZone(cfg.TimeZone); err != nil {
+		cfg.TimeZone = ""
+	}
 	return cfg
 }
 
@@ -194,6 +224,11 @@ func (s *Store) GetAutoUpdate() AutoUpdateSettings {
 func (s *Store) SetAutoUpdate(cfg AutoUpdateSettings) error {
 	if err := ValidateQuietHour(cfg.QuietHour); err != nil {
 		return err
+	}
+	if cfg.TimeZone != "" {
+		if _, err := LoadTimeZone(cfg.TimeZone); err != nil {
+			return err
+		}
 	}
 	return s.set("automaticUpdates", cfg)
 }
