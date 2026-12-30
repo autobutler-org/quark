@@ -19,16 +19,20 @@ class ChatRoomService with AuthenticatedService {
   /// The one instance, for the [AuthenticatedService] helpers.
   static final ChatRoomService instance = ChatRoomService._();
 
-  /// The rooms with someone in them, of the channels this account reads.
+  /// The rooms with someone in them, of the channels this account reads, or
+  /// null when the Quark says it has no voice rooms (#5970).
   ///
   /// api: GET /api/v1/chat/rooms
-  static Future<List<ChatRoom>> fetchRooms() async {
+  static Future<List<ChatRoom>?> fetchRooms() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.resolve('$apiBasePath/chat/rooms'),
     );
     throwUnlessOk(response, 'fetch voice rooms');
+    final body = _json(response);
+    // Absent from a Quark older than the field, which has them.
+    if (body['available'] == false) return null;
     return [
-      for (final room in _json(response)['rooms'] as List? ?? const [])
+      for (final room in body['rooms'] as List? ?? const [])
         ChatRoom.fromJson(room as Map<String, dynamic>),
     ];
   }

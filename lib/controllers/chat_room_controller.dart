@@ -109,7 +109,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     String? Function()? unavailableReason,
     ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)?
     newMedia,
-    Future<List<ChatRoom>> Function()? fetchRooms,
+    Future<List<ChatRoom>?> Function()? fetchRooms,
     Future<List<ChatRoomMember>> Function(int channelId)? fetchMembers,
     ChatRoomJoin? joinRoom,
     Future<void> Function(int channelId, Uint8List joinId)? leaveRoom,
@@ -184,7 +184,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   final bool enabled;
 
   /// Whether the Quark has voice rooms too: an older one has no such route
-  /// (#5945). False until it has listed them.
+  /// (#5945), and one that runs as several instances says it has none (#5970).
+  /// False until it has listed them.
   bool get isOffered => enabled && _isOffered;
   bool _isOffered = false;
 
@@ -195,7 +196,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   final ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)
   _newMedia;
-  final Future<List<ChatRoom>> Function() _fetchRooms;
+  final Future<List<ChatRoom>?> Function() _fetchRooms;
   final Future<List<ChatRoomMember>> Function(int channelId) _fetchMembers;
   final ChatRoomJoin _joinRoom;
   final Future<void> Function(int channelId, Uint8List joinId) _leaveRoom;
@@ -731,7 +732,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// joined from another device, which this one must not push out again.
   Future<bool> _isElsewhere(_Stay stay) async {
     final me = _userId();
-    for (final room in await _fetchRooms()) {
+    for (final room in await _fetchRooms() ?? const <ChatRoom>[]) {
       if (!room.userIds.contains(me)) continue;
       if (room.channelId != stay.channelId) return true;
       final members = await _fetchMembers(stay.channelId);
@@ -871,7 +872,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     // so it is read again.
     for (var tries = 0; tries < 3; tries++) {
       final read = ++_roomReads;
-      final List<ChatRoom> rooms;
+      final List<ChatRoom>? rooms;
       try {
         rooms = await _fetchRooms();
       } catch (e) {
@@ -880,10 +881,13 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       }
       if (isDisposed) return;
       if (read != _roomReads) continue;
-      _isOffered = true;
+      _isOffered = rooms != null;
       _rooms
         ..clear()
-        ..addEntries([for (final r in rooms) MapEntry(r.channelId, r.userIds)]);
+        ..addEntries([
+          for (final r in rooms ?? const <ChatRoom>[])
+            MapEntry(r.channelId, r.userIds),
+        ]);
       notifyListeners();
       _rooms.keys.forEach(_learnNames);
       return;

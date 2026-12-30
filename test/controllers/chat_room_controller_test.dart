@@ -202,6 +202,9 @@ class _World {
   ];
   Object? joinFails;
   Object? roomsFail;
+
+  /// The Quark says it has no voice rooms (#5970).
+  bool roomsOff = false;
   final List<({int channel, Uint8List joinId, Uint8List sealed, bool rejoin})>
   joins = [];
   final List<(int, Uint8List)> leaves = [];
@@ -228,6 +231,7 @@ class _World {
     fetchRooms: () async {
       requests++;
       if (roomsFail case final e?) throw e;
+      if (roomsOff) return null;
       return [
         for (final MapEntry(:key, :value) in rooms.entries)
           ChatRoom(channelId: key, userIds: [for (final m in value) m.userId]),
@@ -510,6 +514,16 @@ void main() {
 
     // Updated, it restarts, which the app sees as a reconnect.
     world.roomsFail = null;
+    world.reconnects.add(null);
+    await tester.pump();
+    expect(world.controller.isOffered, isTrue);
+
+    // #5970: one that runs as several instances says it has none.
+    world.roomsOff = true;
+    world.reconnects.add(null);
+    await tester.pump();
+    expect(world.controller.isOffered, isFalse);
+    world.roomsOff = false;
     world.reconnects.add(null);
     await tester.pump();
     expect(world.controller.isOffered, isTrue);
@@ -1036,6 +1050,22 @@ void main() {
       final tries = world.joins.length;
       await waitForRejoin(tester);
       expect(world.joins, hasLength(tries));
+    });
+
+    // #5970: the old instance still holds the voice port, then stops.
+    testWidgets('keeps trying while an update refuses voice, and gets back '
+        'in', (tester) async {
+      final world = await inside(tester);
+      world.joinFails = const MessageException('voice is unavailable');
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(greaterThan(1)));
+      expect(world.controller.phase, ChatRoomPhase.reconnecting);
+
+      world.joinFails = null;
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.notices, isEmpty);
     });
 
     testWidgets('does not push out a join from another device', (tester) async {
