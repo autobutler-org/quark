@@ -44,7 +44,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// With [roomButton] set, the channel's voice room is before all of those
 /// (#5939): who is in it, which opens [onRoomPeople], then the button. Below
 /// [roomPeopleWidth] the people are an item of the settings menu instead, and
-/// the resources and notices fold into it below [roomBarWidth].
+/// the resources and notices fold into it below [roomBarWidth]. Where the room
+/// can't be joined, [roomNotice] says why instead of the button.
 ///
 /// Keys: `chat_channel_room_people` on who is in the voice room, in the bar or
 /// the menu; `chat_channel_member_count` on the member count;
@@ -88,6 +89,7 @@ class ChatChannelHeader extends StatelessWidget {
     this.onDelete,
     this.onLeave,
     this.roomButton,
+    this.roomNotice,
     this.roomPeople = const [],
     this.roomAvatarBuilder,
     this.onRoomPeople,
@@ -184,6 +186,10 @@ class ChatChannelHeader extends StatelessWidget {
   /// one, which shows nothing of it.
   final Widget? roomButton;
 
+  /// Why the channel's voice room can't be joined from here, as a line under
+  /// the header in place of [roomButton] (#5940).
+  final String? roomNotice;
+
   /// Who is in the voice room.
   final List<ChatRoomPersonItem> roomPeople;
 
@@ -191,7 +197,7 @@ class ChatChannelHeader extends StatelessWidget {
   final Widget Function(BuildContext context, String id, double size)?
   roomAvatarBuilder;
 
-  /// Lists [roomPeople]; needed whenever [roomButton] is set.
+  /// Lists [roomPeople]; needed whenever [roomButton] or [roomNotice] is set.
   final VoidCallback? onRoomPeople;
 
   /// The narrowest header that shows [roomPeople] in the bar.
@@ -209,11 +215,20 @@ class ChatChannelHeader extends StatelessWidget {
         final hasRoom = roomButton != null;
         final compact = width < (hasRoom ? roomBarWidth : 320);
         final showNoticesInBar = width >= (hasRoom ? roomBarWidth : 360);
-        return _buildRow(
+        final row = _buildRow(
           context,
           compact: compact,
           showNoticesInBar: showNoticesInBar,
           showPeopleInBar: width >= roomPeopleWidth,
+        );
+        final notice = roomNotice;
+        if (notice == null) return row;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row,
+            QuarkRoomNotice(message: notice),
+          ],
         );
       },
     );
@@ -228,7 +243,8 @@ class ChatChannelHeader extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final count = memberCount ?? 0;
     final subtitle = TextStyle(color: tokens.mutedForeground, fontSize: 12);
-    final hasRoomPeople = roomButton != null && roomPeople.isNotEmpty;
+    final hasRoomPeople =
+        (roomButton != null || roomNotice != null) && roomPeople.isNotEmpty;
     final routine = [
       if (hasRoomPeople && !showPeopleInBar)
         MenuItemButton(

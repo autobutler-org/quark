@@ -9,7 +9,8 @@ Usage: scripts/frontend-test-shard.bash TOTAL_SHARDS SHARD_INDEX [PACKAGE]
        scripts/frontend-test-shard.bash jobs auto|N
        scripts/frontend-test-shard.bash check [WORKFLOW]
 
-Splits a suite, the app's or one package's (every test/**/*_test.dart), by file.
+Splits a suite, the app's or one package's (every test/**/*_test.dart
+but those marked @TestOn('browser')), by file.
 
   TOTAL_SHARDS SHARD_INDEX  Print the test files of one shard, one per line.
                             SHARD_INDEX is 0-based.
@@ -66,8 +67,12 @@ suite_target() {
     if [[ "$1" == app ]]; then echo test/unit/frontend/app; else echo "test/unit/frontend/packages/$1"; fi
 }
 
+# A browser-only test imports libraries the VM lacks, so it would stop its whole entry file
+# from compiling. `make test/unit/frontend/browser` runs those. grep -L's exit code differs
+# between GNU and BSD.
 list_files() {
-    (cd "$(suite_dir "$1")" && find test -name '*_test.dart' | LC_ALL=C sort)
+    (cd "$(suite_dir "$1")" &&
+        { grep -rL --include='*_test.dart' "^@TestOn('browser')" test || true; } | LC_ALL=C sort)
 }
 
 # "<weight> <suite> <entry file>" lines, the time each entry file takes.

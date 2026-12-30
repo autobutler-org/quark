@@ -15,15 +15,12 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_room_cryptors.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/chat_room_peer_connection.dart';
+import 'package:quark/services/chat_room_platform.dart';
 import 'package:quark/services/voice_memo_recorder.dart';
-import 'package:quark/services/ws_connect_io.dart';
+import 'package:quark/services/ws_connect_stub.dart'
+    if (dart.library.io) 'package:quark/services/ws_connect_io.dart';
 import 'package:quark/utils/voice_rooms.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
-
-/// Makes the engine of the iOS, Android and desktop apps.
-ChatRoomMedia createChatRoomMedia(
-  void Function(ChatRoomMediaEvent event) onEvent,
-) => LiveKitRoomMedia(onEvent);
 
 /// A voice room's sound through LiveKit (#5939), with the app's own encryption
 /// ([ChatRoomCryptors], [ChatRoomPeerConnection]) instead of LiveKit's.
@@ -31,6 +28,10 @@ ChatRoomMedia createChatRoomMedia(
 /// LiveKit's own reconnecting is not used: it keeps the identity, and a new
 /// stream under the same keys could repeat a nonce. The first sign of a lost
 /// connection ends this engine, and the controller joins again.
+///
+/// The apps and the web app share it (#5940). What differs in a browser is in
+/// `chat_room_platform_web.dart`, and there the session signs in as the page's
+/// cookie, since a browser's WebSocket takes no headers.
 class LiveKitRoomMedia implements ChatRoomMedia {
   /// Reports to [_onEvent].
   LiveKitRoomMedia(this._onEvent);
@@ -53,7 +54,9 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     // Empty rather than unset, which would use the list the server sends.
     rtcConfiguration: RTCConfiguration(iceServers: []),
     // The guard relies on sending and receiving each starting with a local
-    // description of their own.
+    // description of their own. In a browser LiveKit's single connection would
+    // also mix people up: it tells streams apart by `receiverId`, which the
+    // plugin makes the same for all of them.
     singlePeerConnection: false,
   );
 
@@ -119,8 +122,9 @@ class LiveKitRoomMedia implements ChatRoomMedia {
       ..on<TrackUnsubscribedEvent>((event) {
         final receiver = event.track.receiver;
         if (receiver == null) return;
-        _streams.remove(receiver.receiverId);
-        unawaited(_quietly(cryptors.unbind(receiver.receiverId)));
+        final id = chatRoomReceiverId(receiver);
+        _streams.remove(id);
+        unawaited(_quietly(cryptors.unbind(id)));
       });
     await room.connect('$url', token, connectOptions: _connectOptions);
     if (_over) throw StateError('the voice room is closed');
@@ -149,8 +153,9 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     final receiver = event.track.receiver;
     if (receiver == null || _over) return;
     final owner = event.participant.identity;
-    _streams[receiver.receiverId] = (receiver, owner);
-    await _quietly(_cryptors!.bind(receiver.receiverId, owner));
+    final id = chatRoomReceiverId(receiver);
+    _streams[id] = (receiver, owner);
+    await _quietly(_cryptors!.bind(id, owner));
   }
 
   /// A stream that can't be given its keys stays silent.
@@ -185,7 +190,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
       if (_over || me == null) throw StateError('the voice room is closed');
       _microphone = track;
       await me.publishAudioTrack(track, publishOptions: _publishOptions);
-      await _cryptors!.senderReady(track.sender!.senderId);
+      await _cryptors!.senderReady(chatRoomSenderId(track.sender!));
     } catch (_) {
       await closeMicrophone();
       await track.stop();
@@ -193,9 +198,10 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     }
   }
 
-  /// Asks for the microphone, except on Linux, which has no such question.
+  /// Asks for the microphone, except in the Linux app, which has no such
+  /// question.
   static Future<bool> _mayRecord() async {
-    if (defaultTargetPlatform == TargetPlatform.linux) return true;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) return true;
     final recorder = VoiceMemoRecorder();
     try {
       return await recorder.hasPermission();

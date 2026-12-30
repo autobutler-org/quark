@@ -349,7 +349,8 @@ which replaced saddle: the `schmeide:` and `saddle:` labels, `<N>_` and `saddle/
 `docs/swagger/` (swag), `internal/server/public/` (the embedded web build),
 `assets/sbom_*.json`, `packages/quark_widgets/examples/widget_gallery/lib/docs.g.dart`,
 `lib/generated/api_explorer_registry.g.dart` (from `docs/swagger/swagger.json` and the `/// api:` tags in
-`lib/services/`), build outputs, and generated plugin registrants are all produced by a target. Regenerate them
+`lib/services/`), `web/e2ee.worker.dart.js` (voice rooms' encryption in a browser, compiled from the resolved
+`dart_webrtc` by `make generate/frontend/e2ee-worker`), build outputs, and generated plugin registrants are all produced by a target. Regenerate them
 and commit the result; do not edit them by hand.
 
 A service method that calls the Quark carries one `/// api: METHOD /api/v1/path` line per endpoint in its doc,

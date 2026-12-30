@@ -55,6 +55,7 @@
     "test-results",
     "test/performance/generate_files.sh",
     "tmp",
+    "web/e2ee.worker.dart.js",
     "web/sodium.js",
     "**/testdata/**",
     "test/chaos/powercut/lazyfs.patch"

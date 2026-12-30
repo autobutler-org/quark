@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:quark/services/chat_room_cryptors.dart';
+import 'package:quark/services/chat_room_platform.dart';
 
 /// Makes the platform's peer connection, as flutter_webrtc's
 /// `createPeerConnection` does.
@@ -50,6 +51,7 @@ class ChatRoomPeerConnection implements RTCPeerConnection {
   ]) async => ChatRoomPeerConnection._(
     await createInner({
       ...configuration,
+      ...chatRoomConnectionSettings,
       'iceServers': <Map<String, dynamic>>[],
     }, constraints),
     cryptors,

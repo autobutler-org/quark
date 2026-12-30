@@ -102,6 +102,8 @@ class _Sender implements RTCRtpSender {
   @override
   final String senderId;
   @override
+  MediaStreamTrack? get track => null;
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -109,6 +111,8 @@ class _Receiver implements RTCRtpReceiver {
   _Receiver(this.receiverId);
   @override
   final String receiverId;
+  @override
+  MediaStreamTrack? get track => null;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

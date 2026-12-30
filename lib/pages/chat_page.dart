@@ -2153,8 +2153,12 @@ class _ChatPageState extends State<ChatPage>
                                     _rooms,
                                     channel,
                                   );
+                                  final roomNotice = hasRoom
+                                      ? _rooms.unavailableReason
+                                      : null;
                                   return ChatChannelHeader(
-                                    roomButton: hasRoom
+                                    roomNotice: roomNotice,
+                                    roomButton: hasRoom && roomNotice == null
                                         ? ChatRoomButton(
                                             rooms: _rooms,
                                             channel: channel,

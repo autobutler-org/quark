@@ -1,0 +1,1 @@
+../../web/e2ee.worker.dart.js

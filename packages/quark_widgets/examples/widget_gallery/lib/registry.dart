@@ -9966,6 +9966,15 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkRoomNotice',
+    group: 'Chat',
+    build: (context, log) => const QuarkRoomNotice(
+      message:
+          "This browser can't encrypt voice, so you can't join from here. "
+          'Use the app.',
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkRoomBar',
     group: 'Chat',
     build: (context, log) => Column(

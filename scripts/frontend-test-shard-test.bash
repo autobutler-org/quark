@@ -92,6 +92,10 @@ done
 touch "${FIXTURE}/test/added_test.dart"
 [[ "$(grouping 1 | grep -v ' test/added_test.dart$')" == "${whole}" ]] || fail "adding a file regrouped others"
 
+echo "@TestOn('browser')" >"${FIXTURE}/test/web_test.dart"
+if grep -q ' test/web_test.dart$' <<<"$(grouping 1)"; then fail "a browser-only test is run outside a browser"; fi
+rm "${FIXTURE}/test/web_test.dart"
+
 # `flutter test` with no files runs the whole suite, so an empty shard must not start it.
 : >"${FLUTTER_LOG}"
 for index in {0..8}; do "${SCRIPT}" run pkg 9 "${index}" >/dev/null; done
