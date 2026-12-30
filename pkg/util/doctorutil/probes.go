@@ -7,6 +7,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/settings"
+	"github.com/autobutler-org/quark/internal/voice"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/shirou/gopsutil/v4/sensors"
@@ -58,6 +59,13 @@ func DefaultFeatures() []FeatureSpec {
 			Description: "Export or migrate this Quark installation and database to another machine.",
 			Impact:      "Database export and restore bundles cannot run without PostgreSQL client tools.",
 			Checks:      []string{"bin.postgres_tools"},
+		},
+		{
+			ID:          "chat.voice",
+			Name:        "Voice rooms",
+			Description: "Talk to the people in a chat channel or direct message.",
+			Impact:      "Nobody can join a voice room until LiveKit is installed.",
+			Checks:      []string{"bin.livekit"},
 		},
 		{
 			ID:          "storage.usb",
@@ -180,6 +188,26 @@ func DefaultProbes(params RunParams) []ProbeSpec {
 						Detail: "pg_dump and pg_restore not found on PATH",
 						Fix:    installFix(goos, "Install PostgreSQL client tools", "postgresql-client", "libpq", "https://www.postgresql.org/download/"),
 					}
+				}
+			},
+		},
+		{
+			ID:   "bin.livekit",
+			Name: "LiveKit server",
+			Kind: CheckKindBinary,
+			Run: func(ctx context.Context) Check {
+				path, version, err := voice.Find(ctx)
+				if err == nil {
+					return Check{
+						Status: StatusOK,
+						Detail: fmt.Sprintf("found livekit-server %s at %s", version, path),
+					}
+				}
+				return Check{
+					Status: StatusUnavailable,
+					Detail: err.Error(),
+					Fix: installFix(goos, "Install livekit-server "+voice.MinVersion+" or later in the 1.x line, and put it on PATH",
+						"", "livekit", "https://github.com/livekit/livekit/releases"),
 				}
 			},
 		},

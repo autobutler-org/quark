@@ -9571,7 +9571,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Join a chat channel\'s voice room',
-    description: 'Puts the caller in the channel\'s or direct message\'s voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller\'s app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, in multi-instance mode, when the room is full, and when someone else in it has that joinId. Publishes chat_room_changed.',
+    description: 'Puts the caller in the channel\'s or direct message\'s voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller\'s app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room\'s audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, in multi-instance mode, when the room is full, and when someone else in it has that joinId; and with reason voice_unavailable when the audio server isn\'t installed or doesn\'t start. Publishes chat_room_changed.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -9593,7 +9593,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_JoinRoomResult.json"],"format":"uri","readOnly":true,"type":"string"},"canTalk":{"type":"boolean"},"postMessage":{"type":"boolean"},"room":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Room.json"],"format":"uri","readOnly":true,"type":"string"},"channelId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"announcement":{"contentEncoding":"base64","type":"string"},"joinId":{"type":"string"},"joinedAt":{"format":"date-time","type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId","joinId","announcement","joinedAt"],"type":"object"},"type":["array","null"]}},"required":["channelId","members"],"type":"object"}},"required":["room","canTalk","postMessage"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_JoinRoomResult.json"],"format":"uri","readOnly":true,"type":"string"},"canTalk":{"type":"boolean"},"postMessage":{"type":"boolean"},"room":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Room.json"],"format":"uri","readOnly":true,"type":"string"},"channelId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"announcement":{"contentEncoding":"base64","type":"string"},"joinId":{"type":"string"},"joinedAt":{"format":"date-time","type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId","joinId","announcement","joinedAt"],"type":"object"},"type":["array","null"]}},"required":["channelId","members"],"type":"object"},"token":{"type":"string"},"url":{"type":"string"}},"required":["room","canTalk","postMessage","url","token"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -10916,6 +10916,61 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '500',
         description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v1/chat/rooms/signal/{path}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Open a voice room\'s audio connection',
+    description: 'Where a LiveKit client connects with the url and token POST /chat/channels/{id}/room/join answered (#5935). It adds rtc or rtc/v1 to the url and upgrades to a WebSocket, or adds rtc/validate or rtc/v1/validate to ask why that failed; any other path is a 404. The LiveKit token goes in the Authorization header or as access_token. The caller\'s session goes in the session cookie, because the client drops the url\'s own query and needs the header for its token. 403 unless the token is unexpired, the caller\'s own, and for a join that is still in its room and may do what the token allows. The Quark passes the connection to a server only it can reach, without the caller\'s session or address.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'rtc, rtc/v1, rtc/validate or rtc/v1/validate',
+      ),
+      ApiParameter(
+        name: 'access_token',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The LiveKit token, from a browser, which can\'t set the header',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '101',
+        description: 'Switching Protocols',
+        schema: '{"type":"string"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '502',
+        description: 'Bad Gateway',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],

@@ -210,6 +210,12 @@ install_restic() {
 	go install "github.com/restic/restic/cmd/restic@${RESTIC_VERSION}"
 }
 
+# The voice room tests run it.
+install_livekit() {
+	curl -fsSL "https://github.com/livekit/livekit/releases/download/${LIVEKIT_VERSION}/livekit_${LIVEKIT_VERSION#v}_linux_${goarch}.tar.gz" |
+		tar -xz -C /usr/local/bin livekit-server
+}
+
 install_yq() {
 	curl -fsSL -o /usr/local/bin/yq \
 		"https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${goarch}"
@@ -281,6 +287,7 @@ check_backend() {
 	psql --version
 	command -v restic
 	restic version
+	livekit-server --version
 	command -v zbarimg
 	zbarimg --version
 }

@@ -48,6 +48,11 @@ func TestRedactQuery(t *testing.T) {
 			"/rest/ping?apiKey=REDACTED&v=1.16.1&c=Symfonium",
 		},
 		{
+			"livekit client token",
+			"/api/v1/chat/rooms/signal/rtc/v1?access_token=ey.a.b&join_request=CAE",
+			"/api/v1/chat/rooms/signal/rtc/v1?access_token=REDACTED&join_request=CAE",
+		},
+		{
 			"OpenSubsonic token and password params (#3003)",
 			"/rest/ping?u=alice&t=deadbeef&s=salt12&p=secret&v=1.16.1&c=Amperfy",
 			"/rest/ping?u=alice&t=REDACTED&s=salt12&p=REDACTED&v=1.16.1&c=Amperfy",

@@ -57,16 +57,41 @@ var (
 	ErrRoomFull error = serverutil.NewHttpError(http.StatusConflict, "this voice room is full")
 	// ErrJoinIDTaken reports a joinId someone else in the room is using.
 	ErrJoinIDTaken error = serverutil.NewHttpError(http.StatusConflict, "someone in this room already has that joinId; make a new one")
+	// ErrVoiceUnavailable reports joining while the audio server isn't
+	// installed or doesn't start. The answer carries VoiceUnavailableReason.
+	ErrVoiceUnavailable error = serverutil.NewHttpError(http.StatusConflict, "voice is unavailable on this Quark; run `quark doctor` on it to see what to install")
 )
+
+// VoiceUnavailableReason is the reason in the 409 for ErrVoiceUnavailable.
+const VoiceUnavailableReason = "voice_unavailable"
+
+// SignalPath is where an app opens its audio connection, on the Quark it
+// joined through (#5935).
+const SignalPath = "/api/v1/chat/rooms/signal/"
+
+// RoomJoin names one account's join of one channel's voice room.
+type RoomJoin struct {
+	ChannelID int64
+	UserID    int64
+	// JoinID is JoinIDBytes in base64.
+	JoinID string
+}
 
 // RoomAudio is what the RoomTracker tells the server passing the sound along.
 // Either call may name a join that never connected. An implementation may call
 // Connected and Disconnected from inside them.
 type RoomAudio interface {
+	// Open gets a room ready and returns the token that connects join to it,
+	// before the join is listed. It returns ErrVoiceUnavailable when the
+	// server isn't installed or doesn't start.
+	Open(ctx context.Context, join RoomJoin, canTalk bool) (token string, err error)
+	// ServeSignal passes the connection an app opens at path, under
+	// SignalPath, on to the server. userID is the signed-in account.
+	ServeSignal(w http.ResponseWriter, r *http.Request, userID int64, path string)
 	// Remove ends a join's connection.
-	Remove(channelID int64, joinID string)
+	Remove(join RoomJoin)
 	// SetCanTalk starts or stops forwarding a join's sound.
-	SetCanTalk(channelID int64, joinID string, canTalk bool)
+	SetCanTalk(join RoomJoin, canTalk bool)
 }
 
 // RoomTracker knows who is in each channel's voice room (#5934). An account
@@ -109,12 +134,6 @@ type occupant struct {
 	expiry *time.Timer
 }
 
-// roomJoin names one join, for the RoomAudio calls made after unlocking.
-type roomJoin struct {
-	channelID int64
-	joinID    string
-}
-
 // NewRoomTrackerParams configures a RoomTracker.
 type NewRoomTrackerParams struct {
 	// Database finds who may be in a room and who may hear a change.
@@ -140,28 +159,48 @@ func NewRoomTracker(params NewRoomTrackerParams) *RoomTracker {
 // disconnects or leaves. A join the tracker no longer holds, because it took
 // longer than RoomGrace or was removed meanwhile, is sent back to
 // RoomAudio.Remove: nobody listens without being listed.
-func (t *RoomTracker) Connected(channelID int64, joinID string) {
+func (t *RoomTracker) Connected(join RoomJoin) {
 	t.mu.Lock()
-	o := t.find(channelID, joinID)
+	o := t.held(join)
 	if o != nil && o.expiry != nil {
 		o.expiry.Stop()
 		o.expiry = nil
 	}
 	t.mu.Unlock()
 	if o == nil && t.audio != nil {
-		t.audio.Remove(channelID, joinID)
+		t.audio.Remove(join)
 	}
 }
 
 // Disconnected says a join's audio connection dropped. It stays listed for
 // RoomGrace while the app reconnects. A join the tracker doesn't hold is
 // ignored.
-func (t *RoomTracker) Disconnected(channelID int64, joinID string) {
+func (t *RoomTracker) Disconnected(join RoomJoin) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if o := t.find(channelID, joinID); o != nil && o.expiry == nil {
-		t.expire(channelID, o)
+	if o := t.held(join); o != nil && o.expiry == nil {
+		t.expire(join.ChannelID, o)
 	}
+}
+
+// Holds reports whether a join is listed, and whether it may talk.
+func (t *RoomTracker) Holds(join RoomJoin) (canTalk, held bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	o := t.held(join)
+	return o != nil && o.canTalk, o != nil
+}
+
+// Empty takes everyone out of every room, as when the audio server stopped
+// and took their connections with it.
+func (t *RoomTracker) Empty() {
+	var removed []RoomJoin
+	t.mu.Lock()
+	for channelID := range t.rooms {
+		removed = append(removed, t.remove(channelID, func(*occupant) bool { return true })...)
+	}
+	t.mu.Unlock()
+	t.settle(removed)
 }
 
 // Watch subscribes to the events that can change who may be in a room and
@@ -241,7 +280,7 @@ func (t *RoomTracker) recheckRoom(ctx context.Context, channelID int64) error {
 	t.mu.Unlock()
 	if t.audio != nil {
 		for _, o := range talk {
-			t.audio.SetCanTalk(channelID, o.joinID, o.canTalk)
+			t.audio.SetCanTalk(RoomJoin{channelID, o.userID, o.joinID}, o.canTalk)
 		}
 	}
 	t.settle(removed)
@@ -290,7 +329,7 @@ func (t *RoomTracker) join(params joinParams) (postMessage bool, err error) {
 		}
 	}
 	same := t.find(params.channelID, params.joinID)
-	var removed []roomJoin
+	var removed []RoomJoin
 	for channelID := range t.rooms {
 		removed = append(removed, t.remove(channelID, func(o *occupant) bool { return o.userID == params.userID && o != same })...)
 	}
@@ -343,10 +382,19 @@ func (t *RoomTracker) find(channelID int64, joinID string) *occupant {
 	return nil
 }
 
+// held is the join in its room, when it is that account's, or nil. Call it
+// with mu held.
+func (t *RoomTracker) held(join RoomJoin) *occupant {
+	if o := t.find(join.ChannelID, join.JoinID); o != nil && o.userID == join.UserID {
+		return o
+	}
+	return nil
+}
+
 // remove takes the matching occupants out of a room and returns their joins,
 // for settle once mu is released. Call it with mu held.
-func (t *RoomTracker) remove(channelID int64, match func(*occupant) bool) []roomJoin {
-	var removed []roomJoin
+func (t *RoomTracker) remove(channelID int64, match func(*occupant) bool) []RoomJoin {
+	var removed []RoomJoin
 	left := slices.DeleteFunc(t.rooms[channelID], func(o *occupant) bool {
 		if !match(o) {
 			return false
@@ -354,7 +402,7 @@ func (t *RoomTracker) remove(channelID int64, match func(*occupant) bool) []room
 		if o.expiry != nil {
 			o.expiry.Stop()
 		}
-		removed = append(removed, roomJoin{channelID, o.joinID})
+		removed = append(removed, RoomJoin{channelID, o.userID, o.joinID})
 		return true
 	})
 	if len(left) == 0 {
@@ -367,13 +415,13 @@ func (t *RoomTracker) remove(channelID int64, match func(*occupant) bool) []room
 
 // settle cuts off the removed joins and publishes every room they were in,
 // along with changed. Call it with mu released.
-func (t *RoomTracker) settle(removed []roomJoin, changed ...int64) {
+func (t *RoomTracker) settle(removed []RoomJoin, changed ...int64) {
 	for _, join := range removed {
 		if t.audio != nil {
-			t.audio.Remove(join.channelID, join.joinID)
+			t.audio.Remove(join)
 		}
-		if !slices.Contains(changed, join.channelID) {
-			changed = append(changed, join.channelID)
+		if !slices.Contains(changed, join.ChannelID) {
+			changed = append(changed, join.ChannelID)
 		}
 	}
 	for _, channelID := range changed {
@@ -531,6 +579,11 @@ type JoinRoomResult struct {
 	// PostMessage asks the app to post the message that says the caller is
 	// in voice.
 	PostMessage bool `json:"postMessage"`
+	// URL is where the app opens its audio connection: a path on the Quark
+	// it joined through.
+	URL string `json:"url"`
+	// Token connects this join to this room, and is good for a minute.
+	Token string `json:"token"`
 }
 
 // JoinRoom puts the caller in a channel's voice room, out of any other they
@@ -567,10 +620,19 @@ func JoinRoom(params JoinRoomParams) (JoinRoomResult, error) {
 		return JoinRoomResult{}, ErrInvalidAnnouncement
 	}
 	canTalk := mine.Has(PermSendMessages)
+	join := RoomJoin{params.ChannelID, params.Principal.UserID, base64.StdEncoding.EncodeToString(params.JoinID)}
+	var token string
+	if t.audio != nil {
+		// The first join waits here, with access held, while the server
+		// starts. Nobody is in a room then, so no one's removal waits on it.
+		if token, err = t.audio.Open(params.Ctx, join, canTalk); err != nil {
+			return JoinRoomResult{}, err
+		}
+	}
 	postMessage, err := t.join(joinParams{
-		channelID:    params.ChannelID,
-		userID:       params.Principal.UserID,
-		joinID:       base64.StdEncoding.EncodeToString(params.JoinID),
+		channelID:    join.ChannelID,
+		userID:       join.UserID,
+		joinID:       join.JoinID,
 		announcement: params.Announcement,
 		canTalk:      canTalk,
 		rejoin:       params.Rejoin,
@@ -579,7 +641,9 @@ func JoinRoom(params JoinRoomParams) (JoinRoomResult, error) {
 	if err != nil {
 		return JoinRoomResult{}, err
 	}
-	return JoinRoomResult{Room: t.room(params.ChannelID), CanTalk: canTalk, PostMessage: postMessage}, nil
+	return JoinRoomResult{
+		Room: t.room(params.ChannelID), CanTalk: canTalk, PostMessage: postMessage, URL: SignalPath, Token: token,
+	}, nil
 }
 
 // LeaveRoom takes the caller's join out of a channel's voice room. Not being

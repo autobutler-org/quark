@@ -41,8 +41,9 @@ ARG GOVULNCHECK_VERSION=v1.9.0
 ARG SQLC_VERSION=v1.31.1
 ARG SWAG_VERSION=v1.16.6
 ARG RESTIC_VERSION=v0.18.0
+ARG LIVEKIT_VERSION=v1.14.1
 RUN --mount=type=bind,source=common.sh,target=/tmp/common.sh \
-    source /tmp/common.sh; install_restic; install_go_tools
+    source /tmp/common.sh; install_restic; install_livekit; install_go_tools
 
 ARG DOCKER_VERSION
 ARG RUNNER_VERSION

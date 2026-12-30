@@ -538,9 +538,23 @@ const DefaultCastPort = 41910
 // variable. It is one fixed number so a firewall can let both in. Defaults to
 // DefaultCastPort, as does a value that is not a port.
 func CastPort() int {
-	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("QUARK_CAST_PORT")))
+	return portFromEnv("QUARK_CAST_PORT", DefaultCastPort)
+}
+
+// DefaultVoicePort is the voice port when QUARK_VOICE_PORT does not set one.
+const DefaultVoicePort = 41911
+
+// VoicePort returns the UDP port voice rooms send and receive sound on
+// (#5935), read from the QUARK_VOICE_PORT environment variable. Defaults to
+// DefaultVoicePort, as does a value that is not a port.
+func VoicePort() int {
+	return portFromEnv("QUARK_VOICE_PORT", DefaultVoicePort)
+}
+
+func portFromEnv(name string, fallback int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name)))
 	if err != nil || n < 1 || n > 65535 {
-		return DefaultCastPort
+		return fallback
 	}
 	return n
 }

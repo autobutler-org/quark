@@ -25,6 +25,7 @@ import (
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/internal/videos"
+	"github.com/autobutler-org/quark/internal/voice"
 	"github.com/autobutler-org/quark/internal/webdav"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/doctorutil"
@@ -73,6 +74,9 @@ type Deps struct {
 	ChatPresence    *chat.PresenceTracker
 	// ChatRooms knows who is in each chat voice room (#5934).
 	ChatRooms *chat.RoomTracker
+	// Voice passes the sound of the chat voice rooms along (#5935). It starts
+	// nothing until someone joins one.
+	Voice *voice.Server
 	// OpenApps knows which push devices have the app open (#5901).
 	OpenApps               *push.OpenApps
 	Database               *db.DatabaseSqlc
@@ -302,7 +306,11 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	})
 	deps.IOSemaphore = iosemutil.New()
 	deps.AutoUpdater = deps.ensureAutoUpdater()
-	deps.ChatRooms = chat.NewRoomTracker(chat.NewRoomTrackerParams{Database: deps.Database, EventBus: deps.EventBus})
+	deps.Voice = voice.NewServer(serverutil.VoicePort())
+	deps.ChatRooms = chat.NewRoomTracker(chat.NewRoomTrackerParams{
+		Database: deps.Database, EventBus: deps.EventBus, Audio: deps.Voice,
+	})
+	deps.Voice.Follow(deps.ChatRooms)
 	return deps.WithChatPresence(ChatPresenceGrace), nil
 }
 

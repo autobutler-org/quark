@@ -171,3 +171,19 @@ events, so clients treat events as a hint to refresh and the REST endpoints as t
 | Accounts   | `account_changed`, `access_changed`                                                       |
 | Settings   | `feature_flag_changed`, `public_settings_changed`                                         |
 | Device     | `hostname_changed`                                                                        |
+
+## Voice rooms
+
+`internal/voice` passes the sound of chat's voice rooms along with
+[LiveKit](https://github.com/livekit/livekit), which Quark runs as a child process (#5935). It needs
+`livekit-server` 1.14.1 or later in 1.x on `PATH`; without it, joining a room answers 409 with the reason
+`voice_unavailable`, and `quark doctor` says what to install.
+
+- **Life of the process.** The first join of any room starts it, and it runs until Quark stops. If it dies, every
+  room is emptied and the next join starts it again. Its API secret is random at each start.
+- **Ports.** LiveKit's API and signaling are on loopback. An app reaches the signaling at
+  `/api/v1/chat/rooms/signal/`, which checks the sign-in and the room token and passes neither the session nor the
+  caller's address on. The sound uses UDP 41911, or the port in `QUARK_VOICE_PORT`.
+- **Who may do what.** `chat.RoomTracker` decides, and `voice.Server` applies it: a token opens one room for one
+  minute, and losing the right to talk or read takes effect on the open connection.
+- **No outside servers.** The STUN server LiveKit names to its clients is the Quark itself.

@@ -36,10 +36,12 @@ func joinRoutePath(absolutePath, relativePath string) string {
 // the URL (#1332), because a <video> tag or an EventSource cannot send a
 // header, the download token a browser download link carries (#2226), the
 // code a screen's QR code opens the app's sign-in approval with (#3435),
-// the calendar link key another calendar app subscribes with (#4872), and
+// the calendar link key another calendar app subscribes with (#4872), the
+// voice room token a browser's LiveKit client connects with (#5935), and
 // OpenSubsonic API keys, legacy passwords, and salted auth tokens (#3003).
 var credentialQueryParams = map[string]bool{
 	"token":         true,
+	"access_token":  true,
 	"downloadToken": true,
 	"displayCode":   true,
 	"calendarKey":   true,
