@@ -2,10 +2,19 @@
 
 <!-- cspell:ignore audioswitch autogroup callkit cryptor derp dtls ICEUDP jitpack keyframes libwebrtc livekit Mbit pion pushkit sframe SFU simulcast srtp ssrc stun tailnet tailscaled tsnet tsnetbridge uncrypted voip webrtc -->
 
-**Status: Being built** ([#5842](https://github.com/autobutler-org/quark/issues/5842)). The owner made the open
-[decisions](#decisions) on December 29, 2026, and chose to build before the test on real devices
-([#5844](https://github.com/autobutler-org/quark/issues/5844)) reports. They are on in the
-apps and in the web app.
+**Status: Built** ([#5842](https://github.com/autobutler-org/quark/issues/5842)), and on in the apps and the web app
+since v0.78.0. The owner made the open [decisions](#decisions) on December 29, 2026, and chose to build before the test
+on real devices ([#5844](https://github.com/autobutler-org/quark/issues/5844)) reports. Not done:
+
+- **A measured limit on how many people fit in a room** (#5844). The Quark enforces a placeholder until then.
+- **Keeping a room going with the phone locked or another app open** (#5942), and choosing between speaker, earpiece and
+  Bluetooth. [That section](#with-the-phone-locked-or-another-app-open) is a plan.
+- **Voice away from home on the hosted connection service**, until its rules allow UDP 41911. A connection server of
+  your own needs them from `deploy/headscale/policy.hujson`. How it does on real devices is for #5844 to say.
+- **Cameras** (#5845).
+
+[Voice rooms](../chat-security.md#voice-rooms) in Chat security says how rooms are encrypted as built. Where the two
+differ, that page is right.
 
 It replaces an earlier design, written for #2431, in which people placed ringing calls to each other. The file keeps
 its old name so links to it still work.
@@ -263,8 +272,7 @@ refused as an old one is, so a wrong clock does not make it good for longer.
 
 The signature ties the stream to the identity key a device has pinned, so **comparing safety numbers in Chat covers
 rooms too**. An app does not play a stream that has no valid announcement, whose signer disagrees with the pin, or
-whose announcement is more than 24 hours old. It shows the people whose audio it can really play, and not only the
-list the Quark gives it.
+whose announcement is more than 24 hours old. That person stays in the list, marked as someone you can't hear.
 
 ### Settings that have to be right
 
@@ -316,7 +324,7 @@ no second service to manage on the appliance or in the container. LiveKit facts 
 | **Where it runs** | Inside `quark`, started when the first person joins. | Its `service` package can be imported and started from Go, but that is not documented as a library. It also replaces `pion/webrtc` and `pion/ice` with its own forks, and Go ignores a dependency's `replace` lines, so Quark's `go.mod` would have to carry them. Beside `quark` is the supported way: a second service on the appliance, and a second process in the container. |
 | **Size** | One module, with its dependencies. | The server alone is 56 MiB for Linux on arm64, stripped, built from source for this document. With nobody in a room it holds 52 MB of memory, 15 MB of it private (measured on x86_64). |
 | **Membership** | Checked in the join handler. The Quark closes a connection when access changes. | The Quark checks membership and then signs a token, as below. |
-| **Reaching it away from home** | The app adds the forwarder's address itself, on any local port. | The server has to offer a loopback address (`enable_loopback_candidate`), so the forwarder needs the same port number on the phone as on the Quark. Untried. |
+| **Reaching it away from home** | The app adds the forwarder's address itself, on any local port. | The server has to offer a loopback address (`enable_loopback_candidate`), so the forwarder needs the same port number on the phone as on the Quark. Built that way (#5941); #5844 tests it on real devices. |
 | **Outside servers** | None unless we add one. | Uses Google's and Twilio's STUN servers unless told not to. |
 | **Client dependency** | `flutter_webrtc` | `livekit_client`, which pins an exact `flutter_webrtc` version, plus its own dependencies. |
 | **Keeping it current** | `pion/webrtc` updates, and our own bugs. | LiveKit updates, which move often. |
@@ -379,6 +387,8 @@ voice rooms are not turned on and the owner decides what to do.
 
 ## With the phone locked or another app open
 
+Not built yet (#5942). Until it is, expect a room to stop when the phone locks or another app opens.
+
 Nothing rings, so nothing has to wake a closed app. CallKit, VoIP pushes, a second kind of push on the relay,
 full-screen ringing and the self-managed telecom API are all gone from the plan. What is left is keeping a room going
 that you joined with the app open.
@@ -430,7 +440,7 @@ rule them out:
 
 ## Security summary
 
-This becomes a **Voice rooms** section in `docs/chat-security.md` when rooms are turned on.
+[Voice rooms](../chat-security.md#voice-rooms) in Chat security is the full version, written from the code.
 
 | Who | Learns | Does not learn |
 | --- | --- | --- |
@@ -445,13 +455,14 @@ This becomes a **Voice rooms** section in `docs/chat-security.md` when rooms are
 - **Recordings and quantum computers.** Frame keys come from the channel key, which is sealed with X-Wing, so somebody
   who records a room today cannot open it later by breaking WebRTC's or the tunnel's classical key exchange. The
   earlier design had that gap for one-to-one calls.
-- **Nothing is logged** beyond a count of joins and failures. Room members, announcements, addresses and credentials
-  stay out of the logs, by the redaction rules of #3613.
+- **Rooms add nothing to the logs** but LiveKit failing to start or stopping, and a failed check of who may be in a
+  room. Members, announcements and credentials stay out of them. The access log has each join's and leave's path, with
+  the channel's id, and the address it came from, as it does for every request.
 
 ## Build issues
 
-Each is one reviewable piece of work, and a backend change is stacked under the app change that uses it. The owner turned
-voice rooms on, in the apps and the web app, on December 29, 2026, before the device test (#5844) and the rest of these issues.
+All are done but #5942, and the measured limit in #5945. The owner turned voice rooms on, in the apps and the web app,
+on December 29, 2026, before the device test (#5844).
 
 | Issue | What |
 | --- | --- |
@@ -472,7 +483,7 @@ voice rooms on, in the apps and the web app, on December 29, 2026, before the de
 
 - **Cameras** (#5845) and **screen sharing**.
 - **Recording or transcribing a room.**
-- **Calling phone numbers.** Rooms cannot reach emergency services, and the help text says so.
+- **Calling phone numbers.** Rooms cannot reach emergency services, and the list of who is in voice says so.
 - **Rooms between two Quarks.** That belongs with federation, which #2414 lists as not filed.
 
 ## Decisions
@@ -481,7 +492,8 @@ Made by the owner on December 29, 2026:
 
 - **LiveKit**, and not our own server on `pion/webrtc`.
 - **Two people** is the smallest limit worth shipping.
-- **Building starts before the device test.** Some of it may need redoing. Turning rooms on waits for the test.
+- **Building starts before the device test.** Some of it may need redoing. Turning rooms on was to wait for the test, until
+  the owner turned them on the same day.
 - **Cameras** (#5845) are designed once voice works.
 
 The earlier document asked four more questions, now settled:

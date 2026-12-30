@@ -4,6 +4,7 @@ Chat messages are end-to-end encrypted: only the members of a channel can read t
 ciphertext it can't open. This page covers the identity keys that make that possible (#2416) and what they
 protect against, then the channel keys and key grants built on them (#2417), then the messages encrypted under
 those keys (#2418), the direct messages that use the same path (#2423), the files attached to them (#2425), the reactions on them (#2426) and the answers to polls (#3893), the
+[voice rooms](#voice-rooms) of channels and direct messages, the
 [nicknames and labels](#nicknames-and-labels) people go by, and the
 [household admin controls](#household-admin-controls) that keep channels healthy without weakening end-to-end encryption. The password vault is
 encrypted with the same account keys, and [The vault](#the-vault) covers it.
@@ -459,14 +460,6 @@ sent but the channel's members. A reader that lacks the sticker draws a placehol
 does not read (a pack or id that is not lowercase words joined by `-`, or a field past 100 characters) is dropped and
 the message opens as its text. There is no endpoint, table or event for stickers, and the Quark can't tell one from
 any other message.
-
-### "Ada is in voice"
-
-The first person into a direct message's empty voice room also posts an ordinary encrypted message (#5944):
-`{"v":1,"text":"Ada is in voice","attachments":[],"room":{}}`. An app from before voice rooms shows the text. The Quark
-asks for the message in its answer to the join, because it knows the room was empty, but the app writes and encrypts it,
-and the Quark can't tell it from any other message. It is a notice and proves nothing about who is in the room. The app
-draws the name of the account that sent it, not the name in the text, so nobody can say that someone else is in voice.
 
 ### Household emoji
 
@@ -1297,6 +1290,128 @@ of accounts, or makes it.
 - **A restore** leaves `forked` out, so a restored conversation loses that line. It works `dm_key` out again from the restored members' new ids. A direct message that lost an account
   the restoring Quark doesn't have keeps no key: its people keep its history but can't reopen it by picking them.
 
+## Voice rooms
+
+Every channel and direct message has one voice room (#5842), except [anonymous channels](#anonymous-channels), where a
+voice would give a person away. The sound goes through the Quark, never straight from one device to another, and the
+Quark can't play it: each app encrypts its own sound before sending it, frame by frame, with a key only the channel's
+members can derive. Nothing is recorded: the Quark keeps no sound, and the app has no way to record a room.
+
+The Quark passes the sound along with LiveKit, which it runs itself (see
+[the backend architecture](architecture/backend.md#voice-rooms)). WebRTC's own encryption ends there, so what keeps the
+Quark out is the frame encryption. There is no unencrypted fallback: an app or browser that can't encrypt doesn't join.
+
+### Frame encryption
+
+This is the frame encryption of the WebRTC plugin (`FrameCryptor`), with AES-GCM. It does what SFrame does, in a format
+of its own. The key comes from the channel key (`lib/services/chat_crypto.dart`, `chat_room_keys.dart`):
+
+```text
+frameKey = HKDF-SHA256(channelKey[version],
+             info = "quark-chat-room-v1" 0x00 || be64(channelId) || be64(version) || be64(userId) || joinId)
+keyIndex = version mod 16
+```
+
+The plugin runs that through HKDF once more for the AES key.
+
+- **Each person sends under a key of their own, and a new one each time they join.** `joinId` is 16 random bytes, new
+  for every join. The plugin builds its nonces from the stream and its timestamps, so a key used for a second stay
+  could repeat one. For the same reason the app joins again under a new `joinId` after a dropped connection, and after
+  12 hours in a room.
+- **When the channel key rotates**, each app sends under the new version as soon as its grant arrives. Listeners keep
+  the keys of the newest 16 versions, so sound under the old key plays until everyone has moved. Someone removed from
+  the channel is cut off by the Quark at once, and can't decrypt what is sent under the new version.
+- **Every stream gets its encryption before the connection may send or play anything**
+  (`lib/services/chat_room_peer_connection.dart`). If one can't, the connection fails. The microphone stays off until
+  the first encrypted frame has gone out.
+- **Nothing the Quark sends plays unless it decrypts.** LiveKit's own client accepts a marker from the server for frames
+  to play as they are. Quark's app doesn't use that code, since a hostile Quark could play sounds into a room with it.
+- **The first byte of each frame is not encrypted**, only protected against changes. It describes how the sound is
+  encoded, such as the length of the frame.
+
+### Announcements
+
+The Quark says who is in a room, so an app needs proof of whose sound it is about to play. Each join carries a signed
+announcement, sealed under the channel key:
+
+```text
+body         = JSON {joinId, joinedAt}
+signature    = Ed25519("quark-chat-room-join-v1" 0x00 || be64(channelId) || be64(userId) || BLAKE2b-256(body))
+announcement = nonce || XChaCha20-Poly1305(channelKey, signature || body,
+                       aad = "quark-chat-room-join-v1" 0x00 || be64(channelId) || be64(keyVersion) || be64(userId))
+```
+
+An app plays someone only when their announcement opens, is signed by the identity key this device has pinned for them,
+names the `joinId` the Quark lists, and is dated within 24 hours. So comparing safety numbers in Chat
+([Identity verification](#identity-verification-2748)) covers voice rooms too. Anyone who fails the check stays in the
+list with "You can't hear them: Quark couldn't confirm their encryption key."
+
+<!-- cspell:ignore Insertable -->
+
+### In a browser
+
+- **A page needs `https` or `localhost`** before a browser lets it use a microphone, and the browser has to let a page
+  encrypt sound before it is sent (`RTCRtpScriptTransform` or `createEncodedStreams`). Where either is missing, a line
+  under the channel's header says so and there is no button.
+- **The encryption runs in a worker**, `web/e2ee.worker.dart.js`, compiled from the plugin and served by the Quark.
+- **Every connection asks for `encodedInsertableStreams`.** Some Chromium versions otherwise accept the encryption step,
+  never run it, and send and play the stream unencrypted. With the setting, a stream nothing encrypts is silent.
+- The page and the worker come from the Quark, so in a browser a malicious Quark is as able to listen as it is to read
+  messages. See [the threat model](#what-it-doesnt-protect-against-1).
+
+### What the Quark sees
+
+- **Who is in a room, since when, and the address each connects from.** Its list of who is in each room is in memory
+  only and is gone when the Quark restarts. No table holds it.
+- **Joins and leaves in the access log.** Like every request, `POST /chat/channels/:id/room/join` and `/leave` are
+  logged with the channel's id, the time and the address they came from. The account is not in the line. The room's token
+  is taken out of the logged address of the audio connection, and what LiveKit prints is thrown away because it names
+  accounts and addresses.
+- **Roughly who is talking, and when.** Apps send next to nothing during silence, so the size and timing of what each
+  person sends gives it away. The header that would say outright how loud each packet is gets left out.
+- **Not who is muted or what is said.** Mute isn't announced: each app works out who is talking from the sound it
+  decrypted, and a muted person looks like a quiet one.
+
+The channel's readers see who is in its room, whether they join it or not (`chat_room_changed` carries the account ids).
+Nobody else does, and that includes an admin who can't read the channel. No other company's server is asked to find a
+route, so none learns a caller's address that way. Away from home the sound goes through the same tunnel as everything
+else, whose operator sees addresses, times and amounts of data, as it does for the rest of Quark.
+
+### Rules
+
+- `read_messages` lets an account listen and `send_messages` lets it talk. Losing the first removes it from the room at
+  once, as turning off or deleting the account does, and losing the second stops its sound.
+- An account is in one room at a time. Joining from another device leaves the first.
+- A room that is full refuses the next join with 409, as an anonymous channel does. So does multi-instance mode, unless
+  `QUARK_VOICE_SINGLE_SERVING` says that one instance serves at a time.
+
+### "Ada is in voice"
+
+The first person into a direct message's empty voice room also posts an ordinary encrypted message (#5944):
+`{"v":1,"text":"Ada is in voice","attachments":[],"room":{}}`. An app from before voice rooms shows the text. The Quark
+asks for the message in its answer to the join, because it knows the room was empty, but the app writes and encrypts it,
+and the Quark can't tell it from any other message. It is a notice and proves nothing about who is in the room. The app
+draws the name of the account that sent it, not the name in the text, so nobody can say that someone else is in voice.
+
+### What it does not stop
+
+- **A member who works with a hostile Quark can imitate another member's voice stream**, because every member can
+  derive every frame key of the room.
+- **A hostile Quark can play back sound it kept from a room**, without knowing what it says, to someone who joins later.
+  The announcement has to come with it, so it can be at most 24 hours old.
+- **A hostile Quark can drop or delay sound, refuse a join, and leave someone out of the list.**
+- **A member can record what they hear** with something other than Quark.
+
+### Routes
+
+| Route | Purpose |
+| --- | --- |
+| `GET /chat/rooms` | The rooms with someone in them, of the channels the caller reads, and whether this Quark has rooms at all |
+| `GET /chat/channels/:id/room` | Who is in one room, each with their `joinId` and announcement |
+| `POST /chat/channels/:id/room/join` | Join with a `joinId` and an announcement; answers with a token that opens this one room for a minute |
+| `POST /chat/channels/:id/room/leave` | End the join named by `joinId` |
+| `GET /chat/rooms/signal/*path` | The audio connection's signaling, passed on to LiveKit after checking the session and the token |
+
 ## Anonymous channels
 
 A channel created with `anonymous: true` (#2949) shows its members to each other only by pseudonym. Each account
@@ -1692,8 +1807,8 @@ ciphertext, and a malicious running Quark, or the web app it serves, can still c
 
 ## Rate limits
 
-Posting a message, creating a key version, uploading key grants, moving a read marker, and setting a nickname or a
-label are each limited per
+Posting a message, creating a key version, uploading key grants, moving a read marker, joining a
+[voice room](#voice-rooms), and setting a nickname or a label are each limited per
 account (#2485), with a separate bucket per route, so a member can't flood a channel with ciphertext or grant rows. Regenerating a key version shares the creating-a-version bucket. The limit is a burst of
 100 and then 10 a second (`ChatWriteRate` and `ChatWriteBurst` in `pkg/util/deputil`), far above what the app
 sends: a grant upload carries up to 256 grants, so one burst refills a rotation for thousands of members. Going
@@ -1749,6 +1864,7 @@ Quark restarts.
 - **Metadata.** The Quark sees who is in which channel, when each message was sent, and how big it is, and
   who reacted to which message and when. For an attachment it sees the ciphertext length and which channel and
   account uploaded it, not the file's name, media type, or key.
+  For a [voice room](#voice-rooms) it sees who is in it, when, and roughly who is talking.
   Household area names, their ordering, and which area a channel sits in (#3560) are server-visible metadata too,
   like channel names today; non-managers are listed only areas that hold at least one channel visible to them.
   Admins also see the names and topics of private channels they aren't in, through the admin channel list

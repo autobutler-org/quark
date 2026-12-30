@@ -36,6 +36,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('says that a room is no phone', (tester, size) async {
+    for (final people in [_people, const <ChatRoomPersonItem>[]]) {
+      await pumpInSheet(tester, QuarkRoomPanel(people: people), size: size);
+      expect(
+        find.descendant(
+          of: key('room_panel'),
+          matching: find.text(QuarkRoomPanel.noPhoneText),
+        ),
+        findsOneWidget,
+      );
+      expect(key('room_panel_no_phone'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('a screen reader hears each person as one item', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpAt(tester, const QuarkRoomPanel(people: _people));
