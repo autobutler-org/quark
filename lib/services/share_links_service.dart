@@ -93,7 +93,7 @@ class ShareLinksService with AuthenticatedService {
   /// the active Quark address.
   ///
   /// api: none
-  static Uri resolveUrl(String path) => apiBaseUri.resolve(path);
+  static Uri resolveUrl(String path) => absoluteApiUri(path);
 
   /// api: none
   static Uri get _sharesUri => apiBaseUri.resolve('$apiBasePath/shares');
