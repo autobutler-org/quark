@@ -71,11 +71,12 @@ All under `services.quark`.
 | `port` | `8080` | TCP port the web server binds |
 | `listenAddress` | `127.0.0.1` | `QUARK_LISTEN_ADDRESS`: the one IP address the web server binds. `0.0.0.0` or `::` is every interface, over IPv4 and IPv6 |
 | `castPort` | `41910` | `QUARK_CAST_PORT`: the port for casting to a TV, TCP and UDP |
+| `voicePort` | `41911` | `QUARK_VOICE_PORT`: the UDP port for the sound of chat's voice rooms |
 | `dataDir` | `/var/lib/quark/data` | `QUARK_DATA_DIR`: where the files, keys and working state live, for example on a second disk. Changing it does not move the old data. `quark bundle` run by hand needs it as `--data-dir` |
 | `tls.enable` | `false` | Serve HTTPS directly on `port` instead of plain HTTP for a proxy |
 | `tls.certificate`, `tls.key` | `null` | PEM files to serve, readable by the `quark` user. Unset, Quark makes a self-signed pair |
 | `trustedProxies` | `[ ]` (loopback) | `QUARK_TRUSTED_PROXIES`: the proxies whose `X-Forwarded-*` headers Quark believes |
-| `openFirewall` | `false` | Open `port`, and `castPort` (TCP and UDP) for casting to a TV |
+| `openFirewall` | `false` | Open `port`, `castPort` (TCP and UDP) for casting to a TV, and `voicePort` (UDP) for voice rooms |
 | `database.createLocally` | `true` | Create the database and role in the host's `services.postgresql` |
 | `database.host` | `/run/postgresql` | Socket directory, host name or address |
 | `database.port` | the host's `services.postgresql.settings.port` | |
@@ -90,6 +91,13 @@ it directly, set `listenAddress` to an address that machine can reach, or to `0.
 Casting does not follow `listenAddress`, because the TV is on the home network: while something is cast, Quark
 listens on `castPort` on every interface. With `openFirewall` off, the NixOS firewall keeps other machines away from
 it, and casting does not work. A host with the firewall disabled should not rely on that.
+
+Voice rooms do not follow `listenAddress` either: from the first time somebody joins one, LiveKit listens on
+`voicePort` on every interface. With `openFirewall` off, people see "Can't reach voice on this Quark" and everything
+else works.
+
+LiveKit comes from the nixpkgs your host is built on, and Quark needs 1.14.1 or later. On an older one, voice rooms are
+unavailable until you update nixpkgs.
 
 A mistake is reported when the system is built, naming the option to change: `createLocally` with a `host` or
 `port` that is another server, `createLocally` with a `name` and `user` that differ, a certificate without its key,

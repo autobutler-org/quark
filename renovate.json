@@ -39,9 +39,28 @@
         "major"
       ],
       "enabled": false
+    },
+    {
+      "description": "Quark works with LiveKit 1.x only (internal/voice/livekit.go).",
+      "matchPackageNames": [
+        "livekit/livekit"
+      ],
+      "allowedVersions": "<2.0.0"
     }
   ],
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The LiveKit release the image ships, with the SHA-256 of its archive for each architecture.",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG LIVEKIT_[A-Z0-9]+=\"(?<currentValue>v\\S+) (?<currentDigest>[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "depNameTemplate": "livekit/livekit"
+    },
     {
       "customType": "regex",
       "description": "Tool versions pinned in the Makefile, each under a `# renovate:` comment.",

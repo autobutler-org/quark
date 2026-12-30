@@ -310,7 +310,11 @@ in
         cfg.httpsPort
         41910
       ];
-      allowedUDPPorts = [ 41910 ];
+      allowedUDPPorts = [
+        41910
+        # Voice rooms (#5936, serverutil.DefaultVoicePort).
+        41911
+      ];
       trustedInterfaces = [ "tailscale0" ];
     };
 

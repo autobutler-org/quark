@@ -135,6 +135,11 @@ pkgs.testers.runNixOSTest {
     assert unit_path, f"PATH missing in quark.service Environment: {unit_env}"
     for tool in ["pg_dump", "pg_restore", "psql", "restic", "exiftool"]:
         machine.succeed(f"PATH='{unit_path}' command -v {tool}")
+    # The quark user runs LiveKit, and it is a version Quark works with (#5936).
+    as_quark = f"runuser -u quark -- env PATH='{unit_path}'"
+    machine.succeed(f"{as_quark} livekit-server --version")
+    doctor = machine.execute(f"{as_quark} ${pkgs.lib.getExe quarkPkg} doctor")[1]
+    assert "[OK] Voice rooms" in doctor, doctor
     # quark.service can open libheif by the name it looks for (#4202).
     lib_path = next(
         (tok[len("LD_LIBRARY_PATH="):] for tok in unit_env.split() if tok.startswith("LD_LIBRARY_PATH=")),

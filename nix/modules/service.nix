@@ -49,7 +49,8 @@ in
         The one IP address the web server binds (`QUARK_LISTEN_ADDRESS`). The
         default is loopback, where a reverse proxy on this machine reaches it.
         `0.0.0.0` or `::` is every interface, over IPv4 and IPv6. Casting to a
-        TV does not follow it: see {option}`castPort`.
+        TV and voice rooms do not follow it: see {option}`castPort` and
+        {option}`voicePort`.
       '';
     };
 
@@ -62,6 +63,17 @@ in
         UDP. It is bound on every interface, because the TV is on the home
         network, and kept to this machine by the host firewall unless
         {option}`openFirewall` is set.
+      '';
+    };
+
+    voicePort = lib.mkOption {
+      type = lib.types.port;
+      default = 41911;
+      description = ''
+        UDP port for the sound of chat's voice rooms (`QUARK_VOICE_PORT`). It
+        is bound on every interface once somebody joins a room, and kept to
+        this machine by the host firewall unless {option}`openFirewall` is
+        set. Do not forward it on a router.
       '';
     };
 
@@ -108,8 +120,8 @@ in
       type = lib.types.bool;
       default = false;
       description = ''
-        Open {option}`port`, and {option}`castPort` (TCP and UDP) for casting
-        to a TV, in the host firewall. Another machine reaches {option}`port`
+        Open {option}`port`, {option}`castPort` (TCP and UDP) for casting to a
+        TV, and {option}`voicePort` (UDP) for voice rooms, in the host firewall. Another machine reaches {option}`port`
         only when {option}`listenAddress` is not loopback.
       '';
     };
@@ -252,7 +264,10 @@ in
         cfg.port
         cfg.castPort
       ];
-      allowedUDPPorts = [ cfg.castPort ];
+      allowedUDPPorts = [
+        cfg.castPort
+        cfg.voicePort
+      ];
     };
 
     systemd.services.quark = {
@@ -266,6 +281,7 @@ in
         QUARK_DATABASE_URL = databaseUrl;
         QUARK_LISTEN_ADDRESS = cfg.listenAddress;
         QUARK_CAST_PORT = toString cfg.castPort;
+        QUARK_VOICE_PORT = toString cfg.voicePort;
         # The machine is not Quark's to manage: no USB drives, SSH, hostname or
         # Bluetooth in its settings (#5458).
         QUARK_SHARED_HOST = "true";

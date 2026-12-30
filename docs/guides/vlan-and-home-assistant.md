@@ -47,6 +47,7 @@ related"), and then add only what you use:
 | --- | --- | --- | --- |
 | Trusted | Quark | TCP 443 | The app, the web page and network drives |
 | Trusted | Quark | UDP 41641 | Optional: a direct path for [remote access](../remote-access-path.md) while at home |
+| Trusted | Quark | UDP 41911 | Optional: the sound of voice rooms in chat |
 | Trusted | Home Assistant | TCP 8123 | Its app and web page |
 | Home Assistant | IoT | The ports your devices use | Controlling devices |
 | IoT | Home Assistant | Only what an integration asks for | Devices that report back, such as over MQTT (TCP 1883, or 8883 with TLS) |

@@ -34,6 +34,16 @@ RUN line="$(grep " $(ls quark_Linux_*.tar.gz)$" "quark_${VERSION}_checksums.txt"
 # The whole archive, not `quark lensfun`: GoReleaser writes no entry for the lensfun directory
 # itself, and busybox tar only finds a member it is given by exact name (#5192).
 RUN tar xzf quark_Linux_*.tar.gz
+# LiveKit, which carries the sound of voice rooms (#5936). Quark runs any 1.x from voice.MinVersion
+# (internal/voice/livekit.go) on. Each line is the release and the SHA-256 of its archive for that
+# architecture, and Renovate moves both (renovate.json).
+ARG LIVEKIT_AMD64="v1.14.1 29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54"
+ARG LIVEKIT_ARM64="v1.14.1 b1c0e69aee187f43b31bf819abd269458a1d592cea10a6b2e7b839739740d21b"
+RUN if [ "$TARGETARCH" = amd64 ]; then set -- $LIVEKIT_AMD64; else set -- $LIVEKIT_ARM64; fi; \
+    wget -q -O livekit.tar.gz "https://github.com/livekit/livekit/releases/download/$1/livekit_${1#v}_linux_$TARGETARCH.tar.gz" \
+ && echo "$2  livekit.tar.gz" | sha256sum -c - \
+ && mkdir livekit \
+ && tar xzf livekit.tar.gz -C livekit livekit-server LICENSE
 RUN wget -q https://www.postgresql.org/media/keys/ACCC4CF8.asc -O /fetch/postgresql.asc
 
 # Debian, not alpine: the published binaries are dynamically linked against glibc -- they carry
@@ -73,6 +83,8 @@ RUN apt-get update \
 
 COPY --from=fetch /fetch/quark /usr/local/bin/quark
 COPY --from=fetch /fetch/lensfun /usr/local/share/quark/lensfun
+COPY --from=fetch /fetch/livekit/livekit-server /usr/local/bin/livekit-server
+COPY --from=fetch /fetch/livekit/LICENSE /usr/share/doc/livekit-server/LICENSE
 
 # The user has to be named "quark": storageutil.GetDataDir() resolves to /var/lib/quark/data only
 # when user.Current().Username == "quark" (pkg/util/storageutil/dir.go). Under any other name the
