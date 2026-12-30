@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
+import 'package:quark/widgets/layout/tooltip_headroom.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -349,6 +351,48 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    // The bars' own overlay was no taller than they are, so a tooltip found
+    // no room in it and showed below the bottom of the screen.
+    for (final size in [narrowViewport, wideViewport]) {
+      testWidgets('tooltips show above their buttons at $size', (tester) async {
+        enter();
+        queue.playFrom([one, two], one);
+        await pumpHost(tester, size: size);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        for (final key in ['room_bar_leave', 'music_mini_player_next']) {
+          final button = find.byKey(ValueKey(key));
+          await mouse.moveTo(tester.getCenter(button));
+          await tester.pump(const Duration(seconds: 1));
+          final message = find.text(
+            key == 'room_bar_leave' ? 'Leave voice' : 'Next',
+          );
+          expect(message, findsOneWidget);
+          final shown = tester.getRect(message);
+          expect(shown.bottom, lessThan(tester.getCenter(button).dy));
+          expect(shown.top, greaterThan(0));
+          await mouse.moveTo(Offset.zero);
+          await tester.pumpAndSettle();
+        }
+      });
+    }
+
+    testWidgets('the page right above the bar still takes taps', (
+      tester,
+    ) async {
+      enter();
+      await pumpHost(tester);
+      final bar = tester.getRect(find.byKey(const ValueKey('room_bar')));
+      expect(bar.bottom, narrowViewport.height);
+      expect(
+        tester
+            .hitTestOnBinding(bar.topCenter - const Offset(0, 4))
+            .path
+            .any((hit) => hit.target is RenderTooltipHeadroom),
+        isFalse,
+      );
+    });
 
     testWidgets('opens, mutes and leaves', (tester) async {
       await pumpHost(tester);
