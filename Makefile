@@ -1302,7 +1302,7 @@ generate/backend/lensfun: ## Refresh the external lensfun XML lens database (dow
 	./scripts/generate-lensfun.bash
 
 .PHONY: generate/frontend
-generate/frontend: generate/frontend/icons generate/frontend/quark-icons generate/frontend/sbom generate/frontend/widget-docs generate/frontend/api-explorer ## Generate frontend files
+generate/frontend: generate/frontend/icons generate/frontend/quark-icons generate/frontend/sbom generate/frontend/widget-docs generate/frontend/api-explorer generate/frontend/e2ee-worker ## Generate frontend files
 
 .PHONY: generate/frontend/pub-get
 generate/frontend/pub-get: ## Refresh the workspace resolution for `dart run`
@@ -1335,6 +1335,14 @@ generate/frontend/sbom: generate/frontend/pub-get ## Generate Flutter SBOM asset
 	# build hooks (sodium, objective_c), which this script never loads -- it imports
 	# only dart:convert and dart:io. That took 77s on a clean macOS runner.
 	dart scripts/generate_flutter_sbom.dart
+
+.PHONY: generate/frontend/e2ee-worker
+generate/frontend/e2ee-worker: generate/frontend/pub-get ## Compile the script that encrypts voice rooms in a browser (commit the result)
+	# -O2 rather than -O4, which leaves out the runtime checks.
+	mkdir -p build/e2ee-worker
+	dart compile js --packages=.dart_tool/package_config.json -O2 --no-source-maps \
+		-o build/e2ee-worker/e2ee.worker.dart.js scripts/e2ee.worker.dart
+	cp build/e2ee-worker/e2ee.worker.dart.js web/
 
 .PHONY: generate/frontend/android/lockfile
 generate/frontend/android/lockfile: ## Regenerate android/app/gradle.lockfile (needs the Android SDK)
@@ -1926,6 +1934,7 @@ test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> S
 .PHONY: test/unit/frontend/browser
 test/unit/frontend/browser: ## Run the tests that must also pass in a browser (needs Chrome, or CHROME_EXECUTABLE=<path>)
 	flutter test --platform chrome test/services/chat_room_crypto_test.dart
+	flutter test --platform chrome --wasm test/services/chat_room_browser_test.dart
 
 .PHONY: check/frontend/test-shards
 check/frontend/test-shards: ## Check CI's frontend test legs cover every test file and package exactly once

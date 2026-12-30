@@ -4,8 +4,8 @@
 
 **Status: Being built** ([#5842](https://github.com/autobutler-org/quark/issues/5842)). The owner made the open
 [decisions](#decisions) on December 29, 2026, and chose to build before the test on real devices
-([#5844](https://github.com/autobutler-org/quark/issues/5844)) reports. Voice rooms stay switched off in the app until
-it has.
+([#5844](https://github.com/autobutler-org/quark/issues/5844)) reports. They are on in the
+apps and in the web app.
 
 It replaces an earlier design, written for #2431, in which people placed ringing calls to each other. The file keeps
 its old name so links to it still work.
@@ -61,7 +61,8 @@ Checked against `main` when this was written.
 - **Multi-instance mode has no rooms.** Who is in a room and the forwarding both live in one process, so joining
   answers 409 `multi_instance`, as casting to a TV does today.
 - **In a browser** a page needs HTTPS or `localhost` before it may use a microphone. On a Quark served over plain HTTP
-  the join button is replaced by a line saying to use the app.
+  the join button is replaced by a line saying to use the app. A browser that cannot encrypt frames gets a line too: it
+  never joins unencrypted. After reloading the page you are out of the room.
 
 ### How people find out
 
@@ -275,6 +276,21 @@ because each fails silently:
   server's value.
 - **No automatic ratcheting** (`ratchetWindowSize: 0`). Channel key versions already do that work.
 
+<!-- cspell:ignore Insertable -->
+
+In a browser (#5940) the same cryptors run in a worker script, `web/e2ee.worker.dart.js`. It reads and writes the
+apps' format and honors the settings above. Four things there are different:
+
+- **The worker is `dart_webrtc`'s, not `livekit_client`'s.** Both packages carry one. LiveKit's, as of 2.16.0, ignores
+  `keyDerivationAlgorithm` and always uses PBKDF2, so it could not read the apps, which use HKDF.
+- **Every stream needs an id of the app's own.** The plugin names a sender or receiver by its `hashCode`, which is 0
+  for every JavaScript object, so only the first would have been encrypted and the rest would have played as they came.
+- **The worker finds a stream by its track's id, which the server picks.** A connection with two of the same is
+  refused.
+- **Every connection asks for `encodedInsertableStreams`.** Chromium then keeps a stream silent until something handles
+  its frames. Without it, Chromium 142 (seen in Brave) accepts an encryption step put on a stream after it was made and
+  never runs it, so the stream is sent and played unencrypted. Chrome 159 doesn't do that, with or without the setting.
+
 ### What it does not stop
 
 - **A member who works with the Quark could imitate another member**, because every member can derive every frame key.
@@ -401,7 +417,8 @@ rule them out:
 | LiveKit server and `livekit_client` | Apache 2.0 | The SFU, as a separate program, and its client. |
 
 - **On the web** frame encryption runs in a worker script (`e2ee.worker`) that has to be compiled and shipped with the
-  app, and rebuilt when the plugin changes. That is true of both choices.
+  app, and rebuilt when the plugin changes. That is true of both choices. `make generate/frontend/e2ee-worker` compiles
+  it from the resolved `dart_webrtc`, and CI fails when the committed copy is stale.
 - **F-Droid is not ruled out.** Its [inclusion policy](https://f-droid.org/docs/Inclusion_Policy/) allows prebuilt free
   libraries from Maven Central and JitPack, which is where `flutter_webrtc` gets its Android pieces, and FluffyChat
   2.12.0 is on F-Droid with the same plugin.
@@ -430,7 +447,7 @@ This becomes a **Voice rooms** section in `docs/chat-security.md` when rooms are
 ## Build issues
 
 Each is one reviewable piece of work, and a backend change is stacked under the app change that uses it. The owner turned
-voice rooms on in the apps on December 29, 2026, before the device test (#5844) and the rest of these issues.
+voice rooms on, in the apps and the web app, on December 29, 2026, before the device test (#5844) and the rest of these issues.
 
 | Issue | What |
 | --- | --- |

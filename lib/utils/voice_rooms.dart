@@ -1,10 +1,24 @@
-import 'package:flutter/foundation.dart';
+import 'package:quark/utils/error_text.dart';
 
-/// Whether this build has voice rooms (#5939): every app does (#5945), and a
-/// browser has none yet (#5940).
+/// Whether this build has voice rooms (#5939): every app does (#5945), and so
+/// does the web app (#5940).
 ///
 /// With it off nothing about rooms shows, and nothing asks the Quark for them.
-const voiceRoomsEnabled = !kIsWeb;
+const voiceRoomsEnabled = true;
+
+/// Why a browser can't use voice rooms (#5940), or null when it can.
+///
+/// [isSecure] is whether the page may use a microphone: HTTPS or `localhost`.
+/// [canEncrypt] is whether the browser lets a page encrypt sound before it is
+/// sent. Without that there is no joining: a room is never unencrypted.
+String? voiceRoomBrowserProblem({
+  required bool isSecure,
+  required bool canEncrypt,
+}) => !isSecure
+    ? Errors.voiceRoomNeedsApp
+    : canEncrypt
+    ? null
+    : Errors.voiceRoomBrowserCantEncrypt;
 
 /// What the message posted to a direct message says when [name] joins its empty
 /// voice room (#5944).

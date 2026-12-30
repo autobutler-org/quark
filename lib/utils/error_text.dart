@@ -1783,10 +1783,25 @@ abstract final class Errors {
       "You can join once someone in this channel shares its key with you. "
       'That happens by itself when one of them opens Quark.';
 
+  /// A web page may use a microphone only over HTTPS (#5940), so this stands
+  /// where the join button would be.
+  static const String voiceRoomNeedsApp =
+      'To join voice here, use the Quark app. A browser needs a secure '
+      '(https) address to use your microphone.';
+
+  /// This browser can't encrypt sound before sending it (#5940), and a voice
+  /// room is never joined without that.
+  static const String voiceRoomBrowserCantEncrypt =
+      "This browser can't encrypt voice, so you can't join from here. Update "
+      'it, or use the Quark app.';
+
   /// A voice room was refused the microphone, so this device only listens.
-  static const String voiceRoomMicrophoneDenied =
-      "You're listening, but no one can hear you. To talk, open Settings on "
-      'this device, turn on the microphone for Quark, then unmute.';
+  static String voiceRoomMicrophoneDenied({required bool web}) => web
+      ? "You're listening, but no one can hear you. To talk, allow the "
+            'microphone for this page: click the microphone or lock symbol '
+            'next to the web address, choose Allow, then unmute.'
+      : "You're listening, but no one can hear you. To talk, open Settings on "
+            'this device, turn on the microphone for Quark, then unmute.';
 
   /// The microphone wouldn't start, or its encryption never got ready.
   static const String voiceRoomMicrophoneFailed =

@@ -338,7 +338,7 @@ packages:
     source: hosted
     version: "10.8.3"
   dart_webrtc:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: dart_webrtc
       sha256: "834142def86af91976666e674705a655f5bbabe185a80bfd0446e65cc905096a"

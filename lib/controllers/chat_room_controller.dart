@@ -19,6 +19,7 @@ import 'package:quark/services/chat_key_service.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/chat_room_keys.dart';
 import 'package:quark/services/chat_room_media.dart';
+import 'package:quark/services/chat_room_platform.dart';
 import 'package:quark/services/chat_room_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -102,6 +103,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller on the app's services unless overridden.
   ChatRoomController({
     this.enabled = voiceRoomsEnabled,
+    String? Function()? unavailableReason,
     ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)?
     newMedia,
     Future<List<ChatRoom>> Function()? fetchRooms,
@@ -127,7 +129,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     Uri Function(String path)? resolveUrl,
     DateTime Function()? now,
     Random? random,
-  }) : _newMedia = newMedia ?? ChatRoomMedia.new,
+  }) : _unavailableReason =
+           unavailableReason ?? (() => chatRoomUnavailableReason),
+       _newMedia = newMedia ?? ChatRoomMedia.new,
        _fetchRooms = fetchRooms ?? ChatRoomService.fetchRooms,
        _fetchMembers = fetchMembers ?? ChatRoomService.fetchMembers,
        _joinRoom = joinRoom ?? ChatRoomService.join,
@@ -165,6 +169,11 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// (#5945). False until it has listed them.
   bool get isOffered => enabled && _isOffered;
   bool _isOffered = false;
+
+  /// Why rooms can be seen here but not joined, ready to show, or null when
+  /// they can: a browser may lack what encrypted sound needs (#5940).
+  String? get unavailableReason => _unavailableReason();
+  final String? Function() _unavailableReason;
 
   final ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)
   _newMedia;
@@ -404,6 +413,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   Future<void> join(ChatChannel channel, {required String title}) async {
     if (!enabled || channel.anonymous || !channel.canRead) return;
     if (_stay?.channelId == channel.id) return;
+    if (unavailableReason case final reason?) return _notices.add(reason);
     unawaited(leave());
     final stay = _stay = _Stay(channel.id, title, isDirect: channel.isDirect);
     notifyListeners();
@@ -610,7 +620,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
             stay.wantsMicrophone = false;
             _notices.add(
               e is ChatRoomMicrophoneDenied
-                  ? Errors.voiceRoomMicrophoneDenied
+                  ? Errors.voiceRoomMicrophoneDenied(web: kIsWeb)
                   : Errors.voiceRoomMicrophoneFailed,
             );
             continue;

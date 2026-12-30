@@ -13,6 +13,8 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
   @override
   bool get isOffered => enabled;
   @override
+  String? unavailableReason;
+  @override
   ChatRoomPhase phase = ChatRoomPhase.out;
   @override
   int? channelId;

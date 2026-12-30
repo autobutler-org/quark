@@ -281,7 +281,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                             PrivacyPermissionRow(
                               icon: QuarkIcons.mic,
                               title: 'Microphone / Audio Recording',
-                              platforms: 'iOS, Android & macOS',
+                              platforms: 'iOS, Android, macOS & web browsers',
                               purpose:
                                   'Records a voice memo and saves it directly on '
                                   'your Quark, records a voice message for a '

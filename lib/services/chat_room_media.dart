@@ -1,8 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:quark/services/chat_room_media_stub.dart'
-    if (dart.library.io) 'package:quark/services/chat_room_media_livekit.dart'
-    as platform;
+import 'package:quark/services/chat_room_media_livekit.dart';
 
 /// One person's frame keys by key index (`ChatCrypto.roomKeyIndex`). Each is
 /// `ChatCrypto.roomFrameKey` for one version of the channel's key.
@@ -62,8 +60,8 @@ class ChatRoomMicrophoneDenied implements Exception {
 /// this account's own.
 abstract interface class ChatRoomMedia {
   /// The app's engine, which reports to [onEvent].
-  factory ChatRoomMedia(void Function(ChatRoomMediaEvent event) onEvent) =>
-      platform.createChatRoomMedia(onEvent);
+  factory ChatRoomMedia(void Function(ChatRoomMediaEvent event) onEvent) =
+      LiveKitRoomMedia;
 
   /// Connects to [url], a Quark address, with [token]. [identity] is this
   /// stay's, sending under [keys] at [keyIndex].

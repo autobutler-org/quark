@@ -3865,6 +3865,34 @@ void main() {
     });
   }
 
+  // #5940: a browser on plain HTTP, or one that can't encrypt frames.
+  for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
+    for (final reason in [
+      Errors.voiceRoomNeedsApp,
+      Errors.voiceRoomBrowserCantEncrypt,
+    ]) {
+      testWidgets('says "$reason" in place of joining ($label)', (
+        tester,
+      ) async {
+        final rooms = FakeChatRooms()
+          ..unavailableReason = reason
+          ..inRoom[1] = const [ada];
+        await pumpChat(tester, size, rooms: rooms);
+        expect(find.byKey(const ValueKey('room_button')), findsNothing);
+        expect(find.text(reason), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        if (size == narrow) {
+          await tester.tap(find.byKey(const ValueKey('chat_channel_settings')));
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.byKey(const ValueKey('chat_channel_room_people')),
+          findsOneWidget,
+        );
+      });
+    }
+  }
+
   testWidgets('with voice rooms off, chat shows nothing of them', (
     tester,
   ) async {

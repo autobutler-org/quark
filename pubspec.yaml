@@ -165,6 +165,9 @@ dependencies:
   livekit_client: 2.16.0
   # The flutter_webrtc livekit_client pins, for the frame cryptors.
   flutter_webrtc: 1.8.0
+  # Their code for browsers (#5940). Moving it changes web/e2ee.worker.dart.js:
+  # run `make generate/frontend/e2ee-worker` and commit.
+  dart_webrtc: 1.9.1
 
 # desktop_drop pinned to upstream's merge commit of MixinNetwork/flutter-plugins#503
 # (the #1831 fix): upstream's web handler called webkitGetAsEntry()! on every

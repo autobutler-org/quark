@@ -165,6 +165,7 @@ export 'src/chat/quark_retention_warning_dialog.dart';
 export 'src/chat/quark_pinned_message_list.dart';
 export 'src/chat/quark_room_bar.dart';
 export 'src/chat/quark_room_button.dart';
+export 'src/chat/quark_room_notice.dart';
 export 'src/chat/quark_room_panel.dart';
 export 'src/chat/quark_room_people.dart';
 export 'src/chat/quark_saved_message_list.dart';

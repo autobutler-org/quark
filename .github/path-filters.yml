@@ -63,6 +63,8 @@ flutter: &flutter
   - .nvmrc
   - package-lock.json
   - scripts/generate_flutter_sbom.dart
+  # generate/frontend/e2ee-worker compiles it.
+  - scripts/e2ee.worker.dart
   - data/lensfun/timestamp.txt
 web:
   - *flutter

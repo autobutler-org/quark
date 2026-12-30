@@ -418,7 +418,7 @@ void main() {
   testWidgets('with voice rooms off, nothing is asked and join does nothing', (
     tester,
   ) async {
-    expect(voiceRoomsEnabled, isTrue, reason: 'on in every app');
+    expect(voiceRoomsEnabled, isTrue, reason: 'on everywhere');
 
     final world = await start(tester, enabled: false);
     world.arrive(_ada);
@@ -430,6 +430,41 @@ void main() {
     expect(world.controller.rooms, isEmpty);
     expect(world.controller.isOffered, isFalse);
     expect(world.controller.phase, ChatRoomPhase.out);
+  });
+
+  testWidgets('a browser that can\'t join says why and never asks to', (
+    tester,
+  ) async {
+    final notices = <String>[];
+    final controller = ChatRoomController(
+      unavailableReason: () => Errors.voiceRoomBrowserCantEncrypt,
+      newMedia: (_) => fail('joined without encryption'),
+      joinRoom:
+          (_, {required joinId, required announcement, required rejoin}) =>
+              fail('asked the Quark to join'),
+    );
+    addTearDown(controller.dispose);
+    controller.notices.listen(notices.add);
+    await controller.join(_channel(_kitchen), title: 'Kitchen');
+    await tester.pump();
+    expect(controller.phase, ChatRoomPhase.out);
+    expect(notices, [Errors.voiceRoomBrowserCantEncrypt]);
+  });
+
+  test('a browser needs a secure page, and then encryption', () {
+    String? problem({required bool isSecure, required bool canEncrypt}) =>
+        voiceRoomBrowserProblem(isSecure: isSecure, canEncrypt: canEncrypt);
+    expect(problem(isSecure: true, canEncrypt: true), isNull);
+    expect(
+      problem(isSecure: true, canEncrypt: false),
+      Errors.voiceRoomBrowserCantEncrypt,
+    );
+    for (final canEncrypt in [true, false]) {
+      expect(
+        problem(isSecure: false, canEncrypt: canEncrypt),
+        Errors.voiceRoomNeedsApp,
+      );
+    }
   });
 
   testWidgets('rooms are offered only where the Quark has them', (
@@ -615,7 +650,7 @@ void main() {
       final world = await inside(tester);
       expect(world.controller.isMuted, isTrue);
       expect(world.controller.canTalk, isTrue);
-      expect(world.notices, [Errors.voiceRoomMicrophoneDenied]);
+      expect(world.notices, [Errors.voiceRoomMicrophoneDenied(web: false)]);
 
       _FakeMedia.microphoneFails = null;
       await world.controller.setMuted(false);

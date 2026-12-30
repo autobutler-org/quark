@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:quark/services/chat_room_media.dart';
+import 'package:quark/services/chat_room_platform.dart';
 import 'package:quark/utils/voice_rooms.dart';
 
 /// The frame encryption of one voice room connection (#5939): one cryptor on
@@ -59,6 +60,7 @@ class ChatRoomCryptors {
 
   final Map<String, FrameCryptor> _senders = {};
   final Map<String, FrameCryptor> _receivers = {};
+  final Set<String> _names = {};
 
   /// Whose sound each receiver carries, and the keys of each identity.
   final Map<String, String> _owners = {};
@@ -97,8 +99,9 @@ class ChatRoomCryptors {
     Iterable<RTCRtpReceiver> receivers,
   ) => _inTurn(() async {
     for (final sender in senders) {
-      final id = sender.senderId;
-      if (_senders.containsKey(id)) continue;
+      final id = chatRoomSenderId(sender);
+      if (_senders.containsKey(id) || !chatRoomCanGuard(sender)) continue;
+      _claim(chatRoomCryptorName(sender.track));
       final cryptor = await _factory.createFrameCryptorForRtpSender(
         participantId: _identity,
         sender: sender,
@@ -115,8 +118,9 @@ class ChatRoomCryptors {
       _senders[id] = cryptor;
     }
     for (final receiver in receivers) {
-      final id = receiver.receiverId;
+      final id = chatRoomReceiverId(receiver);
       if (_receivers.containsKey(id)) continue;
+      _claim(chatRoomCryptorName(receiver.track));
       final cryptor = await _factory.createFrameCryptorForRtpReceiver(
         participantId: _slot(id),
         receiver: receiver,
@@ -134,6 +138,14 @@ class ChatRoomCryptors {
       _receivers[id] = cryptor;
     }
   });
+
+  /// Takes [name] for one stream. Two under one name would share a cryptor in
+  /// the browser's worker, and with it the keys of whoever came last.
+  void _claim(String? name) {
+    if (name != null && !_names.add(name)) {
+      throw StateError('two voice room streams have the same name');
+    }
+  }
 
   /// `setEnabled` answers with the new state on some platforms and with
   /// success on others, which are the same for `true`.
