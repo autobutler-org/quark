@@ -73,7 +73,23 @@ in
         UDP port for the sound of chat's voice rooms (`QUARK_VOICE_PORT`). It
         is bound on every interface once somebody joins a room, and kept to
         this machine by the host firewall unless {option}`openFirewall` is
-        set. Do not forward it on a router.
+        set. For people at home, or away through Quark's remote access,
+        forward nothing on the router. For people who open this Quark at a
+        public web address, this port has to be reachable from the internet
+        too: behind a router, forward it and set {option}`voiceAddress`.
+      '';
+    };
+
+    voiceAddress = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9.-]+");
+      default = null;
+      example = "quark.example.com";
+      description = ''
+        The public IPv4 address, or a hostname that resolves to it, where
+        people outside reach {option}`voicePort` (`QUARK_VOICE_ADDRESS`). Set
+        it when this machine is behind a router or NAT that forwards the port.
+        Quark offers it to callers beside its home network address. A server
+        with the public address on its own interface does not need it.
       '';
     };
 
@@ -291,6 +307,9 @@ in
       }
       // lib.optionalAttrs (cfg.trustedProxies != [ ]) {
         QUARK_TRUSTED_PROXIES = lib.concatStringsSep "," cfg.trustedProxies;
+      }
+      // lib.optionalAttrs (cfg.voiceAddress != null) {
+        QUARK_VOICE_ADDRESS = cfg.voiceAddress;
       }
       // lib.optionalAttrs (cfg.tls.certificate != null) {
         QUARK_TLS_CERT = toString cfg.tls.certificate;
