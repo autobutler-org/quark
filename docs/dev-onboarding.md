@@ -264,6 +264,40 @@ our copy on ghcr.io, or from raw.pixls.us when a sample is not there yet (`make 
 A few Go tests check Quark against `restic`, `zbarimg`, `exiftool` and `livekit-server`, and do without the ones you
 do not have. `make setup/test-tools` installs all four. CI sets `QUARK_REQUIRE_TEST_TOOLS`, so there a missing one fails the test.
 
+### Voice rooms
+
+`make test/voice` puts real clients in one voice room and checks who hears whom. On a Mac that is two copies of the
+macOS app, which uses the same WebRTC library as the phone apps, and two pages in Chrome. It needs no second person, no
+phone and no microphone, and takes about two minutes, most of it building.
+
+```bash
+make setup/test-tools   # once, for livekit-server
+make serve/postgres
+make test/voice
+```
+
+Each client talks with a made-up sound. The test checks that everyone hears and shows everyone else, that muting and
+closing a microphone is noticed, that all of it still works after each of them leaves and comes back, and that nobody is
+disconnected. Nothing appears on the screen or comes out of the speakers. The Quark is one the test starts, on a database
+of its own, and the test copy of the app keeps away from a Quark app you have installed.
+
+- `make test/voice VOICE_IDLE=300` leaves the room alone for five minutes, to see that nobody reconnects.
+- `VOICE_APPS=<n>` and `VOICE_BROWSERS=<n>` set how many of each join. Off a Mac there are no apps.
+- CI runs two browsers on Linux when voice rooms change. It does not run the macOS app.
+
+It can't answer for what only a phone has: its microphone and speaker, a headset, a call coming in, or a locked screen.
+
+To try voice yourself on one computer:
+
+1. Install `livekit-server` (`make setup/test-tools`) and run `make serve/all`. Chrome opens with the app.
+2. Sign in, invite a second account, and add it to a channel.
+3. Open the same address in a second Chrome profile, or in another browser, and sign in as the second account. Two tabs
+   of one profile share a session, so they can't be two people.
+4. Join the channel's voice room in both. Wear headphones, or mute one of them, so that they don't echo.
+
+For an app and a browser, run `flutter run -d macos` for one of the two. In an iOS Simulator (`make emulate/ios`, then
+`make serve/frontend/mobile`) the app uses the Mac's microphone and speakers, not an iPhone's sound system.
+
 Run `make check` before pushing. CI runs it and will fail if the linter is unhappy. After `make setup/hooks`,
 the pre-commit hook runs the shorter `make check/fast` on the staged files.
 
@@ -351,6 +385,7 @@ Run `make help` to see everything. The most common ones:
 | `make test/unit/backend`        | Go unit tests with coverage           |
 | `make test/unit/frontend`       | Flutter unit tests                    |
 | `make test/integration/backend` | Go integration tests                  |
+| `make test/voice`               | Real apps and browsers in a voice room |
 | `make tidy`                     | Tidy Go + Flutter dependencies        |
 | `make serve/all`                | Run PostgreSQL, the backend and the app |
 | `make serve/postgres`           | Start the development PostgreSQL      |

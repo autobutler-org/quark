@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/testkit"
@@ -30,13 +31,14 @@ import (
 // quark is a Quark with bob and carol signed in and voice rooms on.
 type quark struct {
 	*testing.T
-	engine  *gin.Engine
-	url     string
-	port    int
-	voice   *Server
-	rooms   *chat.RoomTracker
-	users   map[string]int64
-	cookies map[string]*http.Cookie
+	database *db.DatabaseSqlc
+	engine   *gin.Engine
+	url      string
+	port     int
+	voice    *Server
+	rooms    *chat.RoomTracker
+	users    map[string]int64
+	cookies  map[string]*http.Cookie
 	// logged is everything Quark logged.
 	logged *lockedBuffer
 }
@@ -72,7 +74,7 @@ func newQuark(t *testing.T) *quark {
 	})
 
 	database := dbtest.NewDB(t)
-	q := &quark{T: t, port: freeUDPPort(t), users: map[string]int64{}, cookies: map[string]*http.Cookie{}, logged: logged}
+	q := &quark{T: t, database: database, port: freeUDPPort(t), users: map[string]int64{}, cookies: map[string]*http.Cookie{}, logged: logged}
 	for _, name := range []string{"bob", "carol"} {
 		q.users[name] = testkit.CreateUserWithAuthKey(t, database, name, "pass-"+name).ID
 		login, err := authutil.Login(t.Context(), database.Queries, authutil.LoginParams{Username: name, AuthKey: dbtest.AuthKey("pass-" + name)})
