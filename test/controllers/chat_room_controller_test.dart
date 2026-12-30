@@ -1,0 +1,945 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:quark/controllers/chat_channel_keys_controller.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
+import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_keys.dart';
+import 'package:quark/models/chat_nicknames.dart';
+import 'package:quark/models/chat_room.dart';
+import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_identity_trust_store.dart';
+import 'package:quark/services/chat_room_media.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/voice_rooms.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sodium/sodium_sumo.dart';
+
+const _me = 1;
+const _ada = 2;
+const _bob = 3;
+const _kitchen = 7;
+const _garage = 8;
+
+/// The opened keys of each channel, as `ChatChannelKeysController` holds them.
+class _FakeChannelKeys extends ChangeNotifier
+    implements ChatChannelKeysController {
+  final Map<(int, int), SecureKey> keys = {};
+  final Map<int, int> current = {};
+  bool waiting = false;
+  Object? fails;
+
+  void grant(int channelId, int version, SecureKey key) {
+    keys[(channelId, version)] = key;
+    current[channelId] = version;
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> ensureKeys(int channelId) async {
+    if (fails case final e?) throw e;
+    return waiting;
+  }
+
+  @override
+  int currentVersion(int channelId) => current[channelId] ?? 0;
+
+  @override
+  SecureKey? keyFor(int channelId, int version) => keys[(channelId, version)];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A sound engine that notes what it is told.
+class _FakeMedia implements ChatRoomMedia {
+  _FakeMedia(this.emit);
+
+  final void Function(ChatRoomMediaEvent event) emit;
+
+  /// What each kind of call throws, when set.
+  static Object? connectFails;
+  static Object? microphoneFails;
+
+  Uri? url;
+  String? token;
+  String? identity;
+  ChatRoomKeyRing sending = {};
+  int? keyIndex;
+
+  /// Everyone being played, by identity.
+  final Map<String, ChatRoomKeyRing> playing = {};
+  int opened = 0;
+  bool microphoneOpen = false;
+  bool microphoneOn = false;
+  bool closed = false;
+
+  @override
+  Future<void> connect({
+    required Uri url,
+    required String token,
+    required String identity,
+    required ChatRoomKeyRing keys,
+    required int keyIndex,
+  }) async {
+    if (connectFails case final e?) throw e;
+    this.url = url;
+    this.token = token;
+    this.identity = identity;
+    sending = keys;
+    this.keyIndex = keyIndex;
+  }
+
+  @override
+  Future<void> setKeys(String identity, ChatRoomKeyRing keys) async =>
+      playing[identity] = keys;
+
+  @override
+  Future<void> removeKeys(String identity) async => playing.remove(identity);
+
+  @override
+  Future<void> sendUnder(ChatRoomKeyRing keys, int keyIndex) async {
+    sending = keys;
+    this.keyIndex = keyIndex;
+  }
+
+  @override
+  Future<void> openMicrophone() async {
+    opened++;
+    if (microphoneFails case final e?) throw e;
+    microphoneOpen = true;
+  }
+
+  @override
+  void setMicrophoneOn(bool on) {
+    if (!microphoneOpen) throw StateError('the microphone is closed');
+    microphoneOn = on;
+  }
+
+  @override
+  Future<void> closeMicrophone() async => microphoneOpen = microphoneOn = false;
+
+  @override
+  Future<void> close() async => closed = true;
+}
+
+/// The rooms of a Quark, and one device of [_me] on it.
+class _World {
+  _World(this.crypto, {this.enabled = true}) {
+    for (final id in [_me, _ada, _bob]) {
+      identities[id] = crypto.generateIdentity();
+    }
+    for (final channel in [_kitchen, _garage]) {
+      channelKeys.grant(channel, 1, key(channel, 1));
+    }
+  }
+
+  final ChatCrypto crypto;
+  final bool enabled;
+  final Map<int, ChatIdentity> identities = {};
+  final channelKeys = _FakeChannelKeys();
+  final account = ValueNotifier<String?>('session');
+  bool locked = false;
+  final events = StreamController<FileEvent>.broadcast(sync: true);
+  final reconnects = StreamController<void>.broadcast(sync: true);
+  final trust = ChatIdentityTrustStore(
+    persist: false,
+    activeHost: () => 'fake.local',
+    selfUserId: () => _me,
+  );
+
+  /// Who the Quark says is in each room.
+  final Map<int, List<ChatRoomMember>> rooms = {};
+
+  /// The signing keys the Quark serves in place of the real ones.
+  final Map<int, Uint8List> forged = {};
+
+  bool canTalk = true;
+  Object? joinFails;
+  final List<({int channel, Uint8List joinId, Uint8List sealed, bool rejoin})>
+  joins = [];
+  final List<(int, Uint8List)> leaves = [];
+  int requests = 0;
+  int memberReads = 0;
+  final List<_FakeMedia> media = [];
+  final List<String> notices = [];
+
+  static Uint8List _seed(int channel, int version) => Uint8List(32)
+    ..[0] = channel
+    ..[1] = version;
+
+  SecureKey key(int channel, int version) =>
+      crypto.channelKeyFromBytes(_seed(channel, version));
+
+  late final ChatRoomController controller = ChatRoomController(
+    enabled: enabled,
+    newMedia: (onEvent) {
+      final made = _FakeMedia(onEvent);
+      media.add(made);
+      return made;
+    },
+    fetchRooms: () async {
+      requests++;
+      return [
+        for (final MapEntry(:key, :value) in rooms.entries)
+          ChatRoom(channelId: key, userIds: [for (final m in value) m.userId]),
+      ];
+    },
+    fetchMembers: (channelId) async {
+      requests++;
+      return rooms[channelId] ?? const [];
+    },
+    joinRoom:
+        (
+          channelId, {
+          required joinId,
+          required announcement,
+          required rejoin,
+        }) async {
+          requests++;
+          joins.add((
+            channel: channelId,
+            joinId: joinId,
+            sealed: announcement,
+            rejoin: rejoin,
+          ));
+          if (joinFails case final e?) throw e;
+          put(
+            channelId,
+            ChatRoomMember(
+              userId: _me,
+              joinId: joinId,
+              announcement: announcement,
+            ),
+          );
+          return ChatRoomEntry(
+            members: rooms[channelId]!,
+            canTalk: canTalk,
+            url: '/api/v1/chat/rooms/signal/',
+            token: 'room-token',
+          );
+        },
+    leaveRoom: (channelId, joinId) async {
+      requests++;
+      leaves.add((channelId, joinId));
+      rooms[channelId]?.removeWhere((m) => listEquals(m.joinId, joinId));
+    },
+    fetchPublicKeys: (userId) async => ChatPublicKeys(
+      boxPublicKey: Uint8List(32),
+      signPublicKey: forged[userId] ?? identities[userId]!.sign.publicKey,
+    ),
+    listMembers: (channelId) async {
+      memberReads++;
+      return const [
+        ChatMember(name: 'me', permissions: {}, userId: _me),
+        ChatMember(
+          name: 'ada',
+          permissions: {},
+          userId: _ada,
+          avatarUpdatedAt: 5,
+        ),
+        // Bob is in the channel through a group.
+        ChatMember(
+          name: 'family',
+          permissions: {},
+          groupId: 9,
+          users: [ChatMemberUser(id: _bob, username: 'bob')],
+        ),
+      ];
+    },
+    nicknames: () =>
+        ChatNicknames([(userId: _ada, username: 'ada', nickname: 'Ada L.')]),
+    channelKeys: channelKeys,
+    trustStore: trust,
+    identity: () => locked ? null : identities[_me],
+    crypto: () => crypto,
+    userId: () => _me,
+    account: () => ('fake.local', account.value),
+    accountChanges: account,
+    resolveUrl: (path) => Uri.parse('https://fake.local').resolve(path),
+  )..notices.listen(notices.add);
+
+  void put(int channelId, ChatRoomMember member) => (rooms[channelId] ??= [])
+    ..removeWhere((m) => m.userId == member.userId)
+    ..add(member);
+
+  /// Has [userId]'s own app join [channelId], sealing under [version].
+  ChatRoomMember arrive(
+    int userId, {
+    int channelId = _kitchen,
+    int version = 1,
+    Uint8List? joinId,
+    int? signer,
+    DateTime? joinedAt,
+  }) {
+    final id = joinId ?? crypto.newJoinId();
+    final channelKey = key(channelId, version);
+    final member = ChatRoomMember(
+      userId: userId,
+      joinId: id,
+      announcement: crypto.sealRoomJoin(
+        identities[signer ?? userId]!,
+        channelKey,
+        channelId: channelId,
+        keyVersion: version,
+        userId: userId,
+        joinId: id,
+        joinedAt: joinedAt ?? DateTime.now(),
+      ),
+    );
+    channelKey.dispose();
+    put(channelId, member);
+    return member;
+  }
+
+  /// Sends `chat_room_changed` for [channelId] as it now is.
+  void announce(int channelId) => events.add(
+    FileEvent(
+      kind: 'chat_room_changed',
+      path: '',
+      data: {
+        'channelId': channelId,
+        'userIds': [for (final m in rooms[channelId] ?? const []) m.userId],
+      },
+    ),
+  );
+
+  Uint8List frameKey(ChatRoomMember member, int version) {
+    final channelKey = key(_kitchen, version);
+    final derived = crypto.roomFrameKey(
+      channelKey,
+      channelId: _kitchen,
+      version: version,
+      userId: member.userId,
+      joinId: member.joinId,
+    );
+    final bytes = derived.extractBytes();
+    derived.dispose();
+    channelKey.dispose();
+    return bytes;
+  }
+
+  Iterable<int> get unheard =>
+      controller.people.where((p) => p.isUnheard).map((p) => p.userId);
+}
+
+ChatChannel _channel(int id, {bool anonymous = false, bool canRead = true}) =>
+    ChatChannel(
+      id: id,
+      name: 'c$id',
+      anonymous: anonymous,
+      permissions: {if (canRead) ChatPermission.readMessages},
+    );
+
+/// Joining, talking and rejoining a voice room (#5939), with the sound engine
+/// faked and the encryption real.
+void main() {
+  late ChatCrypto crypto;
+  setUpAll(() async => crypto = await ChatCrypto.load());
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    _FakeMedia.connectFails = null;
+    _FakeMedia.microphoneFails = null;
+  });
+
+  Future<_World> start(WidgetTester tester, {bool enabled = true}) async {
+    final world = _World(crypto, enabled: enabled);
+    addTearDown(world.controller.dispose);
+    world.controller.start(
+      events: world.events.stream,
+      reconnects: world.reconnects.stream,
+    );
+    await tester.pump();
+    return world;
+  }
+
+  Future<_World> inside(WidgetTester tester, {bool canTalk = true}) async {
+    final world = await start(tester);
+    world.canTalk = canTalk;
+    await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+    await tester.pump();
+    expect(world.controller.phase, ChatRoomPhase.inside);
+    return world;
+  }
+
+  /// Longer than any one wait before a try at rejoining.
+  Future<void> waitForRejoin(WidgetTester tester) async {
+    await tester.pump(VoiceRoomConfig.maxRejoinWait);
+    await tester.pump();
+  }
+
+  testWidgets('with voice rooms off, nothing is asked and join does nothing', (
+    tester,
+  ) async {
+    expect(voiceRoomsEnabled, isFalse, reason: 'off unless built with it');
+
+    final world = await start(tester, enabled: false);
+    world.arrive(_ada);
+    world.announce(_kitchen);
+    world.reconnects.add(null);
+    await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+
+    expect(world.requests, 0);
+    expect(world.controller.rooms, isEmpty);
+    expect(world.controller.phase, ChatRoomPhase.out);
+  });
+
+  testWidgets('rooms are read at the start and after a reconnect, and follow '
+      'chat_room_changed', (tester) async {
+    final world = _World(crypto);
+    addTearDown(world.controller.dispose);
+    world.arrive(_ada);
+    world.controller.start(
+      events: world.events.stream,
+      reconnects: world.reconnects.stream,
+    );
+    await tester.pump();
+    expect(world.controller.peopleIn(_kitchen), [_ada]);
+
+    world
+      ..arrive(_bob)
+      ..announce(_kitchen);
+    expect(world.controller.peopleIn(_kitchen), [_ada, _bob]);
+
+    world.rooms
+      ..clear()
+      ..[_garage] = [world.arrive(_bob, channelId: _garage)];
+    world.reconnects.add(null);
+    await tester.pump();
+    expect(world.controller.rooms, {
+      _garage: [_bob],
+    });
+
+    world.rooms[_garage] = [];
+    world.announce(_garage);
+    expect(world.controller.rooms, isEmpty);
+  });
+
+  group('joining', () {
+    testWidgets('announces a sealed joinId, connects, and opens the '
+        'microphone', (tester) async {
+      final world = await start(tester);
+      final phases = <ChatRoomPhase>[];
+      world.controller.addListener(() => phases.add(world.controller.phase));
+
+      await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+
+      expect(phases.first, ChatRoomPhase.joining);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.controller.channelId, _kitchen);
+      expect(world.controller.title, 'Kitchen');
+      final join = world.joins.single;
+      expect(join.rejoin, isFalse);
+      final channelKey = world.key(_kitchen, 1);
+      expect(
+        crypto.openRoomJoin(
+          join.sealed,
+          channelKey,
+          channelId: _kitchen,
+          keyVersion: 1,
+          userId: _me,
+          signPublicKey: world.identities[_me]!.sign.publicKey,
+          pinnedSignPublicKey: world.identities[_me]!.sign.publicKey,
+        ),
+        join.joinId,
+      );
+      channelKey.dispose();
+
+      final media = world.media.single;
+      expect('${media.url}', 'https://fake.local/api/v1/chat/rooms/signal/');
+      expect(media.token, 'room-token');
+      expect(media.identity, ChatRoomMember.identityOf(_me, join.joinId));
+      expect(media.sending, {
+        1: world.frameKey(world.rooms[_kitchen]!.last, 1),
+      });
+      expect(media.keyIndex, 1);
+      expect(media.microphoneOn, isTrue);
+      expect(world.controller.isMuted, isFalse);
+      expect(world.controller.people.map((p) => p.userId), [_me]);
+    });
+
+    testWidgets('an anonymous channel, or one this account can\'t read, has no '
+        'room', (tester) async {
+      final world = await start(tester);
+      final before = world.requests;
+      await world.controller.join(
+        _channel(_kitchen, anonymous: true),
+        title: '',
+      );
+      await world.controller.join(
+        _channel(_kitchen, canRead: false),
+        title: '',
+      );
+      expect(world.requests, before);
+      expect(world.controller.phase, ChatRoomPhase.out);
+    });
+
+    testWidgets('a refusal says why and leaves you out', (tester) async {
+      final world = await start(tester);
+      world.joinFails = const MessageException('this voice room is full');
+      await world.controller.join(_channel(_kitchen), title: '');
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.notices.single.toLowerCase(), contains('is full'));
+      expect(world.media, isEmpty);
+    });
+
+    testWidgets('waits for no key: without one you are told', (tester) async {
+      final world = await start(tester);
+      world.channelKeys.waiting = true;
+      await world.controller.join(_channel(_kitchen), title: '');
+      await tester.pump();
+      expect(world.joins, isEmpty);
+      expect(world.notices, [Errors.voiceRoomWaitingForKey]);
+    });
+
+    testWidgets('sound that doesn\'t connect gives the place back', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      _FakeMedia.connectFails = Exception('no route');
+      await world.controller.join(_channel(_kitchen), title: '');
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.media.single.closed, isTrue);
+      expect(world.leaves.single.$2, world.joins.single.joinId);
+      expect(world.notices, hasLength(1));
+    });
+
+    testWidgets('leaving while joining gives the place back', (tester) async {
+      final world = await start(tester);
+      final joining = world.controller.join(_channel(_kitchen), title: '');
+      await world.controller.leave();
+      await joining;
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.rooms[_kitchen] ?? const [], isEmpty);
+      expect(world.media.every((m) => m.closed), isTrue);
+    });
+  });
+
+  group('the microphone', () {
+    testWidgets('mutes, and starts as it was last left', (tester) async {
+      final world = await inside(tester);
+      await world.controller.setMuted(true);
+      expect(world.media.single.microphoneOn, isFalse);
+      expect(world.controller.isMuted, isTrue);
+
+      await world.controller.leave();
+      await world.controller.join(_channel(_kitchen), title: '');
+      expect(world.controller.isMuted, isTrue);
+      expect(world.media.last.opened, 0, reason: 'not even asked for');
+
+      await world.controller.setMuted(false);
+      expect(world.media.last.microphoneOn, isTrue);
+    });
+
+    testWidgets('refused by the system, you listen and are told why', (
+      tester,
+    ) async {
+      _FakeMedia.microphoneFails = const ChatRoomMicrophoneDenied();
+      final world = await inside(tester);
+      expect(world.controller.isMuted, isTrue);
+      expect(world.controller.canTalk, isTrue);
+      expect(world.notices, [Errors.voiceRoomMicrophoneDenied]);
+
+      _FakeMedia.microphoneFails = null;
+      await world.controller.setMuted(false);
+      expect(world.controller.isMuted, isFalse);
+    });
+
+    testWidgets('that never gets encrypted stays off', (tester) async {
+      _FakeMedia.microphoneFails = TimeoutException('cryptor');
+      final world = await inside(tester);
+      expect(world.controller.isMuted, isTrue);
+      expect(world.media.single.microphoneOn, isFalse);
+      expect(world.notices, [Errors.voiceRoomMicrophoneFailed]);
+    });
+
+    testWidgets('is never opened by someone who may only listen', (
+      tester,
+    ) async {
+      final world = await inside(tester, canTalk: false);
+      await world.controller.setMuted(false);
+      expect(world.controller.canTalk, isFalse);
+      expect(world.media.single.opened, 0);
+    });
+
+    testWidgets(
+      'closes when you lose the right to talk, and comes back muted',
+      (tester) async {
+        final world = await inside(tester);
+        final media = world.media.single;
+
+        media.emit(const ChatRoomMediaTalkingAllowed(allowed: false));
+        await tester.pump();
+        expect(world.controller.canTalk, isFalse);
+        expect(world.controller.phase, ChatRoomPhase.inside);
+        expect(media.microphoneOpen, isFalse);
+
+        media.emit(const ChatRoomMediaTalkingAllowed(allowed: true));
+        await tester.pump();
+        expect(world.controller.canTalk, isTrue);
+        expect(world.controller.isMuted, isTrue);
+        expect(media.microphoneOpen, isFalse);
+      },
+    );
+  });
+
+  group('who is heard', () {
+    testWidgets('someone whose announcement opens, under their own key', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      final ada = world.arrive(_ada);
+      await world.controller.join(_channel(_kitchen), title: '');
+      expect(world.media.single.playing, {
+        ada.identity: {1: world.frameKey(ada, 1)},
+      });
+      expect(world.unheard, isEmpty);
+
+      final bob = world.arrive(_bob);
+      world.announce(_kitchen);
+      await tester.pump();
+      expect(world.media.single.playing.keys, [ada.identity, bob.identity]);
+      expect(world.controller.people, hasLength(3));
+
+      world.rooms[_kitchen]!.removeWhere((m) => m.userId == _ada);
+      world.announce(_kitchen);
+      await tester.pump();
+      expect(world.media.single.playing.keys, [bob.identity]);
+    });
+
+    testWidgets('not someone whose announcement another key signed, sits '
+        'under another joinId, or is old', (tester) async {
+      final world = await start(tester);
+      world.arrive(_ada, signer: _bob);
+      final bob = world.arrive(_bob);
+      world.put(
+        _kitchen,
+        ChatRoomMember(
+          userId: _bob,
+          joinId: crypto.newJoinId(),
+          announcement: bob.announcement,
+        ),
+      );
+      await world.controller.join(_channel(_kitchen), title: '');
+      expect(world.media.single.playing, isEmpty);
+      expect(world.unheard, [_ada, _bob]);
+
+      world.rooms[_kitchen]!.clear();
+      world.arrive(
+        _ada,
+        joinedAt: DateTime.now().subtract(const Duration(days: 2)),
+      );
+      world.announce(_kitchen);
+      await tester.pump();
+      expect(world.media.single.playing, isEmpty);
+      expect(world.unheard, [_ada]);
+    });
+
+    testWidgets('not someone whose key isn\'t the pinned one, until it is '
+        'verified', (tester) async {
+      final world = await start(tester);
+      final real = world.identities[_ada]!.sign.publicKey;
+      await world.trust.observeSignKey(
+        _ada,
+        world.identities[_bob]!.sign.publicKey,
+      );
+      final ada = world.arrive(_ada);
+      await world.controller.join(_channel(_kitchen), title: '');
+      expect(world.media.single.playing, isEmpty);
+      expect(world.unheard, [_ada]);
+
+      await world.trust.markVerified(
+        _ada,
+        ChatPublicKeys(boxPublicKey: Uint8List(32), signPublicKey: real),
+      );
+      await tester.pump();
+      expect(world.media.single.playing.keys, [ada.identity]);
+      expect(world.unheard, isEmpty);
+    });
+
+    testWidgets('talking and unreadable come from the sound itself', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      final ada = world.arrive(_ada);
+      final bob = world.arrive(_bob);
+      await world.controller.join(_channel(_kitchen), title: '');
+
+      world.media.single.emit(
+        ChatRoomMediaHeard(
+          talking: {ada.identity, world.media.single.identity!},
+          unreadable: {bob.identity},
+        ),
+      );
+      expect(
+        world.controller.people.where((p) => p.isTalking).map((p) => p.userId),
+        [_ada, _me],
+      );
+      expect(world.unheard, [_bob]);
+    });
+  });
+
+  group('names', () {
+    testWidgets('of people in a room come from its members, once', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      expect(world.controller.nameOf(_ada), 'Someone');
+      expect(world.memberReads, 0);
+
+      world
+        ..arrive(_ada)
+        ..announce(_kitchen)
+        ..arrive(_bob)
+        ..announce(_kitchen);
+      await tester.pump();
+      expect(world.memberReads, 1);
+      expect(
+        world.controller.personItems(_kitchen).map((p) => (p.id, p.name)),
+        [('$_ada', 'Ada L.'), ('$_bob', 'bob')],
+      );
+      expect(world.controller.avatarVersionOf(_ada), 5);
+      expect(world.controller.personItems(_garage), isEmpty);
+
+      world.announce(_kitchen);
+      await tester.pump();
+      expect(world.memberReads, 1);
+    });
+  });
+
+  group('a new channel key', () {
+    testWidgets('moves what you send and your announcement to it', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      final ada = world.arrive(_ada);
+      await world.controller.join(_channel(_kitchen), title: '');
+      final media = world.media.single;
+
+      world.channelKeys.grant(_kitchen, 2, world.key(_kitchen, 2));
+      await tester.pump();
+
+      expect(world.media, hasLength(1), reason: 'the same connection');
+      expect(media.keyIndex, 2);
+      expect(media.sending[2], isNot(media.sending[1]));
+      expect(media.playing[ada.identity], {
+        1: world.frameKey(ada, 1),
+        2: world.frameKey(ada, 2),
+      });
+      expect(world.joins, hasLength(2));
+      expect(world.joins.last.joinId, world.joins.first.joinId);
+      final key = world.key(_kitchen, 2);
+      expect(
+        crypto.openRoomJoin(
+          world.joins.last.sealed,
+          key,
+          channelId: _kitchen,
+          keyVersion: 2,
+          userId: _me,
+          signPublicKey: world.identities[_me]!.sign.publicKey,
+          pinnedSignPublicKey: world.identities[_me]!.sign.publicKey,
+        ),
+        world.joins.first.joinId,
+      );
+      key.dispose();
+    });
+
+    testWidgets('of another channel changes nothing', (tester) async {
+      final world = await inside(tester);
+      world.channelKeys.grant(_garage, 2, world.key(_garage, 2));
+      await tester.pump();
+      expect(world.joins, hasLength(1));
+      expect(world.media.single.keyIndex, 1);
+    });
+
+    testWidgets('wraps its index at 16 and keeps the newest 16', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      for (var v = 2; v <= 18; v++) {
+        world.channelKeys.grant(_kitchen, v, world.key(_kitchen, v));
+      }
+      await world.controller.join(_channel(_kitchen), title: '');
+      final media = world.media.single;
+      final me = world.rooms[_kitchen]!.single;
+      expect(media.keyIndex, 2);
+      expect(media.sending, hasLength(16));
+      expect(media.sending[2], world.frameKey(me, 18));
+      expect(media.sending[3], world.frameKey(me, 3));
+    });
+  });
+
+  group('rejoining', () {
+    testWidgets('gets back in after a drop, under a new joinId', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      world.media.single.emit(const ChatRoomMediaDropped());
+      expect(world.controller.phase, ChatRoomPhase.reconnecting);
+      expect(world.controller.isMuted, isFalse, reason: 'as it will be');
+      expect(world.media.single.closed, isTrue);
+      await tester.pump(
+        VoiceRoomConfig.minRejoinWait - const Duration(milliseconds: 1),
+      );
+      expect(world.joins, hasLength(1), reason: 'it waits first');
+
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.joins, hasLength(2));
+      expect(world.joins.last.rejoin, isTrue);
+      expect(world.joins.last.joinId, isNot(world.joins.first.joinId));
+      expect(world.media.last.microphoneOn, isTrue);
+    });
+
+    testWidgets('keeps trying while the Quark restarts, then gives up after '
+        'two minutes', (tester) async {
+      final world = await inside(tester);
+      world.joinFails = http.ClientException('no route');
+      world.media.single.emit(const ChatRoomMediaDropped());
+
+      await tester.pump(VoiceRoomConfig.rejoinFor ~/ 2);
+      for (var i = 0; i < 10; i++) {
+        await waitForRejoin(tester);
+      }
+      expect(world.joins.length, greaterThan(5));
+      expect(world.controller.phase, ChatRoomPhase.reconnecting);
+
+      await tester.pump(VoiceRoomConfig.rejoinFor);
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.notices, hasLength(1));
+      final tries = world.joins.length;
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(tries));
+    });
+
+    testWidgets('does not push out a join from another device', (tester) async {
+      final world = await inside(tester);
+      world.arrive(_me);
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(1));
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.notices, [Errors.voiceRoomJoinedElsewhere]);
+    });
+
+    testWidgets('stops when the channel is gone', (tester) async {
+      final world = await inside(tester);
+      world.joinFails = const ApiException(404, 'join');
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.notices, [Errors.voiceRoomRemoved]);
+    });
+
+    testWidgets('stays muted when it was', (tester) async {
+      final world = await inside(tester);
+      await world.controller.setMuted(true);
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.controller.isMuted, isTrue);
+    });
+
+    testWidgets('a second drop right away starts one run, not two', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      world.media.last.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      world.media.last.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(3));
+      expect(world.controller.phase, ChatRoomPhase.inside);
+    });
+
+    testWidgets('a new joinId is announced after 12 hours', (tester) async {
+      final world = await inside(tester);
+      await tester.pump(const Duration(hours: 11, minutes: 59));
+      expect(world.joins, hasLength(1));
+      await tester.pump(const Duration(minutes: 2));
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(2));
+      expect(world.joins.last.joinId, isNot(world.joins.first.joinId));
+      expect(world.controller.phase, ChatRoomPhase.inside);
+    });
+  });
+
+  group('leaving', () {
+    testWidgets('being removed ends it, without rejoining', (tester) async {
+      final world = await inside(tester);
+      world.rooms.clear();
+      world.media.single.emit(const ChatRoomMediaRemoved());
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.notices, [Errors.voiceRoomRemoved]);
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(1));
+    });
+
+    testWidgets('being removed by joining elsewhere says so', (tester) async {
+      final world = await inside(tester);
+      world.rooms.clear();
+      world.arrive(_me, channelId: _garage);
+      world.media.single.emit(const ChatRoomMediaRemoved());
+      await tester.pump();
+      expect(world.notices, [Errors.voiceRoomJoinedElsewhere]);
+    });
+
+    testWidgets('joining another room leaves the first', (tester) async {
+      final world = await inside(tester);
+      await world.controller.join(_channel(_garage), title: 'Garage');
+      await tester.pump();
+      expect(world.leaves.single.$1, _kitchen);
+      expect(world.media.first.closed, isTrue);
+      expect(world.controller.channelId, _garage);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.notices, isEmpty);
+    });
+
+    testWidgets('chat locking leaves, and signing out leaves without asking '
+        'the next account\'s Quark', (tester) async {
+      var world = await inside(tester);
+      world.locked = true;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      world.account.notifyListeners();
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.leaves, hasLength(1));
+
+      world = await inside(tester);
+      world.account.value = null;
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.controller.rooms, isEmpty);
+      expect(world.leaves, isEmpty);
+      expect(world.media.single.closed, isTrue);
+    });
+  });
+
+  test('the wire shapes', () {
+    final joinId = base64Encode(List.generate(16, (i) => i));
+    final entry = ChatRoomEntry.fromJson({
+      'room': {
+        'channelId': 7,
+        'members': [
+          {'userId': 2, 'joinId': joinId, 'announcement': 'AQI='},
+        ],
+      },
+      'canTalk': true,
+      'url': '/x/',
+      'token': 't',
+    });
+    expect(entry.members.single.identity, '2:000102030405060708090a0b0c0d0e0f');
+    expect(entry.members.single.announcement, [1, 2]);
+  });
+}

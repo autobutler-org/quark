@@ -21,6 +21,7 @@ import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/computer_background_controller.dart';
@@ -289,6 +290,8 @@ Future<void> _startServices() async {
   ChatIdentityTrustStore.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).
   ChatChannelKeysController.instance.start();
+  // Follows who is in each voice room (#5939), when the build has them.
+  ChatRoomController.instance.start();
   // Persists and flushes offline chat messages across restarts and reconnects
   // (#3702).
   ChatOutboxController.instance.start();
@@ -325,12 +328,13 @@ Future<void> _startServices() async {
   if (kIsWeb) await BrowserContextMenu.disableContextMenu();
   // Says why a picture went to Files rather than Photos (#3334), on whatever
   // page started the download.
-  downloadNotices.listen(
-    (message) => rootScaffoldMessengerKey.currentState?.showSnackBar(
-      SnackBar(content: Text(message)),
-    ),
-  );
+  downloadNotices.listen(_showNotice);
+  // Says why a voice room was left, on whatever page is open (#5939).
+  ChatRoomController.instance.notices.listen(_showNotice);
 }
+
+void _showNotice(String message) => rootScaffoldMessengerKey.currentState
+    ?.showSnackBar(SnackBar(content: Text(message)));
 
 /// The app's root messenger, so a snack bar raised outside any page — a job
 /// finishing — shows on whatever page is open.
@@ -415,6 +419,9 @@ class QuarkApp extends StatelessWidget {
                               player: MusicPlayerController.instance,
                               voice: ChatVoicePlayerController.instance,
                               video: VideoWindowController.instance,
+                              rooms: ChatRoomController.instance,
+                              onOpenRoom: (id) =>
+                                  router.go(AppRoutes.chatChannel('$id')),
                               onOpenVoice: (message) {
                                 router.go(
                                   AppRoutes.chatChannel(

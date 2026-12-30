@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
@@ -17,6 +18,7 @@ import 'package:quark/widgets/layout/music_player_bar_host.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../../support/fake_chat_rooms.dart';
 import '../../support/fake_media_session.dart';
 import '../../support/fake_music_engine.dart';
 import '../../support/pump.dart';
@@ -34,6 +36,8 @@ void main() {
   late ChatVoicePlayerController voice;
   late List<ChatVoiceTrack> openedVoices;
   late Set<String> broken;
+  late FakeChatRooms rooms;
+  late List<int> openedRooms;
 
   setUp(() {
     queue = PlayQueueController(owner: () => 'ann');
@@ -42,6 +46,8 @@ void main() {
     voiceEngine = FakeMusicEngine();
     openedVoices = [];
     broken = {};
+    rooms = FakeChatRooms();
+    openedRooms = [];
     voice = ChatVoicePlayerController(
       newEngine: () => voiceEngine,
       music: player,
@@ -104,6 +110,8 @@ void main() {
           onOpen: opened.add,
           voice: voice,
           onOpenVoice: openedVoices.add,
+          rooms: rooms,
+          onOpenRoom: openedRooms.add,
           video: VideoWindowController.instance,
           child: child!,
         ),
@@ -293,6 +301,69 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(voice.playing, isFalse);
+    });
+  });
+
+  group('the voice room bar', () {
+    void enter() => rooms.change(
+      () => rooms
+        ..phase = ChatRoomPhase.inside
+        ..channelId = 7
+        ..title = '#kitchen'
+        ..talkingNames = ['Ada'],
+    );
+
+    for (final size in [narrowViewport, wideViewport]) {
+      testWidgets('sits above the music while in a room at $size', (
+        tester,
+      ) async {
+        tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+          bottom: 34,
+        );
+        addTearDown(tester.view.reset);
+        await pumpHost(tester, size: size);
+        expect(find.byKey(const ValueKey('room_bar')), findsNothing);
+        await tester.tap(find.byType(_Counter));
+
+        enter();
+        await tester.pump();
+        final bar = find.byKey(const ValueKey('room_bar'));
+        expect(find.text('#kitchen'), findsOneWidget);
+        expect(find.text('Ada is talking'), findsOneWidget);
+        expect(
+          tester.getBottomLeft(bar).dy,
+          size.height - 34 / tester.view.devicePixelRatio,
+        );
+
+        queue.playFrom([one], one);
+        await tester.pump();
+        expect(
+          tester.getBottomLeft(bar).dy,
+          tester.getTopLeft(find.byKey(const ValueKey('music_player_bar'))).dy,
+        );
+
+        rooms.change(() => rooms.phase = ChatRoomPhase.out);
+        await tester.pump();
+        expect(bar, findsNothing);
+        expect(find.text('1'), findsOneWidget, reason: 'the page kept state');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('opens, mutes and leaves', (tester) async {
+      await pumpHost(tester);
+      enter();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('room_bar_open')));
+      expect(openedRooms, [7]);
+      await tester.tap(find.byKey(const ValueKey('room_bar_mute')));
+      await tester.tap(find.byKey(const ValueKey('room_bar_leave')));
+      expect(rooms.calls, ['muted true', 'leave']);
+
+      rooms.change(() => rooms.phase = ChatRoomPhase.reconnecting);
+      await tester.pump();
+      expect(find.text('Reconnecting'), findsOneWidget);
     });
   });
 }

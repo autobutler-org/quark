@@ -29,8 +29,11 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Voice memos (#4930): Files' Record action records from the
-         microphone and saves the memo on the user's Quark. -->
+         microphone and saves the memo on the user's Quark. Voice messages
+         (#5837) and voice rooms (#5939) use it too. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Voice rooms (#5939) play through the speaker, not the earpiece. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Biometric vault unlock (#3595): guards the cached vault key with
          BiometricPrompt and Android Keystore. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />

@@ -731,4 +731,49 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(row.bottom), reason: part);
     }
   });
+
+  // #5939: who is in a channel's voice room shows on its row.
+  testBothViewports('draws who is in the voice room under the name', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      QuarkChannelList(
+        serverName: 'Home',
+        channels: const [
+          ChatChannelItem(id: 'general', name: 'general'),
+          ChatChannelItem(
+            id: 'family',
+            name: 'family',
+            preview: 'Dinner at 7?',
+            roomPeople: [
+              ChatRoomPersonItem(id: '2', name: 'Ada', isTalking: true),
+              ChatRoomPersonItem(id: '3', name: 'Bob'),
+            ],
+          ),
+        ],
+        avatarBuilder: (_, id, size) =>
+            SizedBox.square(key: ValueKey('picture_$id'), dimension: size),
+      ),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('channel_room_general')), findsNothing);
+    final room = find.byKey(const ValueKey('channel_room_family'));
+    expect(room, findsOneWidget);
+    expect(
+      find.descendant(
+        of: room,
+        matching: find.byKey(const ValueKey('picture_3')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(room).dy,
+      greaterThan(tester.getBottomLeft(find.text('family')).dy),
+    );
+    expect(find.text('Dinner at 7?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

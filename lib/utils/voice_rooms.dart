@@ -1,0 +1,37 @@
+import 'package:flutter/foundation.dart';
+
+/// Whether this build has voice rooms (#5939): `false` unless the app is built
+/// with `--dart-define=VOICE_ROOMS=true`, so they can be tried but don't ship
+/// until #5945 turns them on. A browser has none yet (#5940).
+///
+/// With it off nothing about rooms shows, and nothing asks the Quark for them.
+const voiceRoomsEnabled = bool.fromEnvironment('VOICE_ROOMS') && !kIsWeb;
+
+/// How voice rooms behave (#5939).
+abstract final class VoiceRoomConfig {
+  /// The most people in one room, the Quark's `MaxRoomMembers`.
+  static const maxPeople = 8;
+
+  /// How long a dropped room is rejoined for before the app gives up.
+  static const rejoinFor = Duration(minutes: 2);
+
+  /// The shortest and longest wait before each try at rejoining. Random
+  /// between the two, so a room of people doesn't come back all at once.
+  static const minRejoinWait = Duration(milliseconds: 500);
+
+  /// See [minRejoinWait].
+  static const maxRejoinWait = Duration(seconds: 5);
+
+  /// How long one `joinId` is used. An announcement is refused after 24
+  /// hours, so the app starts a new one well before.
+  static const renewAfter = Duration(hours: 12);
+
+  /// How long the microphone waits, silent, for its encryption to be ready.
+  static const microphoneReadyWithin = Duration(seconds: 10);
+
+  /// How often the app looks at who is making a sound.
+  static const levelEvery = Duration(milliseconds: 300);
+
+  /// The WebRTC audio level, 0 to 1, above which someone is talking.
+  static const talkingLevel = 0.02;
+}

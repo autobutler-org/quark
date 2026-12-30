@@ -159,6 +159,12 @@ dependencies:
   # directly to enforce localService-only voices.
   flutter_tts: ^4.2.5
   audio_session: ^0.2.4
+  # Voice rooms (#5939). Pinned, because lib/services/chat_room_media_livekit.dart
+  # reaches into its src/ for the peer connection factory and the WebSocket: read
+  # that file's notes before moving it.
+  livekit_client: 2.16.0
+  # The flutter_webrtc livekit_client pins, for the frame cryptors.
+  flutter_webrtc: 1.8.0
 
 # desktop_drop pinned to upstream's merge commit of MixinNetwork/flutter-plugins#503
 # (the #1831 fix): upstream's web handler called webkitGetAsEntry()! on every

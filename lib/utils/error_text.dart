@@ -1769,6 +1769,50 @@ abstract final class Errors {
             'device, turn on the microphone for Quark, then press the '
             'microphone again.';
 
+  /// Joining a voice room (#5939) failed. The Quark's own refusals, such as a
+  /// full room, already read as sentences.
+  static String voiceRoomJoin(Object? error) => switch (error) {
+    ApiException(statusCode: 404) =>
+      "You can't join this channel's voice room.",
+    _ => message(error, 'join the voice room'),
+  };
+
+  /// This account has no key of the channel yet, so it could neither talk nor
+  /// hear in its voice room.
+  static const String voiceRoomWaitingForKey =
+      "You can join once someone in this channel shares its key with you. "
+      'That happens by itself when one of them opens Quark.';
+
+  /// A voice room was refused the microphone, so this device only listens.
+  static const String voiceRoomMicrophoneDenied =
+      "You're listening, but no one can hear you. To talk, open Settings on "
+      'this device, turn on the microphone for Quark, then unmute.';
+
+  /// The microphone wouldn't start, or its encryption never got ready.
+  static const String voiceRoomMicrophoneFailed =
+      "You're listening, but the microphone didn't start. Unmute to try "
+      'again.';
+
+  /// A voice room dropped and could not be joined again in time because of
+  /// [error].
+  static String voiceRoomLost(Object? error) =>
+      'The voice room was disconnected. '
+      '${error == null ? quarkDisconnectedInline : voiceRoomJoin(error)}';
+
+  /// This account joined a voice room on another device, which takes it out of
+  /// the one here.
+  static const String voiceRoomJoinedElsewhere =
+      'You joined a voice room on another device, so you left this one.';
+
+  /// The Quark took this account out of a voice room, as it does when they can
+  /// no longer read the channel.
+  static const String voiceRoomRemoved = "You're no longer in the voice room.";
+
+  /// Someone in a voice room whose sound isn't played, because the app can't
+  /// tell it is theirs.
+  static const String voiceRoomUnheard =
+      "You can't hear them: Quark couldn't confirm their encryption key.";
+
   /// Voice messages that wouldn't download or open and were passed over while
   /// playing one after another (#5838). Short: a phone's player bar has little
   /// room.

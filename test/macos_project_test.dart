@@ -106,6 +106,16 @@ void main() {
     expect(string(mac, reason), string(ios, reason));
   });
 
+  test('the camera is explained as on iOS', () {
+    // The Mac app never opens the camera, but flutter_webrtc links it (#5939),
+    // which App Store Connect refuses without the reason (ITMS-90683).
+    final mac = read('Info.plist');
+    final ios = File('ios/Runner/Info.plist').readAsStringSync();
+    const reason = 'NSCameraUsageDescription';
+    expect(string(mac, reason), isNotEmpty);
+    expect(string(mac, reason), string(ios, reason));
+  });
+
   group('chat alerts while Quark is closed (#5901)', () {
     final project = File(
       'macos/Runner.xcodeproj/project.pbxproj',

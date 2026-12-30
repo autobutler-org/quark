@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'chat_permission.dart';
+import 'chat_room_person_item.dart';
 
 /// One chat channel as the chat widgets need it: its id, its name, whether
 /// it is shared with only some people, and its newest message's text and
@@ -23,6 +24,7 @@ class ChatChannelItem {
     this.preview,
     this.lastActivity,
     this.areaId,
+    this.roomPeople = const [],
   });
 
   /// The channel's id on the Quark, and what callbacks carry.
@@ -69,6 +71,10 @@ class ChatChannelItem {
   /// ungrouped.
   final String? areaId;
 
+  /// Who is in the channel's voice room (#5939), drawn as a small row of
+  /// pictures under the name. Empty draws nothing.
+  final List<ChatRoomPersonItem> roomPeople;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -83,6 +89,7 @@ class ChatChannelItem {
           other.preview == preview &&
           other.lastActivity == lastActivity &&
           other.areaId == areaId &&
+          listEquals(other.roomPeople, roomPeople) &&
           setEquals(other.permissions, permissions);
 
   @override
@@ -97,6 +104,7 @@ class ChatChannelItem {
     preview,
     lastActivity,
     areaId,
+    Object.hashAll(roomPeople),
     Object.hashAllUnordered(permissions ?? const <ChatPermission>{}),
   );
 }

@@ -281,13 +281,21 @@ class _PrivacyPageState extends State<PrivacyPage> {
                             PrivacyPermissionRow(
                               icon: QuarkIcons.mic,
                               title: 'Microphone / Audio Recording',
-                              platforms: 'iOS & Android',
+                              platforms: 'iOS, Android & macOS',
                               purpose:
                                   'Records a voice memo and saves it directly on '
-                                  'your Quark.',
+                                  'your Quark, records a voice message for a '
+                                  "chat channel, or lets you talk in a channel's "
+                                  'voice room. Voice messages and voice rooms are '
+                                  'end-to-end encrypted, and a voice room is not '
+                                  'recorded.',
                               whenUsed:
-                                  'Only while you are actively recording a voice '
-                                  'memo from Files > Record.',
+                                  'Only while you are actively recording from '
+                                  'Files > Record or in Chat, or while you are in '
+                                  'a voice room you joined. While you are muted '
+                                  'in a voice room, nothing the microphone hears '
+                                  'is sent. Nothing is recorded in the '
+                                  'background.',
                             ),
                             PrivacyPermissionRow(
                               icon: QuarkIcons.cloud_done_outlined,
