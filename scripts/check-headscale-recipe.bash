@@ -1,5 +1,5 @@
 #! /usr/bin/env bash
-# cspell:words configtest netcheck userspace
+# cspell:words configtest netcheck netmap userspace
 
 set -euo pipefail
 
@@ -12,7 +12,7 @@ the settings that must hold, runs each tool's own config check, then starts the
 stack on a private Docker network with a local certificate and enrolls devices
 through it. It publishes no port and removes everything it started.
 
-Needs Docker with the Compose plugin.
+Needs Docker with the Compose plugin, and jq.
 USAGE
     exit 0
 fi
@@ -30,6 +30,10 @@ fail() {
 
 if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
     fail "needs a running Docker with the Compose plugin. Start Docker Desktop, or see https://docs.docker.com/get-docker/"
+fi
+
+if ! command -v jq >/dev/null; then
+    fail "needs jq. Install it with your package manager, such as 'brew install jq' or 'apt install jq'"
 fi
 
 # --- Settings a tool would accept either way ---------------------------------
@@ -179,5 +183,9 @@ neighbor_status="$(ts neighbor status)"
 if grep -qF "${quark_ip}" <<<"${neighbor_status}"; then
     fail "a device in another household can see the Quark"
 fi
+# What Headscale made of policy.hujson, by IP protocol (6 is TCP, 17 is UDP): the web ports and the voice port (#5941).
+open_ports="$(ts quark debug netmap | jq -c '[.PacketFilterRules[] | [.IPProto, ([.DstPorts[].Ports | [.First, .Last]] | unique)]] | sort')"
+[[ "${open_ports}" == '[[[6],[[80,80],[443,443]]],[[17],[[41911,41911]]]]' ]] ||
+    fail "the household reaches other ports than TCP 80 and 443 and UDP 41911: ${open_ports}"
 
 echo "deploy/headscale works: enrolled, relayed through its own server, households apart."

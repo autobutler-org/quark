@@ -29,6 +29,8 @@ void main() {
       host: 'https://quark-a.local',
     );
     await backend.warm('', certSha256: '');
+    await backend.openVoice();
+    await backend.closeVoice();
     await backend.enroll(
       controlUrl: 'https://control.example',
       authKey: 'tskey-auth-test',
@@ -45,6 +47,32 @@ void main() {
       'error': '',
       'errorCode': '',
     });
+  });
+
+  test('knows which addresses go through its proxy', () {
+    final tunnel = EmbeddedTunnel();
+    final url = Uri.parse('http://127.0.0.1:43210/api/v1/chat/rooms/signal/');
+    expect(tunnel.carries(url), isFalse, reason: 'nothing is running');
+    tunnel.proxyCredentials = (port: 43210, token: 'secret');
+    expect(tunnel.carries(url), isTrue);
+    for (final other in [
+      'http://127.0.0.1:43211/',
+      'http://quark.local:43210/',
+      'https://127.0.0.1:43210/',
+    ]) {
+      expect(tunnel.carries(Uri.parse(other)), isFalse, reason: other);
+    }
+  });
+
+  test('names the failures of the voice port', () {
+    expect(
+      TunnelErrorCode.fromWire('voice_port_taken'),
+      TunnelErrorCode.voicePortTaken,
+    );
+    expect(
+      TunnelErrorCode.fromWire('voice_failed'),
+      TunnelErrorCode.voiceFailed,
+    );
   });
 
   test('parses a running bridge', () {

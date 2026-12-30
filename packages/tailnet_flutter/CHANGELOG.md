@@ -20,6 +20,8 @@ First version meant for use outside Quark. The API may still change before 1.0.
   default `tunnel.json` files.
 - Add `EmbeddedTunnel.watchStatus()`, a stream of status changes, and
   `TunnelStatus.errorCode`.
+- Add `openVoice` and `closeVoice`, which carry one UDP port through the tunnel,
+  and `carries`, which says whether an address is the proxy.
 - Run the node on macOS 13 and newer.
 - Run the node on Windows x64. Building there needs a MinGW-w64 `gcc`.
 - Check the node when a computer wakes from sleep.

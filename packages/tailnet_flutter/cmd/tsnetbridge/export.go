@@ -64,6 +64,24 @@ func tailnet_stop_background() {
 	StopBackground()
 }
 
+// tailnet_voice_open copies UDP packets between the upstream's voice port and
+// the same port on 127.0.0.1 until tailnet_voice_close or a stop (#5941). It
+// returns an empty string, or the code of what went wrong. Free it with
+// tailnet_free.
+//
+//export tailnet_voice_open
+func tailnet_voice_open() *C.char {
+	if err := OpenVoice(); err != nil {
+		return C.CString(errorCode(err))
+	}
+	return C.CString("")
+}
+
+//export tailnet_voice_close
+func tailnet_voice_close() {
+	CloseVoice()
+}
+
 //export tailnet_status
 func tailnet_status() *C.char {
 	return C.CString(statusJSON())

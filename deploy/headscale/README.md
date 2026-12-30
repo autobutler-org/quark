@@ -109,8 +109,10 @@ QUARK_HEADSCALE_URL=https://connect.example.org
 QUARK_PROVISIONING_URL=https://connect.example.org/provision
 ```
 
-`policy.hujson` lets a device reach its own household on ports 80 and 443 only. If your Quark listens on another port,
-such as 8080 in a container, add it there and restart Headscale.
+`policy.hujson` lets a device reach its own household on TCP ports 80 and 443 and, for the sound of voice rooms, UDP
+port 41911 only. If your Quark's web server listens on another port, such as 8080 in a container, add it there and
+restart Headscale. Voice rooms work away from home only on UDP 41911. If your copy of `policy.hujson` is from before
+voice rooms, add `"udp:41911"` to it.
 
 ## Back it up
 

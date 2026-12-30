@@ -79,6 +79,16 @@ void main() {
     expect(TunnelErrorCode.values.map((c) => c.wireName), containsAll(codes));
   });
 
+  test('the bridge and the backend use the same voice port', () {
+    expect(
+      _matches('cmd/tsnetbridge/voice.go', r'^const voicePort = (\d+)$'),
+      _matches(
+        '../../pkg/util/serverutil/serverutil.go',
+        r'^const DefaultVoicePort = (\d+)$',
+      ),
+    );
+  });
+
   test('NOTICE covers every Go module the library can link', () {
     final notice = File('NOTICE').readAsStringSync();
     final modules = _matches('go.mod', r'^(?:require |\t)(\S+) v\S+');

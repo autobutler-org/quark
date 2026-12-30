@@ -122,7 +122,11 @@ class LiveKitRoomMedia implements ChatRoomMedia {
         _streams.remove(receiver.receiverId);
         unawaited(_quietly(cryptors.unbind(receiver.receiverId)));
       });
-    await room.connect('$url', token, connectOptions: _connectOptions);
+    try {
+      await room.connect('$url', token, connectOptions: _connectOptions);
+    } on MediaConnectException {
+      throw const ChatRoomUnreachable();
+    }
     if (_over) throw StateError('the voice room is closed');
     _levels = Timer.periodic(VoiceRoomConfig.levelEvery, (_) => _readLevels());
   }

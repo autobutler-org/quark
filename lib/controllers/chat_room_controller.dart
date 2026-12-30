@@ -5,12 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
+import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/models/chat_room.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/app_tunnel.dart';
 import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -24,7 +26,8 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/voice_rooms.dart';
-import 'package:quark_widgets/quark_widgets.dart' show ChatRoomPersonItem;
+import 'package:quark_widgets/quark_widgets.dart'
+    show ChatRoomPersonItem, ConnectionMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Joins the voice room of [channelId] as [joinId].
@@ -125,6 +128,10 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     (String?, String?) Function()? account,
     Listenable? accountChanges,
     Uri Function(String path)? resolveUrl,
+    bool? Function()? usesTunnel,
+    Listenable? connectionChanges,
+    Future<void> Function()? openTunnelVoice,
+    Future<void> Function()? closeTunnelVoice,
     DateTime Function()? now,
     Random? random,
   }) : _newMedia = newMedia ?? ChatRoomMedia.new,
@@ -150,11 +157,22 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
            )),
        _givenAccountChanges = accountChanges,
        _resolveUrl = resolveUrl ?? ((path) => apiBaseUri.resolve(path)),
+       _usesTunnel = usesTunnel ?? _appUsesTunnel,
+       _givenConnectionChanges = connectionChanges,
+       _openTunnelVoice = openTunnelVoice ?? appTunnel.openVoice,
+       _closeTunnelVoice = closeTunnelVoice ?? appTunnel.closeVoice,
        _now = now ?? DateTime.now,
        _random = random ?? Random();
 
   /// The app's rooms.
   static final instance = ChatRoomController();
+
+  /// Whether requests go through the app's own tunnel. Not so on a household's
+  /// own network, where the whole device is connected.
+  static bool? _appUsesTunnel() =>
+      ConnectionController.instance.mode == ConnectionMode.offline
+      ? null
+      : appTunnel.carries(apiBaseUri);
 
   static const _mutedKey = 'chat_room_muted';
 
@@ -189,6 +207,15 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   final (String?, String?) Function() _account;
   final Listenable? _givenAccountChanges;
   final Uri Function(String path) _resolveUrl;
+
+  /// Whether the Quark is reached through the app's tunnel, which carries no
+  /// sound by itself, or null while it isn't reached at all.
+  final bool? Function() _usesTunnel;
+  final Listenable? _givenConnectionChanges;
+
+  /// Opens and closes the way for sound through the tunnel (#5941).
+  final Future<void> Function() _openTunnelVoice;
+  final Future<void> Function() _closeTunnelVoice;
   final DateTime Function() _now;
   final Random _random;
 
@@ -208,6 +235,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         AppSettings.instance.activeHostNotifier,
         ChatKeysController.instance,
       ]);
+
+  late final Listenable _connectionChanges =
+      _givenConnectionChanges ?? ConnectionController.instance;
 
   bool _started = false;
   (String?, String?)? _signedIn;
@@ -389,6 +419,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     _accountChanges.addListener(_onAccountChanged);
     _channelKeys.addListener(_onKeysChanged);
     _trustStore.addListener(_onTrustChanged);
+    _connectionChanges.addListener(_onConnectionChanged);
     unawaited(_loadMuted());
     _readAll();
   }
@@ -476,6 +507,19 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     final entry = await _announce(stay, version, rejoin: rejoin);
     if (!_isCurrent(stay)) return _tellLeft(channelId, joinId);
 
+    if (stay.throughTunnel = _usesTunnel() ?? false) {
+      // Closed by dropMedia, which may run while this opens.
+      stay.closeTunnelVoice = _closeTunnelVoice;
+      try {
+        await _openTunnelVoice();
+      } catch (_) {
+        stay.dropMedia();
+        unawaited(_tellLeft(channelId, joinId));
+        rethrow;
+      }
+      if (!_isCurrent(stay)) return _tellLeft(channelId, joinId);
+    }
+
     late final ChatRoomMedia media;
     media = _newMedia((event) {
       if (_isCurrent(stay) && identical(stay.media, media)) {
@@ -522,8 +566,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     }
     await _setMembers(stay, entry.members);
     notifyListeners();
-    // A key that changed on the way in.
+    // A key, or a way to the Quark, that changed on the way in.
     _followKey(stay);
+    _onConnectionChanged();
     await _applyMicrophone(stay);
   }
 
@@ -875,6 +920,15 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     _followKey(stay);
   }
 
+  /// Joins again once the Quark is reached another way: a phone that comes home
+  /// keeps its tunnel, so its sound would never drop by itself.
+  void _onConnectionChanged() {
+    final stay = _stay;
+    final usesTunnel = _usesTunnel();
+    if (stay == null || usesTunnel == null) return;
+    if (usesTunnel != stay.throughTunnel) unawaited(_rejoin(stay));
+  }
+
   /// Moves to the channel's newest key once this account holds it.
   void _followKey(_Stay stay) {
     final crypto = _crypto();
@@ -947,6 +1001,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       _accountChanges.removeListener(_onAccountChanged);
       _channelKeys.removeListener(_onKeysChanged);
       _trustStore.removeListener(_onTrustChanged);
+      _connectionChanges.removeListener(_onConnectionChanged);
     }
     _notices.close();
     super.dispose();
@@ -970,6 +1025,11 @@ class _Stay {
   String identity = '';
 
   ChatRoomMedia? media;
+
+  /// Whether [media] reaches the Quark through the app's tunnel, and what
+  /// closes the way opened for it there.
+  bool throughTunnel = false;
+  Future<void> Function()? closeTunnelVoice;
 
   /// The version of the channel's key this device sends under.
   int sendingUnder = 0;
@@ -1007,6 +1067,8 @@ class _Stay {
     recheck?.cancel();
     unawaited(media?.close());
     media = null;
+    unawaited(closeTunnelVoice?.call());
+    closeTunnelVoice = null;
     microphoneOpen = false;
     microphoneOn = false;
     talking = const {};

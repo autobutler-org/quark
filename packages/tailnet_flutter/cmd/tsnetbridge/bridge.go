@@ -77,14 +77,16 @@ type NodeStatus struct {
 	ErrorCode string `json:"errorCode"`
 }
 
-// The start failures a caller can tell apart. TunnelErrorCode in
-// lib/services/tunnel_exception.dart names the same ones.
+// The failures of a start, and of OpenVoice, a caller can tell apart.
+// TunnelErrorCode in lib/services/tunnel_exception.dart names the same ones.
 const (
 	codeInvalidConfig    = "invalid_config"
 	codeStateUnavailable = "state_unavailable"
 	codeJoinFailed       = "join_failed"
 	codeJoinTimeout      = "join_timeout"
 	codeProxyFailed      = "proxy_failed"
+	codeVoicePortTaken   = "voice_port_taken"
+	codeVoiceFailed      = "voice_failed"
 )
 
 // codedError is a start failure with its code.
@@ -127,6 +129,8 @@ var (
 	// the path diagnostics in diag.go.
 	upstream  string
 	proxyDial DialFunc
+	// voice is the open voice forwarder, nil when there is none.
+	voice *voiceForwarder
 	// epoch bumps on Stop so a start that loses the race closes what it opened.
 	epoch uint64
 	// startEpoch is the epoch of the start going on, or of the last one.
@@ -252,6 +256,8 @@ func stopLocked() {
 	n, srv := node, proxy
 	node, proxy, port, token = nil, nil, 0, ""
 	upstream, proxyDial = "", nil
+	voice.close()
+	voice = nil
 	background = false
 	epoch++
 	if cancelStart != nil {
