@@ -9,6 +9,7 @@ import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/layout/chat_room_bar.dart';
 import 'package:quark/widgets/layout/chat_voice_bar.dart';
 import 'package:quark/widgets/music/music_cover.dart';
+import 'package:quark/widgets/layout/tooltip_headroom.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Puts the [MusicMiniPlayer] bar under every page while [player] has a
@@ -64,6 +65,9 @@ class MusicPlayerBarHost extends StatelessWidget {
 
   /// The app's pages.
   final Widget child;
+
+  /// The room for a tooltip over the bars, enough for one of three lines.
+  static const double _tooltipRoom = 96;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -142,24 +146,34 @@ class MusicPlayerBarHost extends StatelessWidget {
             ),
           ),
           if (visible)
-            // Above the router there is no overlay for the tooltips, which
-            // show above the bar, so outside it.
-            Overlay.wrap(
-              alwaysSizeToContent: true,
-              clipBehavior: Clip.none,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (roomBar != null)
-                    MediaQuery.removePadding(
-                      key: const ValueKey('chat_room_bar_slot'),
-                      context: context,
-                      // The bar under it keeps clear of the bottom edge.
-                      removeBottom: bar != null,
-                      child: roomBar,
+            // Above the router there is no overlay for the tooltips. This one
+            // reaches up over the page, or they'd have no room and show below
+            // the bottom of the screen.
+            TooltipHeadroom(
+              height: _tooltipRoom,
+              child: Overlay.wrap(
+                alwaysSizeToContent: true,
+                clipBehavior: Clip.none,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: _tooltipRoom),
+                  child: TooltipTheme(
+                    data: TooltipTheme.of(context).copyWith(preferBelow: false),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (roomBar != null)
+                          MediaQuery.removePadding(
+                            key: const ValueKey('chat_room_bar_slot'),
+                            context: context,
+                            // The bar under it keeps clear of the bottom edge.
+                            removeBottom: bar != null,
+                            child: roomBar,
+                          ),
+                        ?bar,
+                      ],
                     ),
-                  ?bar,
-                ],
+                  ),
+                ),
               ),
             ),
         ],
