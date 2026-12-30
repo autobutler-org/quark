@@ -26,6 +26,7 @@ require (
 	github.com/mholt/archiver/v4 v4.0.0-alpha.9
 	github.com/nwaples/rardecode/v2 v2.4.7
 	github.com/pion/rtp v1.10.6
+	github.com/pion/rtp/v2 v2.0.0
 	github.com/pion/webrtc/v4 v4.2.32
 	github.com/richardlehane/mscfb v1.0.10
 	github.com/shirou/gopsutil/v4 v4.26.11
