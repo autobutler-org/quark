@@ -419,6 +419,38 @@ void main() {
     expect((await other.after(receiver)).played, greaterThan(0));
   });
 
+  test('sends another microphone encrypted too (#5986)', () async {
+    final app = await _App.create();
+    final sender = await _addTone(app.connection);
+    final frames = await _sentBy(app.connection);
+    await app.cryptors.senderReady(chatRoomSenderId(sender));
+    await _until(() async => frames.length >= 5);
+
+    final next = MediaStreamTrackWeb(_tone());
+    await chatRoomReplaceTrack(sender, next);
+    expect(sender.track?.id, next.id, reason: 'it waits for the switch');
+    frames.clear();
+    await _until(() async => frames.length >= 20);
+    for (final frame in frames) {
+      await _openAsAnApp(frame, _key);
+      await expectLater(_openAsAnApp(frame, _otherKey), throwsA(anything));
+    }
+
+    final wrong = MediaStreamTrackWeb(
+      (web.document.createElement('canvas') as web.HTMLCanvasElement)
+          .captureStream()
+          .getVideoTracks()
+          .toDart
+          .first,
+    );
+    await expectLater(
+      chatRoomReplaceTrack(sender, wrong),
+      throwsA(anything),
+      reason: 'a refusal is noticed',
+    );
+    expect(sender.track?.id, next.id);
+  });
+
   test('never plays a frame that is not encrypted, on any stream', () async {
     final app = await _App.create();
     await app.listenTo(_talker((frame) => frame, tracks: 3));

@@ -106,7 +106,7 @@ class VoiceRoomClient {
       case ChatRoomMediaHeard(:final talking, :final unreadable):
         _talking = talking;
         _unreadable = unreadable;
-      case ChatRoomMediaTalkingAllowed():
+      case ChatRoomMediaTalkingAllowed() || ChatRoomMicrophonesChanged():
     }
   }
 

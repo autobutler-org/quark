@@ -18,6 +18,7 @@ void main() {
     bool canTalk = true,
     bool isReconnecting = false,
     bool hasOutput = true,
+    bool hasMicrophones = false,
   }) => QuarkRoomBar(
     title: title,
     talkingNames: talkingNames,
@@ -27,6 +28,7 @@ void main() {
     onMutedChanged: (muted) => events.add('muted $muted'),
     onLeave: () => events.add('leave'),
     onOpen: () => events.add('open'),
+    onChooseMicrophone: hasMicrophones ? () => events.add('choose') : null,
     soundOutput: hasOutput
         ? QuarkBarIconButton(
             key: const ValueKey('output'),
@@ -71,6 +73,37 @@ void main() {
     await tester.tap(key('room_bar_open'));
     expect(events, ['muted true', 'output', 'leave', 'open']);
     await expectHoldsTogether(tester, size);
+  });
+
+  testBothViewports('offers the microphones only to someone who may talk', (
+    tester,
+    size,
+  ) async {
+    final events = <String>[];
+    for (final (hasOutput, canTalk) in [(false, true), (true, true)]) {
+      await pumpAt(
+        tester,
+        Center(
+          child: bar(
+            events,
+            hasOutput: hasOutput,
+            canTalk: canTalk,
+            hasMicrophones: true,
+          ),
+        ),
+        size: size,
+      );
+      await tester.tap(key('room_bar_microphones'));
+      await expectHoldsTogether(tester, size);
+    }
+    expect(events, ['choose', 'choose']);
+
+    await pumpAt(
+      tester,
+      Center(child: bar(events, canTalk: false, hasMicrophones: true)),
+      size: size,
+    );
+    expect(key('room_bar_microphones'), findsNothing);
   });
 
   testWidgets('muted has an icon and a word, and unmutes', (tester) async {

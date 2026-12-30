@@ -1324,6 +1324,8 @@ The plugin runs that through HKDF once more for the AES key.
 - **Every stream gets its encryption before the connection may send or play anything**
   (`lib/services/chat_room_peer_connection.dart`). If one can't, the connection fails. The microphone stays off until
   the first encrypted frame has gone out.
+- **Switching microphones keeps the stream and its encryption.** Only what is recorded into it changes, and a new
+  microphone is silent until it is in place.
 - **Nothing the Quark sends plays unless it decrypts.** LiveKit's own client accepts a marker from the server for frames
   to play as they are. Quark's app doesn't use that code, since a hostile Quark could play sounds into a room with it.
 - **The first byte of each frame is not encrypted**, only protected against changes. It describes how the sound is

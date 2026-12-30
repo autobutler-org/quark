@@ -69,6 +69,13 @@ class _FakeMedia implements ChatRoomMedia {
   static Object? connectFails;
   static Object? microphoneFails;
 
+  /// The microphones plugged in, and those of them that won't open.
+  static List<String> plugged = [];
+  static final Set<String?> broken = {};
+
+  /// Holds a switch back until it completes, when set.
+  static Completer<void>? switching;
+
   /// Runs while connecting, when set.
   static void Function()? onConnect;
 
@@ -116,10 +123,36 @@ class _FakeMedia implements ChatRoomMedia {
   }
 
   @override
-  Future<void> openMicrophone() async {
+  Future<void> openMicrophone([String? id]) async {
     opened++;
     if (microphoneFails case final e?) throw e;
+    _find(id);
     microphoneOpen = true;
+    microphone = id;
+  }
+
+  /// The one in use, and every switch asked for.
+  String? microphone;
+  final List<String?> switches = [];
+
+  void _find(String? id) {
+    if (broken.contains(id) || id != null && !plugged.contains(id)) {
+      throw StateError('no microphone $id');
+    }
+  }
+
+  @override
+  Future<List<ChatRoomMicrophone>> microphones() async => [
+    for (final id in plugged) ChatRoomMicrophone(id: id, name: 'The $id'),
+  ];
+
+  @override
+  Future<void> useMicrophone(String? id) async {
+    if (!microphoneOpen) throw StateError('the microphone is closed');
+    switches.add(id);
+    await switching?.future;
+    _find(id);
+    microphone = id;
   }
 
   @override
@@ -418,6 +451,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     _FakeMedia.connectFails = null;
     _FakeMedia.microphoneFails = null;
+    _FakeMedia.plugged = [];
+    _FakeMedia.broken.clear();
+    _FakeMedia.switching = null;
     _FakeMedia.onConnect = null;
   });
 
@@ -735,6 +771,213 @@ void main() {
         expect(media.microphoneOpen, isFalse);
       },
     );
+  });
+
+  group('choosing the microphone', () {
+    /// In the room with [plugged], and [chosen] picked.
+    Future<_World> choosing(
+      WidgetTester tester, {
+      List<String> plugged = const ['usb', 'cam'],
+      String? chosen,
+    }) async {
+      _FakeMedia.plugged = plugged;
+      final world = await inside(tester);
+      if (chosen != null) await world.controller.chooseMicrophone(chosen);
+      return world;
+    }
+
+    Future<void> plug(
+      WidgetTester tester,
+      _World world,
+      List<String> plugged,
+    ) async {
+      _FakeMedia.plugged = plugged;
+      world.media.last.emit(const ChatRoomMicrophonesChanged());
+      await tester.pump();
+    }
+
+    List<String> listed(_World world) => [
+      for (final m in world.controller.microphones) m.id,
+    ];
+
+    testWidgets('starts on the system\'s default and switches in the room', (
+      tester,
+    ) async {
+      final world = await choosing(tester);
+      expect(listed(world), ['usb', 'cam']);
+      expect(world.controller.microphones.first.name, 'The usb');
+      expect(world.controller.microphoneId, isNull);
+
+      await world.controller.chooseMicrophone('cam');
+      expect(world.controller.microphoneId, 'cam');
+      expect(world.media.single.microphone, 'cam');
+      expect(world.media.single.opened, 1, reason: 'never closed');
+      expect(world.controller.isMuted, isFalse);
+
+      await world.controller.chooseMicrophone(null);
+      expect(world.controller.microphoneId, isNull);
+      expect(world.media.single.microphone, isNull);
+      expect(world.notices, isEmpty);
+    });
+
+    testWidgets('offers nothing with one, or to someone who only listens', (
+      tester,
+    ) async {
+      final world = await choosing(tester, plugged: ['usb']);
+      expect(listed(world), isEmpty);
+      await plug(tester, world, ['usb', 'cam']);
+      expect(listed(world), ['usb', 'cam']);
+      world.media.single.emit(
+        const ChatRoomMediaTalkingAllowed(allowed: false),
+      );
+      await tester.pump();
+      expect(listed(world), isEmpty);
+    });
+
+    testWidgets('a muted one stays muted, and muting never waits', (
+      tester,
+    ) async {
+      final world = await choosing(tester);
+      final media = world.media.single;
+      await world.controller.setMuted(true);
+      await world.controller.chooseMicrophone('usb');
+      expect(media.microphoneOn, isFalse);
+      expect(world.controller.isMuted, isTrue);
+
+      await world.controller.setMuted(false);
+      _FakeMedia.switching = Completer();
+      final switched = world.controller.chooseMicrophone('cam');
+      await tester.pump();
+      await world.controller.setMuted(true);
+      expect(media.microphoneOn, isFalse);
+      _FakeMedia.switching!.complete();
+      await switched;
+      expect(media.microphone, 'cam');
+      expect(media.microphoneOn, isFalse);
+    });
+
+    testWidgets('one chosen while muted opens later', (tester) async {
+      SharedPreferences.setMockInitialValues({'chat_room_muted': true});
+      final world = await choosing(tester, chosen: 'cam');
+      expect(world.controller.microphoneId, 'cam');
+      expect(world.media.single.opened, 0);
+      await world.controller.setMuted(false);
+      expect(world.media.single.microphone, 'cam');
+    });
+
+    testWidgets('is remembered after a restart', (tester) async {
+      final world = await choosing(tester, chosen: 'cam');
+      await world.controller.leave();
+
+      final restarted = await inside(tester);
+      expect(restarted.controller.microphoneId, 'cam');
+      expect(restarted.media.single.microphone, 'cam');
+      await restarted.controller.chooseMicrophone(null);
+      await restarted.controller.leave();
+
+      expect((await inside(tester)).controller.microphoneId, isNull);
+    });
+
+    for (final muted in [false, true]) {
+      testWidgets('a remembered one that isn\'t there gives way to the default '
+          '(${muted ? 'muted' : 'talking'})', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'chat_room_microphone': 'gone',
+          'chat_room_muted': muted,
+        });
+        final world = await choosing(tester);
+        expect(world.controller.microphoneId, isNull);
+        expect(world.controller.isMuted, muted);
+        expect(world.notices, isEmpty);
+
+        // Back another day, it is used again.
+        await world.controller.leave();
+        _FakeMedia.plugged = ['usb', 'gone'];
+        await world.controller.join(_channel(_kitchen), title: '');
+        expect(world.controller.microphoneId, 'gone');
+      });
+    }
+
+    testWidgets('a remembered one that won\'t open says so', (tester) async {
+      SharedPreferences.setMockInitialValues({'chat_room_microphone': 'cam'});
+      _FakeMedia.broken.add('cam');
+      final world = await choosing(tester);
+      expect(world.controller.microphoneId, isNull);
+      expect(world.controller.isMuted, isFalse);
+      expect(world.notices, [Errors.voiceRoomMicrophoneSwitchFailed]);
+    });
+
+    testWidgets('unplugged while in use, the default takes over and stays', (
+      tester,
+    ) async {
+      final world = await choosing(tester, chosen: 'cam');
+      await plug(tester, world, ['usb', 'builtin']);
+      expect(world.controller.microphoneId, isNull);
+      expect(world.media.single.microphone, isNull);
+      expect(world.controller.isMuted, isFalse);
+      expect(world.notices, [Errors.voiceRoomMicrophoneGone]);
+
+      await plug(tester, world, ['usb', 'cam']);
+      expect(world.controller.microphoneId, isNull);
+      expect(world.notices, hasLength(1));
+
+      // It is still this device's choice for the next room.
+      await world.controller.leave();
+      await world.controller.join(_channel(_kitchen), title: '');
+      expect(world.controller.microphoneId, 'cam');
+    });
+
+    testWidgets('unplugged while reconnecting, the default takes over', (
+      tester,
+    ) async {
+      final world = await choosing(tester, chosen: 'cam');
+      _FakeMedia.plugged = ['usb', 'builtin'];
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.controller.microphoneId, isNull);
+      expect(world.media.last.microphoneOn, isTrue);
+      expect(world.notices, [Errors.voiceRoomMicrophoneGone]);
+    });
+
+    testWidgets('survives a reconnect', (tester) async {
+      final world = await choosing(tester, chosen: 'cam');
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.media.last.microphone, 'cam');
+      expect(world.media, hasLength(2));
+    });
+
+    testWidgets('one that won\'t open leaves the one before', (tester) async {
+      final world = await choosing(tester, chosen: 'usb');
+      _FakeMedia.broken.add('cam');
+      await world.controller.chooseMicrophone('cam');
+      await tester.pump();
+      expect(world.controller.microphoneId, 'usb');
+      expect(world.media.single.microphone, 'usb');
+      expect(world.controller.isMuted, isFalse);
+      expect(world.notices, [Errors.voiceRoomMicrophoneSwitchFailed]);
+
+      await world.controller.leave();
+      await world.controller.join(_channel(_kitchen), title: '');
+      expect(world.controller.microphoneId, 'usb');
+    });
+
+    testWidgets('with no microphone left, you are muted and told', (
+      tester,
+    ) async {
+      final world = await choosing(tester, chosen: 'cam');
+      _FakeMedia.broken.add(null);
+      await plug(tester, world, []);
+      expect(world.controller.isMuted, isTrue);
+      expect(world.media.single.microphoneOpen, isFalse);
+      expect(world.notices, [Errors.voiceRoomMicrophoneFailed]);
+
+      _FakeMedia.broken.clear();
+      await world.controller.setMuted(false);
+      expect(world.controller.isMuted, isFalse);
+      expect(world.media.single.microphoneOn, isTrue);
+    });
   });
 
   group('who is heard', () {

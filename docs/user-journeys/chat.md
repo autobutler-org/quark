@@ -2822,3 +2822,40 @@ server's rules allow UDP 41911, and the Quark uses that port for voice.
 - An operator whose Quark runs two instances only while it updates can turn voice rooms on with
   `QUARK_VOICE_SINGLE_SERVING=true` ([Voice rooms](../container.md#voice-rooms) in the container guide).
 - Keys: `room_notice`.
+
+---
+
+### JN-CHAT-094: Choose the microphone in a voice room
+
+**Preconditions:** Ada and Ben are in `#family`'s voice room (JN-CHAT-088). Ada uses the Mac or Windows app or a
+browser, on a computer with a built-in microphone and a USB headset.
+
+**Steps:**
+
+1. Ada presses the arrow next to **Mute** in the bar and picks the headset.
+2. Ada mutes, picks the built-in microphone, and unmutes.
+3. Ada picks the headset, leaves the room, restarts Quark and joins again.
+4. Ada unplugs the headset, and then plugs it in again.
+5. Ada picks a microphone that can't be opened.
+
+**Expected result:**
+
+- Step 1 lists **System default** and each microphone, with a check beside the one in use. Ben hears Ada through the
+  headset, with a short gap at most, and nobody leaves the room.
+- In step 2 Ben hears nothing until Ada unmutes.
+- In step 3 the headset is in use again.
+- In step 4 the room goes on with the system default and says "Your microphone was disconnected, so you're now using the
+  system default." Plugging the headset in again puts it back in the list, and the room doesn't move back by itself.
+  The next room uses it.
+- In step 5 the microphone from before stays in use, and a message says "Couldn't use that microphone. Check that it's
+  connected and that no other app is using it."
+
+**Notes:**
+
+- Everyone starts with **System default**. The choice is kept on the device, not in the account. When the chosen
+  microphone isn't there on joining, the system default is used.
+- With one microphone the button isn't there, nor for someone who may only listen. A browser lists the microphones once
+  it is allowed to use one.
+- The iPhone, Android and Linux apps use the system's microphone and have no button.
+- If no microphone is left at all, you are muted and told. Pressing **Muted** tries again.
+- Keys: `room_bar_microphones`, `microphone_list`, `microphone_default`, `microphone_<id>`.

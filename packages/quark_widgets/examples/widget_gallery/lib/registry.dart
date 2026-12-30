@@ -9975,6 +9975,21 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkMicrophoneList',
+    group: 'Chat',
+    build: (context, log) => SizedBox(
+      width: 320,
+      child: QuarkMicrophoneList(
+        microphones: const [
+          ChatMicrophoneItem(id: 'built_in', name: 'MacBook Pro Microphone'),
+          ChatMicrophoneItem(id: 'headset', name: 'USB Headset'),
+        ],
+        selectedId: 'headset',
+        onSelected: (id) => log('QuarkMicrophoneList.onSelected($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkRoomBar',
     group: 'Chat',
     build: (context, log) => Column(
@@ -9998,6 +10013,9 @@ final List<GalleryEntry> registry = [
                 log('QuarkRoomBar.onMutedChanged($muted)'),
             onLeave: () => log('QuarkRoomBar.onLeave'),
             onOpen: () => log('QuarkRoomBar.onOpen'),
+            onChooseMicrophone: hasOutput
+                ? null
+                : () => log('QuarkRoomBar.onChooseMicrophone'),
             soundOutput: hasOutput
                 ? QuarkBarIconButton(
                     icon: QuarkIcons.volume_up,

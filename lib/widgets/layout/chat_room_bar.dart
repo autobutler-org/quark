@@ -9,13 +9,21 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// parent as [rooms] changes.
 class ChatRoomBar extends StatelessWidget {
   /// Creates the bar for the room [rooms] is in.
-  const ChatRoomBar({required this.rooms, required this.onOpen, super.key});
+  const ChatRoomBar({
+    required this.rooms,
+    required this.onOpen,
+    required this.onChooseMicrophone,
+    super.key,
+  });
 
   /// The app's voice rooms.
   final ChatRoomController rooms;
 
   /// Goes to the channel with this id.
   final ValueChanged<int> onOpen;
+
+  /// Shows the microphones to choose from, while there are several.
+  final VoidCallback onChooseMicrophone;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
@@ -29,6 +37,9 @@ class ChatRoomBar extends StatelessWidget {
         canTalk: rooms.canTalk,
         isReconnecting: rooms.phase == ChatRoomPhase.reconnecting,
         onMutedChanged: (muted) => unawaited(rooms.setMuted(muted)),
+        onChooseMicrophone: rooms.microphones.isEmpty
+            ? null
+            : onChooseMicrophone,
         onLeave: () => unawaited(rooms.leave()),
         onOpen: () {
           if (rooms.channelId case final id?) onOpen(id);

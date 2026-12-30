@@ -179,6 +179,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       : appTunnel.carries(apiBaseUri);
 
   static const _mutedKey = 'chat_room_muted';
+  static const _microphoneKey = 'chat_room_microphone';
 
   /// Whether this build has voice rooms at all.
   final bool enabled;
@@ -263,6 +264,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   _Stay? _stay;
   bool _muted = false;
+
+  /// The microphone chosen on this device, or null for the system's default.
+  String? _microphone;
   final _notices = StreamController<String>.broadcast();
 
   /// What the user should be told, ready to show.
@@ -305,6 +309,19 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       !stay.wantsMicrophone,
     final stay => !stay.microphoneOn,
   };
+
+  /// The microphones there are to choose from (#5986), besides the system's
+  /// default. Empty while there is nothing to choose: with only one, without
+  /// the right to talk, and where the app can't switch.
+  List<ChatRoomMicrophone> get microphones => switch (_stay) {
+    final stay? when stay.canTalk && stay.microphones.length > 1 =>
+      List.unmodifiable(stay.microphones),
+    _ => const [],
+  };
+
+  /// The microphone in use, or to be used once it opens, by its id. Null is the
+  /// system's default.
+  String? get microphoneId => _stay?.microphoneId;
 
   /// Everyone in the room this device is in, once [phase] is
   /// [ChatRoomPhase.inside].
@@ -435,13 +452,14 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     _channelKeys.addListener(_onKeysChanged);
     _trustStore.addListener(_onTrustChanged);
     _connectionChanges.addListener(_onConnectionChanged);
-    unawaited(_loadMuted());
+    unawaited(_loadChoices());
     _readAll();
   }
 
-  Future<void> _loadMuted() async {
+  Future<void> _loadChoices() async {
     final prefs = await SharedPreferences.getInstance();
     _muted = prefs.getBool(_mutedKey) ?? false;
+    _microphone = prefs.getString(_microphoneKey);
   }
 
   /// Joins [channel]'s room, called [title] in the room bar, leaving any
@@ -455,7 +473,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     final stay = _stay = _Stay(channel.id, title, isDirect: channel.isDirect);
     notifyListeners();
     try {
-      await _loadMuted();
+      await _loadChoices();
+      stay.microphoneId = _microphone;
       await _enter(stay, rejoin: false);
     } catch (e) {
       debugPrint('[chat_room_controller.dart] join ${channel.id}: $e');
@@ -494,6 +513,117 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     stay.wantsMicrophone = !muted;
     await _applyMicrophone(stay);
   }
+
+  /// Moves to the microphone [id], one of [microphones], or to the system's
+  /// default for null, and remembers it on this device. One that can't be
+  /// opened leaves everything as it was and is explained in [notices].
+  Future<void> chooseMicrophone(String? id) async {
+    final stay = _stay;
+    if (stay == null || !stay.canTalk) return;
+    await stay.inTurn(() async {
+      if (!_isCurrent(stay)) return;
+      if (!await _useMicrophone(stay, id)) {
+        return _tell(stay, Errors.voiceRoomMicrophoneSwitchFailed);
+      }
+      _microphone = id;
+      final prefs = await SharedPreferences.getInstance();
+      await (id == null
+          ? prefs.remove(_microphoneKey)
+          : prefs.setString(_microphoneKey, id));
+    });
+  }
+
+  /// Tells the user [notice] unless [stay] is over.
+  void _tell(_Stay stay, String notice) {
+    if (_isCurrent(stay)) _notices.add(notice);
+  }
+
+  /// Moves [stay] to the microphone [id]: now if it is open, and otherwise
+  /// when it opens. False when it can't be opened, and nothing changed.
+  Future<bool> _useMicrophone(_Stay stay, String? id) async {
+    final media = stay.media;
+    if (media != null && stay.microphoneOpen) {
+      try {
+        await media.useMicrophone(id);
+      } catch (e) {
+        debugPrint('[chat_room_controller.dart] switch microphone: $e');
+        // Closed in the meantime, it opens as the new one.
+        if (identical(media, stay.media) && stay.microphoneOpen) return false;
+      }
+    }
+    stay.microphoneId = id;
+    if (_isCurrent(stay)) notifyListeners();
+    return true;
+  }
+
+  /// Opens the microphone [stay] is to use, or the system's default when that
+  /// one is gone or won't open.
+  Future<void> _openMicrophone(_Stay stay, ChatRoomMedia media) =>
+      stay.inTurn(() async {
+        final id = stay.microphoneId;
+        try {
+          await media.openMicrophone(id);
+        } on ChatRoomMicrophoneDenied {
+          rethrow;
+        } catch (e) {
+          if (id == null || !identical(media, stay.media)) rethrow;
+          debugPrint('[chat_room_controller.dart] chosen microphone: $e');
+          await media.openMicrophone();
+          stay.microphoneId = null;
+          final listed = await _listMicrophones(media);
+          if (listed.any((m) => m.id == id)) {
+            _tell(stay, Errors.voiceRoomMicrophoneSwitchFailed);
+          } else if (stay.microphoneUsed) {
+            _tell(stay, Errors.voiceRoomMicrophoneGone);
+          }
+        }
+        stay.microphoneUsed = true;
+        if (identical(media, stay.media)) stay.microphoneOpen = true;
+      });
+
+  Future<List<ChatRoomMicrophone>> _listMicrophones(ChatRoomMedia media) async {
+    try {
+      return await media.microphones();
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] microphones: $e');
+      return const [];
+    }
+  }
+
+  /// Reads which microphones there are, and leaves one that is gone or stopped
+  /// working for the system's default.
+  Future<void> _followMicrophones(_Stay stay) => stay.inTurn(() async {
+    final media = stay.media;
+    if (media == null || !_isCurrent(stay)) return;
+    final listed = await _listMicrophones(media);
+    if (!_isCurrent(stay) || !identical(media, stay.media)) return;
+    stay.microphones = listed;
+    notifyListeners();
+    final id = stay.microphoneId;
+    if (!stay.microphoneOpen) {
+      // A browser lists none before the microphone is allowed.
+      if (listed.isNotEmpty && !listed.any((m) => m.id == id)) {
+        stay.microphoneId = null;
+        notifyListeners();
+      }
+      return;
+    }
+    final isGone = id != null && !listed.any((m) => m.id == id);
+    if (!isGone && await _useMicrophone(stay, id)) return;
+    if (await _useMicrophone(stay, null)) {
+      if (id != null) _tell(stay, Errors.voiceRoomMicrophoneGone);
+      return;
+    }
+    // Not even the default works. Turning mute off tries again.
+    stay
+      ..microphoneId = null
+      ..microphoneOpen = false
+      ..microphoneOn = false
+      ..wantsMicrophone = false;
+    _tell(stay, Errors.voiceRoomMicrophoneFailed);
+    if (_isCurrent(stay)) notifyListeners();
+    await media.closeMicrophone();
+  });
 
   bool _isCurrent(_Stay stay) => identical(stay, _stay) && !isDisposed;
 
@@ -586,6 +716,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     _followKey(stay);
     _onConnectionChanged();
     await _applyMicrophone(stay);
+    unawaited(_followMicrophones(stay));
   }
 
   /// Tells the room this device is in it as `stay.joinId`, under [version] of
@@ -632,6 +763,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           ..wantsMicrophone = false;
         unawaited(_applyMicrophone(stay));
         notifyListeners();
+      case ChatRoomMicrophonesChanged():
+        unawaited(_followMicrophones(stay));
       case ChatRoomMediaHeard(:final talking, :final unreadable):
         if (setEquals(talking, stay.talking) &&
             setEquals(unreadable, stay.unreadable)) {
@@ -664,7 +797,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         }
         if (stay.wantsMicrophone && !stay.microphoneOpen) {
           try {
-            await media.openMicrophone();
+            await _openMicrophone(stay, media);
           } catch (e) {
             debugPrint('[chat_room_controller.dart] microphone: $e');
             if (!_isCurrent(stay) || !identical(media, stay.media)) continue;
@@ -677,7 +810,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
             continue;
           }
           if (!identical(media, stay.media)) continue;
-          stay.microphoneOpen = true;
+          // A browser says what there is only now.
+          unawaited(_followMicrophones(stay));
           // Muted, or stopped from talking, while it opened.
           continue;
         }
@@ -1072,6 +1206,21 @@ class _Stay {
   bool microphoneOpen = false;
   bool microphoneOn = false;
   bool applyingMicrophone = false;
+
+  /// The microphones there are, and the one to use: null for the system's
+  /// default. [microphoneUsed] is whether one was open during this stay.
+  List<ChatRoomMicrophone> microphones = const [];
+  String? microphoneId;
+  bool microphoneUsed = false;
+  Future<void> _microphoneTurn = Future.value();
+
+  /// Runs [change] once every earlier change of which microphone is used is
+  /// done. Muting doesn't wait for them.
+  Future<void> inTurn(Future<void> Function() change) {
+    final done = _microphoneTurn.then((_) => change());
+    _microphoneTurn = done.then((_) {}, onError: (_) {});
+    return done;
+  }
 
   /// Ends the rejoining, and the current `joinId`.
   Timer? giveUp;

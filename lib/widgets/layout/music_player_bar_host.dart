@@ -37,6 +37,7 @@ class MusicPlayerBarHost extends StatelessWidget {
     required this.onOpenVoice,
     required this.rooms,
     required this.onOpenRoom,
+    required this.onChooseMicrophone,
     required this.video,
     required this.child,
     super.key,
@@ -59,6 +60,9 @@ class MusicPlayerBarHost extends StatelessWidget {
 
   /// Goes to the channel of the voice room this device is in.
   final ValueChanged<int> onOpenRoom;
+
+  /// Shows the microphones the voice room can use.
+  final VoidCallback onChooseMicrophone;
 
   /// The app's video, whose small window [child] shows (#5840).
   final VideoWindowController video;
@@ -121,6 +125,7 @@ class MusicPlayerBarHost extends StatelessWidget {
           key: const ValueKey('chat_room_bar'),
           rooms: rooms,
           onOpen: onOpenRoom,
+          onChooseMicrophone: onChooseMicrophone,
         ),
         ChatRoomPhase.out || ChatRoomPhase.joining => null,
       };
