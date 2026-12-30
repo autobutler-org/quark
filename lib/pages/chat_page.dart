@@ -20,6 +20,7 @@ import 'package:quark/models/chat_message_reminder.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/chat_voice_range_controller.dart';
@@ -59,6 +60,9 @@ import 'package:quark/widgets/chat/chat_system_notice_banner.dart';
 import 'package:quark/widgets/chat/chat_system_notices_sheet.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_add_household_emoji.dart';
+import 'package:quark/widgets/chat/chat_room_avatar.dart';
+import 'package:quark/widgets/chat/chat_room_button.dart';
+import 'package:quark/widgets/chat/show_chat_room_people_sheet.dart';
 import 'package:quark/widgets/chat/show_chat_deliver_later_sheet.dart';
 import 'package:quark/widgets/chat/show_chat_nickname_dialog.dart';
 import 'package:quark/widgets/chat/show_chat_plan_editor.dart';
@@ -188,6 +192,7 @@ class ChatPage extends StatefulWidget {
     this.voiceRecorder,
     this.voiceRange,
     this.voicePlayer,
+    this.rooms,
     super.key,
   });
 
@@ -206,6 +211,10 @@ class ChatPage extends StatefulWidget {
   /// Target message id in the URL (`?message=<id>`) to scroll to and highlight
   /// (#5500); null for none.
   final String? messageId;
+
+  /// The voice rooms to use instead of the app's own.
+  @visibleForTesting
+  final ChatRoomController? rooms;
 
   /// A controller to use instead of the real one; the page disposes it.
   @visibleForTesting
@@ -292,6 +301,10 @@ class _ChatPageState extends State<ChatPage>
   /// Records voice messages (#5837).
   late final ChatVoiceRecorderController _recorder =
       widget.voiceRecorder ?? ChatVoiceRecorderController();
+
+  /// The voice rooms, for the whole app (#5939).
+  late final ChatRoomController _rooms =
+      widget.rooms ?? ChatRoomController.instance;
 
   /// Plays voice messages, for the whole app (#5838).
   late final _voicePlayer =
@@ -1390,6 +1403,31 @@ class _ChatPageState extends State<ChatPage>
     ];
   }
 
+  /// [items] with who is in each one's voice room (#5939).
+  List<ChatChannelItem> _withRooms(List<ChatChannelItem> items) {
+    if (_rooms.rooms.isEmpty) return items;
+    return [
+      for (final item in items)
+        ChatChannelItem(
+          id: item.id,
+          name: item.name,
+          isPrivate: item.isPrivate,
+          isDirect: item.isDirect,
+          isOnline: item.isOnline,
+          permissions: item.permissions,
+          unreadCount: item.unreadCount,
+          mentionCount: item.mentionCount,
+          preview: item.preview,
+          lastActivity: item.lastActivity,
+          areaId: item.areaId,
+          roomPeople: _rooms.personItems(int.parse(item.id)),
+        ),
+    ];
+  }
+
+  Widget _roomAvatar(BuildContext context, String userId, double size) =>
+      ChatRoomAvatar(rooms: _rooms, userId: userId, size: size);
+
   bool _isChannelMuted(String id) {
     final parsed = int.tryParse(id);
     return parsed != null && _alerts.isMuted(parsed);
@@ -2107,89 +2145,132 @@ class _ChatPageState extends State<ChatPage>
                       child: QuarkChatLayout(
                         header: channel == null
                             ? null
-                            : ChatChannelHeader(
-                                name: channel.isDirect
-                                    ? c.directNameOf(channel)
-                                    : channel.name,
-                                isDirect: channel.isDirect,
-                                topic: channel.topic,
-                                isPrivate: channel.isPrivate,
-                                isAnonymous: channel.anonymous,
-                                memberCount: channel.isDirect
-                                    ? null
-                                    : c.memberCount,
-                                pinCount: c.pins.count,
-                                onPins: c.canSearch ? _openPinnedList : null,
-                                resourceCount: c.resources.count,
-                                onResources: c.canSearch && !channel.isDirect
-                                    ? _openResourcesList
-                                    : null,
-                                noticeCount: c.systemNotices.count,
-                                onNotices:
-                                    c.canSearch &&
-                                        !channel.isDirect &&
-                                        !channel.anonymous
-                                    ? _openSystemNotices
-                                    : null,
-                                onBranches: _openBranchList,
-                                onSearch: c.canSearch ? c.toggleSearch : null,
-                                retentionDays: channel.retentionDays,
-                                onEdit: c.canManageSelected
-                                    ? _editChannel
-                                    : null,
-                                onRetention: c.canSetRetention
-                                    ? _setRetention
-                                    : null,
-                                onMembers: c.canManageMembers
-                                    ? _openMembers
-                                    : null,
-                                onAddPeople: channel.isDirect
-                                    ? _addPeople
-                                    : null,
-                                alertLevel: _alerts.levelOf(channel.id),
-                                onAlertLevel:
-                                    _alerts.hasLoaded && channel.isMember
-                                    ? (level) =>
-                                          _setAlertLevel(channel.id, level)
-                                    : null,
-                                onDelete:
-                                    c.canManageSelected && !channel.isDefault
-                                    ? _deleteChannel
-                                    : null,
-                                onLeave: c.canLeaveSelected
-                                    ? _leaveChannel
-                                    : null,
+                            : ListenableBuilder(
+                                listenable: _rooms,
+                                builder: (context, _) {
+                                  final hasRoom = ChatRoomButton.isFor(
+                                    _rooms,
+                                    channel,
+                                  );
+                                  return ChatChannelHeader(
+                                    roomButton: hasRoom
+                                        ? ChatRoomButton(
+                                            rooms: _rooms,
+                                            channel: channel,
+                                            title: c.titleOf(channel),
+                                            isWaitingForKey: c.isWaitingForKey,
+                                          )
+                                        : null,
+                                    roomPeople: hasRoom
+                                        ? _rooms.personItems(channel.id)
+                                        : const [],
+                                    roomAvatarBuilder: _roomAvatar,
+                                    onRoomPeople: () => unawaited(
+                                      showChatRoomPeopleSheet(
+                                        context,
+                                        rooms: _rooms,
+                                        channelId: channel.id,
+                                      ),
+                                    ),
+                                    name: channel.isDirect
+                                        ? c.directNameOf(channel)
+                                        : channel.name,
+                                    isDirect: channel.isDirect,
+                                    topic: channel.topic,
+                                    isPrivate: channel.isPrivate,
+                                    isAnonymous: channel.anonymous,
+                                    memberCount: channel.isDirect
+                                        ? null
+                                        : c.memberCount,
+                                    pinCount: c.pins.count,
+                                    onPins: c.canSearch
+                                        ? _openPinnedList
+                                        : null,
+                                    resourceCount: c.resources.count,
+                                    onResources:
+                                        c.canSearch && !channel.isDirect
+                                        ? _openResourcesList
+                                        : null,
+                                    noticeCount: c.systemNotices.count,
+                                    onNotices:
+                                        c.canSearch &&
+                                            !channel.isDirect &&
+                                            !channel.anonymous
+                                        ? _openSystemNotices
+                                        : null,
+                                    onBranches: _openBranchList,
+                                    onSearch: c.canSearch
+                                        ? c.toggleSearch
+                                        : null,
+                                    retentionDays: channel.retentionDays,
+                                    onEdit: c.canManageSelected
+                                        ? _editChannel
+                                        : null,
+                                    onRetention: c.canSetRetention
+                                        ? _setRetention
+                                        : null,
+                                    onMembers: c.canManageMembers
+                                        ? _openMembers
+                                        : null,
+                                    onAddPeople: channel.isDirect
+                                        ? _addPeople
+                                        : null,
+                                    alertLevel: _alerts.levelOf(channel.id),
+                                    onAlertLevel:
+                                        _alerts.hasLoaded && channel.isMember
+                                        ? (level) =>
+                                              _setAlertLevel(channel.id, level)
+                                        : null,
+                                    onDelete:
+                                        c.canManageSelected &&
+                                            !channel.isDefault
+                                        ? _deleteChannel
+                                        : null,
+                                    onLeave: c.canLeaveSelected
+                                        ? _leaveChannel
+                                        : null,
+                                  );
+                                },
                               ),
-                        channelList: QuarkChannelList(
-                          householdEmoji: _emoji.emoji,
-                          serverName: serverName,
-                          channels: shownChannels,
-                          areas: _areasForList(c.areaItems, shownChannels),
-                          canManageAreas: c.canManageAreas,
-                          onToggleAreaCollapsed: c.toggleAreaCollapsed,
-                          onManageAreas: c.canManageAreas ? _manageAreas : null,
-                          onManageHouseholdChat: c.isAdmin
-                              ? _manageHouseholdChat
-                              : null,
-                          directMessages: _channelsWithoutOwnBadge(
-                            c.directMessageItems,
-                            openId,
+                        channelList: ListenableBuilder(
+                          listenable: _rooms,
+                          builder: (context, _) => QuarkChannelList(
+                            avatarBuilder: _roomAvatar,
+                            householdEmoji: _emoji.emoji,
+                            serverName: serverName,
+                            channels: _withRooms(shownChannels),
+                            areas: _areasForList(c.areaItems, shownChannels),
+                            canManageAreas: c.canManageAreas,
+                            onToggleAreaCollapsed: c.toggleAreaCollapsed,
+                            onManageAreas: c.canManageAreas
+                                ? _manageAreas
+                                : null,
+                            onManageHouseholdChat: c.isAdmin
+                                ? _manageHouseholdChat
+                                : null,
+                            directMessages: _withRooms(
+                              _channelsWithoutOwnBadge(
+                                c.directMessageItems,
+                                openId,
+                              ),
+                            ),
+                            otherChannels: _channelsWithoutOwnBadge(
+                              c.otherChannelItems,
+                              openId,
+                            ),
+                            selectedChannelId: channel == null
+                                ? null
+                                : '${channel.id}',
+                            isLoading:
+                                c.isLoadingChannels && c.channels.isEmpty,
+                            error: c.channelsError == null
+                                ? null
+                                : Errors.message(
+                                    c.channelsError,
+                                    'load the channels',
+                                  ),
+                            onSelect: _openChannel,
                           ),
-                          otherChannels: _channelsWithoutOwnBadge(
-                            c.otherChannelItems,
-                            openId,
-                          ),
-                          selectedChannelId: channel == null
-                              ? null
-                              : '${channel.id}',
-                          isLoading: c.isLoadingChannels && c.channels.isEmpty,
-                          error: c.channelsError == null
-                              ? null
-                              : Errors.message(
-                                  c.channelsError,
-                                  'load the channels',
-                                ),
-                          onSelect: _openChannel,
                         ),
                         messages: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,

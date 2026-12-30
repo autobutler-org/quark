@@ -1366,7 +1366,17 @@
     "protowire",
     "webrtc",
     "macvlan",
-    "ipvlan"
+    "ipvlan",
+    "cryptor",
+    "cryptors",
+    "extmap",
+    "hdrext",
+    "RTCDTMF",
+    "rtpmap",
+    "SAVPF",
+    "sendonly",
+    "ssrc",
+    "uncrypted"
   ],
   "flagWords": []
 }

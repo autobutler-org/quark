@@ -39,8 +39,10 @@
 	</array>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Quark can take a photo with the camera when you pick a file to upload to your Quark server.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Quark records your voice memos, and the voice messages you send in chat, and keeps them on your Quark.</string>
+	<string>Quark records your voice memos, and the voice messages you send in chat, and keeps them on your Quark. In a voice room it sends your voice to the people in the room and records nothing.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Quark finds Quark servers on your local network and connects to them to browse files, photos, and device settings.</string>
 	<key>NSMainNibFile</key>

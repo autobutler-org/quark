@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
@@ -123,6 +124,8 @@ void main() {
           onOpen: (_) {},
           voice: ChatVoicePlayerController.instance,
           onOpenVoice: (_) {},
+          rooms: ChatRoomController.instance,
+          onOpenRoom: (_) {},
           video: owner,
           child: SmallVideoHost(video: owner, child: child!),
         ),

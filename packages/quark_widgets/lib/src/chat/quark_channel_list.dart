@@ -37,8 +37,10 @@ import 'quark_channel_list/chat_channel_tile.dart';
 /// a collapsed area's badges, `channel_list_dm_header` on the direct messages'
 /// heading, `channel_list_other_header` on the other channels' heading,
 /// `channel_tile_<id>` on each channel, `channel_unread_<id>` on a channel's
-/// unread count, `channel_mention_<id>` on its unread mentions, and
-/// `channel_online_<id>` on a direct message's online badge.
+/// unread count, `channel_mention_<id>` on its unread mentions,
+/// `channel_online_<id>` on a direct message's online badge, and
+/// `channel_room_<id>` on who is in a channel's voice room
+/// ([ChatChannelItem.roomPeople], #5939).
 ///
 /// ```dart
 /// QuarkChannelList(
@@ -72,6 +74,7 @@ class QuarkChannelList extends StatelessWidget {
     this.error,
     this.onSelect,
     this.householdEmoji = const {},
+    this.avatarBuilder,
     super.key,
   });
 
@@ -125,6 +128,11 @@ class QuarkChannelList extends StatelessWidget {
   /// The household's own emoji by name (#5366), each with its picture, drawn in
   /// each channel's preview.
   final Map<String, ImageProvider> householdEmoji;
+
+  /// Builds the picture of someone in a channel's voice room from their id at
+  /// a diameter; null draws their initials.
+  final Widget Function(BuildContext context, String id, double size)?
+  avatarBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -219,6 +227,7 @@ class QuarkChannelList extends StatelessWidget {
               isSelected: channel.id == selectedChannelId,
               onSelect: onSelect,
               householdEmoji: householdEmoji,
+              avatarBuilder: avatarBuilder,
             ),
           for (final area in areas) ..._buildAreaSection(area),
           for (final (headingKey, heading, items) in trailingSections)
@@ -230,6 +239,7 @@ class QuarkChannelList extends StatelessWidget {
                   isSelected: channel.id == selectedChannelId,
                   onSelect: onSelect,
                   householdEmoji: householdEmoji,
+                  avatarBuilder: avatarBuilder,
                 ),
             ],
         ],
@@ -265,6 +275,7 @@ class QuarkChannelList extends StatelessWidget {
             isSelected: channel.id == selectedChannelId,
             onSelect: onSelect,
             householdEmoji: householdEmoji,
+            avatarBuilder: avatarBuilder,
           ),
     ];
   }

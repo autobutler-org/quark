@@ -16,14 +16,18 @@ void main() {
   Future<void> pumpHeader(
     WidgetTester tester,
     Size size,
-    ChatChannelHeader header,
-  ) async {
+    ChatChannelHeader header, {
+    double? width,
+  }) async {
     setViewport(tester, size);
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
         home: Scaffold(
-          body: Padding(padding: const EdgeInsets.all(8), child: header),
+          body: Padding(
+            padding: const EdgeInsets.all(8),
+            child: SizedBox(width: width, child: header),
+          ),
         ),
       ),
     );
@@ -525,4 +529,63 @@ void main() {
       expect(opens, 2);
     },
   );
+
+  // #5939: the voice room's people and button share the bar with everything
+  // else, down to a small phone.
+  for (final (window, width) in const [
+    (320.0, 304.0),
+    (360.0, 344.0),
+    // A pane beside the channel list, where the button keeps its words.
+    (1280.0, 440.0),
+    (1280.0, 540.0),
+    (1280.0, 640.0),
+    (1280.0, 1264.0),
+  ]) {
+    testWidgets('fits the voice room at $width of $window', (tester) async {
+      var opened = 0;
+      await pumpHeader(
+        tester,
+        Size(window, 640),
+        width: width,
+        ChatChannelHeader(
+          name: 'a channel with quite a long name',
+          topic: 'Mockups and reviews',
+          memberCount: 12,
+          onPins: () {},
+          onResources: () {},
+          onNotices: () {},
+          onBranches: () {},
+          onSearch: () {},
+          onMembers: () {},
+          roomButton: QuarkRoomButton(
+            state: ChatRoomButtonState.join,
+            onJoin: () {},
+            onLeave: () {},
+          ),
+          roomPeople: const [
+            ChatRoomPersonItem(id: '1', name: 'Ada'),
+            ChatRoomPersonItem(id: '2', name: 'Bob'),
+            ChatRoomPersonItem(id: '3', name: 'Cy'),
+            ChatRoomPersonItem(id: '4', name: 'Di'),
+          ],
+          onRoomPeople: () => opened++,
+        ),
+      );
+
+      expect(key('room_button'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final inBar = width >= ChatChannelHeader.roomPeopleWidth;
+      expect(
+        key('chat_channel_room_people'),
+        inBar ? findsOneWidget : findsNothing,
+      );
+      if (!inBar) {
+        await openMenu(tester);
+        expect(find.text('In voice (4)'), findsOneWidget);
+      }
+      await tester.tap(key('chat_channel_room_people'));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+    });
+  }
 }

@@ -8,6 +8,7 @@ import '../../theme/quark_tokens.dart';
 import '../chat_preview_text.dart';
 import '../quark_message_list/chat_message_row.dart';
 import '../quark_presence_badge.dart';
+import '../quark_room_people.dart';
 import 'chat_unread_pill.dart';
 
 /// One channel in a `QuarkChannelList`: its name after a `#`, or after a
@@ -24,13 +25,15 @@ import 'chat_unread_pill.dart';
 /// A channel with a [ChatChannelItem.preview] shows it under the name, on
 /// one line, in place of what the account may do there (#4675). One with a
 /// [ChatChannelItem.lastActivity] shows when, as [activityLabel] words it,
-/// at the end of the row above its pills.
+/// at the end of the row above its pills. One with [ChatChannelItem.roomPeople]
+/// shows them under all that, as a [QuarkRoomPeople] (#5939).
 ///
 /// A part of `QuarkChannelList`, tested through it. Keys: `channel_tile_<id>`
 /// on the row, `channel_unread_<id>` on its unread count,
 /// `channel_mention_<id>` on its unread mentions, `channel_online_<id>`
 /// on a direct message's online badge, `channel_preview_<id>` on its
-/// newest message's text and `channel_time_<id>` on when it was posted.
+/// newest message's text, `channel_time_<id>` on when it was posted and
+/// `channel_room_<id>` on who is in its voice room.
 class ChatChannelTile extends StatelessWidget {
   /// Creates the tile for [channel].
   const ChatChannelTile({
@@ -38,6 +41,7 @@ class ChatChannelTile extends StatelessWidget {
     this.isSelected = false,
     this.onSelect,
     this.householdEmoji = const {},
+    this.avatarBuilder,
     super.key,
   });
 
@@ -53,6 +57,11 @@ class ChatChannelTile extends StatelessWidget {
   /// The household's own emoji by name (#5366), each with its picture, drawn in
   /// the preview.
   final Map<String, ImageProvider> householdEmoji;
+
+  /// Builds the picture of someone in the voice room from their id at a
+  /// diameter; null draws their initials.
+  final Widget Function(BuildContext context, String id, double size)?
+  avatarBuilder;
 
   /// When [at] was, as the row's end says it on [now]'s day: `HH:mm` the
   /// same day, `Yesterday`, the weekday within a week, `Dec 3` within the
@@ -107,6 +116,21 @@ class ChatChannelTile extends StatelessWidget {
       channel.isDirect ? QuarkIcons.person_outline : QuarkIcons.tag,
       size: 18,
     );
+    final Widget? line = preview != null
+        ? ChatPreviewText(
+            preview,
+            key: ValueKey('channel_preview_${channel.id}'),
+            householdEmoji: householdEmoji,
+            style: muted,
+          )
+        : permissions == null
+        ? null
+        : Text(
+            ChatPermissionPreset.labelOf(permissions),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
+          );
     return ListTile(
       key: ValueKey('channel_tile_${channel.id}'),
       dense: true,
@@ -132,20 +156,21 @@ class ChatChannelTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: hasUnread ? const TextStyle(fontWeight: FontWeight.w700) : null,
       ),
-      subtitle: preview != null
-          ? ChatPreviewText(
-              preview,
-              key: ValueKey('channel_preview_${channel.id}'),
-              householdEmoji: householdEmoji,
-              style: muted,
-            )
-          : permissions == null
-          ? null
-          : Text(
-              ChatPermissionPreset.labelOf(permissions),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: muted,
+      subtitle: channel.roomPeople.isEmpty
+          ? line
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              spacing: tokens.spacingXs,
+              children: [
+                ?line,
+                QuarkRoomPeople(
+                  key: ValueKey('channel_room_${channel.id}'),
+                  people: channel.roomPeople,
+                  size: 20,
+                  avatarBuilder: avatarBuilder,
+                ),
+              ],
             ),
       trailing: trailing.isEmpty && lastActivity == null
           ? null

@@ -1,0 +1,943 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/chat_channel_keys_controller.dart';
+import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/controllers/chat_nicknames_controller.dart';
+import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_keys.dart';
+import 'package:quark/models/chat_nicknames.dart';
+import 'package:quark/models/chat_room.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/chat_channels_service.dart';
+import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_identity_trust_store.dart';
+import 'package:quark/services/chat_key_service.dart';
+import 'package:quark/services/chat_room_keys.dart';
+import 'package:quark/services/chat_room_media.dart';
+import 'package:quark/services/chat_room_service.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark/utils/voice_rooms.dart';
+import 'package:quark_widgets/quark_widgets.dart' show ChatRoomPersonItem;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Joins the voice room of [channelId] as [joinId].
+typedef ChatRoomJoin =
+    Future<ChatRoomEntry> Function(
+      int channelId, {
+      required Uint8List joinId,
+      required Uint8List announcement,
+      required bool rejoin,
+    });
+
+/// Where this device is with a voice room.
+enum ChatRoomPhase {
+  /// In none.
+  out,
+
+  /// Joining one the user picked.
+  joining,
+
+  /// In one, hearing it.
+  inside,
+
+  /// Getting back into one whose connection dropped.
+  reconnecting,
+}
+
+/// Someone in the room this device is in.
+@immutable
+class ChatRoomPerson {
+  /// [userId], as this app hears them.
+  const ChatRoomPerson({
+    required this.userId,
+    this.isTalking = false,
+    this.isUnheard = false,
+  });
+
+  /// The account.
+  final int userId;
+
+  /// Whether their sound, decrypted here, is above a whisper.
+  final bool isTalking;
+
+  /// Whether this app can't play them: their announcement didn't open or isn't
+  /// theirs, or what arrives doesn't decrypt.
+  final bool isUnheard;
+}
+
+/// Voice rooms for the whole app (#5939): who is in each, and the one this
+/// device is in.
+///
+/// [instance] is the app's, so a room goes on when its channel, or Chat, is
+/// left. [rooms] follows `chat_room_changed`, and is read again at the start
+/// and after every reconnect, since events have no replay.
+///
+/// One room at a time: [join] leaves any other. When the connection drops, the
+/// app joins again by itself under a new `joinId`, after a short random wait,
+/// for up to [VoiceRoomConfig.rejoinFor]. It does the same after
+/// [VoiceRoomConfig.renewAfter], since a `joinId` must not outlive its
+/// announcement. A room is left on [leave], sign-out, another Quark, and chat
+/// locking.
+///
+/// Someone is heard only once `ChatRoomKeys.check` passed their announcement.
+/// Anyone else stays listed, marked [ChatRoomPerson.isUnheard].
+///
+/// What the user should be told, such as why a room was left, comes out of
+/// [notices].
+///
+/// With [enabled] false, [rooms] stays empty, [join] does nothing, and the
+/// Quark is never asked.
+class ChatRoomController extends ChangeNotifier with SafeNotifier {
+  /// Creates a controller on the app's services unless overridden.
+  ChatRoomController({
+    this.enabled = voiceRoomsEnabled,
+    ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)?
+    newMedia,
+    Future<List<ChatRoom>> Function()? fetchRooms,
+    Future<List<ChatRoomMember>> Function(int channelId)? fetchMembers,
+    ChatRoomJoin? joinRoom,
+    Future<void> Function(int channelId, Uint8List joinId)? leaveRoom,
+    Future<ChatPublicKeys?> Function(int userId)? fetchPublicKeys,
+    Future<List<ChatMember>> Function(int channelId)? listMembers,
+    ChatNicknames Function()? nicknames,
+    ChatChannelKeysController? channelKeys,
+    ChatIdentityTrustStore? trustStore,
+    ChatIdentity? Function()? identity,
+    ChatCrypto? Function()? crypto,
+    int? Function()? userId,
+    (String?, String?) Function()? account,
+    Listenable? accountChanges,
+    Uri Function(String path)? resolveUrl,
+    DateTime Function()? now,
+    Random? random,
+  }) : _newMedia = newMedia ?? ChatRoomMedia.new,
+       _fetchRooms = fetchRooms ?? ChatRoomService.fetchRooms,
+       _fetchMembers = fetchMembers ?? ChatRoomService.fetchMembers,
+       _joinRoom = joinRoom ?? ChatRoomService.join,
+       _leaveRoom = leaveRoom ?? ChatRoomService.leave,
+       _listMembers = listMembers ?? ChatChannelsService.listMembers,
+       _nicknames =
+           nicknames ?? (() => ChatNicknamesController.instance.nicknames),
+       _givenChannelKeys = channelKeys,
+       _givenTrustStore = trustStore,
+       _fetchPublicKeys = fetchPublicKeys ?? ChatKeyService.fetchForUser,
+       _identity = identity ?? (() => ChatKeysController.instance.identity),
+       _crypto = crypto ?? (() => ChatKeysController.instance.crypto),
+       _userId = userId ?? (() => AppSettings.instance.userId.value),
+       _account =
+           account ??
+           (() => (
+             AppSettings.instance.activeHost,
+             AppSettings.instance.sessionToken,
+           )),
+       _givenAccountChanges = accountChanges,
+       _resolveUrl = resolveUrl ?? ((path) => apiBaseUri.resolve(path)),
+       _now = now ?? DateTime.now,
+       _random = random ?? Random();
+
+  /// The app's rooms.
+  static final instance = ChatRoomController();
+
+  static const _mutedKey = 'chat_room_muted';
+
+  /// Whether this build has voice rooms at all.
+  final bool enabled;
+
+  final ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)
+  _newMedia;
+  final Future<List<ChatRoom>> Function() _fetchRooms;
+  final Future<List<ChatRoomMember>> Function(int channelId) _fetchMembers;
+  final ChatRoomJoin _joinRoom;
+  final Future<void> Function(int channelId, Uint8List joinId) _leaveRoom;
+  final Future<ChatPublicKeys?> Function(int userId) _fetchPublicKeys;
+  final Future<List<ChatMember>> Function(int channelId) _listMembers;
+  final ChatNicknames Function() _nicknames;
+  final ChatChannelKeysController? _givenChannelKeys;
+  final ChatIdentityTrustStore? _givenTrustStore;
+  final ChatIdentity? Function() _identity;
+  final ChatCrypto? Function() _crypto;
+  final int? Function() _userId;
+  final (String?, String?) Function() _account;
+  final Listenable? _givenAccountChanges;
+  final Uri Function(String path) _resolveUrl;
+  final DateTime Function() _now;
+  final Random _random;
+
+  late final ChatChannelKeysController _channelKeys =
+      _givenChannelKeys ?? ChatChannelKeysController.instance;
+  late final ChatIdentityTrustStore _trustStore =
+      _givenTrustStore ?? ChatIdentityTrustStore.instance;
+  late final ChatRoomKeys _keys = ChatRoomKeys(
+    channelKeys: _channelKeys,
+    trustStore: _trustStore,
+    fetchPublicKeys: _fetchPublicKeys,
+  );
+  late final Listenable _accountChanges =
+      _givenAccountChanges ??
+      Listenable.merge([
+        AppSettings.instance.sessionTokenNotifier,
+        AppSettings.instance.activeHostNotifier,
+        ChatKeysController.instance,
+      ]);
+
+  bool _started = false;
+  (String?, String?)? _signedIn;
+  StreamSubscription<FileEvent>? _events;
+  StreamSubscription<void>? _reconnects;
+
+  final Map<int, List<int>> _rooms = {};
+  int _roomReads = 0;
+
+  /// The accounts seen in a room, and the channels being asked who they are.
+  final Map<int, ChatMemberUser> _accounts = {};
+  final Set<int> _naming = {};
+
+  _Stay? _stay;
+  bool _muted = false;
+  final _notices = StreamController<String>.broadcast();
+
+  /// What the user should be told, ready to show.
+  Stream<String> get notices => _notices.stream;
+
+  /// The accounts in each channel's room, for the rooms with someone in them.
+  Map<int, List<int>> get rooms => Map.unmodifiable(_rooms);
+
+  /// The accounts in [channelId]'s room, in the order they joined.
+  List<int> peopleIn(int channelId) =>
+      List.unmodifiable(_rooms[channelId] ?? const <int>[]);
+
+  /// Whether [channelId]'s room has no place left.
+  bool isFull(int channelId) =>
+      peopleIn(channelId).length >= VoiceRoomConfig.maxPeople;
+
+  /// Where this device is with a room.
+  ChatRoomPhase get phase => _stay?.phase ?? ChatRoomPhase.out;
+
+  /// The channel whose room this device is in, or on its way into. Null when
+  /// it is in none.
+  int? get channelId => _stay?.channelId;
+
+  /// What the room is called, as given to [join].
+  String get title => _stay?.title ?? '';
+
+  /// Whether this account may talk in the room, rather than only listen.
+  bool get canTalk => _stay?.canTalk ?? false;
+
+  /// Whether nothing this device's microphone hears is sent. While
+  /// reconnecting, whether that will be so once back inside.
+  bool get isMuted => switch (_stay) {
+    null => true,
+    final stay when stay.phase == ChatRoomPhase.reconnecting =>
+      !stay.wantsMicrophone,
+    final stay => !stay.microphoneOn,
+  };
+
+  /// Everyone in the room this device is in, once [phase] is
+  /// [ChatRoomPhase.inside].
+  List<ChatRoomPerson> get people {
+    final stay = _stay;
+    if (stay == null) return const [];
+    return [
+      for (final m in stay.members)
+        ChatRoomPerson(
+          userId: m.userId,
+          isTalking:
+              stay.talking.contains(m.identity) &&
+              (m.identity != stay.identity || !isMuted),
+          isUnheard:
+              stay.refused.contains(m.identity) ||
+              stay.unreadable.contains(m.identity),
+        ),
+    ];
+  }
+
+  /// What [userId] is called in chat, or `Someone` until their channel's
+  /// members have loaded.
+  String nameOf(int userId) => switch (_accounts[userId]) {
+    null => 'Someone',
+    final account => _nicknames().nameOf(account),
+  };
+
+  /// The version of [userId]'s picture, for `UserAvatar`.
+  int? avatarVersionOf(int userId) => _accounts[userId]?.avatarUpdatedAt;
+
+  /// Who is in [channelId]'s room, for the chat widgets. Who is talking, and
+  /// who can't be heard, is known only in the room this device is in.
+  List<ChatRoomPersonItem> personItems(int channelId) {
+    final heard = {
+      if (channelId == this.channelId)
+        for (final p in people) p.userId: p,
+    };
+    return [
+      for (final id in _rooms[channelId] ?? const <int>[])
+        ChatRoomPersonItem(
+          id: '$id',
+          name: nameOf(id),
+          isTalking: heard[id]?.isTalking ?? false,
+          unplayableReason: heard[id]?.isUnheard ?? false
+              ? Errors.voiceRoomUnheard
+              : null,
+        ),
+    ];
+  }
+
+  /// The names of everyone talking in the room this device is in.
+  List<String> get talkingNames => [
+    for (final p in people)
+      if (p.isTalking) nameOf(p.userId),
+  ];
+
+  /// Learns the accounts in [channelId]'s room this device has no name for.
+  Future<void> _learnNames(int channelId) async {
+    if (peopleIn(channelId).every(_accounts.containsKey)) return;
+    if (!_naming.add(channelId)) return;
+    final account = _signedIn;
+    try {
+      final members = await _listMembers(channelId);
+      if (isDisposed || account != _signedIn) return;
+      for (final member in members) {
+        for (final user in member.accounts) {
+          _accounts[user.id] = user;
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] names in $channelId: $e');
+    } finally {
+      _naming.remove(channelId);
+    }
+  }
+
+  /// Follows the Quark's events and the account. Call once at startup; the
+  /// arguments are for tests. Does nothing unless [enabled].
+  void start({Stream<FileEvent>? events, Stream<void>? reconnects}) {
+    if (!enabled || _started) return;
+    _started = true;
+    _signedIn = _account();
+    _events = (events ?? EventsService.instance.events).listen(_onEvent);
+    _reconnects = (reconnects ?? EventsService.instance.reconnects).listen(
+      (_) => _readAll(),
+    );
+    _accountChanges.addListener(_onAccountChanged);
+    _channelKeys.addListener(_onKeysChanged);
+    _trustStore.addListener(_onTrustChanged);
+    unawaited(_loadMuted());
+    _readAll();
+  }
+
+  Future<void> _loadMuted() async {
+    final prefs = await SharedPreferences.getInstance();
+    _muted = prefs.getBool(_mutedKey) ?? false;
+  }
+
+  /// Joins [channel]'s room, called [title] in the room bar, leaving any
+  /// other. A refusal leaves this device in no room and is explained in
+  /// [notices].
+  Future<void> join(ChatChannel channel, {required String title}) async {
+    if (!enabled || channel.anonymous || !channel.canRead) return;
+    if (_stay?.channelId == channel.id) return;
+    unawaited(leave());
+    final stay = _stay = _Stay(channel.id, title);
+    notifyListeners();
+    try {
+      await _loadMuted();
+      await _enter(stay, rejoin: false);
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] join ${channel.id}: $e');
+      _end(stay, notice: Errors.voiceRoomJoin(e));
+    }
+  }
+
+  /// Leaves the room this device is in, if any.
+  Future<void> leave() async {
+    final stay = _stay;
+    if (stay == null) return;
+    _end(stay);
+    await _tellLeft(stay.channelId, stay.joinId);
+  }
+
+  Future<void> _tellLeft(int channelId, Uint8List? joinId) async {
+    if (joinId == null) return;
+    try {
+      await _leaveRoom(channelId, joinId);
+    } catch (e) {
+      // The Quark notices the closed connection by itself.
+      debugPrint('[chat_room_controller.dart] leave $channelId: $e');
+    }
+  }
+
+  /// Mutes the microphone or turns it on, and remembers it on this device for
+  /// the next room. Turning it on asks for the microphone if this room hasn't
+  /// used it yet.
+  Future<void> setMuted(bool muted) async {
+    final stay = _stay;
+    if (stay == null || !stay.canTalk) return;
+    _muted = muted;
+    unawaited(
+      SharedPreferences.getInstance().then((p) => p.setBool(_mutedKey, muted)),
+    );
+    stay.wantsMicrophone = !muted;
+    await _applyMicrophone(stay);
+  }
+
+  bool _isCurrent(_Stay stay) => identical(stay, _stay) && !isDisposed;
+
+  /// Forgets [stay] and closes its sound, telling the user [notice].
+  void _end(_Stay stay, {String? notice}) {
+    if (!_isCurrent(stay)) return;
+    _stay = null;
+    stay.dropMedia();
+    stay.giveUp?.cancel();
+    if (notice != null) _notices.add(notice);
+    notifyListeners();
+  }
+
+  /// Gets [stay] into its room under a new `joinId`.
+  Future<void> _enter(_Stay stay, {required bool rejoin}) async {
+    final channelId = stay.channelId;
+    if (await _channelKeys.ensureKeys(channelId)) {
+      throw const MessageException(Errors.voiceRoomWaitingForKey);
+    }
+    if (!_isCurrent(stay)) return;
+    final crypto = _crypto();
+    final me = _userId();
+    if (crypto == null || me == null) throw StateError('chat is locked');
+    final joinId = stay.joinId = crypto.newJoinId();
+    stay.joinIds.add(ChatRoomMember.identityOf(me, joinId));
+    final version = _channelKeys.currentVersion(channelId);
+    final entry = await _announce(stay, version, rejoin: rejoin);
+    if (!_isCurrent(stay)) return _tellLeft(channelId, joinId);
+
+    late final ChatRoomMedia media;
+    media = _newMedia((event) {
+      if (_isCurrent(stay) && identical(stay.media, media)) {
+        _onMediaEvent(stay, event);
+      }
+    });
+    stay
+      ..media = media
+      ..identity = ChatRoomMember.identityOf(me, joinId)
+      ..sendingUnder = version
+      ..members = const []
+      ..refused = const {}
+      ..checked.clear();
+    try {
+      await media.connect(
+        url: _resolveUrl(entry.url),
+        token: entry.token,
+        identity: stay.identity,
+        keys: _keys.ringFor(
+          crypto,
+          channelId: channelId,
+          userId: me,
+          joinId: joinId,
+        ),
+        keyIndex: ChatCrypto.roomKeyIndex(version),
+      );
+    } catch (_) {
+      if (identical(stay.media, media)) stay.dropMedia();
+      unawaited(_tellLeft(channelId, joinId));
+      rethrow;
+    }
+    // Left, or dropped again, while connecting.
+    if (!_isCurrent(stay) || !identical(stay.media, media)) return;
+    stay
+      ..phase = ChatRoomPhase.inside
+      ..canTalk = entry.canTalk
+      ..wantsMicrophone =
+          entry.canTalk && (rejoin ? stay.wantsMicrophone : !_muted)
+      ..giveUp?.cancel()
+      ..renew?.cancel()
+      ..renew = Timer(VoiceRoomConfig.renewAfter, () => _rejoin(stay));
+    await _setMembers(stay, entry.members);
+    notifyListeners();
+    // A key that changed on the way in.
+    _followKey(stay);
+    await _applyMicrophone(stay);
+  }
+
+  /// Tells the room this device is in it as `stay.joinId`, under [version] of
+  /// the channel's key.
+  Future<ChatRoomEntry> _announce(
+    _Stay stay,
+    int version, {
+    required bool rejoin,
+  }) {
+    final crypto = _crypto();
+    final identity = _identity();
+    final me = _userId();
+    final key = _channelKeys.keyFor(stay.channelId, version);
+    if (crypto == null || identity == null || me == null || key == null) {
+      throw StateError('chat is locked');
+    }
+    return _joinRoom(
+      stay.channelId,
+      joinId: stay.joinId!,
+      announcement: crypto.sealRoomJoin(
+        identity,
+        key,
+        channelId: stay.channelId,
+        keyVersion: version,
+        userId: me,
+        joinId: stay.joinId!,
+        joinedAt: _now(),
+      ),
+      rejoin: rejoin,
+    );
+  }
+
+  void _onMediaEvent(_Stay stay, ChatRoomMediaEvent event) {
+    switch (event) {
+      case ChatRoomMediaDropped():
+        unawaited(_rejoin(stay));
+      case ChatRoomMediaRemoved():
+        unawaited(_onRemoved(stay));
+      case ChatRoomMediaTalkingAllowed(:final allowed):
+        if (allowed == stay.canTalk) return;
+        stay
+          ..canTalk = allowed
+          // Getting it back leaves you muted: nobody is heard by surprise.
+          ..wantsMicrophone = false;
+        unawaited(_applyMicrophone(stay));
+        notifyListeners();
+      case ChatRoomMediaHeard(:final talking, :final unreadable):
+        if (setEquals(talking, stay.talking) &&
+            setEquals(unreadable, stay.unreadable)) {
+          return;
+        }
+        stay
+          ..talking = talking
+          ..unreadable = unreadable;
+        notifyListeners();
+    }
+  }
+
+  /// Makes the microphone match what [stay] wants, one change at a time.
+  Future<void> _applyMicrophone(_Stay stay) async {
+    if (stay.applyingMicrophone) return;
+    stay.applyingMicrophone = true;
+    try {
+      while (_isCurrent(stay) &&
+          stay.phase == ChatRoomPhase.inside &&
+          (stay.wantsMicrophone != stay.microphoneOn ||
+              stay.microphoneOpen && !stay.canTalk)) {
+        final media = stay.media!;
+        if (!stay.canTalk) {
+          stay
+            ..microphoneOn = false
+            ..microphoneOpen = false;
+          notifyListeners();
+          await media.closeMicrophone();
+          continue;
+        }
+        if (stay.wantsMicrophone && !stay.microphoneOpen) {
+          try {
+            await media.openMicrophone();
+          } catch (e) {
+            debugPrint('[chat_room_controller.dart] microphone: $e');
+            if (!_isCurrent(stay) || !identical(media, stay.media)) continue;
+            stay.wantsMicrophone = false;
+            _notices.add(
+              e is ChatRoomMicrophoneDenied
+                  ? Errors.voiceRoomMicrophoneDenied
+                  : Errors.voiceRoomMicrophoneFailed,
+            );
+            continue;
+          }
+          if (!identical(media, stay.media)) continue;
+          stay.microphoneOpen = true;
+          // Muted, or stopped from talking, while it opened.
+          continue;
+        }
+        media.setMicrophoneOn(stay.wantsMicrophone);
+        stay.microphoneOn = stay.wantsMicrophone;
+        notifyListeners();
+      }
+    } finally {
+      stay.applyingMicrophone = false;
+    }
+  }
+
+  /// Gets back into [stay]'s room: after a drop, or to use a new `joinId`.
+  Future<void> _rejoin(_Stay stay) async {
+    if (!_isCurrent(stay) || stay.phase != ChatRoomPhase.inside) return;
+    final run = ++stay.rejoins;
+    stay
+      ..phase = ChatRoomPhase.reconnecting
+      ..dropMedia();
+    Object? failure;
+    stay.giveUp = Timer(
+      VoiceRoomConfig.rejoinFor,
+      () => _end(stay, notice: Errors.voiceRoomLost(failure)),
+    );
+    notifyListeners();
+    // Dropping again right after getting back starts a run of its own.
+    while (_isCurrent(stay) && run == stay.rejoins) {
+      final least = VoiceRoomConfig.minRejoinWait;
+      final spread = VoiceRoomConfig.maxRejoinWait - least;
+      await Future<void>.delayed(least + spread * _random.nextDouble());
+      if (!_isCurrent(stay)) return;
+      try {
+        if (await _isElsewhere(stay)) {
+          return _end(stay, notice: Errors.voiceRoomJoinedElsewhere);
+        }
+        if (!_isCurrent(stay)) return;
+        await _enter(stay, rejoin: true);
+        if (stay.phase == ChatRoomPhase.inside) return;
+      } on ApiException catch (e) {
+        if (e.statusCode == 404) {
+          return _end(stay, notice: Errors.voiceRoomRemoved);
+        }
+        failure = e;
+      } catch (e) {
+        debugPrint('[chat_room_controller.dart] rejoin ${stay.channelId}: $e');
+        failure = e;
+      }
+    }
+  }
+
+  /// Whether this account is in a room under a stay that isn't [stay]'s: it
+  /// joined from another device, which this one must not push out again.
+  Future<bool> _isElsewhere(_Stay stay) async {
+    final me = _userId();
+    for (final room in await _fetchRooms()) {
+      if (!room.userIds.contains(me)) continue;
+      if (room.channelId != stay.channelId) return true;
+      final members = await _fetchMembers(stay.channelId);
+      return members.any(
+        (m) => m.userId == me && !stay.joinIds.contains(m.identity),
+      );
+    }
+    return false;
+  }
+
+  Future<void> _onRemoved(_Stay stay) async {
+    var elsewhere = false;
+    stay
+      ..phase = ChatRoomPhase.reconnecting
+      ..dropMedia();
+    notifyListeners();
+    try {
+      elsewhere = await _isElsewhere(stay);
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] removed: $e');
+    }
+    _end(
+      stay,
+      notice: elsewhere
+          ? Errors.voiceRoomJoinedElsewhere
+          : Errors.voiceRoomRemoved,
+    );
+  }
+
+  /// Takes [members] as who is in [stay]'s room, and lets this device hear
+  /// each one whose announcement checks out.
+  Future<void> _setMembers(_Stay stay, List<ChatRoomMember> members) async {
+    final media = stay.media;
+    final crypto = _crypto();
+    if (media == null || crypto == null) return;
+    final run = ++stay.memberRuns;
+    bool isLatest() =>
+        _isCurrent(stay) &&
+        identical(media, stay.media) &&
+        run == stay.memberRuns;
+
+    final here = {for (final m in members) m.identity};
+    for (final gone in stay.checked.keys.toSet().difference(here)) {
+      stay.checked.remove(gone);
+      await media.removeKeys(gone);
+    }
+    final refused = <String>{};
+    var tryAgain = false;
+    for (final member in members) {
+      if (!isLatest()) return;
+      final id = member.identity;
+      if (id == stay.identity) continue;
+      if (!listEquals(stay.checked[id], member.announcement)) {
+        try {
+          await _keys.check(
+            crypto,
+            member,
+            channelId: stay.channelId,
+            now: _now(),
+          );
+        } catch (e) {
+          debugPrint(
+            '[chat_room_controller.dart] not playing ${member.userId}: $e',
+          );
+          if (!isLatest()) return;
+          refused.add(id);
+          tryAgain |= e is! RoomJoinException;
+          if (stay.checked.remove(id) != null) await media.removeKeys(id);
+          continue;
+        }
+        if (!isLatest()) return;
+      }
+      stay.checked[id] = member.announcement;
+      await media.setKeys(
+        id,
+        _keys.ringFor(
+          crypto,
+          channelId: stay.channelId,
+          userId: member.userId,
+          joinId: member.joinId,
+        ),
+      );
+    }
+    if (!isLatest()) return;
+    stay
+      ..members = members
+      ..refused = refused
+      ..pins = _pinsOf(members)
+      ..recheck?.cancel()
+      ..recheck = tryAgain
+          ? Timer(VoiceRoomConfig.maxRejoinWait, () => _readMembers(stay))
+          : null;
+    notifyListeners();
+  }
+
+  Map<int, Uint8List?> _pinsOf(List<ChatRoomMember> members) => {
+    for (final m in members)
+      m.userId: _trustStore.pinFor(m.userId)?.signPublicKey,
+  };
+
+  Future<void> _readMembers(_Stay stay) async {
+    if (stay.phase != ChatRoomPhase.inside) return;
+    try {
+      final members = await _fetchMembers(stay.channelId);
+      if (_isCurrent(stay)) await _setMembers(stay, members);
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] members: $e');
+    }
+  }
+
+  void _onEvent(FileEvent event) {
+    if (event.kind != 'chat_room_changed') return;
+    final data = event.data;
+    if (data is! Map<String, dynamic>) return;
+    final room = ChatRoom.fromJson(data);
+    // A list on its way was read before this.
+    _roomReads++;
+    if (room.userIds.isEmpty) {
+      _rooms.remove(room.channelId);
+    } else {
+      _rooms[room.channelId] = room.userIds;
+      unawaited(_learnNames(room.channelId));
+    }
+    notifyListeners();
+    final stay = _stay;
+    if (stay?.channelId == room.channelId) unawaited(_readMembers(stay!));
+  }
+
+  void _readAll() {
+    unawaited(_readRooms());
+    if (_stay case final stay?) unawaited(_readMembers(stay));
+  }
+
+  Future<void> _readRooms() async {
+    if (_account().$2 == null) return;
+    // An event that arrives while the list is on its way makes the list old,
+    // so it is read again.
+    for (var tries = 0; tries < 3; tries++) {
+      final read = ++_roomReads;
+      final List<ChatRoom> rooms;
+      try {
+        rooms = await _fetchRooms();
+      } catch (e) {
+        debugPrint('[chat_room_controller.dart] rooms: $e');
+        return;
+      }
+      if (isDisposed) return;
+      if (read != _roomReads) continue;
+      _rooms
+        ..clear()
+        ..addEntries([for (final r in rooms) MapEntry(r.channelId, r.userIds)]);
+      notifyListeners();
+      _rooms.keys.forEach(_learnNames);
+      return;
+    }
+  }
+
+  void _onAccountChanged() {
+    final account = _account();
+    final stay = _stay;
+    final changed = account != _signedIn;
+    if (stay != null && (changed || _identity() == null)) {
+      _end(stay);
+      // The request would go to the wrong account or Quark after a change.
+      if (!changed) unawaited(_tellLeft(stay.channelId, stay.joinId));
+    }
+    if (!changed) return;
+    _signedIn = account;
+    _roomReads++;
+    _rooms.clear();
+    _accounts.clear();
+    notifyListeners();
+    unawaited(_readRooms());
+  }
+
+  /// Someone's pinned key moved, so what was checked against the old one is
+  /// checked again.
+  void _onTrustChanged() {
+    final stay = _stay;
+    if (stay == null || stay.phase != ChatRoomPhase.inside) return;
+    final pins = _pinsOf(stay.members);
+    if (mapEquals(
+      pins.map((id, key) => MapEntry(id, key?.join(','))),
+      stay.pins.map((id, key) => MapEntry(id, key?.join(','))),
+    )) {
+      return;
+    }
+    stay
+      ..pins = pins
+      ..checked.clear();
+    unawaited(_setMembers(stay, stay.members));
+  }
+
+  void _onKeysChanged() {
+    final stay = _stay;
+    if (stay == null || stay.phase != ChatRoomPhase.inside) return;
+    // An older version that arrives late may open someone's announcement.
+    if (stay.refused.isNotEmpty) unawaited(_setMembers(stay, stay.members));
+    _followKey(stay);
+  }
+
+  /// Moves to the channel's newest key once this account holds it.
+  void _followKey(_Stay stay) {
+    final crypto = _crypto();
+    final me = _userId();
+    if (!_isCurrent(stay) ||
+        stay.phase != ChatRoomPhase.inside ||
+        crypto == null ||
+        me == null) {
+      return;
+    }
+    final version = _channelKeys.currentVersion(stay.channelId);
+    if (version <= stay.sendingUnder ||
+        _channelKeys.keyFor(stay.channelId, version) == null) {
+      return;
+    }
+    stay.sendingUnder = version;
+    unawaited(_moveTo(stay, version, crypto, me));
+  }
+
+  Future<void> _moveTo(
+    _Stay stay,
+    int version,
+    ChatCrypto crypto,
+    int me,
+  ) async {
+    final media = stay.media!;
+    try {
+      await media.sendUnder(
+        _keys.ringFor(
+          crypto,
+          channelId: stay.channelId,
+          userId: me,
+          joinId: stay.joinId!,
+        ),
+        ChatCrypto.roomKeyIndex(version),
+      );
+    } catch (e) {
+      // Still sending under the old key, which someone removed may hold.
+      debugPrint('[chat_room_controller.dart] new key: $e');
+      if (_isCurrent(stay)) unawaited(_rejoin(stay));
+      return;
+    }
+    // Everyone's new keys, and anyone whose announcement this version opens.
+    if (_isCurrent(stay)) await _setMembers(stay, stay.members);
+    // Whoever joins from now on holds only this version, so the announcement
+    // has to move to it too.
+    while (_isCurrent(stay) &&
+        identical(media, stay.media) &&
+        stay.sendingUnder == version) {
+      try {
+        await _announce(stay, version, rejoin: true);
+        return;
+      } catch (e) {
+        debugPrint('[chat_room_controller.dart] announce again: $e');
+        await Future<void>.delayed(VoiceRoomConfig.maxRejoinWait);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_stay case final stay?) {
+      _stay = null;
+      stay.dropMedia();
+      stay.giveUp?.cancel();
+    }
+    if (_started) {
+      _events?.cancel();
+      _reconnects?.cancel();
+      _accountChanges.removeListener(_onAccountChanged);
+      _channelKeys.removeListener(_onKeysChanged);
+      _trustStore.removeListener(_onTrustChanged);
+    }
+    _notices.close();
+    super.dispose();
+  }
+}
+
+/// This device's time in one room, over however many `joinId`s it took.
+class _Stay {
+  _Stay(this.channelId, this.title);
+
+  final int channelId;
+  final String title;
+  ChatRoomPhase phase = ChatRoomPhase.joining;
+
+  /// The current `joinId`, and the identities of every one so far.
+  Uint8List? joinId;
+  final Set<String> joinIds = {};
+  String identity = '';
+
+  ChatRoomMedia? media;
+
+  /// The version of the channel's key this device sends under.
+  int sendingUnder = 0;
+
+  List<ChatRoomMember> members = const [];
+
+  /// The announcement that passed for each identity with keys in [media].
+  final Map<String, Uint8List> checked = {};
+
+  /// The identities whose announcement didn't pass.
+  Set<String> refused = const {};
+  Map<int, Uint8List?> pins = const {};
+  int memberRuns = 0;
+  int rejoins = 0;
+
+  Set<String> talking = const {};
+  Set<String> unreadable = const {};
+
+  bool canTalk = false;
+  bool wantsMicrophone = false;
+  bool microphoneOpen = false;
+  bool microphoneOn = false;
+  bool applyingMicrophone = false;
+
+  /// Ends the rejoining, and the current `joinId`.
+  Timer? giveUp;
+  Timer? renew;
+
+  /// Checks again someone whose keys couldn't be fetched.
+  Timer? recheck;
+
+  /// Closes the sound and everything that belonged to it.
+  void dropMedia() {
+    renew?.cancel();
+    recheck?.cancel();
+    unawaited(media?.close());
+    media = null;
+    microphoneOpen = false;
+    microphoneOn = false;
+    talking = const {};
+    unreadable = const {};
+  }
+}

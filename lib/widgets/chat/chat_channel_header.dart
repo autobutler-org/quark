@@ -41,7 +41,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// with [onBranches] a button that lists the side conversations before that
 /// (#4351).
 ///
-/// Keys: `chat_channel_member_count` on the member count;
+/// With [roomButton] set, the channel's voice room is before all of those
+/// (#5939): who is in it, which opens [onRoomPeople], then the button. Below
+/// [roomPeopleWidth] the people are an item of the settings menu instead, and
+/// the resources and notices fold into it below [roomBarWidth].
+///
+/// Keys: `chat_channel_room_people` on who is in the voice room, in the bar or
+/// the menu; `chat_channel_member_count` on the member count;
 /// `chat_channel_branches` on the side conversations button;
 /// `chat_channel_pins` and `chat_channel_pins_badge` on the pinned messages
 /// button; `chat_channel_resources` and `chat_channel_resources_badge` on the
@@ -81,6 +87,10 @@ class ChatChannelHeader extends StatelessWidget {
     this.onAlertLevel,
     this.onDelete,
     this.onLeave,
+    this.roomButton,
+    this.roomPeople = const [],
+    this.roomAvatarBuilder,
+    this.onRoomPeople,
     super.key,
   });
 
@@ -170,16 +180,40 @@ class ChatChannelHeader extends StatelessWidget {
   /// Asks to leave the channel; null leaves it out.
   final VoidCallback? onLeave;
 
+  /// Joins and leaves the channel's voice room; null in a channel without
+  /// one, which shows nothing of it.
+  final Widget? roomButton;
+
+  /// Who is in the voice room.
+  final List<ChatRoomPersonItem> roomPeople;
+
+  /// Builds the picture of someone in [roomPeople] from their id.
+  final Widget Function(BuildContext context, String id, double size)?
+  roomAvatarBuilder;
+
+  /// Lists [roomPeople]; needed whenever [roomButton] is set.
+  final VoidCallback? onRoomPeople;
+
+  /// The narrowest header that shows [roomPeople] in the bar.
+  static const double roomPeopleWidth = 540;
+
+  /// The narrowest header with a [roomButton] that keeps the resources and
+  /// notices in the bar.
+  static const double roomBarWidth = 640;
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 320;
-        final showNoticesInBar = constraints.maxWidth >= 360;
+        final width = constraints.maxWidth;
+        final hasRoom = roomButton != null;
+        final compact = width < (hasRoom ? roomBarWidth : 320);
+        final showNoticesInBar = width >= (hasRoom ? roomBarWidth : 360);
         return _buildRow(
           context,
           compact: compact,
           showNoticesInBar: showNoticesInBar,
+          showPeopleInBar: width >= roomPeopleWidth,
         );
       },
     );
@@ -189,11 +223,22 @@ class ChatChannelHeader extends StatelessWidget {
     BuildContext context, {
     required bool compact,
     required bool showNoticesInBar,
+    required bool showPeopleInBar,
   }) {
     final tokens = QuarkTokens.of(context);
     final count = memberCount ?? 0;
     final subtitle = TextStyle(color: tokens.mutedForeground, fontSize: 12);
+    final hasRoomPeople = roomButton != null && roomPeople.isNotEmpty;
     final routine = [
+      if (hasRoomPeople && !showPeopleInBar)
+        MenuItemButton(
+          key: const ValueKey('chat_channel_room_people'),
+          onPressed: onRoomPeople,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.headphones),
+            label: Text('In voice (${roomPeople.length})'),
+          ),
+        ),
       if (compact)
         if (onResources case final onResources?)
           MenuItemButton(
@@ -399,6 +444,33 @@ class ChatChannelHeader extends StatelessWidget {
             ],
           ),
         ),
+        if (hasRoomPeople && showPeopleInBar)
+          Tooltip(
+            message: 'Who is in voice',
+            excludeFromSemantics: true,
+            child: Semantics(
+              button: true,
+              child: QuarkTappable(
+                key: const ValueKey('chat_channel_room_people'),
+                onTap: onRoomPeople,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: kMinInteractiveDimension,
+                    minWidth: kMinInteractiveDimension,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: QuarkRoomPeople(
+                      people: roomPeople,
+                      avatarBuilder: roomAvatarBuilder,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ?roomButton,
         if (onBranches case final onBranches?)
           QuarkBarIconButton(
             key: const ValueKey('chat_channel_branches'),

@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/video_window_controller.dart';
 import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
+import 'package:quark/widgets/layout/chat_room_bar.dart';
 import 'package:quark/widgets/layout/chat_voice_bar.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -22,6 +24,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// While [voice] is on a chat voice message (#5838) the bar is a
 /// [ChatVoiceBar] instead, until the music plays again. Tapping that calls
 /// [onOpenVoice] with the message.
+///
+/// While this device is in a voice room (#5939) a [ChatRoomBar] sits above
+/// that bar, or alone. Tapping it calls [onOpenRoom] with the channel's id.
 class MusicPlayerBarHost extends StatelessWidget {
   /// Shows [child] with [player]'s bar, or [voice]'s, under it.
   const MusicPlayerBarHost({
@@ -29,6 +34,8 @@ class MusicPlayerBarHost extends StatelessWidget {
     required this.onOpen,
     required this.voice,
     required this.onOpenVoice,
+    required this.rooms,
+    required this.onOpenRoom,
     required this.video,
     required this.child,
     super.key,
@@ -46,6 +53,12 @@ class MusicPlayerBarHost extends StatelessWidget {
   /// Goes to a voice message in its channel.
   final ValueChanged<ChatVoiceTrack> onOpenVoice;
 
+  /// The app's voice rooms.
+  final ChatRoomController rooms;
+
+  /// Goes to the channel of the voice room this device is in.
+  final ValueChanged<int> onOpenRoom;
+
   /// The app's video, whose small window [child] shows (#5840).
   final VideoWindowController video;
 
@@ -54,7 +67,7 @@ class MusicPlayerBarHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([player, voice]),
+    listenable: Listenable.merge([player, voice, rooms]),
     builder: (context, _) {
       final media = MediaQuery.of(context);
       final track = player.track;
@@ -99,7 +112,16 @@ class MusicPlayerBarHost extends StatelessWidget {
               onClose: player.close,
             )
           : null;
-      final visible = bar != null && media.viewInsets.bottom == 0;
+      final roomBar = switch (rooms.phase) {
+        ChatRoomPhase.inside || ChatRoomPhase.reconnecting => ChatRoomBar(
+          key: const ValueKey('chat_room_bar'),
+          rooms: rooms,
+          onOpen: onOpenRoom,
+        ),
+        ChatRoomPhase.out || ChatRoomPhase.joining => null,
+      };
+      final visible =
+          (bar != null || roomBar != null) && media.viewInsets.bottom == 0;
       // The same widgets whether or not the bar shows, so the pages keep
       // their state as it comes and goes.
       return Column(
@@ -125,7 +147,20 @@ class MusicPlayerBarHost extends StatelessWidget {
             Overlay.wrap(
               alwaysSizeToContent: true,
               clipBehavior: Clip.none,
-              child: bar,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (roomBar != null)
+                    MediaQuery.removePadding(
+                      key: const ValueKey('chat_room_bar_slot'),
+                      context: context,
+                      // The bar under it keeps clear of the bottom edge.
+                      removeBottom: bar != null,
+                      child: roomBar,
+                    ),
+                  ?bar,
+                ],
+              ),
             ),
         ],
       );

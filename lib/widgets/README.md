@@ -174,6 +174,13 @@ lib/widgets/
                                 one alert level in the channel's settings menu
     chat_channel_header.dart    the open channel's name and topic, and its
                                 settings menu
+    chat_room_button.dart       the QuarkRoomButton of the open channel's voice
+                                room (#5939), fed from ChatRoomController
+    chat_room_avatar.dart       a UserAvatar for someone in a voice room, named
+                                by ChatRoomController
+    show_chat_room_people_sheet.dart
+                                opens who is in a voice room as a
+                                QuarkRoomPanel fed from ChatRoomController
     chat_channel_not_found.dart a link to a channel the account can't open,
                                 in place of the messages; reads Errors
     chat_branch_pane.dart       the open side conversation (#4348) as a
@@ -433,9 +440,12 @@ lib/widgets/
                                 app; tied to the router's history
     chat_voice_bar.dart         ChatVoiceBar, the same bar fed by
                                 ChatVoicePlayerController
+    chat_room_bar.dart          ChatRoomBar, the QuarkRoomBar of the voice room
+                                this device is in, fed by ChatRoomController
     music_player_bar_host.dart  MusicPlayerBarHost, the MusicMiniPlayer bar
                                 under every page fed by MusicPlayerController,
-                                or ChatVoiceBar during a voice message;
+                                or ChatVoiceBar during a voice message, with
+                                ChatRoomBar above it in a voice room;
                                 wraps the app's navigator once, so it stays
                                 with `main`
     small_video_host.dart       SmallVideoHost, the QuarkFloatingWindow over

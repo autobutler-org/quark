@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image/image.dart' as img;
 import 'package:quark/controllers/chat_admin_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_admin.dart';
@@ -35,6 +36,7 @@ import '../support/fake_chat.dart';
 import '../support/fake_chat_alerts.dart';
 import '../support/fake_chat_emoji.dart';
 import '../support/fake_chat_nicknames.dart';
+import '../support/fake_chat_rooms.dart';
 import '../support/fake_search_index.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -52,6 +54,7 @@ void main() {
     FakeChatAlerts? alerts,
     FakeChatEmoji? emoji,
     ChatAdminController Function()? createAdminController,
+    FakeChatRooms? rooms,
     bool settle = true,
   }) async {
     ChatController.clearSessionDrafts();
@@ -72,6 +75,7 @@ void main() {
             alerts: alerts?.controller,
             emoji: emoji?.controller,
             createAdminController: createAdminController,
+            rooms: rooms,
           ),
         );
     final r = GoRouter(
@@ -3767,6 +3771,55 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  // #5939: voice rooms.
+  const ada = ChatRoomPersonItem(id: '2', name: 'Ada');
+  for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
+    testWidgets('shows a channel\'s voice room and joins it ($label)', (
+      tester,
+    ) async {
+      final rooms = FakeChatRooms();
+      await pumpChat(tester, size, rooms: rooms);
+      expect(find.byType(QuarkRoomPeople), findsNothing);
+
+      rooms.change(
+        () => rooms.inRoom[1] = const [
+          ada,
+          ChatRoomPersonItem(
+            id: '3',
+            name: 'Bob',
+            unplayableReason: Errors.voiceRoomUnheard,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      if (size == wide) {
+        expect(find.byKey(const ValueKey('channel_room_1')), findsOneWidget);
+      } else {
+        await tester.tap(find.byKey(const ValueKey('chat_channel_settings')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('chat_channel_room_people')));
+      await tester.pumpAndSettle();
+      expect(find.text(Errors.voiceRoomUnheard), findsOneWidget);
+      Navigator.of(tester.element(find.byType(QuarkRoomPanel))).pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('room_button')));
+      expect(rooms.calls, ['join 1 #general']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('with voice rooms off, chat shows nothing of them', (
+    tester,
+  ) async {
+    // The app's own controller, as this build has it.
+    await pumpChat(tester, wide);
+    expect(ChatRoomController.instance.enabled, isFalse);
+    expect(find.byKey(const ValueKey('room_button')), findsNothing);
+    expect(find.byType(QuarkRoomPeople), findsNothing);
+  });
 }
 
 /// A file picker whose every pick is canceled, recording the type asked for.

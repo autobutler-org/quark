@@ -9148,6 +9148,10 @@ final List<GalleryEntry> registry = [
               ChatChannelItem(
                 id: 'dm-trip',
                 name: 'bob, cy, grace',
+                roomPeople: const [
+                  ChatRoomPersonItem(id: '2', name: 'bob', isTalking: true),
+                  ChatRoomPersonItem(id: '3', name: 'cy'),
+                ],
                 isPrivate: true,
                 isDirect: true,
                 preview:

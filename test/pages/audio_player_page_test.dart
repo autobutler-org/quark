@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/audio_bookmarks_controller.dart';
 import 'package:quark/controllers/audio_edit_controller.dart';
 import 'package:quark/controllers/audio_waveform_controller.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
@@ -157,6 +158,8 @@ void main() {
           onOpen: (_) {},
           voice: ChatVoicePlayerController.instance,
           onOpenVoice: (_) {},
+          rooms: ChatRoomController.instance,
+          onOpenRoom: (_) {},
           video: VideoWindowController.instance,
           child: child!,
         ),

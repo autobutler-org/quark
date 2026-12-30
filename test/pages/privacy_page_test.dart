@@ -55,6 +55,8 @@ void main() {
     expect(find.text('Photo Library & Media Location'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
     expect(find.text('Microphone / Audio Recording'), findsOneWidget);
+    // The same three uses as docs/privacy-policy.md (#5939).
+    expect(find.textContaining('voice room is not recorded'), findsOneWidget);
     expect(find.text('Local Network Discovery'), findsOneWidget);
     expect(find.text('Location When In Use'), findsOneWidget);
     expect(find.text('Notifications & Exact Alarms'), findsOneWidget);
