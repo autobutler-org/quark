@@ -216,3 +216,28 @@ func TestMultiInstance_RoutesAndFilesystemIsolation(t *testing.T) {
 		}
 	}
 }
+
+// TestMultiInstance_VoiceRooms has voice rooms off across instances, and on
+// where the operator says one instance serves at a time (#5970).
+func TestMultiInstance_VoiceRooms(t *testing.T) {
+	database := dbtest.NewDB(t)
+	_, setupRes := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
+	for value, want := range map[string]bool{"": false, "true": true} {
+		t.Setenv("QUARK_VOICE_SINGLE_SERVING", value)
+		deps := NewDeps().WithMultiInstance()
+		deps.Database = database
+		deps.Settings = settingsutil.NewStore(database.Queries)
+		deps.EventBus = eventbus.New()
+		policies := serverutil.NewRoutePolicies()
+		engine := testkit.NewAuthEngine(t, deps.MiddlewareConfig(policies))
+		setupRouters(engine, nil, deps, policies)
+
+		w := testkit.DoBearer(engine, http.MethodGet, "/api/v1/chat/rooms", setupRes.SessionToken, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /chat/rooms = %d: %s", w.Code, w.Body.String())
+		}
+		if got := testkit.DecodeJSON[map[string]any](t, w)["available"]; got != want {
+			t.Errorf("with QUARK_VOICE_SINGLE_SERVING=%q, available = %v, want %v", value, got, want)
+		}
+	}
+}

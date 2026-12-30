@@ -496,7 +496,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			EventBus:        deps.EventBus,
 			Presence:        deps.ChatPresence,
 			Rooms:           deps.ChatRooms,
-			MultiInstance:   deps.MultiInstance,
+			MultiInstance:   deps.MultiInstance && !serverutil.VoiceSingleServing(),
 		}),
 	)
 

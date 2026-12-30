@@ -39,7 +39,7 @@ func (r *router) listRooms(c *gin.Context) *serverutil.Response {
 	if failed != nil {
 		return failed
 	}
-	result, err := ListRooms(c.Request.Context(), r.deps.Database, r.deps.Rooms, principal)
+	result, err := ListRooms(c.Request.Context(), r.deps.Database, r.deps.Rooms, principal, r.deps.MultiInstance)
 	if err != nil {
 		return chatError(err)
 	}

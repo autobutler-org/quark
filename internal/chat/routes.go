@@ -29,7 +29,8 @@ type Deps struct {
 	// Rooms says who is in each voice room (#5934). Nil gives the router a
 	// tracker of its own.
 	Rooms *RoomTracker
-	// MultiInstance turns voice rooms off: who is in one lives in one process.
+	// MultiInstance says several instances serve at once, which turns voice
+	// rooms off: who is in one lives in one process.
 	MultiInstance bool
 	// DataDir overrides the Quark's data directory, where attachments and emoji
 	// are kept.
@@ -518,7 +519,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /chat/rooms": {
 		Summary:     "List the occupied voice rooms the caller may see",
-		Description: "Returns the voice rooms (#5934) with someone in them, of the channels and direct messages the caller holds read_messages on, each with the account ids in it in the order they joined, for the first paint and to catch up after a reconnect: the events socket has no replay. An admin does not see the rooms of channels they do not read. chat_room_changed with {channelId, userIds} reaches a channel's readers when its room changes. Nothing about rooms is stored or logged, and a restart empties them.",
+		Description: "Returns the voice rooms (#5934) with someone in them, of the channels and direct messages the caller holds read_messages on, each with the account ids in it in the order they joined, for the first paint and to catch up after a reconnect: the events socket has no replay. available is false in multi-instance mode, where joining is refused and an app offers no rooms, unless QUARK_VOICE_SINGLE_SERVING says one instance serves at a time. An admin does not see the rooms of channels they do not read. chat_room_changed with {channelId, userIds} reaches a channel's readers when its room changes. Nothing about rooms is stored or logged, and a restart empties them.",
 		Tags:        []string{"chat"},
 		Response:    ListRoomsResult{},
 		Errors:      []int{401, 500},
@@ -548,7 +549,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /chat/channels/{id}/room/join": {
 		Summary:     "Join a chat channel's voice room",
-		Description: "Puts the caller in the channel's or direct message's voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller's app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room's audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, in multi-instance mode, when the room is full, and when someone else in it has that joinId; and with reason voice_unavailable when the audio server isn't installed or doesn't start. Publishes chat_room_changed.",
+		Description: "Puts the caller in the channel's or direct message's voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller's app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room's audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, when GET /chat/rooms says rooms are not available, when the room is full, and when someone else in it has that joinId; and with reason voice_unavailable when the audio server isn't installed or doesn't start. Publishes chat_room_changed.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},

@@ -72,6 +72,11 @@ func TestChatRooms_ReadersOnly(t *testing.T) {
 	if !joined.CanTalk || joined.PostMessage || len(joined.Room.Members) != 1 || joined.Room.ChannelID != plans.ID {
 		t.Errorf("bob joined %+v", joined)
 	}
+	var listed chat.ListRoomsResult
+	h.expect(t, http.StatusOK, http.MethodGet, "/chat/rooms", "bob", "", &listed)
+	if !listed.Available {
+		t.Error("the list says voice rooms are not available")
+	}
 	h.expect(t, http.StatusOK, http.MethodPost, path+"/join", "carol", joinBody('c'), &joined)
 	if joined.CanTalk || len(joined.Room.Members) != 2 {
 		t.Errorf("carol, who only reads, joined %+v", joined)
@@ -161,8 +166,10 @@ func TestChatRooms_Refusals(t *testing.T) {
 	h.handler.set(engine)
 	h.expect(t, http.StatusConflict, http.MethodPost, join, "bob", joinBody('b'), nil)
 	h.expect(t, http.StatusNotFound, http.MethodPost, join, "dave", joinBody('b'), nil)
-	if rooms := h.occupied(t, "bob"); len(rooms) != 0 {
-		t.Errorf("rooms in multi-instance mode = %+v", rooms)
+	var listed chat.ListRoomsResult
+	h.expect(t, http.StatusOK, http.MethodGet, "/chat/rooms", "bob", "", &listed)
+	if listed.Available || len(listed.Rooms) != 0 {
+		t.Errorf("rooms in multi-instance mode = %+v", listed)
 	}
 }
 
