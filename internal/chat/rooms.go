@@ -191,6 +191,18 @@ func (t *RoomTracker) Holds(join RoomJoin) (canTalk, held bool) {
 	return o != nil && o.canTalk, o != nil
 }
 
+// Others reports whether an account other than userID is in any room.
+func (t *RoomTracker) Others(userID int64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, room := range t.rooms {
+		if slices.ContainsFunc(room, func(o *occupant) bool { return o.userID != userID }) {
+			return true
+		}
+	}
+	return false
+}
+
 // Empty takes everyone out of every room, as when the audio server stopped
 // and took their connections with it.
 func (t *RoomTracker) Empty() {

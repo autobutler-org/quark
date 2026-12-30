@@ -16,8 +16,10 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +37,10 @@ const (
 // Server runs LiveKit and is the chat.RoomAudio in front of it.
 type Server struct {
 	port int
+	// address is the operator's public IP address or hostname, or "".
+	address string
+	// lookup is net.Resolver.LookupNetIP.
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	// rooms is who is in each room. Follow sets it before the first join.
 	rooms *chat.RoomTracker
 	// ctx ends when Close is called, and every livekit-server with it.
@@ -52,10 +58,12 @@ type Server struct {
 var _ chat.RoomAudio = (*Server)(nil)
 
 // NewServer returns a server that starts nothing until someone joins a room.
-// port is the UDP port the sound uses.
-func NewServer(port int) *Server {
+// port is the UDP port the sound uses. address is the public IP address or
+// hostname callers outside send it to, or "" to offer only this machine's own
+// addresses.
+func NewServer(port int, address string) *Server {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Server{port: port, ctx: ctx, stop: stop}
+	return &Server{port: port, address: address, lookup: net.DefaultResolver.LookupNetIP, ctx: ctx, stop: stop}
 }
 
 // Follow has the server tell rooms who connects and disconnects. Call it
@@ -77,7 +85,7 @@ func (s *Server) Close() {
 
 // Open implements chat.RoomAudio.
 func (s *Server) Open(ctx context.Context, join chat.RoomJoin, canTalk bool) (string, error) {
-	lk, err := s.running()
+	lk, err := s.running(join.UserID)
 	if err != nil {
 		log.Printf("[voice] cannot start LiveKit: %v", err)
 		return "", chat.ErrVoiceUnavailable
@@ -95,17 +103,32 @@ func (s *Server) Open(ctx context.Context, join chat.RoomJoin, canTalk bool) (st
 	return sign(lk.secret, identity(join), video, time.Now()), nil
 }
 
-// running returns the LiveKit process, starting one if there is none.
-func (s *Server) running() (*livekit, error) {
+// running returns the LiveKit process for userID to join, starting one if
+// there is none. LiveKit reads its public address only as it starts, so one
+// whose address has changed is replaced, unless that would cut someone off.
+func (s *Server) running(userID int64) (*livekit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.live != nil {
+	if s.live != nil && (s.address == "" || !s.live.idle() || s.rooms.Others(userID)) {
 		return s.live, nil
+	}
+	public, err := s.publicAddress()
+	if old := s.live; old != nil {
+		if err != nil || public == old.public {
+			return old, nil
+		}
+		log.Print("[voice] the address in QUARK_VOICE_ADDRESS changed; restarting LiveKit")
+		// Cleared first, so exited leaves the rooms alone.
+		s.live = nil
+		old.kill()
+		<-old.done
+	} else if err != nil {
+		log.Printf("[voice] not offering QUARK_VOICE_ADDRESS to callers: %v", err)
 	}
 	if s.ctx.Err() != nil {
 		return nil, errors.New("the Quark is stopping")
 	}
-	lk, err := start(s.ctx, s.port, &s.exits, s.heard, s.exited)
+	lk, err := start(s.ctx, s.port, public, &s.exits, s.heard, s.exited)
 	if err != nil {
 		return nil, err
 	}

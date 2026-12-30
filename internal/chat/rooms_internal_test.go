@@ -128,6 +128,14 @@ func TestRoomTracker_OneRoomAtATime(t *testing.T) {
 		mustJoin(t, tracker, joinParams{channelID: 2, userID: 7, joinID: "laptop2"})
 		wantRoom(t, tracker, 1, 8)
 		wantRoom(t, tracker, 2, 7)
+		if !tracker.Others(7) || !tracker.Others(9) {
+			t.Error("Others missed the account in room 1")
+		}
+		tracker.leave(1, 8, "other")
+		if tracker.Others(7) || !tracker.Others(8) {
+			t.Error("Others counted the asking account, or missed 7 in room 2")
+		}
+		audio.calls = slices.DeleteFunc(audio.calls, func(call string) bool { return call == "remove 1 other" })
 		if want := []string{"remove 1 phone", "remove 1 laptop"}; !slices.Equal(audio.calls, want) {
 			t.Errorf("audio heard %v, want %v", audio.calls, want)
 		}

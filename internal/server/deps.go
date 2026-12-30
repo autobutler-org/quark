@@ -306,7 +306,7 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	})
 	deps.IOSemaphore = iosemutil.New()
 	deps.AutoUpdater = deps.ensureAutoUpdater()
-	deps.Voice = voice.NewServer(serverutil.VoicePort())
+	deps.Voice = voice.NewServer(serverutil.VoicePort(), serverutil.VoiceAddress())
 	deps.ChatRooms = chat.NewRoomTracker(chat.NewRoomTrackerParams{
 		Database: deps.Database, EventBus: deps.EventBus, Audio: deps.Voice,
 	})

@@ -551,6 +551,14 @@ func VoicePort() int {
 	return portFromEnv("QUARK_VOICE_PORT", DefaultVoicePort)
 }
 
+// VoiceAddress returns the public IP address or hostname that callers outside
+// send a voice room's sound to (#5969), read from the QUARK_VOICE_ADDRESS
+// environment variable. A Quark behind a router or NAT needs it, because its
+// own interfaces don't hold that address. Empty when unset.
+func VoiceAddress() string {
+	return strings.TrimSpace(os.Getenv("QUARK_VOICE_ADDRESS"))
+}
+
 // VoiceSingleServing reports whether QUARK_VOICE_SINGLE_SERVING turns voice
 // rooms on in multi-instance mode (#5970). The operator sets it when only one
 // instance serves at a time, as when a second one runs just while an update

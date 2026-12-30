@@ -180,10 +180,12 @@ events, so clients treat events as a hint to refresh and the REST endpoints as t
 `voice_unavailable`, and `quark doctor` says what to install.
 
 - **Life of the process.** The first join of any room starts it, and it runs until Quark stops. If it dies, every
-  room is emptied and the next join starts it again. Its API secret is random at each start.
+  room is emptied and the next join starts it again. It also restarts when `QUARK_VOICE_ADDRESS` leads to a new address
+  and somebody joins while nobody else is in a room. Its API secret is random at each start.
 - **Ports.** LiveKit's API and signaling are on loopback. An app reaches the signaling at
   `/api/v1/chat/rooms/signal/`, which checks the sign-in and the room token and passes neither the session nor the
   caller's address on. The sound uses UDP 41911, or the port in `QUARK_VOICE_PORT`.
+  LiveKit offers this machine's addresses, and the one in `QUARK_VOICE_ADDRESS` for callers outside a router or NAT.
 - **Who may do what.** `chat.RoomTracker` decides, and `voice.Server` applies it: a token opens one room for one
   minute, and losing the right to talk or read takes effect on the open connection.
 - **No outside servers.** The STUN server LiveKit names to its clients is the Quark itself.

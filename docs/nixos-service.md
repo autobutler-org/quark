@@ -72,6 +72,7 @@ All under `services.quark`.
 | `listenAddress` | `127.0.0.1` | `QUARK_LISTEN_ADDRESS`: the one IP address the web server binds. `0.0.0.0` or `::` is every interface, over IPv4 and IPv6 |
 | `castPort` | `41910` | `QUARK_CAST_PORT`: the port for casting to a TV, TCP and UDP |
 | `voicePort` | `41911` | `QUARK_VOICE_PORT`: the UDP port for the sound of chat's voice rooms |
+| `voiceAddress` | `null` | `QUARK_VOICE_ADDRESS`: the public IPv4 address or hostname where people outside reach `voicePort`, for a server behind a router or NAT ([Voice rooms](container.md#voice-rooms-at-a-public-web-address)) |
 | `dataDir` | `/var/lib/quark/data` | `QUARK_DATA_DIR`: where the files, keys and working state live, for example on a second disk. Changing it does not move the old data. `quark bundle` run by hand needs it as `--data-dir` |
 | `tls.enable` | `false` | Serve HTTPS directly on `port` instead of plain HTTP for a proxy |
 | `tls.certificate`, `tls.key` | `null` | PEM files to serve, readable by the `quark` user. Unset, Quark makes a self-signed pair |

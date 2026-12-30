@@ -206,7 +206,10 @@ not see each other, and now every device needs to see only the Quark.
   since `tailscale0` is a trusted interface.
 - **Container:** the operator publishes UDP 41911, and `docs/container.md` gets a section beside the one on casting.
   Without it people see "Can't reach voice on this Quark" and nothing else breaks.
-- **The port is never forwarded on the router**, and no document should suggest it.
+- **The port is forwarded on the router only for a public web address.** People at home or on remote access need nothing
+  forwarded. A Quark that people open at a public web address from behind a router needs UDP 41911 forwarded and
+  `QUARK_VOICE_ADDRESS` set (#5969), described in `docs/container.md`. LiveKit then offers that address beside the
+  Quark's own ones. Quark never asks an outside server what its public address is.
 
 ### What it uses
 

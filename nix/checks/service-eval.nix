@@ -47,6 +47,7 @@ let
           listenAddress = "0.0.0.0";
           castPort = 41920;
           voicePort = 41921;
+          voiceAddress = "quark.example.com";
           openFirewall = true;
           trustedProxies = [
             "127.0.0.1"
@@ -114,6 +115,7 @@ assert unit.environment.PORT == "8080";
 assert unit.environment.QUARK_LISTEN_ADDRESS == "127.0.0.1";
 assert unit.environment.QUARK_CAST_PORT == "41910";
 assert unit.environment.QUARK_VOICE_PORT == "41911";
+assert !(unit.environment ? QUARK_VOICE_ADDRESS);
 assert unit.environment.QUARK_SHARED_HOST == "true";
 assert !(unit.environment ? HTTPS_PORT);
 assert !(unit.environment ? QUARK_TRUSTED_PROXIES);
@@ -137,6 +139,7 @@ assert externalUnit.environment.PORT == "8090";
 assert externalUnit.environment.QUARK_LISTEN_ADDRESS == "0.0.0.0";
 assert externalUnit.environment.QUARK_CAST_PORT == "41920";
 assert externalUnit.environment.QUARK_VOICE_PORT == "41921";
+assert externalUnit.environment.QUARK_VOICE_ADDRESS == "quark.example.com";
 assert externalUnit.environment.QUARK_TRUSTED_PROXIES == "127.0.0.1,10.0.0.5";
 assert externalUnit.serviceConfig.EnvironmentFile == [ "/run/secrets/quark.env" ];
 assert externalUnit.requires == [ ];
