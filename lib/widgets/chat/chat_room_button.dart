@@ -32,7 +32,7 @@ class ChatRoomButton extends StatelessWidget {
   /// Whether [channel] has a voice room this account can hear: not where
   /// members go by an alias, since a voice gives them away.
   static bool isFor(ChatRoomController rooms, ChatChannel channel) =>
-      rooms.enabled && !channel.anonymous && channel.canRead;
+      rooms.isOffered && !channel.anonymous && channel.canRead;
 
   /// What the button offers for [channel].
   @visibleForTesting

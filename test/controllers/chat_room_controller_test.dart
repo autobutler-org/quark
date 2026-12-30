@@ -161,6 +161,7 @@ class _World {
 
   bool canTalk = true;
   Object? joinFails;
+  Object? roomsFail;
   final List<({int channel, Uint8List joinId, Uint8List sealed, bool rejoin})>
   joins = [];
   final List<(int, Uint8List)> leaves = [];
@@ -185,6 +186,7 @@ class _World {
     },
     fetchRooms: () async {
       requests++;
+      if (roomsFail case final e?) throw e;
       return [
         for (final MapEntry(:key, :value) in rooms.entries)
           ChatRoom(channelId: key, userIds: [for (final m in value) m.userId]),
@@ -377,7 +379,7 @@ void main() {
   testWidgets('with voice rooms off, nothing is asked and join does nothing', (
     tester,
   ) async {
-    expect(voiceRoomsEnabled, isFalse, reason: 'off unless built with it');
+    expect(voiceRoomsEnabled, isTrue, reason: 'on in every app');
 
     final world = await start(tester, enabled: false);
     world.arrive(_ada);
@@ -387,7 +389,34 @@ void main() {
 
     expect(world.requests, 0);
     expect(world.controller.rooms, isEmpty);
+    expect(world.controller.isOffered, isFalse);
     expect(world.controller.phase, ChatRoomPhase.out);
+  });
+
+  testWidgets('rooms are offered only where the Quark has them', (
+    tester,
+  ) async {
+    final world = _World(crypto)
+      ..roomsFail = const ApiException(404, 'fetch voice rooms');
+    addTearDown(world.controller.dispose);
+    world.controller.start(
+      events: world.events.stream,
+      reconnects: world.reconnects.stream,
+    );
+    await tester.pump();
+    expect(world.controller.isOffered, isFalse, reason: 'an older Quark');
+
+    // Updated, it restarts, which the app sees as a reconnect.
+    world.roomsFail = null;
+    world.reconnects.add(null);
+    await tester.pump();
+    expect(world.controller.isOffered, isTrue);
+
+    // The next Quark may be older again.
+    world.roomsFail = const ApiException(404, 'fetch voice rooms');
+    world.account.value = 'another session';
+    await tester.pump();
+    expect(world.controller.isOffered, isFalse);
   });
 
   testWidgets('rooms are read at the start and after a reconnect, and follow '

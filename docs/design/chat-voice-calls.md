@@ -429,8 +429,8 @@ This becomes a **Voice rooms** section in `docs/chat-security.md` when rooms are
 
 ## Build issues
 
-Each is one reviewable piece of work, and a backend change is stacked under the app change that uses it. The app hides voice
-rooms unless it is built with `--dart-define=VOICE_ROOMS=true`, until the last issue removes that switch.
+Each is one reviewable piece of work, and a backend change is stacked under the app change that uses it. The owner turned
+voice rooms on in the apps on December 29, 2026, before the device test (#5844) and the rest of these issues.
 
 | Issue | What |
 | --- | --- |

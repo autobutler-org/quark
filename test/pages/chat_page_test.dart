@@ -10,7 +10,6 @@ import 'package:go_router/go_router.dart';
 import 'package:image/image.dart' as img;
 import 'package:quark/controllers/chat_admin_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
-import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_alert_choices.dart';
 import 'package:quark/models/chat_admin.dart';
@@ -3814,9 +3813,7 @@ void main() {
   testWidgets('with voice rooms off, chat shows nothing of them', (
     tester,
   ) async {
-    // The app's own controller, as this build has it.
-    await pumpChat(tester, wide);
-    expect(ChatRoomController.instance.enabled, isFalse);
+    await pumpChat(tester, wide, rooms: FakeChatRooms(enabled: false));
     expect(find.byKey(const ValueKey('room_button')), findsNothing);
     expect(find.byType(QuarkRoomPeople), findsNothing);
   });
