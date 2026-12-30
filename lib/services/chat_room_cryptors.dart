@@ -62,10 +62,13 @@ class ChatRoomCryptors {
   final Map<String, FrameCryptor> _receivers = {};
   final Set<String> _names = {};
 
-  /// Whose sound each receiver carries, and the keys of each identity.
+  /// Whose sound or picture each receiver carries, and the keys of each identity.
   final Map<String, String> _owners = {};
   final Map<String, ChatRoomKeyRing> _rings = {};
   final Set<String> _failing = {};
+
+  /// The receivers that carry a picture (#5845).
+  final Set<String> _pictures = {};
   int _keyIndex = 0;
   bool _disposed = false;
 
@@ -78,10 +81,13 @@ class ChatRoomCryptors {
 
   /// The identities whose sound arrives and does not decrypt.
   Set<String> get unreadable => {
-    for (final receiver in _failing)
+    for (final receiver in _failing.difference(_pictures))
       if (_owners[receiver] case final owner? when _rings.containsKey(owner))
         owner,
   };
+
+  /// Whether what arrives at [receiverId] does not decrypt.
+  bool fails(String receiverId) => _failing.contains(receiverId);
 
   Future<T> _inTurn<T>(Future<T> Function() run) {
     final done = _queue.then((_) {
@@ -126,6 +132,7 @@ class ChatRoomCryptors {
       final id = chatRoomReceiverId(receiver);
       if (_receivers.containsKey(id)) continue;
       _claim(chatRoomCryptorName(receiver.track));
+      if (receiver.track?.kind == 'video') _pictures.add(id);
       final cryptor = await _factory.createFrameCryptorForRtpReceiver(
         participantId: _slot(id),
         receiver: receiver,
@@ -235,7 +242,7 @@ class ChatRoomCryptors {
   Future<void> senderReady(String senderId) async {
     if (_ready.contains(senderId)) return;
     await (_waiting[senderId] ??= Completer<void>()).future.timeout(
-      VoiceRoomConfig.microphoneReadyWithin,
+      VoiceRoomConfig.encryptedWithin,
     );
   }
 

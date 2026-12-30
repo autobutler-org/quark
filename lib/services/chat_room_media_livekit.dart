@@ -1,3 +1,4 @@
+// cspell:words dynacast
 // LiveKit offers no public way to supply the peer connection or the WebSocket,
 // and voice rooms need both: the first so no stream runs without encryption,
 // the second to sign in to the Quark and hold its certificate to the pin. The
@@ -6,12 +7,14 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show IgnorePointer, Widget;
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/core/engine.dart';
 import 'package:livekit_client/src/core/signal_client.dart';
 import 'package:livekit_client/src/support/websocket.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/chat_room_camera_livekit.dart';
 import 'package:quark/services/chat_room_cryptors.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/chat_room_peer_connection.dart';
@@ -22,8 +25,9 @@ import 'package:quark/services/ws_connect_stub.dart'
 import 'package:quark/utils/voice_rooms.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-/// A voice room's sound through LiveKit (#5939), with the app's own encryption
-/// ([ChatRoomCryptors], [ChatRoomPeerConnection]) instead of LiveKit's.
+/// A voice room's sound and pictures through LiveKit (#5939, #5845), with the
+/// app's own encryption ([ChatRoomCryptors], [ChatRoomPeerConnection]) instead
+/// of LiveKit's.
 ///
 /// LiveKit's own reconnecting is not used: it keeps the identity, and a new
 /// stream under the same keys could repeat a nonce. The first sign of a lost
@@ -42,6 +46,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   EventsListener<RoomEvent>? _listener;
   ChatRoomCryptors? _cryptors;
   LocalAudioTrack? _microphone;
+  LiveKitRoomCamera? _camera;
   String _identity = '';
   Timer? _levels;
   bool _reading = false;
@@ -58,14 +63,23 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   /// The receiver of each stream being played, and whose it is.
   final Map<String, (rtc.RTCRtpReceiver, String)> _streams = {};
 
-  /// What WebRTC counted on each stream being played, by whose it is.
+  /// How many pictures of each stream were decoded, and when that last grew.
+  final Map<String, (num, Duration)> _decoded = {};
+
+  /// Since when streams arrive that nothing shows, by [_clock].
+  final Map<String, Duration> _unwanted = {};
+  final _clock = Stopwatch()..start();
+
+  /// What WebRTC counted on each stream of [kind], `audio` or `video`, by whose
+  /// it is.
   @visibleForTesting
-  Future<Map<String, Map<dynamic, dynamic>>> soundStats() async => {
+  Future<Map<String, Map<dynamic, dynamic>>> streamStats(String kind) async => {
     for (final (receiver, owner) in _streams.values.toList())
-      owner: {
-        for (final report in await receiver.getStats())
-          if (report.type == 'inbound-rtp') ...report.values,
-      },
+      if (receiver.track?.kind == kind)
+        owner: {
+          for (final report in await receiver.getStats())
+            if (report.type == 'inbound-rtp') ...report.values,
+        },
   };
 
   static const _connectOptions = ConnectOptions(
@@ -103,6 +117,12 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     );
     const roomOptions = RoomOptions(
       defaultAudioPublishOptions: _publishOptions,
+      defaultVideoPublishOptions: LiveKitRoomCamera.publishOptions,
+      // Nobody is sent a picture they don't show, or a larger one than they
+      // do, and nobody sends a size that no one is shown.
+      adaptiveStream: true,
+      dynacast: true,
+      enableFlexFec: false,
     );
     final room = _room = Room(
       roomOptions: roomOptions,
@@ -118,6 +138,11 @@ class LiveKitRoomMedia implements ChatRoomMedia {
               constraints,
             ),
       ),
+    );
+    _camera = LiveKitRoomCamera(
+      room,
+      cryptors,
+      () => _onEvent(const ChatRoomCameraStopped()),
     );
     _listener = room.createListener()
       ..on<RoomReconnectingEvent>((_) => _end(const ChatRoomMediaDropped()))
@@ -142,6 +167,8 @@ class LiveKitRoomMedia implements ChatRoomMedia {
         if (receiver == null) return;
         final id = chatRoomReceiverId(receiver);
         _streams.remove(id);
+        _decoded.remove(id);
+        _unwanted.remove(id);
         unawaited(_quietly(cryptors.unbind(id)));
       });
     try {
@@ -151,11 +178,10 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     }
     if (_over) throw StateError('the voice room is closed');
     _levels = Timer.periodic(VoiceRoomConfig.levelEvery, (_) => _readLevels());
-    if (_canChoose) {
-      _devices = Hardware.instance.onDeviceChange.stream.listen(
-        (_) => _microphonesChanged(),
-      );
-    }
+    _devices = Hardware.instance.onDeviceChange.stream.listen((_) {
+      if (_canChoose) _microphonesChanged();
+      unawaited(_quietly(_camera!.devicesChanged()));
+    });
   }
 
   void _microphonesChanged() {
@@ -288,7 +314,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   /// Throws when a browser opened another microphone than [device], which some
   /// do rather than fail.
   static void _checkMicrophone(rtc.MediaStreamTrack track, String? device) {
-    if (kIsWeb && device != null && chatRoomMicrophoneOf(track) != device) {
+    if (kIsWeb && device != null && chatRoomDeviceOf(track) != device) {
       throw StateError('the browser opened another microphone');
     }
   }
@@ -373,22 +399,41 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     to.enabled = from.enabled;
   }
 
-  /// Whether what [readStats] counts as recorded grows, which it does for a
-  /// muted microphone too. Given up on after
-  /// [VoiceRoomConfig.microphoneStartsWithin].
-  @visibleForTesting
+  /// Whether what [readStats] counts as recorded keeps growing, which it does
+  /// for a muted microphone too. Once is not enough, since a black picture may
+  /// still be on its way. Given up on after [within]. Safari
+  /// doesn't count pictures, so a browser without a count is taken at its word.
   static Future<bool> isRecording(
-    Future<List<rtc.StatsReport>> Function() readStats,
-  ) async {
-    Future<num> recorded() async => (await readStats())
-        .where((report) => report.type == 'media-source')
-        .map((r) => num.tryParse('${r.values['totalSamplesDuration']}') ?? 0)
-        .fold<num>(0, (sum, seconds) => sum + seconds);
+    Future<List<rtc.StatsReport>> Function() readStats, {
+    String count = 'totalSamplesDuration',
+    Duration within = VoiceRoomConfig.microphoneStartsWithin,
+  }) async {
+    var counts = false;
+    Future<num> recorded() async {
+      final counted = (await readStats())
+          .where((report) => report.type == 'media-source')
+          .map((report) => num.tryParse('${report.values[count]}'))
+          .nonNulls;
+      counts |= counted.isNotEmpty;
+      return counted.fold<num>(0, (sum, seconds) => sum + seconds);
+    }
+
     final waiting = Stopwatch()..start();
-    final before = await recorded();
-    while (waiting.elapsed < VoiceRoomConfig.microphoneStartsWithin) {
+    var last = await recorded();
+    var grew = false;
+    while (waiting.elapsed < within) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      if (await recorded() > before) return true;
+      final now = await recorded();
+      if (now > last) {
+        if (grew) return true;
+        grew = true;
+        last = now;
+      }
+      if (kIsWeb &&
+          !counts &&
+          waiting.elapsed > VoiceRoomConfig.browserCountsWithin) {
+        return true;
+      }
     }
     return false;
   }
@@ -432,8 +477,15 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     _reading = true;
     try {
       final talking = <String>{};
-      for (final (receiver, owner) in _streams.values.toList()) {
-        if (isTalking(await receiver.getStats(), 'inbound-rtp')) {
+      final showing = <String>{};
+      for (final MapEntry(key: id, value: (receiver, owner))
+          in _streams.entries.toList()) {
+        final stats = await receiver.getStats();
+        if (receiver.track?.kind == 'video') {
+          final arrives = _arrives(id, stats);
+          _refuse(id, owner, arrives: arrives);
+          if (arrives && !_cryptors!.fails(id)) showing.add(owner);
+        } else if (isTalking(stats, 'inbound-rtp')) {
           talking.add(owner);
         }
       }
@@ -451,11 +503,105 @@ class LiveKitRoomMedia implements ChatRoomMedia {
           unreadable: unreadable,
         ),
       );
+      final on = {
+        for (final person in [...?_room?.remoteParticipants.values])
+          if (_cameraOf(person)?.track?.muted == false) person.identity,
+        if (_camera?.picture != null) _identity,
+      };
+      _onEvent(
+        ChatRoomMediaSeen(
+          on: on,
+          showing: on.intersection({...showing, _identity}),
+        ),
+      );
     } catch (e) {
       debugPrint('[chat_room_media_livekit.dart] levels: $e');
     } finally {
       _reading = false;
     }
+  }
+
+  /// Whether pictures of stream [id] were decoded within the last
+  /// [VoiceRoomConfig.pictureLasts], by its [stats]. The Quark stops sending
+  /// one without a word when the connection is too slow for it.
+  bool _arrives(String id, List<rtc.StatsReport> stats) {
+    final now = _clock.elapsed;
+    final count = stats
+        .where((report) => report.type == 'inbound-rtp')
+        .map((r) => num.tryParse('${r.values['framesDecoded']}') ?? 0)
+        .fold<num>(0, (sum, frames) => sum + frames);
+    final (before, since) = _decoded[id] ?? (0, -VoiceRoomConfig.pictureLasts);
+    final last = count == before ? since : now;
+    _decoded[id] = (count, last);
+    return now - last < VoiceRoomConfig.pictureLasts;
+  }
+
+  /// Asks again not to be sent stream [id], the camera of [owner], while it
+  /// [arrives] though nothing shows it. LiveKit's server drops that request
+  /// when it is made as the stream starts, and its client makes it only once,
+  /// so a camera nobody looks at would be sent in full for as long as it is on.
+  void _refuse(String id, String owner, {required bool arrives}) {
+    final sent = _cameraOf(_room?.remoteParticipants[owner]);
+    if (!arrives || sent == null || sent.enabled) {
+      _unwanted.remove(id);
+      return;
+    }
+    // Pictures go on for a while after they were refused in time.
+    final since = _unwanted[id] ??= _clock.elapsed;
+    if (_clock.elapsed - since < VoiceRoomConfig.unwantedPictureLasts) return;
+    _unwanted.remove(id);
+    sent.sendUpdateTrackSettings();
+  }
+
+  /// The camera of [person], on or off, once it was on.
+  static RemoteTrackPublication<RemoteVideoTrack>? _cameraOf(
+    RemoteParticipant? person,
+  ) => person?.videoTrackPublications
+      .where((sent) => sent.source == TrackSource.camera && sent.track != null)
+      .firstOrNull;
+
+  @override
+  bool get allowsCamera =>
+      _room?.localParticipant?.permissions.canPublishSources.any(
+        (source) => source.name == 'CAMERA',
+      ) ??
+      false;
+
+  @override
+  String? get cameraId => _camera?.id;
+
+  @override
+  Future<List<ChatRoomCamera>> cameras() => LiveKitRoomCamera.list();
+
+  @override
+  Future<void> openCamera([String? id]) async {
+    final camera = _camera;
+    if (_over || camera == null) throw StateError('the voice room is closed');
+    await camera.open(id);
+  }
+
+  @override
+  Future<void> useCamera(String id) async => _camera?.use(id);
+
+  @override
+  Future<void> closeCamera() async => _camera?.close();
+
+  @override
+  Widget? pictureOf(String identity) {
+    final track = identity == _identity
+        ? _camera?.picture
+        : _cameraOf(_room?.remoteParticipants[identity])?.track;
+    if (track == null) return null;
+    // LiveKit zooms this account's own with a touch, which is the tile's.
+    return IgnorePointer(
+      child: VideoTrackRenderer(
+        track,
+        fit: VideoViewFit.cover,
+        // The size in points rather than pixels: a small picture on a sharp
+        // screen is still a small picture.
+        adaptiveStreamPixelDensity: const AdaptiveStreamPixelDensity.fixed(1),
+      ),
+    );
   }
 
   /// Whether [stats] has a report of [type] louder than
@@ -481,6 +627,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     _room = null;
     _streams.clear();
     try {
+      await _camera?.dispose();
       await track?.stop();
       await _listener?.dispose();
       await room?.disconnect();

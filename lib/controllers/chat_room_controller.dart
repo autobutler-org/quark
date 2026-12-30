@@ -803,6 +803,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           ..talking = talking
           ..unreadable = unreadable;
         notifyListeners();
+      case ChatRoomMediaSeen() || ChatRoomCameraStopped():
+      // Nothing turns a camera on or shows one yet (#5845).
     }
   }
 

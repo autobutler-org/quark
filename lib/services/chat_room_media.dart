@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:quark/services/chat_room_media_livekit.dart';
 
 /// One person's frame keys by key index (`ChatCrypto.roomKeyIndex`). Each is
@@ -71,6 +72,77 @@ class ChatRoomMicrophone {
   int get hashCode => Object.hash(id, name);
 }
 
+/// Whose cameras are on, and which of them can be seen (#5845). Reported all
+/// the time, whether or not it changed.
+class ChatRoomMediaSeen extends ChatRoomMediaEvent {
+  /// The cameras [on], and those whose pictures are [showing].
+  const ChatRoomMediaSeen({required this.on, required this.showing});
+
+  /// The identities whose camera is on, this account's included.
+  final Set<String> on;
+
+  /// The identities whose pictures arrive and decrypt right now. One that is
+  /// not on the screen anywhere isn't sent, so it isn't among these.
+  final Set<String> showing;
+}
+
+/// This account's camera stopped by itself, and is now off.
+class ChatRoomCameraStopped extends ChatRoomMediaEvent {
+  /// It was unplugged, or the system took it away.
+  const ChatRoomCameraStopped();
+}
+
+/// One of the system's cameras (#5845). A phone has [front] and [back],
+/// however many lenses it has.
+@immutable
+class ChatRoomCamera {
+  /// The camera the system knows as [id] and calls [name].
+  const ChatRoomCamera({required this.id, required this.name});
+
+  /// The one that faces the person holding the phone.
+  static const front = ChatRoomCamera(id: 'user', name: 'Front camera');
+
+  /// The one that faces away from them.
+  static const back = ChatRoomCamera(id: 'environment', name: 'Back camera');
+
+  /// What the system knows it by, the same after a restart.
+  final String id;
+
+  /// What the system calls it.
+  final String name;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatRoomCamera && other.id == id && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
+}
+
+/// Why a camera gives no picture.
+enum ChatRoomCameraProblem {
+  /// The system would not let the app use it.
+  denied,
+
+  /// There is none.
+  missing,
+
+  /// There is one, and it doesn't start: another app has it, as a rule.
+  busy,
+}
+
+/// The camera could not be opened (#5845).
+class ChatRoomCameraFailed implements Exception {
+  /// It failed because of [problem].
+  const ChatRoomCameraFailed(this.problem);
+
+  /// What is wrong.
+  final ChatRoomCameraProblem problem;
+
+  @override
+  String toString() => 'ChatRoomCameraFailed(${problem.name})';
+}
+
 /// The system would not let the app use the microphone.
 class ChatRoomMicrophoneDenied implements Exception {
   /// The microphone was refused.
@@ -83,12 +155,12 @@ class ChatRoomUnreachable implements Exception {
   const ChatRoomUnreachable();
 }
 
-/// The sound of one stay in one voice room (#5939), so `ChatRoomController`
-/// needs no WebRTC in a test.
+/// The sound and pictures of one stay in one voice room (#5939, #5845), so
+/// `ChatRoomController` needs no WebRTC in a test.
 ///
-/// Nothing plays and nothing is sent without a key: someone is heard only once
-/// [setKeys] gave their identity's keys, and the microphone sends only under
-/// this account's own.
+/// Nothing plays and nothing is sent without a key: someone is heard and seen
+/// only once [setKeys] gave their identity's keys, and the microphone and the
+/// camera send only under this account's own.
 abstract interface class ChatRoomMedia {
   /// The app's engine, which reports to [onEvent].
   factory ChatRoomMedia(void Function(ChatRoomMediaEvent event) onEvent) =
@@ -136,6 +208,37 @@ abstract interface class ChatRoomMedia {
   /// Gives the microphone back to the system.
   Future<void> closeMicrophone();
 
-  /// Leaves the room's sound for good.
+  /// Whether the Quark carries a camera from this account: it may talk, and the
+  /// Quark is not one from before #5845.
+  bool get allowsCamera;
+
+  /// The id of the camera in use, or null while it is off or not known.
+  String? get cameraId;
+
+  /// The cameras to choose from. Empty where there is nothing to choose, and in
+  /// a browser without names until the camera is allowed.
+  Future<List<ChatRoomCamera>> cameras();
+
+  /// Turns the camera [id] on, or the system's default for null, which on a
+  /// phone is the front one. Returns once its picture is sent, encrypted. Throws
+  /// [ChatRoomCameraFailed] when it can't be opened, and it is off then.
+  Future<void> openCamera([String? id]);
+
+  /// Moves the open camera to [id]. Throws when it can't be opened, and the one
+  /// before stays in use.
+  Future<void> useCamera(String id);
+
+  /// Turns the camera off and gives it back to the system.
+  Future<void> closeCamera();
+
+  /// The picture of [identity], this account's own mirrored, or null when
+  /// their camera hasn't been on. It fills its box.
+  ///
+  /// The Quark sends a picture only while this is on the screen, in the size it
+  /// has there. So build it for everyone in [ChatRoomMediaSeen.on], and cover
+  /// it while they aren't in [ChatRoomMediaSeen.showing].
+  Widget? pictureOf(String identity);
+
+  /// Leaves the room for good.
   Future<void> close();
 }

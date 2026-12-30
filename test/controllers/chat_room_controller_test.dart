@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
@@ -122,6 +123,21 @@ class _FakeMedia implements ChatRoomMedia {
     sending = keys;
     this.keyIndex = keyIndex;
   }
+
+  @override
+  bool get allowsCamera => true;
+  @override
+  String? get cameraId => null;
+  @override
+  Future<List<ChatRoomCamera>> cameras() async => [];
+  @override
+  Future<void> openCamera([String? id]) async {}
+  @override
+  Future<void> useCamera(String id) async {}
+  @override
+  Future<void> closeCamera() async {}
+  @override
+  Widget? pictureOf(String identity) => null;
 
   @override
   Future<void> openMicrophone([String? id]) async {

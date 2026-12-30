@@ -46,11 +46,27 @@ abstract final class VoiceRoomConfig {
   /// hours, so the app starts a new one well before.
   static const renewAfter = Duration(hours: 12);
 
-  /// How long the microphone waits, silent, for its encryption to be ready.
-  static const microphoneReadyWithin = Duration(seconds: 10);
+  /// How long the microphone waits, silent, for its encryption to be ready, and
+  /// the camera, dark.
+  static const encryptedWithin = Duration(seconds: 10);
 
   /// How long a microphone that was switched to may take to record something.
   static const microphoneStartsWithin = Duration(seconds: 3);
+
+  /// How long a camera may take to give its first picture (#5845).
+  static const cameraStartsWithin = Duration(seconds: 8);
+
+  /// How long a browser gets to show that it counts what a camera records.
+  static const browserCountsWithin = Duration(seconds: 1);
+
+  /// How long a picture counts as arriving after its last frame. Longer than
+  /// the gaps of a camera in the dark.
+  static const pictureLasts = Duration(seconds: 2);
+
+  /// How long a picture nothing shows may go on arriving before the Quark is
+  /// told again not to send it. It takes LiveKit's client 1.5 seconds to say so
+  /// the first time.
+  static const unwantedPictureLasts = Duration(seconds: 3);
 
   /// How often the app looks at who is making a sound.
   static const levelEvery = Duration(milliseconds: 300);

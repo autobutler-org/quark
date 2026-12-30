@@ -27,8 +27,8 @@ Future<void> chatRoomReplaceTrack(
   MediaStreamTrack track,
 ) => sender.replaceTrack(track);
 
-/// The microphone [track] records, which only a browser says.
-String? chatRoomMicrophoneOf(MediaStreamTrack track) => null;
+/// The microphone or camera [track] records, which only a browser says.
+String? chatRoomDeviceOf(MediaStreamTrack track) => null;
 
 // cspell:words winmm DRVM CONSOLEVOICECOM QUERYFUNCTIONINSTANCEIDSIZE QUERYFUNCTIONINSTANCEID
 /// What Windows calls its default microphone for calls, by the id WebRTC lists
