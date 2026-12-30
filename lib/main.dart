@@ -22,6 +22,7 @@ import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_room_controller.dart';
+import 'package:quark/controllers/chat_room_playback.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/computer_background_controller.dart';
@@ -292,6 +293,8 @@ Future<void> _startServices() async {
   ChatChannelKeysController.instance.start();
   // Follows who is in each voice room (#5939), when the build has them.
   ChatRoomController.instance.start();
+  // Joining one pauses whatever else is playing (#5943).
+  pausePlaybackOnJoin(ChatRoomController.instance);
   // Persists and flushes offline chat messages across restarts and reconnects
   // (#3702).
   ChatOutboxController.instance.start();

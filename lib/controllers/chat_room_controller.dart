@@ -242,6 +242,11 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// Where this device is with a room.
   ChatRoomPhase get phase => _stay?.phase ?? ChatRoomPhase.out;
 
+  /// Whether this device is in a room, on its way into one or getting back into
+  /// one: what pauses other sound when it turns true, and keeps the microphone
+  /// from being recorded (#5943). A reconnect leaves it true.
+  bool get isIn => _stay != null;
+
   /// The channel whose room this device is in, or on its way into. Null when
   /// it is in none.
   int? get channelId => _stay?.channelId;

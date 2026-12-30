@@ -13,6 +13,7 @@ import 'package:quark/services/media_session_coordinator.dart';
 import 'package:quark/services/music_engine.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark/utils/yield_playback.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Plays chat's voice messages for the whole app (#5837, #5838).
@@ -289,15 +290,12 @@ class ChatVoicePlayerController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Pauses whenever [source] starts playing, which [isPlaying] reads, for as
-  /// long as [source] lives.
-  void yieldTo(Listenable source, bool Function() isPlaying) {
-    var was = false;
-    source.addListener(() {
-      final now = isPlaying();
-      if (now && !was) pause();
-      was = now;
-    });
-  }
+  /// long as [source] lives. Music that a message had paused then stays paused.
+  void yieldTo(Listenable source, bool Function() isPlaying) =>
+      yieldPlayback(source, isPlaying, () {
+        _resumeMusic = false;
+        pause();
+      });
 
   /// Ends the run, as closing the bar does. The message keeps its place, and
   /// music stays paused.

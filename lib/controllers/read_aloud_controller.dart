@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/models/media_session_item.dart';
@@ -13,6 +14,7 @@ import 'package:quark/services/read_aloud_engine.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/read_aloud_config.dart';
 import 'package:quark/utils/read_aloud_plan.dart';
+import 'package:quark/utils/yield_playback.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Lifecycle state of Read Aloud (#4912).
@@ -61,6 +63,7 @@ class ReadAloudController extends ChangeNotifier {
     this.onReachedEnd,
     this.nowReading,
     MediaSession? mediaSession,
+    ChatRoomController? rooms,
     ReadAloudEngine Function()? createEngine,
     ReadAloudAudioSession Function()? createAudioSession,
     VoidCallback? pauseMusic,
@@ -113,6 +116,12 @@ class ReadAloudController extends ChangeNotifier {
       (_) => _onAudioInterruption(),
     );
     _musicListenable?.addListener(_onMusicChanged);
+    final voiceRooms = rooms ?? ChatRoomController.instance;
+    _stopYielding = yieldPlayback(
+      voiceRooms,
+      () => voiceRooms.isIn,
+      () => unawaited(pause()),
+    );
     _session?.bind(
       MediaSessionActions(
         play: () => unawaited(resume()),
@@ -207,6 +216,9 @@ class ReadAloudController extends ChangeNotifier {
   late final StreamSubscription<Object> _errorSub;
   late final StreamSubscription<void> _noisySub;
   late final StreamSubscription<void> _interruptionSub;
+
+  /// Lets go of the voice rooms, joining one of which pauses this (#5943).
+  late final VoidCallback _stopYielding;
 
   ReadAloudState _state = ReadAloudState.idle;
   double _speed = ReadAloudConfig.defaultSpeed;
@@ -1108,6 +1120,7 @@ class ReadAloudController extends ChangeNotifier {
     removeListener(_reportToSystem);
     if (_reportedItem != null) _session?.clear();
     _musicListenable?.removeListener(_onMusicChanged);
+    _stopYielding();
     unawaited(_wordSub.cancel());
     unawaited(_completionSub.cancel());
     unawaited(_errorSub.cancel());

@@ -56,6 +56,26 @@ void main() {
     controller.dispose();
   });
 
+  // #5943
+  test('in a voice room it says why not, until you leave', () async {
+    var inRoom = true;
+    final controller = VoiceMemoController(
+      folder: '/Memos',
+      recorder: recorder,
+      extension: 'm4a',
+      isInRoom: () => inRoom,
+    );
+    await controller.start();
+    expect(controller.status, VoiceMemoRecorderStatus.blocked);
+    expect(controller.message, Errors.voiceRoomHasMicrophone);
+    expect(recorder.calls, isEmpty);
+
+    inRoom = false;
+    await controller.start();
+    expect(controller.status, VoiceMemoRecorderStatus.recording);
+    controller.dispose();
+  });
+
   test('a refusal in a browser points at the address bar', () async {
     recorder.granted = false;
     final controller = build(web: true);

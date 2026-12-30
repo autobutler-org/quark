@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/services/local_media_proxy.dart';
+import 'package:quark/utils/yield_playback.dart';
 import 'package:video_player/video_player.dart';
 
 /// Music played behind a slideshow (#4179): a list of tracks, one after
@@ -26,7 +28,18 @@ abstract interface class SlideshowMusic {
 /// so it plays wherever audio files do. Like that viewer, it routes a
 /// local-network Quark through [LocalMediaProxy], whose self-signed
 /// certificate the native player would refuse.
+///
+/// Joining a voice room pauses it (#5943), until [resume] or the next [play].
 class VideoPlayerSlideshowMusic implements SlideshowMusic {
+  /// Creates the player, following the app's voice rooms unless given [rooms].
+  VideoPlayerSlideshowMusic({ChatRoomController? rooms})
+    : _rooms = rooms ?? ChatRoomController.instance;
+
+  final ChatRoomController _rooms;
+
+  /// Lets go of [_rooms], while there are tracks to play.
+  VoidCallback? _stopYielding;
+
   VideoPlayerController? _player;
   LocalMediaProxy? _proxy;
   List<Uri> _tracks = const [];
@@ -46,7 +59,13 @@ class VideoPlayerSlideshowMusic implements SlideshowMusic {
     _tracks = tracks;
     _track = 0;
     _paused = false;
-    if (tracks.isNotEmpty) await _open(_session);
+    if (tracks.isEmpty) return;
+    _stopYielding = yieldPlayback(
+      _rooms,
+      () => _rooms.isIn,
+      () => unawaited(pause()),
+    );
+    await _open(_session);
   }
 
   Future<void> _open(int session) async {
@@ -124,6 +143,8 @@ class VideoPlayerSlideshowMusic implements SlideshowMusic {
   Future<void> stop() async {
     _session++;
     _failures = 0;
+    _stopYielding?.call();
+    _stopYielding = null;
     await _release();
   }
 

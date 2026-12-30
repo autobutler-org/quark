@@ -271,6 +271,9 @@ class MusicPlayerController extends ChangeNotifier {
   /// The read of [_next]'s ReplayGain values, started early.
   (MusicTrack, Future<MusicGain?>)? _nextGain;
   bool _loading = false;
+
+  /// Whether the track loading plays once it has, which a [pause] takes back.
+  bool _playsOnceLoaded = true;
   String? _error;
 
   /// The ReplayGain values read for [_gainTrack], which is null until they
@@ -505,6 +508,7 @@ class MusicPlayerController extends ChangeNotifier {
     _audiobook = null;
     _ready = false;
     _loading = true;
+    _playsOnceLoaded = true;
     _error = null;
     notifyListeners();
 
@@ -533,7 +537,11 @@ class MusicPlayerController extends ChangeNotifier {
     final tracks = manifest.toQueueTracks();
     queue.playOrdered(tracks, startAt: target.trackIndex);
     final track = queue.current!;
-    await _play(track, initialPosition: target.position);
+    // A pause while the place was being read still counts.
+    final plays = _playsOnceLoaded;
+    final playing = _play(track, initialPosition: target.position);
+    _playsOnceLoaded = plays;
+    await playing;
   }
 
   /// Seeks the active [audiobook] to aggregate [position], switching chapter
@@ -624,7 +632,9 @@ class MusicPlayerController extends ChangeNotifier {
     final track = queue.current;
     if (player != null) {
       unawaited(player.value.playing ? player.pause() : _start(player));
-    } else if (track != null && !_loading) {
+    } else if (_loading) {
+      _playsOnceLoaded = true;
+    } else if (track != null) {
       _play(track);
     }
   }
@@ -635,8 +645,10 @@ class MusicPlayerController extends ChangeNotifier {
     if (!isPlaying) togglePlay();
   }
 
-  /// Pauses [track] if it is playing.
+  /// Pauses [track] if it is playing, and keeps one still loading from
+  /// starting.
   void pause() {
+    _playsOnceLoaded = false;
     if (isPlaying) unawaited(player!.pause());
   }
 
@@ -866,6 +878,7 @@ class MusicPlayerController extends ChangeNotifier {
     _nextEntryId = null;
     _ready = false;
     _loading = true;
+    _playsOnceLoaded = true;
     notifyListeners();
     final gainRead = _readGain(track);
 
@@ -906,7 +919,7 @@ class MusicPlayerController extends ChangeNotifier {
     // A play() the browser blocks for lack of a user gesture leaves the
     // track paused (#2002). Start playback only when the browser will allow
     // it.
-    if (_canAutoplay()) await _start(engine);
+    if (_playsOnceLoaded && _canAutoplay()) await _start(engine);
   }
 
   MusicEngine _makeEngine() {

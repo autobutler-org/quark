@@ -301,7 +301,8 @@ class _ChatPageState extends State<ChatPage>
 
   /// Records voice messages (#5837).
   late final ChatVoiceRecorderController _recorder =
-      widget.voiceRecorder ?? ChatVoiceRecorderController();
+      widget.voiceRecorder ??
+      ChatVoiceRecorderController(isInRoom: () => _rooms.isIn);
 
   /// The voice rooms, for the whole app (#5939).
   late final ChatRoomController _rooms =
@@ -994,6 +995,27 @@ class _ChatPageState extends State<ChatPage>
     );
     if (error == null || !mounted) return;
     showMessage(context, Errors.message(error, 'send the voice message'));
+  }
+
+  /// Joins [channel]'s voice room. The room needs the microphone, so a voice
+  /// message being recorded is stopped first, once the user agrees, and waits in
+  /// its composer (#5943).
+  Future<void> _joinRoom(ChatChannel channel) async {
+    if (_recorder.channelId != null) {
+      final confirmed = await confirmDestructive(
+        context,
+        title: 'Stop recording and join voice?',
+        body:
+            "A voice room needs the microphone. What you've recorded is kept, "
+            'ready to send.',
+        confirmLabel: 'Stop and join',
+        keyPrefix: 'join_room_recording',
+        destructive: false,
+      );
+      if (!confirmed || !mounted) return;
+      await _recorder.finish();
+    }
+    await _rooms.join(channel, title: _controller.titleOf(channel));
   }
 
   /// The player of voice message [item] in the thread, or what picks it while
@@ -2158,8 +2180,9 @@ class _ChatPageState extends State<ChatPage>
                                         ? ChatRoomButton(
                                             rooms: _rooms,
                                             channel: channel,
-                                            title: c.titleOf(channel),
                                             isWaitingForKey: c.isWaitingForKey,
+                                            onJoin: () =>
+                                                unawaited(_joinRoom(channel)),
                                           )
                                         : null,
                                     roomPeople: hasRoom
@@ -2414,10 +2437,11 @@ class _ChatPageState extends State<ChatPage>
                                           ? (_, id) => ChatInVoiceJoinButton(
                                               rooms: _rooms,
                                               channel: channel,
-                                              title: c.titleOf(channel),
                                               isWaitingForKey:
                                                   c.isWaitingForKey,
                                               messageId: id,
+                                              onJoin: () =>
+                                                  unawaited(_joinRoom(channel)),
                                             )
                                           : null,
                                       onSaveVoicesFrom: _pickVoicesFrom,

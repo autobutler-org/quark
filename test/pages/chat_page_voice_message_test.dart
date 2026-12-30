@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/chat_voice_range_controller.dart';
 import 'package:quark/controllers/chat_voice_recorder_controller.dart';
+import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/pages/chat_page.dart';
 import 'package:quark/router.dart';
@@ -17,6 +19,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_chat.dart';
+import '../support/fake_chat_rooms.dart';
 import '../support/fake_media_session.dart';
 import '../support/fake_music_engine.dart';
 import '../support/fake_voice_message_recorder.dart';
@@ -45,6 +48,7 @@ void main() {
     bool isSupported = true,
     ChatVoiceRangeController? voiceRange,
     ChatVoicePlayerController? player,
+    FakeChatRooms? rooms,
   }) async {
     ChatController.clearSessionDrafts();
     addTearDown(() {
@@ -62,7 +66,9 @@ void main() {
             voiceRecorder: ChatVoiceRecorderController(
               newRecorder: () => recorder,
               isSupported: isSupported,
+              isInRoom: () => rooms?.isIn ?? false,
             ),
+            rooms: rooms,
             voiceRange: voiceRange,
             voicePlayer: player,
           ),
@@ -201,6 +207,94 @@ void main() {
     await pumpChat(tester, isSupported: false);
     expect(mic, findsNothing);
     expect(send, findsOneWidget);
+  });
+
+  group('voice rooms (#5943)', () {
+    testWidgets('joining while recording asks, and keeps the recording', (
+      tester,
+    ) async {
+      final rooms = FakeChatRooms();
+      final (_, chat) = await pumpChat(tester, rooms: rooms);
+      await record(tester);
+      await tester.tap(key('room_button'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stop recording and join voice?'), findsOneWidget);
+      await tester.tap(key('join_room_recording_cancel'));
+      await tester.pumpAndSettle();
+      expect(rooms.calls, isEmpty);
+      expect(bar, findsOneWidget, reason: 'still recording');
+
+      await tester.tap(key('room_button'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('join_room_recording_confirm'));
+      await tester.pumpAndSettle();
+      expect(rooms.calls, ['join 1 #general']);
+      expect(recorder.calls, isNot(contains('cancel')));
+      expect(bar, findsNothing);
+      expect(staged, findsOneWidget);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(chat.opened[1]!.sentVoices, hasLength(1));
+    });
+
+    testWidgets('so does Join on a message saying someone is in voice', (
+      tester,
+    ) async {
+      final chat = FakeChat();
+      chat.channels.add(
+        const ChatChannel(
+          id: 9,
+          name: '',
+          isPrivate: true,
+          kind: ChatChannel.directKind,
+          permissions: {
+            ChatPermission.readMessages,
+            ChatPermission.sendMessages,
+            ChatPermission.attachFiles,
+          },
+        ),
+      );
+      chat.entries[9] = [
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: 5,
+            channelId: 9,
+            authorId: 8,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10),
+          ),
+          state: ChatMessageState.ready,
+          text: 'bob is in voice',
+          inVoice: true,
+        ),
+      ];
+      final rooms = FakeChatRooms();
+      final (router, _) = await pumpChat(tester, chat: chat, rooms: rooms);
+      router.go('/chat/9');
+      await tester.pumpAndSettle();
+      await record(tester);
+      await tester.tap(key('message_join_room_5'));
+      await tester.pumpAndSettle();
+      expect(rooms.calls, isEmpty);
+      await tester.tap(key('join_room_recording_confirm'));
+      await tester.pumpAndSettle();
+      expect(rooms.calls.single, startsWith('join 9 '));
+      expect(recorder.calls, isNot(contains('cancel')));
+      expect(staged, findsOneWidget);
+    });
+
+    testWidgets('in one, the microphone says why it is off', (tester) async {
+      final rooms = FakeChatRooms()
+        ..phase = ChatRoomPhase.inside
+        ..channelId = 2;
+      await pumpChat(tester, rooms: rooms);
+      await tester.tap(mic);
+      await tester.pumpAndSettle();
+      expect(find.text(Errors.voiceRoomHasMicrophone), findsOneWidget);
+      expect(bar, findsNothing);
+      expect(recorder.calls, isEmpty);
+    });
   });
 
   // #5838
