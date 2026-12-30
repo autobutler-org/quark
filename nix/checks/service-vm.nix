@@ -146,6 +146,11 @@ pkgs.testers.runNixOSTest {
     env = unit_environment(beside)
     for tool in ["pg_dump", "pg_restore", "psql", "restic", "exiftool"]:
         beside.succeed(f"PATH='{env['PATH']}' command -v {tool}")
+    # The quark user runs LiveKit, and it is a version Quark works with (#5936).
+    as_quark = f"runuser -u quark -- env PATH='{env['PATH']}'"
+    beside.succeed(f"{as_quark} livekit-server --version")
+    doctor = beside.execute(f"{as_quark} ${pkgs.lib.getExe package} doctor")[1]
+    assert "[OK] Voice rooms" in doctor, doctor
     beside.succeed(f"test -e '{env['LD_LIBRARY_PATH']}/libheif.so'")
 
     # A restart, as after a rebuild onto a newer release, keeps the data.

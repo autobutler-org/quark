@@ -1364,7 +1364,9 @@
     "deathsig",
     "pdeathsig",
     "protowire",
-    "webrtc"
+    "webrtc",
+    "macvlan",
+    "ipvlan"
   ],
   "flagWords": []
 }

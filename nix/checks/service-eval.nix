@@ -46,6 +46,7 @@ let
           port = 8090;
           listenAddress = "0.0.0.0";
           castPort = 41920;
+          voicePort = 41921;
           openFirewall = true;
           trustedProxies = [
             "127.0.0.1"
@@ -112,6 +113,7 @@ assert
 assert unit.environment.PORT == "8080";
 assert unit.environment.QUARK_LISTEN_ADDRESS == "127.0.0.1";
 assert unit.environment.QUARK_CAST_PORT == "41910";
+assert unit.environment.QUARK_VOICE_PORT == "41911";
 assert unit.environment.QUARK_SHARED_HOST == "true";
 assert !(unit.environment ? HTTPS_PORT);
 assert !(unit.environment ? QUARK_TRUSTED_PROXIES);
@@ -134,6 +136,7 @@ assert
 assert externalUnit.environment.PORT == "8090";
 assert externalUnit.environment.QUARK_LISTEN_ADDRESS == "0.0.0.0";
 assert externalUnit.environment.QUARK_CAST_PORT == "41920";
+assert externalUnit.environment.QUARK_VOICE_PORT == "41921";
 assert externalUnit.environment.QUARK_TRUSTED_PROXIES == "127.0.0.1,10.0.0.5";
 assert externalUnit.serviceConfig.EnvironmentFile == [ "/run/secrets/quark.env" ];
 assert externalUnit.requires == [ ];
@@ -149,6 +152,10 @@ assert builtins.elem 41920 external.networking.firewall.allowedTCPPorts;
 assert builtins.elem 41920 external.networking.firewall.allowedUDPPorts;
 assert !(builtins.elem 41910 external.networking.firewall.allowedTCPPorts);
 assert !(builtins.elem 41910 external.networking.firewall.allowedUDPPorts);
+# So is the voice port, over UDP only.
+assert builtins.elem 41921 external.networking.firewall.allowedUDPPorts;
+assert !(builtins.elem 41921 external.networking.firewall.allowedTCPPorts);
+assert !(builtins.elem 41911 external.networking.firewall.allowedUDPPorts);
 
 # HTTPS served directly, on a port that needs the capability.
 assert direct.environment.HTTPS_PORT == "443";

@@ -135,6 +135,9 @@ assert builtins.elem "usb-storage.quirks=0781:55dd:u" n2Cfg.boot.kernelParams;
 # A TV answers the search for it, and fetches the photos cast to it (#4191), on serverutil.DefaultCastPort.
 assert builtins.elem 41910 cfg.networking.firewall.allowedTCPPorts;
 assert builtins.elem 41910 cfg.networking.firewall.allowedUDPPorts;
+# Voice rooms send and receive sound (#5936) on serverutil.DefaultVoicePort, over UDP only.
+assert builtins.elem 41911 cfg.networking.firewall.allowedUDPPorts;
+assert !(builtins.elem 41911 cfg.networking.firewall.allowedTCPPorts);
 assert cfg.services.avahi.enable;
 assert nixpkgs.lib.hasInfix "<type>_quark._tcp</type>" cfg.services.avahi.extraServiceFiles.quark;
 assert cfg.systemd.paths.quark-avahi-hostname-sync.pathConfig.PathChanged == "/etc/hostname";

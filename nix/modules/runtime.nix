@@ -12,6 +12,8 @@ in
   tools = [
     pkgs.restic
     pkgs.exiftool
+    # internal/voice runs livekit-server for chat's voice rooms (#5936).
+    pkgs.livekit
   ];
   # internal/photos/heic.go opens libheif.so by name to decode HEIC (#4202).
   libraryPath = "${lib.getLib libheif}/lib";

@@ -12,7 +12,7 @@ It carries a released binary and its runtime dependencies — no Go toolchain an
 a Raspberry Pi.
 
 The image bundles `postgresql-client-19` (`pg_dump`, `pg_restore`, and `psql`, supporting
-PostgreSQL 14–19), `restic`, `dcraw`, `libimage-exiftool-perl`, and `libheif1` with its `libde265`
+PostgreSQL 14–19), `restic`, `dcraw`, `libimage-exiftool-perl`, `livekit-server`, and `libheif1` with its `libde265`
 decoder plugin, which decodes HEIC photos (#4202). It carries no `ffmpeg` and no HEVC encoder (#2378). A video's thumbnail is a keyframe decoded in pure Go for AV1 and VP8
 (or rendered by the client for other codecs), and probing, trimming, and converting video copy
 streams in pure Go. A RAW photo's preview is decoded from the embedded JPEG in pure Go (#4198),
@@ -415,6 +415,21 @@ In multi-instance mode:
 Quark finds TVs by multicast, which does not cross a Docker bridge network, so a container on one shows no **Cast**
 button. Run it with `--network host` to cast. The TV then reaches it on TCP port 41910 and answers its search on UDP port
 41910; open both to the home network on a host with a firewall. `QUARK_CAST_PORT` moves both to another port.
+
+## Voice rooms
+
+The image carries `livekit-server`, which Quark starts the first time somebody joins a voice room in chat. The sound
+goes over UDP port 41911, apart from the web port. Without it people see "Can't reach voice on this Quark", and
+everything else works.
+
+- **With `--network host`**, which is the simplest way, there is nothing to publish. Open UDP 41911 to the home network
+  on a host with a firewall.
+- **On a bridge network**, publish it with `-p 41911:41911/udp`, with the same number on both sides. LiveKit tells the
+  apps to send sound to the container's own address, such as `172.17.0.3`, so publishing alone reaches it from
+  the Docker host but not from other devices. For those, use `--network host` or give the container an address on
+  the home network (a macvlan or ipvlan network).
+
+`QUARK_VOICE_PORT` moves it to another port. The port is for the home network only: do not forward it on your router.
 
 ## TLS
 
