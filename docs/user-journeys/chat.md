@@ -2890,3 +2890,50 @@ talk in `#family` and isn't in the room. Dee may only read it.
 - Taking out someone who has just left does nothing. Someone who left and joined again before you confirmed stays in.
 - It is not a ban. To keep someone out, change what they may do in the channel.
 - Keys: `room_panel_remove_<id>`, `remove_from_voice_confirm`, `remove_from_voice_cancel`.
+
+---
+
+### JN-CHAT-096: Turn the camera on in a voice room
+
+**Preconditions:** Ada and Ben are in `#family`'s voice room (JN-CHAT-088) with `#family` open. Ada uses a phone, and Ben
+a computer with two cameras.
+
+**Steps:**
+
+1. Ada taps the camera button in the bar, and allows the camera if asked.
+2. Ben turns his camera on too.
+3. Ada taps the button on their own picture.
+4. Ben presses the button on his own picture and picks the other camera.
+5. Ada opens **Photos**. Ben talks.
+6. Ada closes the small window, goes back to `#family`, and then to **Photos** again.
+7. Ada switches to another app for a moment and comes back.
+8. Ada turns the camera off.
+
+**Expected result:**
+
+- Each picture shows above the messages of `#family`, with the person's name on it and an edge around it while they
+  talk. Ada sees her own mirrored, and Ben sees it the right way round.
+- Step 3 changes from the front camera to the back one. Step 4 lists Ben's cameras with a check beside the one in use.
+  The sound goes on through both.
+- In step 5 a small window over the page shows Ben. With more people in the room it shows whoever is talking, and keeps
+  the last one while nobody is. Expanding it goes to `#family`.
+- In step 6 the window stays closed until Ada has seen the channel again.
+- In step 7 Ben sees Ada's picture instead of her camera while she is away, and hears her throughout. The camera comes
+  back by itself.
+- After step 8 Ada's picture is gone and she is still in the room.
+
+**Notes:**
+
+- The camera is off at every join. After a lost connection it comes back as it was.
+- Everyone in the room can have a camera on. A slow connection first gets smaller pictures and then fewer. Whoever isn't
+  shown has their avatar in place of the picture, and the sound goes on.
+- Someone who may only listen has no camera button. Losing the right to talk turns the camera off.
+- With the camera refused, missing, or in use by another app, a message says which, and you stay in the room talking.
+- A video in the small window pauses on joining, and the room's pictures take the window. A video you play again has it
+  back.
+- A phone starts with the front camera. A computer's choice is kept on the device, not in the account. With one camera
+  the button on your picture isn't there.
+- A Quark from before cameras has no camera button.
+- Everyone else's picture is encrypted like their voice: [Voice rooms](../chat-security.md#voice-rooms) in Chat security.
+- Keys: `room_bar_camera`, `room_pictures`, `room_picture_<id>`, `room_picture_avatar_<id>`, `room_picture_camera`,
+  `camera_list`, `camera_<id>`, `floating_window_expand`, `floating_window_close`.

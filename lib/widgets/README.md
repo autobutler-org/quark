@@ -181,6 +181,11 @@ lib/widgets/
                                 voice" (#5944), fed from ChatRoomController
     chat_room_avatar.dart       a UserAvatar for someone in a voice room, named
                                 by ChatRoomController
+    chat_room_pictures.dart     the QuarkRoomPictures over the open channel's
+                                messages (#5845), fed from ChatRoomController
+    show_chat_cameras_sheet.dart
+                                opens the cameras of the voice room as a
+                                QuarkCameraList fed from ChatRoomController
     show_chat_room_people_sheet.dart
                                 opens who is in a voice room as a
                                 QuarkRoomPanel fed from ChatRoomController
@@ -456,8 +461,11 @@ lib/widgets/
                                 with `main`
     small_video_host.dart       SmallVideoHost, the QuarkFloatingWindow over
                                 every page showing VideoWindowController's
-                                video (#5840); wraps the app's navigator
-                                once, so it stays with `main`
+                                video (#5840), or RoomPictureWindow; wraps the
+                                app's navigator once, so it stays with `main`
+    room_picture_window.dart    RoomPictureWindow, the same window with the
+                                camera of whoever talks in the voice room
+                                (#5845), fed by ChatRoomController
     startup_loader.dart         StartupLoader, the app `main` paints while
                                 the saved settings are slow to load; a whole
                                 MaterialApp, so it stays with `main`

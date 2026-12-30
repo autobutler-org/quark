@@ -576,6 +576,14 @@ class QuarkIcons {
   /// The Videos view. Outlined.
   static const IconData videocam_outlined = Icons.videocam_outlined;
 
+  /// Your camera is off in a voice room (#5845), the pair of
+  /// [videocam_outlined]. Outlined.
+  static const IconData videocam_off = Icons.videocam_off_outlined;
+
+  /// Change to another camera: a phone's front or back, or a computer's list.
+  /// Outlined.
+  static const IconData switch_camera = Icons.cameraswitch_outlined;
+
   /// The Videos theater (#4709), and a film with no poster. Outlined.
   static const IconData movie_outlined = Icons.movie_outlined;
 

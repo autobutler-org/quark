@@ -19,6 +19,8 @@ void main() {
     bool isReconnecting = false,
     bool hasOutput = true,
     bool hasMicrophones = false,
+    bool isCameraOn = false,
+    bool hasCamera = true,
   }) => QuarkRoomBar(
     title: title,
     talkingNames: talkingNames,
@@ -29,6 +31,8 @@ void main() {
     onLeave: () => events.add('leave'),
     onOpen: () => events.add('open'),
     onChooseMicrophone: hasMicrophones ? () => events.add('choose') : null,
+    isCameraOn: isCameraOn,
+    onCameraChanged: hasCamera ? (on) => events.add('camera $on') : null,
     soundOutput: hasOutput
         ? QuarkBarIconButton(
             key: const ValueKey('output'),
@@ -57,7 +61,11 @@ void main() {
     size,
   ) async {
     final events = <String>[];
-    await pumpAt(tester, Center(child: bar(events)), size: size);
+    await pumpAt(
+      tester,
+      Center(child: bar(events, hasOutput: size == wideViewport)),
+      size: size,
+    );
     expect(find.text('#general'), findsOneWidget);
     expect(find.text('Ada is talking'), findsOneWidget);
     expect(tester.getSize(key('room_bar')).height, lessThan(64));
@@ -68,10 +76,17 @@ void main() {
     );
 
     await tester.tap(key('room_bar_mute'));
-    await tester.tap(key('output'));
+    await tester.tap(key('room_bar_camera'));
+    if (size == wideViewport) await tester.tap(key('output'));
     await tester.tap(key('room_bar_leave'));
     await tester.tap(key('room_bar_open'));
-    expect(events, ['muted true', 'output', 'leave', 'open']);
+    expect(events, [
+      'muted true',
+      'camera true',
+      if (size == wideViewport) 'output',
+      'leave',
+      'open',
+    ]);
     await expectHoldsTogether(tester, size);
   });
 
@@ -137,12 +152,33 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a screen reader hears whether the camera is on', (tester) async {
+    final handle = tester.ensureSemantics();
+    for (final (isOn, name) in [
+      (true, 'Turn camera off'),
+      (false, 'Turn camera on'),
+    ]) {
+      final events = <String>[];
+      await pumpAt(tester, Center(child: bar(events, isCameraOn: isOn)));
+      expect(
+        tester.getSemantics(find.byTooltip(name)),
+        isSemantics(isButton: true, isSelected: isOn, hasTapAction: true),
+      );
+      await tester.tap(key('room_bar_camera'));
+      expect(events, ['camera ${!isOn}']);
+    }
+    await pumpAt(tester, Center(child: bar([], hasCamera: false)));
+    expect(key('room_bar_camera'), findsNothing);
+    handle.dispose();
+  });
+
   testWidgets('someone who may not talk is listening, without mute', (
     tester,
   ) async {
     await pumpAt(tester, Center(child: bar([], canTalk: false)));
     expect(find.text('Listening'), findsOneWidget);
     expect(key('room_bar_mute'), findsNothing);
+    expect(key('room_bar_camera'), findsNothing);
   });
 
   testWidgets('reconnecting is shown and announced', (tester) async {

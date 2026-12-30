@@ -432,6 +432,21 @@ void main() {
       expect(find.text('System default'), findsNothing);
     });
 
+    testWidgets('turns the camera on and off (#5845)', (tester) async {
+      await pumpHost(tester);
+      enter();
+      await tester.pump();
+      final button = find.byKey(const ValueKey('room_bar_camera'));
+      expect(button, findsNothing, reason: 'the Quark carries none');
+      rooms.change(() => rooms.offersCamera = true);
+      await tester.pump();
+      await tester.tap(button);
+      rooms.change(() => rooms.isCameraOn = true);
+      await tester.pump();
+      await tester.tap(button);
+      expect(rooms.calls, ['camera true', 'camera false']);
+    });
+
     testWidgets('opens, mutes and leaves', (tester) async {
       await pumpHost(tester);
       enter();

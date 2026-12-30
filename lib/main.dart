@@ -472,6 +472,9 @@ class QuarkApp extends StatelessWidget {
                               // A video's small window over every page (#5840).
                               child: SmallVideoHost(
                                 video: VideoWindowController.instance,
+                                rooms: ChatRoomController.instance,
+                                onOpenRoom: (id) =>
+                                    router.go(AppRoutes.chatChannel('$id')),
                                 child: child ?? const SizedBox.shrink(),
                               ),
                             ),
