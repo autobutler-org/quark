@@ -106,6 +106,7 @@ void main() {
     VoidCallback? onEncryptionHelp,
     ValueChanged<bool>? onAtBottomChanged,
     Widget Function(BuildContext context, String userId)? avatarBuilder,
+    Widget Function(BuildContext context, String messageId)? roomButtonBuilder,
     ScrollController? controller,
     Size size = wideViewport,
     Brightness brightness = Brightness.dark,
@@ -114,6 +115,7 @@ void main() {
     tester,
     QuarkMessageList(
       messages: messages ?? defaultMessages,
+      roomButtonBuilder: roomButtonBuilder,
       isLoading: isLoading,
       error: error,
       hasMore: hasMore,
@@ -2793,6 +2795,86 @@ void main() {
       await pumpAt(tester, list(messages));
       await tester.pumpAndSettle();
       expect(jumped, 1);
+    });
+  });
+
+  group('in voice (#5944)', () {
+    Finder key(String value) => find.byKey(ValueKey(value));
+    final inVoice = ChatMessageItem(
+      id: 'v1',
+      authorId: 'ada',
+      authorName: 'Ada',
+      sentAt: day2,
+      body: 'Ada is in voice',
+      isInVoice: true,
+    );
+
+    testBothViewports('is a small line with a button and no author header', (
+      tester,
+      size,
+    ) async {
+      final joined = <String>[];
+      await pumpList(
+        tester,
+        size: size,
+        messages: [inVoice],
+        roomButtonBuilder: (_, id) => TextButton(
+          onPressed: () => joined.add(id),
+          child: const Text('Join'),
+        ),
+      );
+
+      expect(key('message_in_voice_v1'), findsOneWidget);
+      expect(find.text('Ada is in voice'), findsOneWidget);
+      expect(find.text('Ada'), findsNothing);
+      expect(key('message_body_v1'), findsNothing);
+      await tester.tap(find.text('Join'));
+      expect(joined, ['v1']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('has no button without a builder', (tester) async {
+      await pumpList(tester, messages: [inVoice]);
+      expect(find.text('Ada is in voice'), findsOneWidget);
+      expect(find.byType(TextButton), findsNothing);
+    });
+
+    testWidgets('the author\'s next message has a header again', (
+      tester,
+    ) async {
+      final next = ChatMessageItem(
+        id: 'v2',
+        authorId: 'ada',
+        authorName: 'Ada',
+        sentAt: day2.add(const Duration(minutes: 1)),
+        body: 'come and talk',
+      );
+      await pumpList(tester, messages: [next, inVoice]);
+      expect(find.text('Ada'), findsOneWidget);
+    });
+
+    testWidgets('can be replied to, forwarded and deleted but not edited', (
+      tester,
+    ) async {
+      await pumpList(
+        tester,
+        messages: [inVoice],
+        currentUserId: 'ada',
+        onReply: (_) {},
+        onForward: (_) {},
+        onEdit: (_) {},
+        onDelete: (_) {},
+        theme: QuarkTheme.from(
+          QuarkThemeColor.classic.tokensFor(Brightness.dark),
+          Brightness.dark,
+        ).copyWith(platform: TargetPlatform.macOS),
+      );
+      await tester.tap(key('message_menu_v1'));
+      await tester.pumpAndSettle();
+      expect(key('message_reply_v1'), findsOneWidget);
+      expect(key('message_forward_v1'), findsOneWidget);
+      expect(key('message_delete_v1'), findsOneWidget);
+      expect(key('message_edit_v1'), findsNothing);
     });
   });
 

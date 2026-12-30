@@ -35,7 +35,6 @@ class ChatRoomButton extends StatelessWidget {
       rooms.isOffered && !channel.anonymous && channel.canRead;
 
   /// What the button offers for [channel].
-  @visibleForTesting
   static ChatRoomButtonState stateOf(
     ChatRoomController rooms,
     int channelId, {

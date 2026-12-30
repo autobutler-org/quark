@@ -460,6 +460,14 @@ does not read (a pack or id that is not lowercase words joined by `-`, or a fiel
 the message opens as its text. There is no endpoint, table or event for stickers, and the Quark can't tell one from
 any other message.
 
+### "Ada is in voice"
+
+The first person into a direct message's empty voice room also posts an ordinary encrypted message (#5944):
+`{"v":1,"text":"Ada is in voice","attachments":[],"room":{}}`. An app from before voice rooms shows the text. The Quark
+asks for the message in its answer to the join, because it knows the room was empty, but the app writes and encrypts it,
+and the Quark can't tell it from any other message. It is a notice and proves nothing about who is in the room. The app
+draws the name of the account that sent it, not the name in the text, so nobody can say that someone else is in voice.
+
 ### Household emoji
 
 People can add emoji pictures of their own (#5366). A message or a reaction holds only the name, `:our-dog:`, as plain

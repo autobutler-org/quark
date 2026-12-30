@@ -176,6 +176,9 @@ lib/widgets/
                                 settings menu
     chat_room_button.dart       the QuarkRoomButton of the open channel's voice
                                 room (#5939), fed from ChatRoomController
+    chat_in_voice_join_button.dart
+                                the Join button on a direct message's "Ada is in
+                                voice" (#5944), fed from ChatRoomController
     chat_room_avatar.dart       a UserAvatar for someone in a voice room, named
                                 by ChatRoomController
     show_chat_room_people_sheet.dart

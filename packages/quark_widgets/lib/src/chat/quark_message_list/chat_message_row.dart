@@ -16,6 +16,7 @@ import '../quark_link_preview_card.dart';
 import '../quark_poll_card.dart';
 import '../chat_emoji_picker.dart';
 import 'chat_message_row/chat_branch_chip.dart';
+import 'chat_message_row/chat_in_voice_line.dart';
 import 'chat_message_row/chat_message_attachment.dart';
 import 'chat_message_row/chat_message_body.dart';
 import 'chat_message_row/chat_message_context_menu.dart';
@@ -36,7 +37,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// else is a `ChatAttachmentTile`. An empty body with attachments
 /// shows only those. A sticker message ([ChatMessageItem.sticker], #4410)
 /// is a `ChatStickerImage`, the picture alone with no bubble or buttons,
-/// in place of its body. A text message's [ChatMessageItem.linkPreview] is a
+/// in place of its body. One that says its author is in voice
+/// ([ChatMessageItem.isInVoice], #5944) is a `ChatInVoiceLine` with
+/// [roomButtonBuilder]'s button. A text message's [ChatMessageItem.linkPreview] is a
 /// `QuarkLinkPreviewCard` under the body, whose tap opens its address through
 /// [onOpenLink] like the link in the text; it draws only the bytes the
 /// message carries and fetches nothing. Save actions on a tile call
@@ -121,7 +124,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// and `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
 /// and `ChatBranchChip`, `message_forwarded_<id>` on the "Forwarded" mark,
 /// `message_edited_<id>` on the "(edited)" marker, `message_sticker_<id>` on
-/// a sticker message's picture
+/// a sticker message's picture, `message_in_voice_<id>` on the line that says
+/// who is in voice
 /// (the touch menu has no `message_menu_react_<id>`: its bar replaces it),
 /// `message_menu_react_<id>_<emoji>` on each emoji "Add reaction" or the
 /// touch menu's bar offers, `message_menu_react_<id>_more` on their "More
@@ -164,6 +168,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
     this.voiceBuilder,
+    this.roomButtonBuilder,
     this.onSaveVoicesFrom,
     this.mentionNames = const [],
     this.mentionLabels = const {},
@@ -287,6 +292,11 @@ class ChatMessageRow extends StatefulWidget {
   /// Builds the player of a voice message (#5837). Null draws a card.
   final Widget Function(BuildContext context, ChatAttachmentItem item)?
   voiceBuilder;
+
+  /// Builds the button that joins the voice room, for a message with
+  /// [ChatMessageItem.isInVoice] (#5944). Null draws none.
+  final Widget Function(BuildContext context, String messageId)?
+  roomButtonBuilder;
 
   /// Starts picking the voice messages from this one on, to save as one file
   /// (#5839). Null leaves "Save voice messages from here…" out of a voice
@@ -687,6 +697,12 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
           key: ValueKey('message_sticker_${message.id}'),
           sticker: message.sticker!,
         ),
+      ),
+      ChatMessageKind.text when message.isInVoice => ChatInVoiceLine(
+        key: ValueKey('message_in_voice_${message.id}'),
+        text: message.body,
+        time: avatar == null ? ChatMessageRow.timeOf(message.sentAt) : null,
+        button: widget.roomButtonBuilder?.call(context, message.id),
       ),
       ChatMessageKind.text || ChatMessageKind.system => ChatMessageBody(
         key: ValueKey('message_body_${message.id}'),

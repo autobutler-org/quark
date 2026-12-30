@@ -153,6 +153,7 @@ class DecodedAttachmentMessage {
     this.preview,
     this.forwarded = false,
     this.sticker,
+    this.inVoice = false,
     this.scheduledFor,
   });
 
@@ -176,6 +177,10 @@ class DecodedAttachmentMessage {
   /// The bundled sticker the message is (#4410), by pack, id and name, or
   /// null. [text] then holds the caption an older app shows in its place.
   final ChatStickerItem? sticker;
+
+  /// Whether the message says its author is in the direct message's voice room
+  /// (#5944). [text] then says so for an older app.
+  final bool inVoice;
 
   /// When this message was originally scheduled to deliver on the sender's
   /// device, carried only when it was sent late because the device was offline
@@ -399,7 +404,9 @@ Future<OpenedAttachmentMessage> openAttachmentMessage({
 /// older client shows; one that does not read is dropped, like a preview,
 /// and the message opens as that text. A voice message (#5837) is an
 /// attachment with a `"voice"` object holding its `durationMs` and up to 64
-/// `levels`, which an older client ignores, showing a file.
+/// `levels`, which an older client ignores, showing a file. The message that
+/// says someone is in voice (#5944) carries an empty `"room"` object and no
+/// files, and an older client shows its text.
 DecodedAttachmentMessage? decodeAttachmentMessage(Uint8List plaintext) {
   final text = utf8.decode(plaintext);
   final Object? parsed;
@@ -441,6 +448,7 @@ DecodedAttachmentMessage _readMessage(Map<String, dynamic> json) {
     preview: ChatLinkPreview.fromJson(json['preview']),
     forwarded: forwarded == true,
     sticker: _readSticker(json['sticker']),
+    inVoice: json['room'] is Map,
     scheduledFor: scheduledFor,
   );
 }
@@ -727,7 +735,8 @@ Map<String, Object> _messageMap(
 /// message it quotes; a reply with no file is this shape with no files, and
 /// so is a text message with a link [preview] (#4637). [forwarded] marks a
 /// copy forwarded from another message (#4638). [sticker] names the bundled
-/// sticker the message is (#4410), with [text] its fallback caption.
+/// sticker the message is (#4410), with [text] its fallback caption. [inVoice]
+/// marks the message that says its author is in voice (#5944).
 ///
 /// The preview gives way first when the JSON would pass
 /// [chatAttachmentPlaintextMaxBytes]: its picture, then the rest of it. The
@@ -740,6 +749,7 @@ Uint8List encodeAttachmentMessage(
   ChatLinkPreview? preview,
   bool forwarded = false,
   ChatStickerItem? sticker,
+  bool inVoice = false,
   DateTime? scheduledFor,
 }) {
   final image = preview?.image;
@@ -759,6 +769,7 @@ Uint8List encodeAttachmentMessage(
           preview: attempt,
           forwarded: forwarded,
           sticker: sticker,
+          inVoice: inVoice,
           scheduledFor: scheduledFor,
         ),
       ),
@@ -779,6 +790,7 @@ Map<String, Object> _describedMap(
   ChatLinkPreview? preview,
   bool forwarded = false,
   ChatStickerItem? sticker,
+  bool inVoice = false,
   DateTime? scheduledFor,
 }) => {
   'v': 1,
@@ -789,6 +801,7 @@ Map<String, Object> _describedMap(
   if (forwarded) 'forwarded': true,
   if (sticker != null)
     'sticker': {'pack': sticker.pack, 'id': sticker.id, 'name': sticker.name},
+  if (inVoice) 'room': const <String, Object>{},
   if (scheduledFor != null)
     'scheduledFor': scheduledFor.toUtc().toIso8601String(),
 };

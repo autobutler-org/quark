@@ -60,6 +60,7 @@ import 'package:quark/widgets/chat/chat_system_notice_banner.dart';
 import 'package:quark/widgets/chat/chat_system_notices_sheet.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_add_household_emoji.dart';
+import 'package:quark/widgets/chat/chat_in_voice_join_button.dart';
 import 'package:quark/widgets/chat/chat_room_avatar.dart';
 import 'package:quark/widgets/chat/chat_room_button.dart';
 import 'package:quark/widgets/chat/show_chat_room_people_sheet.dart';
@@ -2404,6 +2405,21 @@ class _ChatPageState extends State<ChatPage>
                                           : null,
                                       thumbnailBuilder: _attachmentPicture,
                                       voiceBuilder: _voiceMessage,
+                                      roomButtonBuilder:
+                                          channel != null &&
+                                              ChatInVoiceJoinButton.isFor(
+                                                _rooms,
+                                                channel,
+                                              )
+                                          ? (_, id) => ChatInVoiceJoinButton(
+                                              rooms: _rooms,
+                                              channel: channel,
+                                              title: c.titleOf(channel),
+                                              isWaitingForKey:
+                                                  c.isWaitingForKey,
+                                              messageId: id,
+                                            )
+                                          : null,
                                       onSaveVoicesFrom: _pickVoicesFrom,
                                       avatarBuilder: _messageAvatar,
                                     ),

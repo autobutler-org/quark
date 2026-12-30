@@ -3810,6 +3810,61 @@ void main() {
     });
   }
 
+  // #5944: "Ada is in voice" in a direct message.
+  for (final enabled in [true, false]) {
+    testWidgets('someone in voice can be joined from the direct message, with '
+        'voice rooms ${enabled ? 'on' : 'off'}', (tester) async {
+      final chat = FakeChat();
+      chat.channels.add(
+        const ChatChannel(
+          id: 9,
+          name: '',
+          isPrivate: true,
+          kind: ChatChannel.directKind,
+          permissions: {
+            ChatPermission.readMessages,
+            ChatPermission.sendMessages,
+          },
+        ),
+      );
+      final rooms = FakeChatRooms(enabled: enabled);
+      await pumpChat(
+        tester,
+        narrow,
+        chat: chat,
+        rooms: rooms,
+        location: '${AppRoutes.chat}/9',
+      );
+      chat.opened[9]!.fakeEntries = [
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: 5,
+            channelId: 9,
+            authorId: 2,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.now(),
+          ),
+          state: ChatMessageState.ready,
+          text: 'bob is in voice',
+          inVoice: true,
+        ),
+      ];
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      chat.controller.notifyListeners();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('message_in_voice_5')), findsOneWidget);
+      final join = find.byKey(const ValueKey('message_join_room_5'));
+      expect(join, enabled ? findsOneWidget : findsNothing);
+      if (enabled) {
+        await tester.tap(join);
+        expect(rooms.calls.single, startsWith('join 9 '));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('with voice rooms off, chat shows nothing of them', (
     tester,
   ) async {

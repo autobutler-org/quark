@@ -62,6 +62,7 @@ class ChatMessageItem {
     this.isPinned = false,
     this.hasReminder = false,
     this.sticker,
+    this.isInVoice = false,
     this.deliveryLabel,
   });
 
@@ -149,6 +150,10 @@ class ChatMessageItem {
   /// the caption an older app shows instead. Null for any other message.
   final ChatStickerItem? sticker;
 
+  /// Whether a [ChatMessageKind.text] message says its author is in the voice
+  /// room (#5944), drawn as one small line of its [body] with no author header.
+  final bool isInVoice;
+
   /// Optional plain-word delivery mark shown on the sender's device once the
   /// Quark stores the message (for example `"Sent"` or
   /// `"Written 2:14 PM · Sent 3:02 PM"`, #3702). Null when not shown.
@@ -179,6 +184,7 @@ class ChatMessageItem {
           other.isPinned == isPinned &&
           other.hasReminder == hasReminder &&
           other.sticker == sticker &&
+          other.isInVoice == isInVoice &&
           other.deliveryLabel == deliveryLabel;
 
   @override
@@ -204,6 +210,7 @@ class ChatMessageItem {
     isPinned,
     hasReminder,
     sticker,
+    isInVoice,
     deliveryLabel,
   ]);
 }
