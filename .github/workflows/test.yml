@@ -42,6 +42,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       probe_android: ${{ steps.filter.outputs.probe_android }}
+      voice: ${{ steps.filter.outputs.voice }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -426,6 +427,58 @@ jobs:
         if: strategy.job-index == 0
         run: |
           make test/unit/frontend/browser
+  # The app's voice code in two real browsers, through a real livekit-server (#5980). No
+  # check the ruleset requires waits for it. The macOS app's half runs on a developer's Mac.
+  test-voice:
+    needs: changes
+    if: needs.changes.outputs.voice != 'false'
+    # errand: group errand, label errand-x64-quark-full. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: quark
+          POSTGRES_PASSWORD: quark
+          POSTGRES_DB: quark
+          # As in compose.yaml, which says why.
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=512
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quark -d quark"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+          --tmpfs /var/lib/postgresql
+    env:
+      QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
+      QUARK_REQUIRE_TEST_TOOLS: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # errand: remove on errand-x64-quark-full; ci-full carries Go.
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # errand: remove on errand-x64-quark-full; ci-full carries Flutter.
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+      - name: Remove Microsoft's apt feed
+        uses: ./.github/actions/remove-microsoft-apt-feed
+      # errand: remove on errand-x64-quark-full; ci-full carries the PostgreSQL client.
+      - name: Setup PostgreSQL client
+        uses: ./.github/actions/setup-postgres-client
+      # errand: remove on errand-x64-quark-full; ci-full carries livekit-server.
+      - name: Install livekit-server
+        run: |
+          make setup/test-tools
+      # GitHub's x64 Linux runner carries Chrome.
+      - name: Put real clients in a voice room
+        run: |
+          make test/voice
   # The ruleset requires a check named test-frontend, and a matrix leg is named
   # after its suite, so this job carries the name and fails when any leg did.
   # It stays out of a canceled run: a stack push starts two runs of one commit, the

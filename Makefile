@@ -1936,6 +1936,16 @@ test/unit/frontend/browser: ## Run the tests that must also pass in a browser (n
 	flutter test --platform chrome test/services/chat_room_crypto_test.dart
 	flutter test --platform chrome --wasm test/services/chat_room_browser_test.dart
 
+# Real voice room clients in one room of a real Quark, unseen and unheard (#5980). An app
+# client is the macOS app, on the WebRTC library the phone apps use too.
+VOICE_APPS ?= $(if $(filter Darwin,$(UNAME_S)),2,0)
+VOICE_BROWSERS ?= 2
+VOICE_IDLE ?= 5
+
+.PHONY: test/voice
+test/voice: check/db generate/frontend/sbom ## Check that real apps and browsers hear each other in a voice room (optional VOICE_APPS=<n> VOICE_BROWSERS=<n> VOICE_IDLE=<seconds>)
+	./scripts/test-voice-clients.bash --apps "$(VOICE_APPS)" --browsers "$(VOICE_BROWSERS)" --idle "$(VOICE_IDLE)"
+
 .PHONY: check/frontend/test-shards
 check/frontend/test-shards: ## Check CI's frontend test legs cover every test file and package exactly once
 	./scripts/frontend-test-shard-test.bash

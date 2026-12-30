@@ -154,6 +154,20 @@ frontend:
   # Choose the test files each job runs.
   - scripts/frontend-test-shard.bash
   - scripts/frontend-test-weights.txt
+# test-voice in test.yml: real browsers in a voice room of a real Quark.
+voice:
+  - *ci
+  - internal/voice/**
+  - internal/chat/*rooms*
+  - lib/services/chat_room*
+  - lib/utils/voice_rooms.dart
+  - web/e2ee.worker.dart.js
+  - integration_test/voice_rooms_test.dart
+  - test/support/voice_room*
+  - scripts/test-voice-clients.bash
+  - pubspec.yaml
+  - pubspec.lock
+  - go.mod
 # ci-image.yml: the CI job images and the versions they read.
 ci_image:
   - ci/**

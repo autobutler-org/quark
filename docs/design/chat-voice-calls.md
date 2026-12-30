@@ -307,6 +307,9 @@ apps' format and honors the settings above. Four things there are different:
   its frames. Without it, Chromium 142 (seen in Brave) accepts an encryption step put on a stream after it was made and
   never runs it, so the stream is sent and played unencrypted. Chrome 159 doesn't do that, with or without the setting.
 
+`make test/voice` (#5980) checks all of this with real apps and browsers in one room of a real Quark; [Dev
+onboarding](../dev-onboarding.md#voice-rooms) says how to run it.
+
 ### What it does not stop
 
 - **A member who works with the Quark could imitate another member**, because every member can derive every frame key.

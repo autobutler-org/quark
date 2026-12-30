@@ -50,6 +50,16 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   /// The receiver of each stream being played, and whose it is.
   final Map<String, (rtc.RTCRtpReceiver, String)> _streams = {};
 
+  /// What WebRTC counted on each stream being played, by whose it is.
+  @visibleForTesting
+  Future<Map<String, Map<dynamic, dynamic>>> soundStats() async => {
+    for (final (receiver, owner) in _streams.values.toList())
+      owner: {
+        for (final report in await receiver.getStats())
+          if (report.type == 'inbound-rtp') ...report.values,
+      },
+  };
+
   static const _connectOptions = ConnectOptions(
     // Empty rather than unset, which would use the list the server sends.
     rtcConfiguration: RTCConfiguration(iceServers: []),
