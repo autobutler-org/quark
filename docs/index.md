@@ -65,6 +65,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Remote access without Autobutler's server](./design/remote-access-independence.md) — accepted: control-plane and relay dependencies, independent options, `#4274`/`#4469` relay decision and measurement plan, field migration, and follow-up tickets
 - [Opening a share link from outside the household](./design/public-share-links.md) — proposed: a relay that forwards encrypted bytes to the Quark, certificates and DNS, threat model, the public router, infrastructure, and build slices
 - [Privacy Policy & Security Disclosures](./privacy-policy.md) — data practices, OS permissions, household security, and optional external requests
+- [Delete Your Quark Account](./delete-account.md) — how to delete an account, what goes with it and what stays; the link the app stores ask for
 - [Mobile Setup](./mobile-setup.md) — running the app on a physical Android or iOS device
 
 ## Reference
