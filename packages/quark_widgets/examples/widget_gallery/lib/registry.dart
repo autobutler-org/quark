@@ -12789,6 +12789,7 @@ final List<GalleryEntry> registry = [
     build: (context, log) {
       var enabled = true;
       var quietHour = 3;
+      var inUtc = true;
       const options = [
         QuarkQuietHourOption(hour: 0, label: '12:00 AM (Midnight)'),
         QuarkQuietHourOption(hour: 2, label: '2:00 AM'),
@@ -12805,6 +12806,13 @@ final List<GalleryEntry> registry = [
                     'only when nobody is uploading or backing up.'
               : 'Turn this on so Quark keeps itself up to date while you sleep.',
           quietHourOptions: options,
+          timeZoneNote: enabled && inUtc
+              ? 'This hour is in UTC, not your own time.'
+              : null,
+          onUseLocalTime: () {
+            setState(() => inUtc = false);
+            log('QuarkAutoUpdateSettingsCard.onUseLocalTime()');
+          },
           onEnabledChanged: (value) {
             setState(() => enabled = value);
             log('QuarkAutoUpdateSettingsCard.onEnabledChanged($value)');

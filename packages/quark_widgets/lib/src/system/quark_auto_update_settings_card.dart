@@ -15,8 +15,8 @@ import '../theme/quark_tokens.dart';
 /// options, plain-language summary text, and any error sentence.
 ///
 /// Key prefixes: `updates_settings_card`, `updates_unavailable_notice`,
-/// `updates_auto_switch`, `updates_quiet_hour_picker`,
-/// `updates_settings_saving`, and `updates_settings_error`.
+/// `updates_auto_switch`, `updates_quiet_hour_picker`, `updates_time_zone_note`,
+/// `updates_use_local_time`, `updates_settings_saving`, and `updates_settings_error`.
 ///
 /// ```dart
 /// QuarkAutoUpdateSettingsCard(
@@ -42,6 +42,8 @@ class QuarkAutoUpdateSettingsCard extends StatelessWidget {
     this.error,
     this.onEnabledChanged,
     this.onQuietHourChanged,
+    this.timeZoneNote,
+    this.onUseLocalTime,
     super.key,
   });
 
@@ -75,6 +77,14 @@ class QuarkAutoUpdateSettingsCard extends StatelessWidget {
 
   /// Called with the newly chosen hour (0–23). Null disables the picker.
   final ValueChanged<int>? onQuietHourChanged;
+
+  /// Explains that [quietHour] is not in the admin's own time, or null when it
+  /// is. Shown with a button that calls [onUseLocalTime].
+  final String? timeZoneNote;
+
+  /// Called when the admin puts the quiet hour in their own time zone. Null
+  /// disables the button.
+  final VoidCallback? onUseLocalTime;
 
   @override
   Widget build(BuildContext context) {
@@ -148,6 +158,21 @@ class QuarkAutoUpdateSettingsCard extends StatelessWidget {
                     }
                   : null,
             ),
+            if (timeZoneNote != null) ...[
+              SizedBox(height: tokens.spacingSm),
+              Text(
+                timeZoneNote!,
+                key: const ValueKey('updates_time_zone_note'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.cardForeground,
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('updates_use_local_time'),
+                onPressed: isSaving ? null : onUseLocalTime,
+                child: const Text('Use my time zone'),
+              ),
+            ],
             if (enabled) ...[
               SizedBox(height: tokens.spacingSm),
               Text(

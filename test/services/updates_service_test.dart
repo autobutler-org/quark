@@ -38,6 +38,7 @@ void main() {
     expect(status.available, isTrue);
     expect(status.enabled, isTrue);
     expect(status.quietHour, 4);
+    expect(status.timeZone, isNull);
     expect(status.state, UpdatePhase.staged);
     expect(status.installedVersion, '0.42.0');
     expect(status.stagedVersion, '0.43.0');
@@ -50,6 +51,7 @@ void main() {
       'available': true,
       'enabled': true,
       'quietHour': 2,
+      'timeZone': 'America/Denver',
       'state': 'idle',
       'message': 'Automatic updates are on and will check around 2:00 AM.',
       'installedVersion': '0.42.0',
@@ -61,13 +63,19 @@ void main() {
     final status = await UpdatesService.updateSettings(
       enabled: true,
       quietHour: 2,
+      timeZone: 'America/Denver',
     );
     final req = requests.single;
     expect(req.method, 'PUT');
     expect(req.url.path, '$apiBasePath/updates/settings');
-    expect(jsonDecode(req.body), {'enabled': true, 'quietHour': 2});
+    expect(jsonDecode(req.body), {
+      'enabled': true,
+      'quietHour': 2,
+      'timeZone': 'America/Denver',
+    });
     expect(status.enabled, isTrue);
     expect(status.quietHour, 2);
+    expect(status.timeZone, 'America/Denver');
   });
 
   test('queues a manual update check and reads jobId on 202', () async {

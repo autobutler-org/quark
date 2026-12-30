@@ -143,6 +143,8 @@ class _UpdatesPageState extends State<UpdatesPage>
                         error: _controller.settingsError,
                         onEnabledChanged: _controller.setEnabled,
                         onQuietHourChanged: _controller.setQuietHour,
+                        timeZoneNote: _controller.timeZoneNote,
+                        onUseLocalTime: _controller.useLocalTime,
                       ),
                     ),
                     if (_controller.isAvailable) ...[

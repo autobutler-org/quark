@@ -33,18 +33,23 @@ class UpdatesService with AuthenticatedService {
     );
   }
 
-  /// Turns automatic updates on or off and optionally sets the local
-  /// [quietHour] (0–23), returning the updated status.
+  /// Turns automatic updates on or off and optionally sets the [quietHour]
+  /// (0–23) and the IANA [timeZone] it is in, returning the updated status.
   ///
   /// api: PUT /api/v1/updates/settings
   static Future<UpdateStatus> updateSettings({
     required bool enabled,
     int? quietHour,
+    String? timeZone,
   }) async {
     final response = await instance.authenticatedPut(
       apiBaseUri.resolve('$apiBasePath/updates/settings'),
       headers: _json,
-      body: jsonEncode({'enabled': enabled, 'quietHour': ?quietHour}),
+      body: jsonEncode({
+        'enabled': enabled,
+        'quietHour': ?quietHour,
+        'timeZone': ?timeZone,
+      }),
     );
     _check(response, 'save your update settings');
     return UpdateStatus.fromJson(
