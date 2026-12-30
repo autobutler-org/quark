@@ -205,6 +205,10 @@ abstract interface class ChatRoomMedia {
   /// Whether what the microphone hears is sent. Does nothing while closed.
   void setMicrophoneOn(bool on);
 
+  /// Silences everyone, and those still to come, while [paused]: a phone call
+  /// has the sound. The microphone is [setMicrophoneOn]'s.
+  Future<void> setPaused(bool paused);
+
   /// Gives the microphone back to the system.
   Future<void> closeMicrophone();
 

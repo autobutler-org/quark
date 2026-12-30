@@ -14,6 +14,7 @@ import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/models/chat_room.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
+import 'package:quark/services/chat_room_device.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/chat_room_service.dart';
 import 'package:quark/services/events_service.dart';
@@ -93,6 +94,10 @@ class _FakeMedia implements ChatRoomMedia {
   bool microphoneOpen = false;
   bool microphoneOn = false;
   bool closed = false;
+  bool paused = false;
+
+  @override
+  Future<void> setPaused(bool paused) async => this.paused = paused;
 
   @override
   Future<void> connect({
@@ -216,6 +221,27 @@ class _FakeMedia implements ChatRoomMedia {
   Future<void> close() async => closed = true;
 }
 
+/// A phone or computer that notes what it is told.
+class _FakeDevice implements ChatRoomDevice {
+  _FakeDevice(this.emit);
+
+  final void Function(ChatRoomDeviceEvent event) emit;
+
+  /// What it was last told, null once the room was left.
+  ChatRoomStatus? status;
+  final List<ChatRoomStatus?> told = [];
+
+  @override
+  Future<void> show(ChatRoomStatus status) async =>
+      told.add(this.status = status);
+
+  @override
+  Future<void> leave({required Future<void> soundClosed}) async {
+    await soundClosed;
+    told.add(status = null);
+  }
+}
+
 /// The rooms of a Quark, and one device of [_me] on it.
 class _World {
   _World(this.crypto, {this.enabled = true}) {
@@ -233,6 +259,10 @@ class _World {
   final channelKeys = _FakeChannelKeys();
   final account = ValueNotifier<String?>('session');
   bool locked = false;
+  final hidesNames = ValueNotifier(false);
+  DateTime Function() now = DateTime.now;
+  _FakeDevice? _device;
+  _FakeDevice get device => _device!;
   final events = StreamController<FileEvent>.broadcast(sync: true);
   final reconnects = StreamController<void>.broadcast(sync: true);
   final trust = ChatIdentityTrustStore(
@@ -314,6 +344,9 @@ class _World {
       media.add(made);
       return made;
     },
+    newDevice: (onEvent) => _device = _FakeDevice(onEvent),
+    hidesNames: hidesNames,
+    now: () => now(),
     fetchRooms: () async {
       requests++;
       if (roomsFail case final e?) throw e;
@@ -2006,6 +2039,266 @@ void main() {
     await world.controller.leave();
     expect(world.controller.isIn, isFalse);
     expect(starts, 1);
+  });
+
+  group('the device', () {
+    const interrupted = ChatRoomDeviceInterrupted(isInterrupted: true);
+    const resumed = ChatRoomDeviceInterrupted(isInterrupted: false);
+    const bare = ChatRoomDeviceOutputs(hasHeadset: false, hasEarpiece: true);
+    const headset = ChatRoomDeviceOutputs(hasHeadset: true, hasEarpiece: true);
+
+    testWidgets('holds the room from the join until it is left', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      expect(world._device, isNull, reason: 'nothing runs out of a room');
+
+      final joined = world.controller.join(_channel(_kitchen), title: '#k');
+      await tester.pump();
+      await joined;
+      expect(world.device.told.first?.title, '#k');
+      expect(world.device.told.first?.isInside, isFalse);
+      expect(world.device.status?.isInside, isTrue);
+      expect(world.device.status?.isMuted, isFalse);
+      expect(world.device.status?.canTalk, isTrue);
+
+      world.media.single.emit(
+        ChatRoomMediaHeard(talking: const {}, unreadable: const {'x'}),
+      );
+      await tester.pump();
+      final told = world.device.told.length;
+      world.media.single.emit(
+        ChatRoomMediaHeard(talking: const {}, unreadable: const {}),
+      );
+      await tester.pump();
+      expect(world.device.told, hasLength(told), reason: 'nothing it shows');
+
+      await world.controller.leave();
+      await tester.pump();
+      expect(world.device.status, isNull);
+      expect(world.media.single.closed, isTrue);
+    });
+
+    testWidgets('is let go of when joining fails', (tester) async {
+      final world = await start(tester);
+      world.joinFails = const ApiException(409, 'join');
+      await world.controller.join(_channel(_kitchen), title: '');
+      await tester.pump();
+      expect(world.device.told, hasLength(2));
+      expect(world.device.status, isNull);
+    });
+
+    testWidgets('is kept while reconnecting and from one room to the next', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      await world.controller.join(_channel(_garage), title: 'Garage');
+      await tester.pump();
+      expect(world.device.told, isNot(contains(null)));
+      expect(world.device.status?.title, 'Garage');
+    });
+
+    testWidgets('mutes and leaves from its notification', (tester) async {
+      final world = await inside(tester);
+      world.device.emit(const ChatRoomDeviceMuted(isMuted: true));
+      await tester.pump();
+      expect(world.controller.isMuted, isTrue);
+      expect(world.device.status?.isMuted, isTrue);
+
+      world.device.emit(const ChatRoomDeviceLeft());
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.leaves, hasLength(1));
+      expect(world.device.status, isNull);
+    });
+
+    testWidgets('is not told the name while Hide names is on', (tester) async {
+      final world = await inside(tester);
+      expect(world.device.status?.title, 'Kitchen');
+      world.hidesNames.value = true;
+      await tester.pump();
+      expect(world.device.status?.title, 'Voice room');
+      expect(world.controller.title, 'Kitchen');
+    });
+
+    testWidgets('a phone call mutes you and pauses the sound until it ends', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      final media = world.media.single;
+      world.device.emit(interrupted);
+      await tester.pump();
+      expect(media.paused, isTrue);
+      expect(media.microphoneOn, isFalse);
+      expect(world.controller.isMuted, isTrue);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+
+      world.device.emit(resumed);
+      await tester.pump();
+      expect(media.paused, isFalse);
+      expect(media.microphoneOn, isTrue);
+      expect(world.controller.isMuted, isFalse);
+    });
+
+    testWidgets('after a phone call you are still muted if you were', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      await world.controller.setMuted(true);
+      world.device.emit(interrupted);
+      world.device.emit(resumed);
+      await tester.pump();
+      expect(world.media.single.paused, isFalse);
+      expect(world.controller.isMuted, isTrue);
+    });
+
+    testWidgets('rejoining during a phone call stays paused', (tester) async {
+      final world = await inside(tester);
+      world.device.emit(interrupted);
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.media.last.paused, isTrue);
+      expect(world.media.last.opened, 0);
+
+      world.device.emit(resumed);
+      await tester.pump();
+      expect(world.media.last.paused, isFalse);
+      expect(world.media.last.microphoneOn, isTrue);
+    });
+
+    testWidgets(
+      'turning the microphone on takes the room back from a phone call that never '
+      'said it ended',
+      (tester) async {
+        final world = await inside(tester);
+        world.device.emit(interrupted);
+        await tester.pump();
+        await world.controller.setMuted(false);
+        expect(world.media.single.paused, isFalse);
+        expect(world.media.single.microphoneOn, isTrue);
+      },
+    );
+
+    testWidgets('a phone call in one room does not pause the next', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      world.device.emit(interrupted);
+      await world.controller.leave();
+      await tester.pump();
+      await world.controller.join(_channel(_garage), title: '');
+      expect(world.media.last.paused, isFalse);
+      expect(world.controller.isMuted, isFalse);
+    });
+
+    testWidgets('sound comes from the speaker unless you pick the earpiece', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      expect(world.controller.outputs, [ChatRoomOutput.speaker]);
+      world.device.emit(bare);
+      await tester.pump();
+      expect(world.controller.outputs, [
+        ChatRoomOutput.speaker,
+        ChatRoomOutput.earpiece,
+      ]);
+      expect(world.device.status?.output, ChatRoomOutput.speaker);
+
+      world.controller.setOutput(ChatRoomOutput.earpiece);
+      await tester.pump();
+      expect(world.controller.output, ChatRoomOutput.earpiece);
+      expect(world.device.status?.output, ChatRoomOutput.earpiece);
+
+      world.controller.setOutput(ChatRoomOutput.headset);
+      expect(world.controller.output, ChatRoomOutput.earpiece);
+    });
+
+    testWidgets('connecting headphones moves the sound to them, and taking '
+        'them away moves it back', (tester) async {
+      final world = await inside(tester);
+      world.device.emit(bare);
+      world.controller.setOutput(ChatRoomOutput.earpiece);
+      world.device.emit(headset);
+      await tester.pump();
+      expect(world.controller.outputs, [
+        ChatRoomOutput.headset,
+        ChatRoomOutput.speaker,
+      ]);
+      expect(world.device.status?.output, ChatRoomOutput.headset);
+      expect(world.device.status?.hasHeadset, isTrue);
+
+      world.controller.setOutput(ChatRoomOutput.speaker);
+      world.device.emit(headset);
+      await tester.pump();
+      expect(
+        world.device.status?.output,
+        ChatRoomOutput.speaker,
+        reason: 'the same headphones do not take it back',
+      );
+
+      world.device.emit(bare);
+      world.device.emit(headset);
+      world.device.emit(bare);
+      await tester.pump();
+      expect(world.device.status?.output, ChatRoomOutput.speaker);
+    });
+
+    testWidgets('the next room starts at the speaker again', (tester) async {
+      final world = await inside(tester);
+      world.device.emit(bare);
+      world.controller.setOutput(ChatRoomOutput.earpiece);
+      await world.controller.leave();
+      await tester.pump();
+      await world.controller.join(_channel(_kitchen), title: '');
+      expect(world.controller.output, ChatRoomOutput.speaker);
+    });
+  });
+
+  group('a computer that slept', () {
+    Future<_World> asleep(WidgetTester tester, Duration slept) async {
+      final world = await inside(tester);
+      final woke = DateTime.now().add(slept);
+      world.now = () => woke;
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      return world;
+    }
+
+    const computer = TargetPlatformVariant({TargetPlatform.linux});
+
+    testWidgets('rejoins within two minutes', variant: computer, (
+      tester,
+    ) async {
+      final world = await asleep(tester, const Duration(seconds: 90));
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.joins, hasLength(2));
+    });
+
+    testWidgets('leaves after longer', variant: computer, (tester) async {
+      final world = await asleep(tester, const Duration(hours: 8));
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.joins, hasLength(1));
+      expect(world.leaves, hasLength(1));
+      expect(world.notices, [Errors.voiceRoomLost(null)]);
+    });
+
+    testWidgets('leaves even if the connection lived', variant: computer, (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      final woke = DateTime.now().add(const Duration(hours: 8));
+      world.now = () => woke;
+      await tester.pump(VoiceRoomConfig.wakeCheckEvery);
+      expect(world.controller.phase, ChatRoomPhase.out);
+    });
+
+    testWidgets('is not a phone held up by a long call', (tester) async {
+      final world = await asleep(tester, const Duration(hours: 1));
+      expect(world.controller.phase, ChatRoomPhase.inside);
+    });
   });
 
   test('the wire shapes', () {

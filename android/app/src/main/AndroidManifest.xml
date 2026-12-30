@@ -21,6 +21,10 @@
          mediaPlayback foreground service behind the media notification, and
          the CPU kept awake while it plays. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- A voice room goes on with the phone locked or another app open
+         (#5942): a microphone foreground service, or mediaPlayback for
+         someone who only listens. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The phone's own scheduled alerts (#4852): exact alarms where the
@@ -159,6 +163,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- A chat voice room, from the join until it is left (#5942). -->
+        <service
+            android:name=".VoiceRoomService"
+            android:foregroundServiceType="microphone|mediaPlayback"
+            android:exported="false" />
         <!-- Password autofill service (#3600): enabled on API 26+ only via
              @bool/quark_autofill_enabled so API 24 and 25 install and run
              without the service. Only the system can bind it. -->

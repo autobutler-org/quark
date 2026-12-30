@@ -41,6 +41,8 @@ import UserNotifications
     ScreenBrightnessChannel.shared.attach(messenger: messenger)
     // A video in the system's own small window (#5841).
     PictureInPictureChannel.shared.attach(messenger: messenger)
+    // A voice room with the phone locked or another app open (#5942).
+    VoiceRoomChannel.shared.attach(messenger: messenger)
     AudioPeaks.attach(messenger: messenger)
     VaultKeystoreChannel.attach(messenger: messenger)
     // Opt-in QuickType suggestions (#3599): bound dynamically so CI stays green

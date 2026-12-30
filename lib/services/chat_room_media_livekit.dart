@@ -3,7 +3,7 @@
 // and voice rooms need both: the first so no stream runs without encryption,
 // the second to sign in to the Quark and hold its certificate to the pin. The
 // constructors below are in its `src/`, so pubspec.yaml pins the exact version.
-// ignore_for_file: implementation_imports, invalid_use_of_internal_member
+// ignore_for_file: implementation_imports, invalid_use_of_internal_member, experimental_member_use
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -51,6 +51,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   Timer? _levels;
   bool _reading = false;
   bool _over = false;
+  bool _paused = false;
 
   /// The microphone in use, as the system knows it: null where the app can't
   /// choose, and in a browser for the default one.
@@ -60,8 +61,9 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   bool _microphoneEnded = false;
   StreamSubscription<void>? _devices;
 
-  /// The receiver of each stream being played, and whose it is.
-  final Map<String, (rtc.RTCRtpReceiver, String)> _streams = {};
+  /// The receiver of each stream being played, its track, and whose it is.
+  final Map<String, (rtc.RTCRtpReceiver, rtc.MediaStreamTrack, String)>
+  _streams = {};
 
   /// How many pictures of each stream were decoded, and when that last grew.
   final Map<String, (num, Duration)> _decoded = {};
@@ -74,7 +76,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   /// it is.
   @visibleForTesting
   Future<Map<String, Map<dynamic, dynamic>>> streamStats(String kind) async => {
-    for (final (receiver, owner) in _streams.values.toList())
+    for (final (receiver, _, owner) in _streams.values.toList())
       if (receiver.track?.kind == kind)
         owner: {
           for (final report in await receiver.getStats())
@@ -171,6 +173,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
         _unwanted.remove(id);
         unawaited(_quietly(cryptors.unbind(id)));
       });
+    await _allowEngine();
     try {
       await room.connect('$url', token, connectOptions: _connectOptions);
     } on MediaConnectException {
@@ -261,7 +264,9 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     if (receiver == null || _over) return;
     final owner = event.participant.identity;
     final id = chatRoomReceiverId(receiver);
-    _streams[id] = (receiver, owner);
+    final track = event.track.mediaStreamTrack;
+    if (_paused && track.kind == 'audio') track.enabled = false;
+    _streams[id] = (receiver, track, owner);
     await _quietly(_cryptors!.bind(id, owner));
   }
 
@@ -302,6 +307,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
       final me = _room?.localParticipant;
       if (_over || me == null) throw StateError('the voice room is closed');
       _microphone = track;
+      await _allowEngine();
       await me.publishAudioTrack(track, publishOptions: _publishOptions);
       await _cryptors!.senderReady(chatRoomSenderId(track.sender!));
     } catch (_) {
@@ -454,6 +460,33 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   void setMicrophoneOn(bool on) => _microphone?.mediaStreamTrack.enabled = on;
 
   @override
+  Future<void> setPaused(bool paused) async {
+    _paused = paused;
+    for (final (_, track, _) in _streams.values) {
+      if (track.kind == 'audio') track.enabled = !paused;
+    }
+    await _allowEngine();
+  }
+
+  /// Stops an iPhone's audio engine while paused and starts it again after,
+  /// since a phone call takes the session from under it. The engine is the
+  /// app's, not this room's, so each room sets it. Does nothing elsewhere.
+  Future<void> _allowEngine() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      await AudioManager.instance.setEngineAvailability(
+        AudioEngineAvailability(
+          // Refused without the microphone permission.
+          isInputAvailable: !_paused && _microphone != null,
+          isOutputAvailable: !_paused,
+        ),
+      );
+    } catch (e) {
+      debugPrint('[chat_room_media_livekit.dart] engine: $e');
+    }
+  }
+
+  @override
   Future<void> closeMicrophone() async {
     final track = _microphone;
     if (track == null) return;
@@ -478,7 +511,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     try {
       final talking = <String>{};
       final showing = <String>{};
-      for (final MapEntry(key: id, value: (receiver, owner))
+      for (final MapEntry(key: id, value: (receiver, _, owner))
           in _streams.entries.toList()) {
         final stats = await receiver.getStats();
         if (receiver.track?.kind == 'video') {

@@ -67,6 +67,8 @@ class MainActivity : AudioServiceActivity() {
         ScreenBrightnessChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // A video in the system's own small window (#5841).
         PictureInPictureChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // A voice room with the phone locked or another app open (#5942).
+        VoiceRoomChannel.attach(flutterEngine.dartExecutor.binaryMessenger, this)
         // Biometric-protected vault keystore (#3595).
         VaultKeystoreChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Android AutofillService status and chooser settings (#3600).
@@ -76,6 +78,10 @@ class MainActivity : AudioServiceActivity() {
         // Save new logins submitted through Android autofill (#3602).
         VaultAutofillSaveBridge.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true)
     }
+
+    // Back out of the last page ends the activity, and a voice room with it, so
+    // it goes to the home screen instead (#5942).
+    override fun popSystemNavigator(): Boolean = VoiceRoomChannel.isActive && moveTaskToBack(true)
 
     private var isShown = false
 
@@ -118,6 +124,7 @@ class MainActivity : AudioServiceActivity() {
             HdrPhotoChannel.detach()
             ScreenBrightnessChannel.detach()
             PictureInPictureChannel.detach()
+            VoiceRoomChannel.detach()
             VaultKeystoreChannel.detach()
             VaultAutofillSettingsChannel.detach()
             VaultAutofillAppLinksChannel.detach()
