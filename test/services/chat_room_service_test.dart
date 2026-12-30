@@ -26,8 +26,16 @@ void main() {
     });
     final rooms = await ChatRoomService.fetchRooms();
     expect(requests.single.url.path, '$apiBasePath/chat/rooms');
-    expect(rooms.single.channelId, 7);
+    expect(rooms!.single.channelId, 7);
     expect(rooms.single.userIds, [2, 3]);
+  });
+
+  test('fetchRooms is null only when the Quark says it has no voice '
+      'rooms', () async {
+    answer(200, {'available': false, 'rooms': <Object>[]});
+    expect(await ChatRoomService.fetchRooms(), isNull);
+    answer(200, {'available': true, 'rooms': <Object>[]});
+    expect(await ChatRoomService.fetchRooms(), isEmpty);
   });
 
   test('join posts the joinId and announcement', () async {
