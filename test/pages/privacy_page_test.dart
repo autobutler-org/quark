@@ -61,6 +61,7 @@ void main() {
     expect(find.text('Location When In Use'), findsOneWidget);
     expect(find.text('Notifications & Exact Alarms'), findsOneWidget);
     expect(find.text('Background Sync & Media Playback'), findsOneWidget);
+    expect(find.text('Biometrics'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -206,6 +207,19 @@ void main() {
     final updated = RegExp(r'Last updated: \w+ \d+, \d{4}');
     expect(updated.stringMatch(page), isNotNull);
     expect(updated.stringMatch(page), updated.stringMatch(document));
+  });
+
+  test('the policy names every permission the Android app declares', () {
+    final document = File('docs/privacy-policy.md').readAsStringSync();
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+    final permissions = RegExp(
+      r'<uses-permission android:name="android\.permission\.(\w+)"',
+    ).allMatches(manifest).map((match) => match.group(1)!);
+
+    expect(permissions, isNotEmpty);
+    expect(permissions.where((name) => !document.contains('`$name`')), isEmpty);
   });
 
   testLargeText('PrivacyPage lays out and keeps accessible tap targets', (

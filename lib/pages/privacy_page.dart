@@ -166,7 +166,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                       ),
                       SizedBox(height: tokens.spacingXs),
                       Text(
-                        'Last updated: December 29, 2026',
+                        'Last updated: December 30, 2026',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: tokens.mutedForeground,
                         ),
@@ -195,6 +195,19 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'vault.',
                             ),
                             PrivacyTopic(
+                              title: 'What reaches AutoButler',
+                              body:
+                                  'Two optional features send AutoButler a few '
+                                  'technical details: Remote Access, such as a '
+                                  'generated device name and IP addresses, and '
+                                  'chat alerts on iPhone and Mac, a push '
+                                  'token.\n\n'
+                                  'App stores count data as "collected" when it '
+                                  'leaves your phone, even when it only goes to '
+                                  'your own Quark. That is why a store listing '
+                                  'can name photos, files or calendar events.',
+                            ),
+                            PrivacyTopic(
                               title: 'Stored on your Quark device',
                               body:
                                   'Your files, photos, albums, calendar events, '
@@ -219,7 +232,13 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'sign-out. On the web, chat keys are never '
                                   'written to disk. Vault keys and decrypted '
                                   'entries stay in memory only and lock after '
-                                  '15 minutes idle or at sign-out.\n\n'
+                                  '15 minutes idle or at sign-out, unless you '
+                                  'turn on biometric unlock. Then your phone '
+                                  'also keeps a copy of the vault key that only '
+                                  'your fingerprint or face can open, and an '
+                                  'encrypted copy of your vault entries. Both '
+                                  'are deleted when you turn it off or sign '
+                                  'out.\n\n'
                                   'On phones and desktops, the app also keeps '
                                   'the text of the channel messages it opens in '
                                   'one encrypted file, so you can search them. '
@@ -233,8 +252,9 @@ class _PrivacyPageState extends State<PrivacyPage> {
                               body:
                                   'Any user can delete their own account under '
                                   'Settings > Account > Account and data > '
-                                  'Delete account (files and other household '
-                                  'accounts stay intact). An admin can wipe a '
+                                  'Delete account. Files, chat messages and '
+                                  'calendar events stay on the Quark, and other '
+                                  'accounts are not affected. An admin can wipe a '
                                   'Quark under Settings > Updates and '
                                   'maintenance > Reset this Quark.',
                               isLast: true,
@@ -359,20 +379,36 @@ class _PrivacyPageState extends State<PrivacyPage> {
                               whenUsed: 'Only after you allow notifications.',
                             ),
                             PrivacyPermissionRow(
+                              icon: QuarkIcons.lock_outline,
+                              title: 'Biometrics',
+                              platforms: 'iOS & Android',
+                              purpose:
+                                  'Unlocks your password vault, and fills '
+                                  'passwords from it, with your fingerprint or '
+                                  'face. Your phone does the check, and Quark '
+                                  'never receives your fingerprint or face data.',
+                              whenUsed:
+                                  'Only when you turn on biometric unlock for '
+                                  'the vault.',
+                            ),
+                            PrivacyPermissionRow(
                               icon: QuarkIcons.cloud_sync_outlined,
                               title: 'Background Sync & Media Playback',
                               platforms: 'iOS & Android',
                               purpose:
                                   'Keeps music playing, or a book being read '
                                   'aloud in your phone\'s own voice, with '
-                                  'lock-screen controls in the background and '
+                                  'lock-screen controls in the background, '
                                   'lets Phone backup upload photos while the app '
                                   'is closed, respecting your Wi-Fi-only and '
-                                  'charging-only settings.',
+                                  'charging-only settings, and, on Android, '
+                                  'keeps a connection open to your own Quark so '
+                                  'chat alerts arrive right away.',
                               whenUsed:
                                   'Only while playing music, while Read aloud is '
-                                  'reading a book, or when Phone backup is '
-                                  'switched on.',
+                                  'reading a book, when Phone backup is '
+                                  'switched on, or, on Android, when you turn on '
+                                  'Instant chat alerts.',
                               isLast: true,
                             ),
                           ],

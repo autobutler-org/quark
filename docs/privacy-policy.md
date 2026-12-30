@@ -1,6 +1,6 @@
 # Privacy Policy and Household Security Disclosures
 
-*Last updated: December 29, 2026*
+*Last updated: December 30, 2026*
 
 Quark is a self-hosted personal cloud that runs on hardware in your home. This document describes what data Quark handles, what stays on your devices, every operating-system permission the Quark app declares, how household accounts and encryption work, and when optional network requests leave your home network.
 
@@ -15,7 +15,17 @@ Quark is a self-hosted personal cloud that runs on hardware in your home. This d
 
 ## 1. What Data AutoButler Collects
 
-**None by default.** The Quark application and Quark server software include:
+**None of your files, photos, messages, calendar or passwords.** They go to the Quark in your home, not to AutoButler,
+and we can't see them. Two optional features do send AutoButler a few technical details:
+
+- **Remote Access**, off until an admin turns it on, sends the device and connection details listed in section 4.
+- **Chat alerts on iPhone and Mac** send the push token described in section 5. Android phones don't use this.
+
+App stores count data as "collected" when it leaves your phone, even when it only goes to your own Quark. That is why a
+store listing for Quark can name photos, files or calendar events. Those entries describe what the app sends to your
+Quark.
+
+The Quark application and Quark server software include:
 
 - No analytics or telemetry SDKs.
 - No third-party advertising networks or tracking frameworks.
@@ -35,10 +45,10 @@ Your household's Quark stores your files, photos, videos, albums, calendar event
 ### On your phone, computer, or browser
 
 - **Preferences and saved Quarks:** Saved Quark addresses, theme, and local UI preferences are stored in platform preferences (`NSUserDefaults` on iOS, `SharedPreferences` on Android, local storage on web/desktop).
-- **Credentials and keys:** On mobile and desktop apps, your active session token and unwrapped chat identity seeds are stored in the platform secure keystore (iOS Keychain / Android Keystore via `flutter_secure_storage`) while signed in, and cleared on sign-out. On an iPhone the session token and the remote access pairing can be read by Quark while the phone is locked, once it has been unlocked after a restart, so photo backup can run overnight; both stay on that phone and are not carried to a new one. On the web, unwrapped chat keys are never persisted to disk and are dropped on reload. Password vault keys and decrypted vault entries live in memory only and lock automatically after 15 minutes idle, on manual lock, or at sign-out.
+- **Credentials and keys:** On mobile and desktop apps, your active session token and unwrapped chat identity seeds are stored in the platform secure keystore (iOS Keychain / Android Keystore via `flutter_secure_storage`) while signed in, and cleared on sign-out. On an iPhone the session token and the remote access pairing can be read by Quark while the phone is locked, once it has been unlocked after a restart, so photo backup can run overnight; both stay on that phone and are not carried to a new one. On the web, unwrapped chat keys are never persisted to disk and are dropped on reload. Password vault keys and decrypted vault entries live in memory only and lock automatically after 15 minutes idle, on manual lock, or at sign-out, unless you turn on biometric unlock. Then your phone also keeps a copy of the vault key that only your fingerprint or face can open, and an encrypted copy of your vault entries so it can fill passwords. Both stay out of iCloud and Android backups, and are deleted when you turn biometric unlock off or sign out.
 - **Saved chat messages for search:** On phones and desktops, the app keeps the text, author, and time of the channel messages it opens in one encrypted file, so you can search them. It can only be opened with a key in the platform secure keystore together with your unlocked chat identity. The file never leaves the device, is left out of iCloud and Android backups, and is deleted when you sign out. If the device has no secure keystore, nothing is saved. The web app saves no chat messages.
 - **Local caches and certificate pins:** Thumbnail caches, offline kept albums, phone backup ledgers, phone calendar sync ledgers (cleared when sync is turned off or you sign out), and SHA-256 pins of self-signed local Quark TLS certificates are kept locally in app storage on your device.
-- **Account deletion:** Any user can delete their own account in **Settings > Account > Account and data > Delete account** (leaving files and other accounts intact). An admin can wipe a Quark in **Settings > Updates and maintenance > Reset this Quark**.
+- **Account deletion:** Any user can delete their own account in **Settings > Account > Account and data > Delete account**. Files, chat messages and calendar events stay on the Quark, and other accounts are not affected. [Delete your Quark account](./delete-account.md) lists what goes and what stays. An admin can wipe a Quark in **Settings > Updates and maintenance > Reset this Quark**.
 
 ---
 
@@ -56,7 +66,8 @@ The Quark mobile apps declare only the permissions needed for specific features.
 | **Location When In Use** (`NSLocationWhenInUseUsageDescription`) | iOS | Required by iOS when accessing location metadata embedded in photos (EXIF GPS) for library backup and photo map features. Quark **never** tracks your live GPS location or reports where you are. | Only when reading location metadata embedded in your photos. |
 | **Notifications & Exact Alarms** (`POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`) | Android | Display progress notifications during long background phone backups, show chat alerts whether the app is open or closed (they name the channel, never the message, and pass through no push service), deliver scheduled calendar event alerts and optional morning summaries on time, remind you when your phone has not backed up in 7 days (scheduled on the phone itself, with no push service), and restore scheduled local alerts after a phone reboot or app update. | Only when you enable chat alerts, calendar alerts, morning summaries, feed/backup notifications, or background phone backup. |
 | **Notifications** (`UNUserNotificationCenter`, `aps-environment`) | iOS, macOS | Show chat alerts whether the app is open or closed (they name the channel or person, never the message), calendar event alerts, the notices in Quark's bell, optional morning summaries, and a reminder when your phone has not backed up in 7 days. While the app is closed, chat alerts use Apple's push service (section 5); on a Mac, only the app from the App Store can. The others do not. | Only after you allow notifications. |
-| **Background Sync & Media Playback** (iOS `UIBackgroundModes`: `audio`, `fetch`, `processing`, `BGTaskSchedulerPermittedIdentifiers`; Android `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`) | iOS, Android | Keep music, chat voice messages, or a book being read aloud in your phone's own voice playing, with lock-screen controls when the app is in the background or the screen is off, and let **Phone backup** continue uploading photos while the app is closed (respecting your Wi-Fi-only and charging-only settings). The book's text is spoken on your phone and is never sent to a speech service. | Only while playing audio in the Music player or voice messages from **Chat**, while **Read aloud** is reading a book, or when **Phone backup** is turned on. |
+| **Biometrics** (`NSFaceIDUsageDescription`; Android `USE_BIOMETRIC`) | iOS, Android | Unlock your password vault, and fill passwords from it, with your fingerprint or face. Your phone does the check. Quark never receives your fingerprint or face data. | Only when you turn on biometric unlock for the vault. |
+| **Background Sync & Media Playback** (iOS `UIBackgroundModes`: `audio`, `fetch`, `processing`, `BGTaskSchedulerPermittedIdentifiers`; Android `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_REMOTE_MESSAGING`, `WAKE_LOCK`) | iOS, Android | Keep music, chat voice messages, or a book being read aloud in your phone's own voice playing, with lock-screen controls when the app is in the background or the screen is off, let **Phone backup** continue uploading photos while the app is closed (respecting your Wi-Fi-only and charging-only settings), and, on Android, keep a connection open to your own Quark so chat alerts arrive right away. The book's text is spoken on your phone and is never sent to a speech service. | Only while playing audio in the Music player or voice messages from **Chat**, while **Read aloud** is reading a book, when **Phone backup** is turned on, or, on Android, when you turn on **Instant chat alerts**. |
 
 ---
 
