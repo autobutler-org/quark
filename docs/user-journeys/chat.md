@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), asking to be brought back to a message with a private on-device reminder (#5500), organizing channels into collapsible household areas (#3560), running household chat admin remedies for channel health, bounded activity, and member handovers without weakening end-to-end encryption (#3555), and receiving labeled local system notices in chat from the Quark itself (#3566).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), asking to be brought back to a message with a private on-device reminder (#5500), organizing channels into collapsible household areas (#3560), running household chat admin remedies for channel health, bounded activity, and member handovers without weakening end-to-end encryption (#3555), receiving labeled local system notices in chat from the Quark itself (#3566), and talking in the voice room of a channel or direct message (#5842).
 
 ---
 
@@ -2642,3 +2642,181 @@ messages between them.
 **Notes:**
 
 - If the file reached the Quark just as **Cancel** was tapped, the app deletes it there, so it can be in Trash.
+
+---
+
+### JN-CHAT-088: Join a channel's voice room and talk
+
+**Preconditions:** Ada and Ben are both signed in at home, with keys to `#family`, and chat is unlocked. The Quark has
+`livekit-server`, as the appliance and the container image do. Nobody is in voice.
+
+**Steps:**
+
+1. Ada opens `#family` and taps **Join voice** in the header, then allows the microphone if asked.
+2. Ben looks at the channel list, opens `#family` and taps **Join voice**.
+3. Ada talks, then goes to **Photos**.
+4. Ada taps **Mute** in the bar at the bottom, and taps it again once it reads **Muted**.
+5. Ada taps the bar's title.
+6. Ada taps who is in voice in the header. On a phone that is **In voice (2)** in the channel's menu.
+7. Ada taps **Leave voice**.
+
+**Expected result:**
+
+- Nothing rings on Ben's side. `#family` shows Ada's picture in his channel list and in its header.
+- After step 2 they hear each other.
+- In step 3 Ben sees a ring around Ada's picture and "Ada is talking" in his bar. The bar with the channel's name stays
+  on every page of the app, and the sound goes on.
+- In step 4 Ben stops hearing Ada, and his app doesn't say she is muted. Whether you are muted is remembered on this
+  device for the next room.
+- Step 5 goes back to `#family`.
+- Step 6 lists everyone in the room and who is talking. At the foot it says "Voice rooms can't call phone numbers or
+  reach emergency services."
+- After step 7 the bar is gone and Ben's app shows him alone in the room.
+
+**Notes:**
+
+- Music, videos, voice messages, Read Aloud and a slideshow's music pause on joining and don't start again by
+  themselves. One started in the room keeps playing (#5943).
+- Recording a voice message or a memo is refused in a room. Joining while recording a voice message asks "Stop recording
+  and join voice?" and keeps what was recorded, ready to send.
+- With the microphone refused, you still join and hear the others, and the app says how to allow it.
+- An account that may read but not send in the channel joins to listen. Its bar says **Listening** in place of mute.
+- A member still waiting for the channel's key sees **Waiting for key** and can't join yet.
+- You are in one room at a time. Joining another leaves the first, and joining from another device says here "You joined
+  a voice room on another device, so you left this one."
+- Anonymous channels have no voice room.
+- Someone whose encryption key can't be confirmed stays in the list with "You can't hear them: Quark couldn't confirm
+  their encryption key." and isn't played.
+- What the Quark can and can't tell: [Voice rooms](../chat-security.md#voice-rooms) in Chat security.
+- Keys: `room_button`, `chat_channel_room_people`, `channel_room_<id>`, `room_bar`, `room_bar_open`, `room_bar_mute`,
+  `room_bar_listening`, `room_bar_leave`, `room_panel`, `room_panel_person_<id>`, `room_panel_talking_<id>`,
+  `room_panel_unplayable_<id>`, `room_panel_no_phone`.
+
+---
+
+### JN-CHAT-089: See in a direct message that someone is in voice
+
+**Preconditions:** Ada and Ben have a direct message, and nobody is in its voice room.
+
+**Steps:**
+
+1. Ada opens the direct message and taps **Join voice**.
+2. Ben opens his alert, or the direct message, and taps **Join** beside "Ada is in voice".
+3. Both leave. Ada joins again within five minutes of the first time.
+
+**Expected result:**
+
+- Step 1 posts "Ada is in voice" to the direct message. Ben is alerted as for any other message.
+- Step 2 puts Ben in the room. The button joins the room as it is now, however old the message is.
+- Step 3 posts no second message.
+
+**Notes:**
+
+- A channel gets no such message: its header and the channel list show who is in voice.
+- An app from before voice rooms shows the message as text, with no button.
+- Keys: `message_join_room_<id>`.
+
+---
+
+### JN-CHAT-090: Find a voice room full
+
+**Preconditions:** As many people are in `#family`'s voice room as it holds, and Ada is not one of them.
+
+**Steps:**
+
+1. Ada opens `#family` and looks at the header.
+2. Someone leaves the room.
+3. Ada taps **Join voice**.
+
+**Expected result:**
+
+- In step 1 the button says **Voice is full** and can't be pressed, with "You can join when someone leaves." in its
+  tooltip.
+- After step 2 it says **Join voice**, and step 3 joins.
+
+**Notes:**
+
+- The Quark enforces the limit, so someone who takes the last place at the same moment gets it and the other is refused.
+- How many people a room should hold has not been measured on the supported boards yet (#5844), so nothing promises a
+  number.
+
+---
+
+### JN-CHAT-091: Lose the connection in a voice room
+
+**Preconditions:** Ada and Ben are in `#family`'s voice room.
+
+**Steps:**
+
+1. Ada's Wi-Fi drops for ten seconds and comes back.
+2. It drops again, for three minutes.
+3. An admin restarts the Quark while both are in the room again.
+4. An admin removes Ada from `#family`.
+
+**Expected result:**
+
+- In step 1 Ada's bar says **Reconnecting**, then the sound comes back by itself. Ben sees her in the room throughout.
+- In step 2 Ada leaves Ben's list after 30 seconds. After two minutes Ada's app gives up and says that the voice room was
+  disconnected.
+- In step 3 the room empties, and both apps join again by themselves once the Quark answers, if that is within two
+  minutes. They hear a gap.
+- Step 4 takes Ada out at once, with "You're no longer in the voice room."
+
+**Notes:**
+
+- Coming back keeps the microphone as it was, muted or not.
+- **With the phone locked or another app open, a room can stop.** Keeping it going isn't built yet (#5942).
+
+---
+
+### JN-CHAT-092: Join a voice room away from home
+
+**Preconditions:** Ada is away from home and reaches the Quark through Remote Access in the Quark app. The connection
+server's rules allow UDP 41911, and the Quark uses that port for voice.
+
+**Steps:**
+
+1. Ada opens `#family` and taps **Join voice**.
+2. In a room at home, Ada walks out and the phone moves to mobile data.
+
+**Expected result:**
+
+- Step 1 joins as at home. The sound goes through the app's own tunnel, with no port opened on the router.
+- In step 2 the app joins again through the tunnel, with a gap.
+
+**Notes:**
+
+- **It depends on the connection server.** One you run yourself allows voice with the `policy.hujson` in
+  `deploy/headscale/`. Where the rules don't allow it, as on Autobutler's hosted connection service when this was
+  written, joining fails with "Can't reach voice on this Quark." and voice rooms work at home only.
+- A Quark with another port in `QUARK_VOICE_PORT` has voice rooms at home only.
+- Another app using UDP 41911 on the same device gets a message saying to close it.
+- In a browser away from home, voice works only on a computer connected with the Tailscale app. The error says so.
+
+---
+
+### JN-CHAT-093: Open a voice room where it can't be used
+
+**Preconditions:** Chat is unlocked in a browser.
+
+**Steps:**
+
+1. Open a Quark at a plain `http://` address other than `localhost`, and open `#family`.
+2. Open it at its `https://` address in a browser that can't encrypt sound before sending it.
+3. Open it at its `https://` address in a current browser, join, and reload the page.
+4. Open a Quark that runs in multi-instance mode.
+
+**Expected result:**
+
+- In step 1 a line under the header takes the place of the button: "To join voice here, use the Quark app. A browser
+  needs a secure (https) address to use your microphone."
+- In step 2 the line says "This browser can't encrypt voice, so you can't join from here. Update it, or use the Quark
+  app." A room is never joined unencrypted.
+- In step 3 joining works. After the reload you are out of the room.
+- In step 4 nothing about voice rooms shows.
+
+**Notes:**
+
+- An operator whose Quark runs two instances only while it updates can turn voice rooms on with
+  `QUARK_VOICE_SINGLE_SERVING=true` ([Voice rooms](../container.md#voice-rooms) in the container guide).
+- Keys: `room_notice`.

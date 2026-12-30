@@ -56,7 +56,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Authentication](./auth.md) — local auth setup, login, recovery
 - [Chat Security](./chat-security.md) — end-to-end encrypted chat: identity keys and the threat model
 - [Chat that keeps working offline](./design/chat-offline.md) — proposed: offline reading, durable outbox, reconnect catch-up, and key handling
-- [Voice rooms in Chat](./design/chat-voice-calls.md) — proposed, waiting on the spike: an always-open voice room in every channel and direct message, forwarded by the Quark and end-to-end encrypted, reached away from home over the existing tunnel, with the LiveKit question, the measurement plan and build slices
+- [Voice rooms in Chat](./design/chat-voice-calls.md) — built, except cameras, a measured limit on people and rooms that go on with the phone locked: an always-open voice room in every channel and direct message, forwarded by the Quark and end-to-end encrypted, reached away from home over the existing tunnel, with why LiveKit and the measurement plan
 - [Vault rollback detection](./design/vault-rollback-detection.md) — proposed: detecting a Quark that rolls back, swaps, or drops vault items, and removing global item ID leaks
 - [Native password autofill](./architecture/native-autofill.md) — biometric vault unlock, shared encrypted cache, Android `AutofillService`, iOS AutoFill extension, trust boundaries, and remaining setup/testing
 - [Custom Domain for Remote Access](./custom-domain.md) — pointing a subdomain at your Quark's Tailscale MagicDNS name via CNAME

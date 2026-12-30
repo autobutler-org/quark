@@ -16,12 +16,14 @@ import 'quark_room_panel/room_person_row.dart';
 /// It is as tall as its rows and does not scroll by itself, so it goes in a
 /// `QuarkSheet` or another scroll view. [error] takes the place of the
 /// people, and [isLoading] shows a `QuarkLoader` until there are some.
+/// [noPhoneText] is always at the foot: a room is no way to call for help.
 ///
 /// Key prefixes: `room_panel` on the panel, `room_panel_person_<id>` on each
 /// row, `room_panel_talking_<id>` on the word "Talking",
 /// `room_panel_unplayable_<id>` on the reason a voice cannot be played,
-/// `room_ring_<id>` on a ring, and `room_panel_loading`, `room_panel_error`
-/// and `room_panel_empty` on what stands in for the rows.
+/// `room_ring_<id>` on a ring, `room_panel_loading`, `room_panel_error` and
+/// `room_panel_empty` on what stands in for the rows, and
+/// `room_panel_no_phone` on the line at the foot.
 ///
 /// ```dart
 /// QuarkRoomPanel(people: controller.people);
@@ -53,6 +55,10 @@ class QuarkRoomPanel extends StatelessWidget {
   /// What the panel says with nobody in the room.
   static const String emptyText = 'Nobody is in voice right now.';
 
+  /// What the panel says at its foot, whoever is in the room.
+  static const String noPhoneText =
+      "Voice rooms can't call phone numbers or reach emergency services.";
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -74,15 +80,25 @@ class QuarkRoomPanel extends StatelessWidget {
           );
     return KeyedSubtree(
       key: const ValueKey('room_panel'),
-      child: standIn != null
-          ? Padding(padding: EdgeInsets.all(tokens.spacingMd), child: standIn)
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final person in people)
-                  RoomPersonRow(person: person, avatarBuilder: avatarBuilder),
-              ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (standIn != null)
+            Padding(padding: EdgeInsets.all(tokens.spacingMd), child: standIn)
+          else
+            for (final person in people)
+              RoomPersonRow(person: person, avatarBuilder: avatarBuilder),
+          Padding(
+            padding: EdgeInsets.all(tokens.spacingMd),
+            child: Text(
+              noPhoneText,
+              key: const ValueKey('room_panel_no_phone'),
+              style: TextStyle(color: tokens.mutedForeground, fontSize: 12),
             ),
+          ),
+        ],
+      ),
     );
   }
 }
