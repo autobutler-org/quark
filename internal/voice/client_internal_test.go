@@ -1,6 +1,9 @@
 package voice
 
+// cspell:words remb rtcp
+
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -15,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/coder/websocket"
 	"github.com/pion/rtp"
+	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -104,6 +108,8 @@ type app struct {
 	ctx  context.Context
 	conn *websocket.Conn
 	peer [2]*webrtc.PeerConnection
+	// offers numbers what the publisher sends.
+	offers uint64
 
 	mu sync.Mutex
 	// early is each peer's candidates that came before its description.
@@ -111,8 +117,11 @@ type app struct {
 	// received is every byte the signaling connection brought.
 	received []byte
 	heard    []string
+	seen     []string
+	// pictures is the stream of each camera c is sent.
+	pictures []*webrtc.TrackRemote
 
-	joined, published, refused, ended chan message
+	joined, published, answered, refused, ended chan message
 }
 
 // connect joins the signaling connection and answers what it asks.
@@ -136,7 +145,7 @@ func connectOver(t *testing.T, over *line, base, token string, cookie *http.Cook
 	}
 	c := &app{
 		t: t, ctx: ctx, conn: conn,
-		joined: make(chan message, 1), published: make(chan message, 8), refused: make(chan message, 8), ended: make(chan message, 1),
+		joined: make(chan message, 1), published: make(chan message, 8), answered: make(chan message, 8), refused: make(chan message, 8), ended: make(chan message, 1),
 	}
 	var engine webrtc.SettingEngine
 	// Loopback alone: with every address of a developer's machine on both
@@ -148,7 +157,7 @@ func connectOver(t *testing.T, over *line, base, token string, cookie *http.Cook
 		// cspell:ignore ICEUDP
 		engine.SetICEUDPMux(webrtc.NewICEUDPMux(nil, over))
 	}
-	api := webrtc.NewAPI(webrtc.WithSettingEngine(engine), webrtc.WithMediaEngine(opusOnly(t)))
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(engine), webrtc.WithMediaEngine(codecsOf(t)))
 	for target := range c.peer {
 		peer, err := api.NewPeerConnection(webrtc.Configuration{})
 		if err != nil {
@@ -163,13 +172,23 @@ func connectOver(t *testing.T, over *line, base, token string, cookie *http.Cook
 		c.peer[target] = peer
 	}
 	c.peer[toSubscriber].OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		picture := track.Kind() == webrtc.RTPCodecTypeVideo
+		if picture {
+			c.mu.Lock()
+			c.pictures = append(c.pictures, track)
+			c.mu.Unlock()
+		}
 		for {
 			packet, _, err := track.ReadRTP()
 			if err != nil {
 				return
 			}
 			c.mu.Lock()
-			c.heard = append(c.heard, string(packet.Payload))
+			if !picture {
+				c.heard = append(c.heard, string(packet.Payload))
+			} else if frame, err := (&codecs.VP8Packet{}).Unmarshal(packet.Payload); err == nil && len(frame) > 0 {
+				c.seen = append(c.seen, string(frame))
+			}
 			c.mu.Unlock()
 		}
 	})
@@ -184,17 +203,22 @@ func connectOver(t *testing.T, over *line, base, token string, cookie *http.Cook
 	return c
 }
 
-func opusOnly(t *testing.T) *webrtc.MediaEngine {
+func codecsOf(t *testing.T) *webrtc.MediaEngine {
 	t.Helper()
 	media := &webrtc.MediaEngine{}
-	err := media.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: opus, PayloadType: 111}, webrtc.RTPCodecTypeAudio)
-	if err != nil {
+	if err := media.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: opus, PayloadType: 111}, webrtc.RTPCodecTypeAudio); err != nil {
+		t.Fatal(err)
+	}
+	if err := media.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: vp8, PayloadType: 96}, webrtc.RTPCodecTypeVideo); err != nil {
 		t.Fatal(err)
 	}
 	return media
 }
 
-var opus = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}
+var (
+	opus = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}
+	vp8  = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000, RTCPFeedback: []webrtc.RTCPFeedback{{Type: "goog-remb"}}}
+)
 
 func (c *app) send(kind protowire.Number, body []byte) {
 	_ = c.conn.Write(c.ctx, websocket.MessageBinary, putBytes(kind, body))
@@ -229,6 +253,7 @@ func (c *app) read() {
 				c.send(reqAnswer, concat(putBytes(1, []byte("answer")), putBytes(2, []byte(answer.SDP)), putInt(3, body[3].varint)))
 			case resAnswer:
 				c.describe(toPublisher, webrtc.SDPTypeAnswer, string(body[2].bytes))
+				c.answered <- body
 			case resTrickle:
 				var candidate webrtc.ICECandidateInit
 				if json.Unmarshal(body[1].bytes, &candidate) == nil {
@@ -264,22 +289,28 @@ func (c *app) candidate(target int, candidate webrtc.ICECandidateInit) {
 	_ = c.peer[target].AddICECandidate(candidate)
 }
 
-// announce asks to publish a microphone.
-func (c *app) announce(cid string) {
-	const microphone = 2
-	c.send(reqAddTrack, concat(putBytes(1, []byte(cid)), putBytes(2, []byte("mic")), putInt(8, microphone), putInt(13, 1)))
+// What LiveKit calls the two things a room carries.
+const (
+	audio, video       = 0, 1
+	camera, microphone = 1, 2
+)
+
+// announce asks to publish a microphone or a camera.
+func (c *app) announce(cid string, kind, source uint64) {
+	c.send(reqAddTrack, concat(
+		putBytes(1, []byte(cid)), putBytes(2, []byte(cid)), putInt(3, kind), putInt(8, source), putInt(13, 1)))
 }
 
-// talk publishes a microphone and sends a numbered packet that starts with
-// says every 20 ms until the test ends.
-func (c *app) talk(says string) {
+// publish publishes a microphone or a camera, and has next make the packet it
+// sends every 20 ms until the test ends.
+func (c *app) publish(codec webrtc.RTPCodecCapability, id string, kind, source uint64, next func(n uint16) *rtp.Packet) {
 	c.t.Helper()
-	track, err := webrtc.NewTrackLocalStaticRTP(opus, "mic-"+says, "stream-"+says)
+	track, err := webrtc.NewTrackLocalStaticRTP(codec, id, "stream-"+id)
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	c.announce(track.ID())
-	receive(c.t, c.published, "the microphone to be accepted")
+	c.announce(track.ID(), kind, source)
+	receive(c.t, c.published, id+" to be accepted")
 	publisher := c.peer[toPublisher]
 	if _, err := publisher.AddTrack(track); err != nil {
 		c.t.Fatal(err)
@@ -291,7 +322,9 @@ func (c *app) talk(says string) {
 	if err := publisher.SetLocalDescription(offer); err != nil {
 		c.t.Fatal(err)
 	}
-	c.send(reqOffer, concat(putBytes(1, []byte("offer")), putBytes(2, []byte(offer.SDP)), putInt(3, 1)))
+	c.offers++
+	c.send(reqOffer, concat(putBytes(1, []byte("offer")), putBytes(2, []byte(offer.SDP)), putInt(3, c.offers)))
+	receive(c.t, c.answered, "LiveKit to answer "+id)
 	go func() {
 		tick := time.NewTicker(20 * time.Millisecond)
 		defer tick.Stop()
@@ -301,12 +334,35 @@ func (c *app) talk(says string) {
 				return
 			case <-tick.C:
 			}
-			_ = track.WriteRTP(&rtp.Packet{
-				Header:  rtp.Header{Version: 2, SequenceNumber: n, Timestamp: uint32(n) * 960},
-				Payload: spoken(says, n),
-			})
+			packet := next(n)
+			packet.Version, packet.SequenceNumber = 2, n
+			_ = track.WriteRTP(packet)
 		}
 	}()
+}
+
+// talk publishes a microphone that sends numbered packets starting with says.
+func (c *app) talk(says string) {
+	c.t.Helper()
+	c.publish(opus, "mic-"+says, audio, microphone, func(n uint16) *rtp.Packet {
+		return &rtp.Packet{Header: rtp.Header{Timestamp: uint32(n) * 960}, Payload: spoken(says, n)}
+	})
+}
+
+// show publishes a camera whose every picture is shown(as), about 400 kbit/s.
+func (c *app) show(as string) {
+	c.t.Helper()
+	c.publish(vp8, "camera-"+as, video, camera, func(n uint16) *rtp.Packet {
+		// The first byte says a picture starts here.
+		return &rtp.Packet{Header: rtp.Header{Timestamp: uint32(n) * 1800, Marker: true}, Payload: append([]byte{0x10}, shown(as)...)}
+	})
+}
+
+// shown is a picture LiveKit takes for a key frame by its first ten bytes, the
+// ones the apps leave readable. The rest is no more VP8 than a sealed one.
+func shown(as string) []byte {
+	head := []byte{0x10, 0, 0, 0x9d, 0x01, 0x2a, 0x40, 0x01, 0xf0, 0}
+	return append(head, bytes.Repeat([]byte(as), 1000/len(as))...)
 }
 
 // spoken is a packet's payload: like sealed sound, it is not valid Opus.
@@ -314,18 +370,24 @@ func spoken(says string, n uint16) []byte {
 	return append([]byte(says), byte(n>>8), byte(n), 0xff, 0x00, 0xfe)
 }
 
-// count is how many packets c has heard.
-func (c *app) count() int {
+// sounds and sights are how many packets c has heard and seen.
+func (c *app) sounds() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.heard)
 }
 
+func (c *app) sights() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.seen)
+}
+
 // hears waits for more packets and fails if any isn't one says sent.
 func (c *app) hears(says string) {
 	c.t.Helper()
-	from := c.count()
-	testkit.Eventually(c.t, 15*time.Second, func() bool { return c.count() >= from+10 })
+	from := c.sounds()
+	testkit.Eventually(c.t, 15*time.Second, func() bool { return c.sounds() >= from+10 })
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, payload := range c.heard {
@@ -336,13 +398,31 @@ func (c *app) hears(says string) {
 	}
 }
 
-// silent fails unless c soon stops hearing anything: half a second with
-// nothing, where a packet comes every 20 ms.
-func (c *app) silent() {
+// sees waits for more pictures and fails if any isn't one as sent.
+func (c *app) sees(as string) {
 	c.t.Helper()
-	last, since := c.count(), time.Now()
-	testkit.Eventually(c.t, 2*time.Second, func() bool {
-		if now := c.count(); now != last {
+	from := c.sights()
+	testkit.Eventually(c.t, 15*time.Second, func() bool { return c.sights() >= from+10 })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, picture := range c.seen {
+		if picture != string(shown(as)) {
+			c.t.Fatalf("saw %x, which %q never sent", picture, as)
+		}
+	}
+}
+
+// silent and dark fail unless c soon stops hearing or seeing anything.
+func (c *app) silent() { c.t.Helper(); c.stops(c.sounds, 2*time.Second) }
+func (c *app) dark()   { c.t.Helper(); c.stops(c.sights, 2*time.Second) }
+
+// stops waits for half a second in which count, which goes up every 20 ms,
+// stays the same.
+func (c *app) stops(count func() int, within time.Duration) {
+	c.t.Helper()
+	last, since := count(), time.Now()
+	testkit.Eventually(c.t, within, func() bool {
+		if now := count(); now != last {
 			last, since = now, time.Now()
 		}
 		return time.Since(since) >= 500*time.Millisecond

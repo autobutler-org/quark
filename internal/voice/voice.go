@@ -1,11 +1,10 @@
-// Package voice passes the sound of chat's voice rooms along with LiveKit
-// (#5935). Quark starts livekit-server when the first person joins a room and
+// Package voice passes the sound and pictures of chat's voice rooms along with
+// LiveKit (#5935, #5845). Quark starts livekit-server when the first person joins a room and
 // stops it when Quark stops. LiveKit's API and signaling listen on loopback
 // alone; an app reaches the signaling through ServeSignal, after Quark's own
-// sign-in check. Only its one UDP port, for the sound, is open to the network.
+// sign-in check. Only its one UDP port, for the media, is open to the network.
 //
-// The sound is encrypted by the apps, so neither Quark nor LiveKit can play
-// it. Room members, tokens and addresses are never logged.
+// The apps encrypt the media, so neither Quark nor LiveKit can play it. Room members, tokens and addresses are never logged.
 package voice
 
 import (
@@ -102,7 +101,7 @@ func (s *Server) Open(ctx context.Context, join chat.RoomJoin, canTalk bool) (st
 	}); err != nil {
 		return "", err
 	}
-	video := grant{RoomJoin: true, Room: room, CanSubscribe: true, CanPublish: canTalk, CanPublishSources: []string{"microphone"}}
+	video := grant{RoomJoin: true, Room: room, CanSubscribe: true, CanPublish: canTalk, CanPublishSources: []string{"microphone", "camera"}}
 	return sign(lk.secret, identity(join), video, time.Now()), nil
 }
 
@@ -174,7 +173,7 @@ func (s *Server) SetCanTalk(join chat.RoomJoin, canTalk bool) {
 		"canSubscribe":      true,
 		"canPublish":        canTalk,
 		"canPublishData":    false,
-		"canPublishSources": []string{"MICROPHONE"},
+		"canPublishSources": []string{"MICROPHONE", "CAMERA"},
 	})
 }
 

@@ -1,5 +1,7 @@
 package voice
 
+// cspell:words remb rtcp
+
 import (
 	"bytes"
 	"context"
@@ -26,6 +28,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
+	"github.com/pion/rtcp"
 )
 
 // quark is a Quark with bob and carol signed in and voice rooms on.
@@ -119,9 +122,10 @@ func newLiveQuark(t *testing.T) *quark {
 	return newQuark(t)
 }
 
+// freeUDPPort is free on every address, since LiveKit takes it on all of them.
 func freeUDPPort(t *testing.T) int {
 	t.Helper()
-	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	conn, err := net.ListenPacket("udp4", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,10 +289,12 @@ func TestServer_Listener(t *testing.T) {
 	bob.talk("bob")
 	carol.hears("bob")
 
-	carol.announce("mic")
+	carol.announce("mic", audio, microphone)
 	receive(t, carol.refused, "LiveKit to refuse carol's microphone")
+	carol.announce("camera", video, camera)
+	receive(t, carol.refused, "LiveKit to refuse carol's camera")
 	if len(carol.published) != 0 {
-		t.Error("a listener published a microphone")
+		t.Error("a listener published something")
 	}
 
 	// Given the right to talk, the same connection may.
@@ -299,6 +305,61 @@ func TestServer_Listener(t *testing.T) {
 	})
 	time.Sleep(200 * time.Millisecond)
 	carol.talk("carol")
+	bob.hears("carol")
+	carol.show("carol")
+	bob.sees("carol")
+}
+
+// TestServer_Camera has carol turn her camera on while she talks, and then
+// takes away her right to.
+func TestServer_Camera(t *testing.T) {
+	q := newLiveQuark(t)
+	plans := q.channel("plans", talks...)
+	carol, _ := q.enter(plans, "carol")
+	carol.talk("carol")
+	carol.show("carol")
+	// Bob comes late, and sees a camera that was already on.
+	bob, _ := q.enter(plans, "bob")
+	bob.sees("carol")
+	bob.hears("carol")
+
+	q.allow(plans, listens...)
+	bob.dark()
+	bob.silent()
+}
+
+// TestServer_LittleBandwidth has bob's connection carry less than carol's
+// camera needs: the picture stops and the sound goes on.
+func TestServer_LittleBandwidth(t *testing.T) {
+	q := newLiveQuark(t)
+	plans := q.channel("plans", talks...)
+	bob, _ := q.enter(plans, "bob")
+	carol, _ := q.enter(plans, "carol")
+	carol.talk("carol")
+	carol.show("carol")
+	bob.sees("carol")
+	bob.hears("carol")
+
+	go func() {
+		// What a client says it can take, less every time, as WebRTC does on
+		// a connection that fills up.
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
+		for estimate := float32(500_000); ; estimate = max(estimate*0.9, 20_000) {
+			bob.mu.Lock()
+			picture := uint32(bob.pictures[0].SSRC())
+			bob.mu.Unlock()
+			_ = bob.peer[toSubscriber].WriteRTCP([]rtcp.Packet{
+				&rtcp.ReceiverEstimatedMaximumBitrate{Bitrate: estimate, SSRCs: []uint32{picture}},
+			})
+			select {
+			case <-bob.ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	bob.stops(bob.sights, 20*time.Second)
 	bob.hears("carol")
 }
 
