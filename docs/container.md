@@ -409,6 +409,9 @@ In multi-instance mode:
   `409 Conflict` on mutations. Containers do not advertise `_quark._tcp` via Avahi.
 - **Casting to a TV disabled:** `GET /api/v1/cast/targets` lists none and `POST /api/v1/cast` returns `409 Conflict`,
   since a cast runs in one process on the home network.
+- **Voice rooms disabled:** `GET /api/v1/chat/rooms` reports `available: false`, the apps show no voice button, and
+  joining returns `409 Conflict`. Who is in a room lives in one process, so two people who reached different instances
+  would never hear each other. If only one instance serves at a time, see [Voice rooms](#voice-rooms).
 
 ## Casting to a TV
 
@@ -431,6 +434,15 @@ everything else works.
 
 `QUARK_VOICE_PORT` moves it to another port. Voice rooms then work at home only, because the app's connection from away
 carries UDP 41911 and no other port. The port is for the home network only: do not forward it on your router.
+
+In multi-instance mode voice rooms are off. If you use that mode only so an update can start the new version before the
+old one stops, and one instance serves the rest of the time, set `QUARK_VOICE_SINGLE_SERVING=true` on every instance to
+turn them on.
+
+- **Never set it when a load balancer spreads requests over several instances.** People in the same room could be on
+  different instances, where they neither see nor hear each other.
+- During an update, a call drops when the old instance stops, and the apps join again on the new one. If both run on one
+  host, joining on the new instance fails until the old one has stopped, because the old one still holds the voice port.
 
 ## TLS
 

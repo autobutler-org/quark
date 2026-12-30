@@ -551,6 +551,16 @@ func VoicePort() int {
 	return portFromEnv("QUARK_VOICE_PORT", DefaultVoicePort)
 }
 
+// VoiceSingleServing reports whether QUARK_VOICE_SINGLE_SERVING turns voice
+// rooms on in multi-instance mode (#5970). The operator sets it when only one
+// instance serves at a time, as when a second one runs just while an update
+// takes over: who is in a room lives in one process. False unless it is a true
+// boolean.
+func VoiceSingleServing() bool {
+	on, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("QUARK_VOICE_SINGLE_SERVING")))
+	return on
+}
+
 func portFromEnv(name string, fallback int) int {
 	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name)))
 	if err != nil || n < 1 || n > 65535 {

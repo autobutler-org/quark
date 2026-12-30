@@ -59,7 +59,8 @@ Checked against `main` when this was written.
   room is up to you.
 - **Anonymous channels have no room**, because a voice gives a person away. Joining answers 409.
 - **Multi-instance mode has no rooms.** Who is in a room and the forwarding both live in one process, so joining
-  answers 409 `multi_instance`, as casting to a TV does today.
+  answers 409, as casting to a TV does, and the app shows no voice button. `QUARK_VOICE_SINGLE_SERVING=true` turns
+  rooms on where only one instance serves at a time, as on a host that runs two just while it updates (#5970).
 - **In a browser** a page needs HTTPS or `localhost` before it may use a microphone. On a Quark served over plain HTTP
   the join button is replaced by a line saying to use the app. A browser that cannot encrypt frames gets a line too: it
   never joins unencrypted. After reloading the page you are out of the room.

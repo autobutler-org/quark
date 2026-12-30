@@ -36,6 +36,15 @@ func TestServerPorts(t *testing.T) {
 	}
 }
 
+func TestVoiceSingleServing(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "yes please": false, "true": true, " 1 ": true} {
+		t.Setenv("QUARK_VOICE_SINGLE_SERVING", value)
+		if got := VoiceSingleServing(); got != want {
+			t.Errorf("VoiceSingleServing() with %q = %v; want %v", value, got, want)
+		}
+	}
+}
+
 func TestSetServingAddr_AndRead(t *testing.T) {
 	// Reset after test to avoid polluting other tests in the same process.
 	t.Cleanup(func() { SetServingAddr(0, false) })

@@ -519,11 +519,15 @@ type RoomOccupants struct {
 // id order.
 type ListRoomsResult struct {
 	Rooms []RoomOccupants `json:"rooms"`
+	// Available is whether this Quark has voice rooms at all. False means
+	// every join is refused.
+	Available bool `json:"available"`
 }
 
 // ListRooms returns the occupied rooms of the channels principal reads. An
-// admin outside a channel doesn't see its room.
-func ListRooms(ctx context.Context, database *db.DatabaseSqlc, tracker *RoomTracker, principal accessutil.Principal) (ListRoomsResult, error) {
+// admin outside a channel doesn't see its room. multiInstance says rooms are
+// not available.
+func ListRooms(ctx context.Context, database *db.DatabaseSqlc, tracker *RoomTracker, principal accessutil.Principal, multiInstance bool) (ListRoomsResult, error) {
 	if database == nil {
 		return ListRoomsResult{}, accessutil.ErrNoDatabase
 	}
@@ -538,7 +542,7 @@ func ListRooms(ctx context.Context, database *db.DatabaseSqlc, tracker *RoomTrac
 		}
 	}
 	slices.SortFunc(rooms, func(a, b RoomOccupants) int { return cmp.Compare(a.ChannelID, b.ChannelID) })
-	return ListRoomsResult{Rooms: rooms}, nil
+	return ListRoomsResult{Rooms: rooms, Available: !multiInstance}, nil
 }
 
 // GetRoom returns who is in a channel's voice room. Anyone who doesn't read
