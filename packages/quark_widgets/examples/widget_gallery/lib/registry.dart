@@ -9653,6 +9653,10 @@ final List<GalleryEntry> registry = [
           'QuarkMessageList.onSaveAttachmentsToFiles($id, ${items.length})',
         ),
         onSaveVoicesFrom: (id) => log('QuarkMessageList.onSaveVoicesFrom($id)'),
+        roomButtonBuilder: (context, id) => TextButton(
+          onPressed: () => log('QuarkMessageList.roomButtonBuilder($id)'),
+          child: const Text('Join'),
+        ),
         thumbnailBuilder: (context, item) => ColoredBox(
           color: QuarkTokens.of(context).primary,
           child: const SizedBox(width: 120, height: 80),

@@ -478,6 +478,7 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
     this.linkPreview,
     this.forwarded = false,
     this.sticker,
+    this.inVoice = false,
     this.scheduledFor,
   });
 
@@ -522,6 +523,10 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
   /// ciphertext; null for any other message. [text] is then its fallback
   /// caption.
   final ChatStickerItem? sticker;
+
+  /// Whether the message says its author is in the direct message's voice room
+  /// (#5944), read from inside the ciphertext. [text] says it in words.
+  final bool inVoice;
 
   /// When this message was originally scheduled to deliver on the sender's
   /// device, carried inside the ciphertext only when sent late (#5499).

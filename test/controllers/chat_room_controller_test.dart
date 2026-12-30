@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_keys.dart';
+import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/models/chat_room.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -160,6 +161,26 @@ class _World {
   final Map<int, Uint8List> forged = {};
 
   bool canTalk = true;
+
+  /// Whether the Quark asks for the "in voice" message, and each one posted.
+  bool asksForMessage = false;
+  Object? postFails;
+  final List<(int, int, Uint8List)> posts = [];
+
+  /// The text of each of [posts], opened as a member's app does.
+  List<String> get posted => [
+    for (final (channel, version, sealed) in posts)
+      utf8.decode(
+        crypto.decrypt(
+          sealed,
+          key(channel, version),
+          additionalData: crypto.messageAad(
+            channelId: channel,
+            keyVersion: version,
+          ),
+        ),
+      ),
+  ];
   Object? joinFails;
   final List<({int channel, Uint8List joinId, Uint8List sealed, bool rejoin})>
   joins = [];
@@ -222,12 +243,25 @@ class _World {
             canTalk: canTalk,
             url: '/api/v1/chat/rooms/signal/',
             token: 'room-token',
+            postMessage: asksForMessage,
           );
         },
     leaveRoom: (channelId, joinId) async {
       requests++;
       leaves.add((channelId, joinId));
       rooms[channelId]?.removeWhere((m) => listEquals(m.joinId, joinId));
+    },
+    postMessage: (channelId, version, ciphertext) async {
+      if (postFails case final e?) throw e;
+      posts.add((channelId, version, ciphertext));
+      return ChatMessage(
+        id: posts.length,
+        channelId: channelId,
+        authorId: _me,
+        keyVersion: version,
+        ciphertext: ciphertext,
+        createdAt: DateTime.now(),
+      );
     },
     fetchPublicKeys: (userId) async => ChatPublicKeys(
       boxPublicKey: Uint8List(32),
@@ -328,13 +362,18 @@ class _World {
       controller.people.where((p) => p.isUnheard).map((p) => p.userId);
 }
 
-ChatChannel _channel(int id, {bool anonymous = false, bool canRead = true}) =>
-    ChatChannel(
-      id: id,
-      name: 'c$id',
-      anonymous: anonymous,
-      permissions: {if (canRead) ChatPermission.readMessages},
-    );
+ChatChannel _channel(
+  int id, {
+  bool anonymous = false,
+  bool canRead = true,
+  bool isDirect = false,
+}) => ChatChannel(
+  id: id,
+  name: 'c$id',
+  kind: isDirect ? ChatChannel.directKind : 'channel',
+  anonymous: anonymous,
+  permissions: {if (canRead) ChatPermission.readMessages},
+);
 
 /// Joining, talking and rejoining a voice room (#5939), with the sound engine
 /// faked and the encryption real.
@@ -926,6 +965,75 @@ void main() {
     });
   });
 
+  group('saying in a direct message that someone is in voice (#5944)', () {
+    Future<_World> join(WidgetTester tester, {bool isDirect = true}) async {
+      final world = await start(tester);
+      world.asksForMessage = true;
+      await world.controller.join(
+        _channel(_kitchen, isDirect: isDirect),
+        title: 'Ada',
+      );
+      await tester.pump();
+      return world;
+    }
+
+    testWidgets('is posted once connected, and never by a rejoin', (
+      tester,
+    ) async {
+      final world = await join(tester);
+      expect(world.posted, [
+        '{"v":1,"text":"me is in voice","attachments":[],"room":{}}',
+      ]);
+
+      world.media.last.emit(const ChatRoomMediaDropped());
+      await tester.pump();
+      await waitForRejoin(tester);
+      expect(world.joins.last.rejoin, isTrue);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.posts, hasLength(1));
+    });
+
+    testWidgets('is not posted unless the Quark asks', (tester) async {
+      final world = await start(tester);
+      await world.controller.join(
+        _channel(_kitchen, isDirect: true),
+        title: 'Ada',
+      );
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.posts, isEmpty);
+    });
+
+    testWidgets('is never posted to a channel', (tester) async {
+      final world = await join(tester, isDirect: false);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.posts, isEmpty);
+    });
+
+    testWidgets('is not posted when the sound doesn\'t connect', (
+      tester,
+    ) async {
+      _FakeMedia.connectFails = StateError('no route');
+      final world = await join(tester);
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.posts, isEmpty);
+    });
+
+    testWidgets('failing leaves you in the room', (tester) async {
+      final world = await start(tester);
+      world
+        ..asksForMessage = true
+        ..postFails = StateError('offline');
+      await world.controller.join(
+        _channel(_kitchen, isDirect: true),
+        title: 'Ada',
+      );
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.notices, isEmpty);
+    });
+  });
+
   test('the wire shapes', () {
     final joinId = base64Encode(List.generate(16, (i) => i));
     final entry = ChatRoomEntry.fromJson({
@@ -938,7 +1046,9 @@ void main() {
       'canTalk': true,
       'url': '/x/',
       'token': 't',
+      'postMessage': true,
     });
+    expect(entry.postMessage, isTrue);
     expect(entry.members.single.identity, '2:000102030405060708090a0b0c0d0e0f');
     expect(entry.members.single.announcement, [1, 2]);
   });

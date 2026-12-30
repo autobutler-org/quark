@@ -7,13 +7,16 @@ import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_keys.dart';
+import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/models/chat_room.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_key_service.dart';
+import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/chat_room_keys.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/chat_room_service.dart';
@@ -86,6 +89,10 @@ class ChatRoomPerson {
 /// Someone is heard only once `ChatRoomKeys.check` passed their announcement.
 /// Anyone else stays listed, marked [ChatRoomPerson.isUnheard].
 ///
+/// The first into a direct message's empty room also posts that they are in
+/// voice (#5944), once connected, when the Quark's answer to the join asks for
+/// it.
+///
 /// What the user should be told, such as why a room was left, comes out of
 /// [notices].
 ///
@@ -101,6 +108,12 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     Future<List<ChatRoomMember>> Function(int channelId)? fetchMembers,
     ChatRoomJoin? joinRoom,
     Future<void> Function(int channelId, Uint8List joinId)? leaveRoom,
+    Future<ChatMessage> Function(
+      int channelId,
+      int keyVersion,
+      Uint8List ciphertext,
+    )?
+    postMessage,
     Future<ChatPublicKeys?> Function(int userId)? fetchPublicKeys,
     Future<List<ChatMember>> Function(int channelId)? listMembers,
     ChatNicknames Function()? nicknames,
@@ -119,6 +132,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
        _fetchMembers = fetchMembers ?? ChatRoomService.fetchMembers,
        _joinRoom = joinRoom ?? ChatRoomService.join,
        _leaveRoom = leaveRoom ?? ChatRoomService.leave,
+       _postMessage = postMessage ?? ChatMessagesService.postMessage,
        _listMembers = listMembers ?? ChatChannelsService.listMembers,
        _nicknames =
            nicknames ?? (() => ChatNicknamesController.instance.nicknames),
@@ -153,6 +167,12 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   final Future<List<ChatRoomMember>> Function(int channelId) _fetchMembers;
   final ChatRoomJoin _joinRoom;
   final Future<void> Function(int channelId, Uint8List joinId) _leaveRoom;
+  final Future<ChatMessage> Function(
+    int channelId,
+    int keyVersion,
+    Uint8List ciphertext,
+  )
+  _postMessage;
   final Future<ChatPublicKeys?> Function(int userId) _fetchPublicKeys;
   final Future<List<ChatMember>> Function(int channelId) _listMembers;
   final ChatNicknames Function() _nicknames;
@@ -299,16 +319,55 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     try {
       final members = await _listMembers(channelId);
       if (isDisposed || account != _signedIn) return;
-      for (final member in members) {
-        for (final user in member.accounts) {
-          _accounts[user.id] = user;
-        }
-      }
+      _keepAccounts(members);
       notifyListeners();
     } catch (e) {
       debugPrint('[chat_room_controller.dart] names in $channelId: $e');
     } finally {
       _naming.remove(channelId);
+    }
+  }
+
+  void _keepAccounts(List<ChatMember> members) {
+    for (final member in members) {
+      for (final user in member.accounts) {
+        _accounts[user.id] = user;
+      }
+    }
+  }
+
+  /// Posts the message that says this account is in voice to [stay]'s direct
+  /// message (#5944). Left before it went out, or failing, it posts nothing.
+  Future<void> _sayInVoice(_Stay stay, int me) async {
+    final channelId = stay.channelId;
+    try {
+      if (!_accounts.containsKey(me)) {
+        final members = await _listMembers(channelId);
+        if (!_isCurrent(stay)) return;
+        _keepAccounts(members);
+      }
+      final crypto = _crypto();
+      final version = _channelKeys.currentVersion(channelId);
+      final key = _channelKeys.keyFor(channelId, version);
+      if (crypto == null || key == null) throw StateError('chat is locked');
+      await _postMessage(
+        channelId,
+        version,
+        crypto.encrypt(
+          encodeAttachmentMessage(
+            inVoiceText(nameOf(me)),
+            const [],
+            inVoice: true,
+          ),
+          key,
+          additionalData: crypto.messageAad(
+            channelId: channelId,
+            keyVersion: version,
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] say in voice $channelId: $e');
     }
   }
 
@@ -341,7 +400,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     if (!enabled || channel.anonymous || !channel.canRead) return;
     if (_stay?.channelId == channel.id) return;
     unawaited(leave());
-    final stay = _stay = _Stay(channel.id, title);
+    final stay = _stay = _Stay(channel.id, title, isDirect: channel.isDirect);
     notifyListeners();
     try {
       await _loadMuted();
@@ -453,6 +512,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       ..giveUp?.cancel()
       ..renew?.cancel()
       ..renew = Timer(VoiceRoomConfig.renewAfter, () => _rejoin(stay));
+    if (entry.postMessage && stay.isDirect && !rejoin) {
+      unawaited(_sayInVoice(stay, me));
+    }
     await _setMembers(stay, entry.members);
     notifyListeners();
     // A key that changed on the way in.
@@ -886,10 +948,13 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
 /// This device's time in one room, over however many `joinId`s it took.
 class _Stay {
-  _Stay(this.channelId, this.title);
+  _Stay(this.channelId, this.title, {required this.isDirect});
 
   final int channelId;
   final String title;
+
+  /// Whether the room is a direct message's.
+  final bool isDirect;
   ChatRoomPhase phase = ChatRoomPhase.joining;
 
   /// The current `joinId`, and the identities of every one so far.

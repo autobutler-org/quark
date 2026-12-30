@@ -7,6 +7,10 @@ import 'package:flutter/foundation.dart';
 /// With it off nothing about rooms shows, and nothing asks the Quark for them.
 const voiceRoomsEnabled = bool.fromEnvironment('VOICE_ROOMS') && !kIsWeb;
 
+/// What the message posted to a direct message says when [name] joins its empty
+/// voice room (#5944).
+String inVoiceText(String name) => '$name is in voice';
+
 /// How voice rooms behave (#5939).
 abstract final class VoiceRoomConfig {
   /// The most people in one room, the Quark's `MaxRoomMembers`.

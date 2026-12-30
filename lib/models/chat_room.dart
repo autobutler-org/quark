@@ -70,6 +70,7 @@ class ChatRoomEntry {
     required this.canTalk,
     required this.url,
     required this.token,
+    this.postMessage = false,
   });
 
   /// Reads the answer to `POST /chat/channels/{id}/room/join`.
@@ -78,6 +79,7 @@ class ChatRoomEntry {
     canTalk: json['canTalk'] as bool? ?? false,
     url: json['url'] as String,
     token: json['token'] as String,
+    postMessage: json['postMessage'] as bool? ?? false,
   );
 
   /// Everyone in the room, this account included.
@@ -91,6 +93,10 @@ class ChatRoomEntry {
 
   /// Opens the room's sound for this one join, for a minute.
   final String token;
+
+  /// Whether the app should post the message that says this account is in
+  /// voice (#5944). Only ever true in a direct message whose room was empty.
+  final bool postMessage;
 
   /// The members in a room's JSON.
   static List<ChatRoomMember> membersOf(Map<String, dynamic> room) => [

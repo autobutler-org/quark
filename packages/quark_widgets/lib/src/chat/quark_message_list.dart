@@ -270,6 +270,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onSaveAttachmentsToFiles,
     this.thumbnailBuilder,
     this.voiceBuilder,
+    this.roomButtonBuilder,
     this.onSaveVoicesFrom,
     this.onEncryptionHelp,
     this.onAtBottomChanged,
@@ -477,6 +478,12 @@ class QuarkMessageList extends StatefulWidget {
 
   /// Called with a voice message's id to pick a range of them from there on,
   /// to save as one file (#5839); the picking and the saving are the
+  /// Builds the button that joins the voice room, on each message with
+  /// [ChatMessageItem.isInVoice] (#5944), from the message's id. Null draws
+  /// those messages without one.
+  final Widget Function(BuildContext context, String messageId)?
+  roomButtonBuilder;
+
   /// caller's. Null leaves "Save voice messages from here…" out of its menu.
   final ValueChanged<String>? onSaveVoicesFrom;
 
@@ -512,6 +519,8 @@ class QuarkMessageList extends StatefulWidget {
       !isSameDay(newer.sentAt, older.sentAt) ||
       newer.kind == ChatMessageKind.system ||
       older.kind == ChatMessageKind.system ||
+      newer.isInVoice ||
+      older.isInVoice ||
       newer.authorId != older.authorId ||
       newer.sentAt.difference(older.sentAt) > groupWindow;
 
@@ -923,6 +932,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                             message.kind != ChatMessageKind.text ||
                             message.isUnverified ||
                             message.sticker != null ||
+                            message.isInVoice ||
                             message.authorId != widget.currentUserId
                         ? null
                         : () => onEdit(message.id),
@@ -982,6 +992,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                           ),
                     thumbnailBuilder: widget.thumbnailBuilder,
                     voiceBuilder: widget.voiceBuilder,
+                    roomButtonBuilder: widget.roomButtonBuilder,
                     onSaveVoicesFrom: widget.onSaveVoicesFrom == null
                         ? null
                         : () => widget.onSaveVoicesFrom!(message.id),
@@ -994,7 +1005,9 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                     mentionLabels: widget.mentionLabels,
                     selfName: widget.currentUserName,
                     householdEmoji: widget.householdEmoji,
-                    avatar: !QuarkMessageList.startsGroup(message, older)
+                    avatar:
+                        message.isInVoice ||
+                            !QuarkMessageList.startsGroup(message, older)
                         ? null
                         : avatarBuilder != null
                         ? SizedBox.square(

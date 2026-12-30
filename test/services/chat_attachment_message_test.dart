@@ -430,6 +430,38 @@ void main() {
     });
   });
 
+  // #5944: "Ada is in voice" is text with a mark beside it.
+  group('in voice', () {
+    test('has the shape stickers use, with an empty room', () {
+      final plain = encodeAttachmentMessage(
+        'Ada is in voice',
+        const [],
+        inVoice: true,
+      );
+      expect(
+        utf8.decode(plain),
+        '{"v":1,"text":"Ada is in voice","attachments":[],"room":{}}',
+      );
+
+      // An older app's parser reads these two fields.
+      final decoded = decodeAttachmentMessage(plain)!;
+      expect(decoded.text, 'Ada is in voice');
+      expect(decoded.attachments, isEmpty);
+      expect(decoded.inVoice, isTrue);
+    });
+
+    test('no other message is one', () {
+      for (final json in [
+        '{"v":1,"text":"hi","attachments":[]}',
+        '{"v":1,"text":"hi","attachments":[],"room":true}',
+      ]) {
+        final decoded = decodeAttachmentMessage(utf8.encode(json))!;
+        expect(decoded.inVoice, isFalse, reason: json);
+        expect(decoded.text, 'hi', reason: json);
+      }
+    });
+  });
+
   // #4410: a sticker is a reference in the same JSON, never an image.
   group('sticker', () {
     const cat = ChatStickerItem(

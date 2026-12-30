@@ -55,6 +55,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/search_fold.dart';
+import 'package:quark/utils/voice_rooms.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A file waiting in a composer. [voice] is what makes it a voice message.
@@ -3117,7 +3118,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   String _editText = '';
 
   /// Puts this account's message [messageId], an id from [messageItems],
-  /// into the composer to edit. Anything else is ignored.
+  /// into the composer to edit. Anything else is ignored, and so is one that
+  /// says who is in voice (#5944).
   /// Stops any reply.
   void startEdit(String messageId) {
     final message = _textMessage(messageId);
@@ -3125,7 +3127,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _editingOutboxId = null;
     _editingOutboxText = '';
     _editingOutboxInBranch = false;
-    _editing = message?.authorId == currentUserKey ? message : null;
+    _editing =
+        message != null &&
+            message.authorId == currentUserKey &&
+            !message.isInVoice
+        ? message
+        : null;
     _editingInBranch =
         _editing != null && (_branch?.holds(int.parse(messageId)) ?? false);
     _editText = _editing?.body ?? '';
@@ -3700,7 +3707,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// message shown without its mentions marked, in the text too. [labelOf] is
   /// the author's label in the chat (#5386). [planItemOf] says how the event a
   /// poll asks about stands (#5639). [pictureSizeOf] is the size of a photo
-  /// or a video whose message carried none (#5836).
+  /// or a video whose message carried none (#5836). A message that says someone
+  /// is in voice (#5944) names its author, whatever its text says.
   static ChatMessageItem itemFor(
     ChatTimelineEntry entry,
     String Function(int userId) nameOf, {
@@ -3736,6 +3744,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         authorLabel: labelOf?.call(message.authorId),
         sentAt: message.createdAt.toLocal(),
         body: switch (state) {
+          ChatMessageState.ready when entry.inVoice => inVoiceText(
+            nameOf(message.authorId),
+          ),
           ChatMessageState.ready =>
             question?.prompt ??
                 (namesInBody ? nicknames.inText(text ?? '') : text ?? ''),
@@ -3791,6 +3802,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         isPinned: isPinned?.call(message.id) ?? message.pinned,
         hasReminder: hasReminder?.call(message.id) ?? false,
         sticker: state == ChatMessageState.ready ? sticker : null,
+        isInVoice: state == ChatMessageState.ready && entry.inVoice,
         deliveryLabel: state == ChatMessageState.ready
             ? (_lateScheduledLabel(entry.scheduledFor, message.createdAt) ??
                   deliveryLabel)

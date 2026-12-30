@@ -209,6 +209,14 @@ final List<ChatMessageItem> galleryChatMessages = [
     ),
   ),
   ChatMessageItem(
+    id: 'm5v',
+    authorId: 'ada',
+    authorName: 'Ada Lovelace',
+    sentAt: DateTime(2026, 9, 24, 9, 6),
+    body: 'Ada Lovelace is in voice',
+    isInVoice: true,
+  ),
+  ChatMessageItem(
     id: 'm5',
     authorId: 'eve',
     authorName: 'Eve',
