@@ -94,13 +94,18 @@ class ChatRoomCryptors {
 
   /// Puts a cryptor on every one of [senders] and [receivers] that has none.
   /// Run before any of them can send or play; if it throws, they must not.
+  ///
+  /// A sender without a track is left for later: it is the unused half of a
+  /// stream that is only received, and has nothing to send. Neither a browser
+  /// nor Apple's library can put a cryptor on one (#5979). Only the app can
+  /// give it a track, which is sent only after another round of this.
   Future<void> guard(
     Iterable<RTCRtpSender> senders,
     Iterable<RTCRtpReceiver> receivers,
   ) => _inTurn(() async {
     for (final sender in senders) {
       final id = chatRoomSenderId(sender);
-      if (_senders.containsKey(id) || !chatRoomCanGuard(sender)) continue;
+      if (_senders.containsKey(id) || sender.track == null) continue;
       _claim(chatRoomCryptorName(sender.track));
       final cryptor = await _factory.createFrameCryptorForRtpSender(
         participantId: _identity,

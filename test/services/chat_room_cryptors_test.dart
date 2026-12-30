@@ -80,7 +80,11 @@ class _Factory implements FrameCryptorFactory {
     required RTCRtpSender sender,
     required Algorithm algorithm,
     required KeyProvider keyProvider,
-  }) async => _make(sender.senderId, participantId);
+  }) async {
+    // As Apple's library does.
+    if (sender.track == null) throw StateError('Invalid frameCryptor');
+    return _make(sender.senderId, participantId);
+  }
 
   @override
   Future<FrameCryptor> createFrameCryptorForRtpReceiver({
@@ -97,12 +101,17 @@ class _Factory implements FrameCryptorFactory {
   }
 }
 
+class _Track extends Fake implements MediaStreamTrack {}
+
 class _Sender implements RTCRtpSender {
-  _Sender(this.senderId);
+  _Sender(this.senderId) : track = _Track();
+
+  /// The unused half of a stream that is only received.
+  _Sender.unused(this.senderId);
   @override
   final String senderId;
   @override
-  MediaStreamTrack? get track => null;
+  MediaStreamTrack? track;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -223,6 +232,20 @@ void main() {
       expect(factory.provider.keys[('1:00', 5)], _key(5));
     },
   );
+
+  // Apple's library makes no cryptor for one, and failing on it left every app
+  // unable to answer the Quark, so it heard nobody (#5979).
+  test('a stream that is only received is played, and its unused sender is '
+      'guarded once it has something to send', () async {
+    final unused = _Sender.unused('s');
+    await cryptors.guard([unused], [_Receiver('r')]);
+    expect(factory.made.keys, ['r']);
+
+    unused.track = _Track();
+    await cryptors.guard([unused], [_Receiver('r')]);
+    expect(factory.made.keys, ['r', 's']);
+    expect(factory.made['s']!.isEnabled, isTrue);
+  });
 
   test('a new key reaches the provider before the sender uses it', () async {
     await cryptors.guard([_Sender('s')], []);
