@@ -147,6 +147,11 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// Whether this build has voice rooms at all.
   final bool enabled;
 
+  /// Whether the Quark has voice rooms too: an older one has no such route
+  /// (#5945). False until it has listed them.
+  bool get isOffered => enabled && _isOffered;
+  bool _isOffered = false;
+
   final ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)
   _newMedia;
   final Future<List<ChatRoom>> Function() _fetchRooms;
@@ -753,6 +758,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       }
       if (isDisposed) return;
       if (read != _roomReads) continue;
+      _isOffered = true;
       _rooms
         ..clear()
         ..addEntries([for (final r in rooms) MapEntry(r.channelId, r.userIds)]);
@@ -774,6 +780,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     if (!changed) return;
     _signedIn = account;
     _roomReads++;
+    _isOffered = false;
     _rooms.clear();
     _accounts.clear();
     notifyListeners();

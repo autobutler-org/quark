@@ -1,11 +1,10 @@
 import 'package:flutter/foundation.dart';
 
-/// Whether this build has voice rooms (#5939): `false` unless the app is built
-/// with `--dart-define=VOICE_ROOMS=true`, so they can be tried but don't ship
-/// until #5945 turns them on. A browser has none yet (#5940).
+/// Whether this build has voice rooms (#5939): every app does (#5945), and a
+/// browser has none yet (#5940).
 ///
 /// With it off nothing about rooms shows, and nothing asks the Quark for them.
-const voiceRoomsEnabled = bool.fromEnvironment('VOICE_ROOMS') && !kIsWeb;
+const voiceRoomsEnabled = !kIsWeb;
 
 /// How voice rooms behave (#5939).
 abstract final class VoiceRoomConfig {
