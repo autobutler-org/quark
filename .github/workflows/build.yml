@@ -297,7 +297,8 @@ jobs:
           flutter test test/utils/chat_outbox_storage_io_test.dart \
             test/services/computer_backup_files_test.dart \
             test/services/computer_folder_watcher_test.dart \
-            test/services/windows_conditions_test.dart
+            test/services/windows_conditions_test.dart \
+            test/services/chat_room_microphone_test.dart
           make test/integration/frontend/desktop-media
           cd packages/tailnet_flutter
           go test ./...

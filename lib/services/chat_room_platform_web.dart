@@ -66,3 +66,19 @@ String chatRoomReceiverId(RTCRtpReceiver receiver) =>
 /// worker finds cryptors by the track's id, which for a received stream the
 /// server picks.
 String? chatRoomCryptorName(MediaStreamTrack? track) => track?.id;
+
+/// Has [sender] send [track] in place of what it sent, and throws if it can't.
+/// The plugin's own `replaceTrack` doesn't wait to find out.
+Future<void> chatRoomReplaceTrack(
+  RTCRtpSender sender,
+  MediaStreamTrack track,
+) => (sender as RTCRtpSenderWeb).jsRtpSender
+    .replaceTrack((track as MediaStreamTrackWeb).jsTrack)
+    .toDart;
+
+/// The microphone [track] records, by the id the browser lists it under.
+String? chatRoomMicrophoneOf(MediaStreamTrack track) =>
+    (track as MediaStreamTrackWeb).jsTrack.getSettings().deviceId;
+
+/// Windows' default microphone, which a browser finds by itself.
+String? windowsDefaultMicrophone() => null;

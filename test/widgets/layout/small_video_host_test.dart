@@ -126,6 +126,7 @@ void main() {
           onOpenVoice: (_) {},
           rooms: ChatRoomController.instance,
           onOpenRoom: (_) {},
+          onChooseMicrophone: () {},
           video: owner,
           child: SmallVideoHost(video: owner, child: child!),
         ),

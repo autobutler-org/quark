@@ -24,7 +24,8 @@ import 'quark_room_bar/room_mute_switch.dart';
 ///
 /// Keys: `room_bar` on the bar, `room_bar_open` on the part that opens the
 /// channel, `room_bar_mute` on the mute switch, `room_bar_listening` on the
-/// word in its place, and `room_bar_leave` on leave.
+/// word in its place, `room_bar_microphones` on the button that opens the list
+/// of microphones, and `room_bar_leave` on leave.
 ///
 /// ```dart
 /// QuarkRoomBar(
@@ -47,6 +48,7 @@ class QuarkRoomBar extends StatelessWidget {
     required this.onOpen,
     this.canTalk = true,
     this.isReconnecting = false,
+    this.onChooseMicrophone,
     this.soundOutput,
     super.key,
   });
@@ -76,6 +78,11 @@ class QuarkRoomBar extends StatelessWidget {
 
   /// Called when the rest of the bar is tapped, to open the channel.
   final VoidCallback onOpen;
+
+  /// Called to show the microphones to choose from, as a
+  /// `QuarkMicrophoneList`. Null leaves its button out, as [canTalk] false
+  /// does.
+  final VoidCallback? onChooseMicrophone;
 
   /// A phone's sound output button, before leave. Null leaves it out.
   final Widget? soundOutput;
@@ -158,9 +165,16 @@ class QuarkRoomBar extends StatelessWidget {
     );
 
     final controls = [
-      if (canTalk)
-        RoomMuteSwitch(isMuted: isMuted, onChanged: onMutedChanged)
-      else
+      if (canTalk) ...[
+        RoomMuteSwitch(isMuted: isMuted, onChanged: onMutedChanged),
+        if (onChooseMicrophone case final choose?)
+          QuarkBarIconButton(
+            key: const ValueKey('room_bar_microphones'),
+            icon: QuarkIcons.expand_more,
+            tooltip: 'Choose microphone',
+            onPressed: choose,
+          ),
+      ] else
         Padding(
           padding: EdgeInsets.symmetric(horizontal: tokens.spacingXs),
           child: Text(
@@ -193,9 +207,10 @@ class QuarkRoomBar extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final hasBoth = onChooseMicrophone != null && soundOutput != null;
             final needed = MediaQuery.textScalerOf(
               context,
-            ).scale(_oneLineWidth);
+            ).scale(_oneLineWidth + (hasBoth ? kMinInteractiveDimension : 0));
             if (constraints.maxWidth >= needed) {
               return Row(
                 children: [

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -63,6 +64,33 @@ Future<void> _everyoneHearsEveryone(
       await me.everyoneAt('$quiet $what, heard again');
     }
   }
+
+  // Every browser moves to each other microphone it has, once talking and once
+  // muted (#5986). The apps here have no microphone to move to.
+  final microphones = await me.media.microphones();
+  if (kIsWeb) expect(microphones.length, greaterThan(1));
+  await me.everyoneAt('microphones');
+  if (kIsWeb) {
+    for (final id in [for (final m in microphones) m.id, null]) {
+      await me.media.useMicrophone(id);
+    }
+  }
+  await me.everyoneAt('switched');
+  await me.hears(others);
+  await me.everyoneAt('switched, heard');
+  if (kIsWeb) {
+    me.media.setMicrophoneOn(false);
+    await me.media.useMicrophone(microphones.last.id);
+    await expectLater(me.media.useMicrophone('none'), throwsA(anything));
+  }
+  await me.everyoneAt('switched muted');
+  for (final other in others.where((name) => name.startsWith('web'))) {
+    await me.stopsHearing(other);
+  }
+  await me.everyoneAt('switched muted, not heard');
+  me.media.setMicrophoneOn(true);
+  await me.hears(others);
+  await me.everyoneAt('talking again, heard');
 
   // Everyone leaves and comes back, one by one and then two at once, so that
   // one's stream takes the place of the other's. Always under a new identity,

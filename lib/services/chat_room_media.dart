@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:quark/services/chat_room_media_livekit.dart';
 
 /// One person's frame keys by key index (`ChatCrypto.roomKeyIndex`). Each is
@@ -46,6 +45,32 @@ class ChatRoomMediaHeard extends ChatRoomMediaEvent {
   final Set<String> unreadable;
 }
 
+/// A microphone was plugged in or removed, or the one in use stopped working.
+class ChatRoomMicrophonesChanged extends ChatRoomMediaEvent {
+  /// What [ChatRoomMedia.microphones] answers may have changed.
+  const ChatRoomMicrophonesChanged();
+}
+
+/// One of the system's microphones (#5986).
+@immutable
+class ChatRoomMicrophone {
+  /// The microphone the system knows as [id] and calls [name].
+  const ChatRoomMicrophone({required this.id, required this.name});
+
+  /// What the system knows it by, the same after a restart.
+  final String id;
+
+  /// What the system calls it.
+  final String name;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatRoomMicrophone && other.id == id && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
+}
+
 /// The system would not let the app use the microphone.
 class ChatRoomMicrophoneDenied implements Exception {
   /// The microphone was refused.
@@ -90,10 +115,20 @@ abstract interface class ChatRoomMedia {
   /// Sends under [keys] at [keyIndex] from the next frame on.
   Future<void> sendUnder(ChatRoomKeyRing keys, int keyIndex);
 
-  /// Opens the microphone, silent until [setMicrophoneOn]. Returns once its
-  /// sound is encrypted; one that never is throws and is closed again. Throws
-  /// [ChatRoomMicrophoneDenied] when the system refuses it.
-  Future<void> openMicrophone();
+  /// The microphones to choose from, without the system's default. Empty where
+  /// the app can't switch, and in a browser until the microphone is allowed.
+  Future<List<ChatRoomMicrophone>> microphones();
+
+  /// Opens the microphone [id], or the system's default for null, silent until
+  /// [setMicrophoneOn]. Returns once its sound is encrypted; one that never is
+  /// throws and is closed again. Throws [ChatRoomMicrophoneDenied] when the
+  /// system refuses it.
+  Future<void> openMicrophone([String? id]);
+
+  /// Moves the open microphone to [id], or to the system's default for null,
+  /// as muted or not as it is. Does nothing when that one is in use and still
+  /// works. Throws when it can't be opened, and the one before stays in use.
+  Future<void> useMicrophone(String? id);
 
   /// Whether what the microphone hears is sent. Does nothing while closed.
   void setMicrophoneOn(bool on);

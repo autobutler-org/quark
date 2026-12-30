@@ -1829,6 +1829,16 @@ abstract final class Errors {
       "You're listening, but the microphone didn't start. Unmute to try "
       'again.';
 
+  /// The microphone chosen in a voice room (#5986) wouldn't open.
+  static const String voiceRoomMicrophoneSwitchFailed =
+      "Couldn't use that microphone. Check that it's connected and that no "
+      'other app is using it.';
+
+  /// The microphone in use in a voice room was unplugged (#5986).
+  static const String voiceRoomMicrophoneGone =
+      "Your microphone was disconnected, so you're now using the system "
+      'default.';
+
   /// A voice room dropped and could not be joined again in time because of
   /// [error].
   static String voiceRoomLost(Object? error) =>

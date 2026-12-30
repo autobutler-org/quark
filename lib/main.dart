@@ -65,6 +65,7 @@ import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/first_frame_gate.dart';
 import 'package:quark/utils/startup.dart';
 import 'package:quark/utils/startup_config.dart';
+import 'package:quark/widgets/chat/show_chat_microphones_sheet.dart';
 import 'package:quark/utils/startup_trace.dart';
 import 'package:quark/widgets/jobs/job_finish_announcer.dart';
 import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
@@ -425,6 +426,19 @@ class QuarkApp extends StatelessWidget {
                               rooms: ChatRoomController.instance,
                               onOpenRoom: (id) =>
                                   router.go(AppRoutes.chatChannel('$id')),
+                              // The bar is above the navigator, and a sheet
+                              // needs one.
+                              onChooseMicrophone: () {
+                                final pages = router
+                                    .routerDelegate
+                                    .navigatorKey
+                                    .currentContext;
+                                if (pages == null) return;
+                                showChatMicrophonesSheet(
+                                  pages,
+                                  rooms: ChatRoomController.instance,
+                                );
+                              },
                               onOpenVoice: (message) {
                                 router.go(
                                   AppRoutes.chatChannel(

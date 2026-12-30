@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/services/chat_room_media.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The app's voice rooms (#5939) with everything set by the test. [calls]
@@ -28,6 +29,10 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
   bool isMuted = false;
   @override
   List<String> talkingNames = const [];
+  @override
+  List<ChatRoomMicrophone> microphones = const [];
+  @override
+  String? microphoneId;
 
   final Map<int, List<ChatRoomPersonItem>> inRoom = {};
   final Set<int> full = {};
@@ -66,6 +71,10 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
 
   @override
   Future<void> setMuted(bool muted) async => calls.add('muted $muted');
+
+  @override
+  Future<void> chooseMicrophone(String? id) async =>
+      calls.add('microphone $id');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

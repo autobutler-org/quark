@@ -46,6 +46,9 @@ abstract final class VoiceRoomConfig {
   /// How long the microphone waits, silent, for its encryption to be ready.
   static const microphoneReadyWithin = Duration(seconds: 10);
 
+  /// How long a microphone that was switched to may take to record something.
+  static const microphoneStartsWithin = Duration(seconds: 3);
+
   /// How often the app looks at who is making a sound.
   static const levelEvery = Duration(milliseconds: 300);
 

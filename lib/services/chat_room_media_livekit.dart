@@ -47,6 +47,14 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   bool _reading = false;
   bool _over = false;
 
+  /// The microphone in use, as the system knows it: null where the app can't
+  /// choose, and in a browser for the default one.
+  String? _device;
+
+  /// Whether the microphone in use stopped by itself, as a browser tells.
+  bool _microphoneEnded = false;
+  StreamSubscription<void>? _devices;
+
   /// The receiver of each stream being played, and whose it is.
   final Map<String, (rtc.RTCRtpReceiver, String)> _streams = {};
 
@@ -143,6 +151,65 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     }
     if (_over) throw StateError('the voice room is closed');
     _levels = Timer.periodic(VoiceRoomConfig.levelEvery, (_) => _readLevels());
+    if (_canChoose) {
+      _devices = Hardware.instance.onDeviceChange.stream.listen(
+        (_) => _microphonesChanged(),
+      );
+    }
+  }
+
+  void _microphonesChanged() {
+    if (!_over) _onEvent(const ChatRoomMicrophonesChanged());
+  }
+
+  /// Whether the app chooses the microphone here. The plugin switches it on
+  /// Linux too, but never says that one was plugged in or removed there. A
+  /// phone's moves with its sound, which is #5942's.
+  static bool get _canChoose => kIsWeb || _isDesktop;
+
+  /// Whether the microphone belongs to WebRTC as a whole rather than to the
+  /// stream, as it does in the Mac and Windows apps.
+  static bool get _isDesktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows);
+
+  /// The id under which a Mac and Chrome list the default microphone a second
+  /// time. Chrome on Windows also lists the one for calls again.
+  static const _defaultId = 'default';
+  static const _aliases = {'', _defaultId, 'communications'};
+
+  @override
+  Future<List<ChatRoomMicrophone>> microphones() async {
+    if (!_canChoose) return const [];
+    return [
+      for (final (index, device)
+          in (await Hardware.instance.audioInputs())
+              .where((d) => !_aliases.contains(d.deviceId))
+              .indexed)
+        ChatRoomMicrophone(
+          id: device.deviceId,
+          name: device.label.isEmpty ? 'Microphone ${index + 1}' : device.label,
+        ),
+    ];
+  }
+
+  /// What the plugin is to be given for the microphone [id]. Throws when it
+  /// isn't there, since the plugin would quietly keep another.
+  Future<String?> _deviceFor(String? id) async {
+    if (!_isDesktop) return id;
+    final listed = [
+      for (final device in await Hardware.instance.audioInputs())
+        device.deviceId,
+    ];
+    if (id == null) {
+      final usual = defaultTargetPlatform == TargetPlatform.macOS
+          ? _defaultId
+          : windowsDefaultMicrophone();
+      return listed.contains(usual) ? usual : listed.firstOrNull;
+    }
+    if (!listed.contains(id)) throw StateError('the microphone is gone');
+    return id;
   }
 
   /// Opens LiveKit's WebSocket through the Quark: signed in with the session,
@@ -194,12 +261,18 @@ class LiveKitRoomMedia implements ChatRoomMedia {
       _cryptors?.sendUnder(keys, keyIndex);
 
   @override
-  Future<void> openMicrophone() async {
+  Future<void> openMicrophone([String? id]) async {
     if (!await _mayRecord()) throw const ChatRoomMicrophoneDenied();
-    final track = await LocalAudioTrack.create(const AudioCaptureOptions());
+    final device = await _deviceFor(id);
+    final track = await LocalAudioTrack.create(
+      AudioCaptureOptions(deviceId: device),
+    );
     // Silence until the first encrypted frame went out.
     track.mediaStreamTrack.enabled = false;
     try {
+      _checkMicrophone(track.mediaStreamTrack, device);
+      _watch(track.mediaStreamTrack);
+      _device = device;
       final me = _room?.localParticipant;
       if (_over || me == null) throw StateError('the voice room is closed');
       _microphone = track;
@@ -210,6 +283,114 @@ class LiveKitRoomMedia implements ChatRoomMedia {
       await track.stop();
       rethrow;
     }
+  }
+
+  /// Throws when a browser opened another microphone than [device], which some
+  /// do rather than fail.
+  static void _checkMicrophone(rtc.MediaStreamTrack track, String? device) {
+    if (kIsWeb && device != null && chatRoomMicrophoneOf(track) != device) {
+      throw StateError('the browser opened another microphone');
+    }
+  }
+
+  /// Notices when [track], the one in use, stops by itself.
+  void _watch(rtc.MediaStreamTrack track) {
+    _microphoneEnded = false;
+    track.onEnded = () {
+      if (!identical(track, _microphone?.mediaStreamTrack)) return;
+      _microphoneEnded = true;
+      _microphonesChanged();
+    };
+  }
+
+  @override
+  Future<void> useMicrophone(String? id) async {
+    final track = _microphone;
+    if (track == null) throw StateError('the microphone is closed');
+    final device = await _deviceFor(id);
+    if (device == _device && !_microphoneEnded) return;
+    await (_isDesktop ? _select(track, device) : _reopen(track, device));
+    _device = device;
+  }
+
+  /// Moves WebRTC to [device]. The stream and its encryption stay as they are,
+  /// and so does whether [track] is muted.
+  Future<void> _select(LocalAudioTrack track, String? device) async {
+    if (device == null) throw StateError('there is no microphone');
+    final sender = track.sender!;
+    await rtc.Helper.selectAudioInput(device);
+    // The plugin doesn't say when the microphone failed to start.
+    if (await isRecording(sender.getStats)) return;
+    if (_device case final before?) await rtc.Helper.selectAudioInput(before);
+    throw StateError('the microphone records nothing');
+  }
+
+  /// Opens [device] and has [track]'s sender send it. The encryption belongs
+  /// to the sender, so it stays.
+  Future<void> _reopen(LocalAudioTrack track, String? device) async {
+    final stream = await LocalTrack.createStream(
+      AudioCaptureOptions(deviceId: device),
+    );
+    final before = (track.mediaStream, track.mediaStreamTrack);
+    final next = stream.getAudioTracks().first;
+    try {
+      _checkMicrophone(next, device);
+      await moveMicrophone(
+        track.sender!,
+        from: before.$2,
+        to: next,
+        onMoved: () {
+          if (!identical(track, _microphone)) {
+            throw StateError('the microphone was closed');
+          }
+          track.updateMediaStreamAndTrack(stream, next);
+        },
+      );
+    } catch (_) {
+      next.enabled = false;
+      await next.stop();
+      await stream.dispose();
+      rethrow;
+    }
+    _watch(next);
+    await before.$2.stop();
+    await before.$1.dispose();
+  }
+
+  /// Has [sender] send [to] in place of [from]. [to] is silent until it is
+  /// there, and from then on as muted as [from] is by then. [onMoved] runs at
+  /// that moment, so that no muting falls between the two.
+  @visibleForTesting
+  static Future<void> moveMicrophone(
+    rtc.RTCRtpSender sender, {
+    required rtc.MediaStreamTrack from,
+    required rtc.MediaStreamTrack to,
+    required void Function() onMoved,
+  }) async {
+    to.enabled = false;
+    await chatRoomReplaceTrack(sender, to);
+    onMoved();
+    to.enabled = from.enabled;
+  }
+
+  /// Whether what [readStats] counts as recorded grows, which it does for a
+  /// muted microphone too. Given up on after
+  /// [VoiceRoomConfig.microphoneStartsWithin].
+  @visibleForTesting
+  static Future<bool> isRecording(
+    Future<List<rtc.StatsReport>> Function() readStats,
+  ) async {
+    Future<num> recorded() async => (await readStats())
+        .where((report) => report.type == 'media-source')
+        .map((r) => num.tryParse('${r.values['totalSamplesDuration']}') ?? 0)
+        .fold<num>(0, (sum, seconds) => sum + seconds);
+    final waiting = Stopwatch()..start();
+    final before = await recorded();
+    while (waiting.elapsed < VoiceRoomConfig.microphoneStartsWithin) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (await recorded() > before) return true;
+    }
+    return false;
   }
 
   /// Asks for the microphone, except in the Linux app, which has no such
@@ -291,6 +472,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   Future<void> close() async {
     _over = true;
     _levels?.cancel();
+    unawaited(_devices?.cancel());
     // Not closeMicrophone(): it negotiates with a server that may be gone.
     final track = _microphone;
     _microphone = null;

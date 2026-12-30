@@ -160,6 +160,7 @@ void main() {
           onOpenVoice: (_) {},
           rooms: ChatRoomController.instance,
           onOpenRoom: (_) {},
+          onChooseMicrophone: () {},
           video: VideoWindowController.instance,
           child: child!,
         ),

@@ -14,7 +14,9 @@ import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/chat/show_chat_microphones_sheet.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
 import 'package:quark/widgets/layout/tooltip_headroom.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -114,6 +116,12 @@ void main() {
           onOpenVoice: openedVoices.add,
           rooms: rooms,
           onOpenRoom: openedRooms.add,
+          onChooseMicrophone: () => unawaited(
+            showChatMicrophonesSheet(
+              tester.element(find.byType(_Counter)),
+              rooms: rooms,
+            ),
+          ),
           video: VideoWindowController.instance,
           child: child!,
         ),
@@ -392,6 +400,36 @@ void main() {
             .any((hit) => hit.target is RenderTooltipHeadroom),
         isFalse,
       );
+    });
+
+    testBothViewports('lists the microphones and picks one', (
+      tester,
+      size,
+    ) async {
+      await pumpHost(tester, size: size);
+      enter();
+      await tester.pump();
+      final button = find.byKey(const ValueKey('room_bar_microphones'));
+      expect(button, findsNothing, reason: 'nothing to choose');
+
+      const usb = ChatRoomMicrophone(id: 'usb', name: 'USB Headset');
+      const cam = ChatRoomMicrophone(id: 'cam', name: 'Webcam');
+      rooms.change(() => rooms.microphones = const [usb, cam]);
+      await tester.pump();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('System default'), findsOneWidget);
+      expect(find.text('USB Headset'), findsOneWidget);
+
+      // The list follows what is plugged in.
+      rooms.change(() => rooms.microphones = const [cam]);
+      await tester.pump();
+      expect(find.text('USB Headset'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('microphone_cam')));
+      await tester.pumpAndSettle();
+      expect(rooms.calls, ['microphone cam']);
+      expect(find.text('System default'), findsNothing);
     });
 
     testWidgets('opens, mutes and leaves', (tester) async {
