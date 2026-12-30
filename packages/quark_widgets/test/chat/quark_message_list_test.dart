@@ -1596,7 +1596,7 @@ void main() {
       expect(events, ['r1 👍', 'r1 🎉']);
       expect(find.byKey(const ValueKey('message_react_r2')), findsNothing);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('the button\'s More emoji opens the full picker', (
       tester,
@@ -1628,7 +1628,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(events, ['r1 🦄']);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('pickMoreEmoji replaces the picker, and null sends nothing', (
       tester,
@@ -1662,7 +1662,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(events, ['r1 🦄']);
       expect(calls, 2);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testBothViewports('a chip is a 48dp button a screen reader can press', (
       tester,
@@ -1725,7 +1725,7 @@ void main() {
       final first = tester.getRect(item);
       await tester.pumpAndSettle();
       expect(tester.getRect(item), first);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 
   group('links (#2630)', () {
@@ -2383,6 +2383,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
     );
 
     testWidgets('a pointer opens the menu without focusing into it', (
@@ -2395,7 +2396,7 @@ void main() {
 
       expect(find.byKey(const ValueKey('message_react_k3_👍')), findsOneWidget);
       expect(focusedMenuItem(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 
   // #3257: text ran the whole width of a desktop window.
@@ -2420,7 +2421,7 @@ void main() {
       greaterThan(size.width - 120),
     );
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('dragging the list closes the keyboard (#4051)', (tester) async {
     final focus = FocusNode();
@@ -3033,4 +3034,83 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  group('your own messages (#5985)', () {
+    final thread = [
+      msg('own', day1.add(const Duration(minutes: 1)), body: 'on my way'),
+      msg('theirs', day1, author: 'bob', body: 'are you here'),
+    ];
+
+    testBothViewports('stand at the end on a tint, with your picture', (
+      tester,
+      size,
+    ) async {
+      await pumpList(
+        tester,
+        messages: thread,
+        currentUserId: 'ada',
+        size: size,
+      );
+
+      final bubble = find.byKey(const ValueKey('message_own_own'));
+      expect(bubble, findsOneWidget);
+      expect(find.byKey(const ValueKey('message_own_theirs')), findsNothing);
+      final avatars = find.byType(QuarkAvatar);
+      final own = tester.getRect(inMessage('own', avatars));
+      final theirs = tester.getRect(inMessage('theirs', avatars));
+      expect(size.width - own.right, theirs.left);
+      expect(tester.getRect(bubble).right, lessThan(own.left));
+      expect(tester.getRect(bubble).left, greaterThan(theirs.right));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no reader, no side', (tester) async {
+      await pumpList(tester, messages: thread);
+      expect(find.byKey(const ValueKey('message_own_own')), findsNothing);
+    });
+
+    for (final themeColor in QuarkThemeColor.presets) {
+      test('are readable in ${themeColor.storageValue}', () {
+        for (final brightness in Brightness.values) {
+          for (final highContrast in [false, true]) {
+            final tokens = themeColor.tokensFor(
+              brightness,
+              highContrast: highContrast,
+            );
+            final on = tokens.onOwnMessage;
+            for (final color in [
+              on.foreground,
+              on.mutedForeground,
+              on.secondaryForeground,
+              on.primary,
+              on.warning,
+            ]) {
+              expect(
+                contrastRatio(color, tokens.ownMessage),
+                greaterThanOrEqualTo(4.5),
+                reason: '$color, $brightness, high contrast $highContrast',
+              );
+            }
+          }
+        }
+      });
+    }
+  });
+
+  // #5985: the button made every message 48dp tall. A finger holds the
+  // message, whose menu starts with the emoji.
+  testWidgets('a touch screen has no reaction button on a message', (
+    tester,
+  ) async {
+    await pumpList(
+      tester,
+      messages: [msg('m', day1, body: 'hi')],
+      onReact: (_, _) {},
+    );
+    expect(find.byKey(const ValueKey('message_react_m')), findsNothing);
+
+    await tester.longPress(find.text('hi'));
+    await tester.pumpAndSettle();
+    expect(find.text(ChatReactionPicker.choices.first), findsOneWidget);
+  }, variant: TargetPlatformVariant.mobile());
 }

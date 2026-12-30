@@ -169,7 +169,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(key('message_react_m1_more'));
       await pickDog(tester, reacted);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('is offered by the message menu', (tester) async {
       final reacted = <String>[];
@@ -213,7 +213,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ChatEmojiPicker), findsOneWidget);
       expect(find.text('Custom'), findsNothing);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 
   group('selecting with a mouse', () {

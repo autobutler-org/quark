@@ -50,9 +50,14 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// event with [onOpenPlan]. System
 /// lines are a `ChatSystemLine` instead. A text message's reactions sit under
 /// its body as a `ChatReactionBar`, and [onReact] adds a `ChatReactionPicker`
-/// at the row's end as the quick way to react. "More emoji" there, and in the
+/// at the row's end as the quick way to react with a mouse. "More emoji" there, and in the
 /// menu, opens the full picker, or [pickMoreEmoji] when the caller supplies
 /// one.
+///
+/// With [isOwn] the row is mirrored: the picture at the end, and the words in a
+/// bubble of [QuarkTokens.ownMessage] beside it, with the reactions, the side
+/// conversation and the delivery mark under the bubble (#5985). A sticker, a poll
+/// and the voice line have no bubble.
 ///
 /// A text message's actions are "Copy text" with [onCopy], "Reply" with
 /// [onReply], "Forward" with [onForward], "Save to device" and "Save to my
@@ -127,6 +132,7 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// a sticker message's picture, `message_in_voice_<id>` on the line that says
 /// who is in voice
 /// (the touch menu has no `message_menu_react_<id>`: its bar replaces it),
+/// `message_own_<id>` on the bubble of the reader's own message,
 /// `message_menu_react_<id>_<emoji>` on each emoji "Add reaction" or the
 /// touch menu's bar offers, `message_menu_react_<id>_more` on their "More
 /// emoji", `message_context_copy_<id>` and `message_context_lift_<id>` on the
@@ -140,6 +146,7 @@ class ChatMessageRow extends StatefulWidget {
   /// Creates the row for [message].
   const ChatMessageRow({
     required this.message,
+    this.isOwn = false,
     required this.avatar,
     this.avatarSize = 32,
     this.onCopy,
@@ -188,6 +195,10 @@ class ChatMessageRow extends StatefulWidget {
 
   /// The width reserved for the avatar, so grouped rows line up under it.
   final double avatarSize;
+
+  /// Whether the reader wrote it. Their own messages stand at the end side on
+  /// a tint of the accent, with their picture at that side too (#5985).
+  final bool isOwn;
 
   /// Copies the message's text. Null leaves "Copy text" out of the menu.
   final VoidCallback? onCopy;
@@ -577,10 +588,12 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
     return showChatMessageContextMenu(
       context,
       messageId: row.message.id,
+      alignEnd: row.isOwn,
       indent: tokens.spacingMd + row.avatarSize + tokens.spacingSm,
       // The row as it looks, with nothing to tap: no menu and no picker.
       copy: ChatMessageRow(
         message: row.message,
+        isOwn: row.isOwn,
         avatar: row.avatar,
         avatarSize: row.avatarSize,
         onOpenLink: row.onOpenLink,
@@ -619,6 +632,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
     final onDelete = widget.onDelete;
     final onOpenLink = widget.onOpenLink;
     final touchMenu = widget.touchMenu;
+    final isOwn = widget.isOwn;
     final avatar = widget.avatar;
     final onReact = widget.onReact;
     final reacts = message.kind == ChatMessageKind.text;
@@ -647,15 +661,23 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                 widget._savedFromMenu.isNotEmpty));
     final poll = message.poll;
     final linkPreview = message.linkPreview;
+    // A picture, a poll card and the voice line have a shape of their own.
+    final hasBubble =
+        isOwn &&
+        message.kind != ChatMessageKind.poll &&
+        message.sticker == null &&
+        !message.isInVoice;
+    final saidTokens = hasBubble ? tokens.onOwnMessage : tokens;
     final muted = TextStyle(
-      color: tokens.mutedForeground,
+      color: saidTokens.mutedForeground,
       fontStyle: FontStyle.italic,
     );
 
     final body = switch (message.kind) {
       ChatMessageKind.waitingForKey => Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(QuarkIcons.key, size: 16, color: tokens.mutedForeground),
+          Icon(QuarkIcons.key, size: 16, color: saidTokens.mutedForeground),
           SizedBox(width: tokens.spacingXs),
           Flexible(
             child: Text(
@@ -666,11 +688,12 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         ],
       ),
       ChatMessageKind.deleted => Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             QuarkIcons.delete_outline,
             size: 16,
-            color: tokens.mutedForeground,
+            color: saidTokens.mutedForeground,
           ),
           SizedBox(width: tokens.spacingXs),
           Flexible(child: Text('This message was deleted', style: muted)),
@@ -708,7 +731,9 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         key: ValueKey('message_body_${message.id}'),
         text: message.body,
         style: TextStyle(
-          color: message.isUnverified ? tokens.warning : tokens.foreground,
+          color: message.isUnverified
+              ? saidTokens.warning
+              : saidTokens.foreground,
         ),
         onOpenLink: reacts && !message.isUnverified ? onOpenLink : null,
         onCopyCode: reacts ? widget.onCopyCode : null,
@@ -718,6 +743,220 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         householdEmoji: widget.householdEmoji,
       ),
     };
+
+    final said = [
+      if (reacts && message.isPinned)
+        Row(
+          key: ValueKey('message_pinned_${message.id}'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              QuarkIcons.pinned_message_filled,
+              size: 13,
+              color: saidTokens.primary,
+            ),
+            SizedBox(width: tokens.spacingXs),
+            Flexible(
+              child: Text(
+                'Pinned',
+                style: TextStyle(
+                  color: saidTokens.primary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      if (reacts && message.isForwarded)
+        Row(
+          key: ValueKey('message_forwarded_${message.id}'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              QuarkIcons.forward,
+              size: 14,
+              color: saidTokens.mutedForeground,
+            ),
+            SizedBox(width: tokens.spacingXs),
+            Flexible(
+              child: Text(
+                'Forwarded',
+                style: TextStyle(
+                  color: saidTokens.mutedForeground,
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
+          ],
+        ),
+      if (reacts && message.quote != null)
+        ChatMessageQuote(
+          replyId: message.id,
+          quote: message.quote!,
+          onTap: widget.onOpenQuote,
+          householdEmoji: widget.householdEmoji,
+        ),
+      if (message.body.isNotEmpty ||
+          message.kind != ChatMessageKind.text ||
+          message.attachments.isEmpty)
+        body,
+      if (reacts && linkPreview != null)
+        Padding(
+          padding: EdgeInsets.only(top: tokens.spacingXs),
+          child: QuarkLinkPreviewCard(
+            id: message.id,
+            preview: linkPreview,
+            onOpen: onOpenLink == null || message.isUnverified
+                ? null
+                : () => onOpenLink(linkPreview.url),
+          ),
+        ),
+      if (reacts && message.isEdited)
+        Text(
+          '(edited)',
+          key: ValueKey('message_edited_${message.id}'),
+          style: TextStyle(color: saidTokens.mutedForeground, fontSize: 12),
+        ),
+      if (reacts)
+        for (final attachment in message.attachments)
+          Padding(
+            padding: EdgeInsets.only(top: tokens.spacingXs),
+            child: ChatMessageAttachment(
+              item: attachment,
+              thumbnailBuilder: widget.thumbnailBuilder,
+              voiceBuilder: widget.voiceBuilder,
+              onOpen: _calling(widget.onOpenAttachment, attachment),
+              onPlay: _calling(widget.onPlayAttachment, attachment),
+              onSaveToDevice: _calling(widget.onSaveAttachmentsToDevice, [
+                attachment,
+              ]),
+              onSaveToFiles: _calling(widget.onSaveAttachmentsToFiles, [
+                attachment,
+              ]),
+              onHold: !hasMenu
+                  ? null
+                  : (position) => touchMenu
+                        ? _openContextMenu(saving: attachment)
+                        : _openMenu(position, saving: attachment),
+            ),
+          ),
+      if (message.isUnverified)
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(QuarkIcons.warning_amber, size: 14, color: saidTokens.warning),
+            SizedBox(width: tokens.spacingXs),
+            Flexible(
+              child: Text(
+                'Unverified',
+                style: TextStyle(color: saidTokens.warning, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+    ];
+    final under = [
+      if (reacts && message.deliveryLabel != null)
+        Padding(
+          padding: EdgeInsets.only(top: tokens.spacingXs),
+          child: ChatOutboxDeliveryMark(
+            id: 'sent_${message.id}',
+            state: ChatOutboxDeliveryState.sent,
+            label: message.deliveryLabel,
+          ),
+        ),
+      if (reacts && message.reactions.isNotEmpty)
+        ChatReactionBar(
+          messageId: message.id,
+          reactions: message.reactions,
+          onToggle: onReact,
+          householdEmoji: widget.householdEmoji,
+          touchTargets: touchMenu,
+        ),
+      if (branch != null && onOpenBranch != null)
+        ChatBranchChip(
+          messageId: message.id,
+          branch: branch,
+          onOpen: onOpenBranch,
+        ),
+    ];
+    final buttons = [
+      if (reacts && onReact != null && !touchMenu)
+        ChatReactionPicker(
+          messageId: message.id,
+          onPick: onReact,
+          pickMoreEmoji: widget._pickMoreEmoji,
+        ),
+      if (hasMenu && !touchMenu)
+        // The same 48dp touch target as the picker beside it,
+        // so the two glyphs share a center (#2605). The
+        // Builder makes the button the anchor of "Add
+        // reaction".
+        Builder(
+          builder: (context) => QuarkMenuButton(
+            key: ValueKey('message_menu_${message.id}'),
+            tooltip: 'Message actions',
+            iconSize: 18,
+            entries: widget.menuEntries(
+              context,
+              reactionMenuAt: () => quarkMenuAnchor(context),
+            ),
+          ),
+        ),
+    ];
+    final gutter = SizedBox(width: avatarSize, child: avatar);
+    final side = isOwn ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    Widget words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: said,
+    );
+    if (hasBubble) {
+      words = DecoratedBox(
+        key: ValueKey('message_own_${message.id}'),
+        decoration: BoxDecoration(
+          color: tokens.ownMessage,
+          borderRadius: BorderRadius.circular(tokens.radiusLg),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spacingMd,
+            vertical: tokens.spacingSm,
+          ),
+          child: Theme(
+            data: Theme.of(context).copyWith(extensions: [saidTokens]),
+            child: words,
+          ),
+        ),
+      );
+      if (avatar != null) {
+        words = Padding(
+          padding: EdgeInsets.only(top: tokens.spacingXs),
+          child: words,
+        );
+      }
+    }
+    final content = ConstrainedBox(
+      // At least as tall as the buttons, so the buttons' foot is the body's: a
+      // short body is at its top, and a short bubble level with the buttons.
+      constraints: BoxConstraints(
+        minHeight: buttons.isEmpty ? 0 : kMinInteractiveDimension,
+      ),
+      child: Align(
+        alignment: isOwn
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.topStart,
+        widthFactor: isOwn ? 1 : null,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: ChatMessageRow.maxBodyWidth,
+          ),
+          child: Column(crossAxisAlignment: side, children: [words, ...under]),
+        ),
+      ),
+    );
 
     final tinted = DecoratedBox(
       key: ValueKey('message_menu_open_${message.id}'),
@@ -745,14 +984,17 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: avatarSize, child: avatar),
-              SizedBox(width: tokens.spacingSm),
+              // The other side's picture column stays clear of your own words,
+              // so which side a message is on shows even when it is long.
+              if (!isOwn) gutter,
+              SizedBox(width: isOwn ? avatarSize : tokens.spacingSm),
               Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: side,
                   children: [
                     if (avatar != null)
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.baseline,
                         textBaseline: TextBaseline.alphabetic,
                         children: [
@@ -787,231 +1029,20 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                     // sit at the body's foot, level with its reactions: a
                     // reversed list grows a row upward, and from the top the
                     // first reaction moved the button just used from under the
-                    // pointer and the focus ring (#3257).
+                    // pointer and the focus ring (#3257). They are a pointer's:
+                    // a finger holds the message instead, and its rows stand
+                    // only as tall as what they say (#5985).
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
                       crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          // At least as tall as the buttons, with the body at
-                          // its top, so the buttons' foot is the body's.
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minHeight: kMinInteractiveDimension,
-                            ),
-                            child: Align(
-                              alignment: AlignmentDirectional.topStart,
-                              heightFactor: 1,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: ChatMessageRow.maxBodyWidth,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (reacts && message.isPinned)
-                                      Row(
-                                        key: ValueKey(
-                                          'message_pinned_${message.id}',
-                                        ),
-                                        children: [
-                                          Icon(
-                                            QuarkIcons.pinned_message_filled,
-                                            size: 13,
-                                            color: tokens.primary,
-                                          ),
-                                          SizedBox(width: tokens.spacingXs),
-                                          Flexible(
-                                            child: Text(
-                                              'Pinned',
-                                              style: TextStyle(
-                                                color: tokens.primary,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    if (reacts && message.isForwarded)
-                                      Row(
-                                        key: ValueKey(
-                                          'message_forwarded_${message.id}',
-                                        ),
-                                        children: [
-                                          Icon(
-                                            QuarkIcons.forward,
-                                            size: 14,
-                                            color: tokens.mutedForeground,
-                                          ),
-                                          SizedBox(width: tokens.spacingXs),
-                                          Flexible(
-                                            child: Text(
-                                              'Forwarded',
-                                              style: TextStyle(
-                                                color: tokens.mutedForeground,
-                                                fontSize: 12,
-                                                fontStyle: FontStyle.italic,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    if (reacts && message.quote != null)
-                                      ChatMessageQuote(
-                                        replyId: message.id,
-                                        quote: message.quote!,
-                                        onTap: widget.onOpenQuote,
-                                        householdEmoji: widget.householdEmoji,
-                                      ),
-                                    if (message.body.isNotEmpty ||
-                                        message.kind != ChatMessageKind.text ||
-                                        message.attachments.isEmpty)
-                                      body,
-                                    if (reacts && linkPreview != null)
-                                      Padding(
-                                        padding: EdgeInsets.only(
-                                          top: tokens.spacingXs,
-                                        ),
-                                        child: QuarkLinkPreviewCard(
-                                          id: message.id,
-                                          preview: linkPreview,
-                                          onOpen:
-                                              onOpenLink == null ||
-                                                  message.isUnverified
-                                              ? null
-                                              : () =>
-                                                    onOpenLink(linkPreview.url),
-                                        ),
-                                      ),
-                                    if (reacts && message.isEdited)
-                                      Text(
-                                        '(edited)',
-                                        key: ValueKey(
-                                          'message_edited_${message.id}',
-                                        ),
-                                        style: TextStyle(
-                                          color: tokens.mutedForeground,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    if (reacts && message.deliveryLabel != null)
-                                      Padding(
-                                        padding: EdgeInsets.only(
-                                          top: tokens.spacingXs,
-                                        ),
-                                        child: ChatOutboxDeliveryMark(
-                                          id: 'sent_${message.id}',
-                                          state: ChatOutboxDeliveryState.sent,
-                                          label: message.deliveryLabel,
-                                        ),
-                                      ),
-                                    if (reacts)
-                                      for (final attachment
-                                          in message.attachments)
-                                        Padding(
-                                          padding: EdgeInsets.only(
-                                            top: tokens.spacingXs,
-                                          ),
-                                          child: ChatMessageAttachment(
-                                            item: attachment,
-                                            thumbnailBuilder:
-                                                widget.thumbnailBuilder,
-                                            voiceBuilder: widget.voiceBuilder,
-                                            onOpen: _calling(
-                                              widget.onOpenAttachment,
-                                              attachment,
-                                            ),
-                                            onPlay: _calling(
-                                              widget.onPlayAttachment,
-                                              attachment,
-                                            ),
-                                            onSaveToDevice: _calling(
-                                              widget.onSaveAttachmentsToDevice,
-                                              [attachment],
-                                            ),
-                                            onSaveToFiles: _calling(
-                                              widget.onSaveAttachmentsToFiles,
-                                              [attachment],
-                                            ),
-                                            onHold: !hasMenu
-                                                ? null
-                                                : (position) => touchMenu
-                                                      ? _openContextMenu(
-                                                          saving: attachment,
-                                                        )
-                                                      : _openMenu(
-                                                          position,
-                                                          saving: attachment,
-                                                        ),
-                                          ),
-                                        ),
-                                    if (reacts && message.reactions.isNotEmpty)
-                                      ChatReactionBar(
-                                        messageId: message.id,
-                                        reactions: message.reactions,
-                                        onToggle: onReact,
-                                        householdEmoji: widget.householdEmoji,
-                                        touchTargets: touchMenu,
-                                      ),
-                                    if (branch != null && onOpenBranch != null)
-                                      ChatBranchChip(
-                                        messageId: message.id,
-                                        branch: branch,
-                                        onOpen: onOpenBranch,
-                                      ),
-                                    if (message.isUnverified)
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            QuarkIcons.warning_amber,
-                                            size: 14,
-                                            color: tokens.warning,
-                                          ),
-                                          SizedBox(width: tokens.spacingXs),
-                                          Flexible(
-                                            child: Text(
-                                              'Unverified',
-                                              style: TextStyle(
-                                                color: tokens.warning,
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (reacts && onReact != null)
-                          ChatReactionPicker(
-                            messageId: message.id,
-                            onPick: onReact,
-                            pickMoreEmoji: widget._pickMoreEmoji,
-                          ),
-                        if (hasMenu && !touchMenu)
-                          // The same 48dp touch target as the picker beside it,
-                          // so the two glyphs share a center (#2605). The
-                          // Builder makes the button the anchor of "Add
-                          // reaction".
-                          Builder(
-                            builder: (context) => QuarkMenuButton(
-                              key: ValueKey('message_menu_${message.id}'),
-                              tooltip: 'Message actions',
-                              iconSize: 18,
-                              entries: widget.menuEntries(
-                                context,
-                                reactionMenuAt: () => quarkMenuAnchor(context),
-                              ),
-                            ),
-                          ),
-                      ],
+                      children: isOwn
+                          ? [...buttons, Flexible(child: content)]
+                          : [Expanded(child: content), ...buttons],
                     ),
                   ],
                 ),
               ),
+              if (isOwn) ...[SizedBox(width: tokens.spacingSm), gutter],
             ],
           ),
         ),

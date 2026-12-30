@@ -16,7 +16,7 @@ void main() {
     permissions: const {ChatPermission.readMessages},
   );
 
-  testWidgets('joins, then says you are there', (tester) async {
+  testWidgets('joins, and is gone while you are there (#5985)', (tester) async {
     final rooms = FakeChatRooms();
     var joins = 0;
     await tester.pumpWidget(
@@ -43,8 +43,7 @@ void main() {
         ..phase = ChatRoomPhase.inside,
     );
     await tester.pump();
-    expect(find.text("You're in voice"), findsOneWidget);
-    expect(tester.widget<TextButton>(button).onPressed, isNull);
+    expect(button, findsNothing);
 
     // Another room is no reason not to join this one.
     rooms.change(() => rooms.channelId = 8);

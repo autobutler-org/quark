@@ -1710,12 +1710,7 @@ void main() {
         );
 
         // Disabled while blank.
-        final emptyBtn = tester.widget<IconButton>(
-          find.descendant(
-            of: find.byKey(scheduleButton),
-            matching: find.byType(IconButton),
-          ),
-        );
+        final emptyBtn = tester.widget<IconButton>(find.byKey(scheduleButton));
         expect(emptyBtn.onPressed, isNull);
 
         await tester.enterText(find.byKey(field), '  Good morning!  ');
@@ -1743,5 +1738,36 @@ void main() {
         await expectTapTargetGuidelines(tester);
       },
     );
+  });
+
+  // #5985: a line under the field used to push the buttons out of line.
+  testBothViewports('a line under the field leaves its buttons level', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: QuarkMessageComposer(onSend: (_) {}, onAttach: () {}),
+      ),
+      size: size,
+    );
+    final box = find.byKey(const ValueKey('message_composer_field'));
+    final send = find.byKey(const ValueKey('message_composer_send'));
+    final hint = find.byKey(const ValueKey('message_composer_hint'));
+
+    await tester.showKeyboard(box);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(hint, findsOneWidget);
+    expect(tester.getCenter(box).dy, tester.getCenter(send).dy);
+    expect(
+      tester.getTopLeft(hint).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(box).dy),
+    );
+
+    await tester.pump(QuarkMessageComposer.blankHintDuration);
+    expect(hint, findsNothing);
   });
 }

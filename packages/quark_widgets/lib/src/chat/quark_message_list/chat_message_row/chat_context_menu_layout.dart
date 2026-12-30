@@ -46,7 +46,8 @@ class ChatContextMenuLayout extends MultiChildLayoutDelegate {
   /// How far the message's text starts in from the row's start edge.
   final double indent;
 
-  /// Which edge of the row is its start.
+  /// Which edge of the row [indent] is measured from: its left for
+  /// [TextDirection.ltr], its right for [TextDirection.rtl].
   final TextDirection textDirection;
 
   @override

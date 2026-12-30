@@ -111,12 +111,15 @@ import 'quark_message_list/chat_system_line.dart';
 /// finds the actions on the message as custom actions. A right-click still
 /// opens the menu. `ChatMessageRow` has the details.
 ///
+/// The messages of [currentUserId] stand at the end side on a tint, with their
+/// picture at that side too (#5985); everyone else's stand at the start.
+///
 /// A text message's reactions show under it as chips, one per emoji with its
 /// count, highlighted where the user reacted. When [onReact] is set and
 /// [permissions] holds [ChatPermission.addReactions] (or is null), each text
 /// message gets an add-reaction button offering a short list of emoji and
-/// "More emoji" for any other, and
-/// tapping a chip fires [onReact] too; the caller decides from its own state
+/// "More emoji" for any other, or on a touch screen, where there is no button
+/// (#5985), the same emoji when it is held, and tapping a chip fires [onReact] too; the caller decides from its own state
 /// whether that adds the user's reaction or takes it back. Waiting, deleted
 /// and system lines draw no reactions.
 ///
@@ -874,6 +877,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                 else
                   ChatMessageRow(
                     message: message,
+                    isOwn: message.authorId == widget.currentUserId,
                     avatarSize: QuarkMessageList.avatarSize,
                     touchMenu: !selectable,
                     onCopy:

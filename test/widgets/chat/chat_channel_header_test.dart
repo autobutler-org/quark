@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/chat_alert_choices.dart';
@@ -447,7 +448,7 @@ void main() {
   }
 
   testWidgets(
-    'folds channel resources into settings menu without overflow when squeezed below 320dp (#5538)',
+    'folds channel resources into settings menu without overflow when squeezed (#5538)',
     (tester) async {
       var opens = 0;
       setViewport(tester, narrowViewport);
@@ -483,7 +484,7 @@ void main() {
   );
 
   testWidgets(
-    'shows system notices badge on wide viewports and folds into settings menu below 360dp without overflow (#5551)',
+    'shows system notices badge on wide viewports and folds into the menu on a phone without overflow (#5551)',
     (tester) async {
       var opens = 0;
       await pumpHeader(
@@ -502,8 +503,7 @@ void main() {
       await tester.tap(key('chat_channel_notices'));
       expect(opens, 1);
 
-      // At narrowViewport (360x640, header width 344 < 360), System notices
-      // folds into Channel settings without overflowing.
+      // On a phone it is in the menu.
       await pumpHeader(
         tester,
         narrowViewport,
@@ -588,4 +588,51 @@ void main() {
       expect(opened, 1);
     });
   }
+
+  // #5985: seven buttons left a phone's header two letters for the name.
+  testWidgets('a phone keeps the name, voice and one menu', (tester) async {
+    final log = <String>[];
+    await pumpHeader(
+      tester,
+      const Size(390, 844),
+      width: 334,
+      ChatChannelHeader(
+        name: 'alexandra',
+        isDirect: true,
+        pinCount: 2,
+        onPins: () => log.add('pins'),
+        onBranches: () => log.add('branches'),
+        onSearch: () => log.add('search'),
+        onMembers: () => log.add('manage'),
+        onMemberList: () => log.add('members'),
+        roomButton: QuarkRoomButton(
+          state: ChatRoomButtonState.join,
+          onJoin: () {},
+          onLeave: () {},
+        ),
+        onRoomPeople: () {},
+      ),
+    );
+    expect(key('room_button'), findsOneWidget);
+    expect(key('chat_channel_search'), findsNothing);
+    expect(find.byTooltip('More'), findsOneWidget);
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text('alexandra'))
+          .didExceedMaxLines,
+      isFalse,
+    );
+
+    for (final label in [
+      'Search messages',
+      'Pinned messages (2)',
+      'Side conversations',
+      'Members',
+    ]) {
+      await openMenu(tester);
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(log, ['search', 'pins', 'branches', 'members']);
+  });
 }
