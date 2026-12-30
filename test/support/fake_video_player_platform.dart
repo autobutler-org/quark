@@ -76,6 +76,9 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   /// How many times the controller reached the platform's play().
   int playCalls = 0;
 
+  /// Whether the last of play() and pause() was play().
+  bool playing = false;
+
   /// Each player's events, by its id. A player of its own each, so a page
   /// that moves on to another file gets a fresh stream.
   final Map<int, StreamController<VideoEvent>> _events = {};
@@ -121,6 +124,7 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<void> play(int playerId) async {
     playCalls++;
+    playing = true;
     if (playError != null) {
       _events[playerId]!.addError(playError!);
     } else if (rejectPlay) {
@@ -134,7 +138,10 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> pause(int playerId) async => pauseCalls++;
+  Future<void> pause(int playerId) async {
+    pauseCalls++;
+    playing = false;
+  }
 
   @override
   Future<void> setLooping(int playerId, bool looping) async =>

@@ -18,15 +18,16 @@ void main() {
 
   testWidgets('joins, then says you are there', (tester) async {
     final rooms = FakeChatRooms();
+    var joins = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: ChatInVoiceJoinButton(
             rooms: rooms,
             channel: channel(),
-            title: 'Ada',
             isWaitingForKey: false,
             messageId: '5',
+            onJoin: () => joins++,
           ),
         ),
       ),
@@ -34,7 +35,7 @@ void main() {
     final button = find.byKey(const ValueKey('message_join_room_5'));
 
     await tester.tap(find.text('Join'));
-    expect(rooms.calls, ['join 7 Ada']);
+    expect(joins, 1);
 
     rooms.change(
       () => rooms

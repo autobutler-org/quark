@@ -192,10 +192,12 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
   void togglePlay() {
     final player = windowed?.player;
     if (player == null) return;
-    player.value.isPlaying ? _pause() : unawaited(player.play());
+    player.value.isPlaying ? pause() : unawaited(player.play());
   }
 
-  void _pause() {
+  /// Pauses the video, on its page or in a window, and keeps it from playing on
+  /// by itself.
+  void pause() {
     _movedAt = null;
     _resumes = false;
     unawaited(_session?.player.pause());
@@ -251,13 +253,13 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
   void _onMusic() {
     final was = _musicPlaying;
     _musicPlaying = _music.isPlaying;
-    if (_musicPlaying && !was) _pause();
+    if (_musicPlaying && !was) pause();
   }
 
   void _onVoice() {
     final was = _voicePlaying;
     _voicePlaying = _voice.playing;
-    if (_voicePlaying && !was) _pause();
+    if (_voicePlaying && !was) pause();
   }
 
   Future<void> _askSystem() async {
@@ -334,7 +336,7 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
 
   void _hide() {
     if (_isPoppedOut && !fillsApp) return;
-    _pause();
+    pause();
     _resumes = _playedBeforeHiding;
   }
 

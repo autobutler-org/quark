@@ -5,15 +5,15 @@ import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The [QuarkRoomButton] for [channel]'s voice room (#5939): joins it, leaving
-/// any other, and leaves it. Rebuilt by its parent as [rooms] changes.
+/// The [QuarkRoomButton] for [channel]'s voice room (#5939): asks its parent to
+/// join it, and leaves it. Rebuilt by its parent as [rooms] changes.
 class ChatRoomButton extends StatelessWidget {
-  /// Creates the button for [channel], called [title] in the room bar.
+  /// Creates the button for [channel].
   const ChatRoomButton({
     required this.rooms,
     required this.channel,
-    required this.title,
     required this.isWaitingForKey,
+    required this.onJoin,
     super.key,
   });
 
@@ -23,11 +23,12 @@ class ChatRoomButton extends StatelessWidget {
   /// The channel whose room this joins.
   final ChatChannel channel;
 
-  /// What the room bar calls the channel.
-  final String title;
-
   /// Whether this account doesn't hold the channel's key yet.
   final bool isWaitingForKey;
+
+  /// Called to join, which the page asks about first while it is recording
+  /// (#5943).
+  final VoidCallback onJoin;
 
   /// Whether [channel] has a voice room this account can hear: not where
   /// members go by an alias, since a voice gives them away.
@@ -50,7 +51,7 @@ class ChatRoomButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => QuarkRoomButton(
     state: stateOf(rooms, channel.id, isWaitingForKey: isWaitingForKey),
-    onJoin: () => unawaited(rooms.join(channel, title: title)),
+    onJoin: onJoin,
     onLeave: () => unawaited(rooms.leave()),
   );
 }

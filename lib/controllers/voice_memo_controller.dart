@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/voice_memo_recorder.dart';
 import 'package:quark/utils/error_text.dart';
@@ -22,7 +23,8 @@ typedef UploadVoiceMemoFn =
 ///
 /// [start] asks for the microphone and starts recording; a refusal leaves
 /// [status] at [VoiceMemoRecorderStatus.blocked] with copy saying how to
-/// allow it, and calling [start] again is the way forward. [stop] uploads the
+/// allow it, and calling [start] again is the way forward. So does being in a
+/// voice room, which has the microphone to itself (#5943). [stop] uploads the
 /// memo, named with the date and time, through the ordinary upload endpoint,
 /// which publishes it on the event bus as any upload does. [discard], or
 /// disposing mid-recording, throws the recording away.
@@ -35,12 +37,14 @@ class VoiceMemoController extends ChangeNotifier {
     UploadVoiceMemoFn upload = FilesService.uploadFilesFromFormData,
     String? extension,
     bool web = kIsWeb,
+    bool Function()? isInRoom,
     DateTime Function() now = DateTime.now,
     Duration tick = const Duration(milliseconds: 250),
   }) : _recorder = recorder ?? VoiceMemoRecorder(),
        _upload = upload,
        _extension = extension ?? VoiceMemoRecorder.extension,
        _web = web,
+       _isInRoom = isInRoom ?? (() => ChatRoomController.instance.isIn),
        _now = now,
        _tick = tick;
 
@@ -51,6 +55,7 @@ class VoiceMemoController extends ChangeNotifier {
   final UploadVoiceMemoFn _upload;
   final String _extension;
   final bool _web;
+  final bool Function() _isInRoom;
   final DateTime Function() _now;
   final Duration _tick;
 
@@ -75,6 +80,13 @@ class VoiceMemoController extends ChangeNotifier {
   Future<void> start() async {
     if (_status == VoiceMemoRecorderStatus.recording ||
         _status == VoiceMemoRecorderStatus.saving) {
+      return;
+    }
+    if (_isInRoom()) {
+      _set(
+        VoiceMemoRecorderStatus.blocked,
+        message: Errors.voiceRoomHasMicrophone,
+      );
       return;
     }
     _set(VoiceMemoRecorderStatus.starting);

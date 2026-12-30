@@ -88,6 +88,27 @@ void main() {
     c.dispose();
   });
 
+  // #5943
+  test('in a voice room it says why not, and leaves the microphone', () async {
+    var inRoom = true;
+    final c = ChatVoiceRecorderController(
+      newRecorder: () => recorder,
+      isSupported: true,
+      pausePlayback: () => paused++,
+      isInRoom: () => inRoom,
+    );
+    await start(c);
+    expect(failures, [Errors.voiceRoomHasMicrophone]);
+    expect(recorder.calls, isEmpty);
+    expect(paused, 0);
+    expect(c.channelId, isNull);
+
+    inRoom = false;
+    await start(c);
+    expect(c.channelId, 1);
+    c.dispose();
+  });
+
   test('a microphone that will not start says so', () async {
     recorder.startError = StateError('busy');
     final c = build();

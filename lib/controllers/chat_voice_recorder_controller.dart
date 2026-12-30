@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/controllers/chat_voice_player_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/services/voice_message_recorder.dart';
@@ -25,18 +26,22 @@ typedef RecordedVoiceMessage = ({
 /// stops and hands the recording to the `onRecorded` that [start] was given,
 /// which is also what a phone call, an unplugged microphone or [dispose]
 /// does, so only [discard] loses anything. Each recording gets a recorder of
-/// its own, and nothing touches the microphone before the first [start].
+/// its own, and nothing touches the microphone before the first [start]. A
+/// voice room has the microphone to itself, so [start] is refused in one
+/// (#5943).
 class ChatVoiceRecorderController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller with the real microphone unless overridden.
   ChatVoiceRecorderController({
     VoiceMessageRecorder Function() newRecorder = VoiceMessageRecorder.new,
     bool? isSupported,
     void Function()? pausePlayback,
+    bool Function()? isInRoom,
     bool web = kIsWeb,
     DateTime Function() now = DateTime.now,
   }) : _newRecorder = newRecorder,
        isSupported = isSupported ?? VoiceMessageRecorder.isSupported,
        _pausePlayback = pausePlayback ?? _pauseEverything,
+       _isInRoom = isInRoom ?? (() => ChatRoomController.instance.isIn),
        _web = web,
        _now = now;
 
@@ -50,6 +55,7 @@ class ChatVoiceRecorderController extends ChangeNotifier with SafeNotifier {
 
   final VoiceMessageRecorder Function() _newRecorder;
   final void Function() _pausePlayback;
+  final bool Function() _isInRoom;
   final bool _web;
   final DateTime Function() _now;
 
@@ -80,13 +86,14 @@ class ChatVoiceRecorderController extends ChangeNotifier with SafeNotifier {
   ///
   /// [onRecorded] gets the recording however it ends short of [discard], and
   /// may be called after [dispose]. [onFailed] gets copy for the user when
-  /// it can't start or came out empty.
+  /// it can't start, as in a voice room, or came out empty.
   Future<void> start(
     int channelId, {
     required void Function(RecordedVoiceMessage recorded) onRecorded,
     required void Function(String message) onFailed,
   }) async {
     if (_channelId != null || isDisposed) return;
+    if (_isInRoom()) return onFailed(Errors.voiceRoomHasMicrophone);
     final run = ++_run;
     _channelId = channelId;
     _onRecorded = onRecorded;

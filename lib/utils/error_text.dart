@@ -1819,6 +1819,11 @@ abstract final class Errors {
       : "You're listening, but no one can hear you. To talk, open Settings on "
             'this device, turn on the microphone for Quark, then unmute.';
 
+  /// Recording a voice message or a voice memo while in a voice room (#5943).
+  static const String voiceRoomHasMicrophone =
+      "You can't record while you're in a voice room, because it's using the "
+      'microphone. Leave the room, then try again.';
+
   /// The microphone wouldn't start, or its encryption never got ready.
   static const String voiceRoomMicrophoneFailed =
       "You're listening, but the microphone didn't start. Unmute to try "

@@ -17,6 +17,7 @@ import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/voice_rooms.dart';
+import 'package:quark/utils/yield_playback.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -1209,6 +1210,31 @@ void main() {
       expect(world.controller.phase, ChatRoomPhase.inside);
       expect(world.notices, isEmpty);
     });
+  });
+
+  // #5943: what pauses other sound.
+  testWidgets('isIn turns true once for each join, not for a reconnect', (
+    tester,
+  ) async {
+    final world = await inside(tester);
+    var starts = 0;
+    yieldPlayback(
+      world.controller,
+      () => world.controller.isIn,
+      () => starts++,
+    );
+    world.media.single.emit(const ChatRoomMediaDropped());
+    expect(world.controller.isIn, isTrue);
+    await waitForRejoin(tester);
+    expect(world.controller.phase, ChatRoomPhase.inside);
+    expect(starts, 0);
+
+    await world.controller.join(_channel(_garage), title: 'Garage');
+    await tester.pump();
+    expect(starts, 1);
+    await world.controller.leave();
+    expect(world.controller.isIn, isFalse);
+    expect(starts, 1);
   });
 
   test('the wire shapes', () {
