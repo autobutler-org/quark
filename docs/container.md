@@ -429,7 +429,8 @@ everything else works.
   the Docker host but not from other devices. For those, use `--network host` or give the container an address on
   the home network (a macvlan or ipvlan network).
 
-`QUARK_VOICE_PORT` moves it to another port. The port is for the home network only: do not forward it on your router.
+`QUARK_VOICE_PORT` moves it to another port. Voice rooms then work at home only, because the app's connection from away
+carries UDP 41911 and no other port. The port is for the home network only: do not forward it on your router.
 
 ## TLS
 

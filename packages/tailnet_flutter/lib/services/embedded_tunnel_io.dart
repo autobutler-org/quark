@@ -96,6 +96,18 @@ external void _stop();
 external void _stopBackground();
 
 @Native<Pointer<Utf8> Function()>(
+  symbol: 'tailnet_voice_open',
+  assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
+)
+external Pointer<Utf8> _voiceOpen();
+
+@Native<Void Function()>(
+  symbol: 'tailnet_voice_close',
+  assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
+)
+external void _voiceClose();
+
+@Native<Pointer<Utf8> Function()>(
   symbol: 'tailnet_status',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
@@ -317,6 +329,23 @@ class TunnelBackend {
     return _session.resume();
   }
 
+  Future<void> openVoice() {
+    if (!_supported || _inFlutterTest) return Future<void>.value();
+    return _session.runSerialized(() async {
+      final code = await Isolate.run(_voiceOpenBlocking);
+      if (code.isEmpty) return;
+      throw TunnelException(
+        TunnelErrorCode.fromWire(code),
+        'the voice port did not open',
+      );
+    });
+  }
+
+  Future<void> closeVoice() {
+    if (!_supported || _inFlutterTest) return Future<void>.value();
+    return _session.runSerialized(() => Isolate.run(_voiceCloseBlocking));
+  }
+
   Future<void> warm(
     String upstream, {
     required String certSha256,
@@ -443,8 +472,14 @@ TunnelException startFailure(TunnelStatus status) => switch (status) {
   ),
 };
 
-String _readToken() {
-  final pointer = _token();
+String _readToken() => _readString(_token());
+
+String _voiceOpenBlocking() => _readString(_voiceOpen());
+
+void _voiceCloseBlocking() => _voiceClose();
+
+/// Reads a string the bridge returned and frees it.
+String _readString(Pointer<Utf8> pointer) {
   try {
     return pointer.toDartString();
   } finally {

@@ -21,6 +21,12 @@ enum TunnelErrorCode {
   /// The node joined, but its loopback proxy could not listen.
   proxyFailed('proxy_failed'),
 
+  /// Another app on this device holds the voice port.
+  voicePortTaken('voice_port_taken'),
+
+  /// The voice port did not open for another reason, such as no running node.
+  voiceFailed('voice_failed'),
+
   /// Another node is already running or starting in this process.
   alreadyRunning('already_running'),
 
@@ -42,7 +48,7 @@ enum TunnelErrorCode {
   );
 }
 
-/// Thrown when the embedded node does not start.
+/// Thrown when the embedded node, or its voice port, does not start.
 class TunnelException implements Exception {
   /// Creates an exception with [code] and a diagnostic [message].
   const TunnelException(this.code, this.message);

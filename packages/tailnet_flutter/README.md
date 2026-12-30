@@ -124,6 +124,14 @@ computer the same check runs when it wakes from sleep. Set
 `tunnel.healthProbe` to a cheap request to your upstream to have "still works"
 mean that it answers.
 
+### One UDP port
+
+`openVoice` copies UDP packets between port 41911 on `127.0.0.1` and the same
+port on your upstream, until `closeVoice` or until the node stops. The port is
+fixed in `cmd/tsnetbridge/voice.go`. The network's rules have to allow it. This
+is how [Quark](https://github.com/autobutler-org/quark) reaches a WebRTC server
+that offers a loopback address.
+
 ### Where enrollments are kept
 
 By default each host's control URL, device name, upstream and certificate pin go
@@ -146,6 +154,9 @@ never saved.
 - Any app on a phone can reach `127.0.0.1`, so the proxy refuses a request
   without the random token it hands your app on each start, and one whose `Host`
   is not its own address.
+- While `openVoice` is on, any app on the device can send UDP packets to port
+  41911 of the upstream through it, and to nothing else. The server there has to
+  check who is calling.
 - Pass `certSha256` with an `https://` upstream to hold it to one certificate.
 - The node ignores DNS settings the network pushes.
 - The library's log upload to Tailscale is compiled out.

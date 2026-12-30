@@ -71,6 +71,12 @@ class TunnelBackend {
   Future<void> reconnect() async {}
 
   /// Does nothing.
+  Future<void> openVoice() async {}
+
+  /// Does nothing.
+  Future<void> closeVoice() async {}
+
+  /// Does nothing.
   Future<void> warm(
     String upstream, {
     required String certSha256,

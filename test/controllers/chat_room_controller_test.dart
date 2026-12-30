@@ -20,6 +20,7 @@ import 'package:quark/utils/voice_rooms.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 const _me = 1;
 const _ada = 2;
@@ -67,6 +68,9 @@ class _FakeMedia implements ChatRoomMedia {
   static Object? connectFails;
   static Object? microphoneFails;
 
+  /// Runs while connecting, when set.
+  static void Function()? onConnect;
+
   Uri? url;
   String? token;
   String? identity;
@@ -89,6 +93,7 @@ class _FakeMedia implements ChatRoomMedia {
     required int keyIndex,
   }) async {
     if (connectFails case final e?) throw e;
+    onConnect?.call();
     this.url = url;
     this.token = token;
     this.identity = identity;
@@ -160,6 +165,19 @@ class _World {
   /// The signing keys the Quark serves in place of the real ones.
   final Map<int, Uint8List> forged = {};
 
+  /// How this device reaches the Quark, and what it did to the tunnel's voice
+  /// port. `connected` marks a sound engine made on it.
+  bool? usesTunnel = false;
+  final connection = ValueNotifier(0);
+  Object? tunnelFails;
+  final List<String> tunnel = [];
+
+  /// Has the Quark reached another way, or not at all for null.
+  void moveTo({required bool? tunnel}) {
+    usesTunnel = tunnel;
+    connection.value++;
+  }
+
   bool canTalk = true;
 
   /// Whether the Quark asks for the "in voice" message, and each one posted.
@@ -201,6 +219,7 @@ class _World {
   late final ChatRoomController controller = ChatRoomController(
     enabled: enabled,
     newMedia: (onEvent) {
+      if (usesTunnel ?? false) tunnel.add('connected');
       final made = _FakeMedia(onEvent);
       media.add(made);
       return made;
@@ -297,6 +316,13 @@ class _World {
     userId: () => _me,
     account: () => ('fake.local', account.value),
     accountChanges: account,
+    usesTunnel: () => usesTunnel,
+    connectionChanges: connection,
+    openTunnelVoice: () async {
+      tunnel.add('open');
+      if (tunnelFails case final e?) throw e;
+    },
+    closeTunnelVoice: () async => tunnel.add('close'),
     resolveUrl: (path) => Uri.parse('https://fake.local').resolve(path),
   )..notices.listen(notices.add);
 
@@ -387,6 +413,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     _FakeMedia.connectFails = null;
     _FakeMedia.microphoneFails = null;
+    _FakeMedia.onConnect = null;
   });
 
   Future<_World> start(WidgetTester tester, {bool enabled = true}) async {
@@ -878,6 +905,92 @@ void main() {
       expect(media.sending, hasLength(16));
       expect(media.sending[2], world.frameKey(me, 18));
       expect(media.sending[3], world.frameKey(me, 3));
+    });
+  });
+
+  group('away from home', () {
+    testWidgets('sound goes through the tunnel from joining to leaving', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      world.usesTunnel = true;
+      await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+      expect(world.tunnel, ['open', 'connected']);
+      await world.controller.leave();
+      expect(world.tunnel, ['open', 'connected', 'close']);
+    });
+
+    testWidgets('at home the tunnel is left alone', (tester) async {
+      final world = await inside(tester);
+      await world.controller.leave();
+      expect(world.tunnel, isEmpty);
+    });
+
+    testWidgets('a port another app holds fails the join and says so', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      world
+        ..usesTunnel = true
+        ..tunnelFails = const TunnelException(
+          TunnelErrorCode.voicePortTaken,
+          'in use',
+        );
+      await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+      await tester.pump();
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.media, isEmpty);
+      expect(world.leaves, hasLength(1), reason: 'the place is given back');
+      expect(world.notices.single, contains('Another app on'));
+    });
+
+    testWidgets('leaving for the next room closes the port before it opens '
+        'again', (tester) async {
+      final world = await start(tester);
+      world.usesTunnel = true;
+      await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+      await world.controller.join(_channel(_garage), title: 'Garage');
+      expect(world.tunnel, ['open', 'connected', 'close', 'open', 'connected']);
+    });
+
+    testWidgets('rejoins the right way when the phone leaves home and comes '
+        'back', (tester) async {
+      final world = await inside(tester);
+      world.moveTo(tunnel: null);
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(1), reason: 'there is no way to go yet');
+
+      world.moveTo(tunnel: true);
+      expect(world.controller.phase, ChatRoomPhase.reconnecting);
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.joins, hasLength(2));
+      expect(world.tunnel, ['open', 'connected']);
+
+      // The tunnel still works at home, so only this ends its use.
+      world.moveTo(tunnel: false);
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.joins, hasLength(3));
+      expect(world.tunnel, ['open', 'connected', 'close']);
+
+      world.moveTo(tunnel: false);
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(3), reason: 'nothing changed');
+    });
+
+    testWidgets('a way that changes while joining is followed once inside', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      world.usesTunnel = true;
+      _FakeMedia.onConnect = () => world.moveTo(tunnel: false);
+      await world.controller.join(_channel(_garage), title: 'Garage');
+      expect(world.controller.phase, ChatRoomPhase.reconnecting);
+      _FakeMedia.onConnect = null;
+      await waitForRejoin(tester);
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.tunnel, ['open', 'connected', 'close']);
     });
   });
 

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/server_identity.dart';
+import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -665,6 +666,21 @@ void main() {
       reason:
           'Use Errors.message(error, "do the thing") instead of putting a '
           'thrown object into text a user reads.',
+    );
+  });
+
+  test('a voice room out of reach says what works in a browser', () {
+    expect(
+      Errors.voiceRoomJoin(const ChatRoomUnreachable()),
+      Errors.voiceRoomUnreachable(isBrowser: false),
+    );
+    expect(
+      Errors.voiceRoomUnreachable(isBrowser: false),
+      isNot(contains('Tailscale')),
+    );
+    expect(
+      Errors.voiceRoomUnreachable(isBrowser: true),
+      allOf(contains('a browser only'), contains('Tailscale app')),
     );
   });
 }

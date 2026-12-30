@@ -175,7 +175,10 @@ flowchart LR
 - **In the app** `tsnetbridge` gets a call that opens a UDP socket on `127.0.0.1` and copies packets to that port with
   `tsnet.Server.Dial("udp", …)`: one mapping per local source port, closed after a minute idle. The destination is
   fixed to the Quark's room port. Another app on the phone can send to the socket, but the SFU ignores anything
-  without the credentials of a join.
+  without the credentials of a join. The socket has the same number, 41911, as LiveKit's port, because LiveKit names
+  that number in the loopback address it offers. A Quark on another `QUARK_VOICE_PORT` has rooms at home only.
+- **When the way to the Quark changes** the app joins again, so sound goes straight to the Quark at home and through
+  the tunnel away from it.
 - **No outside server.** The app is given no STUN or TURN server, so no other company learns a caller's address. A
   phone and a Quark that can already reach each other do not need one.
 - **The Quark sends only to people who joined.** WebRTC normally lets each side name addresses for the other to try,
@@ -216,9 +219,9 @@ sounds.
    it works in the Linux app and on an Android emulator. A real Android phone, iPhone and Mac are untried.
    The fallbacks, in order: TCP on loopback, then handing the plugin's socket a tunnel address, which would mean
    changing the plugin. That last one is a fork, so work stops there and goes to the owner.
-2. **The household's tailnet grant does not allow UDP.** Neither the one in the `iac` repository nor the published recipe
-   (`deploy/headscale/policy.hujson`) does, and the spike saw no voice packet arrive until `udp:41911` was added. Both
-   need it before anyone can talk from away.
+2. **The household's tailnet grant does not allow UDP.** The spike saw no voice packet arrive until
+   `udp:41911` was added. The published recipe (`deploy/headscale/policy.hujson`) has it since #5941. The hosted service's
+   rules are in the `iac` repository and need it too before anyone can talk from away.
 3. **iOS may stop the tunnel while the screen is locked.** In a room the app is running for audio, so it should not,
    but nothing in Quark has relied on that before.
 

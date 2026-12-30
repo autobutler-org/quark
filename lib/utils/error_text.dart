@@ -2,7 +2,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/book_manifest.dart';
@@ -16,11 +16,13 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/photo_index_service.dart';
 import 'package:quark/services/storage_service.dart' show StorageDevice;
 import 'package:quark/utils/books_config.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// Whether [platform] (or [defaultTargetPlatform]) is a phone rather than a
 /// computer. Flutter tests report Android unless overridden.
@@ -1774,8 +1776,22 @@ abstract final class Errors {
   static String voiceRoomJoin(Object? error) => switch (error) {
     ApiException(statusCode: 404) =>
       "You can't join this channel's voice room.",
+    TunnelException(code: TunnelErrorCode.voicePortTaken) =>
+      'Another app on ${thisDevice()} is using the connection voice rooms '
+          'need away from home. Close it, then join again.',
+    ChatRoomUnreachable() => voiceRoomUnreachable(isBrowser: kIsWeb),
     _ => message(error, 'join the voice room'),
   };
+
+  /// The Quark answered, but no sound could travel between it and this device
+  /// (#5941). A browser has no way in from away of its own, unlike the apps.
+  static String voiceRoomUnreachable({required bool isBrowser}) => isBrowser
+      ? "Can't reach voice on this Quark. Away from home, voice rooms work in "
+            'a browser only on a computer connected with the Tailscale app. '
+            'You can also join from the Quark app.'
+      : "Can't reach voice on this Quark. Try again in a moment. If it keeps "
+            'happening, ask an admin to check that the network lets the '
+            "Quark's voice port through.";
 
   /// This account has no key of the channel yet, so it could neither talk nor
   /// hear in its voice room.

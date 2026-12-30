@@ -18,6 +18,7 @@ import 'package:tailnet_flutter/services/embedded_tunnel_stub.dart'
     if (dart.library.ffi) 'package:tailnet_flutter/services/embedded_tunnel_io.dart'
     as impl;
 import 'package:tailnet_flutter/services/enrollment_store.dart';
+import 'package:tailnet_flutter/services/tunnel_exception.dart';
 import 'package:tailnet_flutter/services/tunnel_status.dart';
 
 /// The header the proxy sets on an answer it wrote itself because the upstream
@@ -80,6 +81,14 @@ class EmbeddedTunnel {
   @visibleForTesting
   set proxyCredentials(TunnelProxyCredentials? value) =>
       _proxyCredentials = value;
+
+  /// Whether [url] is the running proxy, so a request to it goes through the
+  /// tunnel.
+  bool carries(Uri url) =>
+      _proxyCredentials != null &&
+      url.scheme == 'http' &&
+      url.host == '127.0.0.1' &&
+      url.port == _proxyCredentials!.port;
 
   /// Whether this platform loads the native bridge.
   static bool get isSupported => impl.tunnelIsSupported;
@@ -167,6 +176,19 @@ class EmbeddedTunnel {
   /// not: the check [watchLifecycle] makes on a return to the app, for a
   /// background wake that finds the app still in memory (#5566).
   Future<void> reconnect() => _backend.reconnect();
+
+  /// Copies UDP packets between port 41911 on 127.0.0.1 and the same port on
+  /// the upstream, and to no other, for sound the proxy can't carry (#5941).
+  ///
+  /// Does nothing when it is already open. Ends with [closeVoice] and whenever
+  /// the node stops, also to restart. Throws a `TunnelException` with
+  /// [TunnelErrorCode.voicePortTaken] when another app holds the port, or
+  /// [TunnelErrorCode.voiceFailed] without a running node. Calls to this and
+  /// [closeVoice] take effect in the order they are made.
+  Future<void> openVoice() => _backend.openVoice();
+
+  /// Ends what [openVoice] started.
+  Future<void> closeVoice() => _backend.closeVoice();
 
   /// Starts the proxy for a node that already has state on disk for [host].
   ///

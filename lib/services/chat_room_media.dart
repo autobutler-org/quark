@@ -52,6 +52,12 @@ class ChatRoomMicrophoneDenied implements Exception {
   const ChatRoomMicrophoneDenied();
 }
 
+/// The Quark let the app in, but no sound could travel between them.
+class ChatRoomUnreachable implements Exception {
+  /// No way was found for the sound.
+  const ChatRoomUnreachable();
+}
+
 /// The sound of one stay in one voice room (#5939), so `ChatRoomController`
 /// needs no WebRTC in a test.
 ///
@@ -64,7 +70,8 @@ abstract interface class ChatRoomMedia {
       LiveKitRoomMedia;
 
   /// Connects to [url], a Quark address, with [token]. [identity] is this
-  /// stay's, sending under [keys] at [keyIndex].
+  /// stay's, sending under [keys] at [keyIndex]. Throws [ChatRoomUnreachable]
+  /// when the Quark answers but its sound can't be reached.
   Future<void> connect({
     required Uri url,
     required String token,
