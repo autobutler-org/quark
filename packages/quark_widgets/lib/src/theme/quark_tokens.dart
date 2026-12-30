@@ -465,6 +465,21 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
     primary: chromePrimary,
   );
 
+  /// The background of the reader's own chat messages (#5985): the accent over
+  /// [background], enough of it to tell them apart at a glance.
+  Color get ownMessage =>
+      Color.alphaBlend(primary.withValues(alpha: 0.24), background);
+
+  /// These tokens as a widget sitting on [ownMessage] should read them. Muted
+  /// text, the accent and warnings fall under 4.5:1 there, so each moves toward
+  /// [foreground].
+  QuarkTokens get onOwnMessage => copyWith(
+    mutedForeground: Color.lerp(secondaryForeground, foreground, 0.5),
+    secondaryForeground: Color.lerp(secondaryForeground, foreground, 0.5),
+    primary: Color.lerp(primary, foreground, 0.5),
+    warning: Color.lerp(warning, foreground, 0.4),
+  );
+
   @override
   QuarkTokens copyWith({
     Color? background,

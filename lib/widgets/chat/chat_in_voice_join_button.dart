@@ -6,8 +6,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The **Join** button on a message that says someone is in voice (#5944). It
 /// asks its parent to join the direct message's room as it is now, however old
-/// the message is,
-/// and otherwise says why it can't be pressed, such as that you are in it.
+/// the message is, and otherwise says why it can't be pressed. It is gone while
+/// you are in the room (#5985).
 ///
 /// Key: `message_join_room_<messageId>`.
 class ChatInVoiceJoinButton extends StatelessWidget {
@@ -51,13 +51,14 @@ class ChatInVoiceJoinButton extends StatelessWidget {
         channel.id,
         isWaitingForKey: isWaitingForKey,
       );
+      // The voice bar already says you are in it.
+      if (state == ChatRoomButtonState.leave) return const SizedBox.shrink();
       return TextButton(
         key: ValueKey('message_join_room_$messageId'),
         onPressed: state == ChatRoomButtonState.join ? onJoin : null,
         child: Text(switch (state) {
           ChatRoomButtonState.join => 'Join',
-          ChatRoomButtonState.joining => 'Joining',
-          ChatRoomButtonState.leave => "You're in voice",
+          ChatRoomButtonState.joining || ChatRoomButtonState.leave => 'Joining',
           ChatRoomButtonState.full => 'Voice is full',
           ChatRoomButtonState.waitingForKey => 'Waiting for key',
           ChatRoomButtonState.unavailable => 'Voice unavailable',

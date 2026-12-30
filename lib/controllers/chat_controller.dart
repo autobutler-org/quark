@@ -1084,6 +1084,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   List<ChatMessageItem> get branchItems {
     final me = _selfId;
     final channelId = _selected?.id;
+    final newestOwn = _newestOwnIn(_branch?.entries ?? const []);
     return [
       for (final entry in (_branch?.entries ?? const []).reversed)
         itemFor(
@@ -1098,7 +1099,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
               ? null
               : (id) => _reminders.hasReminder(channelId, id),
           deliveryLabel: entry is ChatTimelineMessage
-              ? _outbox?.deliveryLabelFor(entry.message.id)
+              ? _deliveryLabelOf(entry.message.id, newestOwn)
               : null,
         ),
     ];
@@ -1571,6 +1572,27 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   String? get composerDisabledReason =>
       _selected == null ? 'Pick a channel to write in it.' : null;
 
+  /// The id of the newest of [entries], oldest first, that this account wrote.
+  int? _newestOwnIn(List<ChatTimelineEntry> entries) {
+    final me = _selfId;
+    for (final entry in entries.reversed) {
+      if (entry is ChatTimelineMessage && entry.message.authorId == me) {
+        return entry.message.id;
+      }
+    }
+    return null;
+  }
+
+  /// The delivery mark of [messageId]. A plain "Sent" shows only on
+  /// [newestOwn], since it means everything before it was sent too (#5985); one
+  /// that carries times always shows.
+  String? _deliveryLabelOf(int messageId, int? newestOwn) {
+    final label = _outbox?.deliveryLabelFor(messageId);
+    return label == Errors.chatOutboxSent && messageId != newestOwn
+        ? null
+        : label;
+  }
+
   /// The open channel's stored timeline for `QuarkMessageList`, newest first.
   /// While a search query is set, only the messages that match it
   /// ([searchMatchCount]). A send the Quark has not stored yet is omitted;
@@ -1585,6 +1607,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       for (final e in entries.whereType<ChatTimelineMessage>()) e.message.id: e,
     };
     final matches = _searchMatches;
+    final newestOwn = _newestOwnIn(entries);
     return [
       for (final entry in (matches ?? entries).reversed)
         itemFor(
@@ -1601,7 +1624,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           mentionsMeIn: (rootId) =>
               _unreadMentions.mentionsInBranch(rootId) > 0,
           deliveryLabel: entry is ChatTimelineMessage
-              ? _outbox?.deliveryLabelFor(entry.message.id)
+              ? _deliveryLabelOf(entry.message.id, newestOwn)
               : null,
           pictureSizeOf: messages.pictureSizeOf,
         ),

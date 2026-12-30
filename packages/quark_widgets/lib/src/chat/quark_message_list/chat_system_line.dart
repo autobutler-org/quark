@@ -47,16 +47,31 @@ class ChatSystemLine extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            message.isUnverified
-                ? QuarkIcons.warning_amber
-                : QuarkIcons.info_outline,
-            size: 16,
-            color: color,
+          // Under the pictures, so the line starts where messages do.
+          SizedBox(
+            width: QuarkMessageList.avatarSize,
+            child: Icon(
+              message.isUnverified
+                  ? QuarkIcons.warning_amber
+                  : QuarkIcons.info_outline,
+              size: 16,
+              color: color,
+            ),
           ),
           SizedBox(width: tokens.spacingSm),
           Expanded(
-            child: Text(text, style: TextStyle(color: color, fontSize: 13)),
+            // The time follows the words, so it takes no width from them.
+            child: Wrap(
+              spacing: tokens.spacingSm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(text, style: TextStyle(color: color, fontSize: 13)),
+                Text(
+                  ChatMessageRow.timeOf(message.sentAt),
+                  style: TextStyle(color: tokens.mutedForeground, fontSize: 12),
+                ),
+              ],
+            ),
           ),
           if (onHelp != null)
             IconButton(
@@ -67,11 +82,6 @@ class ChatSystemLine extends StatelessWidget {
               icon: const Icon(QuarkIcons.help_outline),
               onPressed: onHelp,
             ),
-          SizedBox(width: tokens.spacingSm),
-          Text(
-            ChatMessageRow.timeOf(message.sentAt),
-            style: TextStyle(color: tokens.mutedForeground, fontSize: 12),
-          ),
         ],
       ),
     );

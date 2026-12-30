@@ -87,6 +87,7 @@ class QuarkChatLayout extends StatelessWidget {
     this.isChannelOpen = true,
     this.onCloseChannel,
     this.isMemberListOpen = false,
+    this.showsMemberButton = true,
     this.onToggleMemberList,
     this.channelPaneWidth = channelListWidth,
     this.isChannelPaneCollapsed = false,
@@ -150,6 +151,11 @@ class QuarkChatLayout extends StatelessWidget {
   /// Whether the member sheet is showing in the collapsed layout. Ignored
   /// when wide.
   final bool isMemberListOpen;
+
+  /// Whether the narrow layout has a button for the member sheet after
+  /// [header]. False when [header] offers the sheet itself, as from a menu.
+  /// Ignored when wide.
+  final bool showsMemberButton;
 
   /// Fires when the member button or the scrim behind the sheet is tapped,
   /// with the caller expected to flip [isMemberListOpen]. Null disables the
@@ -237,7 +243,8 @@ class QuarkChatLayout extends StatelessWidget {
             onPressed: () =>
                 onChannelPaneCollapsedChanged(!isChannelPaneCollapsed),
           );
-    final memberButton = memberList == null || (wide && branch != null)
+    final memberButton =
+        memberList == null || (wide ? branch != null : !showsMemberButton)
         ? null
         : !wide
         ? (tooltip: 'Members', onPressed: onToggleMemberList)

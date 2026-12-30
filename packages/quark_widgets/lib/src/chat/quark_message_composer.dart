@@ -422,6 +422,9 @@ class QuarkMessageComposer extends StatefulWidget {
   /// `message_composer_hint`, and as the turned-off send button's tooltip.
   static const String blankHint = 'Type a message to send';
 
+  /// How long [blankHint] stays under the field.
+  static const Duration blankHintDuration = Duration(seconds: 4);
+
   /// The send button's tooltip when the message is longer than [maxLength].
   static const String tooLongText = 'This message is too long to send';
 
@@ -483,6 +486,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
 
   /// Whether Enter was pressed on a blank message; typing anything clears it.
   bool _showBlankHint = false;
+  Timer? _blankHintTimer;
 
   /// The suggestion the keyboard is on; typing puts it back on the first.
   int _highlight = 0;
@@ -799,6 +803,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
 
   @override
   void dispose() {
+    _blankHintTimer?.cancel();
     _slowModeTicker?.cancel();
     _household.dispose();
     _text.dispose();
@@ -872,6 +877,10 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     if (message.isEmpty && widget.attachment == null) {
       // Enter on a blank message used to do nothing at all (#2502).
       setState(() => _showBlankHint = true);
+      _blankHintTimer?.cancel();
+      _blankHintTimer = Timer(QuarkMessageComposer.blankHintDuration, () {
+        if (mounted) setState(() => _showBlankHint = false);
+      });
       return;
     }
     if (widget.isSendingAttachment) return;
@@ -974,6 +983,10 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                 (states) =>
                     states.contains(WidgetState.disabled) ? disabled : enabled,
               );
+          final noteStyle = TextStyle(
+            color: tokens.mutedForeground,
+            fontSize: 12,
+          );
           final slowLeft = _slowModeLeft;
           final slowMode = slowLeft > Duration.zero
               ? QuarkMessageComposer.slowModeText(slowLeft)
@@ -1219,7 +1232,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                                     QuarkMessageComposer.fieldHeight -
                                 2 * tokens.spacingSm <
                             QuarkMessageComposer.minFieldWidth;
-                    return Row(
+                    final row = Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         if (recording != null)
@@ -1309,56 +1322,25 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                                   ),
                                   contentPadding: EdgeInsets.symmetric(
                                     horizontal: tokens.spacingMd,
-                                    vertical: tokens.spacingSm,
+                                    // Fills the field's height at one line, so
+                                    // its border is level with the buttons.
+                                    vertical: 12,
                                   ),
                                   border: round(inputTheme.border),
                                   enabledBorder: round(
-                                    inputTheme.enabledBorder,
+                                    over
+                                        ? inputTheme.errorBorder
+                                        : inputTheme.enabledBorder,
                                   ),
                                   disabledBorder: round(
                                     inputTheme.disabledBorder,
                                   ),
                                   focusedBorder: round(
-                                    inputTheme.focusedBorder,
-                                  ),
-                                  errorBorder: round(inputTheme.errorBorder),
-                                  focusedErrorBorder: round(
-                                    inputTheme.focusedErrorBorder,
+                                    over
+                                        ? inputTheme.focusedErrorBorder
+                                        : inputTheme.focusedBorder,
                                   ),
                                   hintText: widget.hintText,
-                                  helper: _showBlankHint
-                                      ? const Text(
-                                          QuarkMessageComposer.blankHint,
-                                          key: ValueKey(
-                                            'message_composer_hint',
-                                          ),
-                                        )
-                                      : slowMode != null
-                                      ? Text(
-                                          slowMode,
-                                          key: const ValueKey(
-                                            'message_composer_slow_mode',
-                                          ),
-                                        )
-                                      : null,
-                                  error: over
-                                      ? Text(
-                                          QuarkMessageComposer.overLimitText(
-                                            overBy,
-                                          ),
-                                          key: const ValueKey(
-                                            'message_composer_too_long',
-                                          ),
-                                        )
-                                      : null,
-                                  counter: counter == null
-                                      ? null
-                                      : Text(
-                                          counter,
-                                          key: const ValueKey(
-                                            'message_composer_counter',
-                                          ),
-                                        ),
                                 ),
                               ),
                             ),
@@ -1417,6 +1399,67 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                                       ? _send
                                       : widget.onSendRecording,
                                 ),
+                        ),
+                      ],
+                    );
+                    final note = over
+                        ? Text(
+                            QuarkMessageComposer.overLimitText(overBy),
+                            key: const ValueKey('message_composer_too_long'),
+                            style: TextStyle(color: tokens.error, fontSize: 12),
+                          )
+                        : _showBlankHint
+                        ? Text(
+                            QuarkMessageComposer.blankHint,
+                            key: const ValueKey('message_composer_hint'),
+                            style: noteStyle,
+                          )
+                        : slowMode != null
+                        ? Text(
+                            slowMode,
+                            key: const ValueKey('message_composer_slow_mode'),
+                            style: noteStyle,
+                          )
+                        : null;
+                    if (recording != null ||
+                        (note == null && counter == null)) {
+                      return row;
+                    }
+                    // Under the row, not in the field's decoration: there it
+                    // made the field taller, and the buttons at the row's foot
+                    // dropped out of line with it (#5985).
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        row,
+                        Padding(
+                          padding: EdgeInsetsDirectional.only(
+                            start:
+                                (isTight ? 1 : roomy.length) *
+                                    QuarkMessageComposer.fieldHeight +
+                                tokens.spacingSm +
+                                tokens.spacingMd,
+                            top: tokens.spacingXs,
+                            end:
+                                QuarkMessageComposer.fieldHeight +
+                                tokens.spacingSm +
+                                tokens.spacingMd,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: note ?? const SizedBox.shrink()),
+                              if (counter != null)
+                                Text(
+                                  counter,
+                                  key: const ValueKey(
+                                    'message_composer_counter',
+                                  ),
+                                  style: noteStyle,
+                                ),
+                            ],
+                          ),
                         ),
                       ],
                     );

@@ -177,6 +177,25 @@ void main() {
     expect(bobUnread.countOf(1), 1);
   });
 
+  // #5985: "Sent" under every message says nothing the newest one doesn't.
+  test('only the newest of her sent messages says Sent', () async {
+    await c.send('on my way');
+    await c.send('with cake');
+    await reconnect();
+    final [first, second] = [for (final m in stored) m.id];
+
+    chat.opened[1]!.setEntries([
+      said(501, 'Lunch at noon?'),
+      said(first, 'on my way'),
+      said(second, 'with cake'),
+    ]);
+    expect(outbox.deliveryLabelFor(first), Errors.chatOutboxSent);
+    expect(
+      {for (final i in c.messageItems) i.id: ?i.deliveryLabel},
+      {'$second': Errors.chatOutboxSent},
+    );
+  });
+
   test('a queued message is not found by search as sent history', () async {
     await c.send('lunch moved to one');
     c

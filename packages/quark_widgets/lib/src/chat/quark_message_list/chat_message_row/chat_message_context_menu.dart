@@ -24,6 +24,7 @@ Future<void> showChatMessageContextMenu(
   required Widget copy,
   required List<QuarkMenuEntry> entries,
   double indent = 0,
+  bool alignEnd = false,
   ValueChanged<String>? onReact,
   VoidCallback? onMoreEmoji,
 }) async {
@@ -44,6 +45,7 @@ Future<void> showChatMessageContextMenu(
         messageId: messageId,
         anchor: anchor,
         indent: indent,
+        alignEnd: alignEnd,
         copy: copy,
         entries: entries,
         animation: animation,
@@ -102,6 +104,7 @@ class ChatMessageContextMenu extends StatelessWidget {
     required this.animation,
     required this.onSelected,
     this.indent = 0,
+    this.alignEnd = false,
     this.reduceMotion = false,
     this.onReact,
     this.onMoreEmoji,
@@ -114,9 +117,12 @@ class ChatMessageContextMenu extends StatelessWidget {
   /// Where the message's row was, in the menu's coordinates.
   final Rect anchor;
 
-  /// How far the message's text starts in from the row's start edge, which
-  /// the bar and the actions line up with.
+  /// How far the message's text starts in from the row's start edge, or its
+  /// end edge with [alignEnd], which the bar and the actions line up with.
   final double indent;
+
+  /// Whether the message stands at the row's end side, as the reader's own do.
+  final bool alignEnd;
 
   /// What to draw for the message, usually its row with no callbacks.
   final Widget copy;
@@ -184,7 +190,11 @@ class ChatMessageContextMenu extends StatelessWidget {
                 EdgeInsets.all(tokens.spacingSm),
             gap: tokens.spacingSm,
             indent: indent,
-            textDirection: Directionality.of(context),
+            textDirection: switch (Directionality.of(context)) {
+              TextDirection.ltr when alignEnd => TextDirection.rtl,
+              TextDirection.rtl when alignEnd => TextDirection.ltr,
+              final direction => direction,
+            },
           ),
           children: [
             if (onReact != null)

@@ -81,7 +81,7 @@ class QuarkRoomBar extends StatelessWidget {
   final Widget? soundOutput;
 
   /// The narrowest the bar keeps everything on one line at normal text size.
-  static const double _oneLineWidth = 300;
+  static const double _oneLineWidth = 292;
 
   /// The line under the channel for the people called [names].
   static String talking(List<String> names) => switch (names) {
@@ -184,9 +184,12 @@ class QuarkRoomBar extends StatelessWidget {
       color: tokens.card,
       shape: Border(top: BorderSide(color: tokens.border)),
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: tokens.spacingSm,
-          vertical: tokens.spacingXs,
+        // Its icon starts where the messages above it do.
+        padding: EdgeInsetsDirectional.fromSTEB(
+          tokens.spacingMd,
+          tokens.spacingXs,
+          tokens.spacingSm,
+          tokens.spacingXs,
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {

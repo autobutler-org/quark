@@ -30,8 +30,9 @@ channels (#2949), side conversations branched from one message (#3561), slow mod
   under the name, on one line, and when it was posted at the end of the row (#4675), on a wide window too. The
   device decrypts that line itself; until it holds the channel's key, or while chat is locked, the row shows only
   the time. Tapping `general` opens it full screen at
-  `/chat/<general's id>`, with a back button, `# general` and its member count, and a Members button that opens
-  the members as a sheet. The back button or system back returns to the list at `/chat`.
+  `/chat/<general's id>`, with a back button, `# general` and its member count, the voice room's button, and
+  a **More** menu (#5985). The menu holds search, pinned messages, side conversations, **Members**, which opens as a
+  sheet, and the channel's settings. The back button or system back returns to the list at `/chat`.
 - On a phone, **New channel** and **Message someone** are not in the bar: the `+` button over the channel list
   opens a sheet with both.
 
@@ -311,7 +312,8 @@ Both have the channel open.
 
 **Steps:**
 
-1. As `bob`, tap the add-reaction button on `carol`'s message and pick 👍.
+1. As `bob`, with a mouse click the add-reaction button on `carol`'s message, or on a touch screen hold the message,
+   and pick 👍.
 2. As `carol`, tap the 👍 chip under the message.
 3. As `bob`, tap the 👍 chip again.
 4. As `carol`, delete the message.
@@ -369,7 +371,7 @@ than it loads at first, some containing "lunch", a few of them far back.
 
 **Steps:**
 
-1. Tap **Search messages**, the magnifier in the channel's header.
+1. Tap **Search messages**, the magnifier in the channel's header, or on a phone the first item of its **More** menu.
 2. Type `lunch`.
 3. Tap **Save older messages** under the search field.
 4. Tap one of the oldest matches.
@@ -1214,7 +1216,7 @@ newer than a month ago. Another message's side conversation had every reply dele
 
 **Steps:**
 
-1. Tap **Side conversations** in the channel's header.
+1. Tap **Side conversations** in the channel's header, or on a phone in its **More** menu.
 2. Tap **Quiet** at the bottom of the list.
 3. Tap "Holiday plans".
 4. As `carol`, reply in "Holiday plans", then as `bob` open the list again.

@@ -2240,6 +2240,10 @@ class _ChatPageState extends State<ChatPage>
                                     onMembers: c.canManageMembers
                                         ? _openMembers
                                         : null,
+                                    onMemberList:
+                                        QuarkSplitView.isCollapsed(context)
+                                        ? c.toggleMemberList
+                                        : null,
                                     onAddPeople: channel.isDirect
                                         ? _addPeople
                                         : null,
@@ -2795,6 +2799,7 @@ class _ChatPageState extends State<ChatPage>
                         isChannelOpen: widget.channelId != null,
                         onCloseChannel: () => context.go(AppRoutes.chat),
                         isMemberListOpen: c.isMemberListOpen,
+                        showsMemberButton: channel == null,
                         onToggleMemberList: c.toggleMemberList,
                         channelPaneWidth: _channelPane.width,
                         isChannelPaneCollapsed: _channelPane.isCollapsed,

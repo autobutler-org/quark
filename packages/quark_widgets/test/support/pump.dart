@@ -48,13 +48,20 @@ Future<void> pumpAt(
 /// A test that checks layout (overflow, sizes, positions, wrapping, what a
 /// breakpoint shows) runs at both (#1599); one that only checks a callback or
 /// state is a plain `testWidgets` and runs once.
+///
+/// [variant] is `testWidgets`' own, such as a platform to run on.
 void testBothViewports(
   String description,
-  Future<void> Function(WidgetTester tester, Size size) body,
-) {
+  Future<void> Function(WidgetTester tester, Size size) body, {
+  TestVariant<Object?> variant = const DefaultTestVariant(),
+}) {
   for (final size in [narrowViewport, wideViewport]) {
     final label = size == narrowViewport ? 'narrow' : 'wide';
-    testWidgets('$description ($label)', (tester) => body(tester, size));
+    testWidgets(
+      '$description ($label)',
+      (tester) => body(tester, size),
+      variant: variant,
+    );
   }
 }
 

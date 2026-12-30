@@ -31,9 +31,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// #5629): which messages this account's phones alert for. A direct message
 /// has no **Mentions only**.
 ///
+/// Below [actionsWidth], as on a phone, only the voice room's button stays in
+/// the bar beside the menu, which holds the rest with their names (#5985). The
+/// widths below are for a wider header.
+///
 /// With [onSearch] set, a search button sits before the settings (#2429),
-/// with [onNotices] a button (badged with [noticeCount] when > 0, and folded
-/// into the settings menu below 360dp so narrow screens never overflow) opens
+/// with [onNotices] a button (badged with [noticeCount] when > 0) opens
 /// the channel's local system notices (#5551),
 /// with [onResources] a button (badged with [resourceCount] when > 0) opens
 /// the channel's standing resources (#5538), with [onPins] a button (badged
@@ -58,6 +61,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `chat_channel_settings` on the settings button; `chat_channel_private` on
 /// the lock; `chat_channel_anonymous` on the anonymous mark;
 /// `chat_channel_retention_notice` on the auto-delete line;
+/// `chat_channel_member_list` on **Members** when it lists them;
 /// `chat_channel_edit`, `chat_channel_retention`, `chat_channel_members`, `chat_channel_add_people`,
 /// `chat_channel_alerts` on the heading of the alert levels, whose items
 /// [ChatAlertLevelMenuItem] keys, `chat_channel_menu_divider`, `chat_channel_leave` and
@@ -83,6 +87,7 @@ class ChatChannelHeader extends StatelessWidget {
     this.onEdit,
     this.onRetention,
     this.onMembers,
+    this.onMemberList,
     this.onAddPeople,
     this.alertLevel = ChatAlertLevel.all,
     this.onAlertLevel,
@@ -166,6 +171,10 @@ class ChatChannelHeader extends StatelessWidget {
   /// Opens the members sheet; null leaves it out.
   final VoidCallback? onMembers;
 
+  /// Shows who is in the channel, from **Members** in the menu, which then
+  /// stands for [onMembers] too; null where a button beside the header does.
+  final VoidCallback? onMemberList;
+
   /// Opens the picker that adds people to a direct message by starting a
   /// new one with them (#2423); null leaves it out.
   final VoidCallback? onAddPeople;
@@ -203,6 +212,10 @@ class ChatChannelHeader extends StatelessWidget {
   /// The narrowest header that shows [roomPeople] in the bar.
   static const double roomPeopleWidth = 540;
 
+  /// The narrowest header that keeps the side conversations, pins and search
+  /// in the bar. Below it they are in the menu, so the name has room (#5985).
+  static const double actionsWidth = 540;
+
   /// The narrowest header with a [roomButton] that keeps the resources and
   /// notices in the bar.
   static const double roomBarWidth = 640;
@@ -213,13 +226,15 @@ class ChatChannelHeader extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final hasRoom = roomButton != null;
-        final compact = width < (hasRoom ? roomBarWidth : 320);
-        final showNoticesInBar = width >= (hasRoom ? roomBarWidth : 360);
+        final compact = width < (hasRoom ? roomBarWidth : actionsWidth);
+        final showNoticesInBar =
+            width >= (hasRoom ? roomBarWidth : actionsWidth);
         final row = _buildRow(
           context,
           compact: compact,
           showNoticesInBar: showNoticesInBar,
           showPeopleInBar: width >= roomPeopleWidth,
+          showActionsInBar: width >= actionsWidth,
         );
         final notice = roomNotice;
         if (notice == null) return row;
@@ -239,6 +254,7 @@ class ChatChannelHeader extends StatelessWidget {
     required bool compact,
     required bool showNoticesInBar,
     required bool showPeopleInBar,
+    required bool showActionsInBar,
   }) {
     final tokens = QuarkTokens.of(context);
     final count = memberCount ?? 0;
@@ -253,6 +269,48 @@ class ChatChannelHeader extends StatelessWidget {
           child: quarkMenuLabel(
             leading: const Icon(QuarkIcons.headphones),
             label: Text('In voice (${roomPeople.length})'),
+          ),
+        ),
+      if (!showActionsInBar) ...[
+        if (onSearch case final onSearch?)
+          MenuItemButton(
+            key: const ValueKey('chat_channel_search'),
+            onPressed: onSearch,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.search),
+              label: const Text('Search messages'),
+            ),
+          ),
+        if (onPins case final onPins?)
+          MenuItemButton(
+            key: const ValueKey('chat_channel_pins'),
+            onPressed: onPins,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.pinned_message),
+              label: Text(
+                pinCount > 0
+                    ? 'Pinned messages ($pinCount)'
+                    : 'Pinned messages',
+              ),
+            ),
+          ),
+        if (onBranches case final onBranches?)
+          MenuItemButton(
+            key: const ValueKey('chat_channel_branches'),
+            onPressed: onBranches,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.side_conversation),
+              label: const Text('Side conversations'),
+            ),
+          ),
+      ],
+      if (onMemberList case final onMemberList?)
+        MenuItemButton(
+          key: const ValueKey('chat_channel_member_list'),
+          onPressed: onMemberList,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.group_outlined),
+            label: const Text('Members'),
           ),
         ),
       if (compact)
@@ -301,15 +359,17 @@ class ChatChannelHeader extends StatelessWidget {
             label: const Text('Auto-delete messages'),
           ),
         ),
-      if (onMembers case final onMembers?)
-        MenuItemButton(
-          key: const ValueKey('chat_channel_members'),
-          onPressed: onMembers,
-          child: quarkMenuLabel(
-            leading: const Icon(QuarkIcons.group_outlined),
-            label: const Text('Members'),
+      // The member list has a way in to managing them.
+      if (onMemberList == null)
+        if (onMembers case final onMembers?)
+          MenuItemButton(
+            key: const ValueKey('chat_channel_members'),
+            onPressed: onMembers,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.group_outlined),
+              label: const Text('Members'),
+            ),
           ),
-        ),
       if (onAddPeople case final onAddPeople?)
         MenuItemButton(
           key: const ValueKey('chat_channel_add_people'),
@@ -487,39 +547,41 @@ class ChatChannelHeader extends StatelessWidget {
             ),
           ),
         ?roomButton,
-        if (onBranches case final onBranches?)
-          QuarkBarIconButton(
-            key: const ValueKey('chat_channel_branches'),
-            icon: QuarkIcons.side_conversation,
-            tooltip: 'Side conversations',
-            onPressed: onBranches,
-          ),
-        if (onPins case final onPins?)
-          QuarkBarIconButton(
-            key: const ValueKey('chat_channel_pins'),
-            icon: pinCount > 0
-                ? QuarkIcons.pinned_message_filled
-                : QuarkIcons.pinned_message,
-            tooltip: pinCount > 0
-                ? (pinCount == 1
-                      ? 'Pinned messages (1)'
-                      : 'Pinned messages ($pinCount)')
-                : 'Pinned messages',
-            onPressed: onPins,
-            badge: pinCount > 0
-                ? Badge(
-                    key: const ValueKey('chat_channel_pins_badge'),
-                    label: Text(
-                      '$pinCount',
-                      style: const TextStyle(
-                        fontFeatures: [FontFeature.tabularFigures()],
+        if (showActionsInBar)
+          if (onBranches case final onBranches?)
+            QuarkBarIconButton(
+              key: const ValueKey('chat_channel_branches'),
+              icon: QuarkIcons.side_conversation,
+              tooltip: 'Side conversations',
+              onPressed: onBranches,
+            ),
+        if (showActionsInBar)
+          if (onPins case final onPins?)
+            QuarkBarIconButton(
+              key: const ValueKey('chat_channel_pins'),
+              icon: pinCount > 0
+                  ? QuarkIcons.pinned_message_filled
+                  : QuarkIcons.pinned_message,
+              tooltip: pinCount > 0
+                  ? (pinCount == 1
+                        ? 'Pinned messages (1)'
+                        : 'Pinned messages ($pinCount)')
+                  : 'Pinned messages',
+              onPressed: onPins,
+              badge: pinCount > 0
+                  ? Badge(
+                      key: const ValueKey('chat_channel_pins_badge'),
+                      label: Text(
+                        '$pinCount',
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
-                    ),
-                    backgroundColor: tokens.primary,
-                    textColor: tokens.primaryForeground,
-                  )
-                : null,
-          ),
+                      backgroundColor: tokens.primary,
+                      textColor: tokens.primaryForeground,
+                    )
+                  : null,
+            ),
         if (!compact)
           if (onResources case final onResources?)
             QuarkBarIconButton(
@@ -570,18 +632,21 @@ class ChatChannelHeader extends StatelessWidget {
                     )
                   : null,
             ),
-        if (onSearch case final onSearch?)
-          QuarkBarIconButton(
-            key: const ValueKey('chat_channel_search'),
-            icon: QuarkIcons.search,
-            tooltip: 'Search messages',
-            onPressed: onSearch,
-          ),
+        if (showActionsInBar)
+          if (onSearch case final onSearch?)
+            QuarkBarIconButton(
+              key: const ValueKey('chat_channel_search'),
+              icon: QuarkIcons.search,
+              tooltip: 'Search messages',
+              onPressed: onSearch,
+            ),
         if (items.isNotEmpty)
           QuarkBarMenuButton(
             buttonKey: const ValueKey('chat_channel_settings'),
-            icon: QuarkIcons.settings_outlined,
-            tooltip: 'Channel settings',
+            icon: showActionsInBar
+                ? QuarkIcons.settings_outlined
+                : QuarkIcons.more_vert,
+            tooltip: showActionsInBar ? 'Channel settings' : 'More',
             menuChildren: items,
           ),
       ],

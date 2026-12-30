@@ -793,7 +793,7 @@ void main() {
 
     expect(fake.opened[1]!.reacted, ['12 👍', '12 🎉']);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets(
     'a reply to a deleted edited message shows the deleted placeholder '
@@ -875,7 +875,7 @@ void main() {
 
     expect(fake.opened[1]!.reacted, ['12 🥑']);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('an address in a message is a link', (tester) async {
     final fake = FakeChat();
@@ -1346,6 +1346,8 @@ void main() {
     fake.opened[1]!.setEntries(fake.entries[1]!);
     await tester.pumpAndSettle();
 
+    // On a phone it is in the header's menu (#5985).
+    await tapKey(tester, 'chat_channel_settings');
     await tapKey(tester, 'chat_channel_search');
     expect(find.text('Save older messages'), findsOneWidget);
     await tester.enterText(key('chat_search_field'), 'lunch');
@@ -2228,7 +2230,7 @@ void main() {
 
       expect(chat.opened[1]!.reacted, ['5 :grandma:']);
       expect(emoji.requests, isEmpty);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('previews draw it, follow the set, and ask the Quark for '
         'nothing', (tester) async {
@@ -2448,7 +2450,7 @@ void main() {
         expect(opened.reacted, ['$id :new-cat:']);
         expect(find.byType(ChatEmojiPicker), findsNothing);
         expect(tester.takeException(), isNull);
-      });
+      }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
     }
 
     testWidgets('a picture over the limit is refused before it is read', (
