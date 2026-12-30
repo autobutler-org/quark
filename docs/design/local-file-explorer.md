@@ -206,7 +206,7 @@ sharing, tags, trash, versions, accounts. A mistake there could also send a real
 
 Two rules keep them apart:
 
-1. **Never both at once.** The demo's banner says "sample data only", which would be false over someone's own photos.
+1. **Never both at once.** The demo promises sample data only, which would be false over someone's own photos.
    `/this-phone` joins the routes that end the demo in `authRedirect`, beside `/add-quark`. The Settings row is hidden
    during the demo.
 2. **Reviewers get both.** The review notes point at **Try demo** for the app and at **Browse this phone** for the photo

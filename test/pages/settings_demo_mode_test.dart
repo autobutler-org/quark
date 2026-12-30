@@ -55,6 +55,7 @@ void main() {
     await pumpSettings(tester);
 
     expect(demoSwitch(), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings_exit_demo')), findsNothing);
     expect(tester.widget<SwitchListTile>(demoSwitch()).value, isFalse);
   });
 

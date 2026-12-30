@@ -34,7 +34,7 @@ abstract final class DemoLibrary {
     _file(
       'Welcome.md',
       'notes/welcome.md',
-      617,
+      614,
       DateTime.utc(2025, 10, 12, 10),
     ),
     _file(

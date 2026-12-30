@@ -69,7 +69,6 @@ import 'package:quark/widgets/chat/show_chat_microphones_sheet.dart';
 import 'package:quark/utils/startup_trace.dart';
 import 'package:quark/widgets/jobs/job_finish_announcer.dart';
 import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
-import 'package:quark/widgets/layout/demo_mode_banner_host.dart';
 import 'package:quark/widgets/layout/dismiss_keyboard_on_tap_outside.dart';
 import 'package:quark/widgets/layout/music_player_bar_host.dart';
 import 'package:quark/widgets/layout/popped_out_video_host.dart';
@@ -403,80 +402,72 @@ class QuarkApp extends StatelessWidget {
                       controller: JobsController.instance,
                       messengerKey: rootScaffoldMessengerKey,
                       onNavigate: router.go,
-                      child: DemoModeBannerHost(
-                        onExit: () async {
-                          await settings.setDemoMode(false);
-                          router.go(AppRoutes.login);
-                        },
-                        child: AppBarTrailingHost(
-                          jobs: JobsController.instance,
-                          uploads: UploadSessionsController.instance,
-                          connection: ConnectionController.instance,
-                          notifications: NotificationsController.instance,
-                          onNavigate: router.go,
-                          // Every page's bar, drawer and floating button reads this, so
-                          // the whole app mirrors from the one setting (#1812).
-                          child: QuarkHandedness(
-                            leftHanded: settings.leftHanded.value,
-                            // The mini player bar under every page (#4764).
-                            child: MusicPlayerBarHost(
-                              player: MusicPlayerController.instance,
-                              voice: ChatVoicePlayerController.instance,
+                      child: AppBarTrailingHost(
+                        jobs: JobsController.instance,
+                        uploads: UploadSessionsController.instance,
+                        connection: ConnectionController.instance,
+                        notifications: NotificationsController.instance,
+                        onNavigate: router.go,
+                        // Every page's bar, drawer and floating button reads this, so
+                        // the whole app mirrors from the one setting (#1812).
+                        child: QuarkHandedness(
+                          leftHanded: settings.leftHanded.value,
+                          // The mini player bar under every page (#4764).
+                          child: MusicPlayerBarHost(
+                            player: MusicPlayerController.instance,
+                            voice: ChatVoicePlayerController.instance,
+                            video: VideoWindowController.instance,
+                            rooms: ChatRoomController.instance,
+                            onOpenRoom: (id) =>
+                                router.go(AppRoutes.chatChannel('$id')),
+                            // The bar is above the navigator, and a sheet
+                            // needs one.
+                            onChooseMicrophone: () {
+                              final pages = router
+                                  .routerDelegate
+                                  .navigatorKey
+                                  .currentContext;
+                              if (pages == null) return;
+                              showChatMicrophonesSheet(
+                                pages,
+                                rooms: ChatRoomController.instance,
+                              );
+                            },
+                            onOpenVoice: (message) {
+                              router.go(
+                                AppRoutes.chatChannel(
+                                  '${message.channelId}',
+                                  message: '${message.messageId}',
+                                ),
+                              );
+                              ChatVoicePlayerController.instance.open(message);
+                            },
+                            onOpen: (track) {
+                              final from = router.state.uri.toString();
+                              final book =
+                                  MusicPlayerController.instance.audiobook;
+                              openFilePage(
+                                router,
+                                book != null
+                                    ? AppRoutes.audiobookPath(
+                                        book.relPath,
+                                        serial: book.deviceSerial,
+                                        from: from,
+                                      )
+                                    : AppRoutes.viewFilePath(
+                                        track.relPath,
+                                        serial: track.serial,
+                                        from: from,
+                                      ),
+                              );
+                            },
+                            // A video's small window over every page (#5840).
+                            child: SmallVideoHost(
                               video: VideoWindowController.instance,
                               rooms: ChatRoomController.instance,
                               onOpenRoom: (id) =>
                                   router.go(AppRoutes.chatChannel('$id')),
-                              // The bar is above the navigator, and a sheet
-                              // needs one.
-                              onChooseMicrophone: () {
-                                final pages = router
-                                    .routerDelegate
-                                    .navigatorKey
-                                    .currentContext;
-                                if (pages == null) return;
-                                showChatMicrophonesSheet(
-                                  pages,
-                                  rooms: ChatRoomController.instance,
-                                );
-                              },
-                              onOpenVoice: (message) {
-                                router.go(
-                                  AppRoutes.chatChannel(
-                                    '${message.channelId}',
-                                    message: '${message.messageId}',
-                                  ),
-                                );
-                                ChatVoicePlayerController.instance.open(
-                                  message,
-                                );
-                              },
-                              onOpen: (track) {
-                                final from = router.state.uri.toString();
-                                final book =
-                                    MusicPlayerController.instance.audiobook;
-                                openFilePage(
-                                  router,
-                                  book != null
-                                      ? AppRoutes.audiobookPath(
-                                          book.relPath,
-                                          serial: book.deviceSerial,
-                                          from: from,
-                                        )
-                                      : AppRoutes.viewFilePath(
-                                          track.relPath,
-                                          serial: track.serial,
-                                          from: from,
-                                        ),
-                                );
-                              },
-                              // A video's small window over every page (#5840).
-                              child: SmallVideoHost(
-                                video: VideoWindowController.instance,
-                                rooms: ChatRoomController.instance,
-                                onOpenRoom: (id) =>
-                                    router.go(AppRoutes.chatChannel('$id')),
-                                child: child ?? const SizedBox.shrink(),
-                              ),
+                              child: child ?? const SizedBox.shrink(),
                             ),
                           ),
                         ),

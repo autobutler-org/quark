@@ -13,4 +13,4 @@ uploaded.
 - Open **Calendar** to see this week's plans.
 - Open **Music** and play a song.
 
-When you are ready to use your own Quark, tap **Exit demo** at the top of the screen.
+When you are ready to use your own Quark, open **Settings** and tap **Exit demo**.

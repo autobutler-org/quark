@@ -33,7 +33,7 @@ class _NoNetwork extends UnreachableQuarkHttpOverrides {
 /// back out.
 void main() {
   final settings = AppSettings.instance;
-  final banner = find.byKey(const ValueKey('demo_mode_banner'));
+  final exitDemo = find.byKey(const ValueKey('settings_exit_demo'));
   final tryDemo = find.byKey(const ValueKey('login_try_demo'));
 
   /// Lets real work (assets, preferences) and frames both move on. Never
@@ -73,7 +73,6 @@ void main() {
       await tester.pumpWidget(const QuarkApp());
       await settle(tester);
       expect(find.byType(LoginPage), findsOneWidget);
-      expect(banner, findsNothing);
 
       await tester.ensureVisible(tryDemo);
       await tester.tap(tryDemo);
@@ -82,13 +81,12 @@ void main() {
 
       expect(find.byType(FileBrowserPage), findsOneWidget);
       expect(find.text('Notes'), findsWidgets);
-      expect(banner, findsOneWidget);
+      expect(find.textContaining('Demo mode'), findsNothing);
 
       router.go(AppRoutes.photos);
       await settle(tester);
       expect(find.byType(PhotosPage), findsOneWidget);
       expect(find.byType(Image), findsWidgets);
-      expect(banner, findsOneWidget);
 
       router.go(AppRoutes.calendar);
       await settle(tester);
@@ -106,14 +104,15 @@ void main() {
       expect(find.text('Backend hosts'), findsNothing);
       expect(network.clients, clientsBefore);
 
-      await tester.tap(find.byKey(const ValueKey('demo_mode_exit')));
+      router.go(AppRoutes.settings);
+      await settle(tester);
+      await tester.tap(exitDemo);
       await settle(tester);
 
       expect(settings.demoMode.value, isFalse);
       expect(settings.activeHost, 'https://quark.local');
       expect(settings.sessionToken, isNull);
       expect(find.byType(LoginPage), findsOneWidget);
-      expect(banner, findsNothing);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 1));

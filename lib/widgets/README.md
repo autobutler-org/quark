@@ -416,10 +416,6 @@ lib/widgets/
     connection_sheet_button.dart
                                 ConnectionIndicator that opens ConnectionSheet
                                 and navigates to Settings › Network
-    demo_mode_banner_host.dart  DemoModeBannerHost, the demo mode banner and its
-                                Exit demo over every page; reads AppSettings
-                                and wraps the app's navigator once, so it stays
-                                with `main`
     dismiss_keyboard_on_tap_outside.dart
                                 DismissKeyboardOnTapOutside, closes a phone's
                                 keyboard on a tap outside the focused field;
@@ -1072,7 +1068,7 @@ Settings is split into sections (#2350, #5166, #5170), one widget each under `se
 `settings_appearance_tab.dart` (theme, high contrast, left-handed mode, theme color),
 `settings_device_tab.dart` (backend hosts, auto-refresh interval, phone backup, folder backup in the desktop apps, photo cache, demo mode, and This device remote access, #4152),
 `settings_apps_tab.dart` (notifications, Calendar, Photos, Music, and cloud import/storage shortcuts),
-`settings_account_tab.dart` and `settings_about_tab.dart`. `settings_network_tab.dart` and
+`settings_account_tab.dart` and `settings_about_tab.dart`. `exit_demo_card.dart` heads the list in demo mode. `settings_network_tab.dart` and
 `settings_updates_tab.dart` are now the content of Settings' Network and
 Maintenance sections (#4152, #5166), which load their data in `system/`, with the Network
 tab's `remote_access_card.dart` (which

@@ -638,12 +638,12 @@ The web app has no demo button, because a Quark served it.
 
 1. Tap **Try demo**.
 2. Look around Files, Photos, Calendar and Music.
-3. Tap **Exit demo** in the banner.
+3. Open **Settings** and tap **Exit demo** at the top.
 
 **Expected result:**
 
 - Step 1 opens the app on bundled samples: photos, notes, songs and a calendar with plans around today.
-- Every page carries the banner "Demo mode: sample data only" with **Exit demo**.
+- No page is marked as a demo. Only Settings says the content is sample data, on the **Exit demo** card.
 - Sample notes open and sample songs play. A change to the samples is refused with a sentence saying so.
 - The app makes no network request while the demo is on.
 - Step 3 returns to the sign-in page, or to the saved Quark when there is a session for it.

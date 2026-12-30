@@ -412,8 +412,8 @@ nobody needs to type or paste it.
 
 **Expected result:**
 
-- The whole app shows the bundled samples (`assets/demo/`) instead of the Quark, as in JN-AUTH-026, with the demo
-  banner on every page.
+- The whole app shows the bundled samples (`assets/demo/`) instead of the Quark, as in JN-AUTH-026, and
+  **Exit demo** heads the Settings list.
 - Sample photos open in the image viewer, can be starred (locally only), and their albums open in place on the
   Photos page from the sidebar (JN-PH-012), with **All photos** returning to the sample library.
 - Album creation, renaming, deletion, and adding sample photos to albums are disabled.
