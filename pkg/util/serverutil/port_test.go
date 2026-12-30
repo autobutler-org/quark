@@ -45,6 +45,15 @@ func TestVoiceSingleServing(t *testing.T) {
 	}
 }
 
+func TestVoiceAddress(t *testing.T) {
+	for value, want := range map[string]string{"": "", "  ": "", " quark.example.com ": "quark.example.com", "203.0.113.7": "203.0.113.7"} {
+		t.Setenv("QUARK_VOICE_ADDRESS", value)
+		if got := VoiceAddress(); got != want {
+			t.Errorf("VoiceAddress() with %q = %q; want %q", value, got, want)
+		}
+	}
+}
+
 func TestSetServingAddr_AndRead(t *testing.T) {
 	// Reset after test to avoid polluting other tests in the same process.
 	t.Cleanup(func() { SetServingAddr(0, false) })

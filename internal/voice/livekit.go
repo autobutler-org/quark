@@ -77,6 +77,8 @@ func supported(out string) (version string, ok bool) {
 // livekit is one running livekit-server.
 type livekit struct {
 	secret string
+	// public is the address it offers besides this machine's own, or "".
+	public string
 	// api is where it answers, on loopback. Its path is "/": JoinPath makes a
 	// relative path of an empty one.
 	api *url.URL
@@ -87,8 +89,19 @@ type livekit struct {
 	connected sync.Map
 }
 
+// idle reports whether nobody is connected.
+func (lk *livekit) idle() bool {
+	idle := true
+	lk.connected.Range(func(any, any) bool {
+		idle = false
+		return false
+	})
+	return idle
+}
+
 // config is LiveKit's configuration in JSON, which its YAML reader takes.
-func config(secret string, apiPort, mediaPort int, hook string) string {
+// public is an address to offer besides this machine's own, or "".
+func config(secret string, apiPort, mediaPort int, hook, public string) string {
 	type m = map[string]any
 	// Marshaling strings, numbers and booleans can't fail.
 	raw, _ := json.Marshal(m{
@@ -99,6 +112,10 @@ func config(secret string, apiPort, mediaPort int, hook string) string {
 			"udp_port":        mediaPort,
 			"tcp_port":        0,
 			"use_external_ip": false,
+			"node_ip":         public,
+			// Without it the public address takes the place of the home
+			// network's and loopback's, which remote access needs.
+			"advertise_internal_ip": public != "",
 			// Lite only answers, so it never sends to an address someone
 			// merely claimed, unless their client asks for full ICE.
 			"use_ice_lite":              true,
@@ -134,7 +151,7 @@ func ownAddress() string {
 // start runs livekit-server until ctx is done and returns once it answers.
 // onEvent gets its webhooks, and onExit runs when it is gone, even when start
 // failed. exits counts it until then.
-func start(ctx context.Context, mediaPort int, exits *sync.WaitGroup, onEvent func(*livekit, event), onExit func(*livekit)) (*livekit, error) {
+func start(ctx context.Context, mediaPort int, public string, exits *sync.WaitGroup, onEvent func(*livekit, event), onExit func(*livekit)) (*livekit, error) {
 	path, _, err := Find(ctx)
 	if err != nil {
 		return nil, err
@@ -150,6 +167,7 @@ func start(ctx context.Context, mediaPort int, exits *sync.WaitGroup, onEvent fu
 	ctx, kill := context.WithCancel(ctx)
 	lk := &livekit{
 		secret: rand.Text() + rand.Text(),
+		public: public,
 		api:    &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(apiPort)), Path: "/"},
 		kill:   kill,
 		done:   make(chan struct{}),
@@ -164,7 +182,7 @@ func start(ctx context.Context, mediaPort int, exits *sync.WaitGroup, onEvent fu
 	// The whole environment: nothing of Quark's own, such as the database's
 	// password, and no variable of LiveKit's that would override this. Its
 	// output is dropped, because it names rooms, accounts and addresses.
-	cmd.Env = []string{"LIVEKIT_CONFIG=" + config(lk.secret, apiPort, mediaPort, "http://"+hooks.Addr().String())}
+	cmd.Env = []string{"LIVEKIT_CONFIG=" + config(lk.secret, apiPort, mediaPort, "http://"+hooks.Addr().String(), public)}
 	cmd.SysProcAttr = childAttr()
 	started := make(chan error, 1)
 	exits.Go(func() {

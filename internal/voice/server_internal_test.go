@@ -84,7 +84,7 @@ func newQuark(t *testing.T) *quark {
 		q.cookies[name] = testkit.SessionCookie(login.SessionToken)
 	}
 	bus, _ := testkit.NewEventBus(t)
-	q.voice = NewServer(q.port)
+	q.voice = NewServer(q.port, "")
 	t.Cleanup(q.voice.Close)
 	q.rooms = chat.NewRoomTracker(chat.NewRoomTrackerParams{Database: database, EventBus: bus, Audio: q.voice})
 	q.voice.Follow(q.rooms)
@@ -191,6 +191,11 @@ func (q *quark) enter(channelID int64, as string) (*app, chat.JoinRoomResult) {
 	c := connect(q.T, q.url+joined.URL, joined.Token, q.cookies[as], nil)
 	receive(q.T, c.joined, as+" to connect")
 	return c, joined
+}
+
+func (q *quark) leave(channelID int64, as string) {
+	q.Helper()
+	q.expect(http.StatusNoContent, http.MethodPost, "/chat/channels/"+roomName(channelID)+"/room/leave", as, map[string]any{"joinId": joinIDOf(as)}, nil)
 }
 
 func (q *quark) members(channelID int64) int {
@@ -337,7 +342,7 @@ func TestServer_Tokens(t *testing.T) {
 		t.Errorf("the token opened room %q, want %q", name, roomName(plans))
 	}
 
-	q.expect(http.StatusNoContent, http.MethodPost, "/chat/channels/"+roomName(plans)+"/room/leave", "bob", map[string]any{"joinId": joinIDOf("bob")}, nil)
+	q.leave(plans, "bob")
 	receive(t, c.ended, "bob's connection to end")
 	refused("a token after leaving", joined.Token, q.cookies["bob"], http.StatusForbidden)
 }

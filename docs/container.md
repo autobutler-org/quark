@@ -429,11 +429,34 @@ everything else works.
   on a host with a firewall.
 - **On a bridge network**, publish it with `-p 41911:41911/udp`, with the same number on both sides. LiveKit tells the
   apps to send sound to the container's own address, such as `172.17.0.3`, so publishing alone reaches it from
-  the Docker host but not from other devices. For those, use `--network host` or give the container an address on
-  the home network (a macvlan or ipvlan network).
+  the Docker host but not from other devices. For those, set `QUARK_VOICE_ADDRESS` to the Docker host's address on the
+  home network, such as `192.168.1.20`, or use `--network host`.
 
 `QUARK_VOICE_PORT` moves it to another port. Voice rooms then work at home only, because the app's connection from away
-carries UDP 41911 and no other port. The port is for the home network only: do not forward it on your router.
+carries UDP 41911 and no other port.
+
+### Voice rooms at a public web address
+
+Whether to open the port to the internet depends on how people reach your Quark:
+
+- **At home, or away through remote access:** forward nothing.
+- **At a public web address, on a server with its own public IP address:** open UDP 41911 in its firewall.
+- **At a public web address, behind a router or NAT:** forward UDP 41911 on the router to the Quark, with the same
+  number on both sides, and set `QUARK_VOICE_ADDRESS` to the public address. A web proxy such as Caddy carries only
+  the web port, not this one.
+
+`QUARK_VOICE_ADDRESS` is one IPv4 address or a hostname, such as `quark.example.com`, without `https://` or a port. Quark
+offers it to callers beside the addresses it has itself, so people at home still connect directly.
+
+- **A hostname suits an address that changes.** Quark looks it up when somebody joins and nobody else is in a voice
+  room, and restarts LiveKit if the address is new. While people are in a room it keeps the old address, so someone
+  outside may have to wait until the room is empty.
+- **The name has to lead to the public address from the Quark itself.** If it leads to the Quark's own address or to
+  loopback, because of the router's DNS or a line in `/etc/hosts`, Quark logs that it is not offering
+  `QUARK_VOICE_ADDRESS`, and voice works at home only. NixOS adds such a line for the machine's own full host name. Use
+  another name for the same address, or the IP address.
+- **It holds one address.** A container on a bridge network that people use both at home and at a public web address
+  needs `--network host`, unless the router lets devices at home use the public address.
 
 In multi-instance mode voice rooms are off. If you use that mode only so an update can start the new version before the
 old one stops, and one instance serves the rest of the time, set `QUARK_VOICE_SINGLE_SERVING=true` on every instance to
