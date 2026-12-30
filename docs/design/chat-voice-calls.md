@@ -287,6 +287,10 @@ because each fails silently:
   hostile Quark play short sounds into a room, so with LiveKit the app needs its own key provider that ignores the
   server's value.
 - **No automatic ratcheting** (`ratchetWindowSize: 0`). Channel key versions already do that work.
+- **A sender with nothing to send waits for its cryptor.** WebRTC pairs every stream that is only received with an unused
+  sender, which has no track. Neither Apple's WebRTC library nor a browser can put a cryptor on one. The app does it
+  once the sender has a track, before anything is sent. Failing there instead left the apps unable to answer the server,
+  so they heard nobody and kept reconnecting (#5979).
 
 <!-- cspell:ignore Insertable -->
 

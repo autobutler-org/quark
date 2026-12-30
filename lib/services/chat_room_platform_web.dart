@@ -62,12 +62,6 @@ String chatRoomSenderId(RTCRtpSender sender) =>
 String chatRoomReceiverId(RTCRtpReceiver receiver) =>
     _numberOf((receiver as RTCRtpReceiverWeb).jsRtpReceiver);
 
-/// Whether a cryptor can be put on [sender] now. The plugin can't put one on a
-/// sender without a track, such as the unused half of a stream that is only
-/// received. It has nothing to send either, and only the app can give it a
-/// track.
-bool chatRoomCanGuard(RTCRtpSender sender) => sender.track != null;
-
 /// The name a cryptor on [track] shares with any other on the same name: the
 /// worker finds cryptors by the track's id, which for a received stream the
 /// server picks.
