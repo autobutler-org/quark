@@ -168,6 +168,16 @@ Uri get apiBaseUri {
   return uri;
 }
 
+/// [path] on the Quark as a complete address. In a web build served by the
+/// Quark, [apiBaseUri] has no host, so it is resolved against [page] (the
+/// page's own address, [Uri.base] by default). A request doesn't need this,
+/// because the browser completes it. Anything else does: a socket, or a link
+/// someone copies.
+Uri absoluteApiUri(String path, {Uri? base, Uri? page}) {
+  final uri = (base ?? apiBaseUri).resolve(path);
+  return uri.hasAuthority ? uri : (page ?? Uri.base).resolveUri(uri);
+}
+
 /// Whether the browser holds the session for the Quark at a host address in
 /// the Quark's HttpOnly `session` cookie, so the app must not hold or persist
 /// the token itself (#2156): the web build talking to the origin that served

@@ -160,7 +160,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
              AppSettings.instance.sessionToken,
            )),
        _givenAccountChanges = accountChanges,
-       _resolveUrl = resolveUrl ?? ((path) => apiBaseUri.resolve(path)),
+       _resolveUrl = resolveUrl ?? absoluteApiUri,
        _usesTunnel = usesTunnel ?? _appUsesTunnel,
        _givenConnectionChanges = connectionChanges,
        _openTunnelVoice = openTunnelVoice ?? appTunnel.openVoice,
