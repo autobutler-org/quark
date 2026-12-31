@@ -297,7 +297,7 @@ func TestQuotaGuardReaderAndDriveQuota(t *testing.T) {
 	ctx := context.Background()
 	fsys := fakeSpaceVFS{used: 100 << 20, avail: 100 << 20}
 	internalQ := computeDriveQuota(ctx, fsys, nil, "")
-	if wantAvail := (100 << 20) - internalDriveFreeMarginBytes; !internalQ.hasAvailable || internalQ.availableBytes != wantAvail {
+	if wantAvail := (100 << 20) - vfs.FreeMargin(""); !internalQ.hasAvailable || internalQ.availableBytes != wantAvail {
 		t.Errorf("internal quota available = (%v, %d), want (true, %d)", internalQ.hasAvailable, internalQ.availableBytes, wantAvail)
 	}
 	usbQ := computeDriveQuota(ctx, fsys, nil, "USB-1")

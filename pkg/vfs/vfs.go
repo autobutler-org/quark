@@ -110,6 +110,19 @@ type SpaceReporter interface {
 	FreeSpace(ctx context.Context) (uint64, error)
 }
 
+// internalFreeMarginBytes is [FreeMargin] of the internal drive.
+const internalFreeMarginBytes uint64 = 64 << 20
+
+// FreeMargin is how much of the drive named serial a write from outside the
+// app leaves free. The internal drive keeps 64 MiB, so PostgreSQL and its
+// write-ahead log cannot run out; a USB drive keeps nothing.
+func FreeMargin(serial string) uint64 {
+	if serial == "" {
+		return internalFreeMarginBytes
+	}
+	return 0
+}
+
 // Appender is implemented by namespaces backed by a host directory for
 // append-only logs such as resumable import checkpoints (#3985).
 type Appender interface {
