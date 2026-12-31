@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/services/chat_room_media.dart';
@@ -19,7 +20,8 @@ Future<dynamic> _tell(String path, Map<String, String> body) async =>
     _read(path, await http.post(_quark.resolve(path), body: body));
 
 dynamic _read(String path, http.Response response) {
-  expect(response.statusCode, 200, reason: '$path: ${response.body}');
+  // Members are read in the background, also while a frame is drawn.
+  expectSync(response.statusCode, 200, reason: '$path: ${response.body}');
   return jsonDecode(response.body);
 }
 
@@ -91,6 +93,93 @@ class VoiceRoomClient {
   Set<String> _talking = {};
   Set<String> _unreadable = {};
 
+  Set<String> _on = {};
+  Set<String> _showing = {};
+
+  /// The names of everyone whose camera is on, and of those who can be seen.
+  Set<String> get on => _named(_on);
+  Set<String> get showing => _named(_showing);
+
+  /// Waits until the cameras of [people] are known to be on.
+  Future<void> isTold(Iterable<String> people) => until(
+    () => on.containsAll(people),
+    what: () => '$name to be told of the cameras of $people, only $on',
+  );
+
+  /// Puts the pictures of [people] on the screen, each [size]. Nobody else is.
+  Future<void> show(
+    WidgetTester tester,
+    Iterable<String> people, {
+    Size size = small,
+  }) async {
+    await isTold(people);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            for (final person in people)
+              OverflowBox(
+                key: ValueKey(_members[person]),
+                maxWidth: double.infinity,
+                maxHeight: double.infinity,
+                child: SizedBox.fromSize(
+                  size: size,
+                  child: media.pictureOf(_members[person]!),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const small = Size(320, 180);
+  static const large = Size(1280, 720);
+
+  static const _pictureStats = [
+    'frameHeight',
+    'packetsReceived',
+    'framesReceived',
+    'framesDecoded',
+    'keyFramesDecoded',
+    'pliCount',
+  ];
+
+  /// Waits until [others] can all be seen, [height] pixels high.
+  Future<void> sees(Iterable<String> others, {int height = 360}) =>
+      Future.wait([
+        for (final other in others)
+          () async {
+            Map<dynamic, dynamic>? got;
+            await until(
+              () async {
+                got = (await media.streamStats('video'))[_members[other]];
+                return num.tryParse('${got?['frameHeight']}') == height &&
+                    showing.contains(other);
+              },
+              what: () =>
+                  '$name to see $other $height high: on $on, '
+                  'showing $showing, unreadable $unreadable, drops $_drops, '
+                  '${{for (final key in _pictureStats) key: got?[key]}}',
+            );
+          }(),
+      ]);
+
+  /// Waits until the Quark sends no pictures of [others].
+  Future<void> stopsSeeing(Iterable<String> others) => until(
+    () => showing.intersection(others.toSet()).isEmpty,
+    what: () => '$name to stop seeing $others: $showing',
+  );
+
+  /// How much of the sound of [other] had to be made up, in samples: what a
+  /// break in it sounds like.
+  Future<num> missedOf(String other) async {
+    final stats = (await media.streamStats('audio'))[_members[other]];
+    num read(String key) => num.tryParse('${stats?[key]}') ?? 0;
+    return read('concealedSamples') - read('silentConcealedSamples');
+  }
+
   /// The names of everyone shown as talking, and of those who can't be read.
   Set<String> get talking => _named(_talking);
   Set<String> get unreadable => _named(_unreadable);
@@ -110,6 +199,11 @@ class VoiceRoomClient {
       case ChatRoomMediaHeard(:final talking, :final unreadable):
         _talking = talking;
         _unreadable = unreadable;
+      case ChatRoomMediaSeen(:final on, :final showing):
+        _on = on;
+        _showing = showing;
+      case ChatRoomCameraStopped():
+        fail('the camera of $name stopped');
       case ChatRoomMediaTalkingAllowed() || ChatRoomMicrophonesChanged():
     }
   }
@@ -173,7 +267,8 @@ class VoiceRoomClient {
   /// What WebRTC counted on [other]'s sound: packets that arrived, samples
   /// that decrypted, and samples that reached what plays them.
   Future<({num packets, num played, num level})> soundOf(String other) async {
-    final stats = (await media.soundStats())[_members[other]] ?? const {};
+    final stats =
+        (await media.streamStats('audio'))[_members[other]] ?? const {};
     num read(String key) => num.tryParse('${stats[key]}') ?? 0;
     return (
       packets: read('packetsReceived'),

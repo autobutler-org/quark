@@ -94,6 +94,15 @@ void main() {
       await LiveKitRoomMedia.isRecording(() async => recorded('${reads++}')),
       isTrue,
     );
+    reads = 0;
+    expect(
+      await LiveKitRoomMedia.isRecording(
+        () async => recorded(reads++ == 0 ? 0 : 1),
+        within: const Duration(seconds: 1),
+      ),
+      isFalse,
+      reason: 'it has to go on',
+    );
     final waited = Stopwatch()..start();
     expect(
       await LiveKitRoomMedia.isRecording(() async => recorded(4)),

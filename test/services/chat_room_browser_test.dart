@@ -1,4 +1,4 @@
-// cspell:ignore Insertable msid ontrack
+// cspell:ignore Insertable msid ontrack rtctransform
 @TestOn('browser')
 library;
 
@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:quark/services/chat_room_cryptors.dart';
 import 'package:quark/services/chat_room_peer_connection.dart';
+import 'package:quark/services/chat_room_media_livekit.dart';
 import 'package:quark/services/chat_room_platform.dart';
 import 'package:web/web.dart' as web;
 
@@ -58,7 +59,14 @@ Uint8List _bytes(String hex) => Uint8List.fromList([
 /// two bytes are the nonce's length and the key's index, the nonce is before
 /// them, and the first byte is not encrypted but is checked. Throws when [key]
 /// is not the one it was encrypted under.
-Future<Uint8List> _openAsAnApp(Uint8List frame, Uint8List key) async {
+///
+/// A picture keeps its first ten bytes readable, or three when it only says
+/// what changed, since VP8 is packed into packets by them. [clear] is how many.
+Future<Uint8List> _openAsAnApp(
+  Uint8List frame,
+  Uint8List key, {
+  int clear = 1,
+}) async {
   final subtle = web.window.crypto.subtle;
   final end = frame.length - 2 - frame[frame.length - 2];
   expect(frame.sublist(frame.length - 2), [12, _index]);
@@ -84,14 +92,14 @@ Future<Uint8List> _openAsAnApp(Uint8List frame, Uint8List key) async {
         {
           'name': 'AES-GCM',
           'iv': frame.sublist(end, frame.length - 2),
-          'additionalData': frame.sublist(0, 1),
+          'additionalData': frame.sublist(0, clear),
         }.jsify()!,
         aes as web.CryptoKey,
-        frame.sublist(1, end).toJS,
+        frame.sublist(clear, end).toJS,
       )
       .toDart;
   return Uint8List.fromList([
-    frame[0],
+    ...frame.sublist(0, clear),
     ...(opened as JSArrayBuffer).toDart.asUint8List(),
   ]);
 }
@@ -124,6 +132,25 @@ web.MediaStreamTrack _tone() {
   });
   addTearDown(timer.cancel);
   return track as web.MediaStreamTrack;
+}
+
+/// An endless picture that changes, since a test has no camera.
+web.MediaStreamTrack _picture() {
+  final canvas = web.HTMLCanvasElement()
+    ..width = 1280
+    ..height = 720;
+  final paint = canvas.getContext('2d')! as web.CanvasRenderingContext2D;
+  var at = 0;
+  final timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+    at++;
+    paint
+      ..fillStyle = 'hsl(${at * 7 % 360} 80% 50%)'.toJS
+      ..fillRect(0, 0, 1280, 720)
+      ..fillStyle = 'white'.toJS
+      ..fillRect(at * 20 % 1280, 200, 100, 300);
+  });
+  addTearDown(timer.cancel);
+  return canvas.captureStream(20).getVideoTracks().toDart.first;
 }
 
 /// Runs every frame of [stream], a raw sender or receiver, through [change].
@@ -203,6 +230,16 @@ Future<({num packets, num played})> _heard(rtc.RTCRtpReceiver receiver) async {
   return (packets: 0, played: 0);
 }
 
+/// How many pictures of [receiver] were decoded, and packets arrived.
+Future<({num packets, num decoded})> _seen(rtc.RTCRtpReceiver receiver) async {
+  for (final report in await receiver.getStats()) {
+    if (report.type != 'inbound-rtp') continue;
+    num read(String name) => report.values[name] as num? ?? 0;
+    return (packets: read('packetsReceived'), decoded: read('framesDecoded'));
+  }
+  return (packets: 0, decoded: 0);
+}
+
 /// The app's end of a connection, over [cryptors] or cryptors of its own.
 class _App {
   _App(this.cryptors, this.connection);
@@ -261,7 +298,8 @@ class _App {
         ..srcObject = web.MediaStream([track].toJS);
       web.document.body!.append(element);
       addTearDown(() => element.remove());
-      await element.play().toDart;
+      // A picture never starts to play when none decrypts.
+      unawaited(element.play().toDart.then((_) {}, onError: (_) {}));
     }
     await _set(
       talker,
@@ -284,6 +322,50 @@ class _App {
     });
     return now;
   }
+}
+
+int _passedOn = 0;
+
+/// Connects [from], which offers its camera, straight to [to], and gives what
+/// [to] receives it with.
+Future<rtc.RTCRtpReceiver> _showTo(_App from, _App to) async {
+  Future<rtc.RTCSessionDescription> ready(ChatRoomPeerConnection c) async {
+    await _until(
+      () async =>
+          await c.getIceGatheringState() ==
+          rtc.RTCIceGatheringState.RTCIceGatheringStateComplete,
+    );
+    return (await c.getLocalDescription())!;
+  }
+
+  await from.connection.setLocalDescription(
+    await from.connection.createOffer(),
+  );
+  // Both ends share this page's worker, which finds a stream by its track's id.
+  // The Quark gives what it passes on another one.
+  final offer = await ready(from.connection);
+  await to.connection.setRemoteDescription(
+    rtc.RTCSessionDescription(
+      offer.sdp!.replaceAllMapped(
+        RegExp(r'(msid:\S+) \S+'),
+        (match) => '${match[1]} passed-on-${_passedOn++}',
+      ),
+      'offer',
+    ),
+  );
+  await to.connection.setLocalDescription(await to.connection.createAnswer());
+  await from.connection.setRemoteDescription(await ready(to.connection));
+  final receiver = (await to.connection.getReceivers()).single;
+  final element = web.HTMLVideoElement()
+    ..muted = true
+    ..autoplay = true
+    ..srcObject = web.MediaStream(
+      [(receiver.track! as MediaStreamTrackWeb).jsTrack].toJS,
+    );
+  web.document.body!.append(element);
+  addTearDown(() => element.remove());
+  unawaited(element.play().toDart.then((_) {}, onError: (_) {}));
+  return receiver;
 }
 
 /// A raw connection sending [tracks] tones, each frame of which [change]
@@ -348,6 +430,25 @@ Future<rtc.RTCRtpSender> _addTone(rtc.RTCPeerConnection connection) async {
   return connection.addTrack(stream.getAudioTracks().single, stream);
 }
 
+Future<rtc.RTCRtpSender> _addPicture(rtc.RTCPeerConnection connection) async {
+  final stream = await rtc.createLocalMediaStream('picture');
+  (stream as MediaStreamWeb).jsStream.addTrack(_picture());
+  return connection.addTrack(stream.getVideoTracks().single, stream);
+}
+
+/// Has the worker fill its memory just after it was given a stream to encrypt
+/// for [_crowded], so that the browser throws out whatever nothing holds on to.
+const _collectSoon =
+    '''
+;addEventListener('rtctransform', (event) => {
+  if (event.transformer.options.participantId !== '$_crowded') return;
+  setTimeout(() => {
+    for (let i = 0; i < 400; i++) new Uint8Array(16 << 20).fill(1);
+  }, 20);
+});
+''';
+const _crowded = 'crowded';
+
 void main() {
   setUpAll(() async {
     // `flutter test` serves only `test/`, so `test/support/e2ee.worker.dart.js`
@@ -359,7 +460,8 @@ void main() {
         .toDart;
     expect(response.ok, isTrue);
     final script = web.URL.createObjectURL(
-      await response.blob().toDart as JSObject,
+      web.Blob([(await response.text().toDart), _collectSoon.toJS].toJS)
+          as JSObject,
     );
     final real = web.window['Worker'];
     web.window.setProperty(
@@ -417,6 +519,72 @@ void main() {
     await other.cryptors.bind(chatRoomReceiverId(receiver), _ada);
     await other.cryptors.setKeys(_ada, {_index: _key});
     expect((await other.after(receiver)).played, greaterThan(0));
+  });
+
+  test('sends pictures an app can read, and not with one byte of the key '
+      'changed (#5845)', () async {
+    final app = await _App.create();
+    final sender = await _addPicture(app.connection);
+    final frames = await _sentBy(app.connection);
+    await app.cryptors.senderReady(chatRoomSenderId(sender));
+    await _until(() async => frames.length >= 10);
+    // Another camera, as after a switch.
+    await chatRoomReplaceTrack(sender, MediaStreamTrackWeb(_picture()));
+    await _until(() async => frames.length >= 30);
+  });
+
+  test('shows a picture under its key, and stops with one byte of it changed '
+      '(#5845)', () async {
+    final from = await _App.create();
+    await _addPicture(from.connection);
+    final to = await _App.create();
+    final receiver = await _showTo(from, to);
+    final id = chatRoomReceiverId(receiver);
+    await to.cryptors.bind(id, _ada);
+    await _until(() async => (await _seen(receiver)).packets > 60);
+    expect((await _seen(receiver)).decoded, 0, reason: 'without a key');
+
+    await to.cryptors.setKeys(_ada, {_index: _key});
+    await _until(() async => (await _seen(receiver)).decoded > 5);
+    expect(to.cryptors.fails(id), isFalse);
+
+    await to.cryptors.setKeys(_ada, {_index: _otherKey});
+    await _until(() async => to.cryptors.fails(id));
+    expect(to.cryptors.unreadable, isEmpty, reason: 'the voice is not judged');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final before = await _seen(receiver);
+    await _until(
+      () async => (await _seen(receiver)).packets > before.packets + 30,
+    );
+    expect((await _seen(receiver)).decoded, before.decoded);
+  });
+
+  test('takes a camera that counts no pictures at its word, as in Safari, '
+      'and not one that counts none coming (#5845)', () async {
+    Future<bool> records(Map<String, Object> counted) =>
+        LiveKitRoomMedia.isRecording(
+          () async => [rtc.StatsReport('a', 'media-source', 0, counted)],
+          count: 'frames',
+          within: const Duration(seconds: 2),
+        );
+    expect(await records({}), isTrue);
+    expect(await records({'frames': 0}), isFalse);
+  });
+
+  test('never shows a picture that is not encrypted (#5845)', () async {
+    final app = await _App.create();
+    final talker = _raw();
+    final transceiver = talker.addTransceiver(
+      _picture(),
+      web.RTCRtpTransceiverInit(direction: 'sendonly'),
+    );
+    _tap(transceiver.sender, (frame) => frame);
+    await app.listenTo(talker);
+    final receiver = app.receivers.single;
+    await app.cryptors.bind(chatRoomReceiverId(receiver), _ada);
+    await app.cryptors.setKeys(_ada, {_index: _key});
+    await _until(() async => (await _seen(receiver)).packets > 60);
+    expect((await _seen(receiver)).decoded, 0);
   });
 
   test('sends another microphone encrypted too (#5986)', () async {
@@ -496,6 +664,35 @@ void main() {
       ),
       throwsStateError,
     );
+  });
+
+  test('sends when the browser frees memory just after a cryptor was put on, '
+      'while the page is busy (#5845)', () async {
+    final factory = rtc.frameCryptorFactory;
+    for (var stream = 0; stream < 3; stream++) {
+      final provider = await factory.createDefaultKeyProvider(
+        ChatRoomCryptors.options(),
+      );
+      final connection = await rtc.createPeerConnection({
+        ...chatRoomConnectionSettings,
+      });
+      addTearDown(connection.close);
+      final sender = await _addTone(connection);
+      await provider.setKey(participantId: _crowded, index: _index, key: _key);
+      final cryptor = await factory.createFrameCryptorForRtpSender(
+        participantId: _crowded,
+        sender: sender,
+        algorithm: rtc.Algorithm.kAesGcm,
+        keyProvider: provider,
+      );
+      // Chrome connects the worker's end once the page gets round to it.
+      final busy = Stopwatch()..start();
+      while (busy.elapsed < const Duration(seconds: 1)) {}
+      await cryptor.setKeyIndex(_index);
+      await cryptor.setEnabled(true);
+      final frames = await _sentBy(connection);
+      await _until(() async => frames.length >= 3);
+    }
   });
 
   test('sends nothing at all without a cryptor', () async {

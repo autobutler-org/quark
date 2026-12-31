@@ -276,8 +276,9 @@ make serve/postgres
 make test/voice
 ```
 
-Each client talks with a made-up sound. The test checks that everyone hears and shows everyone else, that muting and
-closing a microphone is noticed, that all of it still works after each of them leaves and comes back, and that nobody is
+Each client talks with a made-up sound and shows a made-up camera picture; no real microphone or camera is opened. The
+test checks that everyone hears and sees everyone else, that muting and closing a microphone is noticed, that cameras
+can be switched and turned off and on without a break in the sound, that all of it still works after each of them leaves and comes back, and that nobody is
 disconnected. Nothing appears on the screen or comes out of the speakers. The Quark is one the test starts, on a database
 of its own, and the test copy of the app keeps away from a Quark app you have installed.
 

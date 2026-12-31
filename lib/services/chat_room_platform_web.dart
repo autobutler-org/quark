@@ -76,8 +76,8 @@ Future<void> chatRoomReplaceTrack(
     .replaceTrack((track as MediaStreamTrackWeb).jsTrack)
     .toDart;
 
-/// The microphone [track] records, by the id the browser lists it under.
-String? chatRoomMicrophoneOf(MediaStreamTrack track) =>
+/// The microphone or camera [track] records, by the id the browser lists it under.
+String? chatRoomDeviceOf(MediaStreamTrack track) =>
     (track as MediaStreamTrackWeb).jsTrack.getSettings().deviceId;
 
 /// Windows' default microphone, which a browser finds by itself.

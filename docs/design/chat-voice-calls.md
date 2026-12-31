@@ -305,12 +305,15 @@ because each fails silently:
 <!-- cspell:ignore Insertable -->
 
 In a browser (#5940) the same cryptors run in a worker script, `web/e2ee.worker.dart.js`. It reads and writes the
-apps' format and honors the settings above. Four things there are different:
+apps' format and honors the settings above. Five things there are different:
 
 - **The worker is `dart_webrtc`'s, not `livekit_client`'s.** Both packages carry one. LiveKit's, as of 2.16.0, ignores
   `keyDerivationAlgorithm` and always uses PBKDF2, so it could not read the apps, which use HKDF.
 - **Every stream needs an id of the app's own.** The plugin names a sender or receiver by its `hashCode`, which is 0
   for every JavaScript object, so only the first would have been encrypted and the rest would have played as they came.
+- **The worker holds on to every stream's transformer.** Chrome connects it to the stream only once the page has
+  answered, and until then nothing else holds it. When the browser freed memory in between, the stream was silent for
+  good (#5845).
 - **The worker finds a stream by its track's id, which the server picks.** A connection with two of the same is
   refused.
 - **Every connection asks for `encodedInsertableStreams`.** Chromium then keeps a stream silent until something handles

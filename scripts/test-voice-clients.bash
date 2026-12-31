@@ -3,7 +3,7 @@
 # own voice code, on the WebRTC library the apps use and in a browser. Each one
 # works out for itself whether it hears the others.
 #
-# Nothing shows on the screen, plays a sound or uses the microphone. The Quark
+# Nothing shows on the screen, plays a sound or uses the microphone or the camera. The Quark
 # is one `go test` starts on a database of its own.
 # cspell:words voicetest LSUI fobjc dynamiclib DYLD autoplay
 set -euo pipefail
@@ -73,6 +73,7 @@ make_app() {
     # No Dock icon, and it never comes to the front.
     plutil -replace LSUIElement -bool YES "$app/Contents/Info.plist"
     clang -fobjc-arc -dynamiclib -F "$built" -framework WebRTC -framework Foundation -framework AVFoundation \
+        -framework CoreMedia \
         -o "$hooks" test/support/voice_room_hooks.m
     codesign --force --sign - "$hooks"
     codesign --force --sign - --entitlements macos/Runner/DebugProfile.entitlements "$app"
@@ -91,7 +92,9 @@ for ((i = 0; i < apps; i++)); do
     clients+=("DYLD_INSERT_LIBRARIES='$app/Contents/Frameworks/voice_room_hooks.dylib' exec '$app/Contents/MacOS/quark' --background")
 done
 for ((i = 0; i < browsers; i++)); do
-    clients+=("exec '$chrome' --headless=new --mute-audio --no-first-run --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --user-data-dir=\"\$VOICE_CLIENT_PROFILE\" http://127.0.0.1:41985/ 2>/dev/null")
+    # The second of its made-up cameras is one WebRTC can't send on Linux.
+    # What Chrome leaves running would hold the test's output open.
+    clients+=("exec '$chrome' --headless=new --mute-audio --no-first-run --use-fake-device-for-media-stream=device-count=3 --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --user-data-dir=\"\$VOICE_CLIENT_PROFILE\" http://127.0.0.1:41985/ >/dev/null 2>&1")
 done
 
 QUARK_VOICE_CLIENTS="$(printf '%s\n' "${clients[@]}")" \

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:quark/services/chat_room_media.dart';
 
 import '../test/support/voice_room_client.dart';
 
@@ -11,13 +13,16 @@ import '../test/support/voice_room_client.dart';
 /// tells them when everyone has come to the same step. `make test/voice` runs
 /// it all.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Frames as in the app, or a picture that is ready would never be drawn and
+  // the Quark never told its size.
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
+      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('everyone in a voice room hears everyone', (tester) async {
     final setup = await VoiceRoomClient.enter();
     final name = setup.name;
     try {
-      await _everyoneHearsEveryone(name, idle: setup.idle);
+      await _everyoneHearsEveryone(tester, name, idle: setup.idle);
       await VoiceRoomClient.report(name);
     } catch (error, stack) {
       await VoiceRoomClient.report(name, problem: '$error\n$stack');
@@ -27,6 +32,7 @@ void main() {
 }
 
 Future<void> _everyoneHearsEveryone(
+  WidgetTester tester,
   String name, {
   required Duration idle,
 }) async {
@@ -92,6 +98,8 @@ Future<void> _everyoneHearsEveryone(
   await me.hears(others);
   await me.everyoneAt('talking again, heard');
 
+  await _everyoneSeesEveryone(tester, me, people);
+
   // Everyone leaves and comes back, one by one and then two at once, so that
   // one's stream takes the place of the other's. Always under a new identity,
   // as the app does. Half of them don't say they left, like an app whose
@@ -104,17 +112,113 @@ Future<void> _everyoneHearsEveryone(
       me.expectNoDrop();
       await me.leave(tell: people.indexOf(name).isEven);
       await enter();
+      await me.media.openCamera();
     }
     await me.everyoneAt('return $step');
     await me.hears(others);
+    await me.show(tester, others);
+    await me.sees(others);
     await me.everyoneAt('return $step, heard');
   }
 
   await Future<void>.delayed(idle);
   await me.hears(others);
   me.expectNoDrop();
+  await me.sees(others);
   await me.everyoneAt('end');
   // Everyone is taken out (#6011), and is told that rather than of a drop.
   await me.isTakenOut();
+  await tester.pumpWidget(const SizedBox());
   await me.leave();
+}
+
+/// Cameras (#5845), of people who are talking and stay heard throughout.
+Future<void> _everyoneSeesEveryone(
+  WidgetTester tester,
+  VoiceRoomClient me,
+  List<String> people,
+) async {
+  final others = [...people]..remove(me.name);
+  await me.everyoneAt('cameras');
+  final missed = {for (final other in others) other: await me.missedOf(other)};
+  await me.media.openCamera();
+  await me.everyoneAt('cameras on');
+  // Nobody shows them yet, so nobody is sent them either.
+  await me.isTold(others);
+  await Future<void>.delayed(const Duration(seconds: 2));
+  await me.stopsSeeing(others);
+  await me.everyoneAt('cameras on, not sent');
+  await me.show(tester, others);
+  await me.sees(others);
+  await me.everyoneAt('seen small');
+
+  // One is shown large, and only they are sent large.
+  final large = others.first;
+  await me.show(tester, [large], size: VoiceRoomClient.large);
+  await me.sees([large], height: 720);
+  await me.stopsSeeing([...others]..remove(large));
+  await me.everyoneAt('seen large');
+
+  // Nobody is shown for longer than it takes the cameras to stop being sent,
+  // and then everyone moves to each other camera, unseen. One that WebRTC can't
+  // send has to be refused, and the one before goes on: Chrome's second made-up
+  // camera is a depth camera, which gives it nothing on Linux.
+  await me.show(tester, []);
+  await me.stopsSeeing(others);
+  await Future<void>.delayed(const Duration(seconds: 7));
+  final cameras = await me.media.cameras();
+  expect(cameras.length, greaterThan(1));
+  // Everyone takes two turns, also an app, which has one other camera.
+  for (final turn in [0, 1]) {
+    final camera = cameras[1 + turn % (cameras.length - 1)];
+    final before = me.media.cameraId;
+    try {
+      await me.media.useCamera(camera.id);
+    } on ChatRoomCameraFailed {
+      expect(me.media.cameraId, before);
+    }
+    await expectLater(me.media.useCamera('none'), throwsA(anything));
+    await me.everyoneAt('other camera $turn');
+    await me.show(tester, others);
+    await me.sees(others);
+    // Not just the picture that any new track gives.
+    await Future<void>.delayed(const Duration(seconds: 3));
+    await me.sees(others);
+    await me.everyoneAt('other camera $turn, seen');
+    await me.show(tester, []);
+    await me.stopsSeeing(others);
+  }
+  expect(me.media.cameraId, cameras.last.id);
+  await me.show(tester, others);
+  await me.sees(others);
+  await me.everyoneAt('other cameras, seen');
+
+  for (final dark in people) {
+    if (dark == me.name) await me.media.closeCamera();
+    await me.everyoneAt('$dark dark');
+    if (dark != me.name) {
+      await until(
+        () => !me.on.contains(dark),
+        what: () => '${me.name} to be told that $dark is dark',
+      );
+      await me.stopsSeeing([dark]);
+    }
+    await me.sees([...others]..remove(dark));
+    await me.everyoneAt('$dark dark, noticed');
+    if (dark == me.name) await me.media.openCamera();
+    await me.everyoneAt('$dark on again');
+    await me.show(tester, others);
+    await me.sees(others);
+    await me.everyoneAt('$dark seen again');
+  }
+
+  await me.hears(others);
+  for (final MapEntry(key: other, value: before) in missed.entries) {
+    expect(
+      await me.missedOf(other) - before,
+      lessThan(48000 / 5),
+      reason: '${me.name} heard $other break off, in samples of 48000 a second',
+    );
+  }
+  await me.everyoneAt('cameras, still heard');
 }

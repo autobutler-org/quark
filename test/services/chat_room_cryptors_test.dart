@@ -101,7 +101,11 @@ class _Factory implements FrameCryptorFactory {
   }
 }
 
-class _Track extends Fake implements MediaStreamTrack {}
+class _Track extends Fake implements MediaStreamTrack {
+  _Track([this.kind = 'audio']);
+  @override
+  final String kind;
+}
 
 class _Sender implements RTCRtpSender {
   _Sender(this.senderId) : track = _Track();
@@ -117,11 +121,11 @@ class _Sender implements RTCRtpSender {
 }
 
 class _Receiver implements RTCRtpReceiver {
-  _Receiver(this.receiverId);
+  _Receiver(this.receiverId, [String kind = 'audio']) : track = _Track(kind);
   @override
   final String receiverId;
   @override
-  MediaStreamTrack? get track => null;
+  final MediaStreamTrack? track;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -321,6 +325,30 @@ void main() {
     cryptor.become(FrameCryptorState.FrameCryptorStateOk);
     expect(cryptors.unreadable, isEmpty);
   });
+
+  test(
+    'a picture that does not decrypt says nothing about the voice',
+    () async {
+      await cryptors.guard([], [
+        _Receiver('sound'),
+        _Receiver('camera', 'video'),
+      ]);
+      await cryptors.setKeys(_ada, {5: _key(20)});
+      await cryptors.bind('sound', _ada);
+      await cryptors.bind('camera', _ada);
+      expect(
+        played('camera', 5),
+        _key(20),
+        reason: 'the same key as the voice',
+      );
+      final camera = factory.made['camera']!;
+      camera.become(FrameCryptorState.FrameCryptorStateDecryptionFailed);
+      expect(cryptors.unreadable, isEmpty);
+      expect(cryptors.fails('camera'), isTrue);
+      camera.become(FrameCryptorState.FrameCryptorStateOk);
+      expect(cryptors.fails('camera'), isFalse);
+    },
+  );
 
   test('a key the platform refuses is an error, not silence', () async {
     factory.provider.refuses = true;
