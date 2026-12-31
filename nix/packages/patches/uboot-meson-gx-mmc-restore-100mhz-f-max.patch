@@ -1,0 +1,32 @@
+From: Stefan Agner <stefan@agner.ch>
+Date: Fri, 4 Jul 2026 00:00:00 +0000
+Subject: [PATCH] Revert "mmc: meson_gx_mmc: reduce maximum frequency"
+
+This reverts upstream commit 8fa0db145f6b38341ac939c1e768ca37446bbaf8.
+
+That commit lowered the meson-gx eMMC maximum frequency from 100 MHz to
+40 MHz "to be compatible with more eMMC". On ODROID-N2 this interacts
+badly with the 24 MHz first-try fallback patch: that patch caps the
+first init attempt to 24 MHz and, for modules that fail at 24 MHz
+(Kingston class S922X eMMC), disables the cap and falls back to
+cfg->f_max. With the reduced 40 MHz ceiling those modules fail large
+reads and partition enumeration. Restoring the previous 100 MHz ceiling
+allows the fallback to negotiate 52 MHz HS mode cleanly.
+
+Signed-off-by: Stefan Agner <stefan@agner.ch>
+
+Carried by Home Assistant OS for the ODROID-N2 as
+buildroot-external/board/hardkernel/patches-meson/uboot/0002-Revert-mmc-meson_gx_mmc-reduce-maximum-frequency.patch;
+rebased here onto U-Boot v2026.10.
+---
+--- a/drivers/mmc/meson_gx_mmc.c
++++ b/drivers/mmc/meson_gx_mmc.c
+@@ -348,7 +348,7 @@ static int meson_mmc_probe(struct udevice *dev)
+ 	cfg->host_caps = MMC_MODE_8BIT | MMC_MODE_4BIT |
+ 			MMC_MODE_HS_52MHz | MMC_MODE_HS;
+ 	cfg->f_min = DIV_ROUND_UP(SD_EMMC_CLKSRC_24M, CLK_MAX_DIV);
+-	cfg->f_max = 40000000; /* 40 MHz */
++	cfg->f_max = 100000000; /* 100 MHz */
+ 	cfg->b_max = 511; /* max 512 - 1 blocks */
+ 	cfg->name = dev->name;
+ 

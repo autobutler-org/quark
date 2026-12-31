@@ -79,8 +79,12 @@
             defconfig = "odroid-n2_defconfig";
             fipDir = "odroid-n2";
             boardName = "ODROID-N2/N2+";
-            # Armbian's fix for unreliable eMMC reads in U-Boot on the N2+ (#5203).
-            extraPatches = [ ./nix/packages/patches/uboot-meson-gx-mmc-limit-f-max-24mhz.patch ];
+            # Try 24 MHz first for older eMMCs (#5203), then fall back to 100 MHz
+            # ceiling (52 MHz HS) for Hardkernel red-PCB Kingston eMMCs (#2514).
+            extraPatches = [
+              ./nix/packages/patches/uboot-meson-gx-mmc-limit-f-max-24mhz-first-try.patch
+              ./nix/packages/patches/uboot-meson-gx-mmc-restore-100mhz-f-max.patch
+            ];
           };
           sd-image-rpi4b = sdImage "rpi4b";
           sd-image-rpi4b-desktop = sdImage "rpi4b-desktop";
