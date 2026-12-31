@@ -39,21 +39,12 @@ class OffsiteBackupService {
     OffsiteBackupSettings settings, {
     required String password,
   }) async {
-    final username = AppSettings.instance.username;
-    if (username == null) throw const UnauthorizedException();
-    final secret = await AuthSecret.resolve(
-      username: username,
-      password: password,
-      use: AuthSecretUse.reconfirm,
-    );
+    final authKey = await _reconfirm(password);
     final response = await StorageService.instance.authenticatedPut(
       apiBaseUri.resolve(_path),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(
-        settings.toJson(
-          password: secret.authKey,
-          timeZone: await householdTimeZone(),
-        ),
+        settings.toJson(password: authKey, timeZone: await householdTimeZone()),
       ),
     );
     throwUnlessOk(response, 'set up the off-site copy', clientErrorsOnly: true);
@@ -62,13 +53,16 @@ class OffsiteBackupService {
     );
   }
 
-  /// Turns the off-site copy off. The Quark forgets the bucket and its keys;
-  /// what is already in the bucket stays there.
+  /// Turns the off-site copy off, re-confirmed with the admin's login
+  /// [password]. The Quark forgets the bucket and its keys; what is already
+  /// in the bucket stays there. A refusal throws as [save]'s does.
   ///
   /// api: DELETE /api/v1/storage/offsite
-  static Future<void> remove() async {
+  static Future<void> remove({required String password}) async {
     final response = await StorageService.instance.authenticatedDelete(
       apiBaseUri.resolve(_path),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'password': await _reconfirm(password)}),
     );
     throwUnlessOk(
       response,
@@ -85,5 +79,17 @@ class OffsiteBackupService {
       apiBaseUri.resolve('$_path/backup'),
     );
     throwUnlessOk(response, 'start the off-site copy', clientErrorsOnly: true);
+  }
+
+  /// The auth key that proves the signed-in admin's login [password] again.
+  static Future<String> _reconfirm(String password) async {
+    final username = AppSettings.instance.username;
+    if (username == null) throw const UnauthorizedException();
+    final secret = await AuthSecret.resolve(
+      username: username,
+      password: password,
+      use: AuthSecretUse.reconfirm,
+    );
+    return secret.authKey;
   }
 }

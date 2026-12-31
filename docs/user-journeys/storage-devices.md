@@ -732,8 +732,9 @@ with S3, such as Backblaze B2 or Cloudflare R2, a private bucket there, and a ke
   and the schedule, with both key boxes empty to keep the saved keys.
 - The first copy sends everything and can take days or weeks on a home connection. An **Every night** copy stops
   when its window closes and picks up the next night: the card says "The first copy is partly done".
-- **Back up now** starts a copy at once, whatever the schedule. **Turn off** asks first, then forgets the bucket
-  and its keys; what is already in the bucket stays until it is deleted with the provider.
+- **Back up now** starts a copy at once, whatever the schedule. **Turn off** asks for the login password, then
+  forgets the bucket and its keys; what is already in the bucket stays until it is deleted with the provider. A
+  wrong password says so and leaves the copy on.
 - A copy that fails says why and what to do: the keys were not accepted, the bucket is gone, the storage is full,
   or the provider could not be reached. One the Quark can retry reads "The last copy did not finish"; one that
   needs a person reads "The copy has stopped", and admins are told (JN-NT-010).
@@ -746,7 +747,8 @@ with S3, such as Backblaze B2 or Cloudflare R2, a private bucket there, and a ke
   `offsite_setup_provider_<name>`, `offsite_setup_endpoint`, `offsite_setup_bucket`, `offsite_setup_key_id`,
   `offsite_setup_key`, `offsite_setup_schedule_<name>`, `offsite_setup_speed_<name>`, `offsite_setup_submit`,
   `backup_recovery_key_word_<n>`, `backup_recovery_key_continue`, `backup_recovery_key_check_<n>`,
-  `backup_recovery_key_confirm`, `offsite_setup_password`, `offsite_setup_save`, `offsite_turn_off_confirm`.
+  `backup_recovery_key_confirm`, `offsite_setup_password`, `offsite_setup_save`, `offsite_turn_off_password`,
+  `offsite_turn_off_error`, `offsite_turn_off_cancel`, `offsite_turn_off_confirm`.
 
 ---
 

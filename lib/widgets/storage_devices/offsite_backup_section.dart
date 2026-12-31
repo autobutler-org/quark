@@ -6,15 +6,15 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/offsite_backup_text.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/storage_devices/offsite_backup_setup_dialog.dart';
+import 'package:quark/widgets/storage_devices/offsite_backup_turn_off_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The off-site copy on the Storage tab (#5387): an [OffsiteBackupCard] fed
 /// by an [OffsiteBackupController], with the setup dialog behind Set up and
-/// Change and a confirmation behind Turn off. Shown to admins only; every
-/// call it makes is admin-only on the Quark.
+/// Change and an [OffsiteBackupTurnOffDialog] behind Turn off. Shown to admins
+/// only; every call it makes is admin-only on the Quark.
 ///
-/// Keys: the card's own, and `offsite_turn_off_confirm` and
-/// `offsite_turn_off_cancel` on the confirmation.
+/// Keys: the card's and the dialogs' own.
 class OffsiteBackupSection extends StatefulWidget {
   /// Creates the section. [controller] and [events] are for tests; by
   /// default it owns a controller on the app's event stream.
@@ -62,24 +62,10 @@ class _OffsiteBackupSectionState extends State<OffsiteBackupSection> {
     ),
   );
 
-  Future<void> _turnOff() async {
-    final confirmed = await QuarkWidget.showDialog<bool>(
-      context,
-      builder: (dialogContext) => ConfirmDeleteDialog(
-        title: 'Turn off the copy away from home?',
-        body:
-            'Quark will stop copying and forget the keys for your storage. '
-            'What is already there stays until you delete it with your '
-            'storage provider. Keep your Backup Recovery Key if you want to '
-            'be able to open it.',
-        confirmLabel: 'Turn off',
-        keyPrefix: 'offsite_turn_off',
-        onConfirm: () => Navigator.of(dialogContext).pop(true),
-        onCancel: () => Navigator.of(dialogContext).pop(false),
-      ),
-    );
-    if (confirmed == true) await _controller.turnOff();
-  }
+  Future<void> _turnOff() => QuarkWidget.showDialog<bool>(
+    context,
+    builder: (_) => OffsiteBackupTurnOffDialog(turnOff: _controller.turnOff),
+  );
 
   @override
   Widget build(BuildContext context) {
