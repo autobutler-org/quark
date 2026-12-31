@@ -7,18 +7,24 @@ import '../quark_room_people/room_avatar.dart';
 
 /// One person in a `QuarkRoomPanel` (#5938): their picture, ringed while they
 /// talk, their name, the word "Talking", and under it why their voice cannot
-/// be played when it cannot. A screen reader hears it all as one item.
+/// be played when it cannot. A screen reader hears it all as one item. Beside
+/// it is the button that takes them out of the room, with [onRemove].
 ///
 /// Key prefixes: `room_panel_person_<id>` on the row,
-/// `room_panel_talking_<id>` on the word and `room_panel_unplayable_<id>` on
-/// the reason.
+/// `room_panel_talking_<id>` on the word, `room_panel_unplayable_<id>` on the
+/// reason and `room_panel_remove_<id>` on the button.
 ///
 /// ```dart
 /// RoomPersonRow(person: person);
 /// ```
 class RoomPersonRow extends StatelessWidget {
   /// Creates the row for [person].
-  const RoomPersonRow({required this.person, this.avatarBuilder, super.key});
+  const RoomPersonRow({
+    required this.person,
+    this.avatarBuilder,
+    this.onRemove,
+    super.key,
+  });
 
   /// Whose row it is.
   final ChatRoomPersonItem person;
@@ -28,11 +34,14 @@ class RoomPersonRow extends StatelessWidget {
   final Widget Function(BuildContext context, String id, double size)?
   avatarBuilder;
 
+  /// Asks to take them out of the room. Null draws no button.
+  final VoidCallback? onRemove;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final reason = person.unplayableReason;
-    return MergeSemantics(
+    final row = MergeSemantics(
       key: ValueKey('room_panel_person_${person.id}'),
       child: Padding(
         padding: EdgeInsets.symmetric(
@@ -90,6 +99,20 @@ class RoomPersonRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (onRemove == null) return row;
+    return Row(
+      children: [
+        Expanded(child: row),
+        IconButton(
+          key: ValueKey('room_panel_remove_${person.id}'),
+          icon: const Icon(QuarkIcons.remove_circle_outline, size: 20),
+          tooltip: 'Remove ${person.name} from voice',
+          color: tokens.mutedForeground,
+          onPressed: onRemove,
+        ),
+        SizedBox(width: tokens.spacingXs),
+      ],
     );
   }
 }

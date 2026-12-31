@@ -13,6 +13,7 @@ class ChatRoomPersonItem {
     required this.name,
     this.isTalking = false,
     this.unplayableReason,
+    this.isYou = false,
   });
 
   /// The person's account id, unique in the room, which the keys and the
@@ -29,6 +30,9 @@ class ChatRoomPersonItem {
   /// it can.
   final String? unplayableReason;
 
+  /// Whether this is the person looking at it.
+  final bool isYou;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -36,8 +40,9 @@ class ChatRoomPersonItem {
           other.id == id &&
           other.name == name &&
           other.isTalking == isTalking &&
-          other.unplayableReason == unplayableReason;
+          other.unplayableReason == unplayableReason &&
+          other.isYou == isYou;
 
   @override
-  int get hashCode => Object.hash(id, name, isTalking, unplayableReason);
+  int get hashCode => Object.hash(id, name, isTalking, unplayableReason, isYou);
 }

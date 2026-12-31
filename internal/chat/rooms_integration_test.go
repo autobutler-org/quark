@@ -362,3 +362,62 @@ func TestChatRooms_Audio(t *testing.T) {
 		t.Errorf("signal = %d %q, want 200 %q", code, body, want)
 	}
 }
+
+// TestChatRooms_TakeOut has people take each other out of a room: who may, an
+// old joinId, someone already gone, and an app that comes back by itself.
+func TestChatRooms_TakeOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	audio := &audioCalls{}
+	h.rooms = chat.NewRoomTracker(chat.NewRoomTrackerParams{Database: h.database, EventBus: h.bus, Audio: audio})
+	h.setRateLimiter(nil)
+	bob, carol := h.users["bob"], h.users["carol"]
+	erin := testkit.CreateUser(t, h.database, "erin").ID
+	h.users["erin"] = erin
+	var plans chat.Channel
+	h.expect(t, http.StatusCreated, http.MethodPost, "/chat/channels", "bob", `{"name":"plans"}`, &plans)
+	members := "/chat/channels/" + strconv.FormatInt(plans.ID, 10) + "/members"
+	h.expect(t, http.StatusOK, http.MethodPut, members, "bob", userBody(carol, viewer...), nil)
+	h.expect(t, http.StatusOK, http.MethodPut, members, "bob", userBody(erin, member...), nil)
+	h.expect(t, http.StatusOK, http.MethodPut, members, "bob", userBody(h.users["dave"], "manage_members"), nil)
+	path := roomPath(plans.ID)
+	body := func(userID int64, fill byte) string {
+		return `{"userId":` + strconv.FormatInt(userID, 10) + `,"joinId":"` + joinID(fill) + `"}`
+	}
+	h.expect(t, http.StatusOK, http.MethodPost, path+"/join", "bob", joinBody('b'), nil)
+	h.expect(t, http.StatusOK, http.MethodPost, path+"/join", "carol", joinBody('c'), nil)
+	h.drain()
+
+	h.expect(t, http.StatusForbidden, http.MethodPost, path+"/remove", "carol", body(bob, 'b'), nil)
+	for _, as := range []string{"dave", "admin"} {
+		h.expect(t, http.StatusNotFound, http.MethodPost, path+"/remove", as, body(bob, 'b'), nil)
+		h.expect(t, http.StatusNotFound, http.MethodPost, path+"/remove", as, "nonsense", nil)
+	}
+	h.expect(t, http.StatusBadRequest, http.MethodPost, path+"/remove", "erin", "nonsense", nil)
+	// An earlier join, and a join of someone else's, end nothing.
+	h.expect(t, http.StatusNoContent, http.MethodPost, path+"/remove", "erin", body(bob, 'a'), nil)
+	h.expect(t, http.StatusNoContent, http.MethodPost, path+"/remove", "erin", body(bob, 'c'), nil)
+	if heard := h.roomsHeard(); len(heard) != 0 || audio.heard("remove "+joinID('b')) {
+		t.Fatalf("a removal that names nobody in the room did something: %+v", heard)
+	}
+
+	// erin isn't in the room herself. The second time bob is already gone.
+	h.expect(t, http.StatusNoContent, http.MethodPost, path+"/remove", "erin", body(bob, 'b'), nil)
+	h.expect(t, http.StatusNoContent, http.MethodPost, path+"/remove", "erin", body(bob, 'b'), nil)
+	if heard := h.roomsHeard(); len(heard) != 1 || !slices.Equal(heard[0].UserIDs, []int64{carol}) {
+		t.Errorf("heard %+v, want bob gone once", heard)
+	}
+	if !audio.heard("remove " + joinID('b')) {
+		t.Error("bob's connection was left open")
+	}
+
+	// bob's app, reconnecting, may not undo it. bob may, and his app may
+	// reconnect again after that.
+	rejoin := func(fill byte) string { return strings.TrimSuffix(joinBody(fill), "}") + `,"rejoin":true}` }
+	code, answer := h.do(t, http.MethodPost, path+"/join", "bob", rejoin('x'))
+	if code != http.StatusConflict || !strings.Contains(answer, `"reason":"taken_out"`) {
+		t.Errorf("rejoining after being taken out = %d %s, want 409 taken_out", code, answer)
+	}
+	h.expect(t, http.StatusOK, http.MethodPost, path+"/join", "bob", joinBody('y'), nil)
+	h.expect(t, http.StatusOK, http.MethodPost, path+"/join", "bob", rejoin('z'), nil)
+}

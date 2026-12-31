@@ -347,6 +347,34 @@ func TestServer_Tokens(t *testing.T) {
 	refused("a token after leaving", joined.Token, q.cookies["bob"], http.StatusForbidden)
 }
 
+// TestServer_TakeOut has bob take carol out: her connection ends at once, and
+// her token no longer opens one.
+func TestServer_TakeOut(t *testing.T) {
+	q := newLiveQuark(t)
+	plans := q.channel("plans", talks...)
+	bob, _ := q.enter(plans, "bob")
+	carol, joined := q.enter(plans, "carol")
+	bob.talk("bob")
+	carol.talk("carol")
+	bob.hears("carol")
+	carol.hears("bob")
+
+	q.expect(http.StatusNoContent, http.MethodPost, "/chat/channels/"+roomName(plans)+"/room/remove", "bob",
+		map[string]any{"userId": q.users["carol"], "joinId": joinIDOf("carol")}, nil)
+	receive(t, carol.ended, "carol's connection to end")
+	bob.silent()
+	if n := q.members(plans); n != 1 {
+		t.Errorf("%d people in the room, want bob alone", n)
+	}
+	_, resp, err := dial(t.Context(), q.url+joined.URL, joined.Token, q.cookies["carol"], nil)
+	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Errorf("carol's old token: got %v, want 403", err)
+	}
+
+	again, _ := q.enter(plans, "carol")
+	again.hears("bob")
+}
+
 // TestServer_Restart has LiveKit die under a room: the room empties and the
 // next join starts it again.
 func TestServer_Restart(t *testing.T) {

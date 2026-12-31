@@ -1412,6 +1412,7 @@ draws the name of the account that sent it, not the name in the text, so nobody 
 | `GET /chat/channels/:id/room` | Who is in one room, each with their `joinId` and announcement |
 | `POST /chat/channels/:id/room/join` | Join with a `joinId` and an announcement; answers with a token that opens this one room for a minute |
 | `POST /chat/channels/:id/room/leave` | End the join named by `joinId` |
+| `POST /chat/channels/:id/room/remove` | Take another account out by its `joinId`; needs `send_messages`. Their app can't rejoin by itself, but they can |
 | `GET /chat/rooms/signal/*path` | The audio connection's signaling, passed on to LiveKit after checking the session and the token |
 
 ## Anonymous channels

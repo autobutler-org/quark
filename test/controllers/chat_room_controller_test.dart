@@ -14,6 +14,7 @@ import 'package:quark/models/chat_room.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_room_media.dart';
+import 'package:quark/services/chat_room_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/voice_rooms.dart';
@@ -245,6 +246,7 @@ class _World {
   final List<({int channel, Uint8List joinId, Uint8List sealed, bool rejoin})>
   joins = [];
   final List<(int, Uint8List)> leaves = [];
+  final List<(int, int, Uint8List)> removed = [];
   int requests = 0;
   int memberReads = 0;
   final List<_FakeMedia> media = [];
@@ -317,6 +319,8 @@ class _World {
       leaves.add((channelId, joinId));
       rooms[channelId]?.removeWhere((m) => listEquals(m.joinId, joinId));
     },
+    removeFromRoom: (channelId, {required userId, required joinId}) async =>
+        removed.add((channelId, userId, joinId)),
     postMessage: (channelId, version, ciphertext) async {
       if (postFails case final e?) throw e;
       posts.add((channelId, version, ciphertext));
@@ -1440,15 +1444,63 @@ void main() {
   });
 
   group('leaving', () {
-    testWidgets('being removed ends it, without rejoining', (tester) async {
+    // #6011: someone takes you out, or you may no longer read the channel.
+    for (final (what, fails, notice) in [
+      ('taken out', null, Errors.voiceRoomTakenOut),
+      (
+        'out of the channel',
+        const ApiException(404, 'fetch voice room'),
+        Errors.voiceRoomRemoved,
+      ),
+    ]) {
+      testWidgets('$what, it ends without rejoining and says why', (
+        tester,
+      ) async {
+        final world = await inside(tester);
+        world.rooms.clear();
+        world.membersFail = fails;
+        world.media.single.emit(const ChatRoomMediaRemoved());
+        await tester.pump();
+        expect(world.controller.phase, ChatRoomPhase.out);
+        expect(world.media.single.closed, isTrue);
+        expect(world.notices, [notice]);
+        await waitForRejoin(tester);
+        expect(world.joins, hasLength(1));
+      });
+    }
+
+    testWidgets('taken out while reconnecting, it stays out and says so', (
+      tester,
+    ) async {
       final world = await inside(tester);
+      world.media.single.emit(const ChatRoomMediaDropped());
       world.rooms.clear();
-      world.media.single.emit(const ChatRoomMediaRemoved());
-      await tester.pump();
-      expect(world.controller.phase, ChatRoomPhase.out);
-      expect(world.notices, [Errors.voiceRoomRemoved]);
+      world.joinFails = const ChatRoomTakenOut();
       await waitForRejoin(tester);
-      expect(world.joins, hasLength(1));
+      expect(world.controller.phase, ChatRoomPhase.out);
+      expect(world.notices, [Errors.voiceRoomTakenOut]);
+      final tries = world.joins.length;
+      await waitForRejoin(tester);
+      expect(world.joins, hasLength(tries));
+
+      // It is not a ban.
+      world.joinFails = null;
+      await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+      expect(world.controller.phase, ChatRoomPhase.inside);
+      expect(world.joins.last.rejoin, isFalse);
+      await world.controller.leave();
+    });
+
+    testWidgets('taking someone out names the stay they were in', (
+      tester,
+    ) async {
+      final world = await start(tester);
+      final ada = world.arrive(_ada);
+      final stay = await world.controller.stayOf(_kitchen, _ada);
+      world.arrive(_ada);
+      await world.controller.remove(_kitchen, stay!);
+      expect(world.removed, [(_kitchen, _ada, ada.joinId)]);
+      expect(await world.controller.stayOf(_kitchen, _bob), isNull);
     });
 
     testWidgets('being removed by joining elsewhere says so', (tester) async {

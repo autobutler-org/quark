@@ -127,6 +127,7 @@ func newClientRoom(q *quark, expected, idle int) *clientRoom {
 	mux.HandleFunc("POST /join", r.join)
 	mux.HandleFunc("GET /members", r.members)
 	mux.HandleFunc("POST /leave", r.leave)
+	mux.HandleFunc("POST /remove", r.remove)
 	mux.HandleFunc("POST /step", r.step)
 	mux.HandleFunc("POST /report", r.report)
 	mux.HandleFunc(chat.SignalPath, r.signal)
@@ -217,6 +218,15 @@ func (r *clientRoom) leave(w http.ResponseWriter, req *http.Request) {
 	defer r.mu.Unlock()
 	r.q.expect(http.StatusNoContent, http.MethodPost, "/chat/channels/"+roomName(r.channel)+"/room/leave",
 		req.FormValue("as"), map[string]any{"joinId": req.FormValue("joinId")}, nil)
+	answer(w, true)
+}
+
+// remove has bob take a client out.
+func (r *clientRoom) remove(w http.ResponseWriter, req *http.Request) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.q.expect(http.StatusNoContent, http.MethodPost, "/chat/channels/"+roomName(r.channel)+"/room/remove", "bob",
+		map[string]any{"userId": r.q.users[req.FormValue("as")], "joinId": req.FormValue("joinId")}, nil)
 	answer(w, true)
 }
 

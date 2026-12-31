@@ -549,7 +549,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /chat/channels/{id}/room/join": {
 		Summary:     "Join a chat channel's voice room",
-		Description: "Puts the caller in the channel's or direct message's voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller's app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room's audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, when GET /chat/rooms says rooms are not available, when the room is full, and when someone else in it has that joinId; and with reason voice_unavailable when the audio server isn't installed or doesn't start. Publishes chat_room_changed.",
+		Description: "Puts the caller in the channel's or direct message's voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller's app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room's audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, when GET /chat/rooms says rooms are not available, when the room is full, and when someone else in it has that joinId; with reason voice_unavailable when the audio server isn't installed or doesn't start; and with reason taken_out when rejoin is set and someone took the caller out of this room since their last join without it. Publishes chat_room_changed.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -572,6 +572,19 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestDesc:     "The join to end",
 		ResponseStatus:  204,
 		Errors:          []int{400, 401, 404, 500},
+	},
+	"POST /chat/channels/{id}/room/remove": {
+		Summary:     "Take someone out of a chat channel's voice room",
+		Description: "Ends the join joinId of the account userId, both as GET /chat/channels/{id}/room lists them, on whichever device it is (#6011). It is not a ban: they can join again at once, but their app can't by itself, because a join with rejoin set answers 409 with reason taken_out until they do. Naming a join that has already ended changes nothing and still answers 204, and a later join of theirs is left alone. Needs send_messages, in the room or not; 403 with read_messages alone, and anyone else gets 404, delegated managers and admins included. Shares the limit on joins. Publishes chat_room_changed when it removes someone.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         removeFromRoomBody{},
+		RequestRequired: true,
+		RequestDesc:     "The account and its join to end",
+		ResponseStatus:  204,
+		Errors:          []int{400, 401, 403, 404, 429, 500},
 	},
 	"POST /chat/dms": {
 		Summary:         "Open a direct message",
@@ -965,6 +978,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/chat/channels/:id/room", r.getRoom),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/room/join", r.joinRoom),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/room/leave", r.leaveRoom),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/room/remove", r.removeFromRoom),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/label", r.setLabel),
 		serverutil.ApiRoute("DELETE", "/chat/channels/:id/labels/:userId", r.clearLabel),
 		serverutil.ApiRoute("GET", "/chat/nicknames", r.listNicknames),

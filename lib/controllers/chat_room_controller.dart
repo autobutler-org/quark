@@ -113,6 +113,12 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     Future<List<ChatRoomMember>> Function(int channelId)? fetchMembers,
     ChatRoomJoin? joinRoom,
     Future<void> Function(int channelId, Uint8List joinId)? leaveRoom,
+    Future<void> Function(
+      int channelId, {
+      required int userId,
+      required Uint8List joinId,
+    })?
+    removeFromRoom,
     Future<ChatMessage> Function(
       int channelId,
       int keyVersion,
@@ -143,6 +149,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
        _fetchMembers = fetchMembers ?? ChatRoomService.fetchMembers,
        _joinRoom = joinRoom ?? ChatRoomService.join,
        _leaveRoom = leaveRoom ?? ChatRoomService.leave,
+       _removeFromRoom = removeFromRoom ?? ChatRoomService.remove,
        _postMessage = postMessage ?? ChatMessagesService.postMessage,
        _listMembers = listMembers ?? ChatChannelsService.listMembers,
        _nicknames =
@@ -201,6 +208,12 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   final Future<List<ChatRoomMember>> Function(int channelId) _fetchMembers;
   final ChatRoomJoin _joinRoom;
   final Future<void> Function(int channelId, Uint8List joinId) _leaveRoom;
+  final Future<void> Function(
+    int channelId, {
+    required int userId,
+    required Uint8List joinId,
+  })
+  _removeFromRoom;
   final Future<ChatMessage> Function(
     int channelId,
     int keyVersion,
@@ -367,6 +380,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         ChatRoomPersonItem(
           id: '$id',
           name: nameOf(id),
+          isYou: id == _userId(),
           isTalking: heard[id]?.isTalking ?? false,
           unplayableReason: heard[id]?.isUnheard ?? false
               ? Errors.voiceRoomUnheard
@@ -492,6 +506,18 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     _end(stay);
     await _tellLeft(stay.channelId, stay.joinId);
   }
+
+  /// [userId]'s stay in [channelId]'s room right now, for [remove], or null
+  /// when they aren't in it.
+  Future<ChatRoomMember?> stayOf(int channelId, int userId) async =>
+      (await _fetchMembers(
+        channelId,
+      )).where((m) => m.userId == userId).firstOrNull;
+
+  /// Takes [member] out of [channelId]'s room (#6011). Nothing happens when
+  /// that stay is over, even if they have joined again since.
+  Future<void> remove(int channelId, ChatRoomMember member) =>
+      _removeFromRoom(channelId, userId: member.userId, joinId: member.joinId);
 
   Future<void> _tellLeft(int channelId, Uint8List? joinId) async {
     if (joinId == null) return;
@@ -853,6 +879,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         if (!_isCurrent(stay)) return;
         await _enter(stay, rejoin: true);
         if (stay.phase == ChatRoomPhase.inside) return;
+      } on ChatRoomTakenOut {
+        return _end(stay, notice: Errors.voiceRoomTakenOut);
       } on ApiException catch (e) {
         if (e.statusCode == 404) {
           return _end(stay, notice: Errors.voiceRoomRemoved);
@@ -881,22 +909,23 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   }
 
   Future<void> _onRemoved(_Stay stay) async {
-    var elsewhere = false;
+    var notice = Errors.voiceRoomRemoved;
     stay
       ..phase = ChatRoomPhase.reconnecting
       ..dropMedia();
     notifyListeners();
     try {
-      elsewhere = await _isElsewhere(stay);
+      if (await _isElsewhere(stay)) {
+        notice = Errors.voiceRoomJoinedElsewhere;
+      } else {
+        // Without the right to be here this fails, and that was why.
+        await _fetchMembers(stay.channelId);
+        notice = Errors.voiceRoomTakenOut;
+      }
     } catch (e) {
       debugPrint('[chat_room_controller.dart] removed: $e');
     }
-    _end(
-      stay,
-      notice: elsewhere
-          ? Errors.voiceRoomJoinedElsewhere
-          : Errors.voiceRoomRemoved,
-    );
+    _end(stay, notice: notice);
   }
 
   /// Takes [members] as who is in [stay]'s room, and lets this device hear
@@ -1156,6 +1185,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       try {
         await _announce(stay, version, rejoin: true);
         return;
+      } on ChatRoomTakenOut {
+        return _end(stay, notice: Errors.voiceRoomTakenOut);
       } catch (e) {
         debugPrint('[chat_room_controller.dart] announce again: $e');
         await Future<void>.delayed(VoiceRoomConfig.maxRejoinWait);

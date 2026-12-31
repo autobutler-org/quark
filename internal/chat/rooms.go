@@ -57,6 +57,9 @@ var (
 	ErrRoomFull error = serverutil.NewHttpError(http.StatusConflict, "this voice room is full")
 	// ErrJoinIDTaken reports a joinId someone else in the room is using.
 	ErrJoinIDTaken error = serverutil.NewHttpError(http.StatusConflict, "someone in this room already has that joinId; make a new one")
+	// ErrTakenOut reports an app coming back by itself after someone took its
+	// account out. The answer carries TakenOutReason.
+	ErrTakenOut error = serverutil.NewHttpError(http.StatusConflict, "someone took you out of this voice room; join again to go back")
 	// ErrVoiceUnavailable reports joining while the audio server isn't
 	// installed or doesn't start. The answer carries VoiceUnavailableReason.
 	ErrVoiceUnavailable error = serverutil.NewHttpError(http.StatusConflict, "voice is unavailable on this Quark; run `quark doctor` on it to see what to install")
@@ -64,6 +67,9 @@ var (
 
 // VoiceUnavailableReason is the reason in the 409 for ErrVoiceUnavailable.
 const VoiceUnavailableReason = "voice_unavailable"
+
+// TakenOutReason is the reason in the 409 for ErrTakenOut.
+const TakenOutReason = "taken_out"
 
 // SignalPath is where an app opens its audio connection, on the Quark it
 // joined through (#5935).
@@ -120,7 +126,13 @@ type RoomTracker struct {
 	// asked is when each direct message last answered postMessage, for the
 	// last RoomMessageInterval.
 	asked map[int64]time.Time
+	// takenOut is who was taken out of which room and hasn't joined it anew,
+	// so that an app that was reconnecting doesn't undo it.
+	takenOut map[stay]bool
 }
+
+// stay is an account in a channel's room, whatever its joinId.
+type stay struct{ channelID, userID int64 }
 
 // occupant is one account in one room.
 type occupant struct {
@@ -152,6 +164,7 @@ func NewRoomTracker(params NewRoomTrackerParams) *RoomTracker {
 		audio:    params.Audio,
 		rooms:    map[int64][]*occupant{},
 		asked:    map[int64]time.Time{},
+		takenOut: map[stay]bool{},
 	}
 }
 
@@ -316,6 +329,11 @@ type joinParams struct {
 // was lost, keeps its place and its connection.
 func (t *RoomTracker) join(params joinParams) (postMessage bool, err error) {
 	t.mu.Lock()
+	who := stay{params.channelID, params.userID}
+	if params.rejoin && t.takenOut[who] {
+		t.mu.Unlock()
+		return false, ErrTakenOut
+	}
 	room := t.rooms[params.channelID]
 	others := 0
 	for _, o := range room {
@@ -332,6 +350,7 @@ func (t *RoomTracker) join(params joinParams) (postMessage bool, err error) {
 		t.mu.Unlock()
 		return false, ErrRoomFull
 	}
+	delete(t.takenOut, who)
 	now := time.Now()
 	if params.direct && len(room) == 0 && !params.rejoin {
 		maps.DeleteFunc(t.asked, func(_ int64, at time.Time) bool { return now.Sub(at) >= RoomMessageInterval })
@@ -366,6 +385,18 @@ func (t *RoomTracker) join(params joinParams) (postMessage bool, err error) {
 func (t *RoomTracker) leave(channelID, userID int64, joinID string) {
 	t.mu.Lock()
 	removed := t.remove(channelID, func(o *occupant) bool { return o.userID == userID && o.joinID == joinID })
+	t.mu.Unlock()
+	t.settle(removed)
+}
+
+// takeOut is leave, asked by someone else: the account's app may not come back
+// by itself.
+func (t *RoomTracker) takeOut(join RoomJoin) {
+	t.mu.Lock()
+	removed := t.remove(join.ChannelID, func(o *occupant) bool { return o.userID == join.UserID && o.joinID == join.JoinID })
+	if len(removed) > 0 {
+		t.takenOut[stay{join.ChannelID, join.UserID}] = true
+	}
 	t.mu.Unlock()
 	t.settle(removed)
 }
@@ -676,5 +707,27 @@ func LeaveRoom(ctx context.Context, database *db.DatabaseSqlc, tracker *RoomTrac
 		return ErrInvalidJoinID
 	}
 	tracker.leave(channelID, principal.UserID, base64.StdEncoding.EncodeToString(joinID))
+	return nil
+}
+
+// TakeOutOfRoom ends another account's join of a channel's voice room, named
+// by its joinId so that a later one is left alone. A join that already ended
+// is not an error. It needs send_messages. Anyone who doesn't read the channel
+// gets ErrChannelNotFound, admins included.
+func TakeOutOfRoom(ctx context.Context, database *db.DatabaseSqlc, tracker *RoomTracker, principal accessutil.Principal, channelID, userID int64, joinID []byte) error {
+	if database == nil {
+		return accessutil.ErrNoDatabase
+	}
+	perms, err := memberPerms(ctx, database.Queries, principal, channelID)
+	if err != nil {
+		return err
+	}
+	if !perms.Has(PermSendMessages) {
+		return ErrForbidden
+	}
+	if len(joinID) != JoinIDBytes {
+		return ErrInvalidJoinID
+	}
+	tracker.takeOut(RoomJoin{channelID, userID, base64.StdEncoding.EncodeToString(joinID)})
 	return nil
 }

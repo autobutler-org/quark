@@ -13,6 +13,9 @@ import 'quark_room_panel/room_person_row.dart';
 /// looks like a quiet one. The ring of someone talking pulses, and holds
 /// still under reduced motion.
 ///
+/// With [onRemove], everyone but the person looking has a button that takes
+/// them out of the room (#6011).
+///
 /// It is as tall as its rows and does not scroll by itself, so it goes in a
 /// `QuarkSheet` or another scroll view. [error] takes the place of the
 /// people, and [isLoading] shows a `QuarkLoader` until there are some.
@@ -21,12 +24,13 @@ import 'quark_room_panel/room_person_row.dart';
 /// Key prefixes: `room_panel` on the panel, `room_panel_person_<id>` on each
 /// row, `room_panel_talking_<id>` on the word "Talking",
 /// `room_panel_unplayable_<id>` on the reason a voice cannot be played,
+/// `room_panel_remove_<id>` on the button that takes them out,
 /// `room_ring_<id>` on a ring, `room_panel_loading`, `room_panel_error` and
 /// `room_panel_empty` on what stands in for the rows, and
 /// `room_panel_no_phone` on the line at the foot.
 ///
 /// ```dart
-/// QuarkRoomPanel(people: controller.people);
+/// QuarkRoomPanel(people: controller.people, onRemove: controller.remove);
 /// ```
 class QuarkRoomPanel extends StatelessWidget {
   /// Creates the panel for [people].
@@ -35,6 +39,7 @@ class QuarkRoomPanel extends StatelessWidget {
     this.isLoading = false,
     this.error,
     this.avatarBuilder,
+    this.onRemove,
     super.key,
   });
 
@@ -52,6 +57,10 @@ class QuarkRoomPanel extends StatelessWidget {
   final Widget Function(BuildContext context, String id, double size)?
   avatarBuilder;
 
+  /// Asks to take the person with this id out of the room. Null when the person
+  /// looking may not, and then nobody has the button.
+  final ValueChanged<String>? onRemove;
+
   /// What the panel says with nobody in the room.
   static const String emptyText = 'Nobody is in voice right now.';
 
@@ -63,6 +72,7 @@ class QuarkRoomPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final error = this.error;
+    final onRemove = this.onRemove;
     final Widget? standIn = error != null
         ? Text(
             error,
@@ -88,7 +98,13 @@ class QuarkRoomPanel extends StatelessWidget {
             Padding(padding: EdgeInsets.all(tokens.spacingMd), child: standIn)
           else
             for (final person in people)
-              RoomPersonRow(person: person, avatarBuilder: avatarBuilder),
+              RoomPersonRow(
+                person: person,
+                avatarBuilder: avatarBuilder,
+                onRemove: onRemove == null || person.isYou
+                    ? null
+                    : () => onRemove(person.id),
+              ),
           Padding(
             padding: EdgeInsets.all(tokens.spacingMd),
             child: Text(
