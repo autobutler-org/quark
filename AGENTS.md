@@ -53,6 +53,11 @@ datalinks/                    symlinks to system directories, an in-repo view of
 
 ## Working in this repository
 
+### Models (always)
+
+Do not use Claude Opus 5.6 (`claude-opus-5-6`) for work in this repository: not for a session, a subagent, a
+delegated task, or a factory item. Pick another model.
+
 ### Use Makefile targets (always)
 
 Use the existing targets to build, run, test, and check the codebase rather than crafting your own shell
