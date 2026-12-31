@@ -39,6 +39,9 @@ abstract final class VoiceRoomConfig {
   /// See [minRejoinWait].
   static const maxRejoinWait = Duration(seconds: 5);
 
+  /// How long after a failed read of who is in a room it is read again.
+  static const readAgainAfter = Duration(seconds: 10);
+
   /// How long one `joinId` is used. An announcement is refused after 24
   /// hours, so the app starts a new one well before.
   static const renewAfter = Duration(hours: 12);

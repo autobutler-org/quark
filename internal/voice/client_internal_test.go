@@ -118,6 +118,12 @@ type app struct {
 // connect joins the signaling connection and answers what it asks.
 func connect(t *testing.T, base, token string, cookie *http.Cookie, extra url.Values) *app {
 	t.Helper()
+	return connectOver(t, nil, base, token, cookie, extra)
+}
+
+// connectOver is connect with the sound going over a line of the test's own.
+func connectOver(t *testing.T, over *line, base, token string, cookie *http.Cookie, extra url.Values) *app {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	conn, resp, err := dial(ctx, base, token, cookie, extra)
 	if err != nil {
@@ -138,6 +144,10 @@ func connect(t *testing.T, base, token string, cookie *http.Cookie, extra url.Va
 	engine.SetIncludeLoopbackCandidate(true)
 	engine.SetIPFilter(net.IP.IsLoopback)
 	engine.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	if over != nil {
+		// cspell:ignore ICEUDP
+		engine.SetICEUDPMux(webrtc.NewICEUDPMux(nil, over))
+	}
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(engine), webrtc.WithMediaEngine(opusOnly(t)))
 	for target := range c.peer {
 		peer, err := api.NewPeerConnection(webrtc.Configuration{})

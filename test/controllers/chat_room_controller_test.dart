@@ -235,6 +235,10 @@ class _World {
   ];
   Object? joinFails;
   Object? roomsFail;
+  Object? membersFail;
+
+  /// Holds back who is in a room, as read when asked, until it completes.
+  Completer<void>? membersWait;
 
   /// The Quark says it has no voice rooms (#5970).
   bool roomsOff = false;
@@ -272,7 +276,10 @@ class _World {
     },
     fetchMembers: (channelId) async {
       requests++;
-      return rooms[channelId] ?? const [];
+      final members = [...?rooms[channelId]];
+      await membersWait?.future;
+      if (membersFail case final e?) throw e;
+      return members;
     },
     joinRoom:
         (
@@ -298,7 +305,7 @@ class _World {
             ),
           );
           return ChatRoomEntry(
-            members: rooms[channelId]!,
+            members: [...rooms[channelId]!],
             canTalk: canTalk,
             url: '/api/v1/chat/rooms/signal/',
             token: 'room-token',
@@ -600,6 +607,74 @@ void main() {
     world.rooms[_garage] = [];
     world.announce(_garage);
     expect(world.controller.rooms, isEmpty);
+  });
+
+  testWidgets('a list that couldn\'t be read is read again', (tester) async {
+    final world = await start(tester);
+    world.arrive(_ada);
+    world.announce(_kitchen);
+    expect(world.controller.peopleIn(_kitchen), [_ada]);
+
+    // The Quark restarts, which empties its rooms, and isn't up yet.
+    world.rooms.clear();
+    world.roomsFail = const ApiException(503, 'fetch voice rooms');
+    world.reconnects.add(null);
+    await tester.pump();
+    await tester.pump(VoiceRoomConfig.readAgainAfter);
+    expect(world.controller.peopleIn(_kitchen), [_ada], reason: 'still down');
+
+    world.roomsFail = null;
+    await tester.pump(VoiceRoomConfig.readAgainAfter);
+    expect(world.controller.rooms, isEmpty);
+
+    final requests = world.requests;
+    await tester.pump(VoiceRoomConfig.readAgainAfter * 3);
+    expect(world.requests, requests, reason: 'read, so not asked again');
+  });
+
+  testWidgets('a Quark without voice rooms isn\'t asked again', (tester) async {
+    final world = _World(crypto)
+      ..roomsFail = const ApiException(404, 'fetch voice rooms');
+    addTearDown(world.controller.dispose);
+    world.controller.start(
+      events: world.events.stream,
+      reconnects: world.reconnects.stream,
+    );
+    await tester.pump(VoiceRoomConfig.readAgainAfter * 3);
+    expect(world.requests, 1);
+  });
+
+  testWidgets('who is in your room is read again after a failed read, and an '
+      'answer that comes late is dropped', (tester) async {
+    final world = await inside(tester);
+    Iterable<int> people() => world.controller.people.map((p) => p.userId);
+    world.arrive(_ada);
+    world.announce(_kitchen);
+    await tester.pumpAndSettle();
+    expect(people(), [_me, _ada]);
+
+    world.rooms[_kitchen]!.removeWhere((m) => m.userId == _ada);
+    world.membersFail = const ApiException(503, 'fetch voice room');
+    world.announce(_kitchen);
+    await tester.pump();
+    expect(people(), [_me, _ada]);
+    world.membersFail = null;
+    await tester.pump(VoiceRoomConfig.readAgainAfter);
+    await tester.pump();
+    expect(people(), [_me]);
+
+    // Bob comes, and goes before the app has heard that he was there.
+    final late = world.membersWait = Completer();
+    world.arrive(_bob);
+    world.announce(_kitchen);
+    world.membersWait = null;
+    world.rooms[_kitchen]!.removeWhere((m) => m.userId == _bob);
+    world.announce(_kitchen);
+    await tester.pump();
+    late.complete();
+    await tester.pump();
+    expect(people(), [_me]);
+    await world.controller.leave();
   });
 
   group('joining', () {

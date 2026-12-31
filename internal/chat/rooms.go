@@ -240,7 +240,7 @@ func (t *RoomTracker) Watch(ctx context.Context) (run func()) {
 				return
 			case <-retry:
 				retry = nil
-				check(t.occupied())
+				check(t.Occupied())
 			case evt, ok := <-events:
 				if !ok {
 					return
@@ -251,7 +251,7 @@ func (t *RoomTracker) Watch(ctx context.Context) (run func()) {
 						check([]int64{changed.ChannelID})
 					}
 				case eventbus.EventAccessChanged, eventbus.EventAccountChanged, eventbus.EventResync:
-					check(t.occupied())
+					check(t.Occupied())
 				}
 			}
 		}
@@ -462,8 +462,8 @@ func (t *RoomTracker) publish(channelID int64) {
 	}})
 }
 
-// occupied lists the channels with someone in their room, in id order.
-func (t *RoomTracker) occupied() []int64 {
+// Occupied lists the channels with someone in their room, in id order.
+func (t *RoomTracker) Occupied() []int64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return slices.Sorted(maps.Keys(t.rooms))

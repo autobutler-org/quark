@@ -129,6 +129,10 @@ readers. Joins share the per-account chat limiter.
 - **Who is in the room follows the audio connection, not the events socket.** Someone whose connection drops stays
   listed for 30 seconds while the app reconnects, so a phone moving from Wi-Fi to mobile data does not leave and
   rejoin in front of everyone.
+- **The list is checked against LiveKit's.** Every 15 seconds while someone is in a room, the Quark compares who it
+  counts as connected with who LiveKit has. LiveKit's events alone are not enough: one can be lost, and for someone who
+  leaves the moment they connect it can send `participant_joined` after the event for their end. Someone LiveKit no
+  longer has gets the same 30 seconds.
 - **Losing access ends it.** When an account loses `read_messages`, is turned off or is deleted, the Quark closes its
   connection at once. Losing `send_messages` stops its audio from being forwarded and leaves it listening. The watcher
   that already reacts to `access_changed`, `account_changed` and `chat_channel_changed` for keys is the place for it.
