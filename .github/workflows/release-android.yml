@@ -11,7 +11,7 @@ on:
         required: false
         type: string
       track:
-        description: "Play track to release on."
+        description: "Play track or tracks to release on. alpha is closed testing, beta is open testing."
         required: false
         type: choice
         default: internal
@@ -19,6 +19,7 @@ on:
           - internal
           - alpha
           - beta
+          - internal,alpha,beta
           - production
       upload:
         description: "Publish to Google Play. Uncheck to build and verify only."
@@ -173,19 +174,65 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # A release without notes is better than no release, so a failure here only leaves
+      # the file empty, which publishes without them.
+      - name: Write the release notes for Google Play
+        if: ${{ inputs.upload && inputs.release_tag != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: ./scripts/store-release-notes.bash --tag "${RELEASE_TAG}" --max-chars 500 > build/play-release-notes.txt
+
       # Runs after both artifacts are uploaded, so a Play failure still leaves the AAB
       # downloadable from the run and a retry needs no rebuild.
       - name: Publish to Google Play
         if: ${{ inputs.upload }}
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-        run: make publish/frontend/android ANDROID_TRACK="${{ inputs.track || 'internal' }}"
+          PLAY_TRACK: ${{ inputs.track || 'internal' }}
+          PLAY_NOTES: ${{ inputs.release_tag != '' && 'build/play-release-notes.txt' || '' }}
+        run: make publish/frontend/android ANDROID_TRACK="${PLAY_TRACK}" ANDROID_RELEASE_NOTES="${PLAY_NOTES}"
 
       - name: Clean up signing material
         if: always()
         run: |
           rm -f android/key.properties
           rm -f android/quark-release.jks
+
+  # Sends a tagged release on to the tracks Google reviews: closed testing (alpha) and open
+  # testing (beta). The repository variable PLAY_TESTING_TRACKS names them, for example
+  # "alpha,beta"; while it is unset, tags go to the internal track only. A release is
+  # skipped while Google is still reviewing an earlier one. Its own job, so a track that
+  # is not ready cannot hold up the internal release or the APK below.
+  publish-testing-tracks:
+    needs: release-android
+    if: ${{ inputs.upload && inputs.release_tag != '' && vars.PLAY_TESTING_TRACKS != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Write the release notes for Google Play
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: ./scripts/store-release-notes.bash --tag "${RELEASE_TAG}" --max-chars 500 > play-release-notes.txt
+
+      - name: Publish to the testing tracks
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_TRACKS: ${{ vars.PLAY_TESTING_TRACKS }}
+          RESOLVED_VERSION_CODE: ${{ needs.release-android.outputs.version_code }}
+        run: |
+          make publish/frontend/android \
+            ANDROID_TRACK="${PLAY_TRACKS}" \
+            ANDROID_PUBLISH_VERSION_CODE="${RESOLVED_VERSION_CODE}" \
+            ANDROID_RELEASE_NOTES=play-release-notes.txt
 
   # Pulls Play's generated universal APK (signed with Google's app signing key, not
   # the upload key above), verifies its deployment certificate fingerprint, and

@@ -902,6 +902,13 @@ publish/frontend/ios: ## Upload the iOS IPA to App Store Connect
 	echo "Uploaded $$ipa to App Store Connect."
 	echo "Next: the build appears under TestFlight after processing (usually 5-30 minutes)."
 
+.PHONY: publish/frontend/ios/notes
+publish/frontend/ios/notes: check/build-name ## Set an uploaded build's TestFlight notes (IOS_BUILD_NUMBER=N IOS_RELEASE_NOTES=path)
+	scripts/ios-testflight-notes.bash \
+		--version "$(BUILD_NAME)" \
+		--build-number "$(IOS_BUILD_NUMBER)" \
+		--notes-file "$(IOS_RELEASE_NOTES)"
+
 
 # Google Play distribution. Android's versionCode is a monotonic int32: Play rejects any
 # upload whose code is not strictly above the highest it has already accepted, and never
@@ -1126,11 +1133,13 @@ check/frontend/android/apk: ## Verify an APK is a real release build (ANDROID_AP
 	echo "OK: $$apk is a release build."
 
 .PHONY: publish/frontend/android
-publish/frontend/android: ## Upload the Android AAB to Google Play (ANDROID_TRACK=internal)
+publish/frontend/android: ## Release on Google Play (ANDROID_TRACK=internal,alpha,beta; ANDROID_PUBLISH_VERSION_CODE=N for a version Play already has)
 	echo "==> publish/frontend/android"
 	scripts/android-publish.bash \
 		--track "$(ANDROID_TRACK)" \
 		$(if $(ANDROID_AAB),--aab "$(ANDROID_AAB)",) \
+		$(if $(ANDROID_PUBLISH_VERSION_CODE),--version-code "$(ANDROID_PUBLISH_VERSION_CODE)",) \
+		$(if $(ANDROID_RELEASE_NOTES),--notes-file "$(ANDROID_RELEASE_NOTES)",) \
 		$(if $(ANDROID_PUBLISH_DRY_RUN),--dry-run,)
 
 .PHONY: download/frontend/android/play-apk
@@ -1963,6 +1972,10 @@ check/frontend/android/foss: ## Check Android build has no Firebase or Google Pl
 .PHONY: test/frontend/android/distribution
 test/frontend/android/distribution: ## Test the Android publish, Play APK download, and release asset scripts (needs a JDK)
 	./scripts/test-android-distribution.bash
+
+.PHONY: test/frontend/store-notes
+test/frontend/store-notes: ## Test the store release notes and the App Store Connect scripts against a mock API
+	./scripts/test-store-notes.bash
 
 .PHONY: test/unit/frontend/packages
 test/unit/frontend/packages: $(FRONTEND_PACKAGE_TESTS) ## Run unit tests for every package under packages/

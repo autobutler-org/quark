@@ -215,6 +215,7 @@ jobs:
     uses: ./.github/workflows/release-ios.yml
     with:
       upload: true
+      release_tag: ${{ github.ref_name }}
     secrets: inherit
 
   release-macos:

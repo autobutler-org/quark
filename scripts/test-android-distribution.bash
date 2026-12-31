@@ -7,7 +7,7 @@
 #
 # Uses a local Python mock Play Developer API + OAuth2 token server and real
 # keytool/jarsigner-signed ZIP fixtures, so nothing touches the network.
-# cspell:words digestalg genrsa gson jarsigner noprompt rawfile rfile sigalg testpass urllib urlparse urlsafe wfile writestr
+# cspell:words digestalg genrsa gson jarsigner noprompt rawfile removeprefix rfile sigalg testpass urllib urlparse urlsafe wfile writestr
 
 set -euo pipefail
 
@@ -89,20 +89,27 @@ jarsigner -keystore "${WORK_DIR}/wrong.jks" -storepass testpass -keypass testpas
 
 # 3. Start local mock OAuth2 + Play Developer API v3 HTTP server.
 PORT_FILE="${WORK_DIR}/server.port"
-python3 - "${PORT_FILE}" "${WORK_DIR}/good.apk" "${WORK_DIR}/wrong.apk" "${WORK_DIR}/unsigned.apk" "${GOOD_FP}" <<'PY' &
+python3 - "${PORT_FILE}" "${WORK_DIR}/good.apk" "${WORK_DIR}/wrong.apk" "${WORK_DIR}/unsigned.apk" "${GOOD_FP}" "${WORK_DIR}" <<'PY' &
 import base64
 import http.server
 import json
+import os
 import sys
 import urllib.parse
 
-port_file, good_apk, wrong_apk, unsigned_apk, good_fp = sys.argv[1:6]
+port_file, good_apk, wrong_apk, unsigned_apk, good_fp, work_dir = sys.argv[1:7]
+EDIT = "/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1"
 
 state = {"poll_attempts_3600": 0}
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
+
+    # Every call that changes an edit, for the publish tests to read back.
+    def _record(self, body=b""):
+        with open(os.path.join(work_dir, "requests.log"), "a", encoding="utf-8") as f:
+            f.write(f"{self.command} {self.path} {body.decode('utf-8', 'replace')}\n")
 
     def _send_json(self, code, payload):
         body = json.dumps(payload).encode("utf-8")
@@ -158,7 +165,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"id": "edit-1"})
             return
         if parsed.path == "/upload/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1/bundles":
+            self._record()
             self._send_json(200, {"versionCode": 3600})
+            return
+        if parsed.path == f"{EDIT}:commit":
+            self._record()
+            # The error Google documents for edits.commit while a release is in review.
+            if "ERROR_IF_IN_REVIEW" in parsed.query and os.path.exists(os.path.join(work_dir, "in-review")):
+                self._send_json(400, {"error": {
+                    "code": 400,
+                    "message": "You already have changes in review.",
+                    "status": "FAILED_PRECONDITION",
+                    "details": [{"reason": "CHANGES_ALREADY_IN_REVIEW"}],
+                }})
+                return
+            self._send_json(200, {"id": "edit-1"})
             return
 
         self._send_json(404, {"error": {"message": f"unexpected POST path: {self.path}"}})
@@ -167,11 +188,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer mock-play-token":
             self._send_json(401, {"error": {"message": "missing or invalid token"}})
             return
-        length = int(self.headers.get("Content-Length", "0"))
-        if length > 0:
-            self.rfile.read(length)
-        if self.path == "/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1/tracks/internal":
-            self._send_json(200, {"track": "internal"})
+        self._record(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+        track = self.path.removeprefix(f"{EDIT}/tracks/")
+        if track in ("internal", "alpha", "beta"):
+            self._send_json(200, {"track": track})
             return
         self._send_json(404, {"error": {"message": f"unexpected PUT path: {self.path}"}})
 
@@ -179,7 +199,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer mock-play-token":
             self._send_json(401, {"error": {"message": "missing or invalid token"}})
             return
-        if self.path == "/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1":
+        if self.path == EDIT:
+            self._record()
             self.send_response(204)
             self.end_headers()
             return
@@ -272,7 +293,7 @@ if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
        --aab "${WORK_DIR}/sample.aab" \
        --track internal \
        --dry-run >/dev/null 2>"${WORK_DIR}/t0.err"; then
-    if grep -q "Dry run: versionCode 3600 uploaded and staged on 'internal'" "${WORK_DIR}/t0.err"; then
+    if grep -q "Dry run: versionCode 3600 staged on 'internal'" "${WORK_DIR}/t0.err"; then
         pass "android-publish dry-run authenticates and stages via shared auth helper"
     else
         fail "android-publish dry-run" "unexpected stderr: $(cat "${WORK_DIR}/t0.err")"
@@ -280,6 +301,89 @@ if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
 else
     fail "android-publish dry-run" "$(cat "${WORK_DIR}/t0.err")"
 fi
+
+# publish WANT_EXIT WANT_TEXT WANT_REQUESTS LABEL ARGS...
+# Runs android-publish.bash and compares the calls that changed the edit, one per line,
+# without the paths' common prefix.
+publish() {
+    local want_exit="$1" want_text="$2" want_requests="$3" label="$4" out code=0 requests
+    shift 4
+    : > "${WORK_DIR}/requests.log"
+    out="$(GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+        GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+        GOOGLE_PLAY_API_BASE="${API_BASE}" \
+        GOOGLE_PLAY_UPLOAD_API_BASE="${UPLOAD_API_BASE}" \
+        "${PUBLISH_SCRIPT}" "$@" 2>&1)" || code=$?
+    requests="$(sed -E 's# /[^ ]*/edits/edit-1# #; s# +$##' "${WORK_DIR}/requests.log")"
+    if [[ "${code}" -eq "${want_exit}" && "${out}" == *"${want_text}"* && "${requests}" == "${want_requests}" ]]; then
+        pass "${label}"
+    else
+        fail "${label}" "wanted exit ${want_exit}, '${want_text}' and these calls:
+${want_requests}
+got exit ${code}, '${out}' and:
+${requests}"
+    fi
+}
+release() {
+    printf 'PUT /tracks/%s {"track":"%s","releases":[{"versionCodes":["3600"],"status":"completed"%s}]}' "$1" "$1" "${2:-}"
+}
+REVIEWED_COMMIT='POST :commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW'
+
+publish 0 "Published versionCode 3600 to 'internal'" "POST /bundles?uploadType=media
+$(release internal)
+POST :commit" "internal alone uploads and commits as before" \
+    --aab "${WORK_DIR}/sample.aab" --track internal
+
+publish 0 "Published versionCode 3600 to 'internal,alpha,beta'" "POST /bundles?uploadType=media
+$(release internal)
+$(release alpha)
+$(release beta)
+${REVIEWED_COMMIT}" "several tracks share one upload and one commit" \
+    --aab "${WORK_DIR}/sample.aab" --track "internal, alpha,beta"
+
+printf -- '- Voice rooms work\n- "Quotes" too\n' > "${WORK_DIR}/notes.txt"
+NOTES_JSON=',"releaseNotes":[{"language":"en-US","text":"- Voice rooms work\n- \"Quotes\" too"}]'
+publish 0 "Published versionCode 3600 to 'alpha,beta'" "$(release alpha "${NOTES_JSON}")
+$(release beta "${NOTES_JSON}")
+${REVIEWED_COMMIT}" "an uploaded version is promoted with its notes and no upload" \
+    --version-code 3600 --track alpha,beta --notes-file "${WORK_DIR}/notes.txt"
+
+: > "${WORK_DIR}/empty.txt"
+publish 0 "Published versionCode 3600" "$(release alpha)
+${REVIEWED_COMMIT}" "an empty notes file publishes without notes" \
+    --version-code 3600 --track alpha --notes-file "${WORK_DIR}/empty.txt"
+
+touch "${WORK_DIR}/in-review"
+publish 0 "Skipped" "$(release alpha)
+${REVIEWED_COMMIT}
+DELETE" "a promotion during a review is skipped and abandoned" \
+    --version-code 3600 --track alpha
+
+publish 1 "Nothing was published" "POST /bundles?uploadType=media
+$(release internal)
+$(release alpha)
+${REVIEWED_COMMIT}
+DELETE" "a fresh upload during a review fails" \
+    --aab "${WORK_DIR}/sample.aab" --track internal,alpha
+
+publish 0 "Published versionCode 3600 to 'internal'" "POST /bundles?uploadType=media
+$(release internal)
+POST :commit" "internal alone still publishes during a review" \
+    --aab "${WORK_DIR}/sample.aab" --track internal
+rm "${WORK_DIR}/in-review"
+
+# 501 characters, more bytes than that, and one character over Play's limit.
+printf 'é%.0s' $(seq 501) > "${WORK_DIR}/long.txt"
+publish 1 "501 characters" "" "notes over 500 characters are refused" \
+    --version-code 3600 --track alpha --notes-file "${WORK_DIR}/long.txt"
+printf 'é%.0s' $(seq 500) > "${WORK_DIR}/fits.txt"
+publish 0 "Published versionCode 3600" "$(release alpha ",\"releaseNotes\":[{\"language\":\"en-US\",\"text\":\"$(cat "${WORK_DIR}/fits.txt")\"}]")
+${REVIEWED_COMMIT}" "500 characters fit however many bytes they are" \
+    --version-code 3600 --track alpha --notes-file "${WORK_DIR}/fits.txt"
+publish 1 "unknown track 'gamma'" "" "an unknown track in the list is refused" \
+    --version-code 3600 --track alpha,gamma
+publish 1 "not a versionCode" "" "a version is refused where a versionCode belongs" \
+    --version-code 0.36.0 --track alpha
 
 # Test 1: Poll until ready (404 -> empty list -> ready), download, verify cert, write the checksums.
 OUT1="${WORK_DIR}/out1"

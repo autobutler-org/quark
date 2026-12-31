@@ -130,6 +130,9 @@ jobs:
       - name: Android distribution script and workflow tests
         run: |
           make test/frontend/android/distribution
+      - name: Store release notes script tests
+        run: |
+          make test/frontend/store-notes
       - name: macOS distribution script tests
         run: |
           make test/frontend/macos/distribution
