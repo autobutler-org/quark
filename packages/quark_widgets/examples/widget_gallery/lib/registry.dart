@@ -10030,17 +10030,31 @@ final List<GalleryEntry> registry = [
   GalleryEntry(
     name: 'QuarkRoomPanel',
     group: 'Chat',
-    build: (context, log) => const Wrap(
+    build: (context, log) => Wrap(
       spacing: 24,
       runSpacing: 24,
       children: [
-        SizedBox(width: 320, child: QuarkRoomPanel(people: galleryRoomPeople)),
-        SizedBox(width: 320, child: QuarkRoomPanel(people: [])),
+        const SizedBox(
+          width: 320,
+          child: QuarkRoomPanel(people: galleryRoomPeople),
+        ),
+        // For someone who may take the others out.
         SizedBox(
+          width: 320,
+          child: QuarkRoomPanel(
+            people: const [
+              ...galleryRoomPeople,
+              ChatRoomPersonItem(id: 'you', name: 'You', isYou: true),
+            ],
+            onRemove: (id) => log('QuarkRoomPanel.onRemove($id)'),
+          ),
+        ),
+        const SizedBox(width: 320, child: QuarkRoomPanel(people: [])),
+        const SizedBox(
           width: 320,
           child: QuarkRoomPanel(people: [], isLoading: true),
         ),
-        SizedBox(
+        const SizedBox(
           width: 320,
           child: QuarkRoomPanel(
             people: [],

@@ -2198,6 +2198,9 @@ class _ChatPageState extends State<ChatPage>
                                         context,
                                         rooms: _rooms,
                                         channelId: channel.id,
+                                        canRemove: channel.permissions.contains(
+                                          ChatPermission.sendMessages,
+                                        ),
                                       ),
                                     ),
                                     name: channel.isDirect

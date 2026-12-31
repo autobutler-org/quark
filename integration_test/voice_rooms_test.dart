@@ -114,5 +114,7 @@ Future<void> _everyoneHearsEveryone(
   await me.hears(others);
   me.expectNoDrop();
   await me.everyoneAt('end');
+  // Everyone is taken out (#6011), and is told that rather than of a drop.
+  await me.isTakenOut();
   await me.leave();
 }

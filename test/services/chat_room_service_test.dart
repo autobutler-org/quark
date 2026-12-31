@@ -70,6 +70,32 @@ void main() {
     expect(jsonDecode(requests.single.body), {'joinId': base64Encode(joinId)});
   });
 
+  test('remove names the account and its stay', () async {
+    answer(204);
+    await ChatRoomService.remove(7, userId: 3, joinId: joinId);
+    expect(
+      requests.single.url.path,
+      '$apiBasePath/chat/channels/7/room/remove',
+    );
+    expect(jsonDecode(requests.single.body), {
+      'userId': 3,
+      'joinId': base64Encode(joinId),
+    });
+  });
+
+  test('a rejoin after being taken out is told apart', () async {
+    answer(409, {'error': 'someone took you out', 'reason': 'taken_out'});
+    await expectLater(
+      ChatRoomService.join(
+        7,
+        joinId: joinId,
+        announcement: joinId,
+        rejoin: true,
+      ),
+      throwsA(isA<ChatRoomTakenOut>()),
+    );
+  });
+
   test('a missing room keeps its status, and a refusal its words', () async {
     answer(404, {'error': 'channel not found'});
     await expectLater(

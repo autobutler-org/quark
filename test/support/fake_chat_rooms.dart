@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_room.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -68,6 +69,23 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
 
   @override
   Future<void> leave() async => calls.add('leave');
+
+  /// What [remove] throws, when set.
+  Object? removeFails;
+
+  @override
+  Future<ChatRoomMember?> stayOf(int channelId, int userId) async =>
+      ChatRoomMember(
+        userId: userId,
+        joinId: Uint8List(16),
+        announcement: Uint8List(0),
+      );
+
+  @override
+  Future<void> remove(int channelId, ChatRoomMember member) async {
+    calls.add('remove $channelId ${member.userId}');
+    if (removeFails case final e?) throw e;
+  }
 
   @override
   Future<void> setMuted(bool muted) async => calls.add('muted $muted');

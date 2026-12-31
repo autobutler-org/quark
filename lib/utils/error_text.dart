@@ -1854,6 +1854,10 @@ abstract final class Errors {
   /// no longer read the channel.
   static const String voiceRoomRemoved = "You're no longer in the voice room.";
 
+  /// Someone took this account out of a voice room (#6011).
+  static const String voiceRoomTakenOut =
+      'You were taken out of the voice room.';
+
   /// Someone in a voice room whose sound isn't played, because the app can't
   /// tell it is theirs.
   static const String voiceRoomUnheard =

@@ -88,10 +88,29 @@ void main() {
     expect(find.text('Ada'), findsOneWidget);
   });
 
+  testWidgets('everyone but you can be taken out, when you may', (
+    tester,
+  ) async {
+    const people = [
+      ..._people,
+      ChatRoomPersonItem(id: 'me', name: 'Me', isYou: true),
+    ];
+    await pumpAt(tester, const QuarkRoomPanel(people: people));
+    expect(find.byType(IconButton), findsNothing);
+
+    final removed = <String>[];
+    await pumpAt(tester, QuarkRoomPanel(people: people, onRemove: removed.add));
+    expect(find.byType(IconButton), findsNWidgets(3));
+    expect(key('room_panel_remove_me'), findsNothing);
+    expect(find.byTooltip('Remove Ada from voice'), findsOneWidget);
+    await tester.tap(key('room_panel_remove_sam'));
+    expect(removed, ['sam']);
+  });
+
   testLargeText('holds together', (tester, size) async {
     await pumpInSheet(
       tester,
-      const QuarkRoomPanel(people: _people),
+      QuarkRoomPanel(people: _people, onRemove: (_) {}),
       size: size,
     );
     await expectHoldsTogether(tester, size);

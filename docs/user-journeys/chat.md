@@ -2861,3 +2861,32 @@ browser, on a computer with a built-in microphone and a USB headset.
 - The iPhone, Android and Linux apps use the system's microphone and have no button.
 - If no microphone is left at all, you are muted and told. Pressing **Muted** tries again.
 - Keys: `room_bar_microphones`, `microphone_list`, `microphone_default`, `microphone_<id>`.
+
+---
+
+### JN-CHAT-095: Take someone out of a voice room
+
+**Preconditions:** Ada and Ben are in `#family`'s voice room (JN-CHAT-088), and Ben walked away without leaving. Cal may
+talk in `#family` and isn't in the room. Dee may only read it.
+
+**Steps:**
+
+1. Cal opens who is in voice in the header, taps **Remove Ben from voice** and confirms.
+2. Ben comes back and taps **Join voice**.
+3. Ben's Wi-Fi drops. While his app says **Reconnecting**, Ada takes him out.
+4. Dee opens who is in voice.
+
+**Expected result:**
+
+- In step 1 it asks "Remove Ben from voice?" once. Then Ben's sound and microphone stop at once, whichever device he was
+  on, his app says "You were taken out of the voice room." and it doesn't rejoin by itself. Everyone's list updates.
+- Step 2 joins as usual.
+- In step 3 Ben's app stays out, and says so once it reaches the Quark again.
+- In step 4 there is no button, and the Quark refuses Dee too.
+
+**Notes:**
+
+- Nobody has the button beside their own name. In a direct message both people have it.
+- Taking out someone who has just left does nothing. Someone who left and joined again before you confirmed stays in.
+- It is not a ban. To keep someone out, change what they may do in the channel.
+- Keys: `room_panel_remove_<id>`, `remove_from_voice_confirm`, `remove_from_voice_cancel`.

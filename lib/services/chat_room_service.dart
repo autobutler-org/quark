@@ -8,6 +8,13 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
+/// Someone took this account out of the room (#6011), so the app may not join
+/// it again by itself.
+class ChatRoomTakenOut implements Exception {
+  /// The Quark refused a rejoin.
+  const ChatRoomTakenOut();
+}
+
 /// The voice room routes (#5934): who is in which room, joining one and
 /// leaving it. The sound itself goes through `ChatRoomMedia`.
 ///
@@ -48,7 +55,8 @@ class ChatRoomService with AuthenticatedService {
 
   /// Joins [channelId]'s room as [joinId]. [rejoin] says this account was
   /// just in it. Joining again under the same [joinId] keeps the connection
-  /// and replaces the [announcement].
+  /// and replaces the [announcement]. With [rejoin], throws [ChatRoomTakenOut]
+  /// when someone took this account out since it joined.
   ///
   /// api: POST /api/v1/chat/channels/{id}/room/join
   static Future<ChatRoomEntry> join(
@@ -66,6 +74,10 @@ class ChatRoomService with AuthenticatedService {
         'rejoin': rejoin,
       }),
     );
+    if (response.statusCode == 409 &&
+        _json(response)['reason'] == 'taken_out') {
+      throw const ChatRoomTakenOut();
+    }
     _check(response, 'join voice room $channelId');
     return ChatRoomEntry.fromJson(_json(response));
   }
@@ -81,6 +93,23 @@ class ChatRoomService with AuthenticatedService {
       body: jsonEncode({'joinId': base64Encode(joinId)}),
     );
     _check(response, 'leave voice room $channelId');
+  }
+
+  /// Takes [userId] out of [channelId]'s room, where they are as [joinId]
+  /// (#6011). A stay that already ended changes nothing.
+  ///
+  /// api: POST /api/v1/chat/channels/{id}/room/remove
+  static Future<void> remove(
+    int channelId, {
+    required int userId,
+    required Uint8List joinId,
+  }) async {
+    final response = await instance.authenticatedPost(
+      _uri(channelId, '/remove'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'userId': userId, 'joinId': base64Encode(joinId)}),
+    );
+    _check(response, 'take someone out of voice room $channelId');
   }
 
   static void _check(http.Response response, String context) {

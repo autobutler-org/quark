@@ -122,6 +122,7 @@ All routes need the `chat` app and a signed-in account. Somebody who cannot read
 | `GET /api/v1/chat/channels/:id/room` | One room: who is in it, each with their `joinId` and announcement. |
 | `POST /api/v1/chat/channels/:id/room/join` | Join with a sealed announcement. Answers with the room, whether the caller may talk, whether to post the direct message, and what the app needs to reach the SFU. 409 when the room is full. |
 | `POST /api/v1/chat/channels/:id/room/leave` | Leave, naming the `joinId`. Leaving a room you are not in is not an error. |
+| `POST /api/v1/chat/channels/:id/room/remove` | Take someone else out, naming their account and `joinId` ([#6011](https://github.com/autobutler-org/quark/issues/6011)). Needs `send_messages`. |
 
 One event, `chat_room_changed`, carries the channel and the account ids now in its room, and goes to the channel's
 readers. Joins share the per-account chat limiter.
@@ -136,6 +137,8 @@ readers. Joins share the per-account chat limiter.
 - **Losing access ends it.** When an account loses `read_messages`, is turned off or is deleted, the Quark closes its
   connection at once. Losing `send_messages` stops its audio from being forwarded and leaves it listening. The watcher
   that already reacts to `access_changed`, `account_changed` and `chat_channel_changed` for keys is the place for it.
+- **Taking someone out is not a ban.** Anyone who may talk in the channel can do it, in the room or not. They can join
+  again at once, but an app that was reconnecting is refused until they do, or it would undo the removal.
 - **A Quark restart empties every room.** The apps notice the lost connection and rejoin on their own, each after a
   short random wait, for up to two minutes. People hear a gap.
 - **No key yet.** A member still waiting for a key grant cannot join. The button shows the same waiting text as the

@@ -87,6 +87,7 @@ class VoiceRoomClient {
 
   /// How often the connection dropped.
   int _drops = 0;
+  bool _removed = false;
   Set<String> _talking = {};
   Set<String> _unreadable = {};
 
@@ -101,8 +102,11 @@ class VoiceRoomClient {
 
   void _onEvent(ChatRoomMediaEvent event) {
     switch (event) {
-      case ChatRoomMediaDropped() || ChatRoomMediaRemoved():
+      case ChatRoomMediaDropped():
         _drops++;
+      case ChatRoomMediaRemoved():
+        _drops++;
+        _removed = true;
       case ChatRoomMediaHeard(:final talking, :final unreadable):
         _talking = talking;
         _unreadable = unreadable;
@@ -111,6 +115,13 @@ class VoiceRoomClient {
   }
 
   void expectNoDrop() => expect(_drops, 0, reason: '$name was dropped');
+
+  /// Has someone else take this client out, and waits until it is told so.
+  Future<void> isTakenOut() async {
+    await _tell('remove', {'as': name, 'joinId': _joinId});
+    await until(() => _drops > 0, what: () => '$name to be taken out');
+    expect(_removed, isTrue, reason: '$name took it for a lost connection');
+  }
 
   static ChatRoomKeyRing _keysOf(String identity) => {
     _keyIndex: Uint8List.fromList(

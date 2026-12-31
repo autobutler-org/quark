@@ -9572,7 +9572,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Join a chat channel\'s voice room',
-    description: 'Puts the caller in the channel\'s or direct message\'s voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller\'s app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room\'s audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, when GET /chat/rooms says rooms are not available, when the room is full, and when someone else in it has that joinId; and with reason voice_unavailable when the audio server isn\'t installed or doesn\'t start. Publishes chat_room_changed.',
+    description: 'Puts the caller in the channel\'s or direct message\'s voice room (#5934). joinId is 16 random bytes, new for each join, and announcement is sealed by the caller\'s app, at most 2 KiB. An account is in one room at a time: joining another, or from another device, removes it from the first. A join whose audio does not connect within 30 seconds is dropped. canTalk is whether the caller holds send_messages; without it they only listen. postMessage asks the app to post the message saying the caller is in voice: true only in a direct message whose room was empty, when rejoin is not set, and at most once in five minutes. url and token connect the app to the room\'s audio with a LiveKit client: url is a path on this Quark, and token opens this one room for this one join, for a minute, to listen and, when canTalk is true, to publish a microphone. The first join starts the audio server, so it takes a few seconds. Needs read_messages; anyone else gets 404, delegated managers and admins included. 409 in an anonymous channel, when GET /chat/rooms says rooms are not available, when the room is full, and when someone else in it has that joinId; with reason voice_unavailable when the audio server isn\'t installed or doesn\'t start; and with reason taken_out when rejoin is set and someone took the caller out of this room since their last join without it. Publishes chat_room_changed.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -9680,6 +9680,68 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['ChatRoomService.leave'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v1/chat/channels/{id}/room/remove',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Take someone out of a chat channel\'s voice room',
+    description: 'Ends the join joinId of the account userId, both as GET /chat/channels/{id}/room lists them, on whichever device it is (#6011). It is not a ban: they can join again at once, but their app can\'t by itself, because a join with rejoin set answers 409 with reason taken_out until they do. Naming a join that has already ended changes nothing and still answers 204, and a later join of theirs is left alone. Needs send_messages, in the room or not; 403 with read_messages alone, and anyone else gets 404, delegated managers and admins included. Shares the limit on joins. Publishes chat_room_changed when it removes someone.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The account and its join to end',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_RemoveFromRoomBody.json"],"format":"uri","readOnly":true,"type":"string"},"joinId":{"contentEncoding":"base64","type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId","joinId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ChatRoomService.remove'],
   ),
   ApiEndpoint(
     method: 'POST',
