@@ -34,6 +34,11 @@ const (
 	// checkEvery is how often the rooms are compared with LiveKit's. Someone
 	// whose end went unheard is off the list after this and chat.RoomGrace.
 	checkEvery = 15 * time.Second
+	// revokeWithin is how long LiveKit may go on failing to apply a change of
+	// access before it is stopped. The first retry comes after revokeRetry,
+	// and each later one waits twice as long.
+	revokeWithin = 2 * time.Second
+	revokeRetry  = 125 * time.Millisecond
 )
 
 // Server runs LiveKit and is the chat.RoomAudio in front of it.
@@ -48,7 +53,7 @@ type Server struct {
 	// ctx ends when Close is called, and every livekit-server with it.
 	ctx  context.Context
 	stop context.CancelFunc
-	// exits counts the running processes.
+	// exits counts the running processes, and the changes of access under way.
 	exits sync.WaitGroup
 
 	// mu is held while LiveKit starts, so one join starts it and the others
@@ -163,38 +168,71 @@ func (s *Server) exited(lk *livekit) {
 }
 
 // Remove implements chat.RoomAudio.
-func (s *Server) Remove(join chat.RoomJoin) {
-	s.revoke(join, "RemoveParticipant", nil)
-}
+func (s *Server) Remove(join chat.RoomJoin) { s.revoke(join) }
 
 // SetCanTalk implements chat.RoomAudio.
-func (s *Server) SetCanTalk(join chat.RoomJoin, canTalk bool) {
-	s.revoke(join, "UpdateParticipant", map[string]any{
-		"canSubscribe":      true,
-		"canPublish":        canTalk,
-		"canPublishData":    false,
-		"canPublishSources": []string{"MICROPHONE", "CAMERA"},
-	})
+func (s *Server) SetCanTalk(join chat.RoomJoin, _ bool) { s.revoke(join) }
+
+// revoke has LiveKit allow a join what its room does now, in the background:
+// the caller may hold a lock that others join or leave under.
+func (s *Server) revoke(join chat.RoomJoin) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if lk := s.live; lk != nil {
+		// Counted under mu, so Close, which clears live first, waits for it.
+		s.exits.Go(func() { s.enforce(lk, join) })
+	}
 }
 
-// revoke changes what a join may do. Someone who isn't connected is fine:
-// ServeSignal refuses their token. Any other failure would leave them
+// enforce removes a join its room no longer holds, and sets whether one it
+// holds may talk. It reads the room anew for each try, and again after one
+// that worked, so a try that was overtaken by another change of access never
+// has the last word.
+//
+// Someone who isn't connected is fine: ServeSignal refuses their token. Any
+// other failure is tried again for revokeWithin. After that they would go on
 // listening or talking, so it stops LiveKit instead, and everyone rejoins
 // under the permissions they have now.
-func (s *Server) revoke(join chat.RoomJoin, method string, permission map[string]any) {
-	lk := s.current()
-	if lk == nil {
-		return
-	}
+func (s *Server) enforce(lk *livekit, join chat.RoomJoin) {
 	room := roomName(join.ChannelID)
-	body := map[string]any{"room": room, "identity": identity(join)}
-	if permission != nil {
-		body["permission"] = permission
-	}
-	err := lk.call(s.ctx, method, grant{RoomAdmin: true, Room: room}, body)
-	if err != nil && !errors.Is(err, errNotFound) && s.ctx.Err() == nil {
-		log.Printf("[voice] LiveKit did not apply a change of access, so it is stopped: %v", err)
-		lk.kill()
+	began := time.Now()
+	wait := revokeRetry
+	for {
+		canTalk, held := s.rooms.Holds(join)
+		method, body := "RemoveParticipant", map[string]any{"room": room, "identity": identity(join)}
+		if held {
+			method = "UpdateParticipant"
+			body["permission"] = map[string]any{
+				"canSubscribe":      true,
+				"canPublish":        canTalk,
+				"canPublishData":    false,
+				"canPublishSources": []string{"MICROPHONE", "CAMERA"},
+			}
+		}
+		err := lk.call(s.ctx, method, grant{RoomAdmin: true, Room: room}, body)
+		if err == nil || errors.Is(err, errNotFound) {
+			if nowTalk, nowHeld := s.rooms.Holds(join); nowTalk == canTalk && nowHeld == held {
+				return
+			}
+			began, wait = time.Now(), revokeRetry
+			continue
+		}
+		if s.ctx.Err() != nil {
+			return
+		}
+		if time.Since(began)+wait > revokeWithin {
+			log.Printf("[voice] LiveKit did not apply a change of access, so it is stopped: %v", err)
+			lk.kill()
+			return
+		}
+		select {
+		case <-lk.done:
+			return
+		case <-s.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait *= 2
 	}
 }
 

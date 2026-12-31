@@ -357,7 +357,10 @@ How it is used:
 - **Its signaling port listens on loopback**, and the Quark passes the WebSocket on under `/api/v1` after checking the
   session. The app's proxy, certificate pin and sign-in then cover it, and LiveKit itself is never exposed.
 - **When access changes**, the Quark removes the person or takes away their permission to publish through LiveKit's
-  server API, and refuses their next join.
+  server API, and refuses their next join. If LiveKit fails to do it, the Quark tries again for about two seconds. If
+  it still fails, the Quark stops LiveKit rather than leave someone listening or talking: every room on that Quark
+  empties, and the apps rejoin with the access they have by then
+  ([#6017](https://github.com/autobutler-org/quark/issues/6017)).
 - **`stun_servers` is always set**, to the Quark's own address. Unset, the server hands Google's and Twilio's STUN
   servers to every client, and uses them itself too unless `node_ip` is set. As a second guard the app passes an empty
   server list of its own, which from the client's source wins over the server's. A test asserts that neither company's
