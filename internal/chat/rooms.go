@@ -84,8 +84,11 @@ type RoomJoin struct {
 }
 
 // RoomAudio is what the RoomTracker tells the server passing the sound along.
-// Either call may name a join that never connected. An implementation may call
-// Connected and Disconnected from inside them.
+// Remove and SetCanTalk may name a join that never connected, and come after
+// the tracker's own change, so Holds already gives what the join may do. They
+// are called with locks held that others join under, so an implementation must
+// not wait on the server in them. It may call Connected and Disconnected from
+// inside them.
 type RoomAudio interface {
 	// Open gets a room ready and returns the token that connects join to it,
 	// before the join is listed. It returns ErrVoiceUnavailable when the
