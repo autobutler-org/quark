@@ -32,7 +32,9 @@
   <Capabilities>
     <!-- Every desktop app needs this one. It also covers the network and the user's files. -->
     <rescap:Capability Name="runFullTrust" />
-    <!-- Voice messages. -->
+    <!-- Voice messages and voice rooms. -->
     <DeviceCapability Name="microphone" />
+    <!-- Cameras in voice rooms. -->
+    <DeviceCapability Name="webcam" />
   </Capabilities>
 </Package>

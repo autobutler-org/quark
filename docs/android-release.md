@@ -499,6 +499,9 @@ tracked separately; the known outstanding items are:
 
 - [ ] **Data Safety form** — must tell the same "we collect nothing" story as the iOS
       `PrivacyInfo.xcprivacy` manifest and [`docs/privacy-policy.md`](./privacy-policy.md), exactly.
+      The app asks for the camera and the microphone for voice rooms (#5845). What they see and hear
+      is end-to-end encrypted between the people in the room and never reaches AutoButler, so it is
+      not data collected.
 - [ ] **Content rating questionnaire** (IARC).
 - [ ] **Public privacy policy URL** — the canonical policy lives in [`docs/privacy-policy.md`](./privacy-policy.md)
       and in-app at `/privacy` (**Settings > About > Privacy Policy**); publish the public URL on
