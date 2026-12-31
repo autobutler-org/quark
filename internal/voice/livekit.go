@@ -127,11 +127,16 @@ func config(secret string, apiPort, mediaPort int, hook, public string) string {
 			// Left out, LiveKit names Google's and Twilio's servers to every
 			// client.
 			"stun_servers": []string{net.JoinHostPort(ownAddress(), strconv.Itoa(mediaPort))},
+			// Off, LiveKit goes on sending the smallest pictures over a
+			// connection that can't carry them, and the sound suffers.
+			"congestion_control": m{"allow_pause": true},
 		},
 		"turn": m{"enabled": false},
 		"room": m{
-			"auto_create":       false,
-			"enabled_codecs":    []m{{"mime": "audio/opus"}},
+			"auto_create": false,
+			// VP8 is the one video codec every app and browser can send and
+			// play. RTX is how a lost piece of a picture is sent again.
+			"enabled_codecs":    []m{{"mime": "audio/opus"}, {"mime": "video/vp8"}, {"mime": "video/rtx"}},
 			"max_participants":  chat.MaxRoomMembers,
 			"empty_timeout":     roomIdle,
 			"departure_timeout": roomIdle,
