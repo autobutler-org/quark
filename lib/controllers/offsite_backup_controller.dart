@@ -23,7 +23,8 @@ class OffsiteBackupController extends ChangeNotifier with SafeNotifier {
         })
         save =
         OffsiteBackupService.save,
-    Future<void> Function() remove = OffsiteBackupService.remove,
+    Future<void> Function({required String password}) remove =
+        OffsiteBackupService.remove,
     Future<void> Function() backUpNow = OffsiteBackupService.backUpNow,
     Stream<FileEvent>? events,
   }) : _get = get,
@@ -47,7 +48,7 @@ class OffsiteBackupController extends ChangeNotifier with SafeNotifier {
     required String password,
   })
   _save;
-  final Future<void> Function() _remove;
+  final Future<void> Function({required String password}) _remove;
   final Future<void> Function() _backUpNow;
   late final StreamSubscription<FileEvent> _events;
 
@@ -65,7 +66,7 @@ class OffsiteBackupController extends ChangeNotifier with SafeNotifier {
   /// Whether the first read is still in flight.
   bool get isLoading => _isLoading && _status == null;
 
-  /// Whether [backUpNow] or [turnOff] is in flight.
+  /// Whether [backUpNow] is in flight.
   bool get isWorking => _isWorking;
 
   /// Reads the status. A failed read keeps the last status and sets [error].
@@ -94,22 +95,24 @@ class OffsiteBackupController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
+  /// Turns the off-site copy off. Throws what the Quark refused with, for the
+  /// confirmation to show under the password.
+  Future<void> turnOff({required String password}) async {
+    await _remove(password: password);
+    await load();
+  }
+
   /// Starts a copy now. A refusal sets [error].
-  Future<void> backUpNow() => _act(_backUpNow);
-
-  /// Turns the off-site copy off. A refusal sets [error].
-  Future<void> turnOff() => _act(_remove);
-
-  Future<void> _act(Future<void> Function() action) async {
+  Future<void> backUpNow() async {
     if (_isWorking) return;
     _isWorking = true;
     _error = null;
     notifyListeners();
     try {
-      await action();
+      await _backUpNow();
       _status = await _get();
     } catch (error) {
-      debugPrint('[offsite_backup_controller.dart] action: $error');
+      debugPrint('[offsite_backup_controller.dart] backUpNow: $error');
       _error = error;
     }
     _isWorking = false;

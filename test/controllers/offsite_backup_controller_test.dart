@@ -46,8 +46,8 @@ void main() {
         if (refuse case final error?) throw error;
         return onQuark = waiting;
       },
-      remove: () async {
-        calls.add('remove');
+      remove: ({required password}) async {
+        calls.add('remove $password');
         if (refuse case final error?) throw error;
         onQuark = off;
       },
@@ -144,10 +144,22 @@ void main() {
     final controller = build();
     await controller.load();
 
-    await controller.turnOff();
+    await controller.turnOff(password: 'pw');
 
-    expect(calls, ['remove']);
+    expect(calls, ['remove pw']);
     expect(controller.status, off);
+  });
+
+  test('a refused turn off throws to the dialog and changes nothing', () async {
+    onQuark = waiting;
+    final controller = build();
+    await controller.load();
+    refuse = Exception('password');
+
+    await expectLater(controller.turnOff(password: 'pw'), throwsException);
+
+    expect(controller.status, waiting);
+    expect(controller.error, isNull);
   });
 
   test('a refused action reports the error and keeps the status', () async {

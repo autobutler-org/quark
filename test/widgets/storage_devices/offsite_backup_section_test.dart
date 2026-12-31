@@ -14,6 +14,7 @@ void main() {
   late OffsiteBackupStatus onQuark;
   late List<String> calls;
   Object? refuse;
+  Object? refuseTurnOff;
 
   Future<void> pump(WidgetTester tester) async {
     final events = StreamController<FileEvent>.broadcast(sync: true);
@@ -21,8 +22,9 @@ void main() {
     final controller = OffsiteBackupController(
       get: () async => refuse == null ? onQuark : throw refuse!,
       save: (settings, {required password}) async => onQuark,
-      remove: () async {
-        calls.add('remove');
+      remove: ({required password}) async {
+        calls.add('remove $password');
+        if (refuseTurnOff case final error?) throw error;
         onQuark = const OffsiteBackupStatus(
           configured: false,
           state: OffsiteCopyState.notSetUp,
@@ -58,6 +60,7 @@ void main() {
   setUp(() {
     calls = [];
     refuse = null;
+    refuseTurnOff = null;
     onQuark = const OffsiteBackupStatus(
       configured: false,
       state: OffsiteCopyState.notSetUp,
@@ -115,7 +118,7 @@ void main() {
     expect(find.textContaining('Last copy: yesterday'), findsOneWidget);
   });
 
-  testWidgets('Turn off asks first', (tester) async {
+  testWidgets('Turn off asks for the login password first', (tester) async {
     onQuark = const OffsiteBackupStatus(
       configured: true,
       state: OffsiteCopyState.waiting,
@@ -124,17 +127,48 @@ void main() {
 
     await tester.tap(key('offsite_backup_turn_off'));
     await tester.pumpAndSettle();
+    await tester.tap(key('offsite_turn_off_confirm'));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty, reason: 'no password was typed');
     await tester.tap(key('offsite_turn_off_cancel'));
     await tester.pumpAndSettle();
+    expect(key('offsite_turn_off_password'), findsNothing);
     expect(calls, isEmpty);
 
     await tester.tap(key('offsite_backup_turn_off'));
     await tester.pumpAndSettle();
+    await tester.enterText(key('offsite_turn_off_password'), 'pw');
+    await tester.pump();
     await tester.tap(key('offsite_turn_off_confirm'));
     await tester.pumpAndSettle();
 
-    expect(calls, ['remove']);
+    expect(calls, ['remove pw']);
+    expect(key('offsite_turn_off_password'), findsNothing);
     expect(find.text('Not set up'), findsOneWidget);
+  });
+
+  testWidgets('a wrong password says so and leaves the copy on', (
+    tester,
+  ) async {
+    onQuark = const OffsiteBackupStatus(
+      configured: true,
+      state: OffsiteCopyState.waiting,
+    );
+    refuseTurnOff = const MessageException('That password is wrong.');
+    await pump(tester);
+
+    await tester.tap(key('offsite_backup_turn_off'));
+    await tester.pumpAndSettle();
+    await tester.enterText(key('offsite_turn_off_password'), 'nope');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('That password is wrong.'), findsOneWidget);
+    expect(key('offsite_turn_off_password'), findsOneWidget);
+    await tester.tap(key('offsite_turn_off_cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not set up'), findsNothing);
+    expect(key('offsite_backup_turn_off'), findsOneWidget);
   });
 
   testWidgets('a failed read is one sentence, never the exception', (
