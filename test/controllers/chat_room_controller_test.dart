@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Widget;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
@@ -124,20 +124,51 @@ class _FakeMedia implements ChatRoomMedia {
     this.keyIndex = keyIndex;
   }
 
+  /// Whether the Quark carries cameras, the ones there are, and what opening
+  /// each throws, `null` for the system's default.
+  static bool carriesCameras = true;
+  static List<ChatRoomCamera> cameraList = const [];
+  static final Map<String?, Object> cameraFails = {};
+
+  /// Holds an opening back until it completes, when set.
+  static Completer<void>? cameraOpening;
+
+  /// Every camera opened or moved to, and whether one is on.
+  final List<String?> filmed = [];
+  bool cameraOn = false;
+
   @override
-  bool get allowsCamera => true;
+  bool get allowsCamera => carriesCameras;
+
   @override
-  String? get cameraId => null;
+  String? cameraId;
+
   @override
-  Future<List<ChatRoomCamera>> cameras() async => [];
+  Future<List<ChatRoomCamera>> cameras() async => cameraList;
+
   @override
-  Future<void> openCamera([String? id]) async {}
+  Future<void> openCamera([String? id]) async {
+    if (cameraOn) throw StateError('the camera is on already');
+    filmed.add(id);
+    await cameraOpening?.future;
+    if (cameraFails[id] case final e?) throw e;
+    cameraOn = true;
+    cameraId = id ?? cameraList.firstOrNull?.id;
+  }
+
   @override
-  Future<void> useCamera(String id) async {}
+  Future<void> useCamera(String id) async {
+    if (!cameraOn) throw StateError('the camera is off');
+    filmed.add(id);
+    if (cameraFails[id] case final e?) throw e;
+    cameraId = id;
+  }
+
   @override
-  Future<void> closeCamera() async {}
+  Future<void> closeCamera() async => cameraOn = false;
+
   @override
-  Widget? pictureOf(String identity) => null;
+  Widget? pictureOf(String identity) => Text(identity);
 
   @override
   Future<void> openMicrophone([String? id]) async {
@@ -482,6 +513,10 @@ void main() {
     _FakeMedia.broken.clear();
     _FakeMedia.switching = null;
     _FakeMedia.onConnect = null;
+    _FakeMedia.carriesCameras = true;
+    _FakeMedia.cameraList = const [];
+    _FakeMedia.cameraFails.clear();
+    _FakeMedia.cameraOpening = null;
   });
 
   Future<_World> start(WidgetTester tester, {bool enabled = true}) async {
@@ -1072,6 +1107,326 @@ void main() {
       await world.controller.setMuted(false);
       expect(world.controller.isMuted, isFalse);
       expect(world.media.single.microphoneOn, isTrue);
+    });
+  });
+
+  group('the camera (#5845)', () {
+    const usb = ChatRoomCamera(id: 'usb', name: 'USB camera');
+    const desk = ChatRoomCamera(id: 'desk', name: 'Desk camera');
+
+    /// In the room with the camera on.
+    Future<_World> filming(WidgetTester tester) async {
+      final world = await inside(tester);
+      await world.controller.setCameraOn(true);
+      await tester.pump();
+      expect(world.media.last.cameraOn, isTrue);
+      return world;
+    }
+
+    /// Says whose cameras are on and showing, by account.
+    void see(_World world, Set<int> on, {Set<int>? showing}) {
+      Set<String> named(Set<int> ids) => {
+        for (final m in world.rooms[_kitchen]!)
+          if (ids.contains(m.userId)) m.identity,
+      };
+      world.media.last.emit(
+        ChatRoomMediaSeen(on: named(on), showing: named(showing ?? on)),
+      );
+    }
+
+    /// Has [people] arrive in the kitchen.
+    Future<void> arrive(
+      WidgetTester tester,
+      _World world,
+      List<int> people,
+    ) async {
+      people.forEach(world.arrive);
+      world.announce(_kitchen);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    void talk(_World world, Set<int> people) => world.media.last.emit(
+      ChatRoomMediaHeard(
+        talking: {
+          for (final m in world.rooms[_kitchen]!)
+            if (people.contains(m.userId)) m.identity,
+        },
+        unreadable: const {},
+      ),
+    );
+
+    testWidgets('is off at every join, and goes on and off', (tester) async {
+      final world = await filming(tester);
+      final controller = world.controller;
+      expect(controller.isCameraOn, isTrue);
+      await controller.setCameraOn(false);
+      expect(controller.isCameraOn, isFalse);
+      expect(world.media.single.cameraOn, isFalse);
+      expect(controller.isMuted, isFalse);
+
+      await controller.setCameraOn(true);
+      await controller.join(_channel(_garage), title: 'Garage');
+      await tester.pump();
+      expect(controller.isCameraOn, isFalse);
+      expect(world.media.last.filmed, isEmpty);
+    });
+
+    testWidgets('is only for someone who may talk, on a Quark that has it', (
+      tester,
+    ) async {
+      final listener = await inside(tester, canTalk: false);
+      expect(listener.controller.offersCamera, isFalse);
+      await listener.controller.setCameraOn(true);
+      expect(listener.media.single.filmed, isEmpty);
+
+      final talker = await inside(tester);
+      expect(talker.controller.offersCamera, isTrue);
+      _FakeMedia.carriesCameras = false;
+      expect(talker.controller.offersCamera, isFalse);
+    });
+
+    testWidgets('goes off with the right to talk, and stays off', (
+      tester,
+    ) async {
+      final world = await filming(tester);
+      final media = world.media.single;
+      media.emit(const ChatRoomMediaTalkingAllowed(allowed: false));
+      await tester.pump();
+      expect(media.cameraOn, isFalse);
+      media.emit(const ChatRoomMediaTalkingAllowed(allowed: true));
+      await tester.pump();
+      expect(world.controller.isCameraOn, isFalse);
+      expect(media.cameraOn, isFalse);
+    });
+
+    testWidgets('comes back after a drop as it was', (tester) async {
+      final world = await filming(tester);
+      world.media.single.emit(const ChatRoomMediaDropped());
+      await tester.pump();
+      expect(world.controller.isCameraOn, isTrue);
+      await waitForRejoin(tester);
+      expect(world.media, hasLength(2));
+      expect(world.media.last.cameraOn, isTrue);
+
+      await world.controller.setCameraOn(false);
+      world.media.last.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      expect(world.media, hasLength(3));
+      expect(world.media.last.filmed, isEmpty);
+    });
+
+    for (final problem in ChatRoomCameraProblem.values) {
+      testWidgets('${problem.name} says so and leaves you talking', (
+        tester,
+      ) async {
+        final world = await inside(tester);
+        _FakeMedia.cameraFails[null] = ChatRoomCameraFailed(problem);
+        await world.controller.setCameraOn(true);
+        await tester.pump();
+        expect(world.controller.isCameraOn, isFalse);
+        expect(world.controller.phase, ChatRoomPhase.inside);
+        expect(world.media.single.microphoneOn, isTrue);
+        expect(world.notices, [
+          Errors.voiceRoomCamera(ChatRoomCameraFailed(problem), web: false),
+        ]);
+
+        // The next try is a new one.
+        _FakeMedia.cameraFails.clear();
+        await world.controller.setCameraOn(true);
+        expect(world.media.single.cameraOn, isTrue);
+      });
+    }
+
+    test('each problem has words of its own', () {
+      expect({
+        for (final problem in ChatRoomCameraProblem.values)
+          for (final web in [true, false])
+            Errors.voiceRoomCamera(ChatRoomCameraFailed(problem), web: web),
+      }, hasLength(4));
+    });
+
+    testWidgets('turned off while it opens, it ends off', (tester) async {
+      final world = await inside(tester);
+      final opening = _FakeMedia.cameraOpening = Completer();
+      unawaited(world.controller.setCameraOn(true));
+      await tester.pump();
+      unawaited(world.controller.setCameraOn(false));
+      opening.complete();
+      await tester.pump();
+      expect(world.media.single.cameraOn, isFalse);
+      expect(world.controller.isCameraOn, isFalse);
+      expect(world.notices, isEmpty);
+    });
+
+    testWidgets('unplugged, it is off and says so', (tester) async {
+      final world = await filming(tester);
+      world.media.single
+        ..cameraOn = false
+        ..emit(const ChatRoomCameraStopped());
+      await tester.pump();
+      expect(world.controller.isCameraOn, isFalse);
+      expect(world.notices, [Errors.voiceRoomCameraStopped]);
+    });
+
+    testWidgets('a computer chooses one, and remembers it', (tester) async {
+      _FakeMedia.cameraList = [usb, desk];
+      final world = await filming(tester);
+      final controller = world.controller;
+      expect(controller.cameras, [usb, desk]);
+      expect(controller.cameraId, 'usb');
+      expect(controller.canFlipCamera, isFalse);
+
+      _FakeMedia.cameraFails['desk'] = StateError('in use');
+      await controller.chooseCamera('desk');
+      await tester.pump();
+      expect(controller.cameraId, 'usb');
+      expect(world.notices, [Errors.voiceRoomCameraSwitchFailed]);
+
+      _FakeMedia.cameraFails.clear();
+      await controller.chooseCamera('desk');
+      expect(controller.cameraId, 'desk');
+      await controller.join(_channel(_garage), title: 'Garage');
+      await controller.setCameraOn(true);
+      expect(world.media.last.filmed, ['desk']);
+
+      // Gone the next time, the system's default takes over.
+      _FakeMedia.cameraFails['desk'] = const ChatRoomCameraFailed(
+        ChatRoomCameraProblem.missing,
+      );
+      await controller.join(_channel(_kitchen), title: 'Kitchen');
+      await controller.setCameraOn(true);
+      expect(world.media.last.filmed, ['desk', null]);
+      expect(controller.isCameraOn, isTrue);
+    });
+
+    testWidgets('a phone goes from front to back and starts with the front', (
+      tester,
+    ) async {
+      _FakeMedia.cameraList = [ChatRoomCamera.front, ChatRoomCamera.back];
+      final world = await filming(tester);
+      final controller = world.controller;
+      expect(controller.canFlipCamera, isTrue);
+      await controller.flipCamera();
+      expect(controller.cameraId, ChatRoomCamera.back.id);
+      await controller.flipCamera();
+      expect(controller.cameraId, ChatRoomCamera.front.id);
+      await controller.flipCamera();
+
+      await controller.join(_channel(_garage), title: 'Garage');
+      await controller.setCameraOn(true);
+      expect(world.media.last.filmed, [null]);
+    });
+
+    testWidgets(
+      'stops while a phone shows something else, and returns',
+      (tester) async {
+        final world = await filming(tester);
+        final media = world.media.single;
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pump();
+        expect(media.cameraOn, isFalse);
+        expect(media.microphoneOn, isTrue);
+        expect(world.controller.isCameraOn, isTrue);
+        for (final state in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pump();
+        expect(media.cameraOn, isTrue);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    testWidgets('shows everyone whose camera is on, and who can be seen', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      await arrive(tester, world, [_ada, _bob]);
+      see(world, {_me, _ada}, showing: {_me});
+      final controller = world.controller;
+      expect(
+        [
+          for (final p in controller.pictures)
+            (p.person.id, p.isShowing, p.isOwn),
+        ],
+        [('$_me', true, true), ('$_ada', false, false)],
+      );
+      expect(controller.pictures.last.person.name, 'Ada L.');
+      expect(controller.pictureOf(_ada), isNotNull);
+      expect(controller.pictureOf(99), isNull);
+
+      world.media.single.emit(const ChatRoomMediaDropped());
+      expect(controller.pictures, isEmpty);
+      await waitForRejoin(tester);
+    });
+
+    testWidgets('the window follows who talks, and keeps the last', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      await arrive(tester, world, [_ada, _bob]);
+      final controller = world.controller;
+      int? shown() => switch (controller.windowPicture?.person.id) {
+        null => null,
+        final id => int.parse(id),
+      };
+      expect(shown(), isNull);
+      see(world, {_me});
+      expect(shown(), _me);
+      see(world, {_me, _ada, _bob});
+      expect(shown(), _ada);
+      talk(world, {_bob});
+      expect(shown(), _bob);
+      talk(world, {});
+      expect(shown(), _bob);
+      talk(world, {_me});
+      expect(shown(), _bob);
+      // Both talk: no jumping between them.
+      talk(world, {_ada, _bob});
+      expect(shown(), _bob);
+      talk(world, {_ada});
+      expect(shown(), _ada);
+      // The one talking has no camera on.
+      see(world, {_me, _bob});
+      expect(shown(), _bob);
+    });
+
+    testWidgets('the window stays away from the channel, and once closed', (
+      tester,
+    ) async {
+      final world = await inside(tester);
+      final controller = world.controller;
+      const channelView = 'channel';
+      see(world, {_me});
+      expect(controller.windowPicture, isNotNull);
+      controller.setShownInChannel(channelView, isShown: true);
+      expect(controller.windowPicture, isNull);
+      controller.setShownInChannel(channelView, isShown: false);
+      expect(controller.windowPicture, isNotNull);
+
+      controller.closeWindow();
+      expect(controller.windowPicture, isNull);
+      see(world, {});
+      see(world, {_me});
+      expect(controller.windowPicture, isNull);
+      // Seeing the channel again brings it back.
+      controller
+        ..setShownInChannel(channelView, isShown: true)
+        ..setShownInChannel(channelView, isShown: false);
+      expect(controller.windowPicture, isNotNull);
     });
   });
 

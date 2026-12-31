@@ -10016,6 +10016,8 @@ final List<GalleryEntry> registry = [
             onChooseMicrophone: hasOutput
                 ? null
                 : () => log('QuarkRoomBar.onChooseMicrophone'),
+            isCameraOn: isMuted,
+            onCameraChanged: (on) => log('QuarkRoomBar.onCameraChanged($on)'),
             soundOutput: hasOutput
                 ? QuarkBarIconButton(
                     icon: QuarkIcons.volume_up,
@@ -10025,6 +10027,65 @@ final List<GalleryEntry> registry = [
                 : null,
           ),
       ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkCameraList',
+    group: 'Chat',
+    build: (context, log) => SizedBox(
+      width: 320,
+      child: QuarkCameraList(
+        cameras: const [
+          (id: 'built_in', name: 'FaceTime HD Camera'),
+          (id: 'usb', name: 'USB camera'),
+        ],
+        selectedId: 'usb',
+        onSelected: (id) => log('QuarkCameraList.onSelected($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkRoomPicture',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      spacing: 16,
+      runSpacing: 16,
+      children: [
+        for (final (index, person) in galleryRoomPeople.take(3).indexed)
+          SizedBox(
+            width: 240,
+            height: 135,
+            child: QuarkRoomPicture(
+              item: ChatRoomPictureItem(person: person, isShowing: index != 1),
+              pictureBuilder: (context, id) =>
+                  ColoredBox(color: QuarkTokens.of(context).input),
+              onChooseCamera: index == 2
+                  ? () => log('QuarkRoomPicture.onChooseCamera')
+                  : null,
+            ),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkRoomPictures',
+    group: 'Chat',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: QuarkRoomPictures(
+        pictures: [
+          for (final (index, person) in galleryRoomPeople.indexed)
+            ChatRoomPictureItem(
+              person: person,
+              isShowing: index != 1,
+              isOwn: index == 0,
+            ),
+        ],
+        pictureBuilder: (context, id) =>
+            ColoredBox(color: QuarkTokens.of(context).input),
+        onChooseCamera: () => log('QuarkRoomPictures.onChooseCamera'),
+        child: const Center(child: Text('Messages')),
+      ),
     ),
   ),
   GalleryEntry(

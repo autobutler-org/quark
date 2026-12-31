@@ -1,6 +1,6 @@
 # Voice rooms in Chat
 
-<!-- cspell:ignore audioswitch autogroup callkit cryptor derp dtls ICEUDP jitpack keyframes libwebrtc livekit Mbit pion pushkit sframe SFU simulcast srtp ssrc stun tailnet tailscaled tsnet tsnetbridge uncrypted voip webrtc -->
+<!-- cspell:ignore audioswitch autogroup callkit cryptor derp dtls dynacast ICEUDP jitpack keyframes libwebrtc livekit Mbit pion pushkit sframe SFU simulcast srtp ssrc stun tailnet tailscaled tsnet tsnetbridge uncrypted voip webrtc -->
 
 **Status: Built** ([#5842](https://github.com/autobutler-org/quark/issues/5842)), and on in the apps and the web app
 since v0.78.0. The owner made the open [decisions](#decisions) on December 29, 2026, and chose to build before the test
@@ -34,8 +34,7 @@ nothing to create, nobody to call, and nothing rings.
 | **Which SFU** | [LiveKit](#livekit-or-our-own), which Quark starts as a separate program. |
 | **How many people** | Not promised anywhere until it is [measured on both supported boards](#how-many-people-measure-first). |
 
-Voice comes first. Cameras join the same rooms later (#5845), and [Leaving room for cameras](#leaving-room-for-cameras)
-says what that asks of this design.
+Voice came first. Cameras joined the same rooms afterwards (#5845), and [Cameras](#cameras) says how.
 
 ## What exists today
 
@@ -262,7 +261,7 @@ keyIndex = version mod 16
   stream id, the RTP timestamp and a counter, so two senders, or one sender who rejoins, must never share a key. The
   shared-key mode the plugin offers is not used.
 - **Nobody keeps a `joinId` for more than 12 hours.** The RTP timestamp repeats after about 24 hours, so an app that
-  has been in a room for 12 picks a new `joinId` and announces it.
+  has been in a room for 12 picks a new `joinId` and announces it. A camera's repeats after 13 hours and 15 minutes.
 - **Removing someone** rotates the channel key, as it does now, and each sender moves to the new version when its
   grant arrives. The SFU drops the removed person at once, which covers the gap.
 
@@ -428,19 +427,32 @@ that you joined with the app open.
 - **Battery.** Nothing runs when you are not in a room beyond what alerts use now. The spike measures 30 minutes in a
   room on one phone of each kind, direct and relayed.
 
-## Leaving room for cameras
+## Cameras
 
-Video and screen sharing are not part of this design. Cameras come later in the same rooms (#5845), so voice must not
-rule them out:
+Anyone who may talk in a room can turn a camera on (#5845). It is off at every join, there is no second kind of room,
+and there is no limit on cameras besides the one on people.
 
 - **A camera is one more stream in a join**, encrypted under the same frame key. Its stream id differs, and that is in
-  the nonce, so the two never collide. No new key, announcement, route or permission is needed.
-- **The path is the same**: the one UDP port, the one forwarder, the one limit check.
-- **What is new** is all in the SFU and the interface: a picture size to suit each viewer, bandwidth estimates that give
-  up pictures before voice, and a fresh key frame for someone who joins. That is the main argument in
-  [LiveKit or our own](#livekit-or-our-own).
-- **The home's upload becomes the limit.** #5845 estimates 3.6 Mbit/s for four small pictures with two people away. It
-  gets a limit and measurements of its own.
+  the nonce, so the two never collide. It needs no new key, announcement or route. The room's token and the right to
+  talk cover the microphone and the camera together, so the Quark stops both at once.
+- **VP8, in two sizes: 360p and 720p.** Every WebRTC library makes and reads VP8. The Quark sends each viewer the size
+  they show, and nothing of a picture that isn't on the screen (`adaptiveStream`). A size nobody shows isn't sent to
+  the Quark either (`dynacast`).
+- **Low bandwidth takes pictures before voice.** LiveKit's `allow_pause` lets it stop a picture outright when even the
+  small size doesn't fit. The app then shows the avatar, because it goes by the pictures that arrive and not by what it
+  was told.
+- **The stream outlives the picture.** It is made when the camera first goes on, and kept for the rest of the join.
+  Turning the camera off gives the device back and says so. Turning it on again, or moving to another camera, puts the
+  new picture on the same sender, so its cryptor and its place in the nonces stay, and nothing is negotiated during
+  a talk. It is taken back only when the person loses the right to talk, since the Quark ends the stream then.
+- **An unreadable picture is not an unreadable voice.** The two have cryptors of their own, and only the voice's marks
+  someone as unheard.
+- **A phone's camera stops in the background** and returns with the app. The operating systems allow nothing else.
+- **The home's upload is what runs out.** #5845 estimates 0.6 Mbit/s for a small picture and 2 Mbit/s for a large one,
+  times the people away who are shown it. That is not measured yet (#5844).
+
+`make test/voice` turns on cameras in its apps and browsers, switches them and turns them off and on, and checks who
+sees whom, in which size, and that the sound doesn't break off meanwhile.
 
 ## Dependencies
 
@@ -464,7 +476,7 @@ rule them out:
 
 | Who | Learns | Does not learn |
 | --- | --- | --- |
-| The Quark | Who is in which room and when, whether each person is at home or away, packet sizes and timing | The audio |
+| The Quark | Who is in which room and when, whose camera is on, whether each person is at home or away, packet sizes and timing | The audio and the pictures |
 | Other members of the channel | Who is in the room now, whether or not they join it | Anyone's network address |
 | Everyone else on the Quark, admins outside the channel included | Nothing | That the room is occupied |
 | The tunnel's relay and coordination servers | What they see today: addresses, times, byte counts. A steady stream looks like a voice call. | The audio, and who else is in the room |
@@ -498,10 +510,11 @@ on December 29, 2026, before the device test (#5844).
 | [#5943](https://github.com/autobutler-org/quark/issues/5943) | Pause other sound on joining |
 | [#5944](https://github.com/autobutler-org/quark/issues/5944) | Say in a direct message that someone is in voice |
 | [#5945](https://github.com/autobutler-org/quark/issues/5945) | Turn voice rooms on, after #5844 |
+| [#5845](https://github.com/autobutler-org/quark/issues/5845) | Cameras |
 
 ## Deliberately not covered
 
-- **Cameras** (#5845) and **screen sharing**.
+- **Screen sharing.**
 - **Recording or transcribing a room.**
 - **Calling phone numbers.** Rooms cannot reach emergency services, and the list of who is in voice says so.
 - **Rooms between two Quarks.** That belongs with federation, which #2414 lists as not filed.

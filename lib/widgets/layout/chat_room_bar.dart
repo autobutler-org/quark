@@ -37,6 +37,10 @@ class ChatRoomBar extends StatelessWidget {
         canTalk: rooms.canTalk,
         isReconnecting: rooms.phase == ChatRoomPhase.reconnecting,
         onMutedChanged: (muted) => unawaited(rooms.setMuted(muted)),
+        isCameraOn: rooms.isCameraOn,
+        onCameraChanged: rooms.offersCamera
+            ? (on) => unawaited(rooms.setCameraOn(on))
+            : null,
         onChooseMicrophone: rooms.microphones.isEmpty
             ? null
             : onChooseMicrophone,

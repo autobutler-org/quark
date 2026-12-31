@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, Widget;
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
@@ -28,7 +29,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/voice_rooms.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show ChatRoomPersonItem, ConnectionMode;
+    show ChatRoomPersonItem, ChatRoomPictureItem, ConnectionMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Joins the voice room of [channelId] as [joinId].
@@ -96,6 +97,12 @@ class ChatRoomPerson {
 /// The first into a direct message's empty room also posts that they are in
 /// voice (#5944), once connected, when the Quark's answer to the join asks for
 /// it.
+///
+/// The camera (#5845) is off at every [join] and comes back by itself after a
+/// dropped connection. A phone in the background, or locked, gives it back to
+/// the system until Quark is on the screen again. [pictures] is everyone whose
+/// camera is on, and [windowPicture] the one for the small window over the
+/// other pages.
 ///
 /// What the user should be told, such as why a room was left, comes out of
 /// [notices].
@@ -187,6 +194,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   static const _mutedKey = 'chat_room_muted';
   static const _microphoneKey = 'chat_room_microphone';
+  static const _cameraKey = 'chat_room_camera';
 
   /// Whether this build has voice rooms at all.
   final bool enabled;
@@ -283,6 +291,17 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   /// The microphone chosen on this device, or null for the system's default.
   String? _microphone;
+
+  /// The camera chosen on this device, or null for the system's default. A
+  /// phone's is never kept: it starts with the front one.
+  String? _camera;
+
+  /// Whether this is a phone whose screen shows something else.
+  bool _inBackground = false;
+  AppLifecycleListener? _lifecycle;
+
+  /// What shows the room's pictures in its channel right now.
+  final Set<Object> _channelViews = {};
   final _notices = StreamController<String>.broadcast();
 
   /// What the user should be told, ready to show.
@@ -338,6 +357,94 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// The microphone in use, or to be used once it opens, by its id. Null is the
   /// system's default.
   String? get microphoneId => _stay?.microphoneId;
+
+  /// Whether this account can turn a camera on: it may talk, and the Quark is
+  /// new enough to carry one.
+  bool get offersCamera =>
+      canTalk &&
+      (phase == ChatRoomPhase.reconnecting ||
+          (_stay?.media?.allowsCamera ?? false));
+
+  /// Whether the camera is on, or will be once it has started, the connection
+  /// is back, or the phone shows Quark again.
+  bool get isCameraOn => _stay?.wantsCamera ?? false;
+
+  /// The cameras there are to choose from, while one is on. Empty while there
+  /// is nothing to choose. A phone has the front and the back one.
+  List<ChatRoomCamera> get cameras => switch (_stay) {
+    final stay? when stay.cameraOpen => List.unmodifiable(stay.cameras),
+    _ => const [],
+  };
+
+  /// The camera in use, by its id.
+  String? get cameraId => _stay?.media?.cameraId;
+
+  /// Whether [cameras] are the front and the back of a phone, for
+  /// [flipCamera].
+  bool get canFlipCamera => cameras.contains(ChatRoomCamera.back);
+
+  /// Everyone in the room whose camera is on, for the chat widgets, in the
+  /// order they joined.
+  List<ChatRoomPictureItem> get pictures {
+    final stay = _stay;
+    if (stay == null) return const [];
+    final items = {for (final p in personItems(stay.channelId)) p.id: p};
+    return [
+      for (final m in stay.members)
+        if (stay.camerasOn.contains(m.identity))
+          ChatRoomPictureItem(
+            person:
+                items['${m.userId}'] ??
+                ChatRoomPersonItem(id: '${m.userId}', name: nameOf(m.userId)),
+            isShowing: stay.camerasShowing.contains(m.identity),
+            isOwn: m.identity == stay.identity,
+          ),
+    ];
+  }
+
+  /// The picture of the account [userId], or null while their camera is off.
+  Widget? pictureOf(int userId) {
+    final stay = _stay;
+    final identity = stay?.members
+        .where((m) => m.userId == userId)
+        .firstOrNull
+        ?.identity;
+    return identity == null ? null : stay?.media?.pictureOf(identity);
+  }
+
+  /// The picture for the small window over the pages: whoever talks, or talked
+  /// last, and this account's own only when no one else has a camera on. Null
+  /// while the channel shows them all, once the window was closed, and with no
+  /// camera on.
+  ChatRoomPictureItem? get windowPicture {
+    final stay = _stay;
+    if (stay == null || stay.windowClosed || _channelViews.isNotEmpty) {
+      return null;
+    }
+    final shown = pictures;
+    final others = shown.where((p) => !p.isOwn);
+    return others
+            .where((p) => p.person.id == '${stay.lastTalking}')
+            .firstOrNull ??
+        others.firstOrNull ??
+        shown.firstOrNull;
+  }
+
+  /// Closes the small window until the channel was opened again.
+  void closeWindow() {
+    _stay?.windowClosed = true;
+    notifyListeners();
+  }
+
+  /// Says whether [view] shows the room's pictures in its channel, so that
+  /// they need no window.
+  void setShownInChannel(Object view, {required bool isShown}) {
+    if (!(isShown ? _channelViews.add(view) : _channelViews.remove(view))) {
+      return;
+    }
+    if (isShown) _stay?.windowClosed = false;
+    notifyListeners();
+  }
 
   /// Everyone in the room this device is in, once [phase] is
   /// [ChatRoomPhase.inside].
@@ -469,6 +576,14 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     _channelKeys.addListener(_onKeysChanged);
     _trustStore.addListener(_onTrustChanged);
     _connectionChanges.addListener(_onConnectionChanged);
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      _lifecycle = AppLifecycleListener(
+        onHide: () => _setInBackground(true),
+        onShow: () => _setInBackground(false),
+      );
+    }
     unawaited(_loadChoices());
     _readAll();
   }
@@ -477,6 +592,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _muted = prefs.getBool(_mutedKey) ?? false;
     _microphone = prefs.getString(_microphoneKey);
+    _camera = prefs.getString(_cameraKey);
   }
 
   /// Joins [channel]'s room, called [title] in the room bar, leaving any
@@ -491,7 +607,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
     try {
       await _loadChoices();
-      stay.microphoneId = _microphone;
+      stay
+        ..microphoneId = _microphone
+        ..cameraId = _camera;
       await _enter(stay, rejoin: false);
     } catch (e) {
       debugPrint('[chat_room_controller.dart] join ${channel.id}: $e');
@@ -560,6 +678,120 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           ? prefs.remove(_microphoneKey)
           : prefs.setString(_microphoneKey, id));
     });
+  }
+
+  /// Turns the camera on or off. One that doesn't start is off again, and
+  /// [notices] says why.
+  Future<void> setCameraOn(bool on) async {
+    final stay = _stay;
+    if (stay == null || on && !offersCamera) return;
+    stay.wantsCamera = on;
+    notifyListeners();
+    await _applyCamera(stay);
+  }
+
+  /// Moves to the camera [id], one of [cameras], and remembers it on this
+  /// device. One that can't be opened leaves the one before, and is explained
+  /// in [notices].
+  Future<void> chooseCamera(String id) async {
+    final stay = _stay;
+    final media = stay?.media;
+    if (stay == null || media == null || !stay.cameraOpen) return;
+    try {
+      await media.useCamera(id);
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] switch camera: $e');
+      // Turned off, or off by itself, in the meantime.
+      if (!stay.cameraOpen || !identical(media, stay.media)) return;
+      return _tell(stay, Errors.voiceRoomCameraSwitchFailed);
+    }
+    stay.cameraId = id;
+    if (_isCurrent(stay)) notifyListeners();
+    if (id == ChatRoomCamera.front.id || id == ChatRoomCamera.back.id) return;
+    _camera = id;
+    await (await SharedPreferences.getInstance()).setString(_cameraKey, id);
+  }
+
+  /// Moves a phone's camera from the front to the back, or the other way.
+  Future<void> flipCamera() => chooseCamera(
+    (cameraId == ChatRoomCamera.back.id
+            ? ChatRoomCamera.front
+            : ChatRoomCamera.back)
+        .id,
+  );
+
+  void _setInBackground(bool inBackground) {
+    _inBackground = inBackground;
+    if (_stay case final stay?) unawaited(_applyCamera(stay));
+  }
+
+  /// Makes the camera match what [stay] wants, one change at a time.
+  Future<void> _applyCamera(_Stay stay) async {
+    if (stay.applyingCamera) return;
+    stay.applyingCamera = true;
+    bool wants() => stay.wantsCamera && stay.canTalk && !_inBackground;
+    try {
+      while (_isCurrent(stay) &&
+          stay.phase == ChatRoomPhase.inside &&
+          wants() != stay.cameraOpen) {
+        final media = stay.media!;
+        if (stay.cameraOpen) {
+          stay.cameraOpen = false;
+          notifyListeners();
+          try {
+            await media.closeCamera();
+          } catch (e) {
+            debugPrint('[chat_room_controller.dart] close camera: $e');
+          }
+          continue;
+        }
+        try {
+          await _openCamera(stay, media);
+        } catch (e) {
+          debugPrint('[chat_room_controller.dart] camera: $e');
+          // Not wanted any more, or not by this connection.
+          if (!identical(media, stay.media) || !wants()) continue;
+          stay.wantsCamera = false;
+          _tell(stay, Errors.voiceRoomCamera(e, web: kIsWeb));
+          notifyListeners();
+          continue;
+        }
+        if (!identical(media, stay.media)) continue;
+        stay.cameraOpen = true;
+        // A browser says what there is only now.
+        await _readCameras(stay);
+      }
+    } finally {
+      stay.applyingCamera = false;
+    }
+  }
+
+  /// Opens the camera [stay] is to use, or the system's default when that one
+  /// is gone or won't open.
+  Future<void> _openCamera(_Stay stay, ChatRoomMedia media) async {
+    try {
+      await media.openCamera(stay.cameraId);
+    } on ChatRoomCameraFailed catch (e) {
+      if (stay.cameraId == null || e.problem == ChatRoomCameraProblem.denied) {
+        rethrow;
+      }
+      await media.openCamera();
+      stay.cameraId = null;
+    }
+  }
+
+  /// Reads which cameras there are.
+  Future<void> _readCameras(_Stay stay) async {
+    final media = stay.media;
+    if (media == null || !stay.cameraOpen) return;
+    try {
+      final listed = await media.cameras();
+      if (!identical(media, stay.media)) return;
+      stay.cameras = listed;
+    } catch (e) {
+      debugPrint('[chat_room_controller.dart] cameras: $e');
+    }
+    if (_isCurrent(stay)) notifyListeners();
   }
 
   /// Tells the user [notice] unless [stay] is over.
@@ -744,6 +976,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     // A key, or a way to the Quark, that changed on the way in.
     _followKey(stay);
     _onConnectionChanged();
+    // Neither waits for the other: each may be asking for permission.
+    unawaited(_applyCamera(stay));
     await _applyMicrophone(stay);
     unawaited(_followMicrophones(stay));
   }
@@ -788,12 +1022,16 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         if (allowed == stay.canTalk) return;
         stay
           ..canTalk = allowed
-          // Getting it back leaves you muted: nobody is heard by surprise.
-          ..wantsMicrophone = false;
+          // Getting it back leaves you muted, with the camera off: nobody is
+          // heard or seen by surprise.
+          ..wantsMicrophone = false
+          ..wantsCamera = false;
         unawaited(_applyMicrophone(stay));
+        unawaited(_applyCamera(stay));
         notifyListeners();
       case ChatRoomMicrophonesChanged():
         unawaited(_followMicrophones(stay));
+        unawaited(_readCameras(stay));
       case ChatRoomMediaHeard(:final talking, :final unreadable):
         if (setEquals(talking, stay.talking) &&
             setEquals(unreadable, stay.unreadable)) {
@@ -802,9 +1040,31 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         stay
           ..talking = talking
           ..unreadable = unreadable;
+        // Whoever talked last stays, and one of several who do now.
+        final now = [
+          for (final m in stay.members)
+            if (talking.contains(m.identity) && m.identity != stay.identity)
+              m.userId,
+        ];
+        if (now.isNotEmpty && !now.contains(stay.lastTalking)) {
+          stay.lastTalking = now.first;
+        }
         notifyListeners();
-      case ChatRoomMediaSeen() || ChatRoomCameraStopped():
-      // Nothing turns a camera on or shows one yet (#5845).
+      case ChatRoomMediaSeen(:final on, :final showing):
+        if (setEquals(on, stay.camerasOn) &&
+            setEquals(showing, stay.camerasShowing)) {
+          return;
+        }
+        stay
+          ..camerasOn = on
+          ..camerasShowing = showing;
+        notifyListeners();
+      case ChatRoomCameraStopped():
+        stay
+          ..cameraOpen = false
+          ..wantsCamera = false;
+        _tell(stay, Errors.voiceRoomCameraStopped);
+        notifyListeners();
     }
   }
 
@@ -1211,6 +1471,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       _channelKeys.removeListener(_onKeysChanged);
       _trustStore.removeListener(_onTrustChanged);
       _connectionChanges.removeListener(_onConnectionChanged);
+      _lifecycle?.dispose();
     }
     _notices.close();
     super.dispose();
@@ -1269,6 +1530,24 @@ class _Stay {
   List<ChatRoomMicrophone> microphones = const [];
   String? microphoneId;
   bool microphoneUsed = false;
+
+  /// Whether the camera should be on, which a rejoin keeps, and whether it is.
+  bool wantsCamera = false;
+  bool cameraOpen = false;
+  bool applyingCamera = false;
+
+  /// The cameras there are, and the one to use: null for the system's default.
+  List<ChatRoomCamera> cameras = const [];
+  String? cameraId;
+
+  /// The identities whose camera is on, and those whose picture arrives.
+  Set<String> camerasOn = const {};
+  Set<String> camerasShowing = const {};
+
+  /// The account that talked last, other than this one, and whether the small
+  /// window was closed.
+  int? lastTalking;
+  bool windowClosed = false;
   Future<void> _microphoneTurn = Future.value();
 
   /// Runs [change] once every earlier change of which microphone is used is
@@ -1298,5 +1577,8 @@ class _Stay {
     microphoneOn = false;
     talking = const {};
     unreadable = const {};
+    cameraOpen = false;
+    camerasOn = const {};
+    camerasShowing = const {};
   }
 }

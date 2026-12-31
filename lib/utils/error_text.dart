@@ -1839,6 +1839,33 @@ abstract final class Errors {
       "Your microphone was disconnected, so you're now using the system "
       'default.';
 
+  /// The camera didn't start in a voice room (#5845) because of [error].
+  static String voiceRoomCamera(Object error, {required bool web}) =>
+      switch (error) {
+        ChatRoomCameraFailed(problem: ChatRoomCameraProblem.denied) =>
+          web
+              ? 'Quark may not use your camera. Click the camera or lock '
+                    'symbol next to the web address, choose Allow, then turn '
+                    'the camera on again.'
+              : 'Quark may not use your camera. Open Settings on this device, '
+                    'turn on the camera for Quark, then turn it on again here.',
+        ChatRoomCameraFailed(problem: ChatRoomCameraProblem.missing) =>
+          "Couldn't find a camera. Connect one, then try again.",
+        ChatRoomCameraFailed(problem: ChatRoomCameraProblem.busy) =>
+          "The camera didn't start. Close any other app that is using it, "
+              'then try again.',
+        _ => message(error, 'turn the camera on'),
+      };
+
+  /// The camera chosen in a voice room (#5845) wouldn't open.
+  static const String voiceRoomCameraSwitchFailed =
+      "Couldn't use that camera. Check that it's connected and that no other "
+      'app is using it.';
+
+  /// The camera in use in a voice room went off by itself (#5845).
+  static const String voiceRoomCameraStopped =
+      'Your camera was disconnected, so it is now off.';
+
   /// A voice room dropped and could not be joined again in time because of
   /// [error].
   static String voiceRoomLost(Object? error) =>

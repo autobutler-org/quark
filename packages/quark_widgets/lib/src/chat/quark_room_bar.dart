@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
@@ -8,16 +10,16 @@ import '../theme/quark_tokens.dart';
 import 'quark_room_bar/room_mute_switch.dart';
 
 /// The bar shown on every page while you are in a voice room (#5938): the
-/// channel, who is talking, mute, and leave. Tapping the rest of it opens the
-/// channel.
+/// channel, who is talking, mute, the camera (#5845), and leave. Tapping the
+/// rest of it opens the channel.
 ///
 /// It is as tall as its content and as wide as it is given, so it stacks with
 /// the bar for music and voice messages in a column, under the message box
 /// rather than over it. Where large text leaves too little width for the
 /// words, the controls move to a line of their own.
 ///
-/// Someone who may not talk, [canTalk] false, sees "Listening" and no mute
-/// switch. While [isReconnecting] a `QuarkLoader` takes the place of the icon
+/// Someone who may not talk, [canTalk] false, sees "Listening" and neither a
+/// mute switch nor a camera button. While [isReconnecting] a `QuarkLoader` takes the place of the icon
 /// and "Reconnecting" the place of who is talking, and a screen reader is
 /// told. Who is talking changes too often to announce, and is read when the
 /// bar is.
@@ -25,7 +27,8 @@ import 'quark_room_bar/room_mute_switch.dart';
 /// Keys: `room_bar` on the bar, `room_bar_open` on the part that opens the
 /// channel, `room_bar_mute` on the mute switch, `room_bar_listening` on the
 /// word in its place, `room_bar_microphones` on the button that opens the list
-/// of microphones, and `room_bar_leave` on leave.
+/// of microphones, `room_bar_camera` on the camera button, and
+/// `room_bar_leave` on leave.
 ///
 /// ```dart
 /// QuarkRoomBar(
@@ -49,6 +52,8 @@ class QuarkRoomBar extends StatelessWidget {
     this.canTalk = true,
     this.isReconnecting = false,
     this.onChooseMicrophone,
+    this.isCameraOn = false,
+    this.onCameraChanged,
     this.soundOutput,
     super.key,
   });
@@ -84,10 +89,18 @@ class QuarkRoomBar extends StatelessWidget {
   /// does.
   final VoidCallback? onChooseMicrophone;
 
+  /// Whether the person's camera is on.
+  final bool isCameraOn;
+
+  /// Called with whether to turn the camera on when its button is pressed.
+  /// Null leaves the button out, as [canTalk] false does.
+  final ValueChanged<bool>? onCameraChanged;
+
   /// A phone's sound output button, before leave. Null leaves it out.
   final Widget? soundOutput;
 
-  /// The narrowest the bar keeps everything on one line at normal text size.
+  /// The narrowest the bar keeps everything on one line at normal text size,
+  /// with one button besides mute and leave.
   static const double _oneLineWidth = 292;
 
   /// The line under the channel for the people called [names].
@@ -174,6 +187,16 @@ class QuarkRoomBar extends StatelessWidget {
             tooltip: 'Choose microphone',
             onPressed: choose,
           ),
+        if (onCameraChanged case final change?)
+          QuarkBarIconButton(
+            key: const ValueKey('room_bar_camera'),
+            icon: isCameraOn
+                ? QuarkIcons.videocam_outlined
+                : QuarkIcons.videocam_off,
+            tooltip: isCameraOn ? 'Turn camera off' : 'Turn camera on',
+            selected: isCameraOn,
+            onPressed: () => change(!isCameraOn),
+          ),
       ] else
         Padding(
           padding: EdgeInsets.symmetric(horizontal: tokens.spacingXs),
@@ -207,10 +230,15 @@ class QuarkRoomBar extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final hasBoth = onChooseMicrophone != null && soundOutput != null;
-            final needed = MediaQuery.textScalerOf(
-              context,
-            ).scale(_oneLineWidth + (hasBoth ? kMinInteractiveDimension : 0));
+            final buttons = [
+              onChooseMicrophone,
+              onCameraChanged,
+              soundOutput,
+            ].nonNulls.length;
+            final needed = MediaQuery.textScalerOf(context).scale(
+              _oneLineWidth +
+                  kMinInteractiveDimension * math.max(0, buttons - 1),
+            );
             if (constraints.maxWidth >= needed) {
               return Row(
                 children: [

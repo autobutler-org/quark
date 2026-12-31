@@ -1293,9 +1293,10 @@ of accounts, or makes it.
 ## Voice rooms
 
 Every channel and direct message has one voice room (#5842), except [anonymous channels](#anonymous-channels), where a
-voice would give a person away. The sound goes through the Quark, never straight from one device to another, and the
-Quark can't play it: each app encrypts its own sound before sending it, frame by frame, with a key only the channel's
-members can derive. Nothing is recorded: the Quark keeps no sound, and the app has no way to record a room.
+voice would give a person away. Sound, and the picture of anyone whose camera is on (#5845), go through the Quark, never
+straight from one device to another, and the Quark can't play or show them: each app encrypts its own before sending it,
+frame by frame, with a key only the channel's members can derive. Nothing is recorded: the Quark keeps no sound and no
+picture, and the app has no way to record a room.
 
 The Quark passes the sound along with LiveKit, which it runs itself (see
 [the backend architecture](architecture/backend.md#voice-rooms)). WebRTC's own encryption ends there, so what keeps the
@@ -1326,10 +1327,18 @@ The plugin runs that through HKDF once more for the AES key.
   the first encrypted frame has gone out.
 - **Switching microphones keeps the stream and its encryption.** Only what is recorded into it changes, and a new
   microphone is silent until it is in place.
+- **A camera is one more stream under the same key** (#5845), or two: a small and a large size of the same picture. Each
+  has a number of its own, which is part of every nonce, so no nonce is used twice. Turning the camera off and on again,
+  or moving to another one, keeps the streams and their encryption, so their timestamps go on counting. A camera's
+  timestamps repeat after about 13 hours, which is why nobody stays under one `joinId` for more than 12.
+- **A camera is dark until the first encrypted frame has gone out**, as the microphone is silent.
+- **A picture that doesn't decrypt is never shown.** The person's avatar covers it. That says nothing about their voice,
+  which goes on if it decrypts.
 - **Nothing the Quark sends plays unless it decrypts.** LiveKit's own client accepts a marker from the server for frames
   to play as they are. Quark's app doesn't use that code, since a hostile Quark could play sounds into a room with it.
 - **The first byte of each frame is not encrypted**, only protected against changes. It describes how the sound is
-  encoded, such as the length of the frame.
+  encoded, such as the length of the frame. Of a picture it is the first 10 bytes of a frame that stands on its own, with
+  its width and height, and the first 3 of any other, which the Quark reads to know which size to pass on.
 
 ### Announcements
 
@@ -1371,6 +1380,7 @@ list with "You can't hear them: Quark couldn't confirm their encryption key."
   accounts and addresses.
 - **Roughly who is talking, and when.** Apps send next to nothing during silence, so the size and timing of what each
   person sends gives it away. The header that would say outright how loud each packet is gets left out.
+- **Whose camera is on**, who is being shown whose picture and how large, and roughly how much moves in it.
 - **Not who is muted or what is said.** Mute isn't announced: each app works out who is talking from the sound it
   decrypted, and a muted person looks like a quiet one.
 
@@ -1402,7 +1412,7 @@ draws the name of the account that sent it, not the name in the text, so nobody 
 - **A hostile Quark can play back sound it kept from a room**, without knowing what it says, to someone who joins later.
   The announcement has to come with it, so it can be at most 24 hours old.
 - **A hostile Quark can drop or delay sound, refuse a join, and leave someone out of the list.**
-- **A member can record what they hear** with something other than Quark.
+- **A member can record what they hear and see** with something other than Quark.
 
 ### Routes
 

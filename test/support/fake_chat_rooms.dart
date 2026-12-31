@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_room.dart';
@@ -34,6 +35,20 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
   List<ChatRoomMicrophone> microphones = const [];
   @override
   String? microphoneId;
+  @override
+  bool offersCamera = false;
+  @override
+  bool isCameraOn = false;
+  @override
+  List<ChatRoomCamera> cameras = const [];
+  @override
+  String? cameraId;
+  @override
+  bool get canFlipCamera => cameras.contains(ChatRoomCamera.back);
+  @override
+  List<ChatRoomPictureItem> pictures = const [];
+  @override
+  ChatRoomPictureItem? windowPicture;
 
   final Map<int, List<ChatRoomPersonItem>> inRoom = {};
   final Set<int> full = {};
@@ -93,6 +108,31 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
   @override
   Future<void> chooseMicrophone(String? id) async =>
       calls.add('microphone $id');
+
+  @override
+  Future<void> setCameraOn(bool on) async => calls.add('camera $on');
+
+  @override
+  Future<void> chooseCamera(String id) async => calls.add('camera $id');
+
+  @override
+  Future<void> flipCamera() async => calls.add('flip');
+
+  @override
+  void closeWindow() => calls.add('close window');
+
+  @override
+  void setShownInChannel(Object view, {required bool isShown}) {
+    if (isShown != isShownInChannel) calls.add('shown $isShown');
+    isShownInChannel = isShown;
+  }
+
+  /// What [setShownInChannel] was last told.
+  bool isShownInChannel = false;
+
+  @override
+  Widget? pictureOf(int userId) =>
+      SizedBox.expand(key: ValueKey('video_$userId'));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

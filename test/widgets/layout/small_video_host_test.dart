@@ -23,6 +23,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../../support/fake_chat_rooms.dart';
 import '../../support/fake_media_session.dart';
 import '../../support/fake_music_engine.dart';
 import '../../support/fake_video_player_platform.dart';
@@ -42,6 +43,8 @@ void main() {
   late PlayQueueController queue;
   late List<Duration> saved;
   late GoRouter router;
+  late FakeChatRooms rooms;
+  late List<int> opened;
 
   setUp(() {
     original = VideoPlayerPlatform.instance;
@@ -55,6 +58,8 @@ void main() {
       mediaSession: FakeMediaSession(),
     );
     saved = [];
+    opened = [];
+    rooms = FakeChatRooms();
   });
   tearDown(() {
     if (owner.windowed case final video?) unawaited(owner.close(video));
@@ -128,7 +133,12 @@ void main() {
           onOpenRoom: (_) {},
           onChooseMicrophone: () {},
           video: owner,
-          child: SmallVideoHost(video: owner, child: child!),
+          child: SmallVideoHost(
+            video: owner,
+            rooms: rooms,
+            onOpenRoom: opened.add,
+            child: child!,
+          ),
         ),
       ),
     );
@@ -233,6 +243,71 @@ void main() {
     expect(window, findsNothing);
     expect(saved.last, const Duration(seconds: 42));
     expect(platform.disposed, [1]);
+  });
+
+  /// Has the room show the camera of [id], or none.
+  void film(int? id, {bool isShowing = true}) => rooms.change(
+    () => rooms
+      ..phase = ChatRoomPhase.inside
+      ..channelId = 7
+      ..title = '#family'
+      ..windowPicture = id == null
+          ? null
+          : ChatRoomPictureItem(
+              person: ChatRoomPersonItem(id: '$id', name: 'Person $id'),
+              isShowing: isShowing,
+            ),
+  );
+
+  testBothViewports('a voice room has a window of its own (#5845)', (
+    tester,
+    size,
+  ) async {
+    await pumpAppShell(tester, size: size);
+    film(2, isShowing: false);
+    await run(tester);
+    expect(window, findsOneWidget);
+    expect(find.byKey(const ValueKey('video_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('room_picture_avatar_2')), findsOneWidget);
+    expect(key('play'), findsNothing);
+
+    film(3);
+    await run(tester);
+    expect(find.byKey(const ValueKey('video_3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('video_2')), findsNothing);
+    await tap(tester, key('expand'));
+    expect(opened, [7]);
+    await tap(tester, key('close'));
+    expect(rooms.calls, ['close window']);
+    film(null);
+    await run(tester);
+    expect(window, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a voice room takes the window from a paused video only', (
+    tester,
+  ) async {
+    await pumpAppShell(tester);
+    await openFile(tester, 'a.mp4');
+    await tap(tester, shrink);
+    film(2);
+    await run(tester);
+    expect(find.byType(VideoPlayer), findsOneWidget, reason: 'it plays');
+    expect(window, findsOneWidget);
+
+    // As joining does.
+    owner.pause();
+    await run(tester);
+    expect(window, findsOneWidget);
+    expect(find.byType(VideoPlayer), findsNothing);
+    expect(find.byKey(const ValueKey('video_2')), findsOneWidget);
+
+    film(null);
+    await run(tester);
+    expect(find.byType(VideoPlayer), findsOneWidget);
+    expect(window, findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('opening another video replaces it', (tester) async {
