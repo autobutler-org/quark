@@ -24837,12 +24837,37 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Turn the off-site backup off',
-    description: 'Forgets the bucket, its sealed access keys and the copy\'s history, so no copy runs again. What is already in the bucket stays there, encrypted, for the household to keep or delete at their provider. 404 when no off-site backup is set up, and 409 while a copy is pending or running. Publishes backup_schedule_changed with deviceSerial offsite-cloud.',
+    description: 'Re-confirms the caller with password, exactly as PUT /storage/offsite takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is changed. Shares the sign-in rate limit, and the body is at most 4 KiB. Forgets the bucket, its sealed access keys and the copy\'s history, so no copy runs again. What is already in the bucket stays there, encrypted, for the household to keep or delete at their provider. 404 when no off-site backup is set up, and 409 while a copy is pending or running. Publishes backup_schedule_changed with deviceSerial offsite-cloud. Every attempt past the password check is written to the server log.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The admin\'s auth key',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_RemoveOffsiteBody.json"],"format":"uri","readOnly":true,"type":"string"},"password":{"type":"string"}},"required":["password"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_OffsiteStatus.json"],"format":"uri","readOnly":true,"type":"string"},"bucket":{"type":"string"},"configured":{"type":"boolean"},"endpoint":{"type":"string"},"failedAt":{"format":"date-time","type":"string"},"failure":{"type":"string"},"hasRecoveryKey":{"type":"boolean"},"jobId":{"type":"string"},"lastCopyAt":{"format":"date-time","type":["string","null"]},"needsAccessKeys":{"type":"boolean"},"nextCopyAt":{"format":"date-time","type":"string"},"provider":{"type":"string"},"region":{"type":"string"},"schedule":{"type":"string"},"speed":{"type":"string"},"state":{"type":"string"},"timeZone":{"type":"string"}},"required":["configured","hasRecoveryKey","state","lastCopyAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
         status: '404',
@@ -24852,6 +24877,21 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '409',
         description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '426',
+        description: 'Upgrade Required',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
