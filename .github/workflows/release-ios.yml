@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: true
+      release_tag:
+        description: "GitHub Release tag (e.g. v0.36.0) whose notes become TestFlight's What to Test. Leave empty to skip."
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       build_number:
@@ -24,6 +29,10 @@ on:
         required: false
         type: boolean
         default: true
+      release_tag:
+        required: false
+        type: string
+        default: ""
     secrets:
       IOS_DIST_CERT_P12_BASE64:
         required: true
@@ -50,6 +59,9 @@ jobs:
     # xcode-27, not macos-26: macos-26 has no Xcode 27 (see setup-xcode).
     runs-on: xcode-27
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.ipa.outputs.version }}
+      build_number: ${{ steps.ipa.outputs.build_number }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,6 +143,14 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: make publish/frontend/ios
 
+      # The Makefile picks the build number, so read back what went into the IPA.
+      - name: Read the version and build number
+        id: ipa
+        run: |
+          unzip -p build/ios/ipa/*.ipa Payload/Runner.app/Info.plist > "${RUNNER_TEMP}/Info.plist"
+          echo "version=$(plutil -extract CFBundleShortVersionString raw "${RUNNER_TEMP}/Info.plist")" >> "${GITHUB_OUTPUT}"
+          echo "build_number=$(plutil -extract CFBundleVersion raw "${RUNNER_TEMP}/Info.plist")" >> "${GITHUB_OUTPUT}"
+
       - name: Clean up signing material
         if: always()
         run: |
@@ -141,3 +161,35 @@ jobs:
           security delete-keychain ~/Library/Keychains/quark-signing.keychain-db || true
           git checkout -- ios/Flutter/Release.xcconfig \
             ios/NotificationServiceExtension/NotificationServiceExtension.xcconfig || true
+
+  # App Store Connect takes notes only once it lists the build, which can be half an hour
+  # after the upload. Its own job, so the Mac runner does not sit waiting for that.
+  testflight-notes:
+    needs: release-ios
+    if: ${{ inputs.upload && inputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Write the release notes for TestFlight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: ./scripts/store-release-notes.bash --tag "${RELEASE_TAG}" --max-chars 4000 > testflight-notes.txt
+
+      - name: Add them to the TestFlight build
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          BUILT_VERSION: ${{ needs.release-ios.outputs.version }}
+          BUILT_NUMBER: ${{ needs.release-ios.outputs.build_number }}
+        run: |
+          make publish/frontend/ios/notes \
+            BUILD_NAME="${BUILT_VERSION}" \
+            IOS_BUILD_NUMBER="${BUILT_NUMBER}" \
+            IOS_RELEASE_NOTES=testflight-notes.txt

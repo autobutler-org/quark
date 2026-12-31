@@ -194,16 +194,19 @@ regardless.
 
 ```bash
 make publish/frontend/android                            # to the internal track
-make publish/frontend/android ANDROID_TRACK=alpha        # somewhere else
+make publish/frontend/android ANDROID_TRACK=internal,alpha,beta   # several at once
+make publish/frontend/android ANDROID_TRACK=alpha,beta ANDROID_PUBLISH_VERSION_CODE=7803   # one Play already has
 make publish/frontend/android ANDROID_PUBLISH_DRY_RUN=1  # prove it works, publish nothing
 ```
 
-`scripts/android-publish.bash` uploads the newest AAB in `build/android-release/` to a Play
-track. It talks to the Play Developer API v3 directly with `curl` and `openssl` via the
-shared service-account OAuth2 JWT helper in `scripts/android-play-auth.bash` — no
-fastlane, no `gcloud`, matching how the iOS scripts authenticate.
+`scripts/android-publish.bash` uploads the newest AAB in `build/android-release/` and
+releases it on one or more Play tracks. With `ANDROID_PUBLISH_VERSION_CODE` it uploads
+nothing and releases a bundle Play already has. It talks to the Play Developer API v3
+directly with `curl` and `openssl` via the shared service-account OAuth2 JWT helper in
+`scripts/android-play-auth.bash` — no fastlane, no `gcloud`, matching how the iOS scripts
+authenticate.
 
-The API works in *edits*: open one, upload into it, point a track at the uploaded
+The API works in *edits*: open one, upload into it, point each track at the uploaded
 versionCode, then commit. Nothing reaches testers until that commit, and any failure
 abandons the edit, so a half-finished attempt never blocks a retry. `ANDROID_PUBLISH_DRY_RUN=1`
 does everything except the commit — the way to prove credentials and the bundle are good
@@ -211,6 +214,38 @@ without consuming anything.
 
 The package name is read from `android/app/build.gradle.kts` rather than configured
 separately, so the two cannot disagree about which listing is being published to.
+
+### Tracks and review
+
+| Play Console | `ANDROID_TRACK` | Google reviews it |
+|---|---|---|
+| Internal testing | `internal` | no, in most cases |
+| Closed testing | `alpha` | yes |
+| Open testing | `beta` | yes; anyone can find and join it on Google Play |
+| Production | `production` | yes |
+
+Committing normally cancels a review that is in progress and sends the new release
+instead, so tagging several times a day could keep a review from ever finishing. A release
+to any track but `internal` therefore asks Play to refuse the commit while an earlier one
+is in review (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`):
+
+- With `ANDROID_PUBLISH_VERSION_CODE`, the release is skipped and the command succeeds.
+  The next release goes out once the review is over.
+- With an upload, the command fails and nothing is published, `internal` included. Upload
+  to `internal` and promote it later.
+
+An internal-only release commits the plain way, so it never waits for a review. Google
+documents that a plain commit cancels the changes in review, and does not say whether an
+internal-only one is exempt. To find out, tag a release while closed or open testing is in
+review: if the `publish-testing-tracks` job says it skipped, the review survived the
+internal release.
+
+### Release notes
+
+`ANDROID_RELEASE_NOTES=path` adds plain text notes in `en-US`, at most 500 characters.
+`scripts/store-release-notes.bash --tag v0.78.3 --max-chars 500` writes them from a GitHub
+release: the part above "What's Changed", or the feature and fix titles when there is none,
+without the Markdown. Notes that are too long end with a link to the release.
 
 ### Service account
 
@@ -239,9 +274,10 @@ automatically as a job in `release.yml` on any `v*.*.*` tag push, after the GoRe
 succeeds, and can also be triggered by hand from the Actions tab.
 
 Every run produces both build artifacts as workflow artifacts, and a tag run publishes the
-AAB to the internal track. A manual run can clear the **upload** checkbox to build and
-verify without publishing, which is how to exercise the pipeline without consuming a
-versionCode. Either way, download `android-aab` from the run if you need the file itself.
+AAB to the internal track with the GitHub release's notes. A manual run can clear the
+**upload** checkbox to build and verify without publishing, which is how to exercise the
+pipeline without consuming a versionCode. Either way, download `android-aab` from the run
+if you need the file itself.
 
 When `release_tag` is set (automatically passed as `github.ref_name` by `release.yml` on
 `v*.*.*` tag releases) and `upload` is true, a separate `attach-android-apk` job runs
@@ -256,6 +292,28 @@ remains a workflow artifact only and is never attached to a GitHub Release.
 CI runs the same `make` targets as a local build, so the two cannot drift. The only
 difference is where the keystore comes from: locally `android/key.properties` is a file you
 created, while CI writes it from secrets and deletes it again.
+
+### Closed and open testing on every tag
+
+The `publish-testing-tracks` job sends each tagged release on to closed and open testing.
+It is off until the repository variable `PLAY_TESTING_TRACKS` names the tracks. Before
+setting it, in the Play Console:
+
+1. Finish the setup tasks on the app's dashboard.
+2. Closed testing: add testers and choose countries.
+3. Open testing: choose countries. A personal developer account created after November 13,
+   2023 needs production access first, which takes a closed test with at least 12 testers
+   opted in for 14 days in a row.
+
+```bash
+gh variable set PLAY_TESTING_TRACKS --repo autobutler-org/quark --body alpha        # closed
+gh variable set PLAY_TESTING_TRACKS --repo autobutler-org/quark --body alpha,beta   # and open
+gh variable delete PLAY_TESTING_TRACKS --repo autobutler-org/quark                  # off again
+```
+
+The next tag uses the new value. To send out a version that is already tagged, run
+`make publish/frontend/android` with `ANDROID_PUBLISH_VERSION_CODE`. The job runs after
+the internal release and apart from it, so a track that is not ready fails this job alone.
 
 ### Secrets
 
@@ -379,7 +437,7 @@ helper (`scripts/android-play-auth.bash`) as `scripts/android-publish.bash`:
      verified with `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS)
    - `SHA256SUMS` — the same line under the conventional name. It covers the APK only
 
-`make test/frontend/android/distribution` tests the scripts against a mock Play API, and
+`make test/frontend/android/distribution` tests the publish and download scripts against a mock Play API, and
 that `release-android.yml` attaches all three files. CI runs it in `check.yml`.
 
 ### FOSS / no-Google-Services guard
@@ -502,7 +560,9 @@ tracked separately; the known outstanding items are:
 - [ ] **Content rating questionnaire** (IARC).
 - [ ] **Public privacy policy URL** — the canonical policy lives in [`docs/privacy-policy.md`](./privacy-policy.md)
       and in-app at `/privacy` (**Settings > About > Privacy Policy**); publish the public URL on
-      `quark.autobutler.org` and enter it in Play Console before submission.
+      `quark.autobutler.org` and enter it in Play Console before submission. Until
+      `https://quark.autobutler.org/privacy` exists, use
+      `https://github.com/autobutler-org/quark/blob/main/docs/privacy-policy.md`.
 - [x] **A demo for the reviewer** — a reviewer has no Quark device. **Try demo** on the
       sign-in page opens the app on bundled samples with no network (JN-AUTH-026).
 - [ ] Point the reviewer notes at **Try demo**; no URL or credentials are needed.

@@ -83,6 +83,23 @@ make check/frontend/ios/ipa IOS_IPA=path    # a specific one
 
 The build appears in TestFlight after processing, usually 5–30 minutes.
 
+### Release notes
+
+The upload cannot carry notes, so they are added once App Store Connect lists the build:
+
+```bash
+scripts/store-release-notes.bash --tag v0.78.3 --max-chars 4000 > notes.txt
+make publish/frontend/ios/notes BUILD_NAME=0.78.3 IOS_BUILD_NUMBER=1 IOS_RELEASE_NOTES=notes.txt
+```
+
+The first command turns a GitHub release's notes into plain text: the part above "What's
+Changed", or the feature and fix titles when there is none. The second waits up to 45
+minutes for the build and sets its **What to Test** text in `en-US`. On a tagged release
+the `testflight-notes` job in `release-ios.yml` does both. The App Store's own **What's
+New** text is still written by hand with each submission.
+
+`make test/frontend/store-notes` tests these scripts against a mock API.
+
 
 ## Continuous integration
 
@@ -358,4 +375,6 @@ Getting a build into TestFlight is not the same as passing review. Still outstan
       iPad while `TARGETED_DEVICE_FAMILY` is `1,2`).
 - [ ] **Public privacy policy URL** — the canonical policy lives in [`docs/privacy-policy.md`](./privacy-policy.md)
       and in-app at `/privacy` (**Settings > About > Privacy Policy**); publish the public URL on
-      `quark.autobutler.org` and enter it in App Store Connect before submission.
+      `quark.autobutler.org` and enter it in App Store Connect before submission. Until
+      `https://quark.autobutler.org/privacy` exists, use
+      `https://github.com/autobutler-org/quark/blob/main/docs/privacy-policy.md`.
