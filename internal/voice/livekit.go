@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -87,6 +88,9 @@ type livekit struct {
 	done chan struct{}
 	// connected is each connected chat.RoomJoin's LiveKit session id.
 	connected sync.Map
+	// hearing is held while connected is brought up to date, by one event or
+	// by one check.
+	hearing sync.Mutex
 }
 
 // idle reports whether nobody is connected.
@@ -250,6 +254,11 @@ var client = &http.Client{Transport: &http.Transport{}}
 
 // call makes one RoomService request. Its errors carry no room or account.
 func (lk *livekit) call(ctx context.Context, method string, access grant, body map[string]any) error {
+	return lk.ask(ctx, method, access, body, nil)
+}
+
+// ask is call, with the answer read into into unless that is nil.
+func (lk *livekit) ask(ctx context.Context, method string, access grant, body map[string]any, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	raw, err := json.Marshal(body)
@@ -270,7 +279,10 @@ func (lk *livekit) call(ctx context.Context, method string, access grant, body m
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
-		return nil
+		if into == nil {
+			return nil
+		}
+		return json.NewDecoder(io.LimitReader(resp.Body, maxEventBytes)).Decode(into)
 	case http.StatusNotFound:
 		return errNotFound
 	default:

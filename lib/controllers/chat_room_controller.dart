@@ -258,6 +258,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   final Map<int, List<int>> _rooms = {};
   int _roomReads = 0;
 
+  /// Reads [_rooms] again after a read that failed.
+  Timer? _readAgain;
+
   /// The accounts seen in a room, and the channels being asked who they are.
   final Map<int, ChatMemberUser> _accounts = {};
   final Set<int> _naming = {};
@@ -969,11 +972,24 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   Future<void> _readMembers(_Stay stay) async {
     if (stay.phase != ChatRoomPhase.inside) return;
+    final media = stay.media;
+    final read = ++stay.memberReads;
+    bool isLatest() =>
+        _isCurrent(stay) &&
+        identical(media, stay.media) &&
+        read == stay.memberReads;
     try {
       final members = await _fetchMembers(stay.channelId);
-      if (_isCurrent(stay)) await _setMembers(stay, members);
+      if (isLatest()) await _setMembers(stay, members);
     } catch (e) {
       debugPrint('[chat_room_controller.dart] members: $e');
+      if (!isLatest()) return;
+      stay
+        ..recheck?.cancel()
+        ..recheck = Timer(
+          VoiceRoomConfig.readAgainAfter,
+          () => _readMembers(stay),
+        );
     }
   }
 
@@ -1001,6 +1017,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   }
 
   Future<void> _readRooms() async {
+    _readAgain?.cancel();
     if (_account().$2 == null) return;
     // An event that arrives while the list is on its way makes the list old,
     // so it is read again.
@@ -1011,7 +1028,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         rooms = await _fetchRooms();
       } catch (e) {
         debugPrint('[chat_room_controller.dart] rooms: $e');
-        return;
+        // An older Quark has no such route.
+        if (isDisposed || e is ApiException && e.statusCode == 404) return;
+        break;
       }
       if (isDisposed) return;
       if (read != _roomReads) continue;
@@ -1026,6 +1045,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       _rooms.keys.forEach(_learnNames);
       return;
     }
+    // Until then the app may show people who are gone (#6010).
+    _readAgain?.cancel();
+    _readAgain = Timer(VoiceRoomConfig.readAgainAfter, _readRooms);
   }
 
   void _onAccountChanged() {
@@ -1148,6 +1170,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       stay.dropMedia();
       stay.giveUp?.cancel();
     }
+    _readAgain?.cancel();
     if (_started) {
       _events?.cancel();
       _reconnects?.cancel();
@@ -1195,6 +1218,7 @@ class _Stay {
   /// The identities whose announcement didn't pass.
   Set<String> refused = const {};
   Map<int, Uint8List?> pins = const {};
+  int memberReads = 0;
   int memberRuns = 0;
   int rejoins = 0;
 

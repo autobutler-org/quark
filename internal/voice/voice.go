@@ -30,8 +30,11 @@ import (
 const (
 	// tokenLife is how long a token opens its room for.
 	tokenLife = time.Minute
-	// maxEventBytes caps a webhook's body.
+	// maxEventBytes caps a webhook's body, and a list of a room's people.
 	maxEventBytes = 1 << 20
+	// checkEvery is how often the rooms are compared with LiveKit's. Someone
+	// whose end went unheard is off the list after this and chat.RoomGrace.
+	checkEvery = 15 * time.Second
 )
 
 // Server runs LiveKit and is the chat.RoomAudio in front of it.
@@ -133,6 +136,7 @@ func (s *Server) running(userID int64) (*livekit, error) {
 		return nil, err
 	}
 	s.live = lk
+	go s.keepChecking(lk)
 	return lk, nil
 }
 
@@ -266,13 +270,17 @@ type event struct {
 	Room  struct {
 		Name string `json:"name"`
 	} `json:"room"`
-	Participant struct {
-		Sid        string `json:"sid"`
-		Identity   string `json:"identity"`
-		Permission struct {
-			CanPublish bool `json:"canPublish"`
-		} `json:"permission"`
-	} `json:"participant"`
+	Participant participant `json:"participant"`
+}
+
+// participant is one connection to a room.
+type participant struct {
+	Sid        string `json:"sid"`
+	Identity   string `json:"identity"`
+	State      string `json:"state"`
+	Permission struct {
+		CanPublish bool `json:"canPublish"`
+	} `json:"permission"`
 }
 
 // webhook hands the events LiveKit signed to onEvent.
@@ -300,6 +308,13 @@ func (lk *livekit) webhook(onEvent func(*livekit, event)) http.HandlerFunc {
 
 // heard passes who connected and disconnected on to the rooms.
 func (s *Server) heard(lk *livekit, evt event) {
+	lk.hearing.Lock()
+	defer lk.hearing.Unlock()
+	s.apply(lk, evt)
+}
+
+// apply is heard. Call it with lk.hearing held.
+func (s *Server) apply(lk *livekit, evt event) {
 	join, ok := parseJoin(evt.Room.Name, evt.Participant.Identity)
 	if !ok {
 		return
@@ -319,5 +334,68 @@ func (s *Server) heard(lk *livekit, evt event) {
 		if lk.connected.CompareAndDelete(join, evt.Participant.Sid) {
 			s.rooms.Disconnected(join)
 		}
+	}
+}
+
+// keepChecking runs check until lk is gone.
+func (s *Server) keepChecking(lk *livekit) {
+	tick := time.NewTicker(checkEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-lk.done:
+			return
+		case <-tick.C:
+			s.check(lk)
+		}
+	}
+}
+
+// check compares who is connected with LiveKit's own list, and asks nothing
+// while nobody is in a room (#6010). An event can be lost, and LiveKit sends
+// participant_joined last for someone who left the moment they connected.
+// Someone LiveKit no longer has gets chat.RoomGrace, as they would have.
+func (s *Server) check(lk *livekit) {
+	// Events wait meanwhile, so none is older than the list and heard after it.
+	lk.hearing.Lock()
+	defer lk.hearing.Unlock()
+	channels := map[int64]bool{}
+	for _, channelID := range s.rooms.Occupied() {
+		channels[channelID] = true
+	}
+	lk.connected.Range(func(join, _ any) bool {
+		channels[join.(chat.RoomJoin).ChannelID] = true
+		return true
+	})
+	for channelID := range channels {
+		room := roomName(channelID)
+		var list struct {
+			Participants []participant `json:"participants"`
+		}
+		err := lk.ask(s.ctx, "ListParticipants", grant{RoomAdmin: true, Room: room}, map[string]any{"room": room}, &list)
+		if err != nil && !errors.Is(err, errNotFound) {
+			continue
+		}
+		here := map[any]bool{}
+		for _, p := range list.Participants {
+			here[p.Sid] = true
+			join, ok := parseJoin(room, p.Identity)
+			if sid, _ := lk.connected.Load(join); !ok || p.State != "ACTIVE" || sid == p.Sid {
+				continue
+			}
+			// The list spells the permission another way than an event does.
+			// Taken as given, it is withdrawn from anyone who may not talk.
+			p.Permission.CanPublish = true
+			evt := event{Event: "participant_joined", Participant: p}
+			evt.Room.Name = room
+			s.apply(lk, evt)
+		}
+		lk.connected.Range(func(key, sid any) bool {
+			if join := key.(chat.RoomJoin); join.ChannelID == channelID && !here[sid] {
+				lk.connected.Delete(join)
+				s.rooms.Disconnected(join)
+			}
+			return true
+		})
 	}
 }
