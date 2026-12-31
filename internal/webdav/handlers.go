@@ -1149,12 +1149,10 @@ func (h *handler) handleCopy(c *gin.Context, auth *requestAuth, src mountTarget,
 		return
 	}
 
+	// The source is as it was, so whoever holds a lock on it keeps it.
 	release()
-	h.locks().ReleaseSubtree(src.serial, srcRel)
 	if dstExisted {
 		h.locks().ReleaseSubtree(dst.serial, dstRel)
-	}
-	if dstExisted {
 		c.Status(http.StatusNoContent)
 		return
 	}
