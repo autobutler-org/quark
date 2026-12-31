@@ -42,6 +42,8 @@ type Deps struct {
 	PhotoUnlocks *visibilityutil.UnlockStore
 	Storage      *storageutil.StorageService
 	VFSRegistry  vfs.Registry
+	// guestSpace is shared by every guest upload; [RegisterGuestUploads] sets it.
+	guestSpace *guestSpace
 }
 
 func (d Deps) now() time.Time {

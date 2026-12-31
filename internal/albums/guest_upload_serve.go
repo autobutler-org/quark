@@ -33,6 +33,14 @@ const (
 	// submission may carry.
 	maxGuestFormFilesPerRequest = 25
 
+	// maxGuestFormFieldsPerRequest caps how many parts that are not files one
+	// submission may carry. The page sends one, the guest's name.
+	maxGuestFormFieldsPerRequest = 10
+
+	// maxGuestFormOverheadBytes is what a submission may carry beside its
+	// files: part headers, boundaries and the guest's name.
+	maxGuestFormOverheadBytes = 1 << 20
+
 	// maxGuestNameFormBytes bounds the guestName multipart field.
 	maxGuestNameFormBytes = 512
 )
@@ -41,6 +49,7 @@ const (
 // routes at /u/:token and /u/:token/upload outside /api. No read, list, or
 // delete route is registered under /u/.
 func RegisterGuestUploads(engine *gin.Engine, deps Deps) {
+	deps.guestSpace = &guestSpace{}
 	r := &router{deps: deps}
 	engine.GET(GuestUploadPublicPrefix+":token", r.serveGuestUploadPage)
 	engine.POST(GuestUploadPublicPrefix+":token", r.handleGuestUpload)
@@ -164,6 +173,12 @@ func (r *router) handleGuestUpload(c *gin.Context) {
 		defer done()
 	}
 
+	// No submission is larger than the files it may carry, or than what the
+	// link has left. The per-file and per-link limits are reached first by a
+	// file, so this one stops only what those do not count.
+	filesLimit := min(maxGuestFormFilesPerRequest*r.deps.maxGuestFileBytes(), max(link.MaxBytes-link.UploadedBytes, 0))
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, filesLimit+maxGuestFormOverheadBytes)
+
 	reader, err := c.Request.MultipartReader()
 	if err != nil {
 		r.renderGuestUploadError(c, link, http.StatusBadRequest, "Please choose at least one photo or video to add.")
@@ -173,7 +188,7 @@ func (r *router) handleGuestUpload(c *gin.Context) {
 	guestName := sanitizeGuestName(c.GetHeader("X-Guest-Name"))
 	var uploaded []GuestUploadResult
 	var firstErr error
-	fileParts := 0
+	fileParts, fieldParts := 0, 0
 
 	for {
 		part, nextErr := reader.NextPart()
@@ -181,13 +196,22 @@ func (r *router) handleGuestUpload(c *gin.Context) {
 			break
 		}
 		if nextErr != nil {
-			if firstErr == nil {
-				firstErr = serverutil.NewHttpError(http.StatusBadRequest, "upload was interrupted before it finished")
+			firstErr = serverutil.NewHttpError(http.StatusBadRequest, "upload was interrupted before it finished")
+			if _, tooLarge := errors.AsType[*http.MaxBytesError](nextErr); tooLarge {
+				firstErr = errGuestRequestTooLarge
 			}
 			break
 		}
 
-		formName := part.FormName()
+		formName, fileName := part.FormName(), part.FileName()
+		isFile := (formName == "files" || formName == "file") && fileName != ""
+		if !isFile {
+			fieldParts++
+			if fieldParts > maxGuestFormFieldsPerRequest {
+				firstErr = errGuestTooManyFields
+				break
+			}
+		}
 		if formName == "guestName" || formName == "name" {
 			raw, _ := io.ReadAll(io.LimitReader(part, maxGuestNameFormBytes))
 			part.Close()
@@ -197,8 +221,7 @@ func (r *router) handleGuestUpload(c *gin.Context) {
 			continue
 		}
 
-		fileName := part.FileName()
-		if (formName != "files" && formName != "file") || fileName == "" {
+		if !isFile {
 			part.Close()
 			continue
 		}
@@ -282,6 +305,9 @@ func guestUploadHTTPStatus(err error) (int, string) {
 	var httpErr *serverutil.HttpError
 	if errors.As(err, &httpErr) {
 		return httpErr.StatusCode, capitalizeSentence(httpErr.Message)
+	}
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return guestUploadHTTPStatus(errGuestRequestTooLarge)
 	}
 	if errors.Is(err, vfs.ErrNotFound) {
 		return http.StatusNotFound, "The album's storage drive isn't connected right now."

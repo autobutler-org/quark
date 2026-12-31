@@ -3602,7 +3602,10 @@ uploading photos from a device.
 - Only photos and videos (verified by both file extension and file header bytes) are accepted; non-media or spoofed
   files are refused with **415** and leave nothing on disk.
 - Uploads stream straight to the owner's chosen album folder without buffering in memory, never overwrite an existing
-  file (renaming collisions to `name_(1).ext`), and enforce per-file, per-link count/size, and rate limits.
+  file (renaming collisions to `name_(1).ext`), and enforce per-file, per-request, per-link count/size, and rate
+  limits.
+- When the drive is nearly full, the guest is told the Quark is out of room (**507**) and nothing is left behind. The
+  internal drive always keeps 64 MB free.
 - Each uploaded photo appears in the album attributed **"Added by a guest"** (with the guest's typed name when given),
   and the owner sees total upload counts and per-guest breakdowns in **Guest upload link…**.
 - Expired links answer **410 Gone** with a plain-language page and refuse uploads; revoked links answer **404**

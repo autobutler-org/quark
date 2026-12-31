@@ -86,6 +86,8 @@ var (
 	errGuestEmptyFile       error = serverutil.NewHttpError(http.StatusBadRequest, "empty files can't be uploaded")
 	errGuestFileTooLarge    error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "that file is too large for this upload link")
 	errGuestQuotaReached    error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "this upload link has reached its photo or storage limit")
+	errGuestRequestTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "that is too much to send at once, so please add fewer photos at a time")
+	errGuestTooManyFields   error = serverutil.NewHttpError(http.StatusBadRequest, "this upload has too many form fields")
 	errGuestDriveMissing    error = serverutil.NewHttpError(http.StatusNotFound, "the album's storage drive isn't connected right now")
 	errGuestStreamLimit           = errors.New("guest upload byte limit exceeded")
 )
@@ -433,15 +435,22 @@ func SaveGuestUpload(
 		return GuestUploadResult{}, errGuestDriveMissing
 	}
 
+	// Checked before the folder is made or a byte is written, and again as the
+	// file streams in.
+	space := deps.guestSpace.reader(ctx, fsys, link.DeviceSerial, io.MultiReader(bytes.NewReader(head), body))
+	defer space.Close()
+	if err := space.check(); err != nil {
+		return GuestUploadResult{}, err
+	}
+
 	maxFileBytes := deps.maxGuestFileBytes()
 	remainingLinkBytes := link.MaxBytes - link.UploadedBytes
 	streamLimit := min(maxFileBytes, remainingLinkBytes)
 	exceededByQuota := remainingLinkBytes < maxFileBytes
 
-	// Reassemble the sniffed header with the remaining network stream so the
+	// space joins the sniffed header to the rest of the network stream, so the
 	// file streams directly from wire to VFS without buffering in memory.
-	combined := io.MultiReader(bytes.NewReader(head), body)
-	lr := &guestLimitedReader{r: combined, limit: streamLimit}
+	lr := &guestLimitedReader{r: space, limit: streamLimit}
 	digest := sha256.New()
 	teed := io.TeeReader(lr, digest)
 
@@ -452,6 +461,9 @@ func SaveGuestUpload(
 				return GuestUploadResult{}, errGuestQuotaReached
 			}
 			return GuestUploadResult{}, errGuestFileTooLarge
+		}
+		if space.full || storageutil.IsNoSpace(err) {
+			return GuestUploadResult{}, errGuestNoSpace
 		}
 		return GuestUploadResult{}, err
 	}

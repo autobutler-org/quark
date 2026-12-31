@@ -28,16 +28,6 @@ type driveQuota struct {
 	hasUsed        bool
 }
 
-// driveFreeMargin returns the headroom reserved on a drive before accepting
-// WebDAV writes. The internal drive keeps 64 MiB free so PostgreSQL and WAL
-// cannot wedge; removable USB drives reserve 0 bytes.
-func driveFreeMargin(serial string) uint64 {
-	if serial == "" {
-		return internalDriveFreeMarginBytes
-	}
-	return 0
-}
-
 // availableSpaceForWrite returns how many bytes a write to (serial, fsys) may
 // consume while respecting the drive's safety margin.
 func availableSpaceForWrite(ctx context.Context, fsys vfs.VFS, serial string) (uint64, bool) {
@@ -59,7 +49,7 @@ func availableSpaceForWrite(ctx context.Context, fsys vfs.VFS, serial string) (u
 		return 0, false
 	}
 
-	margin := driveFreeMargin(serial)
+	margin := vfs.FreeMargin(serial)
 	if rawFree <= margin {
 		return 0, true
 	}
@@ -75,7 +65,7 @@ func computeDriveQuota(ctx context.Context, fsys vfs.VFS, storage *storageutil.S
 		if err != nil {
 			return driveQuota{}
 		}
-		margin := driveFreeMargin(serial)
+		margin := vfs.FreeMargin(serial)
 		avail := uint64(0)
 		if rawAvail > margin {
 			avail = rawAvail - margin
@@ -96,7 +86,7 @@ func computeDriveQuota(ctx context.Context, fsys vfs.VFS, storage *storageutil.S
 	if err != nil {
 		return driveQuota{}
 	}
-	margin := driveFreeMargin(serial)
+	margin := vfs.FreeMargin(serial)
 	avail := uint64(0)
 	if rawFree > margin {
 		avail = rawFree - margin

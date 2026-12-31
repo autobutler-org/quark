@@ -25,9 +25,6 @@ import (
 )
 
 const (
-	// internalDriveFreeMarginBytes keeps headroom on the internal drive so
-	// PostgreSQL and WAL cannot wedge when a large WebDAV PUT fills disk.
-	internalDriveFreeMarginBytes uint64 = 64 << 20
 	// maxCopyEntries and maxCopyDepth bound recursive directory COPY.
 	maxCopyEntries = 10_000
 	maxCopyDepth   = 64
