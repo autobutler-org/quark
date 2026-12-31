@@ -41,6 +41,13 @@ type setOffsiteBody struct {
 	Password string `json:"password"`
 }
 
+// removeOffsiteBody is what turning the off-site backup off reads. It is
+// never logged.
+type removeOffsiteBody struct {
+	// Password is the standard base64 auth key of the admin's login password.
+	Password string `json:"password"`
+}
+
 // startOffsiteBackupResult names the job a copy was queued as.
 type startOffsiteBackupResult struct {
 	JobID string `json:"jobId"`
@@ -111,12 +118,23 @@ func (r *adminRouter) removeOffsite(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}
-	params := r.offsiteParams(c)
-	if err := backup.RemoveOffsite(params); err != nil {
-		return serverutil.ErrorResponse(err)
+	// Nothing goes before this, as in setOffsite: a session alone must not be
+	// enough to stop the household's copies.
+	var req removeOffsiteBody
+	if failed := bindLimited(c, maxOffsiteRequestBytes, &req); failed != nil {
+		return failed
+	}
+	if failed := r.confirmPassword(c, req.Password); failed != nil {
+		return failed
 	}
 	username, _ := ctxutil.Get[string](c, "username")
-	slog.Warn("off-site backup turned off", "adminId", params.UserID, "admin", username)
+	params := r.offsiteParams(c)
+	audit := []any{"adminId", params.UserID, "admin", username}
+	if err := backup.RemoveOffsite(params); err != nil {
+		slog.Warn("turning the off-site backup off refused", append(audit, "status", serverutil.HTTPStatusOf(err))...)
+		return serverutil.ErrorResponse(err)
+	}
+	slog.Warn("off-site backup turned off", audit...)
 	status, err := backup.GetOffsite(params)
 	if err != nil {
 		return serverutil.ErrorResponse(err)

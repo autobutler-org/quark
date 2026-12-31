@@ -244,11 +244,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:          []int{400, 401, 403, 413, 422, 426, 429, 500},
 	},
 	"DELETE /storage/offsite": {
-		Summary:     "Turn the off-site backup off",
-		Description: "Forgets the bucket, its sealed access keys and the copy's history, so no copy runs again. What is already in the bucket stays there, encrypted, for the household to keep or delete at their provider. 404 when no off-site backup is set up, and 409 while a copy is pending or running. Publishes backup_schedule_changed with deviceSerial offsite-cloud.",
-		Tags:        []string{"storage"},
-		Response:    backup.OffsiteStatus{},
-		Errors:      []int{404, 409, 500},
+		Summary:         "Turn the off-site backup off",
+		Description:     "Re-confirms the caller with password, exactly as PUT /storage/offsite takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is changed. Shares the sign-in rate limit, and the body is at most 4 KiB. Forgets the bucket, its sealed access keys and the copy's history, so no copy runs again. What is already in the bucket stays there, encrypted, for the household to keep or delete at their provider. 404 when no off-site backup is set up, and 409 while a copy is pending or running. Publishes backup_schedule_changed with deviceSerial offsite-cloud. Every attempt past the password check is written to the server log.",
+		Tags:            []string{"storage"},
+		Request:         removeOffsiteBody{},
+		RequestRequired: true,
+		RequestDesc:     "The admin's auth key",
+		Response:        backup.OffsiteStatus{},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 426, 429, 500},
 	},
 	"POST /storage/offsite/backup": {
 		Summary:     "Start an off-site copy now",
@@ -304,7 +307,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/storage/devices/snapshot-backup/schedule", r.setBackupSchedule),
 		serverutil.ApiRoute("GET", "/storage/offsite", r.getOffsite),
 		serverutil.ApiRoute("PUT", "/storage/offsite", r.setOffsite, serverutil.WithAuthRateLimit()),
-		serverutil.ApiRoute("DELETE", "/storage/offsite", r.removeOffsite),
+		serverutil.ApiRoute("DELETE", "/storage/offsite", r.removeOffsite, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/storage/offsite/backup", r.startOffsiteBackup),
 	}, routeOps), serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/storage/drive-restore/dismiss", r.dismissDriveRestore),

@@ -169,15 +169,19 @@ func TestOffsite_SetUpOverHTTP(t *testing.T) {
 }
 
 // A copy starts by hand, a second is a 409, and the off-site backup cannot be
-// turned off under one; with none running it turns off, and then is a 404.
+// turned off under one; with none running it turns off for the admin's
+// password alone, and then is a 404.
 func TestOffsite_CopyNowAndTurnOff(t *testing.T) {
 	t.Parallel()
 	e := newOffsiteEngine(t, offsiteAfternoon)
 	start := func() *httptest.ResponseRecorder {
 		return testkit.DoJSON(e.Engine, http.MethodPost, "/api/v1/storage/offsite/backup", nil)
 	}
+	turnOffWith := func(body any) *httptest.ResponseRecorder {
+		return testkit.DoJSON(e.Engine, http.MethodDelete, "/api/v1/storage/offsite", body)
+	}
 	turnOff := func() *httptest.ResponseRecorder {
-		return testkit.DoJSON(e.Engine, http.MethodDelete, "/api/v1/storage/offsite", nil)
+		return turnOffWith(map[string]string{"password": dbtest.AuthKey(adminPassword)})
 	}
 	if w := start(); w.Code != http.StatusNotFound {
 		t.Fatalf("copy with nothing set up = %d %s, want 404", w.Code, w.Body.String())
@@ -205,6 +209,24 @@ func TestOffsite_CopyNowAndTurnOff(t *testing.T) {
 
 	if _, err := e.database.Db.Exec(`UPDATE jobs SET status = 'canceled' WHERE status = 'pending'`); err != nil {
 		t.Fatal(err)
+	}
+	refusals := []struct {
+		name string
+		body any
+		want int
+	}{
+		{"no body", nil, http.StatusBadRequest},
+		{"no password", map[string]string{}, http.StatusForbidden},
+		{"wrong password", map[string]string{"password": dbtest.AuthKey("not-the-password")}, http.StatusForbidden},
+		{"raw password", map[string]string{"password": adminPassword}, http.StatusUpgradeRequired},
+	}
+	for _, tc := range refusals {
+		if w := turnOffWith(tc.body); w.Code != tc.want {
+			t.Errorf("turn off with %s = %d %s, want %d", tc.name, w.Code, w.Body.String(), tc.want)
+		}
+		if !e.status(t).Configured {
+			t.Fatalf("turn off with %s: a refused request turned it off", tc.name)
+		}
 	}
 	if w := turnOff(); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"not-set-up"`) {
 		t.Errorf("turn off = %d %s, want 200 and not set up", w.Code, w.Body.String())
