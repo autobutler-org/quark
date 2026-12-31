@@ -101,6 +101,16 @@
                     android:host="app"
                     android:path="/settings/network" />
             </intent-filter>
+            <!-- The page a tapped alert opens (LocalAlertsChannel). A release
+                 build ignores a link to the running app that no filter covers
+                 (#6018). With no category, neither a website nor another
+                 app's ordinary link can open these. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <data
+                    android:scheme="quark"
+                    android:host="app" />
+            </intent-filter>
         </activity>
         <!-- Shows a scheduled alert (#4852), and sets the alerts again after a
              restart or an app update. -->
