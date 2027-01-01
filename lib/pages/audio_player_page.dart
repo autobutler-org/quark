@@ -563,6 +563,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
                       controller: player,
                       muted: _player.muted,
                       onToggleMute: _player.toggleMute,
+                      volume: _player.volume,
+                      onVolume: _player.setVolume,
                       onTogglePlay: _player.togglePlay,
                       speed: _player.speed,
                       speeds: _player.speeds,

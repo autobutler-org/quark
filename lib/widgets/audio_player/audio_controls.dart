@@ -8,10 +8,12 @@ import 'package:quark/utils/playback_time.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/services/music_engine.dart';
 
-/// Transport controls for the audio player: scrubber, seek, play/pause, mute
-/// and playback speed. Mute is the caller's, [muted] in and [onToggleMute]
-/// out, so that unmuting goes back to the leveled volume (#4765) rather than
-/// to full. So is the speed, [speed] in and [onSpeed] out, which long audio
+/// Transport controls for the audio player: scrubber, seek, play/pause, mute,
+/// volume and playback speed. Mute is the caller's, [muted] in and
+/// [onToggleMute] out, so that unmuting goes back to the leveled volume
+/// (#4765) rather than to full. So is the volume level, [volume] in and
+/// [onVolume] out, which a [MusicVolumeControl] shows as a slider on a
+/// computer only (#6087). So is the speed, [speed] in and [onSpeed] out, which long audio
 /// keeps on the device (#4931). Long audio has skip buttons of its own, so
 /// [showSeekButtons] can leave the ten-second ones out. Play and pause are
 /// the caller's too, [onTogglePlay], so a platform that refuses to start
@@ -27,6 +29,12 @@ class AudioControls extends StatefulWidget {
 
   /// Called when the mute button is pressed.
   final VoidCallback onToggleMute;
+
+  /// The volume level, 0 to 1.
+  final double volume;
+
+  /// Called with the level picked on the volume slider.
+  final ValueChanged<double> onVolume;
 
   /// Called when the play/pause button is pressed.
   final VoidCallback onTogglePlay;
@@ -52,6 +60,8 @@ class AudioControls extends StatefulWidget {
     required this.controller,
     required this.muted,
     required this.onToggleMute,
+    required this.volume,
+    required this.onVolume,
     required this.onTogglePlay,
     required this.speed,
     required this.speeds,
@@ -101,7 +111,6 @@ class _AudioControlsState extends State<AudioControls> {
     final isPlaying = value.playing;
     final position = value.position;
     final duration = value.duration;
-    final isMuted = widget.muted;
     final peaks = widget.peaks;
     final progress = duration.inMilliseconds > 0
         ? position.inMilliseconds / duration.inMilliseconds
@@ -208,12 +217,11 @@ class _AudioControlsState extends State<AudioControls> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                IconButton(
-                  tooltip: isMuted ? 'Unmute (M)' : 'Mute (M)',
-                  onPressed: widget.onToggleMute,
-                  icon: Icon(
-                    isMuted ? QuarkIcons.volume_off : QuarkIcons.volume_up,
-                  ),
+                MusicVolumeControl(
+                  volume: widget.volume,
+                  muted: widget.muted,
+                  onToggleMute: widget.onToggleMute,
+                  onVolumeChanged: widget.onVolume,
                 ),
                 QuarkPlaybackSpeedMenu(
                   key: const ValueKey('audio_player_speed'),

@@ -52,9 +52,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// It levels each track's volume from the ReplayGain values in its tags in
 /// the mode Settings picked (#4765), read when the track loads. The player
-/// cannot go above full volume, so leveling only turns tracks down. Mute is
-/// the player's, so it holds from track to track and unmuting goes back to
-/// the leveled volume.
+/// cannot go above full volume, so leveling only turns tracks down. The
+/// volume level ([volume], #6087) is kept on this device and scales the
+/// leveled volume. Mute is the player's, so it holds from track to track,
+/// keeps the level, and unmuting goes back to it; changing the level
+/// unmutes, and a level of 0 reads as muted.
 ///
 /// The account's equalizer ([AppSettings.musicEqualizer], #4766) goes to the
 /// engine when it is made and again on every change, and applies to
@@ -103,8 +105,9 @@ class MusicPlayerController extends ChangeNotifier {
   /// Settings picked, and [loadPosition] and [savePosition] read and store
   /// a long file's resume position, and [longAudioSpeed] and
   /// [setLongAudioSpeed] read and keep the speed long audio plays at on this
-  /// device, [equalizer] is the equalizer Settings holds for the account
-  /// (#4766), [engine] makes the audio engine, and [speaker] is the display
+  /// device, [volume] and [setVolumeLevel] read and keep the volume level on
+  /// this device (#6087), [equalizer] is the equalizer Settings holds for the
+  /// account (#4766), [engine] makes the audio engine, and [speaker] is the display
   /// kiosk's Bluetooth speaker (#5466); a test passes its own of each.
   MusicPlayerController({
     PlayQueueController? queue,
@@ -122,6 +125,8 @@ class MusicPlayerController extends ChangeNotifier {
     SavePlayback savePosition = PlaybackPositionService.save,
     ValueListenable<double>? longAudioSpeed,
     Future<void> Function(double speed)? setLongAudioSpeed,
+    ValueListenable<double>? volume,
+    Future<void> Function(double volume)? setVolumeLevel,
     ValueListenable<EqualizerSettings>? equalizer,
     MusicEngine Function()? engine,
     KioskSpeaker? speaker,
@@ -131,6 +136,8 @@ class MusicPlayerController extends ChangeNotifier {
        _longAudioSpeed = longAudioSpeed ?? AppSettings.instance.longAudioSpeed,
        _setLongAudioSpeed =
            setLongAudioSpeed ?? AppSettings.instance.setLongAudioSpeed,
+       _volume = volume ?? AppSettings.instance.musicVolume,
+       _setVolumeLevel = setVolumeLevel ?? AppSettings.instance.setMusicVolume,
        _loadPosition = loadPosition,
        _savePosition = savePosition,
        _session = mediaSession ?? MediaSessionCoordinator.instance.join(),
@@ -145,6 +152,7 @@ class MusicPlayerController extends ChangeNotifier {
     this.queue.addListener(_onQueueChanged);
     _replayGainMode.addListener(_onReplayGainModeChanged);
     _longAudioSpeed.addListener(_onLongAudioSpeedChanged);
+    _volume.addListener(_onVolumeChanged);
     _equalizer.addListener(_onEqualizerChanged);
     _speakerOutput = _speaker.output.value;
     _speaker.output.addListener(_onSpeakerChanged);
@@ -222,6 +230,8 @@ class MusicPlayerController extends ChangeNotifier {
   final MediaSession _session;
   final Future<MusicGain?> Function(MusicTrack track) _gainOf;
   final ValueListenable<ReplayGainMode> _replayGainMode;
+  final ValueListenable<double> _volume;
+  final Future<void> Function(double volume) _setVolumeLevel;
   final LoadPlayback _loadPosition;
   final SavePlayback _savePosition;
   final ValueListenable<double> _longAudioSpeed;
@@ -310,8 +320,18 @@ class MusicPlayerController extends ChangeNotifier {
   /// Why [track] could not play, ready for a user to read; null otherwise.
   String? get error => _error;
 
-  /// Whether the player is muted.
-  bool get muted => _muted;
+  /// Whether the player is muted, which a volume level of 0 also reads as.
+  bool get muted => _muted || volume == 0;
+
+  /// The volume level on this device, 0 to 1, on top of the leveling. Mute
+  /// keeps it.
+  double get volume => _volume.value;
+
+  /// How far [volumeUp] and [volumeDown] move [volume].
+  static const volumeStep = 0.1;
+
+  /// The level unmuting goes to when [volume] is 0.
+  static const unmuteVolume = 0.5;
 
   /// Whether [track] is playing now.
   bool get isPlaying => player?.value.playing ?? false;
@@ -763,9 +783,39 @@ class MusicPlayerController extends ChangeNotifier {
     _sleepAt = null;
   }
 
-  /// Mutes the player, or unmutes it back to the leveled volume.
+  /// Mutes the player, or unmutes it back to its level. Unmuting at a level
+  /// of 0 goes to [unmuteVolume], so it is heard.
   void toggleMute() {
+    if (muted && volume == 0) {
+      setVolume(unmuteVolume);
+      return;
+    }
     _muted = !_muted;
+    notifyListeners();
+    unawaited(_applyVolume());
+  }
+
+  /// Sets [volume] to [level], kept within 0 to 1 on this device, and
+  /// unmutes.
+  void setVolume(double level) {
+    _muted = false;
+    notifyListeners();
+    unawaited(_setVolumeLevel(level.isFinite ? level.clamp(0.0, 1.0) : 1.0));
+    unawaited(_applyVolume());
+  }
+
+  /// Turns [volume] up a [volumeStep], unmuting.
+  void volumeUp() => setVolume(_stepped(1));
+
+  /// Turns [volume] down a [volumeStep], unmuting; at 0 it reads as muted.
+  void volumeDown() => setVolume(_stepped(-1));
+
+  /// [volume] moved [steps] steps, on a whole step so it never drifts.
+  double _stepped(int steps) =>
+      ((volume / volumeStep).round() + steps) * volumeStep;
+
+  void _onVolumeChanged() {
+    if (_disposed) return;
     notifyListeners();
     unawaited(_applyVolume());
   }
@@ -1178,20 +1228,22 @@ class MusicPlayerController extends ChangeNotifier {
     unawaited(_applyVolume());
   }
 
-  /// Sets the player's volume: none when muted, else [track]'s leveled.
+  /// Sets the player's volume: none when muted, else the [volume] level of
+  /// [track]'s leveled volume.
   Future<void> _applyVolume() async {
     final player = this.player;
     final track = _loaded;
     if (player == null || track == null || !identical(track, queue.current)) {
       return;
     }
-    final volume = _muted
+    final volume = muted
         ? 0.0
-        : replayGainVolume(
-            mode: _replayGainMode.value,
-            gain: identical(_gainTrack, track) ? _gain : null,
-            playingAlbum: queue.playingAlbum,
-          );
+        : this.volume *
+              replayGainVolume(
+                mode: _replayGainMode.value,
+                gain: identical(_gainTrack, track) ? _gain : null,
+                playingAlbum: queue.playingAlbum,
+              );
     await player.setVolume(volume);
   }
 
@@ -1300,6 +1352,7 @@ class MusicPlayerController extends ChangeNotifier {
     unawaited(_commands?.cancel());
     queue.removeListener(_onQueueChanged);
     _replayGainMode.removeListener(_onReplayGainModeChanged);
+    _volume.removeListener(_onVolumeChanged);
     _longAudioSpeed.removeListener(_onLongAudioSpeedChanged);
     _equalizer.removeListener(_onEqualizerChanged);
     _speaker.output.removeListener(_onSpeakerChanged);

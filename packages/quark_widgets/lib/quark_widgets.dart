@@ -321,6 +321,7 @@ export 'src/music/music_search_result.dart';
 export 'src/music/music_search_results.dart';
 export 'src/music/music_tag_editor_dialog.dart';
 export 'src/music/music_track_item.dart';
+export 'src/music/music_volume_control.dart';
 export 'src/music/music_waveform_scrubber.dart';
 export 'src/music/playlist_io_export_dialog.dart';
 export 'src/music/playlist_io_result_dialog.dart';

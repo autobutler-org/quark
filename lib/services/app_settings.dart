@@ -367,6 +367,11 @@ class AppSettings {
   /// its own speed whatever this is.
   final ValueNotifier<double> longAudioSpeed = ValueNotifier(1.0);
 
+  /// How loud the music player plays on this device (#6087), 0 to 1, set
+  /// with [setMusicVolume]. It scales the ReplayGain-leveled volume, and
+  /// stays on the device rather than going to the Quark.
+  final ValueNotifier<double> musicVolume = ValueNotifier(1.0);
+
   /// How fast Read Aloud speaks books on this device (#4912), 0.5 to 3, set
   /// with [setReadAloudSpeed]. Kept separate from [longAudioSpeed] so speech
   /// pace never alters human-narrated audiobooks.
@@ -791,6 +796,7 @@ class AppSettings {
   static const _leftHandedKey = 'leftHanded';
   static const _replayGainModeKey = 'replayGainMode';
   static const _longAudioSpeedKey = 'longAudioSpeed';
+  static const _musicVolumeKey = 'musicVolume';
   static const _chatVoiceSpeedKey = 'chatVoiceSpeed';
   static const _readAloudSpeedKey = 'readAloudSpeed';
   static const _readAloudVoicesKey = 'readAloudVoices';
@@ -949,6 +955,9 @@ class AppSettings {
         ReplayGainMode.off;
     longAudioSpeed.value = clampLongAudioSpeed(
       prefs.getDouble(_longAudioSpeedKey) ?? 1.0,
+    );
+    musicVolume.value = clampMusicVolume(
+      prefs.getDouble(_musicVolumeKey) ?? 1.0,
     );
     final voiceSpeed = prefs.getDouble(_chatVoiceSpeedKey);
     chatVoiceSpeed.value = chatVoiceSpeeds.contains(voiceSpeed)
@@ -2670,6 +2679,13 @@ class AppSettings {
     await _prefs?.setDouble(_longAudioSpeedKey, longAudioSpeed.value);
   }
 
+  /// Plays music on this device at [volume], kept within 0 to 1.
+  Future<void> setMusicVolume(double volume) async {
+    musicVolume.value = clampMusicVolume(volume);
+    if (demoMode.value) return;
+    await _prefs?.setDouble(_musicVolumeKey, musicVolume.value);
+  }
+
   /// Plays chat's voice messages on this device at [speed], one of
   /// [chatVoiceSpeeds].
   Future<void> setChatVoiceSpeed(double speed) async {
@@ -2938,6 +2954,10 @@ class AppSettings {
   static double clampLongAudioSpeed(double speed) =>
       speed.isFinite ? speed.clamp(0.5, 3.0) : 1.0;
 
+  /// [volume] within the 0 to 1 the music player plays at.
+  static double clampMusicVolume(double volume) =>
+      volume.isFinite ? volume.clamp(0.0, 1.0) : 1.0;
+
   /// Keeps up to [bytes] of photo previews on this device, trimming what is
   /// there now when it holds more.
   Future<void> setPhotoPreviewCacheBytes(int bytes) async {
@@ -3203,6 +3223,7 @@ class _DemoSettingsSnapshot {
       leftHanded = s.leftHanded.value,
       replayGainMode = s.replayGainMode.value,
       longAudioSpeed = s.longAudioSpeed.value,
+      musicVolume = s.musicVolume.value,
       chatVoiceSpeed = s.chatVoiceSpeed.value,
       readAloudSpeed = s.readAloudSpeed.value,
       photoPreviewCacheBytes = s.photoPreviewCacheBytes.value,
@@ -3257,6 +3278,7 @@ class _DemoSettingsSnapshot {
   final bool leftHanded;
   final ReplayGainMode replayGainMode;
   final double longAudioSpeed;
+  final double musicVolume;
   final double chatVoiceSpeed;
   final double readAloudSpeed;
   final int photoPreviewCacheBytes;
@@ -3301,6 +3323,7 @@ class _DemoSettingsSnapshot {
     s.leftHanded.value = leftHanded;
     s.replayGainMode.value = replayGainMode;
     s.longAudioSpeed.value = longAudioSpeed;
+    s.musicVolume.value = musicVolume;
     s.chatVoiceSpeed.value = chatVoiceSpeed;
     s.readAloudSpeed.value = readAloudSpeed;
     s.photoPreviewCacheBytes.value = photoPreviewCacheBytes;

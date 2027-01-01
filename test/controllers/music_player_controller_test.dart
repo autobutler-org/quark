@@ -54,8 +54,11 @@ void main() {
     FakeMusicEngine? withEngine,
     KioskSpeaker? speaker,
     Stream<FileEvent>? events,
+    ValueNotifier<double>? volume,
   }) => MusicPlayerController(
     queue: queue,
+    volume: volume ??= ValueNotifier(1.0),
+    setVolumeLevel: (level) async => volume!.value = level,
     speaker: speaker,
     events: events,
     longAudioSpeed: longAudioSpeed ?? ValueNotifier(1.0),
@@ -1003,14 +1006,17 @@ void main() {
       'Music/two.mp3': MusicGain(trackGainDb: 6),
     };
     late ValueNotifier<ReplayGainMode> mode;
+    late ValueNotifier<double> volume;
     late List<String> reads;
 
     setUp(() {
       player.dispose();
       mode = ValueNotifier(ReplayGainMode.track);
+      volume = ValueNotifier(1.0);
       reads = [];
       player = makePlayer(
         replayGainMode: mode,
+        volume: volume,
         gainOf: (track) async {
           reads.add(track.relPath);
           return gains[track.relPath];
@@ -1076,6 +1082,92 @@ void main() {
 
       player.toggleMute();
       await settle(tester);
+      expect(engine.volumes.last, closeTo(0.1, 1e-9));
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('the volume level scales the leveled volume (#6087)', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      player.setVolume(0.5);
+      await settle(tester);
+
+      expect(volume.value, 0.5, reason: 'kept on the device');
+      expect(player.volume, 0.5);
+      expect(engine.volumes.last, closeTo(0.05, 1e-9));
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('muting keeps the level, and changing it unmutes', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      player.setVolume(0.6);
+      await settle(tester);
+
+      player.toggleMute();
+      await settle(tester);
+      expect(player.muted, isTrue);
+      expect(player.volume, 0.6);
+      expect(engine.volumes.last, 0);
+
+      player.volumeUp();
+      await settle(tester);
+      expect(player.muted, isFalse);
+      expect(player.volume, closeTo(0.7, 1e-9));
+      expect(engine.volumes.last, closeTo(0.07, 1e-9));
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('a level of 0 reads as muted, and unmuting is heard', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+      player.setVolume(0.1);
+      await settle(tester);
+
+      player.volumeDown();
+      await settle(tester);
+      expect(player.volume, 0);
+      expect(player.muted, isTrue);
+      expect(engine.volumes.last, 0);
+
+      player.volumeDown();
+      await settle(tester);
+      expect(player.volume, 0, reason: 'never below 0');
+
+      player.toggleMute();
+      await settle(tester);
+      expect(player.muted, isFalse);
+      expect(player.volume, MusicPlayerController.unmuteVolume);
+
+      await player.stop();
+      await tester.pump();
+    });
+
+    testWidgets('volume up stops at full', (tester) async {
+      queue.playFrom([one, two], one);
+      player.open(media(one.relPath), 'one.mp3');
+      await settle(tester);
+
+      player.volumeUp();
+      await settle(tester);
+
+      expect(player.volume, 1);
       expect(engine.volumes.last, closeTo(0.1, 1e-9));
 
       await player.stop();

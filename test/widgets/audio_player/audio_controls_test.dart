@@ -28,6 +28,8 @@ void main() {
               controller: engine,
               muted: muted,
               onToggleMute: () {},
+              volume: 0.6,
+              onVolume: (_) {},
               onTogglePlay: () {},
               speed: 1,
               speeds: const [1, 2],
