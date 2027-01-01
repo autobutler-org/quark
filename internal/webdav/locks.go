@@ -196,11 +196,12 @@ func (m *LockManager) OwnerXMLFor(viewerUserID int64, serial, rel string) (owner
 //   - When the request carries an If header, one of its lists must hold. A list
 //     tagged with a resource is about that resource, which need not be src or
 //     dst; an untagged one is about src or dst.
-//   - Whatever the If header is about, src and dst must each be unlocked or
-//     locked by the caller, who names the lock's token anywhere in the header,
-//     and no one else may hold a lock beneath either.
+//   - Whatever the If header is about, src, dst, and any locked descendant
+//     beneath either must each be unlocked or locked by the caller with its
+//     token submitted in the header.
 //
-// src and dst stay guarded until release is called.
+// src, dst, and any confirmed descendant locks stay guarded until release is
+// called.
 func (m *LockManager) ConfirmRequest(
 	r *http.Request,
 	userID int64,
@@ -241,9 +242,7 @@ func (m *LockManager) ConfirmRequest(
 				if !ok {
 					continue
 				}
-				if !slices.Contains(targets, tagged) {
-					about = []string{tagged}
-				}
+				about = []string{tagged}
 			}
 			if holds, err = m.listHolds(now, about, conditions); err != nil {
 				return nil, http.StatusInternalServerError, err
@@ -254,10 +253,7 @@ func (m *LockManager) ConfirmRequest(
 		}
 	}
 
-	if m.lockedBeneath(now, userID, targets) {
-		return nil, xwebdav.StatusLocked, xwebdav.ErrLocked
-	}
-	releaseAll, err := m.guard(now, targets, submitted)
+	releaseAll, err := m.guard(now, targets, m.descendantLocks(now, targets), submitted)
 	if err == xwebdav.ErrLocked {
 		return nil, xwebdav.StatusLocked, err
 	}
@@ -297,71 +293,106 @@ func (m *LockManager) listHolds(now time.Time, paths []string, conditions []xweb
 	return false, nil
 }
 
-// lockedBeneath reports whether anyone but userID holds a lock beneath one of
-// paths. Deleting, moving or replacing a folder would take the file being
-// edited with it.
-func (m *LockManager) lockedBeneath(now time.Time, userID int64, paths []string) bool {
+// descendantLocks returns the sorted lock paths of active locks rooted strictly
+// beneath any of paths that do not already cover one of paths. Deleting, moving
+// or replacing a folder requires a submitted lock token for every lock inside it.
+func (m *LockManager) descendantLocks(now time.Time, paths []string) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pruneExpiredLocked(now)
+	var out []string
 	for _, meta := range m.tokens {
-		if meta.userID == userID {
-			continue
-		}
 		locked := lockPath(meta.serial, meta.root)
+		beneath := false
 		for _, p := range paths {
 			if strings.HasPrefix(locked, p+"/") {
-				return true
+				beneath = true
+				break
 			}
 		}
+		if !beneath {
+			continue
+		}
+		coversTarget := false
+		for _, p := range paths {
+			if lockCoversTarget(meta, p) {
+				coversTarget = true
+				break
+			}
+		}
+		if !coversTarget && !slices.Contains(out, locked) {
+			out = append(out, locked)
+		}
 	}
-	return false
+	slices.Sort(out)
+	return out
 }
 
-// lockedByOther reports whether anyone but userID holds a lock covering target.
-func (m *LockManager) lockedByOther(now time.Time, userID int64, target string) bool {
+// isLocked reports whether any active lock covers target.
+func (m *LockManager) isLocked(now time.Time, target string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pruneExpiredLocked(now)
 	for _, meta := range m.tokens {
-		if meta.userID != userID && lockCoversTarget(meta, target) {
+		if lockCoversTarget(meta, target) {
 			return true
 		}
 	}
 	return false
 }
 
-// guard holds every one of paths, at most two, until the returned release is
-// called: by the lock conditions name when one covers it, and otherwise by a
-// temporary zero-depth lock. It is [xwebdav.ErrLocked] when a path is locked
-// and conditions do not name the lock.
-func (m *LockManager) guard(now time.Time, paths []string, conditions []xwebdav.Condition) (func(), error) {
-	if len(paths) == 2 {
-		// One lock can cover both, and holding it twice would fail.
-		release, err := m.ls.Confirm(now, paths[0], paths[1], conditions...)
-		if err != xwebdav.ErrConfirmationFailed {
-			return release, err
-		}
-	}
+// guard holds every one of paths (at most two) and every locked descendant
+// path until the returned release is called: by the lock conditions name when
+// one covers it, and otherwise (for paths) by a temporary zero-depth lock. It
+// is [xwebdav.ErrLocked] when a target or descendant lock is not satisfied by
+// conditions.
+func (m *LockManager) guard(now time.Time, paths, descendants []string, conditions []xwebdav.Condition) (func(), error) {
 	var releases []func()
 	releaseAll := func() {
 		for _, release := range slices.Backward(releases) {
 			release()
 		}
 	}
-	for _, p := range paths {
-		release, err := m.ls.Confirm(now, p, "", conditions...)
-		if err == xwebdav.ErrConfirmationFailed {
-			var token string
-			token, err = m.ls.Create(now, xwebdav.LockDetails{
-				Root:      p,
-				Duration:  MaxLockDuration,
-				ZeroDepth: true,
-			})
-			release = func() { _ = m.ls.Unlock(m.currentTime(), token) }
+	guarded := false
+	if len(paths) == 2 {
+		// One lock can cover both, and holding it twice would fail.
+		release, err := m.ls.Confirm(now, paths[0], paths[1], conditions...)
+		if err == nil {
+			releases = append(releases, release)
+			guarded = true
+		} else if err != xwebdav.ErrConfirmationFailed {
+			return nil, err
 		}
+	}
+	if !guarded {
+		for _, p := range paths {
+			release, err := m.ls.Confirm(now, p, "", conditions...)
+			if err == xwebdav.ErrConfirmationFailed {
+				var token string
+				token, err = m.ls.Create(now, xwebdav.LockDetails{
+					Root:      p,
+					Duration:  MaxLockDuration,
+					ZeroDepth: true,
+				})
+				release = func() { _ = m.ls.Unlock(m.currentTime(), token) }
+			}
+			if err != nil {
+				releaseAll()
+				return nil, err
+			}
+			releases = append(releases, release)
+		}
+	}
+	for _, d := range descendants {
+		release, err := m.ls.Confirm(now, d, "", conditions...)
 		if err != nil {
+			if err == xwebdav.ErrConfirmationFailed && !m.isLocked(now, d) {
+				continue
+			}
 			releaseAll()
+			if err == xwebdav.ErrConfirmationFailed {
+				return nil, xwebdav.ErrLocked
+			}
 			return nil, err
 		}
 		releases = append(releases, release)
@@ -447,11 +478,33 @@ func (u *userLockSystem) Confirm(now time.Time, name0, name1 string, conditions 
 	if name1 != "" {
 		p1 = lockPath(u.serial, name1)
 	}
-	// A tagged If list makes name0 the tagged resource, not the one written to.
-	if u.hasReqPath && u.manager.lockedByOther(now, u.userID, lockPath(u.serial, u.reqRel)) {
-		return nil, xwebdav.ErrConfirmationFailed
-	}
 	filtered := u.manager.filterConditionsForUser(now, u.userID, conditions)
+	// A tagged If list makes name0 the tagged resource, not the one written to.
+	if u.hasReqPath {
+		reqTarget := lockPath(u.serial, u.reqRel)
+		if u.manager.isLocked(now, reqTarget) && p0 != reqTarget && p1 != reqTarget {
+			switch {
+			case p1 == "":
+				p1 = reqTarget
+			case p0 == "":
+				p0 = reqTarget
+			default:
+				relReq, err := u.manager.ls.Confirm(now, reqTarget, "", filtered...)
+				if err != nil {
+					return nil, err
+				}
+				rel, err := u.manager.ls.Confirm(now, p0, p1, filtered...)
+				if err != nil {
+					relReq()
+					return nil, err
+				}
+				return func() {
+					rel()
+					relReq()
+				}, nil
+			}
+		}
+	}
 	return u.manager.ls.Confirm(now, p0, p1, filtered...)
 }
 
