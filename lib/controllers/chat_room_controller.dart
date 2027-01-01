@@ -719,6 +719,13 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     await _applyMicrophone(stay);
   }
 
+  /// Re-reads the system's microphones for the active room (#6038), so opening
+  /// the picker reflects devices plugged in or removed on Linux, where
+  /// `flutter_webrtc` emits no hot-plug events.
+  Future<void> refreshMicrophones() async {
+    if (_stay case final stay?) await _followMicrophones(stay);
+  }
+
   /// Moves to the microphone [id], one of [microphones], or to the system's
   /// default for null, and remembers it on this device. One that can't be
   /// opened leaves everything as it was and is explained in [notices].

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/voice_memo_recorder.dart';
+import 'package:quark/services/voice_memo_recorder_io.dart';
 import 'package:quark/services/voice_message_recorder.dart';
 import 'package:record/record.dart';
 
@@ -139,13 +140,52 @@ void main() {
     await recorder.dispose();
   });
 
-  test('every app but Linux records', () {
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    for (final platform in TargetPlatform.values) {
-      debugDefaultTargetPlatformOverride = platform;
-      final expected = platform != TargetPlatform.linux;
-      expect(VoiceMessageRecorder.isSupported, expected, reason: '$platform');
-      expect(VoiceMemoRecorder.isSupported, expected, reason: '$platform');
-    }
-  });
+  test(
+    'hasLinuxVoiceTools checks for executable parecord and ffmpeg (#6038)',
+    () {
+      final bin = Directory.systemTemp.createTempSync('voice_tools_test');
+      addTearDown(() => bin.deleteSync(recursive: true));
+
+      expect(hasLinuxVoiceTools(path: ''), isFalse);
+      expect(hasLinuxVoiceTools(path: bin.path), isFalse);
+
+      final parecord = File('${bin.path}/parecord')
+        ..writeAsStringSync('#!/bin/sh\n');
+      final ffmpeg = File('${bin.path}/ffmpeg')
+        ..writeAsStringSync('#!/bin/sh\n');
+      if (!Platform.isWindows) {
+        // Not executable yet.
+        expect(hasLinuxVoiceTools(path: bin.path), isFalse);
+        Process.runSync('chmod', ['+x', parecord.path]);
+        expect(hasLinuxVoiceTools(path: bin.path), isFalse);
+        Process.runSync('chmod', ['+x', ffmpeg.path]);
+      }
+      expect(hasLinuxVoiceTools(path: bin.path), isTrue);
+    },
+  );
+
+  test(
+    'every app records, and Linux when parecord and ffmpeg are installed (#6038)',
+    () {
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        debugLinuxVoiceToolsOverride = null;
+      });
+      for (final platform in TargetPlatform.values) {
+        if (platform == TargetPlatform.linux) continue;
+        debugDefaultTargetPlatformOverride = platform;
+        expect(VoiceMessageRecorder.isSupported, isTrue, reason: '$platform');
+        expect(VoiceMemoRecorder.isSupported, isTrue, reason: '$platform');
+      }
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      debugLinuxVoiceToolsOverride = false;
+      expect(VoiceMessageRecorder.isSupported, isFalse);
+      expect(VoiceMemoRecorder.isSupported, isFalse);
+
+      debugLinuxVoiceToolsOverride = true;
+      expect(VoiceMessageRecorder.isSupported, isTrue);
+      expect(VoiceMemoRecorder.isSupported, isTrue);
+    },
+  );
 }

@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
 
@@ -20,6 +21,27 @@ class MainFlutterWindow: NSWindow {
       messenger: flutterViewController.engine.binaryMessenger, window: self)
     localAlerts = LocalAlertsChannel(messenger: flutterViewController.engine.binaryMessenger)
     push = PushChannel(messenger: flutterViewController.engine.binaryMessenger)
+    FlutterMethodChannel(
+      name: "org.autobutler.quark/voice_room",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    ).setMethodCallHandler { call, result in
+      guard call.method == "requestCameraPermission" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      switch AVCaptureDevice.authorizationStatus(for: .video) {
+      case .authorized:
+        result(true)
+      case .notDetermined:
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+          DispatchQueue.main.async { result(granted) }
+        }
+      case .denied, .restricted:
+        result(false)
+      @unknown default:
+        result(false)
+      }
+    }
 
     super.awakeFromNib()
   }

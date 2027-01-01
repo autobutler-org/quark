@@ -1141,6 +1141,27 @@ void main() {
       expect(world.controller.isMuted, isFalse);
       expect(world.media.single.microphoneOn, isTrue);
     });
+
+    testWidgets(
+      'refreshMicrophones updates the list when the OS emits no hot-plug event (#6038)',
+      (tester) async {
+        final world = await choosing(tester, chosen: 'cam');
+        // Plug in a third microphone without emitting ChatRoomMicrophonesChanged.
+        _FakeMedia.plugged = ['usb', 'cam', 'headset'];
+        expect(listed(world), ['usb', 'cam']);
+
+        await world.controller.refreshMicrophones();
+        expect(listed(world), ['usb', 'cam', 'headset']);
+
+        // Unplug the chosen microphone silently; refreshing moves to default.
+        _FakeMedia.plugged = ['usb', 'headset'];
+        await world.controller.refreshMicrophones();
+        await tester.pump();
+        expect(listed(world), ['usb', 'headset']);
+        expect(world.controller.microphoneId, isNull);
+        expect(world.notices, [Errors.voiceRoomMicrophoneGone]);
+      },
+    );
   });
 
   group('the camera (#5845)', () {

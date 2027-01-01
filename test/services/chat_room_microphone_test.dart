@@ -1,7 +1,11 @@
+// cspell:words audioinput
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/chat_room_media_livekit.dart';
 import 'package:quark/services/chat_room_platform_io.dart';
 import 'package:quark/utils/voice_rooms.dart';
@@ -122,4 +126,66 @@ void main() {
     expect(Platform.isWindows, isTrue);
     expect(id, startsWith('{0.0.1.'));
   });
+
+  test(
+    'every desktop app, Linux included, lists its microphones (#6038)',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const webrtc = MethodChannel('FlutterWebRTC.Method');
+      const webrtcEvents = MethodChannel('FlutterWebRTC.Event');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(webrtcEvents, (_) async => null);
+      messenger.setMockMethodCallHandler(webrtc, (call) async {
+        if (call.method == 'getSources') {
+          return {
+            'sources': [
+              {'deviceId': 'default', 'label': 'Default', 'kind': 'audioinput'},
+              {
+                'deviceId': 'alsa_input.usb-headset',
+                'label': 'USB Headset',
+                'kind': 'audioinput',
+              },
+              {
+                'deviceId': 'alsa_input.pci-internal',
+                'label': '',
+                'kind': 'audioinput',
+              },
+            ],
+          };
+        }
+        return null;
+      });
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        messenger.setMockMethodCallHandler(webrtc, null);
+        messenger.setMockMethodCallHandler(webrtcEvents, null);
+      });
+
+      const expected = [
+        ChatRoomMicrophone(id: 'alsa_input.usb-headset', name: 'USB Headset'),
+        ChatRoomMicrophone(id: 'alsa_input.pci-internal', name: 'Microphone 2'),
+      ];
+      for (final platform in const [
+        TargetPlatform.linux,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        expect(
+          await LiveKitRoomMedia((_) {}).microphones(),
+          expected,
+          reason: '$platform',
+        );
+      }
+      for (final phone in const [TargetPlatform.android, TargetPlatform.iOS]) {
+        debugDefaultTargetPlatformOverride = phone;
+        expect(
+          await LiveKitRoomMedia((_) {}).microphones(),
+          isEmpty,
+          reason: '$phone',
+        );
+      }
+    },
+  );
 }

@@ -59,6 +59,12 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
   final Map<int, List<ChatRoomPersonItem>> inRoom = {};
   final Set<int> full = {};
   final List<String> calls = [];
+  int microphoneRefreshes = 0;
+
+  @override
+  Future<void> refreshMicrophones() async {
+    microphoneRefreshes++;
+  }
 
   void change(VoidCallback update) {
     update();

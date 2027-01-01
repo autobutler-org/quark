@@ -1711,8 +1711,8 @@ Android phone that has not yet allowed Quark to show alerts.
 - In step 2 the phone shows **New message in #family**. `Dinner at 7` is nowhere in the alert.
 - In step 3 the app opens on `family`.
 - In step 4 there is no alert: the channel is on screen.
-- In step 5 the menu lists **All messages**, **Mentions only** and **Muted** under **Alerts**, with the one in force
-  ticked. Only `garden` alerts. `family` still counts its unread
+- In step 5 the menu lists **All messages**, **Mentions only** (with a note that closed-app alerts stay off because
+  messages are end-to-end encrypted) and **Muted** under **Alerts**, with the one in force ticked. Only `garden` alerts. `family` still counts its unread
   message in the channel list, but lights no dot on **Chat** in the drawer; `garden`'s message does.
 - In step 6 there is no alert. The settings section says that alerts arrive even when Quark is closed on an iPhone, and
   that they can be late while it is closed on Android.
@@ -2401,7 +2401,8 @@ messages from `bob`. She has never opened `garden` on this device.
 **Notes:**
 
 - A keyboard and a screen reader do all of this with the same buttons. Focus goes to **Send** when recording starts.
-- The Linux app has no microphone button. It plays voice messages like the others.
+- On Linux, recording needs `parecord` and `ffmpeg` on `PATH`. Without them the Linux app leaves the microphone button
+  out and plays voice messages like the others.
 - A sound file somebody attaches stays an ordinary file.
 - The song stays paused afterwards.
 - The recording is encrypted like any file ([`docs/chat-security.md`](../chat-security.md#voice-messages)). It is not
@@ -2858,7 +2859,8 @@ browser, on a computer with a built-in microphone and a USB headset.
   microphone isn't there on joining, the system default is used.
 - With one microphone the button isn't there, nor for someone who may only listen. A browser lists the microphones once
   it is allowed to use one.
-- The iPhone, Android and Linux apps use the system's microphone and have no button.
+- The iPhone and Android apps use the phone's sound output and have no microphone list. On Linux the list refreshes when
+  you open it.
 - If no microphone is left at all, you are muted and told. Pressing **Muted** tries again.
 - Keys: `room_bar_microphones`, `microphone_list`, `microphone_default`, `microphone_<id>`.
 

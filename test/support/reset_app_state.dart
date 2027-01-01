@@ -21,6 +21,7 @@ import 'package:quark/services/kept_albums_store.dart';
 import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
+import 'package:quark/services/voice_memo_recorder_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -79,6 +80,10 @@ Future<void> Function() _captureAppState() {
     _restore(
       () => FilePickerPlatform.instance,
       (v) => FilePickerPlatform.instance = v,
+    ),
+    _restore(
+      () => debugLinuxVoiceToolsOverride,
+      (v) => debugLinuxVoiceToolsOverride = v,
     ),
   ];
 

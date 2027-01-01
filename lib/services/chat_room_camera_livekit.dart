@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:quark/services/chat_room_cryptors.dart';
@@ -22,11 +23,34 @@ import 'package:quark/utils/voice_rooms.dart';
 class LiveKitRoomCamera {
   /// The camera of [_room], encrypted by [_cryptors]. Calls [_onStopped] when
   /// it went off by itself.
-  LiveKitRoomCamera(this._room, this._cryptors, this._onStopped);
+  LiveKitRoomCamera(
+    this._room,
+    this._cryptors,
+    this._onStopped, {
+    Future<bool> Function() mayUse = mayUseCamera,
+    Future<List<MediaDevice>> Function()? videoInputs,
+    Future<rtc.MediaStream> Function(LocalTrackOptions)? createStream,
+  }) : _mayUse = mayUse,
+       _videoInputs = videoInputs ?? Hardware.instance.videoInputs,
+       _createStream = createStream ?? LocalTrack.createStream;
+
+  static const _voiceRoomChannel = MethodChannel(
+    'org.autobutler.quark/voice_room',
+  );
+
+  static final _deniedPattern = RegExp(
+    r'NotAllowedError|PermissionDenied|permission[ _-]denied|'
+    r'permission is not granted|deviceAccessDenied|access[ _-]denied|'
+    r'not authorized|SecurityException',
+    caseSensitive: false,
+  );
 
   final Room _room;
   final ChatRoomCryptors _cryptors;
   final void Function() _onStopped;
+  final Future<bool> Function() _mayUse;
+  final Future<List<MediaDevice>> Function() _videoInputs;
+  final Future<rtc.MediaStream> Function(LocalTrackOptions) _createStream;
 
   LocalVideoTrack? _track;
   String? _id;
@@ -124,18 +148,42 @@ class LiveKitRoomCamera {
 
   /// Opens the camera [id], dark until its first encrypted frame went out.
   Future<(rtc.MediaStream, rtc.MediaStreamTrack)> _capture(String? id) async {
-    final there = await Hardware.instance.videoInputs();
+    if (!await _mayUse()) {
+      throw const ChatRoomCameraFailed(ChatRoomCameraProblem.denied);
+    }
+    final there = await _videoInputs();
     // The plugin would quietly open another one.
     if (id != null && !_isSide(id) && there.every((d) => d.deviceId != id)) {
       throw const ChatRoomCameraFailed(ChatRoomCameraProblem.missing);
     }
     try {
-      final stream = await LocalTrack.createStream(_options(id));
+      final stream = await _createStream(_options(id));
       final source = stream.getVideoTracks().first..enabled = false;
       return (stream, source);
     } catch (e) {
       debugPrint('[chat_room_camera_livekit.dart] open: $e');
       throw ChatRoomCameraFailed(problemOf(e, hasCamera: there.isNotEmpty));
+    }
+  }
+
+  /// Checks or asks for camera permission on native platforms that gate camera
+  /// access per app (iOS, Android and macOS), mirroring `openMicrophone`
+  /// (#6038). Elsewhere the browser or OS handles it when opening the stream.
+  @visibleForTesting
+  static Future<bool> mayUseCamera() async {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS &&
+            defaultTargetPlatform != TargetPlatform.macOS)) {
+      return true;
+    }
+    try {
+      return await _voiceRoomChannel.invokeMethod<bool>(
+            'requestCameraPermission',
+          ) ??
+          true;
+    } on MissingPluginException {
+      return true;
     }
   }
 
@@ -146,16 +194,18 @@ class LiveKitRoomCamera {
     return (await Hardware.instance.videoInputs()).firstOrNull?.deviceId;
   }
 
-  /// What is wrong, from how the platform says it. None of them has more than
-  /// a sentence with the browsers' name for the error in it, and Windows and
-  /// Linux not even that.
+  /// What is wrong, from how the platform says it (#5845, #6038). Covers both
+  /// browser WebIDL names and native `PlatformException` / OS permission
+  /// errors.
   @visibleForTesting
   static ChatRoomCameraProblem problemOf(
     Object error, {
     required bool hasCamera,
   }) {
-    final says = '$error';
-    if (says.contains('NotAllowedError')) return ChatRoomCameraProblem.denied;
+    final says = error is PlatformException
+        ? '${error.code} ${error.message ?? ''} ${error.details ?? ''}'
+        : '$error';
+    if (_deniedPattern.hasMatch(says)) return ChatRoomCameraProblem.denied;
     if (!hasCamera || says.contains('NotFoundError')) {
       return ChatRoomCameraProblem.missing;
     }

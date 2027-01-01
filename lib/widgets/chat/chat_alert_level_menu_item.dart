@@ -28,20 +28,45 @@ class ChatAlertLevelMenuItem extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: Semantics(
-      checked: isSelected,
-      inMutuallyExclusiveGroup: true,
-      child: MenuItemButton(
-        key: ValueKey('chat_channel_alerts_${level.name}'),
-        onPressed: onPressed,
-        child: quarkMenuLabel(
-          leading: isSelected
-              ? Icon(QuarkIcons.check, color: QuarkTokens.of(context).primary)
-              : const SizedBox.shrink(),
-          label: Text(level.label),
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final note = level.note;
+    return MergeSemantics(
+      child: Semantics(
+        checked: isSelected,
+        inMutuallyExclusiveGroup: true,
+        child: MenuItemButton(
+          key: ValueKey('chat_channel_alerts_${level.name}'),
+          onPressed: onPressed,
+          child: quarkMenuLabel(
+            leading: isSelected
+                ? Icon(QuarkIcons.check, color: tokens.primary)
+                : const SizedBox.shrink(),
+            label: note == null
+                ? Text(level.label)
+                : Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(level.label),
+                          Text(
+                            note,
+                            style: TextStyle(
+                              color: tokens.mutedForeground,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

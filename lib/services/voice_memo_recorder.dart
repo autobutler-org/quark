@@ -37,7 +37,8 @@ class VoiceMemoRecorder {
 
   final AudioRecorder _recorder;
 
-  /// Whether this platform records voice memos: every one but Linux.
+  /// Whether this platform records voice memos (on Linux, when `parecord` and
+  /// `ffmpeg` are on `PATH`).
   static bool get isSupported => platform.voiceMemoSupported;
 
   /// The extension a memo is saved with, without the dot: `m4a` or `wav`.

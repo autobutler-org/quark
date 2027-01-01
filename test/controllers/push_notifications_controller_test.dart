@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +7,7 @@ import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/push_notifications_controller.dart';
 import 'package:quark/services/push_channel.dart';
 import 'package:quark/services/push_service.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 class _FakePushBridge implements PushBridge {
   Future<void> Function(String token, bool sandbox)? onToken;
@@ -320,5 +323,197 @@ void main() {
       expect(bridge.registerCalls, 0);
       expect(bridge.onToken, isNull);
     });
+  });
+
+  group('retries pending registration after offline or pre-tunnel launch (#6038)', () {
+    test('retries when ConnectionController connects while unregistered', () async {
+      final session = ValueNotifier<String?>('session-tok');
+      final host = ValueNotifier<String?>('https://home.local');
+      final connection = ChangeNotifier();
+      addTearDown(connection.dispose);
+      ConnectionMode? mode;
+      var reachable = false;
+      var attempts = 0;
+      final bridge = _FakePushBridge();
+
+      final controller = PushNotificationsController(
+        bridge: bridge,
+        session: () => session,
+        activeHost: () => host,
+        resolvedBaseUrl: () => 'http://127.0.0.1:41234',
+        pinnedCertFor: (_) => 'pin-1',
+        permission: _permission(areAllowed: () => true),
+        connectionChanges: connection,
+        connectionMode: () => mode,
+        reconnects: const Stream<void>.empty(),
+        loadOrCreateDeviceId: () async => 'ios-retry-1',
+        registerToken:
+            ({required deviceId, required token, sandbox = false}) async {
+              attempts++;
+              if (!reachable) throw Exception('tunnel still starting');
+              return PushRegistration(
+                deviceId: deviceId,
+                platform: 'ios',
+                wakeToken: 'wake-after-tunnel',
+              );
+            },
+        unregisterToken: (_) async {},
+      );
+      addTearDown(controller.dispose);
+
+      await controller.start();
+      await bridge.onToken!('112233', false);
+      expect(attempts, 1);
+      expect(bridge.savedContexts, isEmpty);
+
+      // Still offline: no pointless retry against a known-offline endpoint.
+      mode = ConnectionMode.offline;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      connection.notifyListeners();
+      await pumpEventQueue();
+      expect(attempts, 1);
+
+      // Tunnel comes up: retries and saves wake context.
+      reachable = true;
+      mode = ConnectionMode.remote;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      connection.notifyListeners();
+      await pumpEventQueue();
+      expect(attempts, 2);
+      expect(bridge.savedContexts, [
+        (
+          baseUrl: 'https://home.local',
+          wakeToken: 'wake-after-tunnel',
+          pin: 'pin-1',
+        ),
+      ]);
+
+      // Further connection notifications do not re-register once registered.
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      connection.notifyListeners();
+      await pumpEventQueue();
+      expect(attempts, 2);
+    });
+
+    test(
+      'retries when EventsService.reconnects fires while unregistered',
+      () async {
+        final session = ValueNotifier<String?>('session-tok');
+        final host = ValueNotifier<String?>('https://quark.local');
+        final reconnects = StreamController<void>.broadcast();
+        addTearDown(reconnects.close);
+        var reachable = false;
+        var attempts = 0;
+        final bridge = _FakePushBridge();
+
+        final controller = PushNotificationsController(
+          bridge: bridge,
+          session: () => session,
+          activeHost: () => host,
+          resolvedBaseUrl: () => 'https://quark.local',
+          pinnedCertFor: (_) => null,
+          permission: _permission(areAllowed: () => true),
+          connectionChanges: ChangeNotifier(),
+          connectionMode: () => ConnectionMode.local,
+          reconnects: reconnects.stream,
+          loadOrCreateDeviceId: () async => 'ios-retry-2',
+          registerToken:
+              ({required deviceId, required token, sandbox = false}) async {
+                attempts++;
+                if (!reachable) throw Exception('server restarting');
+                return PushRegistration(
+                  deviceId: deviceId,
+                  platform: 'ios',
+                  wakeToken: 'wake-reconnected',
+                );
+              },
+          unregisterToken: (_) async {},
+        );
+
+        await controller.start();
+        await bridge.onToken!('445566', true);
+        expect(attempts, 1);
+        expect(bridge.savedContexts, isEmpty);
+
+        reachable = true;
+        reconnects.add(null);
+        await pumpEventQueue();
+        expect(attempts, 2);
+        expect(bridge.savedContexts, [
+          (
+            baseUrl: 'https://quark.local',
+            wakeToken: 'wake-reconnected',
+            pin: null,
+          ),
+        ]);
+
+        // Already registered: further reconnects do not re-register.
+        reconnects.add(null);
+        await pumpEventQueue();
+        expect(attempts, 2);
+
+        controller.dispose();
+      },
+    );
+
+    test(
+      'queues retry if tunnel connects while pre-tunnel attempt is still failing',
+      () async {
+        final session = ValueNotifier<String?>('session-tok');
+        final host = ValueNotifier<String?>('https://home.local');
+        final connection = ChangeNotifier();
+        addTearDown(connection.dispose);
+        ConnectionMode? mode;
+        final firstAttempt = Completer<PushRegistration>();
+        var attempts = 0;
+        final bridge = _FakePushBridge();
+
+        final controller = PushNotificationsController(
+          bridge: bridge,
+          session: () => session,
+          activeHost: () => host,
+          resolvedBaseUrl: () => 'https://home.local',
+          pinnedCertFor: (_) => null,
+          permission: _permission(areAllowed: () => true),
+          connectionChanges: connection,
+          connectionMode: () => mode,
+          reconnects: const Stream<void>.empty(),
+          loadOrCreateDeviceId: () async => 'ios-retry-3',
+          registerToken:
+              ({required deviceId, required token, sandbox = false}) async {
+                attempts++;
+                if (attempts == 1) return firstAttempt.future;
+                return PushRegistration(
+                  deviceId: deviceId,
+                  platform: 'ios',
+                  wakeToken: 'wake-queued',
+                );
+              },
+          unregisterToken: (_) async {},
+        );
+        addTearDown(controller.dispose);
+
+        await controller.start();
+        final pending = bridge.onToken!('778899', false);
+        await pumpEventQueue();
+        expect(attempts, 1);
+
+        // Tunnel connects before the doomed LAN request times out.
+        mode = ConnectionMode.remote;
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        connection.notifyListeners();
+        await pumpEventQueue();
+        expect(attempts, 1);
+
+        // First attempt fails; queued retry fires immediately and succeeds.
+        firstAttempt.completeError(Exception('LAN timeout'));
+        await pending;
+        await pumpEventQueue();
+        expect(attempts, 2);
+        expect(bridge.savedContexts, [
+          (baseUrl: 'https://home.local', wakeToken: 'wake-queued', pin: null),
+        ]);
+      },
+    );
   });
 }
