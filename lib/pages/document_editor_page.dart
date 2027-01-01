@@ -573,8 +573,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   }
 
   /// Downloads the document as it is on screen, as Word or what was picked
-  /// last (#5874). The Quark writes the copy from the file it holds, so unsaved
-  /// edits are saved first and a failed save stops here.
+  /// last (#5874). A PDF is built here from [_controller.document] without
+  /// touching the Quark (#6036); the formats the Quark writes save unsaved
+  /// edits first and still offer **Change** when the Quark cannot be reached.
   Future<void> _downloadToDevice() async {
     if (_exporting) return;
     setState(() => _exporting = true);
@@ -583,7 +584,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         context,
         path: _drafts.path,
         serial: _drafts.serial,
-        beforeSaving: _storeEdits,
+        document: () => mounted ? _controller.document : null,
+        beforeSaving: () => _storeEdits(rethrowNonConflict: true),
       );
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -591,13 +593,18 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   }
 
   /// Saves unsaved edits, for an action that reads the stored file. False when
-  /// they could not be, which it reports.
-  Future<bool> _storeEdits() async {
+  /// they could not be, which it reports unless [rethrowNonConflict] hands a
+  /// non-conflict failure to [downloadCopy] so **Change** stays on offer
+  /// (#6036).
+  Future<bool> _storeEdits({bool rethrowNonConflict = false}) async {
     if (!mounted) return true;
     if (!_saves.hasUnsavedEdits) return true;
     final failure = await _saves.saveNow();
     if (!mounted) return false;
     if (failure != null) {
+      if (rethrowNonConflict && !failure.isConflict) {
+        throw MessageException(failure.message);
+      }
       _showSaveProblem(failure);
       return false;
     }

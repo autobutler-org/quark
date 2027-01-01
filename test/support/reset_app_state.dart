@@ -24,6 +24,7 @@ import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/services/voice_memo_recorder_io.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -87,6 +88,7 @@ Future<void> Function() _captureAppState() {
       () => debugLinuxVoiceToolsOverride,
       (v) => debugLinuxVoiceToolsOverride = v,
     ),
+    _restore(() => saveDownloadedCopy, (v) => saveDownloadedCopy = v),
   ];
 
   return () async {

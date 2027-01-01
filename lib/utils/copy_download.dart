@@ -1,3 +1,4 @@
+import 'package:flutter_quill/flutter_quill.dart' show Document;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/copy_format.dart';
 import 'package:quark/services/app_settings.dart';
@@ -17,17 +18,22 @@ const _messageDuration = Duration(seconds: 8);
 /// ([CopyFormat.forDownload]). The message afterward names it, with a
 /// **Change** that saves again in another and remembers it. A save that fails
 /// offers **Change** too: another format may work, as when the Quark is too
-/// old to write this one. A PDF that could not show every character says so
-/// (#5886). Canceling the save dialog says nothing.
+/// old to write this one or unreachable while exporting a PDF (#6036). A PDF
+/// that could not show every character says so (#5886). Canceling the save
+/// dialog says nothing.
 ///
-/// [beforeSaving] runs ahead of each save, for an editor to store what is on
-/// screen; the save stops when it returns false, having said why itself.
+/// When [document] returns an open in-memory [Document], a PDF is rendered
+/// straight from it without running [beforeSaving] or fetching [path] over the
+/// network (#6036). Otherwise [beforeSaving] runs ahead of each save, for an
+/// editor to store what is on screen; the save stops when it returns false,
+/// having said why itself.
 ///
 /// [path] has to name a file [CopyFormat.forDownload] has formats for.
 Future<void> downloadCopy(
   BuildContext context, {
   required String path,
   required String? serial,
+  Document? Function()? document,
   Future<bool> Function()? beforeSaving,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -57,14 +63,16 @@ Future<void> downloadCopy(
 
     String message;
     try {
-      if (!(await beforeSaving?.call() ?? true)) return;
-      final showsAll =
-          format != CopyFormat.pdf || await _pdfShowsAll(path, serial);
+      final inMemory = format == CopyFormat.pdf ? document?.call() : null;
+      if (inMemory == null && !(await beforeSaving?.call() ?? true)) return;
+      var showsAll = true;
       final saved = await saveDownloadedCopy(
         path,
         serial: serial,
         fileName: format.nameFor(name),
         format: format,
+        document: inMemory,
+        onPdfChecked: (all) => showsAll = all,
       );
       if (saved == null) return;
       message = showsAll
@@ -88,22 +96,6 @@ Future<void> downloadCopy(
   if (format != null) await save(format);
 }
 
-/// Whether a PDF of the document at [path] shows all of it. True when that
-/// could not be checked: the save says what is wrong.
-Future<bool> _pdfShowsAll(String path, String? serial) async {
-  try {
-    return await downloadedPdfShowsAll(path, serial: serial);
-  } catch (_) {
-    return true;
-  }
-}
-
-/// What [downloadCopy] checks a document with before saving it as a PDF. A
-/// test swaps it.
-@visibleForTesting
-Future<bool> Function(String path, {String? serial}) downloadedPdfShowsAll =
-    FilesService.pdfShowsAll;
-
 /// What [downloadCopy] saves with. A test, which has no save dialog, swaps it.
 @visibleForTesting
 Future<SavedDownload?> Function(
@@ -111,5 +103,7 @@ Future<SavedDownload?> Function(
   String? serial,
   required String fileName,
   CopyFormat? format,
+  Document? document,
+  void Function(bool showsAll)? onPdfChecked,
 })
 saveDownloadedCopy = FilesService.saveCopy;

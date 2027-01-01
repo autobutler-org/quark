@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/models/document_draft.dart';
 import 'package:quark/models/document_save.dart';
 import 'package:quark/pages/document_editor_page.dart';
@@ -22,6 +25,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/app_settings.dart';
+import '../support/fake_file_picker_platform.dart';
 import '../support/fake_quark_http.dart';
 import '../support/geist.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
@@ -51,6 +55,7 @@ void main() {
     /// Whether an upload lands but its answer never arrives.
     late bool loseAnswers;
     late bool readable;
+    late bool reachable;
 
     String hash(String content) => documentSha256(utf8.encode(content));
 
@@ -102,7 +107,9 @@ void main() {
       uploads = [];
       loseAnswers = false;
       readable = true;
+      reachable = true;
       answerWith((request) {
+        if (!reachable) throw http.ClientException('no route');
         if (request.method == 'POST') return upload(request);
         if (request.url.path.endsWith('/download')) {
           if (!readable) return http.Response('', 403);
@@ -178,10 +185,18 @@ void main() {
 
       setUp(() {
         downloads = [];
-        saveDownloadedCopy = (path, {serial, required fileName, format}) async {
-          downloads.add('$path > $fileName: ${files[path]}');
-          return (savedAt: '/me', locationKept: false);
-        };
+        saveDownloadedCopy =
+            (
+              path, {
+              serial,
+              required fileName,
+              format,
+              document,
+              onPdfChecked,
+            }) async {
+              downloads.add('$path > $fileName: ${files[path]}');
+              return (savedAt: '/me', locationKept: false);
+            };
       });
       tearDown(() => saveDownloadedCopy = FilesService.saveCopy);
 
@@ -208,6 +223,102 @@ void main() {
         expect(downloads, isEmpty);
         expect(find.textContaining('Saved as'), findsNothing);
       });
+
+      testWidgets(
+        'exports the open in-memory document as PDF offline without saving or '
+        'fetching (#6036)',
+        (tester) async {
+          final saveDir = Directory.systemTemp.createTempSync('doc_pdf_save');
+          final previousPicker = FilePickerPlatform.instance;
+          final picker = FakeFilePickerPlatform(saveDir);
+          FilePickerPlatform.instance = picker;
+          addTearDown(() {
+            FilePickerPlatform.instance = previousPicker;
+            saveDir.deleteSync(recursive: true);
+          });
+          saveDownloadedCopy = FilesService.saveCopy;
+          AppSettings.instance.documentAutoSave.value = false;
+          addTearDown(() => AppSettings.instance.documentAutoSave.value = true);
+          await AppSettings.instance.setDownloadFormat(
+            'a.qdoc',
+            CopyFormat.pdf,
+          );
+
+          await pumpEditor(tester);
+          reachable = false;
+          await edit(tester, 'offline ');
+          requests.clear();
+
+          await tester.tap(find.byKey(const ValueKey('document_editor_more')));
+          await tester.pumpAndSettle();
+          final (name, bytes) = (await tester.runAsync(() async {
+            await tester.tap(
+              find.byKey(const ValueKey('document_more_download')),
+            );
+            return picker.saved().timeout(const Duration(seconds: 5));
+          }))!;
+          await tester.pumpAndSettle();
+
+          expect(requests, isEmpty);
+          expect(name, 'a.pdf');
+          expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+          expect(find.text('Saved as PDF'), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'offers Change when offline with unsaved edits and exports PDF from '
+        'memory (#6036)',
+        (tester) async {
+          final saveDir = Directory.systemTemp.createTempSync('doc_pdf_change');
+          final previousPicker = FilePickerPlatform.instance;
+          final picker = FakeFilePickerPlatform(saveDir);
+          FilePickerPlatform.instance = picker;
+          addTearDown(() {
+            FilePickerPlatform.instance = previousPicker;
+            saveDir.deleteSync(recursive: true);
+          });
+          saveDownloadedCopy = FilesService.saveCopy;
+
+          await pumpEditor(tester);
+          reachable = false;
+          await edit(tester, 'offline 中文 ');
+          await download(tester);
+
+          expect(find.text('Change'), findsOneWidget);
+          await tester.tap(find.text('Change'));
+          await tester.pumpAndSettle();
+
+          requests.clear();
+          await tester.tap(find.byKey(const ValueKey('copy_format_pdf')));
+          await tester.pumpAndSettle();
+          const expectedNotice =
+              'Saved as PDF, but some characters won’t show in it';
+          for (
+            var i = 0;
+            i < 20 && find.text(expectedNotice).evaluate().isEmpty;
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)),
+            );
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+          final bytes = File('${saveDir.path}/a.pdf').readAsBytesSync();
+
+          // The earlier Word attempt scheduled DocumentSaveController's
+          // jittered background upload retry; switching to PDF itself fetches
+          // and exports nothing over the network.
+          expect(
+            requests.where((r) => !r.url.path.contains('/files/upload')),
+            isEmpty,
+          );
+          expect(picker.offered, ['a.pdf']);
+          expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+          expect(find.text(expectedNotice), findsOneWidget);
+        },
+      );
     });
 
     Future<bool> hasDraft([String path = 'notes/a.qdoc']) async =>
