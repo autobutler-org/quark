@@ -24806,7 +24806,7 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v1/storage/drive-restore/checklist',
     inSwagger: true,
     tags: ['storage'],
-    summary: 'Tick or untick one post-restore checklist item',
+    summary: 'Tick or uncheck one post-restore checklist item',
     description: 'Marks one post-restore checklist item (backups, sign-in, remote-access, or backup-key) done or undone (#6086). Marking backup-key done on a restored Quark also records Backup Key confirmation and publishes backup_key_confirmed. 400 for an unknown item, 404 when no restore exists, and 409 while the file copy is still going.',
     parameters: [
       ApiParameter(

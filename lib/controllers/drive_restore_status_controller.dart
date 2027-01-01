@@ -13,7 +13,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// confirm (#5393, #6086).
 ///
 /// [load] asks how the copy of the files is going, [retry] carries on a copy
-/// that stopped, [toggleStep] ticks or unticks a post-restore checklist item,
+/// that stopped, [toggleStep] checks or unchecks a post-restore checklist item,
 /// [dismiss] puts a finished banner away, and [reopen] brings it back while
 /// items remain undone. [revealKey] reads the Backup Key with the admin's
 /// password into [keyWords], [startConfirmingKey] moves to the sampled-word
@@ -155,7 +155,7 @@ class DriveRestoreStatusController extends ChangeNotifier {
     _notify();
   }
 
-  /// Ticks or unticks [step] on the post-restore checklist (#6086).
+  /// Checks or unchecks [step] on the post-restore checklist (#6086).
   Future<void> toggleStep(DriveRestoreChecklistStep step) async {
     final nextDone = !completedSteps.contains(step);
     try {

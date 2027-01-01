@@ -118,7 +118,7 @@ class DriveRestoreStatusBanner extends StatelessWidget {
   /// Called to put a finished restore away. Null hides the button.
   final VoidCallback? onDismiss;
 
-  /// Called when an admin ticks or unticks a post-restore checklist step.
+  /// Called when an admin checks or unchecks a post-restore checklist step.
   final ValueChanged<DriveRestoreChecklistStep>? onToggleStep;
 
   /// Called when an admin taps a post-restore checklist step's screen link.

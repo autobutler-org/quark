@@ -528,7 +528,7 @@ void main() {
     expect(storedQuietHours.utcOffsetMinutes, -300);
   });
 
-  test('backup_key_confirmed event refetches notifications', () async {
+  test('backup_key_confirmed event reloads notifications', () async {
     session.value = 'token';
     served = const [
       AppNotification(

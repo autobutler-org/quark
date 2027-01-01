@@ -86,7 +86,7 @@ var driveRestoreOps = map[string]serverutil.OperationSpec{
 		Errors:      []int{401, 409, 500},
 	},
 	"PUT /storage/drive-restore/checklist": {
-		Summary:         "Tick or untick one post-restore checklist item",
+		Summary:         "Tick or uncheck one post-restore checklist item",
 		Description:     "Marks one post-restore checklist item (backups, sign-in, remote-access, or backup-key) done or undone (#6086). Marking backup-key done on a restored Quark also records Backup Key confirmation and publishes backup_key_confirmed. 400 for an unknown item, 404 when no restore exists, and 409 while the file copy is still going.",
 		Tags:            []string{"storage"},
 		Request:         driveRestoreChecklistBody{},
