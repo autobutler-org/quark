@@ -121,6 +121,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller on the app's services unless overridden.
   ChatRoomController({
     this.enabled = voiceRoomsEnabled,
+    bool isWeb = kIsWeb,
     String? Function()? unavailableReason,
     ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)?
     newMedia,
@@ -193,7 +194,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
        _openTunnelVoice = openTunnelVoice ?? appTunnel.openVoice,
        _closeTunnelVoice = closeTunnelVoice ?? appTunnel.closeVoice,
        _now = now ?? DateTime.now,
-       _random = random ?? Random();
+       _random = random ?? Random(),
+       _isWeb = isWeb;
 
   /// The app's rooms.
   static final instance = ChatRoomController();
@@ -211,6 +213,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   /// Whether this build has voice rooms at all.
   final bool enabled;
+  final bool _isWeb;
 
   /// Whether the Quark has voice rooms too: an older one has no such route
   /// (#5945), and one that runs as several instances says it has none (#5970).
@@ -669,7 +672,14 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       await _enter(stay, rejoin: false);
     } catch (e) {
       debugPrint('[chat_room_controller.dart] join ${channel.id}: $e');
-      _end(stay, notice: Errors.voiceRoomJoin(e));
+      _end(
+        stay,
+        notice: Errors.voiceRoomJoin(
+          e,
+          isBrowser: _isWeb,
+          host: _resolveUrl('').host,
+        ),
+      );
     }
   }
 
@@ -817,7 +827,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           // Not wanted any more, or not by this connection.
           if (!identical(media, stay.media) || !wants()) continue;
           stay.wantsCamera = false;
-          _tell(stay, Errors.voiceRoomCamera(e, web: kIsWeb));
+          _tell(stay, Errors.voiceRoomCamera(e, web: _isWeb));
           notifyListeners();
           continue;
         }
@@ -1261,7 +1271,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
             stay.wantsMicrophone = false;
             _notices.add(
               e is ChatRoomMicrophoneDenied
-                  ? Errors.voiceRoomMicrophoneDenied(web: kIsWeb)
+                  ? Errors.voiceRoomMicrophoneDenied(web: _isWeb)
                   : Errors.voiceRoomMicrophoneFailed,
             );
             continue;
@@ -1292,7 +1302,14 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     Object? failure;
     stay.giveUp = Timer(
       VoiceRoomConfig.rejoinFor,
-      () => _end(stay, notice: Errors.voiceRoomLost(failure)),
+      () => _end(
+        stay,
+        notice: Errors.voiceRoomLost(
+          failure,
+          isBrowser: _isWeb,
+          host: _resolveUrl('').host,
+        ),
+      ),
     );
     notifyListeners();
     // Dropping again right after getting back starts a run of its own.

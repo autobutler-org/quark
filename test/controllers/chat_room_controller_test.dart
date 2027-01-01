@@ -244,7 +244,12 @@ class _FakeDevice implements ChatRoomDevice {
 
 /// The rooms of a Quark, and one device of [_me] on it.
 class _World {
-  _World(this.crypto, {this.enabled = true}) {
+  _World(
+    this.crypto, {
+    this.enabled = true,
+    this.isWeb = false,
+    this.origin = 'https://fake.local',
+  }) {
     for (final id in [_me, _ada, _bob]) {
       identities[id] = crypto.generateIdentity();
     }
@@ -255,6 +260,8 @@ class _World {
 
   final ChatCrypto crypto;
   final bool enabled;
+  final bool isWeb;
+  final String origin;
   final Map<int, ChatIdentity> identities = {};
   final channelKeys = _FakeChannelKeys();
   final account = ValueNotifier<String?>('session');
@@ -338,6 +345,7 @@ class _World {
 
   late final ChatRoomController controller = ChatRoomController(
     enabled: enabled,
+    isWeb: isWeb,
     newMedia: (onEvent) {
       if (usesTunnel ?? false) tunnel.add('connected');
       final made = _FakeMedia(onEvent);
@@ -452,7 +460,7 @@ class _World {
       if (tunnelFails case final e?) throw e;
     },
     closeTunnelVoice: () async => tunnel.add('close'),
-    resolveUrl: (path) => Uri.parse('https://fake.local').resolve(path),
+    resolveUrl: (path) => Uri.parse(origin).resolve(path),
   )..notices.listen(notices.add);
 
   void put(int channelId, ChatRoomMember member) => (rooms[channelId] ??= [])
@@ -552,8 +560,18 @@ void main() {
     _FakeMedia.cameraOpening = null;
   });
 
-  Future<_World> start(WidgetTester tester, {bool enabled = true}) async {
-    final world = _World(crypto, enabled: enabled);
+  Future<_World> start(
+    WidgetTester tester, {
+    bool enabled = true,
+    bool isWeb = false,
+    String origin = 'https://fake.local',
+  }) async {
+    final world = _World(
+      crypto,
+      enabled: enabled,
+      isWeb: isWeb,
+      origin: origin,
+    );
     addTearDown(world.controller.dispose);
     world.controller.start(
       events: world.events.stream,
@@ -629,6 +647,57 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'a browser that cannot reach sound tailors advice to local vs away (#5984)',
+    (tester) async {
+      _FakeMedia.connectFails = const ChatRoomUnreachable();
+      final homeBrowser = await start(
+        tester,
+        isWeb: true,
+        origin: 'https://fake.local',
+      );
+      await homeBrowser.controller.join(_channel(_kitchen), title: 'Kitchen');
+      await tester.pump();
+      expect(homeBrowser.controller.phase, ChatRoomPhase.out);
+      expect(homeBrowser.notices, [
+        Errors.voiceRoomUnreachable(isBrowser: true, atHome: true),
+      ]);
+
+      final awayBrowser = await start(
+        tester,
+        isWeb: true,
+        origin: 'https://quark.example.com',
+      );
+      await awayBrowser.controller.join(_channel(_kitchen), title: 'Kitchen');
+      await tester.pump();
+      expect(awayBrowser.controller.phase, ChatRoomPhase.out);
+      expect(awayBrowser.notices, [
+        Errors.voiceRoomUnreachable(isBrowser: true, atHome: false),
+      ]);
+
+      // After connecting away from home, a drop whose rejoin keeps hitting
+      // ChatRoomUnreachable carries the away-from-home advice when giving up.
+      awayBrowser.notices.clear();
+      _FakeMedia.connectFails = null;
+      await awayBrowser.controller.join(_channel(_kitchen), title: 'Kitchen');
+      await tester.pump();
+      expect(awayBrowser.controller.phase, ChatRoomPhase.inside);
+
+      _FakeMedia.connectFails = const ChatRoomUnreachable();
+      awayBrowser.media.last.emit(const ChatRoomMediaDropped());
+      await waitForRejoin(tester);
+      await tester.pump(VoiceRoomConfig.rejoinFor);
+      expect(awayBrowser.controller.phase, ChatRoomPhase.out);
+      expect(awayBrowser.notices, [
+        Errors.voiceRoomLost(
+          const ChatRoomUnreachable(),
+          isBrowser: true,
+          host: 'quark.example.com',
+        ),
+      ]);
+    },
+  );
 
   testWidgets('rooms are offered only where the Quark has them', (
     tester,
