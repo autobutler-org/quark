@@ -12,6 +12,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Architecture](./architecture/README.md) — how the backend, frontend and data fit together, with diagrams
 - [Dev Onboarding](./dev-onboarding.md) — Get the codebase running locally
 - [Container Image](./container.md) — running Quark in Docker or Kubernetes
+- [Appliance Flashing](./appliance-flashing.md) — flashing and booting Quark NixOS images on ODROID-N2+ and Raspberry Pi 4B
 - [NixOS Service](./nixos-service.md) — running Quark beside other services on a NixOS machine
 - [UI Components](./ui/index.md) — How to edit the frontend
 - [iOS Dev Setup](./ios-dev/README.md) — running the app on your own iPhone
@@ -66,7 +67,6 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Opening a share link from outside the household](./design/public-share-links.md) — proposed: a relay that forwards encrypted bytes to the Quark, certificates and DNS, threat model, the public router, infrastructure, and build slices
 - [Privacy Policy & Security Disclosures](./privacy-policy.md) — data practices, OS permissions, household security, and optional external requests
 - [Delete Your Quark Account](./delete-account.md) — how to delete an account, what goes with it and what stays; the link the app stores ask for
-- [Mobile Setup](./mobile-setup.md) — running the app on a physical Android or iOS device
 
 ## Reference
 
