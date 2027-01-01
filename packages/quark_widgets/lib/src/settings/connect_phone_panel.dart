@@ -14,13 +14,18 @@ import '../theme/quark_tokens.dart';
 /// once [remaining] reaches zero the code is taken away and **Show a new
 /// code** asks for another.
 ///
+/// When [onInstallWithObtainium] or [onDownloadAndroidApk] is provided,
+/// secondary install actions appear beneath the numbered steps so Android
+/// users without Google Play can add Quark in Obtainium or download the APK.
+///
 /// Every state is an input. While [isLoading] with no [link] it shows a
 /// loader; with an [error] (written by the app) it shows that and a button to
 /// try again; otherwise it shows the code of [link].
 ///
-/// Key prefixes: `connect_phone_qr` on the code, `connect_phone_new_code` on
-/// the button that asks for another, `connect_phone_remaining` on the time
-/// left.
+/// Key prefixes: `connect_phone_obtainium` on **Add to Obtainium**,
+/// `connect_phone_android_apk` on **Download Android APK**,
+/// `connect_phone_qr` on the code, `connect_phone_new_code` on the button
+/// that asks for another, `connect_phone_remaining` on the time left.
 ///
 /// ```dart
 /// ConnectPhonePanel(
@@ -31,6 +36,8 @@ import '../theme/quark_tokens.dart';
 ///       ? null
 ///       : Errors.message(controller.error, 'make a code'),
 ///   onNewCode: controller.load,
+///   onInstallWithObtainium: openObtainium,
+///   onDownloadAndroidApk: openAndroidApk,
 /// );
 /// ```
 class ConnectPhonePanel extends StatelessWidget {
@@ -41,6 +48,8 @@ class ConnectPhonePanel extends StatelessWidget {
     this.remaining,
     this.isLoading = false,
     this.error,
+    this.onInstallWithObtainium,
+    this.onDownloadAndroidApk,
     super.key,
   });
 
@@ -59,6 +68,13 @@ class ConnectPhonePanel extends StatelessWidget {
 
   /// Asks for a new code, after one ran out or failed.
   final VoidCallback onNewCode;
+
+  /// Opens Obtainium's import link for the Quark Android app. Null hides the
+  /// button.
+  final VoidCallback? onInstallWithObtainium;
+
+  /// Opens the direct Android APK download page. Null hides the button.
+  final VoidCallback? onDownloadAndroidApk;
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +97,30 @@ class ConnectPhonePanel extends StatelessWidget {
               '2. Scan this QR code.\n'
               '3. Tap the link to sign in.',
             ),
+            if (onInstallWithObtainium != null ||
+                onDownloadAndroidApk != null) ...[
+              SizedBox(height: tokens.spacingSm),
+              Wrap(
+                spacing: tokens.spacingSm,
+                runSpacing: tokens.spacingSm,
+                children: [
+                  if (onInstallWithObtainium != null)
+                    OutlinedButton.icon(
+                      key: const ValueKey('connect_phone_obtainium'),
+                      onPressed: onInstallWithObtainium,
+                      icon: const Icon(QuarkIcons.open_in_new, size: 16),
+                      label: const Text('Add to Obtainium'),
+                    ),
+                  if (onDownloadAndroidApk != null)
+                    OutlinedButton.icon(
+                      key: const ValueKey('connect_phone_android_apk'),
+                      onPressed: onDownloadAndroidApk,
+                      icon: const Icon(QuarkIcons.download_outlined, size: 16),
+                      label: const Text('Download Android APK'),
+                    ),
+                ],
+              ),
+            ],
             gap,
             Center(
               child: showCode
