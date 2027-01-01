@@ -289,7 +289,8 @@ after `release-android` finishes publishing. That job keeps `contents: write` is
 from the main build job (which stays at `contents: read`), runs
 `make download/frontend/android/play-apk` to pull Play's generated universal APK,
 verifies its signing certificate against Play's deployment certificate, generates the
-`.sha256` and `SHA256SUMS` checksums, and uploads all three files to the GitHub Release via
+`.sha256` and `SHA256SUMS` checksums, and uploads all five files (`quark-v<version>-universal.apk`,
+`quark-android-universal.apk`, their `.sha256` files, and `SHA256SUMS`) to the GitHub Release via
 `gh release upload --clobber`. The upload-key APK built by `make build/frontend/android/apk`
 remains a workflow artifact only and is never attached to a GitHub Release.
 
@@ -439,14 +440,39 @@ helper (`scripts/android-play-auth.bash`) as `scripts/android-publish.bash`:
    [Leave automatic protection off in Play Console](#leave-automatic-protection-off-in-play-console).
 5. Writes the release assets into `build/android-play-release/` (kept separate from
    `build/android-release/` where the upload-key test APK lives):
-   - `quark-v<version>-universal.apk` — stable filename matched by Obtainium's regex
+   - `quark-v<version>-universal.apk` — versioned filename matched by Obtainium's regex
      `quark-v.*-universal\.apk$`
    - `quark-v<version>-universal.apk.sha256` — portable `<sha256>  <filename>` checksum
      verified with `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS)
-   - `SHA256SUMS` — the same line under the conventional name. It covers the APK only
+   - `quark-android-universal.apk` — stable latest-APK copy (intentionally omitting `-v` so
+     Obtainium's `quark-v.*-universal\.apk$` filter continues to match strictly
+     `quark-v<version>-universal.apk`), giving direct links and QR codes a permanent
+     latest-release URL at
+     `https://github.com/autobutler-org/quark/releases/latest/download/quark-android-universal.apk`
+   - `quark-android-universal.apk.sha256` — portable `<sha256>  quark-android-universal.apk`
+     checksum
+   - `SHA256SUMS` — checksum lines for both `quark-v<version>-universal.apk` and
+     `quark-android-universal.apk` under the conventional name. It covers the Android APK
+     assets only
 
 `make test/frontend/android/distribution` tests the publish and download scripts against a mock Play API, and
-that `release-android.yml` attaches all three files. CI runs it in `check.yml`.
+that `release-android.yml` attaches all five files. CI runs it in `check.yml`.
+
+### Obtainium import & GrapheneOS notes
+
+- **One-tap Obtainium import:**
+  **[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.autobutler.quark%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fautobutler-org%2Fquark%22%2C%22author%22%3A%22AutoButler%22%2C%22name%22%3A%22Quark%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22quark-v.*-universal%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D)**
+  opens Obtainium with `https://github.com/autobutler-org/quark` and
+  `apkFilterRegEx` (`quark-v.*-universal\.apk$`) pre-filled, above the manual steps in
+  `README.md`.
+- **Permanent direct download URL:**
+  `https://github.com/autobutler-org/quark/releases/latest/download/quark-android-universal.apk`
+  (paired with `quark-android-universal.apk.sha256`) always resolves to the newest
+  Play-signed universal APK.
+- **GrapheneOS:** Quark runs without Sandboxed Google Play. Users who set GrapheneOS
+  Exploit Protection's **Dynamic code loading via memory** to **Restricted** globally must
+  leave **Settings → Apps → Quark → Exploit protection → Dynamic code loading via memory**
+  set to **Allowed** (required by Flutter's Dart VM and FFI callback trampolines).
 
 ### Leave automatic protection off in Play Console
 

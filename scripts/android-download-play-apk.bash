@@ -3,7 +3,8 @@
 # Downloads Google Play's generated universal APK for a published versionCode,
 # verifies its signing certificate matches Play's deployment certificate, checks
 # that Play's automatic protection (com.pairip) is absent, and writes the
-# Obtainium-matchable APK plus its SHA-256 checksum file.
+# Obtainium-matchable versioned APK, a stable versionless APK alias, and their
+# SHA-256 checksum files.
 #
 # Direct-distribution APKs must come from Google Play rather than Gradle's local
 # `flutter build apk` output: Play App Signing strips the upload key and re-signs
@@ -30,7 +31,9 @@ signing certificate fingerprint and that Play's automatic protection
 (com.pairip) is absent, and writes:
   <out-dir>/quark-v<version>-universal.apk
   <out-dir>/quark-v<version>-universal.apk.sha256
-  <out-dir>/SHA256SUMS         (the same checksum line)
+  <out-dir>/quark-android-universal.apk
+  <out-dir>/quark-android-universal.apk.sha256
+  <out-dir>/SHA256SUMS         (checksum lines for both APKs)
 
 Options:
   --version VER                Release version (e.g. 0.36.0 or v0.36.0).
@@ -378,12 +381,16 @@ fi
 
 APK_FILENAME="quark-v${VERSION}-universal.apk"
 SHA_FILENAME="${APK_FILENAME}.sha256"
+ALIAS_APK_FILENAME="quark-android-universal.apk"
+ALIAS_SHA_FILENAME="${ALIAS_APK_FILENAME}.sha256"
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
     echo "Dry run: universal APK ready for ${PACKAGE_NAME} versionCode ${VERSION_CODE} (downloadId=${DOWNLOAD_ID})." >&2
     echo "Would write:" >&2
     echo "  ${OUT_DIR}/${APK_FILENAME}" >&2
     echo "  ${OUT_DIR}/${SHA_FILENAME}" >&2
+    echo "  ${OUT_DIR}/${ALIAS_APK_FILENAME}" >&2
+    echo "  ${OUT_DIR}/${ALIAS_SHA_FILENAME}" >&2
     echo "  ${OUT_DIR}/SHA256SUMS" >&2
     exit 0
 fi
@@ -417,7 +424,10 @@ DIGEST="$(compute_sha256 "${TMP_APK}")"
 
 mkdir -p "${OUT_DIR}"
 mv "${TMP_APK}" "${OUT_DIR}/${APK_FILENAME}"
-printf '%s  %s\n' "${DIGEST}" "${APK_FILENAME}" | tee "${OUT_DIR}/${SHA_FILENAME}" > "${OUT_DIR}/SHA256SUMS"
+cp "${OUT_DIR}/${APK_FILENAME}" "${OUT_DIR}/${ALIAS_APK_FILENAME}"
+printf '%s  %s\n' "${DIGEST}" "${APK_FILENAME}" > "${OUT_DIR}/${SHA_FILENAME}"
+printf '%s  %s\n' "${DIGEST}" "${ALIAS_APK_FILENAME}" > "${OUT_DIR}/${ALIAS_SHA_FILENAME}"
+cat "${OUT_DIR}/${SHA_FILENAME}" "${OUT_DIR}/${ALIAS_SHA_FILENAME}" > "${OUT_DIR}/SHA256SUMS"
 
-echo "Wrote ${OUT_DIR}/${APK_FILENAME}" >&2
-echo "Wrote ${OUT_DIR}/${SHA_FILENAME} and ${OUT_DIR}/SHA256SUMS (${DIGEST})" >&2
+echo "Wrote ${OUT_DIR}/${APK_FILENAME} and ${OUT_DIR}/${ALIAS_APK_FILENAME}" >&2
+echo "Wrote ${OUT_DIR}/${SHA_FILENAME}, ${OUT_DIR}/${ALIAS_SHA_FILENAME}, and ${OUT_DIR}/SHA256SUMS (${DIGEST})" >&2

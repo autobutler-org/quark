@@ -1265,6 +1265,7 @@
     "VCALENDAR",
     "VCARD",
     "venv",
+    "versionless",
     "versionutil",
     "VEVENT",
     "VEVENTs",
