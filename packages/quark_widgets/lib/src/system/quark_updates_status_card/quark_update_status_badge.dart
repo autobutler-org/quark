@@ -52,41 +52,32 @@ class QuarkUpdateStatusBadge extends StatelessWidget {
       QuarkUpdateState.unavailable => QuarkIcons.info_outline,
     };
 
-    return DecoratedBox(
+    return AnimatedSwitcher(
       key: const ValueKey('updates_status_badge'),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(tokens.radiusMd),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      duration: reduced ? Duration.zero : const Duration(milliseconds: 200),
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: AlignmentDirectional.centerStart,
+        children: [...previousChildren, ?currentChild],
       ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: tokens.spacingSm + tokens.spacingXs,
-          vertical: tokens.spacingSm,
-        ),
-        child: AnimatedSwitcher(
-          duration: reduced ? Duration.zero : const Duration(milliseconds: 200),
-          child: Row(
-            key: ValueKey('${state.name}_$headline'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (state == QuarkUpdateState.installing)
-                const QuarkLoader(size: 18)
-              else
-                Icon(icon, size: 20, color: accent),
-              SizedBox(width: tokens.spacingSm),
-              Flexible(
-                child: Text(
-                  headline,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: tokens.cardForeground,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+      child: Row(
+        key: ValueKey('${state.name}_$headline'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (state == QuarkUpdateState.installing)
+            const QuarkLoader(size: 18)
+          else
+            Icon(icon, size: 20, color: accent),
+          SizedBox(width: tokens.spacingSm),
+          Flexible(
+            child: Text(
+              headline,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: tokens.cardForeground,
+                fontWeight: FontWeight.w600,
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
