@@ -31,6 +31,15 @@
 		4B6E0C492F10A00100D0C164 /* WakeFetchClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6E0C422F10A00100D0C164 /* WakeFetchClient.swift */; };
 		4B6E0C4A2F10A00100D0C164 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4B6E0C462F10A00100D0C164 /* PrivacyInfo.xcprivacy */; };
 		4B6E0C4B2F10A00100D0C164 /* NotificationServiceExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4B6E0C402F10A00100D0C164 /* NotificationServiceExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		6029A0022F10A00100D0C164 /* VaultAutofillQuickTypeChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029A0012F10A00100D0C164 /* VaultAutofillQuickTypeChannel.swift */; };
+		6029A00E2F10A00100D0C164 /* CredentialIdentityStoreHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029A0042F10A00100D0C164 /* CredentialIdentityStoreHelper.swift */; };
+		6029A00F2F10A00100D0C164 /* CredentialListViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029A0052F10A00100D0C164 /* CredentialListViewController.swift */; };
+		6029A0102F10A00100D0C164 /* CredentialProviderConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029A0062F10A00100D0C164 /* CredentialProviderConfig.swift */; };
+		6029A0112F10A00100D0C164 /* CredentialProviderViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029A0072F10A00100D0C164 /* CredentialProviderViewController.swift */; };
+		6029A0122F10A00100D0C164 /* CredentialSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029A0082F10A00100D0C164 /* CredentialSearch.swift */; };
+		6029A0132F10A00100D0C164 /* CredentialVaultSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029A0092F10A00100D0C164 /* CredentialVaultSession.swift */; };
+		6029A0142F10A00100D0C164 /* VaultAutofillReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6E0C332F10A00100D0C164 /* VaultAutofillReader.swift */; };
+		6029A0152F10A00100D0C164 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6029A00D2F10A00100D0C164 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -117,6 +126,18 @@
 		4B6E0C452F10A00100D0C164 /* NotificationServiceExtension.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = NotificationServiceExtension.xcconfig; sourceTree = "<group>"; };
 		4B6E0C462F10A00100D0C164 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4B6E0C472F10A00100D0C164 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		6029A0012F10A00100D0C164 /* VaultAutofillQuickTypeChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultAutofillQuickTypeChannel.swift; sourceTree = "<group>"; };
+		6029A0032F10A00100D0C164 /* CredentialProvider.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CredentialProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		6029A0042F10A00100D0C164 /* CredentialIdentityStoreHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialIdentityStoreHelper.swift; sourceTree = "<group>"; };
+		6029A0052F10A00100D0C164 /* CredentialListViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialListViewController.swift; sourceTree = "<group>"; };
+		6029A0062F10A00100D0C164 /* CredentialProviderConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialProviderConfig.swift; sourceTree = "<group>"; };
+		6029A0072F10A00100D0C164 /* CredentialProviderViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialProviderViewController.swift; sourceTree = "<group>"; };
+		6029A0082F10A00100D0C164 /* CredentialSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialSearch.swift; sourceTree = "<group>"; };
+		6029A0092F10A00100D0C164 /* CredentialVaultSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialVaultSession.swift; sourceTree = "<group>"; };
+		6029A00A2F10A00100D0C164 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		6029A00B2F10A00100D0C164 /* CredentialProvider.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CredentialProvider.entitlements; sourceTree = "<group>"; };
+		6029A00C2F10A00100D0C164 /* CredentialProvider.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = CredentialProvider.xcconfig; sourceTree = "<group>"; };
+		6029A00D2F10A00100D0C164 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -138,6 +159,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		4B6E0C4F2F10A00100D0C164 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6029A0182F10A00100D0C164 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -195,6 +223,7 @@
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
 				4B6E0C4C2F10A00100D0C164 /* NotificationServiceExtension */,
+				6029A0162F10A00100D0C164 /* CredentialProvider */,
 				4B6E0C322F10A00100D0C164 /* Shared */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
@@ -209,6 +238,7 @@
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				4B6E0C402F10A00100D0C164 /* NotificationServiceExtension.appex */,
+				6029A0032F10A00100D0C164 /* CredentialProvider.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -228,6 +258,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				4B6E0C2A2F10A00100D0C164 /* PhoneBackupBackground.swift */,
 				4B6E0C2E2F10A00100D0C164 /* VaultKeystoreChannel.swift */,
+				6029A0012F10A00100D0C164 /* VaultAutofillQuickTypeChannel.swift */,
 				4B6E0C302F10A00100D0C164 /* PhoneCalendarChannel.swift */,
 				4B6E0C372F10A00100D0C164 /* PhoneICloudDownloads.swift */,
 				4B6E0C392F10A00100D0C164 /* PictureInPictureChannel.swift */,
@@ -257,6 +288,23 @@
 				4B6E0C462F10A00100D0C164 /* PrivacyInfo.xcprivacy */,
 			);
 			path = NotificationServiceExtension;
+			sourceTree = "<group>";
+		};
+		6029A0162F10A00100D0C164 /* CredentialProvider */ = {
+			isa = PBXGroup;
+			children = (
+				6029A0042F10A00100D0C164 /* CredentialIdentityStoreHelper.swift */,
+				6029A0052F10A00100D0C164 /* CredentialListViewController.swift */,
+				6029A0062F10A00100D0C164 /* CredentialProviderConfig.swift */,
+				6029A0072F10A00100D0C164 /* CredentialProviderViewController.swift */,
+				6029A0082F10A00100D0C164 /* CredentialSearch.swift */,
+				6029A0092F10A00100D0C164 /* CredentialVaultSession.swift */,
+				6029A00A2F10A00100D0C164 /* Info.plist */,
+				6029A00B2F10A00100D0C164 /* CredentialProvider.entitlements */,
+				6029A00C2F10A00100D0C164 /* CredentialProvider.xcconfig */,
+				6029A00D2F10A00100D0C164 /* PrivacyInfo.xcprivacy */,
+			);
+			path = CredentialProvider;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -325,6 +373,23 @@
 			productReference = 4B6E0C402F10A00100D0C164 /* NotificationServiceExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		6029A01A2F10A00100D0C164 /* CredentialProvider */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6029A01B2F10A00100D0C164 /* Build configuration list for PBXNativeTarget "CredentialProvider" */;
+			buildPhases = (
+				6029A0172F10A00100D0C164 /* Sources */,
+				6029A0182F10A00100D0C164 /* Frameworks */,
+				6029A0192F10A00100D0C164 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CredentialProvider;
+			productName = CredentialProvider;
+			productReference = 6029A0032F10A00100D0C164 /* CredentialProvider.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -343,6 +408,9 @@
 						TestTargetID = 97C146ED1CF9000F007C117D;
 					};
 					4B6E0C4D2F10A00100D0C164 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					6029A01A2F10A00100D0C164 = {
 						CreatedOnToolsVersion = 27.3;
 					};
 					97C146ED1CF9000F007C117D = {
@@ -367,6 +435,7 @@
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				4B6E0C4D2F10A00100D0C164 /* NotificationServiceExtension */,
+				6029A01A2F10A00100D0C164 /* CredentialProvider */,
 			);
 		};
 /* End PBXProject section */
@@ -396,6 +465,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				4B6E0C4A2F10A00100D0C164 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6029A0192F10A00100D0C164 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6029A0152F10A00100D0C164 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -515,6 +592,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				4B6E0C2B2F10A00100D0C164 /* PhoneBackupBackground.swift in Sources */,
 				4B6E0C2F2F10A00100D0C164 /* VaultKeystoreChannel.swift in Sources */,
+				6029A0022F10A00100D0C164 /* VaultAutofillQuickTypeChannel.swift in Sources */,
 				4B6E0C312F10A00100D0C164 /* PhoneCalendarChannel.swift in Sources */,
 				4B6E0C382F10A00100D0C164 /* PhoneICloudDownloads.swift in Sources */,
 				4B6E0C3A2F10A00100D0C164 /* PictureInPictureChannel.swift in Sources */,
@@ -529,6 +607,20 @@
 			files = (
 				4B6E0C482F10A00100D0C164 /* NotificationService.swift in Sources */,
 				4B6E0C492F10A00100D0C164 /* WakeFetchClient.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6029A0172F10A00100D0C164 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6029A00E2F10A00100D0C164 /* CredentialIdentityStoreHelper.swift in Sources */,
+				6029A00F2F10A00100D0C164 /* CredentialListViewController.swift in Sources */,
+				6029A0102F10A00100D0C164 /* CredentialProviderConfig.swift in Sources */,
+				6029A0112F10A00100D0C164 /* CredentialProviderViewController.swift in Sources */,
+				6029A0122F10A00100D0C164 /* CredentialSearch.swift in Sources */,
+				6029A0132F10A00100D0C164 /* CredentialVaultSession.swift in Sources */,
+				6029A0142F10A00100D0C164 /* VaultAutofillReader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -914,6 +1006,70 @@
 			};
 			name = Profile;
 		};
+		6029A01C2F10A00100D0C164 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6029A00C2F10A00100D0C164 /* CredentialProvider.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CredentialProvider/CredentialProvider.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 4NK7MWUA57;
+				INFOPLIST_FILE = CredentialProvider/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.autobutler.quark.CredentialProvider;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		6029A01D2F10A00100D0C164 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6029A00C2F10A00100D0C164 /* CredentialProvider.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CredentialProvider/CredentialProvider.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 4NK7MWUA57;
+				INFOPLIST_FILE = CredentialProvider/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.autobutler.quark.CredentialProvider;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		6029A01E2F10A00100D0C164 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6029A00C2F10A00100D0C164 /* CredentialProvider.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CredentialProvider/CredentialProvider.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 4NK7MWUA57;
+				INFOPLIST_FILE = CredentialProvider/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.autobutler.quark.CredentialProvider;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -953,6 +1109,16 @@
 				4B6E0C552F10A00100D0C164 /* Debug */,
 				4B6E0C562F10A00100D0C164 /* Release */,
 				4B6E0C572F10A00100D0C164 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6029A01B2F10A00100D0C164 /* Build configuration list for PBXNativeTarget "CredentialProvider" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6029A01C2F10A00100D0C164 /* Debug */,
+				6029A01D2F10A00100D0C164 /* Release */,
+				6029A01E2F10A00100D0C164 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

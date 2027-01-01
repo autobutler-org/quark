@@ -21,6 +21,7 @@ import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/settings_hub_controller.dart';
 import 'package:quark/controllers/totp_controller.dart';
 import 'package:quark/controllers/upload_sessions_controller.dart';
+import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/app_settings.dart';
@@ -341,12 +342,18 @@ class _SettingsPageState extends State<SettingsPage> {
     UploadSessionsController.instance,
     ConnectionController.instance,
     NotificationsController.instance,
+    VaultAutofillQuickTypeController.instance,
   ]);
 
   @override
   void initState() {
     super.initState();
     _hubState.addListener(_onHubStateChanged);
+    if (VaultAutofillQuickTypeSetting.isSupportedPlatform) {
+      unawaited(
+        VaultAutofillQuickTypeController.instance.refreshProviderState(),
+      );
+    }
     _load();
   }
 
@@ -530,7 +537,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ChatAlertsController.instance.isSupported,
             supportsAutofill:
                 VaultAutofillSetting.isSupportedPlatform ||
-                VaultAutofillQuickTypeSetting.isSupportedPlatform,
+                VaultAutofillQuickTypeController.instance.isSupported,
             supportsConnectPhone: kIsWeb,
             canConvertPhotoFormat: canConvertImageToJpeg,
             hasCalendar: settings.hasApp(AppId.calendar),
@@ -906,7 +913,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? null
                   : VaultAutofillSetting.isSupportedPlatform
                   ? const VaultAutofillSetting()
-                  : VaultAutofillQuickTypeSetting.isSupportedPlatform &&
+                  : VaultAutofillQuickTypeController.instance.isSupported &&
                         hasHost &&
                         signedIn
                   ? const VaultAutofillQuickTypeSetting()

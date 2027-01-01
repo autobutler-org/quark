@@ -28,6 +28,7 @@ void main() {
       VaultController vault,
       VaultAutofillQuickTypeController quickType,
       List<VaultAutofillQuickTypeIdentity> stored,
+      void Function(bool) setExtensionAvailable,
       void Function(bool) setProviderEnabled,
       void Function(bool) setFailReplace,
       void Function(bool) setFailRemove,
@@ -35,6 +36,7 @@ void main() {
   >
   buildHarness({
     bool supported = true,
+    bool extensionAvailable = true,
     bool unlockVault = true,
     bool providerEnabled = true,
   }) async {
@@ -61,6 +63,7 @@ void main() {
     if (!unlockVault) vault.lock();
 
     var optIn = false;
+    var extAvailable = extensionAvailable;
     var providerOn = providerEnabled;
     var failReplace = false;
     var failRemove = false;
@@ -68,6 +71,7 @@ void main() {
 
     final quickType = VaultAutofillQuickTypeController(
       supported: supported,
+      isExtensionAvailable: () async => supported && extAvailable,
       readOptIn: () async => optIn,
       writeOptIn: (v) async => optIn = v,
       isProviderEnabled: () async => providerOn,
@@ -97,11 +101,39 @@ void main() {
       vault: vault,
       quickType: quickType,
       stored: stored,
+      setExtensionAvailable: (v) => extAvailable = v,
       setProviderEnabled: (v) => providerOn = v,
       setFailReplace: (v) => failReplace = v,
       setFailRemove: (v) => failRemove = v,
     );
   }
+
+  testWidgets(
+    'hides itself on iOS when CredentialProvider extension is unavailable',
+    (tester) async {
+      final h = await buildHarness(extensionAvailable: false);
+
+      await tester.pumpWidget(
+        wrap(VaultAutofillQuickTypeSetting(controller: h.quickType)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('settings_vault_autofill_quicktype_toggle')),
+        findsNothing,
+      );
+      expect(find.text('Password autofill'), findsNothing);
+
+      h.setExtensionAvailable(true);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('settings_vault_autofill_quicktype_toggle')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('hides itself off iOS', (tester) async {
     final h = await buildHarness(supported: false);

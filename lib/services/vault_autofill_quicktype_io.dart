@@ -30,12 +30,22 @@ class MethodChannelVaultAutofillQuickTypeStore
   bool get isSupported => _isSupportedPlatform();
 
   @override
+  Future<bool> isExtensionAvailable() async {
+    if (!isSupported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('isExtensionAvailable') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
   Future<bool> isProviderEnabled() async {
     if (!isSupported) return false;
     try {
       return await _channel.invokeMethod<bool>('isProviderEnabled') ?? false;
-    } on MissingPluginException {
-      return false;
     } on PlatformException {
       return false;
     }
@@ -46,26 +56,18 @@ class MethodChannelVaultAutofillQuickTypeStore
     List<VaultAutofillQuickTypeIdentity> identities,
   ) async {
     if (!isSupported) return false;
-    try {
-      final stored = await _channel.invokeMethod<bool>('replaceIdentities', {
-        'identities': [
-          for (final identity in identities) identity.toChannelMap(),
-        ],
-      });
-      return stored ?? false;
-    } on MissingPluginException {
-      return false;
-    }
+    final stored = await _channel.invokeMethod<bool>('replaceIdentities', {
+      'identities': [
+        for (final identity in identities) identity.toChannelMap(),
+      ],
+    });
+    return stored ?? false;
   }
 
   @override
   Future<void> removeAllIdentities() async {
     if (!isSupported) return;
-    try {
-      await _channel.invokeMethod<void>('removeAllIdentities');
-    } on MissingPluginException {
-      return;
-    }
+    await _channel.invokeMethod<void>('removeAllIdentities');
   }
 }
 

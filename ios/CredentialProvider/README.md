@@ -42,78 +42,20 @@ Provider extension (`org.autobutler.quark.CredentialProvider`, #3598).
 | `PrivacyInfo.xcprivacy` | Privacy manifest (zero tracking, file timestamp reason `C617.1`) |
 | `../Runner/Runner.entitlements` | Matching App Group and Keychain access groups for `Runner` (keeps `org.autobutler.quark` first so session tokens and chat seeds stay isolated from the extension) |
 
-## Xcode Setup Steps (Owner)
+## How it is built
 
-`ios/Runner.xcodeproj/project.pbxproj` is intentionally unchanged in this PR so
-the CI `build-ios` job stays green until Apple Developer Portal setup (#3662)
-completes and the project can be wired in Xcode.
+`CredentialProvider` is a target of `ios/Runner.xcodeproj` (`org.autobutler.quark.CredentialProvider`), and
+`ios/Runner/VaultAutofillQuickTypeChannel.swift` is compiled directly into `Runner` and registered in
+`ios/Runner/AppDelegate.swift` (#6029). `test/ios_project_test.dart` verifies both targets' sources and settings.
 
-### 1. Apple Developer Portal (#3662)
-
-1. Register App Group `group.org.autobutler.quark` under team `4NK7MWUA57`.
-2. Enable **App Groups** (`group.org.autobutler.quark`) on App ID
-   `org.autobutler.quark`, regenerate its manually managed App Store profile,
-   and update the `IOS_PROVISIONING_PROFILE_BASE64` GitHub Actions secret.
-3. Register App ID `org.autobutler.quark.CredentialProvider` with
-   **AutoFill Credential Provider** and **App Groups**
-   (`group.org.autobutler.quark`) enabled, create a manually managed App Store
-   profile for it, and store it as a second GitHub Actions secret (for example
-   `IOS_CREDENTIAL_PROVIDER_PROVISIONING_PROFILE_BASE64`).
-
-### 2. Wire `Runner` in Xcode
-
-1. Open `ios/Runner.xcworkspace` in Xcode.
-2. Add `ios/Runner/Runner.entitlements` to the `Runner` group and set
-   `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements` for `Debug`,
-   `Profile`, and `Release` on the `Runner` target.
-3. Add `AppIdentifierPrefix = $(AppIdentifierPrefix)` to `ios/Runner/Info.plist`.
-   `ios/Runner/VaultKeystoreChannel.swift` automatically resolves
-   `"<AppIdentifierPrefix>org.autobutler.quark.shared"` when that key is set so
-   biometric vault keys and 65-byte head pins (`org.autobutler.quark.vault_head`)
-   are stored in the shared access group (leaving `flutter_secure_storage` items
-   in `Runner`'s private first group).
-
-### 3. Add the `CredentialProvider` Target in Xcode
-
-1. Choose **File > New > Target > AutoFill Credential Provider Extension**:
-   - **Product Name:** `CredentialProvider`
-   - **Team:** `4NK7MWUA57` (Autobutler LLC)
-   - **Bundle Identifier:** `org.autobutler.quark.CredentialProvider`
-   - **Language:** Swift
-   - **Embed in Application:** `Runner`
-2. Delete the template `CredentialProviderViewController.swift`,
-   `MainInterface.storyboard`, and generated `Info.plist` that Xcode creates.
-3. Add all files in `ios/CredentialProvider/` (Swift sources, `Info.plist`,
-   `CredentialProvider.entitlements`, `CredentialProvider.xcconfig`,
-   `PrivacyInfo.xcprivacy`) to the `CredentialProvider` target (without copying).
-4. Add `ios/Shared/VaultAutofillReader.swift` to the `CredentialProvider`
-   target's **Compile Sources** build phase.
-5. Configure the `CredentialProvider` target's build settings across `Debug`,
-   `Profile`, and `Release`:
-   - **Base Configuration:** `CredentialProvider/CredentialProvider.xcconfig`
-   - **iOS Deployment Target:** `15.0`
-   - **Info.plist File:** `CredentialProvider/Info.plist`
-   - **Code Sign Entitlements:** `CredentialProvider/CredentialProvider.entitlements`
-   - **Swift Language Version:** `5.0`
-   - **Targeted Device Family:** `1,2` (iPhone and iPad, matching `Runner`)
-   - **Frameworks:** `AuthenticationServices.framework`, `CryptoKit.framework`,
-     `LocalAuthentication.framework`, `Security.framework` (auto-linked via
-     modules; no CocoaPods or Flutter frameworks).
-6. Confirm `Runner`'s **Embed Foundation Extensions** build phase embeds
-   `CredentialProvider.appex`.
-
-### 4. CI Signing & On-Device Verification
-
-1. Update `scripts/ios-ci-signing.bash`, `.github/workflows/build.yml`,
-   `.github/workflows/release-ios.yml`, and `docs/ios-release.md` to install
-   both App Store provisioning profiles and map both bundle IDs
-   (`org.autobutler.quark` and `org.autobutler.quark.CredentialProvider`) in
-   `ExportOptions.ci.plist` and target-scoped build settings.
-2. Run `make build/frontend/ios/ipa` and verify both `Runner.app` and
-   `PlugIns/CredentialProvider.appex` are signed and bundled.
-3. On a physical iOS device, turn Quark on in:
-   - iOS 18 and later: **Settings > General > AutoFill & Passwords**
-   - iOS 17 and earlier: **Settings > Passwords > Password Options**
-4. Measure peak dirty memory in **Instruments** (Allocations + VM Tracker) for
-   an empty list and for a fill from a 1,000-item vault, and record the numbers
-   per #3598 and #3633.
+- **Entitlements:** `Runner` is signed with `Runner/Runner.entitlements` (including App Group
+  `group.org.autobutler.quark`, `com.apple.developer.authentication-services.autofill-credential-provider`, and
+  `$(AppIdentifierPrefix)org.autobutler.quark.shared` after `Runner`'s private group), and `CredentialProvider` is
+  configured with `CredentialProvider/CredentialProvider.entitlements`.
+- **Version:** `CredentialProvider.xcconfig` includes `../Flutter/Generated.xcconfig` so its marketing version and
+  build number match `Runner`.
+- **App Store profile & embedding (#3662):** Embedding `CredentialProvider.appex` inside `Runner.app`'s
+  **Embed Foundation Extensions** phase and CI signing in `scripts/ios-ci-signing.bash` await the manually managed App
+  Store provisioning profile for `org.autobutler.quark.CredentialProvider` (#3662). Until `PlugIns/CredentialProvider.appex`
+  is bundled in `Runner.app`, `VaultAutofillQuickTypeChannel` reports `isExtensionAvailable = false` so the iOS
+  QuickType Settings switch stays hidden rather than pointing users at an absent AutoFill & Passwords entry.
