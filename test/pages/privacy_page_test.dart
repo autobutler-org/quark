@@ -1,3 +1,4 @@
+// cspell:words libtailscale
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -199,7 +200,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('agrees with docs/privacy-policy.md', (tester) async {
+  testWidgets('agrees with docs/privacy-policy.md and names no vendor', (
+    tester,
+  ) async {
     await pumpPrivacy(tester);
 
     final page = _pageCopy(tester);
@@ -207,6 +210,20 @@ void main() {
     final updated = RegExp(r'Last updated: \w+ \d+, \d{4}');
     expect(updated.stringMatch(page), isNotNull);
     expect(updated.stringMatch(page), updated.stringMatch(document));
+
+    for (final copy in [page, document]) {
+      final lower = copy.toLowerCase();
+      for (final vendor in [
+        'tailscale',
+        'headscale',
+        'tsnet',
+        'wireguard',
+        'libtailscale',
+        'tailnet',
+      ]) {
+        expect(lower, isNot(contains(vendor)));
+      }
+    }
   });
 
   test('the policy names every permission the Android app declares', () {

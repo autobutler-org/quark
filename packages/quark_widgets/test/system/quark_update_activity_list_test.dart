@@ -63,6 +63,64 @@ void main() {
     expect(find.byType(QuarkLoader), findsOneWidget);
   });
 
+  for (final (label, brightness, tokens) in [
+    ('dark', Brightness.dark, QuarkTokens.dark),
+    ('light', Brightness.light, QuarkTokens.light),
+  ]) {
+    testWidgets('$label: each update state wears its semantic token color', (
+      tester,
+    ) async {
+      final states = [
+        (QuarkUpdateState.upToDate, 'Up to date', tokens.success),
+        (QuarkUpdateState.updateReady, 'Update ready', tokens.primary),
+        (QuarkUpdateState.deferred, 'Waiting for quiet time', tokens.warning),
+        (
+          QuarkUpdateState.rolledBack,
+          'Returned to previous version',
+          tokens.warning,
+        ),
+        (QuarkUpdateState.failed, 'Check failed', tokens.error),
+        (
+          QuarkUpdateState.unavailable,
+          'Managed outside Quark',
+          tokens.secondaryForeground,
+        ),
+      ];
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: QuarkUpdateActivityList(
+            items: [
+              for (var i = 0; i < states.length; i++)
+                QuarkUpdateActivityItem(
+                  id: i + 1,
+                  title: 'Check ${i + 1}',
+                  statusLabel: states[i].$2,
+                  state: states[i].$1,
+                  timestampLabel: 'Dec 18, 2026 at 3:00 AM',
+                ),
+            ],
+          ),
+        ),
+        brightness: brightness,
+      );
+
+      for (var i = 0; i < states.length; i++) {
+        final (_, statusLabel, expectedColor) = states[i];
+        final statusText = tester.widget<Text>(find.text(statusLabel));
+        expect(statusText.style?.color, expectedColor, reason: statusLabel);
+        final rowIcon = tester.widget<Icon>(
+          find.descendant(
+            of: find.byKey(ValueKey('update_activity_${i + 1}')),
+            matching: find.byType(Icon),
+          ),
+        );
+        expect(rowIcon.color, expectedColor, reason: '$statusLabel icon');
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testBothViewports('lays out cleanly with long copy', (tester, size) async {
     await pumpAt(
       tester,

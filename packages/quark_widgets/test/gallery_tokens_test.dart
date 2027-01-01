@@ -10,43 +10,49 @@ import '../examples/widget_gallery/lib/registry.dart';
 import 'support/pump.dart';
 
 /// Distinct marker colors that match no shipped Quark token or Material
-/// palette literal, so any hardcoded color in a widget stands out.
-final QuarkTokens _markerTokens = QuarkTokens.dark.copyWith(
-  background: const Color(0xFF110101),
-  card: const Color(0xFF110202),
-  sidebar: const Color(0xFF110303),
-  border: const Color(0xFF110404),
-  outline: const Color(0xFF110505),
-  input: const Color(0xFF110606),
-  mutedForeground: const Color(0xFF110707),
-  secondaryForeground: const Color(0xFF110808),
-  foreground: const Color(0xFF110909),
-  cardForeground: const Color(0xFF110A0A),
-  primary: const Color(0xFF110B0B),
-  primaryForeground: const Color(0xFF110C0C),
-  focus: const Color(0xFF110D0D),
-  chrome: const Color(0xFF110E0E),
-  chromeBorder: const Color(0xFF110F0F),
-  chromeForeground: const Color(0xFF111010),
-  chromeSecondaryForeground: const Color(0xFF111111),
-  chromeMutedForeground: const Color(0xFF111212),
-  chromePrimary: const Color(0xFF111313),
-  error: const Color(0xFF111414),
-  errorForeground: const Color(0xFF111515),
-  warning: const Color(0xFF111616),
-  success: const Color(0xFF111717),
-  eventColors: const [
-    Color(0xFF111818),
-    Color(0xFF111919),
-    Color(0xFF111A1A),
-    Color(0xFF111B1B),
-    Color(0xFF111C1C),
-    Color(0xFF111D1D),
-  ],
-  householdEventColor: const Color(0xFF111E1E),
-  holidaySurface: const Color(0xFF112323),
-  holidayBorder: const Color(0xFF112424),
-  holidayForeground: const Color(0xFF112525),
+/// palette literal, so any hardcoded color in a widget stands out in both dark
+/// and light modes.
+QuarkTokens _markerTokensFor(QuarkTokens base, int prefix) {
+  Color c(int slot) => Color(prefix | (slot << 8) | slot);
+  return base.copyWith(
+    background: c(0x01),
+    card: c(0x02),
+    sidebar: c(0x03),
+    border: c(0x04),
+    outline: c(0x05),
+    input: c(0x06),
+    mutedForeground: c(0x07),
+    secondaryForeground: c(0x08),
+    foreground: c(0x09),
+    cardForeground: c(0x0A),
+    primary: c(0x0B),
+    primaryForeground: c(0x0C),
+    focus: c(0x0D),
+    chrome: c(0x0E),
+    chromeBorder: c(0x0F),
+    chromeForeground: c(0x10),
+    chromeSecondaryForeground: c(0x11),
+    chromeMutedForeground: c(0x12),
+    chromePrimary: c(0x13),
+    error: c(0x14),
+    errorForeground: c(0x15),
+    warning: c(0x16),
+    success: c(0x17),
+    eventColors: [c(0x18), c(0x19), c(0x1A), c(0x1B), c(0x1C), c(0x1D)],
+    householdEventColor: c(0x1E),
+    holidaySurface: c(0x23),
+    holidayBorder: c(0x24),
+    holidayForeground: c(0x25),
+  );
+}
+
+final QuarkTokens _darkMarkerTokens = _markerTokensFor(
+  QuarkTokens.dark,
+  0xFF110000,
+);
+final QuarkTokens _lightMarkerTokens = _markerTokensFor(
+  QuarkTokens.light,
+  0xFF220000,
 );
 
 /// Distinct marker colors for [QuarkReaderHighlightColors], matching no shipped
@@ -197,104 +203,123 @@ Set<int> _allowedRgb(QuarkTokens tokens, ThemeData theme) {
   };
 }
 
-/// Holds every gallery entry to the token-color rule: widgets read colors from
-/// [QuarkTokens] and the theme derived from it rather than hardcoding literals.
+/// Holds every gallery entry to the token-color rule in both dark and light
+/// modes: widgets read colors from [QuarkTokens] and the theme derived from it
+/// rather than hardcoding literals.
 void main() {
-  final baseTheme = QuarkTheme.from(_markerTokens, Brightness.dark);
-  final theme = baseTheme.copyWith(
-    extensions: [
-      ...baseTheme.extensions.values,
-      const QuarkReaderHighlightColors(highlights: _markerReaderHighlights),
-    ],
-  );
-  final allowed = _allowedRgb(_markerTokens, theme);
+  (String, ThemeData, Set<int>) buildMode(
+    String label,
+    QuarkTokens tokens,
+    Brightness brightness,
+  ) {
+    final baseTheme = QuarkTheme.from(tokens, brightness);
+    final theme = baseTheme.copyWith(
+      extensions: [
+        ...baseTheme.extensions.values,
+        const QuarkReaderHighlightColors(highlights: _markerReaderHighlights),
+      ],
+    );
+    return (label, theme, _allowedRgb(tokens, theme));
+  }
+
+  final modes = [
+    buildMode('dark', _darkMarkerTokens, Brightness.dark),
+    buildMode('light', _lightMarkerTokens, Brightness.light),
+  ];
   const rootKey = ValueKey('gallery_tokens_root');
 
   for (final entry in registry) {
     testWidgets('${entry.name} draws its colors from the tokens', (
       tester,
     ) async {
-      await pumpAt(
-        tester,
-        SingleChildScrollView(
-          child: KeyedSubtree(
-            key: rootKey,
-            child: Builder(builder: (context) => entry.build(context, (_) {})),
-          ),
-        ),
-        theme: theme,
-      );
-
       final violations = <String>[];
       final checkColoredBox = !_entriesWithPlaceholderFrames.contains(
         entry.name,
       );
 
-      void checkColor(String source, Color? color) {
-        if (color == null || color.a == 0) return;
-        if (!allowed.contains(_rgb(color))) {
-          violations.add('$source: $color');
+      for (final (modeLabel, theme, allowed) in modes) {
+        // Unmount between dark and light so MaterialApp's AnimatedTheme mounts
+        // fresh instead of animating from the previous mode's marker colors.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpAt(
+          tester,
+          SingleChildScrollView(
+            child: KeyedSubtree(
+              key: rootKey,
+              child: Builder(
+                builder: (context) => entry.build(context, (_) {}),
+              ),
+            ),
+          ),
+          theme: theme,
+        );
+
+        void checkColor(String source, Color? color) {
+          if (color == null || color.a == 0) return;
+          if (!allowed.contains(_rgb(color))) {
+            violations.add('$modeLabel $source: $color');
+          }
         }
-      }
 
-      void visit(Element element) {
-        final widget = element.widget;
-        if (_isExemptSubtree(widget)) return;
+        void visit(Element element) {
+          final widget = element.widget;
+          if (_isExemptSubtree(widget)) return;
 
-        switch (widget) {
-          case Text():
-            checkColor('Text("${widget.data ?? ''}")', widget.style?.color);
-          case Icon():
-            checkColor('Icon(${widget.icon})', widget.color);
-          case ColoredBox() when checkColoredBox:
-            checkColor('ColoredBox', widget.color);
-          case DecoratedBox():
-            final dec = widget.decoration;
-            if (dec is BoxDecoration) {
-              checkColor('BoxDecoration.color', dec.color);
-              final border = dec.border;
-              if (border is Border) {
-                for (final side in [
-                  border.top,
-                  border.right,
-                  border.bottom,
-                  border.left,
-                ]) {
-                  if (side.style != BorderStyle.none) {
-                    checkColor('BoxDecoration.border', side.color);
+          switch (widget) {
+            case Text():
+              checkColor('Text("${widget.data ?? ''}")', widget.style?.color);
+            case Icon():
+              checkColor('Icon(${widget.icon})', widget.color);
+            case ColoredBox() when checkColoredBox:
+              checkColor('ColoredBox', widget.color);
+            case DecoratedBox():
+              final dec = widget.decoration;
+              if (dec is BoxDecoration) {
+                checkColor('BoxDecoration.color', dec.color);
+                final border = dec.border;
+                if (border is Border) {
+                  for (final side in [
+                    border.top,
+                    border.right,
+                    border.bottom,
+                    border.left,
+                  ]) {
+                    if (side.style != BorderStyle.none) {
+                      checkColor('BoxDecoration.border', side.color);
+                    }
                   }
                 }
               }
-            }
-          case Material():
-            checkColor('Material.color', widget.color);
-          case Divider():
-            checkColor('Divider.color', widget.color);
-          case ProgressIndicator():
-            checkColor('ProgressIndicator.color', widget.color);
-            checkColor(
-              'ProgressIndicator.backgroundColor',
-              widget.backgroundColor,
-            );
-            checkColor(
-              'ProgressIndicator.valueColor',
-              widget.valueColor?.value,
-            );
-          case TabBar():
-            checkColor('TabBar.labelColor', widget.labelColor);
-            checkColor(
-              'TabBar.unselectedLabelColor',
-              widget.unselectedLabelColor,
-            );
-            checkColor('TabBar.indicatorColor', widget.indicatorColor);
-            checkColor('TabBar.dividerColor', widget.dividerColor);
-          default:
-            break;
+            case Material():
+              checkColor('Material.color', widget.color);
+            case Divider():
+              checkColor('Divider.color', widget.color);
+            case ProgressIndicator():
+              checkColor('ProgressIndicator.color', widget.color);
+              checkColor(
+                'ProgressIndicator.backgroundColor',
+                widget.backgroundColor,
+              );
+              checkColor(
+                'ProgressIndicator.valueColor',
+                widget.valueColor?.value,
+              );
+            case TabBar():
+              checkColor('TabBar.labelColor', widget.labelColor);
+              checkColor(
+                'TabBar.unselectedLabelColor',
+                widget.unselectedLabelColor,
+              );
+              checkColor('TabBar.indicatorColor', widget.indicatorColor);
+              checkColor('TabBar.dividerColor', widget.dividerColor);
+            default:
+              break;
+          }
+          element.visitChildren(visit);
         }
-        element.visitChildren(visit);
-      }
 
-      visit(tester.element(find.byKey(rootKey)));
+        visit(tester.element(find.byKey(rootKey)));
+      }
 
       expect(violations, isEmpty, reason: '${entry.name} hardcoded colors');
     });

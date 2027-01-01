@@ -126,10 +126,13 @@ void main() {
     }
   });
 
-  // 5. Token compliance is enforced globally by `test/gallery_tokens_test.dart`
-  //    for every widget registered in `gallery/registry.dart`. Add a local
-  //    dark/light token check only for gallery-exempt widgets or non-default
-  //    states absent from the registry.
+  // 5. Token compliance (dark and light) is enforced globally by
+  //    `test/gallery_tokens_test.dart` for every widget registered in
+  //    `gallery/registry.dart`. Add a local dark/light semantic-role check when
+  //    a state's meaning depends on a specific token (`tokens.error` on
+  //    destructive actions or failures, `tokens.warning`, `tokens.success`,
+  //    `tokens.primary`), or for gallery-exempt widgets and states absent from
+  //    the registry.
 
   // 6. Icon-only button tooltips are enforced globally by
   //    `test/gallery_a11y_test.dart` (`labeledTapTargetGuideline`). Add a local

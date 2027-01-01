@@ -1,7 +1,9 @@
 package frame_test
 
 import (
+	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -152,5 +154,192 @@ func TestReminderBannerDismissesAndTurnsOff(t *testing.T) {
 	if off.Shown || off.Class != "" || off.MenuText != "Turn on reminders" || len(off.Asked) != 0 {
 		t.Errorf("after turning off: shown %v, class %q, menu %q, asked %q; want no banner, Turn on reminders, no question",
 			off.Shown, off.Class, off.MenuText, off.Asked)
+	}
+}
+
+var cssComments = regexp.MustCompile(`(?s)/\*.*?\*/`)
+
+type cssBlock struct {
+	head string
+	body string
+}
+
+func topLevelCSSBlocks(source string) ([]cssBlock, string) {
+	var blocks []cssBlock
+	rest := source
+	for {
+		open := strings.IndexByte(rest, '{')
+		if open < 0 {
+			if strings.TrimSpace(rest) != "" {
+				return nil, "trailing text outside block: " + strings.TrimSpace(rest)
+			}
+			return blocks, ""
+		}
+		head := strings.TrimSpace(rest[:open])
+		depth := 0
+		closeIdx := -1
+		for i := open; i < len(rest); i++ {
+			switch rest[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					closeIdx = i
+				}
+			}
+			if closeIdx >= 0 {
+				break
+			}
+		}
+		if closeIdx < 0 {
+			return nil, "unclosed brace after " + head
+		}
+		blocks = append(blocks, cssBlock{
+			head: head,
+			body: rest[open+1 : closeIdx],
+		})
+		rest = rest[closeIdx+1:]
+	}
+}
+
+// unreducedMotion checks that every CSS keyframe animation sits inside an
+// @media (prefers-reduced-motion: no-preference) block, and every selector
+// declaring a non-none transition outside that block is neutralized with
+// transition: none under @media (prefers-reduced-motion: reduce).
+func unreducedMotion(source string) string {
+	clean := cssComments.ReplaceAllString(source, "")
+	blocks, parseErr := topLevelCSSBlocks(clean)
+	if parseErr != "" {
+		return parseErr
+	}
+
+	var transitionSelectors []string
+	seenTransition := map[string]bool{}
+	reducedTransition := map[string]bool{}
+	sawNoPreferenceAnimation := false
+
+	checkRule := func(selectorList, body string, inReduce bool) string {
+		for _, rawDecl := range strings.Split(body, ";") {
+			decl := strings.TrimSpace(rawDecl)
+			if decl == "" {
+				continue
+			}
+			colon := strings.IndexByte(decl, ':')
+			if colon < 0 {
+				continue
+			}
+			prop := strings.ToLower(strings.TrimSpace(decl[:colon]))
+			val := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(decl[colon+1:]), "!important")))
+			switch prop {
+			case "animation", "animation-name":
+				if val != "none" {
+					return selectorList + " animates outside prefers-reduced-motion: no-preference (" + decl + ")"
+				}
+			case "transition", "transition-property":
+				if inReduce {
+					if val == "none" {
+						for _, sel := range strings.Split(selectorList, ",") {
+							reducedTransition[strings.TrimSpace(sel)] = true
+						}
+					} else {
+						return selectorList + " enables transition inside prefers-reduced-motion: reduce (" + decl + ")"
+					}
+				} else if val != "none" {
+					for _, sel := range strings.Split(selectorList, ",") {
+						s := strings.TrimSpace(sel)
+						if !seenTransition[s] {
+							seenTransition[s] = true
+							transitionSelectors = append(transitionSelectors, s)
+						}
+					}
+				}
+			}
+		}
+		return ""
+	}
+
+	for _, b := range blocks {
+		headLower := strings.ToLower(strings.Join(strings.Fields(b.head), " "))
+		switch {
+		case headLower == "@media (prefers-reduced-motion: no-preference)":
+			inner, errMsg := topLevelCSSBlocks(b.body)
+			if errMsg != "" {
+				return errMsg
+			}
+			for _, ib := range inner {
+				if strings.Contains(strings.ToLower(ib.body), "animation:") || strings.Contains(strings.ToLower(ib.body), "animation-name:") {
+					sawNoPreferenceAnimation = true
+				}
+			}
+		case headLower == "@media (prefers-reduced-motion: reduce)":
+			inner, errMsg := topLevelCSSBlocks(b.body)
+			if errMsg != "" {
+				return errMsg
+			}
+			for _, ib := range inner {
+				if violation := checkRule(ib.head, ib.body, true); violation != "" {
+					return violation
+				}
+			}
+		case strings.HasPrefix(headLower, "@keyframes"):
+			return b.head + " declared outside prefers-reduced-motion: no-preference"
+		case strings.HasPrefix(headLower, "@media"):
+			inner, errMsg := topLevelCSSBlocks(b.body)
+			if errMsg != "" {
+				return errMsg
+			}
+			for _, ib := range inner {
+				if strings.HasPrefix(strings.ToLower(ib.head), "@keyframes") {
+					return ib.head + " declared outside prefers-reduced-motion: no-preference"
+				}
+				if violation := checkRule(ib.head, ib.body, false); violation != "" {
+					return violation
+				}
+			}
+		default:
+			if violation := checkRule(b.head, b.body, false); violation != "" {
+				return violation
+			}
+		}
+	}
+
+	for _, sel := range transitionSelectors {
+		if !reducedTransition[sel] {
+			return sel + " sets transition without transition: none in @media (prefers-reduced-motion: reduce)"
+		}
+	}
+	if !sawNoPreferenceAnimation {
+		return "expected #reminders animation inside @media (prefers-reduced-motion: no-preference)"
+	}
+	return ""
+}
+
+// The banner slides up only where motion is welcome, and transitions on the
+// slideshow and music bar are turned off under reduced motion (#4855, #6039).
+func TestReminderBannerHonorsReducedMotion(t *testing.T) {
+	css, err := os.ReadFile("assets/frame.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if violation := unreducedMotion(string(css)); violation != "" {
+		t.Errorf("assets/frame.css violates prefers-reduced-motion: %s", violation)
+	}
+
+	// Guard the checker itself against false negatives, including an unguarded
+	// animation placed after a valid prefers-reduced-motion block.
+	for _, bad := range []string{
+		`#reminders { animation: rise 0.4s ease-out; }
+		 @media (prefers-reduced-motion: no-preference) { #ok { animation: rise 0.4s; } }`,
+		`@media (prefers-reduced-motion: no-preference) { #reminders { animation: rise 0.4s ease-out; } }
+		 #late { animation: pulse 1s infinite; }`,
+		`@media (prefers-reduced-motion: no-preference) { #reminders { animation: rise 0.4s ease-out; } }
+		 @keyframes pulse { from { opacity: 0; } }`,
+		`#show img { transition: opacity 1.2s ease; }
+		 @media (prefers-reduced-motion: no-preference) { #reminders { animation: rise 0.4s ease-out; } }`,
+	} {
+		if unreducedMotion(bad) == "" {
+			t.Errorf("expected reduced-motion violation for CSS:\n%s", bad)
+		}
 	}
 }

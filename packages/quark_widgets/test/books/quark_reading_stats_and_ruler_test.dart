@@ -402,6 +402,29 @@ void main() {
       expect(find.text('0 min'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    for (final (label, brightness, tokens) in [
+      ('dark', Brightness.dark, QuarkTokens.dark),
+      ('light', Brightness.light, QuarkTokens.light),
+    ]) {
+      testWidgets('$label: active and zero bars take token colors', (
+        tester,
+      ) async {
+        await pumpAt(
+          tester,
+          const QuarkReadingWeekBars(days: weekDays, totalLabel: '2h 45m'),
+          brightness: brightness,
+        );
+        final activeBar = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey('reading_week_bar_fill_2026-12-13')),
+        );
+        final zeroBar = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey('reading_week_bar_fill_2026-12-12')),
+        );
+        expect((activeBar.decoration as BoxDecoration).color, tokens.primary);
+        expect((zeroBar.decoration as BoxDecoration).color, tokens.border);
+      });
+    }
   });
 
   /// A reading ruler (#4913): snaps to rendered line positions at 1, 2, or 3

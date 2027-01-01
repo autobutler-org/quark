@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -986,10 +988,13 @@ func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) 
 	}
 }
 
-// countingDB counts the statements sent to the database.
+// countingDB counts the statements sent to the database and remembers the
+// last multi-row query so tests can inspect its execution plan.
 type countingDB struct {
 	db.DBTX
-	statements int
+	statements    int
+	lastQuery     string
+	lastQueryArgs []any
 }
 
 func (c *countingDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
@@ -999,6 +1004,8 @@ func (c *countingDB) ExecContext(ctx context.Context, query string, args ...any)
 
 func (c *countingDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	c.statements++
+	c.lastQuery = query
+	c.lastQueryArgs = args
 	return c.DBTX.QueryContext(ctx, query, args...)
 }
 
@@ -1007,10 +1014,49 @@ func (c *countingDB) QueryRowContext(ctx context.Context, query string, args ...
 	return c.DBTX.QueryRowContext(ctx, query, args...)
 }
 
+// backupPlanSharedPages matches the top-level shared buffer counts in an
+// EXPLAIN (BUFFERS) plan.
+var backupPlanSharedPages = regexp.MustCompile(`Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?`)
+
+func explainBackupHashBatch(ctx context.Context, t *testing.T, conn db.DBTX, query string, args []any) (string, int) {
+	t.Helper()
+	if query == "" {
+		t.Fatal("CheckBackupHashes ran no multi-row lookup query")
+	}
+	// Legitimate raw SQL exception in a test: EXPLAIN wraps the exact sqlc query
+	// that CheckBackupHashes executed so index usage is verified on the 100k table.
+	rows, err := conn.QueryContext(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) "+query, args...)
+	if err != nil {
+		t.Fatalf("explain backup hash lookup: %v", err)
+	}
+	defer rows.Close()
+
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatalf("scan explain row: %v", err)
+		}
+		plan.WriteString(line + "\n")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate explain rows: %v", err)
+	}
+
+	text := plan.String()
+	counts := backupPlanSharedPages.FindStringSubmatch(text)
+	if counts == nil {
+		t.Fatalf("no shared buffer counts in plan:\n%s", text)
+	}
+	hit, _ := strconv.Atoi(counts[1])
+	read, _ := strconv.Atoi(counts[2])
+	return text, hit + read
+}
+
 // Verifies that checking a 100,000-hash library in bounded batches of
 // MaxKnownHashes (1,000) reads the hash epoch and looks up all of a batch's
-// hashes in one statement each (docs/design/phone-backup-status.md). It counts
-// statements because a time limit fails on a busy machine (#5803).
+// hashes in one statement each using both photo_hashes B-tree indexes without
+// sequential scans (docs/design/phone-backup-status.md, #5803, #6039).
 func TestCheckBackupHashes_100000HashesInTwoStatementsPerBatch(t *testing.T) {
 	const totalHashes = 100000
 	ctx := context.Background()
@@ -1018,17 +1064,24 @@ func TestCheckBackupHashes_100000HashesInTwoStatementsPerBatch(t *testing.T) {
 
 	// Populate 100,000 indexed rows in one set-based PostgreSQL INSERT so setup
 	// stays sub-second while exercising real B-tree indexes on photo_hashes.
+	// Every tenth row carries an original_content_hash from before an edit so
+	// both idx_photo_hashes_content_hash and idx_photo_hashes_original_content_hash
+	// are populated and verified.
 	// cspell:ignore lpad
 	if _, err := database.Db.ExecContext(ctx, `
-		INSERT INTO photo_hashes (device_serial, rel_path, content_hash, file_size)
+		INSERT INTO photo_hashes (device_serial, rel_path, content_hash, original_content_hash, file_size)
 		SELECT
 			'',
 			'library/img_' || g || '.jpg',
-			lpad(to_hex(g), 64, '0'),
+			lpad(to_hex(CASE WHEN g % 10 = 0 THEN 1000000 + g ELSE g END), 64, '0'),
+			CASE WHEN g % 10 = 0 THEN lpad(to_hex(g), 64, '0') END,
 			1024
 		FROM generate_series(1, $1) AS g
 	`, totalHashes); err != nil {
 		t.Fatalf("seed %d photo_hashes rows: %v", totalHashes, err)
+	}
+	if _, err := database.Db.ExecContext(ctx, `ANALYZE photo_hashes`); err != nil {
+		t.Fatalf("analyze photo_hashes: %v", err)
 	}
 
 	allHashes := make([]string, totalHashes)
@@ -1041,6 +1094,7 @@ func TestCheckBackupHashes_100000HashesInTwoStatementsPerBatch(t *testing.T) {
 			Presence:    photos.FilePresent,
 			HasMetadata: true,
 			Size:        1024,
+			HasOriginal: needOriginal,
 		}
 	}
 
@@ -1072,5 +1126,22 @@ func TestCheckBackupHashes_100000HashesInTwoStatementsPerBatch(t *testing.T) {
 	}
 	if want := 2 * batches; counted.statements != want {
 		t.Errorf("%d batches ran %d statements, want %d", batches, counted.statements, want)
+	}
+
+	// A 1,000-hash batch over 100,000 rows reads ~45 shared buffer pages via the
+	// two B-tree indexes, compared with thousands of pages for a sequential scan.
+	const maxBatchPages = 500
+	plan, pages := explainBackupHashBatch(ctx, t, database.Db, counted.lastQuery, counted.lastQueryArgs)
+	t.Logf("1,000-hash batch EXPLAIN read %d shared buffer pages", pages)
+	if strings.Contains(plan, "Seq Scan on photo_hashes") {
+		t.Errorf("unexpected sequential scan on 100k photo_hashes:\n%s", plan)
+	}
+	for _, index := range []string{"idx_photo_hashes_content_hash", "idx_photo_hashes_original_content_hash"} {
+		if !strings.Contains(plan, index) {
+			t.Errorf("expected plan to use %s, got:\n%s", index, plan)
+		}
+	}
+	if pages > maxBatchPages {
+		t.Errorf("1,000-hash batch read %d pages, more than %d:\n%s", pages, maxBatchPages, plan)
 	}
 }

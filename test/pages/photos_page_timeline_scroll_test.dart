@@ -375,9 +375,7 @@ void main() {
           '${PhotosScaleScrollHarness.defaultRounds} times show every tile its '
           'own picture', (tester) async {
         await harness.run(tester, label: label, viewportSize: size);
-        // No check reads the semantics tree, and keeping it up to date is a
-        // seventh of the run.
-      }, semanticsEnabled: false);
+      });
     }
   });
 
