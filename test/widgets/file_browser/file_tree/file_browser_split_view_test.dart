@@ -12,7 +12,9 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/pages/code_viewer_page.dart';
 import 'package:quark/pages/document_editor_page.dart';
 import 'package:quark/pages/generic_file_viewer_page.dart';
+import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
+import 'package:quark/pages/photo_edit_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
 import 'package:quark/pages/slide_editor_page.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
@@ -28,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../support/secure_storage.dart';
 import '../../../support/tap_target_guidelines.dart';
+import '../../../support/test_images.dart';
 
 FileNode _dir(String path) {
   final clean = path.replaceAll(RegExp(r'^/+|/+$'), '');
@@ -106,6 +109,7 @@ void main() {
       'budget.qsheet': (_) => http.Response(qsheetJson, 200),
       'deck.qslide': (_) => http.Response(qslideJson, 200),
       'book.epub': (_) => http.Response('binary', 200),
+      'beach.png': (_) => http.Response.bytes(testPng64, 200),
     };
 
     resetSharedHttpClient();
@@ -115,8 +119,32 @@ void main() {
         final handler = filesByPath[filePath];
         if (handler != null) return handler(request);
       }
-      if (request.url.path.endsWith('$apiBasePath/files/versions')) {
+      if (request.url.path.endsWith('$apiBasePath/photos/preview') ||
+          request.url.path.endsWith(
+            '$apiBasePath/photos/edit/adjust/preview',
+          )) {
+        return http.Response.bytes(testPng64, 200);
+      }
+      if (request.url.path.endsWith('$apiBasePath/photos/metadata')) {
+        return http.Response(
+          jsonEncode({
+            'fileName': 'beach.png',
+            'fileSize': testPng64.length,
+            'mtime': 1700000000,
+            'width': 64,
+            'height': 64,
+            'albums': <Object>[],
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('$apiBasePath/files') ||
+          request.url.path.endsWith('$apiBasePath/files/versions') ||
+          request.url.path.endsWith('$apiBasePath/photos/tags')) {
         return http.Response('[]', 200);
+      }
+      if (request.url.path.endsWith('$apiBasePath/photos/edit/presets')) {
+        return http.Response('{"presets":[]}', 200);
       }
       return http.Response('', 200);
     });
@@ -463,4 +491,44 @@ void main() {
 
     await unmount(tester);
   });
+
+  testWidgets(
+    'selecting a photo in split view exposes Edit and opens PhotoEditPage (#6027)',
+    (tester) async {
+      final photoFile = _file(
+        'beach.png',
+        size: testPng64.length,
+        fileType: 'png',
+      );
+      final controller = FileTreeController(
+        fetchFiles: (_, {serials}) async => [photoFile],
+      );
+      addTearDown(controller.dispose);
+      controller.syncRootFiles('', [photoFile]);
+
+      await mountSplitView(tester, controller);
+
+      await tester.tap(find.byKey(const ValueKey('file_tree_row_:beach.png')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ImageViewerPage), findsOneWidget);
+      final editButton = find.byKey(const ValueKey('image_viewer_edit'));
+      expect(editButton, findsOneWidget);
+
+      await tester.tap(editButton);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      await tester.pump();
+
+      final editor = tester.widget<PhotoEditPage>(find.byType(PhotoEditPage));
+      expect(editor.relPath, 'beach.png');
+      expect(tester.takeException(), isNull);
+
+      await unmount(tester);
+    },
+  );
 }
