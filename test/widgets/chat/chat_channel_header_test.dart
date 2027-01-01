@@ -629,6 +629,7 @@ void main() {
     expect(key('room_button'), findsOneWidget);
     expect(key('chat_channel_search'), findsNothing);
     expect(find.byTooltip('More'), findsOneWidget);
+    expect(key('chat_channel_settings_badge'), findsOneWidget);
     expect(
       tester
           .renderObject<RenderParagraph>(find.text('alexandra'))
@@ -648,4 +649,54 @@ void main() {
     }
     expect(log, ['search', 'pins', 'branches', 'members']);
   });
+
+  testWidgets(
+    'compact More button shows an indicator dot only when folded counts exist (#6040)',
+    (tester) async {
+      for (final header in [
+        ChatChannelHeader(name: 'general', pinCount: 1, onPins: () {}),
+        ChatChannelHeader(
+          name: 'general',
+          resourceCount: 1,
+          onResources: () {},
+        ),
+        ChatChannelHeader(name: 'general', noticeCount: 1, onNotices: () {}),
+      ]) {
+        await pumpHeader(tester, narrowViewport, header);
+        expect(key('chat_channel_settings_badge'), findsOneWidget);
+      }
+
+      // Zero counts or missing callbacks leave the More button without a badge.
+      await pumpHeader(
+        tester,
+        narrowViewport,
+        ChatChannelHeader(
+          name: 'general',
+          pinCount: 2,
+          onPins: null,
+          onResources: () {},
+          onNotices: () {},
+          onSearch: () {},
+        ),
+      );
+      expect(key('chat_channel_settings_badge'), findsNothing);
+
+      // Wide header shows the individual bar badges, not a menu dot.
+      await pumpHeader(
+        tester,
+        wideViewport,
+        ChatChannelHeader(
+          name: 'general',
+          pinCount: 2,
+          onPins: () {},
+          resourceCount: 1,
+          onResources: () {},
+          noticeCount: 1,
+          onNotices: () {},
+          onEdit: () {},
+        ),
+      );
+      expect(key('chat_channel_settings_badge'), findsNothing);
+    },
+  );
 }

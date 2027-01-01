@@ -139,14 +139,43 @@ void main() {
   });
 
   testWidgets('folds the full controls away until asked', (tester) async {
-    Widget sheet({required bool isManaging}) => QuickShareSheet(
-      onManage: () {},
-      isManaging: isManaging,
-      managePanel: const Text('all the controls'),
+    var managing = false;
+    late StateSetter rebuild;
+    await pumpInSheet(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) {
+          rebuild = setState;
+          return QuickShareSheet(
+            people: const [maya, leo],
+            sharedKeys: const {'user_3'},
+            onShare: (_) {},
+            onManage: () => setState(() => managing = !managing),
+            isManaging: managing,
+            managePanel: const Text('all the controls'),
+          );
+        },
+      ),
     );
-    await pumpInSheet(tester, sheet(isManaging: false));
     expect(find.text('all the controls'), findsNothing);
-    await pumpInSheet(tester, sheet(isManaging: true));
+
+    // Tapping an already-shared person opens Manage access, and tapping them
+    // again keeps it open instead of collapsing it (#6040).
+    await tester.tap(key('quick_share_user_3'));
+    await tester.pump();
+    expect(find.text('all the controls'), findsOneWidget);
+
+    await tester.tap(key('quick_share_user_3'));
+    await tester.pump();
+    expect(find.text('all the controls'), findsOneWidget);
+
+    // The explicit Manage access row still toggles it shut and open.
+    await tester.tap(key('share_manage'));
+    await tester.pump();
+    expect(find.text('all the controls'), findsNothing);
+
+    rebuild(() => managing = true);
+    await tester.pump();
     expect(find.text('all the controls'), findsOneWidget);
   });
 }

@@ -16,6 +16,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/sheet_config.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -721,6 +722,53 @@ void main() {
       expect(find.byType(DataSheetFormatBar), findsOneWidget);
       expect(key('data_sheet_download'), findsOneWidget);
       expect(tester.getSize(key('r0c0')).height, 24);
+    });
+
+    testWidgets('the embedded split-view header offers Share beside Save', (
+      tester,
+    ) async {
+      final sheet = jsonEncode({
+        'tabs': [
+          {
+            'name': 'Sheet 1',
+            'data': {
+              'rows': [
+                ['Item', 'Cost'],
+              ],
+            },
+          },
+        ],
+      });
+      answerWith((request) {
+        if (request.url.path.endsWith('/download')) {
+          return http.Response(sheet, 200);
+        }
+        return http.Response('{}', 200);
+      });
+
+      await pumpApp(
+        tester,
+        Scaffold(
+          body: EmbeddedFilePaneScope(
+            isSidebarCollapsed: false,
+            onToggleSidebar: () {},
+            onOpenFullPage: () {},
+            child: const SpreadsheetEditorPage(
+              filePath: 'money/Budget 2026.qsheet',
+            ),
+          ),
+        ),
+        size: wideViewport,
+        brightness: Brightness.light,
+        settle: true,
+      );
+
+      expect(key('file_share'), findsOneWidget);
+      expect(key('spreadsheet_editor_save'), findsOneWidget);
+      expect(
+        tester.getCenter(key('file_share')).dx,
+        lessThan(tester.getCenter(key('spreadsheet_editor_save')).dx),
+      );
     });
   });
 

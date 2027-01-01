@@ -149,14 +149,23 @@ void main() {
       expect(range.isOpen, isTrue);
     });
 
-    test('says how many a WAV leaves', () async {
-      range.start(1, held([entry(1, wav), entry(2), entry(3, wav), entry(4)]));
-      expect(await range.saveToFolder(open, '/Notes'), (saved: 2, total: 4));
+    test('joins Firefox WAV clips as a .wav file (#6040)', () async {
+      range.start(1, held([entry(1, wav), entry(2, wav)]));
+      expect(await range.saveToDevice(open), (saved: 2, total: 2));
+      final (name, file) = saved.single;
+      expect(name, 'Voice messages 2026-12-01 to 2026-12-02.wav');
+      expect(String.fromCharCodes(file.sublist(0, 4)), 'RIFF');
+      expect(String.fromCharCodes(file.sublist(8, 12)), 'WAVE');
+    });
+
+    test('says how many a mixed format leaves', () async {
+      range.start(1, held([entry(1, wav), entry(2), entry(3), entry(4)]));
+      expect(await range.saveToFolder(open, '/Notes'), (saved: 3, total: 4));
       expect(
         saved.single.$1,
         '/Notes/Voice messages 2026-12-01 to 2026-12-04.m4a',
       );
-      expect(mp4Frames(saved.single.$2).frames, hasLength(2 * 53));
+      expect(mp4Frames(saved.single.$2).frames, hasLength(3 * 53));
     });
 
     test('saves the largest group when the first is the odd one', () async {
@@ -165,10 +174,15 @@ void main() {
       final result = mp4Frames(saved.single.$2);
       expect(result.sampleRate, 48000);
       expect(result.frames, hasLength(2 * 53));
+
+      saved.clear();
+      range.start(1, held([entry(1), entry(2, wav), entry(3, wav)]));
+      expect(await range.saveToDevice(open), (saved: 2, total: 3));
+      expect(saved.single.$1, 'Voice messages 2026-12-01 to 2026-12-03.wav');
     });
 
     test('fails when none can be joined, and stays picked', () async {
-      range.start(1, held([entry(1, wav)]));
+      range.start(1, held([entry(1, Uint8List(16))]));
       await expectLater(
         range.saveToDevice(open),
         throwsA(isA<MessageException>()),

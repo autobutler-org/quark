@@ -219,13 +219,11 @@ class ChatVoiceRangeController extends ChangeNotifier with SafeNotifier {
     final picked = range;
     if (picked.isEmpty || isSaving) return null;
     final cancel = _cancel = Completer<void>();
-    final name = voiceMessagesName(
-      picked.first.sentAt.toLocal(),
-      picked.last.sentAt.toLocal(),
-    );
+    final firstAt = picked.first.sentAt.toLocal();
+    final lastAt = picked.last.sentAt.toLocal();
     var joined = 0;
 
-    Future<bool> join(List<ChatVoiceEntry> entries) {
+    Future<bool> join(List<ChatVoiceEntry> entries) async {
       joined = 0;
       _show(cancel, 0);
       final source = _joining(
@@ -235,9 +233,16 @@ class ChatVoiceRangeController extends ChangeNotifier with SafeNotifier {
         onJoined: () => joined++,
         onDone: () => _show(cancel, null, canCancel: isCancelable),
       );
+      final (head, stream) = await _peekFirst(_until(source, cancel.future));
+      final isWav =
+          head.length >= 4 &&
+          head[0] == 0x52 &&
+          head[1] == 0x49 &&
+          head[2] == 0x46 &&
+          head[3] == 0x46;
       return hand(
-        _until(source, cancel.future),
-        name,
+        stream,
+        voiceMessagesName(firstAt, lastAt, isWav ? 'wav' : 'm4a'),
         () => cancel.isCompleted,
       );
     }
@@ -341,6 +346,55 @@ class ChatVoiceRangeController extends ChangeNotifier with SafeNotifier {
       onCancel: () => unawaited(from.cancel()),
     );
     return to.stream;
+  }
+
+  /// Waits for [source]'s first chunk and returns it alongside a stream that
+  /// replays that chunk followed by the rest of [source].
+  static Future<(List<int>, Stream<List<int>>)> _peekFirst(
+    Stream<List<int>> source,
+  ) {
+    final first = Completer<(List<int>, Stream<List<int>>)>();
+    late final StreamSubscription<List<int>> sub;
+    StreamController<List<int>>? rest;
+
+    sub = source.listen(
+      (chunk) {
+        if (rest == null) {
+          sub.pause();
+          late final StreamController<List<int>> controller;
+          controller = StreamController<List<int>>(
+            onListen: () {
+              controller.add(chunk);
+              sub.resume();
+            },
+            onPause: () => sub.pause(),
+            onResume: () => sub.resume(),
+            onCancel: () => unawaited(sub.cancel()),
+          );
+          rest = controller;
+          first.complete((chunk, controller.stream));
+          return;
+        }
+        rest!.add(chunk);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (rest == null) {
+          if (!first.isCompleted) first.completeError(error, stack);
+          return;
+        }
+        rest!.addError(error, stack);
+      },
+      onDone: () {
+        if (rest == null) {
+          if (!first.isCompleted) {
+            first.complete((const <int>[], const Stream<List<int>>.empty()));
+          }
+          return;
+        }
+        unawaited(rest!.close());
+      },
+    );
+    return first.future;
   }
 
   @override

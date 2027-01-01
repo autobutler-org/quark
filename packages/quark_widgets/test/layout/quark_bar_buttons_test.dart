@@ -273,6 +273,21 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('forwards badge to the icon button', (tester) async {
+      const badgeKey = ValueKey('menu_dot');
+      await pumpAt(
+        tester,
+        const QuarkBarMenuButton(
+          buttonKey: buttonKey,
+          icon: QuarkIcons.more_vert,
+          tooltip: 'More',
+          badge: Badge(key: badgeKey, smallSize: 8),
+          menuChildren: [],
+        ),
+      );
+      expect(find.byKey(badgeKey), findsOneWidget);
+    });
   });
 
   group('QuarkBarSegmentedToggle', () {

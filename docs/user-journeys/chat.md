@@ -2617,13 +2617,14 @@ messages between them.
 
 **Expected result:**
 
-- Step 1 saves the other 12 as one file, and the app says "Saved 12 of 14. 2 were recorded in another format. Save
-  those from their own menus."
-- Step 2 saves nothing, and the app says none of them can be joined. The range stays picked.
+- Step 1 saves the other 12 as one `.m4a` file, and the app says "Saved 12 of 14. 2 were recorded in another format.
+  Save those from their own menus."
+- Step 2 joins and saves those two as one `.wav` file (`Voice messages 2026-12-12 to 2026-12-14.wav`). When none of the
+  picked messages can be read, nothing is saved, the app says none of them can be joined, and the range stays picked.
 
 **Notes:**
 
-- Voice messages with different sample rates can't share a file either. The largest group that match is saved.
+- Voice messages with different sample rates or containers can't share a file. The largest group that match is saved.
 
 ---
 

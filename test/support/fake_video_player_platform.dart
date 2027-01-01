@@ -26,6 +26,9 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   /// When set, [seekTo] waits for this completer after recording the seek.
   Completer<void>? seekGate;
 
+  /// When set, [pause] waits for this completer before finishing.
+  Completer<void>? pauseGate;
+
   /// The length every player reports once it initializes.
   final Duration duration;
 
@@ -65,6 +68,12 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
       eventType: VideoEventType.isPlayingStateUpdate,
       isPlaying: false,
     ),
+  );
+
+  /// Reports that the platform player still considers itself playing, as
+  /// ExoPlayer can before an in-flight pause() settles.
+  void playingByPlatform() => _events[_lastId]!.add(
+    VideoEvent(eventType: VideoEventType.isPlayingStateUpdate, isPlaying: true),
   );
 
   /// How many players have been created.
@@ -140,6 +149,8 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<void> pause(int playerId) async {
     pauseCalls++;
+    final gate = pauseGate;
+    if (gate != null) await gate.future;
     playing = false;
   }
 

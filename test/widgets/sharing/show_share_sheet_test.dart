@@ -265,6 +265,17 @@ void main() {
     expect(find.byKey(const ValueKey('quick_share_group_1')), findsOneWidget);
     expect(find.byKey(const ValueKey('principal_search')), findsNothing);
     expect(find.text('Share link'), findsNothing);
+
+    // Tapping an already-shared face expands Manage access, and tapping again
+    // keeps it open while the explicit Manage access row still toggles (#6040).
+    await tapKey(tester, 'quick_share_user_2');
+    expect(find.byKey(const ValueKey('principal_search')), findsOneWidget);
+
+    await tapKey(tester, 'quick_share_user_2');
+    expect(find.byKey(const ValueKey('principal_search')), findsOneWidget);
+
+    await tapKey(tester, 'share_manage');
+    expect(find.byKey(const ValueKey('principal_search')), findsNothing);
   });
 
   testWidgets('one tap on a face shares, and Undo takes it back', (

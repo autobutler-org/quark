@@ -22,18 +22,26 @@ class VoiceClipsOutnumbered implements Exception {
 /// over four hours at 64 kbit/s. A larger one is left out.
 const int maxVoiceClipBytes = 128 << 20;
 
-/// Joins [clips], voice messages in AAC, into one `.m4a` without converting
-/// them (#5839): a stream of the file's bytes, in the order they go.
+/// Bounds how much uncompressed WAV PCM [joinVoiceMessages] buffers before
+/// writing the combined RIFF header: over two hours of 16 kHz mono WAV.
+const int _maxVoiceWavJoinBytes = 256 << 20;
+
+/// Joins [clips], voice messages in AAC (`.m4a`) or uncompressed WAV (`.wav`),
+/// into one audio file without converting them (#5839, #6040): a stream of the
+/// file's bytes, in the order they go.
 ///
-/// Each clip is read, its AAC frames are written as they are, and it is let
-/// go before the next is opened. The one index goes at the end, so memory
-/// holds a clip and the index, a few bytes per frame. Ordinary MP4, which
-/// phones record, and fragmented MP4, which browsers do, are both read.
+/// For AAC-in-MP4 clips (ordinary MP4 from phones and fragmented MP4 from
+/// browsers), each clip's frames are written as they arrive and let go before
+/// the next clip is opened, with one index at the end. For WAV clips (such as
+/// those recorded by Firefox), each clip's PCM samples are collected under a
+/// fixed memory cap so the combined RIFF/WAVE header carries the exact byte
+/// lengths up front.
 ///
-/// Clips can only share a file when a decoder is set up the same for all of
-/// them; a 48 kHz clip in a 44.1 kHz file plays slow. The first that reads
-/// sets the file's, and any that differ are left out, as is one that is not
-/// AAC in MP4. [onClip] hears of each clip in turn and whether it was joined.
+/// Clips can only share a file when their container and decoder setup match; a
+/// 48 kHz clip in a 44.1 kHz file plays slow, and AAC cannot share a container
+/// with WAV PCM without transcoding. The first readable clip sets the output
+/// format, and any that differ are left out. [onClip] hears of each clip in
+/// turn and whether it was joined.
 ///
 /// The clips are read once, so a larger matching group than the first clip's
 /// is only known at the end. The stream then ends in [VoiceClipsOutnumbered].
@@ -46,21 +54,36 @@ Stream<Uint8List> joinVoiceMessages(
 }) async* {
   final groups = <String, List<int>>{};
   final index = _Index();
-  _Setup? setup;
+  final wavChunks = <Uint8List>[];
+  var wavBytes = 0;
+  _ClipSetup? setup;
+
   for (final (place, open) in clips.indexed) {
     final bytes = await _readClip(open(), maxClipBytes);
-    final clip = bytes == null ? null : _Clip.read(bytes);
-    if (clip == null) {
+    final parsed = bytes == null ? null : _readParsedClip(bytes);
+    if (parsed == null) {
       onClip?.call(false);
       continue;
     }
-    (groups[clip.setup.key] ??= []).add(place);
-    setup ??= clip.setup;
-    final joined = clip.setup.key == setup.key;
+    if (parsed is _WavClip &&
+        (setup == null || setup.key == parsed.setup.key) &&
+        wavBytes + parsed.pcm.length > _maxVoiceWavJoinBytes) {
+      onClip?.call(false);
+      continue;
+    }
+    (groups[parsed.setup.key] ??= []).add(place);
+    setup ??= parsed.setup;
+    final joined = parsed.setup.key == setup.key;
     if (joined) {
-      if (index.isEmpty) yield index.start();
-      yield index.add(clip.frames);
-      yield* Stream.fromIterable(clip.runs());
+      switch (parsed) {
+        case _Mp4Clip():
+          if (index.isEmpty) yield index.start();
+          yield index.add(parsed.frames);
+          yield* Stream.fromIterable(parsed.runs());
+        case _WavClip():
+          wavChunks.add(parsed.pcm);
+          wavBytes += parsed.pcm.length;
+      }
     }
     onClip?.call(joined);
   }
@@ -71,41 +94,76 @@ Stream<Uint8List> joinVoiceMessages(
   if (largest.length > groups[setup.key]!.length) {
     throw VoiceClipsOutnumbered(largest);
   }
-  yield index.finish(setup);
+  switch (setup) {
+    case _Mp4Setup():
+      yield index.finish(setup);
+    case _WavSetup():
+      yield setup.header(wavBytes);
+      for (var i = 0; i < wavChunks.length; i++) {
+        yield wavChunks[i];
+      }
+  }
 }
 
+bool _isMp4Head(Uint8List bytes) =>
+    bytes.length >= 8 && _typeAt(bytes, 4) == 'ftyp';
+
+bool _isWavHead(Uint8List bytes) =>
+    bytes.length >= 12 &&
+    _typeAt(bytes, 0) == 'RIFF' &&
+    _typeAt(bytes, 8) == 'WAVE';
+
 /// All of [clip], or null once it is clear it can't be joined: it does not
-/// start as an MP4 does, or it runs past [maxBytes]. The rest is not fetched.
+/// start as an MP4 or WAV does, or it runs past [maxBytes]. The rest is not
+/// fetched.
 Future<Uint8List?> _readClip(Stream<List<int>> clip, int maxBytes) async {
   final builder = BytesBuilder(copy: false);
-  var isMp4 = false;
+  var recognized = false;
   await for (final chunk in clip) {
     builder.add(chunk);
     if (builder.length > maxBytes) return null;
-    if (!isMp4 && builder.length >= 8) {
+    if (!recognized && builder.length >= 12) {
       final head = builder.takeBytes();
-      if (_typeAt(head, 4) != 'ftyp') return null;
-      isMp4 = true;
+      if (!_isMp4Head(head) && !_isWavHead(head)) return null;
+      recognized = true;
       builder.add(head);
     }
   }
-  return isMp4 ? builder.takeBytes() : null;
+  if (!recognized) {
+    final head = builder.takeBytes();
+    return _isMp4Head(head) || _isWavHead(head) ? head : null;
+  }
+  return builder.takeBytes();
 }
 
 String _typeAt(Uint8List bytes, int at) =>
     latin1.decode(Uint8List.sublistView(bytes, at, at + 4));
 
+sealed class _ClipSetup {
+  String get key;
+}
+
+sealed class _ParsedClip {
+  _ClipSetup get setup;
+}
+
+_ParsedClip? _readParsedClip(Uint8List bytes) {
+  if (_isMp4Head(bytes)) return _Mp4Clip.read(bytes);
+  if (_isWavHead(bytes)) return _WavClip.read(bytes);
+  return null;
+}
+
 /// Where one AAC frame is in its clip.
 typedef _Frame = ({int at, int size});
 
-/// How a decoder is set up for a clip: AAC-LC's `AudioSpecificConfig`, and
-/// the sample rate and channel count it says.
-class _Setup {
-  _Setup._(this.config, this.sampleRate, this.channels);
+/// How a decoder is set up for an AAC clip: AAC-LC's `AudioSpecificConfig`,
+/// and the sample rate and channel count it says.
+class _Mp4Setup extends _ClipSetup {
+  _Mp4Setup._(this.config, this.sampleRate, this.channels);
 
   /// Reads [config], refusing with a [FormatException] anything but mono or
   /// stereo AAC-LC in frames of [samplesPerFrame].
-  factory _Setup.read(Uint8List config) {
+  factory _Mp4Setup.read(Uint8List config) {
     // Some encoders end it with a note that there is no spectral band
     // replication, which leaving it out says as well.
     final length = config.length;
@@ -126,7 +184,7 @@ class _Setup {
       throw const FormatException('not AAC-LC as a voice message has it');
     }
     // A copy: a view would keep the first clip in memory.
-    return _Setup._(Uint8List.fromList(plain), _sampleRates[rate], channels);
+    return _Mp4Setup._(Uint8List.fromList(plain), _sampleRates[rate], channels);
   }
 
   /// How many samples each AAC-LC frame decodes to.
@@ -141,22 +199,131 @@ class _Setup {
   final int sampleRate;
   final int channels;
 
-  /// Equal for clips that can share a file.
-  late final String key = config.join(',');
+  /// Equal for AAC clips that can share an `.m4a` file.
+  @override
+  late final String key = 'aac:${config.join(",")}';
+}
+
+/// How an uncompressed WAV clip's PCM stream is laid out.
+class _WavSetup extends _ClipSetup {
+  _WavSetup({
+    required this.audioFormat,
+    required this.channels,
+    required this.sampleRate,
+    required this.bitsPerSample,
+  }) : blockAlign = channels * (bitsPerSample ~/ 8),
+       byteRate = sampleRate * channels * (bitsPerSample ~/ 8);
+
+  final int audioFormat;
+  final int channels;
+  final int sampleRate;
+  final int bitsPerSample;
+  final int blockAlign;
+  final int byteRate;
+
+  @override
+  late final String key =
+      'wav:$audioFormat,$channels,$sampleRate,$bitsPerSample';
+
+  /// Builds the 44-byte canonical RIFF/WAVE header for [dataBytes] of PCM.
+  Uint8List header(int dataBytes) {
+    final out = Uint8List(44);
+    final view = ByteData.sublistView(out);
+    out.setRange(0, 4, ascii.encode('RIFF'));
+    view.setUint32(4, 36 + dataBytes, Endian.little);
+    out.setRange(8, 12, ascii.encode('WAVE'));
+    out.setRange(12, 16, ascii.encode('fmt '));
+    view.setUint32(16, 16, Endian.little);
+    view.setUint16(20, audioFormat, Endian.little);
+    view.setUint16(22, channels, Endian.little);
+    view.setUint32(24, sampleRate, Endian.little);
+    view.setUint32(28, byteRate, Endian.little);
+    view.setUint16(32, blockAlign, Endian.little);
+    view.setUint16(34, bitsPerSample, Endian.little);
+    out.setRange(36, 40, ascii.encode('data'));
+    view.setUint32(40, dataBytes, Endian.little);
+    return out;
+  }
+}
+
+/// One voice message's WAV file and its frame-aligned PCM bytes.
+class _WavClip extends _ParsedClip {
+  _WavClip._({required this.setup, required this.pcm});
+
+  static _WavClip? read(Uint8List bytes) {
+    if (bytes.length < 44 || !_isWavHead(bytes)) return null;
+    final view = ByteData.sublistView(bytes);
+    _WavSetup? setup;
+    Uint8List? pcm;
+    var at = 12;
+    while (at + 8 <= bytes.length) {
+      final type = _typeAt(bytes, at);
+      final size = view.getUint32(at + 4, Endian.little);
+      final content = at + 8;
+      final end = content + size;
+      if (end > bytes.length) return null;
+      if (type == 'fmt ') {
+        if (setup != null || pcm != null || size < 16) return null;
+        final audioFormat = view.getUint16(content, Endian.little);
+        final channels = view.getUint16(content + 2, Endian.little);
+        final sampleRate = view.getUint32(content + 4, Endian.little);
+        final byteRate = view.getUint32(content + 8, Endian.little);
+        final blockAlign = view.getUint16(content + 12, Endian.little);
+        final bitsPerSample = view.getUint16(content + 14, Endian.little);
+        final validBits =
+            (audioFormat == 1 &&
+                const {8, 16, 24, 32}.contains(bitsPerSample)) ||
+            (audioFormat == 3 && const {32, 64}.contains(bitsPerSample));
+        if (!validBits ||
+            channels < 1 ||
+            channels > 2 ||
+            sampleRate < 8000 ||
+            sampleRate > 192000) {
+          return null;
+        }
+        final candidate = _WavSetup(
+          audioFormat: audioFormat,
+          channels: channels,
+          sampleRate: sampleRate,
+          bitsPerSample: bitsPerSample,
+        );
+        if (blockAlign != candidate.blockAlign ||
+            byteRate != candidate.byteRate) {
+          return null;
+        }
+        setup = candidate;
+      } else if (type == 'data') {
+        if (setup == null || pcm != null) return null;
+        final aligned = size - (size % setup.blockAlign);
+        if (aligned <= 0) return null;
+        pcm = Uint8List.fromList(
+          Uint8List.sublistView(bytes, content, content + aligned),
+        );
+      }
+      at = end + (size.isOdd ? 1 : 0);
+    }
+    if (setup == null || pcm == null) return null;
+    return _WavClip._(setup: setup, pcm: pcm);
+  }
+
+  @override
+  final _WavSetup setup;
+
+  final Uint8List pcm;
 }
 
 /// A box of an MP4 file: its type and where its content is.
 typedef _Box = ({String type, int start, int content, int end});
 
 /// One voice message's MP4 file, and where its AAC frames are.
-class _Clip {
-  _Clip._(this._bytes) : _data = ByteData.sublistView(_bytes);
+class _Mp4Clip extends _ParsedClip {
+  _Mp4Clip._(this._bytes) : _data = ByteData.sublistView(_bytes);
 
   /// Reads [bytes], or returns null when they are not a clip that can be
   /// joined.
-  static _Clip? read(Uint8List bytes) {
+  static _Mp4Clip? read(Uint8List bytes) {
     try {
-      return _Clip._(bytes).._read();
+      return _Mp4Clip._(bytes).._read();
     } on FormatException {
       return null;
     } on RangeError {
@@ -168,7 +335,8 @@ class _Clip {
   final Uint8List _bytes;
   final ByteData _data;
   final List<_Frame> frames = [];
-  late final _Setup setup;
+  @override
+  late final _Mp4Setup setup;
   int _total = 0;
 
   /// The frames' bytes, neighbors together.
@@ -196,7 +364,7 @@ class _Clip {
       orElse: () => throw const FormatException('no sound'),
     );
     final table = _child(_child(_child(track, 'mdia'), 'minf'), 'stbl');
-    setup = _Setup.read(_config(_child(table, 'stsd')));
+    setup = _Mp4Setup.read(_config(_child(table, 'stsd')));
     _readTable(table);
     final id = _trackId(_child(track, 'tkhd'));
     final defaultSize = _defaultSize(moov, id);
@@ -431,8 +599,8 @@ class _Index {
   }
 
   /// The index, the end of the file.
-  Uint8List finish(_Setup setup) {
-    final samples = _frames * _Setup.samplesPerFrame;
+  Uint8List finish(_Mp4Setup setup) {
+    final samples = _frames * _Mp4Setup.samplesPerFrame;
     final milliseconds = samples * 1000 ~/ setup.sampleRate;
     const matrix = [
       0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, //
@@ -482,7 +650,7 @@ class _Index {
               ]),
               ..._box('stts', [
                 ..._u32(0), ..._u32(1), //
-                ..._u32(_frames), ..._u32(_Setup.samplesPerFrame),
+                ..._u32(_frames), ..._u32(_Mp4Setup.samplesPerFrame),
               ]),
               ..._box('stsc', [
                 ..._u32(0), ..._u32(_chunks), //
@@ -503,7 +671,7 @@ class _Index {
     ]);
   }
 
-  static Uint8List _description(_Setup setup) {
+  static Uint8List _description(_Mp4Setup setup) {
     // The rate has 16 bits here; a player reads it from the setup.
     final rate = setup.sampleRate < 0x10000 ? setup.sampleRate : 0;
     final config = setup.config;
