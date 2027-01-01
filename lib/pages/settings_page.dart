@@ -39,6 +39,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/settings/exit_demo_card.dart';
 import 'package:quark/widgets/settings/settings_hub_groups.dart';
 import 'package:quark/widgets/system/health_tab.dart';
 import 'package:quark/widgets/system/jobs_tab.dart';
@@ -457,7 +458,9 @@ class _SettingsPageState extends State<SettingsPage> {
       ?roleLabel,
       if (hostName != null && hostName.isNotEmpty) hostName,
     ].join(' · ');
-    final summaryCard = signedIn && username.isNotEmpty
+    final summaryCard = _demoMode
+        ? ExitDemoCard(onExit: _exitDemo)
+        : signedIn && username.isNotEmpty
         ? QuarkSettingsSummaryCard(
             username: username,
             subtitle: summarySubtitle.isEmpty ? null : summarySubtitle,
@@ -1039,6 +1042,14 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _setDemoMode(bool enabled) async {
     setState(() => _demoMode = enabled);
     await AppSettings.instance.setDemoMode(enabled);
+  }
+
+  /// Ends the demo for sign-in, or for the saved Quark when there is a session.
+  Future<void> _exitDemo() async {
+    // Held first: ending the demo rebuilds the pages from scratch.
+    final router = GoRouter.of(context);
+    await _setDemoMode(false);
+    router.go(AppRoutes.login);
   }
 
   /// Saves the user's own theme color, empty to follow the Quark's.
