@@ -56,7 +56,11 @@ class ChatRoomMicrophonesChanged extends ChatRoomMediaEvent {
 @immutable
 class ChatRoomMicrophone {
   /// The microphone the system knows as [id] and calls [name].
-  const ChatRoomMicrophone({required this.id, required this.name});
+  const ChatRoomMicrophone({
+    required this.id,
+    required this.name,
+    this.isBluetooth = false,
+  });
 
   /// What the system knows it by, the same after a restart.
   final String id;
@@ -64,12 +68,19 @@ class ChatRoomMicrophone {
   /// What the system calls it.
   final String name;
 
-  @override
-  bool operator ==(Object other) =>
-      other is ChatRoomMicrophone && other.id == id && other.name == name;
+  /// Whether it belongs to a Bluetooth headset, whose sound moves with it on a
+  /// phone (#5988).
+  final bool isBluetooth;
 
   @override
-  int get hashCode => Object.hash(id, name);
+  bool operator ==(Object other) =>
+      other is ChatRoomMicrophone &&
+      other.id == id &&
+      other.name == name &&
+      other.isBluetooth == isBluetooth;
+
+  @override
+  int get hashCode => Object.hash(id, name, isBluetooth);
 }
 
 /// Whose cameras are on, and which of them can be seen (#5845). Reported all

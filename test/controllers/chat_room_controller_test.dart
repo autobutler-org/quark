@@ -72,8 +72,10 @@ class _FakeMedia implements ChatRoomMedia {
   static Object? connectFails;
   static Object? microphoneFails;
 
-  /// The microphones plugged in, and those of them that won't open.
+  /// The microphones plugged in, which of them are Bluetooth headsets, and
+  /// those of them that won't open.
   static List<String> plugged = [];
+  static final Set<String> bluetooth = {};
   static final Set<String?> broken = {};
 
   /// Holds a switch back until it completes, when set.
@@ -196,7 +198,12 @@ class _FakeMedia implements ChatRoomMedia {
 
   @override
   Future<List<ChatRoomMicrophone>> microphones() async => [
-    for (final id in plugged) ChatRoomMicrophone(id: id, name: 'The $id'),
+    for (final id in plugged)
+      ChatRoomMicrophone(
+        id: id,
+        name: 'The $id',
+        isBluetooth: bluetooth.contains(id),
+      ),
   ];
 
   @override
@@ -543,6 +550,7 @@ void main() {
     _FakeMedia.connectFails = null;
     _FakeMedia.microphoneFails = null;
     _FakeMedia.plugged = [];
+    _FakeMedia.bluetooth.clear();
     _FakeMedia.broken.clear();
     _FakeMedia.switching = null;
     _FakeMedia.onConnect = null;
@@ -1160,6 +1168,133 @@ void main() {
         expect(listed(world), ['usb', 'headset']);
         expect(world.controller.microphoneId, isNull);
         expect(world.notices, [Errors.voiceRoomMicrophoneGone]);
+      },
+    );
+
+    testWidgets(
+      'a Bluetooth headset moves the microphone and the sound output together (#5988)',
+      (tester) async {
+        const headset = ChatRoomDeviceOutputs(
+          hasHeadset: true,
+          hasEarpiece: true,
+        );
+        const bare = ChatRoomDeviceOutputs(
+          hasHeadset: false,
+          hasEarpiece: true,
+        );
+        _FakeMedia.plugged = ['phone', 'bluetooth'];
+        _FakeMedia.bluetooth.add('bluetooth');
+
+        final world = await start(tester);
+        await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+        world.device.emit(headset);
+        await tester.pump();
+        expect(world.controller.output, ChatRoomOutput.headset);
+        expect(world.controller.microphoneId, isNull);
+
+        // Picking the phone's microphone moves sound off the Bluetooth headset.
+        await world.controller.chooseMicrophone('phone');
+        await tester.pump();
+        expect(world.controller.microphoneId, 'phone');
+        expect(world.media.single.microphone, 'phone');
+        expect(world.controller.output, ChatRoomOutput.speaker);
+        expect(world.device.status?.output, ChatRoomOutput.speaker);
+
+        // Picking the Bluetooth headset in the room bar does not leave the
+        // microphone behind on the phone.
+        world.controller.setOutput(ChatRoomOutput.headset);
+        await tester.pump();
+        expect(world.controller.output, ChatRoomOutput.headset);
+        expect(world.controller.microphoneId, isNull);
+        expect(world.media.single.microphone, isNull);
+
+        // Moving to speaker and then picking the Bluetooth microphone moves
+        // sound back to the headset too.
+        world.controller.setOutput(ChatRoomOutput.speaker);
+        await tester.pump();
+        expect(world.controller.output, ChatRoomOutput.speaker);
+
+        // A failed switch to the Bluetooth microphone leaves output on speaker.
+        _FakeMedia.broken.add('bluetooth');
+        await world.controller.chooseMicrophone('bluetooth');
+        await tester.pump();
+        expect(world.controller.output, ChatRoomOutput.speaker);
+        expect(world.controller.microphoneId, isNull);
+        expect(world.notices, [Errors.voiceRoomMicrophoneSwitchFailed]);
+
+        _FakeMedia.broken.clear();
+        await world.controller.chooseMicrophone('bluetooth');
+        await tester.pump();
+        expect(world.controller.microphoneId, 'bluetooth');
+        expect(world.media.single.microphone, 'bluetooth');
+        expect(world.controller.output, ChatRoomOutput.headset);
+        expect(world.device.status?.output, ChatRoomOutput.headset);
+
+        // Moving sound to the speaker in the room bar does not leave the
+        // microphone behind on the Bluetooth headset.
+        world.controller.setOutput(ChatRoomOutput.speaker);
+        await tester.pump();
+        expect(world.controller.output, ChatRoomOutput.speaker);
+        expect(world.controller.microphoneId, isNull);
+        expect(world.media.single.microphone, isNull);
+
+        // Disconnecting on a phone that reports only ChatRoomDeviceOutputs
+        // updates the list and falls back to the system default.
+        await world.controller.chooseMicrophone('bluetooth');
+        await tester.pump();
+        _FakeMedia.plugged = ['phone'];
+        world.device.emit(bare);
+        await tester.pump();
+        expect(world.controller.microphones, isEmpty);
+        expect(world.controller.microphoneId, isNull);
+        expect(world.controller.output, ChatRoomOutput.speaker);
+        expect(world.notices.last, Errors.voiceRoomMicrophoneGone);
+      },
+    );
+
+    testWidgets(
+      'a remembered phone microphone agrees with output when Bluetooth is connected (#5988)',
+      (tester) async {
+        const headset = ChatRoomDeviceOutputs(
+          hasHeadset: true,
+          hasEarpiece: true,
+        );
+        SharedPreferences.setMockInitialValues({
+          'chat_room_microphone': 'phone',
+        });
+        _FakeMedia.plugged = ['phone', 'bluetooth'];
+        _FakeMedia.bluetooth.add('bluetooth');
+
+        final world = await start(tester);
+        final joining = world.controller.join(_channel(_kitchen), title: '');
+        await tester.pump();
+        world.device.emit(headset);
+        await joining;
+        await tester.pump();
+        expect(world.controller.microphoneId, 'phone');
+        expect(world.controller.output, ChatRoomOutput.speaker);
+      },
+    );
+
+    testWidgets(
+      'a wired headset lets the phone microphone and headphones output differ (#5988)',
+      (tester) async {
+        const headset = ChatRoomDeviceOutputs(
+          hasHeadset: true,
+          hasEarpiece: true,
+        );
+        _FakeMedia.plugged = ['phone', 'wired'];
+
+        final world = await start(tester);
+        await world.controller.join(_channel(_kitchen), title: 'Kitchen');
+        world.device.emit(headset);
+        await tester.pump();
+        expect(world.controller.output, ChatRoomOutput.headset);
+
+        await world.controller.chooseMicrophone('phone');
+        await tester.pump();
+        expect(world.controller.microphoneId, 'phone');
+        expect(world.controller.output, ChatRoomOutput.headset);
       },
     );
   });
