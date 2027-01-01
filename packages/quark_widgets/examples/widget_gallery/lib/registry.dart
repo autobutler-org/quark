@@ -11010,6 +11010,9 @@ final List<GalleryEntry> registry = [
           '&c=0123456789abcdef0123456789abcdef',
       remaining: const Duration(seconds: 95),
       onNewCode: () => log('ConnectPhonePanel.onNewCode'),
+      onInstallWithObtainium: () =>
+          log('ConnectPhonePanel.onInstallWithObtainium'),
+      onDownloadAndroidApk: () => log('ConnectPhonePanel.onDownloadAndroidApk'),
     ),
   ),
   GalleryEntry(
