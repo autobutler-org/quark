@@ -1,8 +1,9 @@
 #! /usr/bin/env bash
 
 # Downloads Google Play's generated universal APK for a published versionCode,
-# verifies its signing certificate matches Play's deployment certificate, and
-# writes the Obtainium-matchable APK plus its SHA-256 checksum file.
+# verifies its signing certificate matches Play's deployment certificate, checks
+# that Play's automatic protection (com.pairip) is absent, and writes the
+# Obtainium-matchable APK plus its SHA-256 checksum file.
 #
 # Direct-distribution APKs must come from Google Play rather than Gradle's local
 # `flutter build apk` output: Play App Signing strips the upload key and re-signs
@@ -10,7 +11,7 @@
 # a signing lineage with Play Store installs.
 #
 # Authenticates as a service account via scripts/android-play-auth.bash.
-# cspell:words apksigner jarfile printcert
+# cspell:words apksigner findall fullmatch jarfile libpairipcore licensecheck namelist pairip printcert
 
 set -euo pipefail
 
@@ -25,7 +26,8 @@ usage() {
 Usage: scripts/android-download-play-apk.bash [OPTIONS]
 
 Downloads Google Play's generated universal APK for a versionCode, verifies its
-signing certificate fingerprint, and writes:
+signing certificate fingerprint and that Play's automatic protection
+(com.pairip) is absent, and writes:
   <out-dir>/quark-v<version>-universal.apk
   <out-dir>/quark-v<version>-universal.apk.sha256
   <out-dir>/SHA256SUMS         (the same checksum line)
@@ -82,7 +84,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-for tool in openssl curl jq; do
+for tool in openssl curl jq python3; do
     command -v "${tool}" >/dev/null 2>&1 || play_die "'${tool}' is required but not installed."
 done
 
@@ -203,6 +205,95 @@ verify_apk_cert() {
     echo "Verified APK signing certificate via ${tool_used}: ${expected_display}" >&2
 }
 
+# Google Play's "Automatic protection" wraps generated APKs in com.pairip and
+# injects com.android.vending.CHECK_LICENSE, causing sideloaded and Obtainium
+# installs to refuse to launch outside Google Play (#6019). AndroidManifest.xml
+# inside an APK is compiled binary XML whose string pool is UTF-16LE (or UTF-8),
+# so plain byte grep misses it.
+verify_apk_no_pairip() {
+    local apk_path="$1" work_dir="$2"
+    local pairip_out="${work_dir}/pairip-verify.txt"
+    local rc=0
+
+    python3 - "${apk_path}" >"${pairip_out}" 2>&1 <<'PY' || rc=$?
+import re
+import sys
+import zipfile
+
+apk_path = sys.argv[1]
+pattern = re.compile(
+    r"com\.pairip(?:\.[A-Za-z0-9_$]+)*|com\.android\.vending\.CHECK_LICENSE"
+)
+hits = set()
+
+try:
+    with zipfile.ZipFile(apk_path) as zf:
+        names = zf.namelist()
+        if "AndroidManifest.xml" not in names:
+            print("missing AndroidManifest.xml in APK archive")
+            sys.exit(2)
+
+        for name in names:
+            if "pairip" in name.lower():
+                hits.add(name)
+
+        manifest = zf.read("AndroidManifest.xml")
+        for decoded in (
+            manifest.decode("utf-16-le", "ignore"),
+            manifest[1:].decode("utf-16-le", "ignore"),
+            manifest.decode("utf-8", "ignore"),
+        ):
+            for match in pattern.findall(decoded):
+                hits.add(match)
+
+        for name in names:
+            if re.fullmatch(r"classes\d*\.dex", name):
+                with zf.open(name) as dex_file:
+                    tail = b""
+                    while True:
+                        chunk = dex_file.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        buf = tail + chunk
+                        if b"com/pairip/" in buf or b"com.pairip." in buf:
+                            hits.add(f"{name}: com.pairip")
+                            break
+                        tail = buf[-64:]
+except zipfile.BadZipFile as exc:
+    print(f"invalid APK zip archive: {exc}")
+    sys.exit(2)
+
+if hits:
+    for item in sorted(hits):
+        print(item)
+    sys.exit(1)
+PY
+
+    if [[ "${rc}" -eq 0 ]]; then
+        echo "Verified APK contains no Google Play automatic protection (com.pairip)." >&2
+        return 0
+    fi
+
+    if [[ "${rc}" -eq 1 ]]; then
+        local -a found_lines=()
+        local hit
+        while IFS= read -r hit; do
+            [[ -n "${hit}" ]] && found_lines+=("  ${hit}")
+        done < "${pairip_out}"
+        play_die "downloaded APK contains Google Play's automatic protection / license check (com.pairip)." \
+            "Found in APK:" \
+            "${found_lines[@]}" \
+            "Refusing to write output: an APK carrying com.pairip refuses to run outside Google Play," \
+            "blocking Obtainium and direct APK installs (#1602, #6019)." \
+            "Turn off Automatic protection (Installer check) in Play Console under Protected with Play" \
+            "(or App integrity), then upload a new bundle -- the setting only applies to bundles" \
+            "processed after the change. See docs/android-release.md."
+    fi
+
+    play_die "failed to inspect '${apk_path}' for Google Play automatic protection." \
+        "$(sed 's/^/    /' "${pairip_out}")"
+}
+
 compute_sha256() {
     local file_path="$1"
     if command -v sha256sum >/dev/null 2>&1; then
@@ -318,6 +409,8 @@ fi
 if [[ -n "${EXPECTED_CERT_NORM}" ]]; then
     verify_apk_cert "${TMP_APK}" "${EXPECTED_CERT_NORM}" "$(format_sha256 "${EXPECTED_CERT_NORM}")" "${WORK_DIR}"
 fi
+
+verify_apk_no_pairip "${TMP_APK}" "${WORK_DIR}"
 
 DIGEST="$(compute_sha256 "${TMP_APK}")"
 [[ -n "${DIGEST}" ]] || play_die "could not compute SHA-256 checksum for '${APK_FILENAME}'."

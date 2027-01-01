@@ -7,7 +7,7 @@
 #
 # Uses a local Python mock Play Developer API + OAuth2 token server and real
 # keytool/jarsigner-signed ZIP fixtures, so nothing touches the network.
-# cspell:words digestalg genrsa gson jarsigner noprompt rawfile removeprefix rfile sigalg testpass urllib urlparse urlsafe wfile writestr
+# cspell:words bundletool digestalg genrsa gson jarsigner Lcom libpairipcore licensecheck noprompt pairip rawfile removeprefix rfile sigalg testpass urllib urlparse urlsafe wfile writestr
 
 set -euo pipefail
 
@@ -72,11 +72,45 @@ GOOD_FP="$(keytool -list -v -keystore "${WORK_DIR}/good.jks" -storepass testpass
     | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1)"
 [[ -n "${GOOD_FP}" ]] || { echo "Failed to read good.jks SHA-256 fingerprint" >&2; exit 1; }
 
-python3 - "${WORK_DIR}/unsigned.apk" <<'PY'
+python3 - "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/pairip-manifest.apk" "${WORK_DIR}/pairip-dex.apk" <<'PY'
 import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as zf:
-    zf.writestr("AndroidManifest.xml", b"dummy-manifest")
+
+unsigned_apk, pairip_manifest_apk, pairip_dex_apk = sys.argv[1:4]
+
+def utf16_entry(text: str) -> bytes:
+    return len(text).to_bytes(2, "little") + text.encode("utf-16-le") + b"\x00\x00"
+
+# Every bundletool-derived APK carries com.android.vending.splits in its binary
+# UTF-16LE string pool; clean APKs must pass with it present.
+clean_manifest = (
+    b"\x03\x00\x08\x00"
+    + utf16_entry("org.autobutler.quark")
+    + utf16_entry("com.android.vending.splits")
+)
+
+with zipfile.ZipFile(unsigned_apk, "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("AndroidManifest.xml", clean_manifest)
     zf.writestr("classes.dex", b"dummy-dex")
+
+# Emulates the binary UTF-16LE AndroidManifest.xml Google Play's automatic
+# protection writes when wrapping an AAB (#6019).
+pairip_manifest = (
+    clean_manifest
+    + utf16_entry("com.pairip.application.Application")
+    + b"\xff"
+    + utf16_entry("com.pairip.licensecheck.LicenseActivity")
+    + utf16_entry("com.android.vending.CHECK_LICENSE")
+)
+
+with zipfile.ZipFile(pairip_manifest_apk, "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("AndroidManifest.xml", pairip_manifest)
+    zf.writestr("classes.dex", b"dummy-dex")
+
+with zipfile.ZipFile(pairip_dex_apk, "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("AndroidManifest.xml", clean_manifest)
+    zf.writestr("classes.dex", b"dummy-dex")
+    zf.writestr("classes2.dex", b"dex\n035\x00Lcom/pairip/licensecheck/LicenseClient;\x00")
+    zf.writestr("lib/arm64-v8a/libpairipcore.so", b"\x7fELF-dummy")
 PY
 
 cp "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/good.apk"
@@ -84,12 +118,16 @@ cp "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/wrong.apk"
 
 jarsigner -keystore "${WORK_DIR}/good.jks" -storepass testpass -keypass testpass \
     -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/good.apk" good >/dev/null 2>&1
+jarsigner -keystore "${WORK_DIR}/good.jks" -storepass testpass -keypass testpass \
+    -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/pairip-manifest.apk" good >/dev/null 2>&1
+jarsigner -keystore "${WORK_DIR}/good.jks" -storepass testpass -keypass testpass \
+    -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/pairip-dex.apk" good >/dev/null 2>&1
 jarsigner -keystore "${WORK_DIR}/wrong.jks" -storepass testpass -keypass testpass \
     -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/wrong.apk" wrong >/dev/null 2>&1
 
 # 3. Start local mock OAuth2 + Play Developer API v3 HTTP server.
 PORT_FILE="${WORK_DIR}/server.port"
-python3 - "${PORT_FILE}" "${WORK_DIR}/good.apk" "${WORK_DIR}/wrong.apk" "${WORK_DIR}/unsigned.apk" "${GOOD_FP}" "${WORK_DIR}" <<'PY' &
+python3 - "${PORT_FILE}" "${WORK_DIR}/good.apk" "${WORK_DIR}/wrong.apk" "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/pairip-manifest.apk" "${WORK_DIR}/pairip-dex.apk" "${GOOD_FP}" "${WORK_DIR}" <<'PY' &
 import base64
 import http.server
 import json
@@ -97,7 +135,7 @@ import os
 import sys
 import urllib.parse
 
-port_file, good_apk, wrong_apk, unsigned_apk, good_fp, work_dir = sys.argv[1:7]
+port_file, good_apk, wrong_apk, unsigned_apk, pairip_manifest_apk, pairip_dex_apk, good_fp, work_dir = sys.argv[1:9]
 EDIT = "/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1"
 
 state = {"poll_attempts_3600": 0}
@@ -254,6 +292,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(403, {"error": {"message": "Permission denied"}})
             return
 
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3605":
+            self._send_json(200, {
+                "generatedApks": [{
+                    "certificateSha256Fingerprint": good_fp,
+                    "generatedUniversalApk": {"downloadId": "dl-pairip-manifest-1"},
+                }]
+            })
+            return
+
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3606":
+            self._send_json(200, {
+                "generatedApks": [{
+                    "certificateSha256Fingerprint": good_fp,
+                    "generatedUniversalApk": {"downloadId": "dl-pairip-dex-1"},
+                }]
+            })
+            return
+
         if p.endswith("/downloads/dl-good-1:download") and parsed.query == "alt=media":
             self._send_file(good_apk)
             return
@@ -262,6 +318,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if p.endswith("/downloads/dl-unsigned-1:download") and parsed.query == "alt=media":
             self._send_file(unsigned_apk)
+            return
+        if p.endswith("/downloads/dl-pairip-manifest-1:download") and parsed.query == "alt=media":
+            self._send_file(pairip_manifest_apk)
+            return
+        if p.endswith("/downloads/dl-pairip-dex-1:download") and parsed.query == "alt=media":
+            self._send_file(pairip_dex_apk)
             return
 
         self._send_json(404, {"error": {"message": f"unexpected path: {self.path}"}})
@@ -557,6 +619,54 @@ else
         pass "HTTP 403 fails immediately without polling (${t7_elapsed}s)"
     else
         fail "403 fast failure" "took ${t7_elapsed}s, stderr: $(cat "${WORK_DIR}/t7.err")"
+    fi
+fi
+
+# Test 7b: Play-signed APK carrying com.pairip / CHECK_LICENSE in binary UTF-16LE AndroidManifest.xml fails (#6019).
+OUT_PAIRIP1="${WORK_DIR}/out-pairip-1"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.5 \
+       --version-code 3605 \
+       --out-dir "${OUT_PAIRIP1}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 2 \
+       --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t7b.err"; then
+    fail "pairip manifest rejection" "expected failure on APK carrying com.pairip in AndroidManifest.xml"
+else
+    if [[ ! -e "${OUT_PAIRIP1}" ]] \
+       && grep -q "com.pairip.application.Application" "${WORK_DIR}/t7b.err" \
+       && grep -q "com.pairip.licensecheck.LicenseActivity" "${WORK_DIR}/t7b.err" \
+       && grep -q "com.android.vending.CHECK_LICENSE" "${WORK_DIR}/t7b.err" \
+       && grep -qi "automatic protection" "${WORK_DIR}/t7b.err"; then
+        pass "Play-signed APK carrying com.pairip in AndroidManifest.xml is rejected before writing output"
+    else
+        fail "pairip manifest rejection" "unexpected error or output written: $(cat "${WORK_DIR}/t7b.err")"
+    fi
+fi
+
+# Test 7c: Play-signed APK carrying com.pairip in DEX / native library entries fails (#6019).
+OUT_PAIRIP2="${WORK_DIR}/out-pairip-2"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.6 \
+       --version-code 3606 \
+       --out-dir "${OUT_PAIRIP2}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 2 \
+       --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t7c.err"; then
+    fail "pairip dex/lib rejection" "expected failure on APK carrying com.pairip in DEX/lib entries"
+else
+    if [[ ! -e "${OUT_PAIRIP2}" ]] \
+       && grep -q "classes2.dex" "${WORK_DIR}/t7c.err" \
+       && grep -q "libpairipcore.so" "${WORK_DIR}/t7c.err"; then
+        pass "Play-signed APK carrying com.pairip in DEX or native libraries is rejected before writing output"
+    else
+        fail "pairip dex/lib rejection" "unexpected error or output written: $(cat "${WORK_DIR}/t7c.err")"
     fi
 fi
 

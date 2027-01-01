@@ -9,7 +9,8 @@ about shipping to Play.
 This pipeline builds an AAB for Google Play and a local-testing APK as workflow
 artifacts. On tagged releases, after Google Play processes the uploaded AAB, CI
 automatically downloads Play's generated universal APK, verifies its deployment
-certificate fingerprint, computes its SHA-256 checksum, and attaches the APK and checksum files to the
+certificate fingerprint and that Play's automatic protection (`com.pairip`) is absent,
+computes its SHA-256 checksum, and attaches the APK and checksum files to the
 GitHub Release for Obtainium and direct installs. Never publish the locally built APK
 directly; see [The APK built here is not distributable](#the-apk-built-here-is-not-distributable).
 
@@ -145,8 +146,11 @@ tag publishes automatically through the Play Developer API — see [Publishing](
 3. Upload `quark-v<version>.aab`.
 
 The app signing key is Google's and is set up automatically — see
-[Google holds the app signing key](#google-holds-the-app-signing-key). Upload the **AAB**,
-never the APK from `build/android-release/`.
+[Google holds the app signing key](#google-holds-the-app-signing-key). Before or right
+after the first upload, confirm **Automatic protection** is off in Play Console so the
+generated universal APK works outside Google Play — see
+[Leave automatic protection off in Play Console](#leave-automatic-protection-off-in-play-console).
+Upload the **AAB**, never the APK from `build/android-release/`.
 
 ## Building
 
@@ -429,7 +433,11 @@ helper (`scripts/android-play-auth.bash`) as `scripts/android-publish.bash`:
    ```
    A mismatch aborts before writing output, so an upload-key or tampered APK can never be
    attached to a GitHub Release.
-4. Writes the release assets into `build/android-play-release/` (kept separate from
+4. Verifies the APK contains no `com.pairip` wrapper or
+   `com.android.vending.CHECK_LICENSE` permission from Google Play's automatic
+   protection, aborting before writing output if either is present — see
+   [Leave automatic protection off in Play Console](#leave-automatic-protection-off-in-play-console).
+5. Writes the release assets into `build/android-play-release/` (kept separate from
    `build/android-release/` where the upload-key test APK lives):
    - `quark-v<version>-universal.apk` — stable filename matched by Obtainium's regex
      `quark-v.*-universal\.apk$`
@@ -439,6 +447,30 @@ helper (`scripts/android-play-auth.bash`) as `scripts/android-publish.bash`:
 
 `make test/frontend/android/distribution` tests the publish and download scripts against a mock Play API, and
 that `release-android.yml` attaches all three files. CI runs it in `check.yml`.
+
+### Leave automatic protection off in Play Console
+
+Leave **Automatic protection** turned **off** in Play Console (under **Protected with
+Play > Automatic protection**, previously **Test and release > App integrity** — keep
+**Installer check** and every other automatic protection option disabled, and do not
+enable protection per release under **App bundle enhancements**).
+
+When automatic protection is on, Google Play rewrites the APKs it generates from our
+AAB — including the signed universal APK attached to GitHub Releases — setting
+`com.pairip.application.Application` as the application class and injecting
+`com.pairip.licensecheck.LicenseActivity` and the `com.android.vending.CHECK_LICENSE`
+permission (#6019). An APK carrying that wrapper checks at launch that it was installed
+from Google Play and refuses to run otherwise, breaking Obtainium installs, direct APK
+downloads, and devices without Google Play Store (#1602).
+
+Turning the setting off only affects bundles Play processes *after* the change; APKs
+generated from earlier `versionCode`s keep the wrapper. After changing the setting in Play
+Console, upload a new bundle with a higher `versionCode`.
+
+`scripts/android-download-play-apk.bash` inspects `AndroidManifest.xml`, `classes*.dex`,
+and the archive entry names of the downloaded universal APK and fails before writing
+output if `com.pairip` or `com.android.vending.CHECK_LICENSE` is present, so
+`attach-android-apk` goes red rather than publishing a broken APK to a GitHub Release.
 
 ### FOSS / no-Google-Services guard
 
