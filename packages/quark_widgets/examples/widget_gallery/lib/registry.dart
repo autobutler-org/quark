@@ -13165,9 +13165,12 @@ final List<GalleryEntry> registry = [
     name: 'InvitationOnboardingView',
     group: 'Users',
     build: (context, log) => InvitationOnboardingView(
-      step: InvitationOnboardingStep.photoBackup,
+      step: InvitationOnboardingStep.recoveryPhrase,
       username: 'grandma',
       quarkName: 'kitchen',
+      recoveryPhrase:
+          'apple-banana-cedar-delta-ember-forest-garden-harbor-'
+          'island-jasmine-kettle-lemon-meadow-nectar-olive-pebble',
       remoteAccessReady: true,
       onSubmitCode: (code) =>
           log('InvitationOnboardingView.onSubmitCode($code)'),
@@ -13176,6 +13179,8 @@ final List<GalleryEntry> registry = [
           log('InvitationOnboardingView.onAcknowledgedChanged($v)'),
       onContinueFromPhrase: () =>
           log('InvitationOnboardingView.onContinueFromPhrase'),
+      onCopyPhrase: () => log('InvitationOnboardingView.onCopyPhrase'),
+      onSavePhrase: () => log('InvitationOnboardingView.onSavePhrase'),
       onEnableBackup: () => log('InvitationOnboardingView.onEnableBackup'),
       onSkipBackup: () => log('InvitationOnboardingView.onSkipBackup'),
       onOpenPhotos: () => log('InvitationOnboardingView.onOpenPhotos'),

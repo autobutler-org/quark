@@ -224,17 +224,29 @@ Future<String?> saveDownloadToPickedPath({
   return destination;
 }
 
+Future<void> _writeFileBytes(String path, Uint8List bytes) =>
+    File(path).writeAsBytes(bytes, flush: true);
+
 /// The desktop save of [bytes]: asks [pickPath] for a destination and writes
 /// them there. Returns the destination, or null when canceled.
+///
+/// If writing fails after the picker left an empty placeholder at the chosen
+/// path, that empty file is removed before the error propagates.
 @visibleForTesting
 Future<String?> saveBytesToPickedPath(
   Uint8List bytes, {
   required String fileName,
   required SavePathPicker pickPath,
+  Future<void> Function(String path, Uint8List bytes)? writeBytes,
 }) async {
   final destination = await pickPath(fileName);
   if (destination == null) return null;
-  await File(destination).writeAsBytes(bytes, flush: true);
+  try {
+    await (writeBytes ?? _writeFileBytes)(destination, bytes);
+  } catch (_) {
+    _removePlaceholder(destination);
+    rethrow;
+  }
   return destination;
 }
 

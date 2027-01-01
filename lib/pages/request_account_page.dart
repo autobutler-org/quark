@@ -108,6 +108,7 @@ class _RequestAccountPageState extends State<RequestAccountPage> {
                       ),
                       RequestAccountStep.phrase => RecoveryPhraseStep(
                         phrase: c.recoveryPhrase!,
+                        username: _usernameController.text.trim(),
                         acknowledged: c.acknowledged,
                         onAcknowledgedChanged: (value) =>
                             c.setAcknowledged(value ?? false),

@@ -184,6 +184,7 @@ class _RecoverPageState extends State<RecoverPage> {
                           ],
                           RecoveryPhraseStep(
                             phrase: _newPhrase!,
+                            username: _usernameController.text.trim(),
                             acknowledged: _phraseAcknowledged,
                             onAcknowledgedChanged: (value) => setState(
                               () => _phraseAcknowledged = value ?? false,

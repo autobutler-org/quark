@@ -43,7 +43,8 @@ enum InvitationOnboardingStep {
 /// Key prefixes: `invite_step_indicator`, `invite_code_input`,
 /// `invite_code_submit`, `invite_code_back`, `invite_password_field`,
 /// `invite_confirm_password_field`, `invite_password_submit`,
-/// `invite_phrase_copy`, `invite_phrase_ack`, `invite_phrase_continue`,
+/// `invite_phrase_copy`, `invite_phrase_save`, `invite_phrase_save_status`,
+/// `invite_phrase_save_error`, `invite_phrase_ack`, `invite_phrase_continue`,
 /// `invite_backup_enable`, `invite_backup_skip`, `invite_backup_progress`,
 /// `invite_open_photos`, `invite_error_sign_in`, and `invite_error_retry`.
 ///
@@ -87,6 +88,10 @@ class InvitationOnboardingView extends StatelessWidget {
     this.backupError,
     this.remoteAccessReady = false,
     this.onCopyPhrase,
+    this.onSavePhrase,
+    this.isSavingPhrase = false,
+    this.savePhraseMessage,
+    this.savePhraseError,
     this.onRetry,
     super.key,
   });
@@ -144,6 +149,18 @@ class InvitationOnboardingView extends StatelessWidget {
 
   /// Called to copy the recovery phrase to the clipboard.
   final VoidCallback? onCopyPhrase;
+
+  /// Called to save the recovery phrase as a plain-text file.
+  final VoidCallback? onSavePhrase;
+
+  /// Whether saving the recovery phrase to a file is in progress.
+  final bool isSavingPhrase;
+
+  /// Confirmation text shown only when the caller knows the phrase was saved.
+  final String? savePhraseMessage;
+
+  /// Plain-language error composed by the caller if saving the phrase failed.
+  final String? savePhraseError;
 
   /// Called when the person taps Turn on photo backup.
   final VoidCallback onEnableBackup;
@@ -255,6 +272,10 @@ class InvitationOnboardingView extends StatelessWidget {
                   onAcknowledgedChanged: onAcknowledgedChanged,
                   onContinue: onContinueFromPhrase,
                   onCopyPhrase: onCopyPhrase,
+                  onSavePhrase: onSavePhrase,
+                  isSavingPhrase: isSavingPhrase,
+                  savePhraseMessage: savePhraseMessage,
+                  savePhraseError: savePhraseError,
                 ),
                 InvitationOnboardingStep.photoBackup => InvitationBackupStep(
                   isEnabling: isSubmitting,
