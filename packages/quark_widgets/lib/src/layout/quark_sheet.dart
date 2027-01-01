@@ -3,6 +3,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../theme/quark_tokens.dart';
 import 'quark_app_bar.dart';
+import 'quark_sheet/quark_adaptive_sheet_route.dart';
 
 /// Shows [builder]'s content in a [QuarkSheet] titled [title], as a modal
 /// bottom sheet, and completes with whatever the sheet is popped with.
@@ -18,9 +19,11 @@ import 'quark_app_bar.dart';
 /// With [sidePanelOnWide], a screen at least [QuarkAppBar.compactBreakpoint]
 /// wide gets the same sheet as a panel along its end edge instead,
 /// [QuarkSheet.sidePanelWidth] wide and without the drag handle, for content
-/// that reads beside the page rather than over it (#4896). It slides in,
-/// unless reduced motion is on, when it fades. It closes the same ways,
-/// short of the swipe.
+/// that reads beside the page rather than over it (#4896). Crossing the
+/// breakpoint while open switches between the bottom sheet and the side panel
+/// in place without losing [builder]'s state (#6045). It slides in, unless
+/// reduced motion is on, when it fades. It closes the same ways, short of the
+/// swipe when shown as a side panel.
 ///
 /// ```dart
 /// final album = await showQuarkSheet<AlbumItem>(
@@ -40,63 +43,21 @@ Future<T?> showQuarkSheet<T>(
   bool sidePanelOnWide = false,
 }) {
   final tokens = QuarkTokens.of(context);
-  if (sidePanelOnWide &&
-      MediaQuery.sizeOf(context).width >= QuarkAppBar.compactBreakpoint) {
-    final reduceMotion =
-        MediaQuery.disableAnimationsOf(context) ||
-        WidgetsBinding
-            .instance
-            .platformDispatcher
-            .accessibilityFeatures
-            .reduceMotion;
-    return showGeneralDialog<T>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black54,
-      pageBuilder: (panelContext, _, _) => Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Material(
-          key: const ValueKey('quark_sheet_side_panel'),
-          color: tokens.card,
-          child: SizedBox(
-            width: QuarkSheet.sidePanelWidth,
-            height: double.infinity,
-            child: SafeArea(
-              left: false,
-              right: false,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: QuarkSheet(
-                  title: title,
-                  onClose: () => Navigator.of(panelContext).pop(),
-                  scrollable: scrollable,
-                  handle: false,
-                  heightFactor: 1,
-                  child: builder(panelContext),
-                ),
-              ),
-            ),
-          ),
+  if (sidePanelOnWide) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    return navigator.push<T>(
+      QuarkAdaptiveSheetRoute<T>(
+        title: title,
+        scrollable: scrollable,
+        builder: builder,
+        barrierLabel: MaterialLocalizations.of(
+          context,
+        ).modalBarrierDismissLabel,
+        capturedThemes: InheritedTheme.capture(
+          from: context,
+          to: navigator.context,
         ),
       ),
-      transitionBuilder: (_, animation, _, child) => reduceMotion
-          ? FadeTransition(opacity: animation, child: child)
-          : SlideTransition(
-              position:
-                  Tween(
-                        begin: Offset(
-                          Directionality.of(context) == TextDirection.rtl
-                              ? -1
-                              : 1,
-                          0,
-                        ),
-                        end: Offset.zero,
-                      )
-                      .chain(CurveTween(curve: Curves.easeOutCubic))
-                      .animate(animation),
-              child: child,
-            ),
     );
   }
   return showModalBottomSheet<T>(

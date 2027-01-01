@@ -300,4 +300,208 @@ void _squeezedSheetTests() {
     );
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'sidePanelOnWide adapts live and preserves state across 466x678, 669x951, and 951x669',
+    (tester) async {
+      final results = <String?>[];
+      await pumpAt(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              key: const ValueKey('open'),
+              onPressed: () async => results.add(
+                await showQuarkSheet<String>(
+                  context,
+                  title: 'Comments',
+                  sidePanelOnWide: true,
+                  builder: (sheetContext) => _StatefulDraftBody(
+                    onSubmit: (value) => Navigator.of(sheetContext).pop(value),
+                  ),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+        size: _duoOuterPortrait,
+      );
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.pumpAndSettle();
+
+      final panel = find.byKey(const ValueKey('quark_sheet_side_panel'));
+      final handle = find.byKey(const ValueKey('quark_sheet_handle'));
+
+      // Outer folded portrait (466 x 678): bottom sheet.
+      expect(panel, findsNothing);
+      expect(handle, findsOneWidget);
+      expect(
+        tester.getSize(find.byType(QuarkSheet)).width,
+        _duoOuterPortrait.width,
+      );
+      expect(
+        tester.getSize(find.byType(QuarkSheet)).height,
+        lessThanOrEqualTo(
+          _duoOuterPortrait.height * QuarkSheet.maxHeightFactor,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('draft_field')),
+        'Foldable draft',
+      );
+      await tester.tap(find.byKey(const ValueKey('draft_increment')));
+      await tester.pump();
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      // Unfold to inner portrait (669 x 951): side panel, state preserved.
+      tester.view.physicalSize = _duoInnerPortrait;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(panel, findsOneWidget);
+      expect(handle, findsNothing);
+      expect(tester.getRect(panel).width, QuarkSheet.sidePanelWidth);
+      expect(tester.getRect(panel).right, _duoInnerPortrait.width);
+      expect(tester.getRect(panel).height, _duoInnerPortrait.height);
+      expect(find.text('Foldable draft'), findsOneWidget);
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      // Rotate to inner landscape (951 x 669): side panel, state preserved.
+      tester.view.physicalSize = _duoInnerLandscape;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(panel, findsOneWidget);
+      expect(handle, findsNothing);
+      expect(tester.getRect(panel).width, QuarkSheet.sidePanelWidth);
+      expect(tester.getRect(panel).right, _duoInnerLandscape.width);
+      expect(tester.getRect(panel).height, _duoInnerLandscape.height);
+      expect(find.text('Foldable draft'), findsOneWidget);
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      // Fold back to outer portrait (466 x 678): bottom sheet, state preserved.
+      tester.view.physicalSize = _duoOuterPortrait;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(panel, findsNothing);
+      expect(handle, findsOneWidget);
+      expect(
+        tester.getSize(find.byType(QuarkSheet)).width,
+        _duoOuterPortrait.width,
+      );
+      expect(find.text('Foldable draft'), findsOneWidget);
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('draft_submit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuarkSheet), findsNothing);
+      expect(results, ['Foldable draft:1']);
+    },
+  );
+
+  testWidgets(
+    'sidePanelOnWide opened at 669x951 folds to a swipeable bottom sheet at 466x678',
+    (tester) async {
+      final results = <String?>[];
+      await pumpAt(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              key: const ValueKey('open'),
+              onPressed: () async => results.add(
+                await showQuarkSheet<String>(
+                  context,
+                  title: 'About this book',
+                  sidePanelOnWide: true,
+                  builder: (sheetContext) => _StatefulDraftBody(
+                    onSubmit: (value) => Navigator.of(sheetContext).pop(value),
+                  ),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+        size: _duoInnerPortrait,
+      );
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.pumpAndSettle();
+
+      final panel = find.byKey(const ValueKey('quark_sheet_side_panel'));
+      final handle = find.byKey(const ValueKey('quark_sheet_handle'));
+      expect(panel, findsOneWidget);
+      expect(handle, findsNothing);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('draft_field')),
+        'From wide',
+      );
+      await tester.tap(find.byKey(const ValueKey('draft_increment')));
+      await tester.pump();
+
+      tester.view.physicalSize = _duoOuterPortrait;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(panel, findsNothing);
+      expect(handle, findsOneWidget);
+      expect(
+        tester.getSize(find.byType(QuarkSheet)).width,
+        _duoOuterPortrait.width,
+      );
+      expect(find.text('From wide'), findsOneWidget);
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      await tester.drag(handle, Offset(0, _duoOuterPortrait.height));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuarkSheet), findsNothing);
+      expect(results, [null]);
+    },
+  );
+}
+
+const Size _duoOuterPortrait = Size(466, 678);
+const Size _duoInnerPortrait = Size(669, 951);
+const Size _duoInnerLandscape = Size(951, 669);
+
+class _StatefulDraftBody extends StatefulWidget {
+  const _StatefulDraftBody({required this.onSubmit});
+
+  final ValueChanged<String> onSubmit;
+
+  @override
+  State<_StatefulDraftBody> createState() => _StatefulDraftBodyState();
+}
+
+class _StatefulDraftBodyState extends State<_StatefulDraftBody> {
+  final TextEditingController _controller = TextEditingController();
+  int _count = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(key: const ValueKey('draft_field'), controller: _controller),
+        Text('Count: $_count'),
+        TextButton(
+          key: const ValueKey('draft_increment'),
+          onPressed: () => setState(() => _count++),
+          child: const Text('Increment'),
+        ),
+        TextButton(
+          key: const ValueKey('draft_submit'),
+          onPressed: () => widget.onSubmit('${_controller.text}:$_count'),
+          child: const Text('Submit'),
+        ),
+      ],
+    );
+  }
 }

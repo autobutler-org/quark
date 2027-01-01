@@ -4,8 +4,11 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/photo_tags_controller.dart';
+import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/widgets/image_viewer/metadata_drawer.dart';
+import 'package:quark/widgets/image_viewer/metadata_sidebar.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -252,5 +255,143 @@ void main() {
       expect(find.byType(PopupMenuItem<int>), findsNothing);
       expect(find.byIcon(QuarkIcons.more_vert), findsNothing);
     });
+  });
+
+  group('folding and unfolding across 600pt (#6045)', () {
+    const duoOuterPortrait = Size(466, 678);
+    const duoInnerPortrait = Size(669, 951);
+    const duoInnerLandscape = Size(951, 669);
+
+    PhotoTagsController noTags() => PhotoTagsController(
+      listTags: () async => const [],
+      listTagsOnPhoto: (_) async => const [],
+    );
+
+    PhotoMetadata sampleMetadata() => PhotoMetadata(
+      fileName: 'photo1.jpg',
+      fileSize: 2048,
+      mtime: DateTime(2026, 5, 10),
+      width: 64,
+      height: 64,
+      albums: const [],
+      caption: '',
+      canEditCaption: true,
+    );
+
+    testWidgets(
+      'preserves open info panel, caption draft, and current photo across 466x678, 669x951, and 951x669',
+      (tester) async {
+        setViewport(tester, duoOuterPortrait);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ImageViewerPage(
+              bytes: bytes,
+              name: 'photo1.jpg',
+              relPath: 'Trip/photo1.jpg',
+              initialIndex: 1,
+              imageCount: 3,
+              photoTags: noTags(),
+              getPhotoMetadata: (relPath, {serial}) async => sampleMetadata(),
+              savePhotoCaption: (relPath, {serial, required caption}) async =>
+                  caption,
+              onLoadImage: (index) async =>
+                  (bytes, 'photo$index.jpg', 'Trip/photo$index.jpg', null),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MetadataDrawer), findsNothing);
+        expect(find.textContaining('2 of 3'), findsOneWidget);
+
+        // Open photo info on the 466x678 outer screen and type a caption draft.
+        await tester.tap(
+          find.byKey(const ValueKey('photo_viewer_action_info')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MetadataDrawer), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('photo_info_caption_field')),
+          'Sunset over the bay',
+        );
+        await tester.pump();
+
+        // Unfold to inner portrait (669 x 951): info stays open in sidebar.
+        setViewport(tester, duoInnerPortrait);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MetadataDrawer), findsNothing);
+        expect(find.byType(MetadataSidebar), findsOneWidget);
+        expect(find.byIcon(QuarkIcons.info), findsOneWidget);
+        expect(find.text('2 / 3'), findsOneWidget);
+        expect(find.text('Sunset over the bay'), findsOneWidget);
+
+        // Rotate to inner landscape (951 x 669): info stays open in sidebar.
+        setViewport(tester, duoInnerLandscape);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MetadataSidebar), findsOneWidget);
+        expect(find.byIcon(QuarkIcons.info), findsOneWidget);
+        expect(find.text('2 / 3'), findsOneWidget);
+        expect(find.text('Sunset over the bay'), findsOneWidget);
+
+        // Fold back to outer portrait (466 x 678): info stays open in drawer.
+        setViewport(tester, duoOuterPortrait);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MetadataSidebar), findsNothing);
+        expect(find.byType(MetadataDrawer), findsOneWidget);
+        expect(find.textContaining('2 of 3'), findsOneWidget);
+        expect(find.text('Sunset over the bay'), findsOneWidget);
+
+        // Close info on outer screen, then unfold: info stays closed on inner.
+        await tester.tap(
+          find.byKey(const ValueKey('photo_viewer_action_info')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(MetadataDrawer), findsNothing);
+
+        setViewport(tester, duoInnerPortrait);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MetadataSidebar), findsNothing);
+        expect(find.byIcon(QuarkIcons.info_outline), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'preserves open desktop info panel when folding from 669x951 to 466x678',
+      (tester) async {
+        setViewport(tester, duoInnerPortrait);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ImageViewerPage(
+              bytes: bytes,
+              name: 'photo0.jpg',
+              relPath: 'Trip/photo0.jpg',
+              photoTags: noTags(),
+              getPhotoMetadata: (relPath, {serial}) async => sampleMetadata(),
+              savePhotoCaption: (relPath, {serial, required caption}) async =>
+                  caption,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MetadataSidebar), findsOneWidget);
+
+        // Fold to outer portrait (466 x 678): open info carries over to drawer.
+        setViewport(tester, duoOuterPortrait);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MetadataDrawer), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('photo_viewer_action_info')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
