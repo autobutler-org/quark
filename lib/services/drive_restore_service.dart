@@ -45,13 +45,16 @@ class DriveRestoreService with AuthenticatedService {
   }
 
   /// Checks the backup on [serial] against [backupKey] and answers what it
-  /// would bring back. Nothing is written, on the drive or the Quark. [run]
-  /// picks a backup other than the newest.
+  /// would bring back. Nothing is written, on the drive or the Quark.
+  /// [missingToBuiltIn] counts the files of a drive that is not plugged in
+  /// toward the restore size and built-in free-space check. [run] picks a
+  /// backup other than the newest.
   ///
   /// api: POST /api/v1/setup/backup-drives/inspect
   static Future<DriveRestoreSummary> inspect({
     required String serial,
     required String backupKey,
+    required bool missingToBuiltIn,
     String? run,
   }) async => DriveRestoreSummary.fromJson(
     await _post(
@@ -60,6 +63,7 @@ class DriveRestoreService with AuthenticatedService {
       inspectTimeout,
       serial: serial,
       backupKey: backupKey,
+      missingToBuiltIn: missingToBuiltIn,
       run: run,
     ),
   );
@@ -146,8 +150,8 @@ class DriveRestoreService with AuthenticatedService {
     Duration timeout, {
     required String serial,
     required String backupKey,
+    required bool missingToBuiltIn,
     String? run,
-    bool? missingToBuiltIn,
   }) async {
     final response = await sharedHttpClient
         .post(
@@ -157,7 +161,7 @@ class DriveRestoreService with AuthenticatedService {
             'serial': serial,
             'backupKey': backupKey,
             'run': ?run,
-            'missingToBuiltIn': ?missingToBuiltIn,
+            'missingToBuiltIn': missingToBuiltIn,
           }),
         )
         .timeout(timeout);

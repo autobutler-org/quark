@@ -75,12 +75,14 @@ void main() {
     expect(request.headers.containsKey('Authorization'), isFalse);
   });
 
-  test('inspect sends the drive and the key and reads the summary', () async {
+  test('inspect sends the drive, the key and missingToBuiltIn, and reads the '
+      'summary', () async {
     answer(200, summary);
 
     final got = await DriveRestoreService.inspect(
       serial: 'USB1',
       backupKey: 'abandon ability',
+      missingToBuiltIn: true,
     );
 
     expect(got.driveName, 'Backup A');
@@ -94,8 +96,23 @@ void main() {
     expect(jsonDecode(request.body), {
       'serial': 'USB1',
       'backupKey': 'abandon ability',
+      'missingToBuiltIn': true,
     });
     expect(request.headers.containsKey('Authorization'), isFalse);
+
+    answer(200, summary);
+    await DriveRestoreService.inspect(
+      serial: 'USB1',
+      backupKey: 'abandon ability',
+      missingToBuiltIn: false,
+      run: '2026-11-01 09.00',
+    );
+    expect(jsonDecode(requests.last.body), {
+      'serial': 'USB1',
+      'backupKey': 'abandon ability',
+      'run': '2026-11-01 09.00',
+      'missingToBuiltIn': false,
+    });
   });
 
   test('restore sends the choices and reads what was restored', () async {
@@ -129,7 +146,11 @@ void main() {
     });
 
     await expectLater(
-      DriveRestoreService.inspect(serial: 'USB1', backupKey: 'x'),
+      DriveRestoreService.inspect(
+        serial: 'USB1',
+        backupKey: 'x',
+        missingToBuiltIn: true,
+      ),
       throwsA(
         isA<DriveRestoreRefusedException>()
             .having((e) => e.code, 'code', 'backup_unreadable')

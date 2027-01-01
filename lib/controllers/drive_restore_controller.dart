@@ -35,6 +35,7 @@ class DriveRestoreController extends ChangeNotifier {
     Future<DriveRestoreSummary> Function({
       required String serial,
       required String backupKey,
+      required bool missingToBuiltIn,
       String? run,
     })?
     inspect,
@@ -53,6 +54,7 @@ class DriveRestoreController extends ChangeNotifier {
   final Future<DriveRestoreSummary> Function({
     required String serial,
     required String backupKey,
+    required bool missingToBuiltIn,
     String? run,
   })
   _inspect;
@@ -70,7 +72,9 @@ class DriveRestoreController extends ChangeNotifier {
   String _typedKey = '';
   String? _run;
   DriveRestoreStep _step = DriveRestoreStep.key;
-  DriveRestoreSummary? _summary;
+  DriveRestoreSummary? _inspectedSummary;
+  bool _inspectedMissingToBuiltIn = true;
+  int _inspectGeneration = 0;
   bool _missingToBuiltIn = true;
   bool _busy = false;
   Object? _error;
@@ -101,7 +105,17 @@ class DriveRestoreController extends ChangeNotifier {
   DriveRestoreKey get key => DriveRestoreKey(_typedKey);
 
   /// What the backup would bring back, from [DriveRestoreStep.confirm] on.
-  DriveRestoreSummary? get summary => _summary;
+  DriveRestoreSummary? get summary {
+    final inspected = _inspectedSummary;
+    if (inspected == null || _inspectedMissingToBuiltIn == _missingToBuiltIn) {
+      return inspected;
+    }
+    final delta = inspected.missingDriveBytes;
+    final bytes = _missingToBuiltIn
+        ? inspected.restoreBytes + delta
+        : (inspected.restoreBytes > delta ? inspected.restoreBytes - delta : 0);
+    return inspected.withRestoreBytes(bytes);
+  }
 
   /// Whether the files of a drive that is not plugged in go to built-in
   /// storage. Otherwise they stay on the backup drive.
@@ -150,9 +164,41 @@ class DriveRestoreController extends ChangeNotifier {
     _notify();
   }
 
-  /// Sets where the files of a missing drive go.
-  void setMissingToBuiltIn(bool value) {
+  /// Sets where the files of a missing drive go and re-checks the restore
+  /// size and free space when confirming.
+  Future<void> setMissingToBuiltIn(bool value) async {
+    if (_busy || _missingToBuiltIn == value) return;
     _missingToBuiltIn = value;
+    _error = null;
+    final generation = ++_inspectGeneration;
+    _notify();
+    final serial = _serial;
+    if (_step != DriveRestoreStep.confirm ||
+        serial == null ||
+        !key.isComplete) {
+      return;
+    }
+    try {
+      final summary = await _inspect(
+        serial: serial,
+        backupKey: key.normalized,
+        missingToBuiltIn: value,
+        run: _run,
+      );
+      if (generation != _inspectGeneration ||
+          _step != DriveRestoreStep.confirm) {
+        return;
+      }
+      _inspectedSummary = summary;
+      _inspectedMissingToBuiltIn = value;
+    } catch (e) {
+      debugPrint('[drive_restore_controller.dart] inspect failed: $e');
+      if (generation != _inspectGeneration ||
+          _step != DriveRestoreStep.confirm) {
+        return;
+      }
+      _error = e;
+    }
     _notify();
   }
 
@@ -161,21 +207,59 @@ class DriveRestoreController extends ChangeNotifier {
   Future<void> checkKey({String? run}) async {
     final serial = drive?.serial;
     if (_busy || serial == null || !key.isComplete) return;
+    final backupKey = key.normalized;
+    final includeMissing = _missingToBuiltIn;
+    final generation = ++_inspectGeneration;
     _busy = true;
     _error = null;
     _notify();
     try {
-      _summary = await _inspect(
+      final summary = await _inspect(
         serial: serial,
-        backupKey: key.normalized,
+        backupKey: backupKey,
+        missingToBuiltIn: includeMissing,
         run: run,
       );
-      _serial = serial;
-      _run = run;
-      _step = DriveRestoreStep.confirm;
+      if (generation == _inspectGeneration) {
+        _inspectedSummary = summary;
+        _inspectedMissingToBuiltIn = includeMissing;
+        _serial = serial;
+        _run = run;
+        _step = DriveRestoreStep.confirm;
+      }
+    } on DriveRestoreRefusedException catch (e) {
+      debugPrint('[drive_restore_controller.dart] check failed: $e');
+      if (generation == _inspectGeneration) {
+        if (includeMissing && e.code == 'not_enough_space') {
+          try {
+            final withoutMissing = await _inspect(
+              serial: serial,
+              backupKey: backupKey,
+              missingToBuiltIn: false,
+              run: run,
+            );
+            if (generation == _inspectGeneration) {
+              if (withoutMissing.hasMissingDrives) {
+                _inspectedSummary = withoutMissing;
+                _inspectedMissingToBuiltIn = false;
+                _serial = serial;
+                _run = run;
+                _error = e;
+                _step = DriveRestoreStep.confirm;
+              } else {
+                _error = e;
+              }
+            }
+          } catch (_) {
+            if (generation == _inspectGeneration) _error = e;
+          }
+        } else {
+          _error = e;
+        }
+      }
     } catch (e) {
       debugPrint('[drive_restore_controller.dart] check failed: $e');
-      _error = e;
+      if (generation == _inspectGeneration) _error = e;
     }
     _busy = false;
     _notify();
@@ -184,8 +268,9 @@ class DriveRestoreController extends ChangeNotifier {
   /// Goes back from the confirmation to the Backup Key.
   void back() {
     if (_busy || _step != DriveRestoreStep.confirm) return;
+    ++_inspectGeneration;
     _step = DriveRestoreStep.key;
-    _summary = null;
+    _inspectedSummary = null;
     _error = null;
     _notify();
   }
@@ -196,17 +281,20 @@ class DriveRestoreController extends ChangeNotifier {
   Future<void> restore() async {
     final serial = _serial;
     if (_busy || serial == null || _step != DriveRestoreStep.confirm) return;
+    final includeMissing = _missingToBuiltIn;
+    ++_inspectGeneration;
     _busy = true;
     _error = null;
     _step = DriveRestoreStep.restoring;
     _notify();
     try {
-      _summary = await _restore(
+      _inspectedSummary = await _restore(
         serial: serial,
         backupKey: key.normalized,
-        missingToBuiltIn: _missingToBuiltIn,
+        missingToBuiltIn: includeMissing,
         run: _run,
       );
+      _inspectedMissingToBuiltIn = includeMissing;
       _typedKey = '';
       _step = DriveRestoreStep.restored;
     } catch (e) {

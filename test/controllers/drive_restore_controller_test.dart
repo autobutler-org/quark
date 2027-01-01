@@ -14,18 +14,42 @@ void main() {
     name: 'Backup A',
     kind: DriveRestoreDriveKind.restorable,
   );
-  const summary = DriveRestoreSummary(
+  const summaryWithoutMissing = DriveRestoreSummary(
     driveName: 'Backup A',
     run: '2026-11-02 09.00',
     backupAt: null,
     accounts: 2,
     admins: ['ada'],
-    folders: [],
-    restoreBytes: 0,
+    folders: [
+      DriveRestoreFolder(
+        name: 'Built-in storage',
+        sizeBytes: 2048,
+        attached: true,
+      ),
+      DriveRestoreFolder(name: 'Photos', sizeBytes: 4096, attached: false),
+    ],
+    restoreBytes: 2048,
+  );
+  const summaryWithMissing = DriveRestoreSummary(
+    driveName: 'Backup A',
+    run: '2026-11-02 09.00',
+    backupAt: null,
+    accounts: 2,
+    admins: ['ada'],
+    folders: [
+      DriveRestoreFolder(
+        name: 'Built-in storage',
+        sizeBytes: 2048,
+        attached: true,
+      ),
+      DriveRestoreFolder(name: 'Photos', sizeBytes: 4096, attached: false),
+    ],
+    restoreBytes: 6144,
   );
 
   late List<String> calls;
   Object? inspectError;
+  Object? inspectWithMissingError;
   Object? restoreError;
 
   DriveRestoreController build({
@@ -37,11 +61,19 @@ void main() {
           ({
             required String serial,
             required String backupKey,
+            required bool missingToBuiltIn,
             String? run,
           }) async {
-            calls.add('inspect $serial ${run ?? 'newest'} $backupKey');
+            calls.add(
+              'inspect $serial ${run ?? 'newest'} $missingToBuiltIn $backupKey',
+            );
             if (inspectError != null) throw inspectError!;
-            return summary;
+            if (missingToBuiltIn && inspectWithMissingError != null) {
+              throw inspectWithMissingError!;
+            }
+            return missingToBuiltIn
+                ? summaryWithMissing
+                : summaryWithoutMissing;
           },
       restore:
           ({
@@ -52,7 +84,9 @@ void main() {
           }) async {
             calls.add('restore $serial ${run ?? 'newest'} $missingToBuiltIn');
             if (restoreError != null) throw restoreError!;
-            return summary;
+            return missingToBuiltIn
+                ? summaryWithMissing
+                : summaryWithoutMissing;
           },
     );
     addTearDown(controller.dispose);
@@ -62,6 +96,7 @@ void main() {
   setUp(() {
     calls = [];
     inspectError = null;
+    inspectWithMissingError = null;
     restoreError = null;
   });
 
@@ -120,7 +155,8 @@ void main() {
     await controller.checkKey();
     expect(controller.step, DriveRestoreStep.confirm);
     expect(controller.summary?.accounts, 2);
-    expect(calls, ['inspect USB1 newest $wholeKey']);
+    expect(controller.summary?.restoreBytes, 6144);
+    expect(calls, ['inspect USB1 newest true $wholeKey']);
 
     controller.setMissingToBuiltIn(false);
     final restoring = controller.restore();
@@ -130,6 +166,103 @@ void main() {
     expect(controller.step, DriveRestoreStep.restored);
     expect(calls.last, 'restore USB1 newest false');
     expect(controller.key.words, isEmpty, reason: 'the key is forgotten');
+  });
+
+  test('toggling missingToBuiltIn re-inspects and updates size and space '
+      'checks', () async {
+    final controller = build();
+    await controller.loadDrives();
+    controller.typeKey(wholeKey);
+
+    await controller.checkKey();
+    expect(controller.step, DriveRestoreStep.confirm);
+    expect(controller.summary?.restoreBytes, 6144);
+    expect(controller.error, isNull);
+
+    await controller.setMissingToBuiltIn(false);
+    expect(controller.missingToBuiltIn, isFalse);
+    expect(controller.summary?.restoreBytes, 2048);
+    expect(controller.error, isNull);
+    expect(calls.last, 'inspect USB1 newest false $wholeKey');
+
+    inspectWithMissingError = const DriveRestoreRefusedException(
+      'not_enough_space',
+      neededBytes: 6144,
+      freeBytes: 3072,
+    );
+    await controller.setMissingToBuiltIn(true);
+    expect(controller.missingToBuiltIn, isTrue);
+    expect(controller.summary?.restoreBytes, 6144);
+    expect(
+      controller.error,
+      isA<DriveRestoreRefusedException>().having(
+        (e) => e.code,
+        'code',
+        'not_enough_space',
+      ),
+    );
+    expect(calls.last, 'inspect USB1 newest true $wholeKey');
+
+    await controller.setMissingToBuiltIn(false);
+    expect(controller.summary?.restoreBytes, 2048);
+    expect(controller.error, isNull);
+  });
+
+  test('when missing drives exceed built-in free space on initial check, '
+      'confirm shows the space warning and toggling off clears it', () async {
+    inspectWithMissingError = const DriveRestoreRefusedException(
+      'not_enough_space',
+      neededBytes: 6144,
+      freeBytes: 3072,
+    );
+    final controller = build();
+    await controller.loadDrives();
+    controller.typeKey(wholeKey);
+
+    await controller.checkKey();
+    expect(controller.step, DriveRestoreStep.confirm);
+    expect(controller.missingToBuiltIn, isTrue);
+    expect(controller.summary?.restoreBytes, 6144);
+    expect(
+      controller.error,
+      isA<DriveRestoreRefusedException>().having(
+        (e) => e.code,
+        'code',
+        'not_enough_space',
+      ),
+    );
+    expect(calls, [
+      'inspect USB1 newest true $wholeKey',
+      'inspect USB1 newest false $wholeKey',
+    ]);
+
+    await controller.setMissingToBuiltIn(false);
+    expect(controller.summary?.restoreBytes, 2048);
+    expect(controller.error, isNull);
+  });
+
+  test('when built-in files alone exceed free space, checkKey stays on the '
+      'key step with the refusal', () async {
+    inspectError = const DriveRestoreRefusedException(
+      'not_enough_space',
+      neededBytes: 6144,
+      freeBytes: 1024,
+    );
+    final controller = build();
+    await controller.loadDrives();
+    controller.typeKey(wholeKey);
+
+    await controller.checkKey();
+    expect(controller.step, DriveRestoreStep.key);
+    expect(controller.summary, isNull);
+    expect(
+      controller.error,
+      isA<DriveRestoreRefusedException>().having(
+        (e) => e.code,
+        'code',
+        'not_enough_space',
+      ),
+    );
   });
 
   test('a wrong key stays on the key step with the refusal', () async {
