@@ -1,4 +1,4 @@
-// cspell:ignore Recents
+// cspell:ignore Recents vanadium cromite fennec fdroid ironfox ironfoxoss
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -182,25 +182,83 @@ void main() {
     test(
       'every allowlisted browser has a 64-hex SHA-256 cert and <queries> entry',
       () {
-        final pkgMatches = RegExp(
-          r'"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"\s+to\s+setOf\(',
+        final entryMatches = RegExp(
+          r'"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"\s+to\s+setOf\(([^)]*)\)',
         ).allMatches(browsers);
-        final packages = [for (final m in pkgMatches) m.group(1)!];
-        expect(packages, contains('com.android.chrome'));
-        expect(packages, contains('org.mozilla.firefox'));
-        expect(packages.length, greaterThanOrEqualTo(5));
-
-        for (final pkg in packages) {
+        final allowlist = <String, Set<String>>{};
+        for (final match in entryMatches) {
+          final pkg = match.group(1)!;
+          final body = match.group(2)!;
+          final digests = [
+            for (final d in RegExp(r'"([^"]+)"').allMatches(body)) d.group(1)!,
+          ];
           expect(
-            manifest,
+            digests,
+            isNotEmpty,
+            reason: 'Allowlisted browser $pkg has no pinned certificate digest',
+          );
+          for (final digest in digests) {
+            expect(
+              digest,
+              matches(RegExp(r'^[0-9a-f]{64}$')),
+              reason: 'Invalid SHA-256 digest for $pkg: $digest',
+            );
+          }
+          allowlist[pkg] = digests.toSet();
+        }
+
+        expect(allowlist.keys, contains('com.android.chrome'));
+        expect(allowlist.keys, contains('org.mozilla.firefox'));
+        expect(
+          allowlist['app.vanadium.browser'],
+          equals({
+            'c6adb8b83c6d4c17d292afde56fd488a51d316ff8f2c11c5410223bff8a7dbb3',
+          }),
+        );
+        expect(
+          allowlist['org.cromite.cromite'],
+          equals({
+            '633fa41d8211d6d0916a819b89668c6de92e64232da67f9d16fd81c3b7e923ff',
+          }),
+        );
+        expect(
+          allowlist['org.mozilla.fennec_fdroid'],
+          equals({
+            '06665358efd8ba05be236a47a12cb0958d7d75dd939d77c2b31f5398537ebdc5',
+          }),
+        );
+        expect(
+          allowlist['org.ironfoxoss.ironfox'],
+          equals({
+            'c5e291b5a571f9c8cd9a9799c2c94e02ec9703948893f2ca756d67b94204f904',
+          }),
+        );
+
+        final queriesMatch = RegExp(
+          r'<queries>([\s\S]*?)</queries>',
+        ).firstMatch(manifest);
+        expect(
+          queriesMatch,
+          isNotNull,
+          reason: 'AndroidManifest.xml missing <queries> block',
+        );
+        final queriesBlock = queriesMatch!.group(1)!;
+
+        final queryPackages = {
+          for (final m in RegExp(
+            r'<package\s+android:name="([^"]+)"\s*/>',
+          ).allMatches(queriesBlock))
+            m.group(1)!,
+        };
+        for (final pkg in allowlist.keys) {
+          expect(
+            queriesBlock,
             contains('<package android:name="$pkg" />'),
             reason:
                 'AndroidManifest.xml <queries> missing allowlisted browser $pkg',
           );
         }
-
-        final digestMatches = RegExp(r'"([0-9a-f]{64})"').allMatches(browsers);
-        expect(digestMatches.length, greaterThanOrEqualTo(packages.length));
+        expect(queryPackages, equals(allowlist.keys.toSet()));
       },
     );
   });
