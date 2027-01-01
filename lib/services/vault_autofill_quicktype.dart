@@ -114,8 +114,12 @@ class VaultAutofillQuickTypeIdentity {
 /// `org.autobutler/vault_autofill_quicktype` MethodChannel. On Android, web,
 /// and desktop, [isSupported] is `false` and every operation is a no-op.
 abstract interface class VaultAutofillQuickTypeStore {
-  /// Whether this device has an iOS `ASCredentialIdentityStore`.
+  /// Whether this device can host an iOS `ASCredentialIdentityStore`.
   bool get isSupported;
+
+  /// Whether the native QuickType channel is registered and
+  /// `PlugIns/CredentialProvider.appex` is bundled in this build (#6029).
+  Future<bool> isExtensionAvailable();
 
   /// Whether Quark is currently enabled as an AutoFill provider in iOS
   /// Settings (`ASCredentialIdentityStore.shared.getState`).

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/services/app_settings.dart';
@@ -33,9 +34,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Every collaborator is injectable as a function parameter with a real
 /// default so unit tests pass fakes without a mocking library.
 class VaultAutofillQuickTypeController extends ChangeNotifier {
-  /// Builds a controller. [supported] defaults to iOS only.
+  /// Builds a controller. [supported] defaults to iOS only, and QuickType
+  /// remains hidden until [isExtensionAvailable] confirms the native channel
+  /// and `CredentialProvider.appex` bundle are available (#6029).
   VaultAutofillQuickTypeController({
     bool? supported,
+    Future<bool> Function()? isExtensionAvailable,
     Future<bool> Function()? readOptIn,
     Future<void> Function(bool enabled)? writeOptIn,
     Future<bool> Function()? isProviderEnabled,
@@ -43,7 +47,16 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
     replaceIdentities,
     Future<void> Function()? removeAllIdentities,
     Future<String?> Function()? accountKey,
-  }) : _supported = supported ?? vaultAutofillQuickTypeStore.isSupported,
+  }) : _platformSupported =
+           supported ?? vaultAutofillQuickTypeStore.isSupported,
+       _extensionAvailable = supported != null && isExtensionAvailable == null
+           ? supported
+           : false,
+       _isExtensionAvailable =
+           isExtensionAvailable ??
+           (supported != null
+               ? () async => supported
+               : vaultAutofillQuickTypeStore.isExtensionAvailable),
        _readOptIn = readOptIn ?? _defaultReadOptIn,
        _writeOptIn = writeOptIn ?? _defaultWriteOptIn,
        _isProviderEnabled =
@@ -59,7 +72,8 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
   static final VaultAutofillQuickTypeController instance =
       VaultAutofillQuickTypeController();
 
-  final bool _supported;
+  final bool _platformSupported;
+  final Future<bool> Function() _isExtensionAvailable;
   final Future<bool> Function() _readOptIn;
   final Future<void> Function(bool enabled) _writeOptIn;
   final Future<bool> Function() _isProviderEnabled;
@@ -78,6 +92,7 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
   int? _vaultRevision;
   DateTime? _autofillLastSyncedAt;
 
+  bool _extensionAvailable;
   bool _started = false;
   bool _disposed = false;
   bool _enabled = false;
@@ -98,8 +113,8 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
   /// an in-flight sync never writes stale identities after a clear.
   int _generation = 0;
 
-  /// Whether this device supports iOS QuickType credential identities.
-  bool get isSupported => _supported;
+  /// Whether this device and build support iOS QuickType credential identities.
+  bool get isSupported => _platformSupported && _extensionAvailable;
 
   /// Whether the user has opted into showing Quark logins above the keyboard.
   bool get enabled => _enabled;
@@ -137,7 +152,7 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
     VaultController? vault,
     VaultAutofillController? autofill,
   }) {
-    if (!_supported || _started || _disposed) return;
+    if (!_platformSupported || _started || _disposed) return;
     _started = true;
     _session = (session ?? AppSettings.instance.sessionTokenNotifier)
       ..addListener(_onSessionChanged);
@@ -171,7 +186,7 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
   /// clears the saved preference. If clearing the OS store fails, keeps the
   /// switch on and records [error] so the user can retry.
   Future<bool> setEnabled(bool next) async {
-    if (!_supported || _disposed) return false;
+    if (!isSupported || _disposed) return false;
     _busy = true;
     _error = null;
     _lastRequestedEnabled = next;
@@ -204,6 +219,9 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
           }
           succeeded = true;
         } catch (e) {
+          if (e is MissingPluginException) {
+            _extensionAvailable = false;
+          }
           _enabled = false;
           _lastSyncedIdentities = null;
           _hasSynced = false;
@@ -220,6 +238,10 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
           await _writeOptIn(false);
           succeeded = true;
         } catch (e) {
+          if (e is MissingPluginException) {
+            _extensionAvailable = false;
+            _enabled = false;
+          }
           _error = e;
         }
       }
@@ -232,16 +254,34 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
     return succeeded;
   }
 
-  /// Queries whether Quark is enabled in iOS AutoFill settings and, if opted
-  /// in and unlocked, syncs immediately when the provider just became enabled.
+  /// Queries whether the native extension and iOS AutoFill provider are enabled
+  /// and, if opted in and unlocked, syncs immediately when the provider just
+  /// became enabled.
   Future<void> refreshProviderState() {
-    if (!_supported || _disposed) return Future.value();
+    if (!_platformSupported || _disposed) return Future.value();
     final generation = _generation;
     return _enqueue(() async {
       if (generation != _generation || _disposed) return;
-      final providerOn = await _isProviderEnabled();
+      final available = await _probeExtensionAvailable();
       if (generation != _generation || _disposed) return;
-      final changed = _providerEnabled != providerOn;
+      if (!available) {
+        final changed = _extensionAvailable || _enabled;
+        _markExtensionUnavailable();
+        if (changed && !_disposed) notifyListeners();
+        return;
+      }
+      final availabilityChanged = !_extensionAvailable;
+      _extensionAvailable = true;
+      final bool providerOn;
+      try {
+        providerOn = await _isProviderEnabled();
+      } on MissingPluginException {
+        _markExtensionUnavailable();
+        if (!_disposed) notifyListeners();
+        return;
+      }
+      if (generation != _generation || _disposed) return;
+      final changed = availabilityChanged || _providerEnabled != providerOn;
       _providerEnabled = providerOn;
       if (providerOn &&
           _enabled &&
@@ -257,7 +297,7 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
   /// Replaces the OS identity store from the currently unlocked vault if opted
   /// in. Does nothing when off or locked.
   Future<void> syncNow() {
-    if (!_supported || _disposed) return Future.value();
+    if (!isSupported || _disposed) return Future.value();
     final generation = _generation;
     return _enqueue(() async {
       if (generation != _generation || _disposed) return;
@@ -268,13 +308,14 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
 
   /// Cancels in-flight work, turns off the opt-in, and empties the OS store.
   Future<void> clear() {
-    if (!_supported || _disposed) return Future.value();
+    if (!_platformSupported || _disposed) return Future.value();
     _generation++;
     _enabled = false;
     _lastSyncedIdentities = null;
     _hasSynced = false;
     _error = null;
     notifyListeners();
+    if (!_extensionAvailable) return Future.value();
     return _enqueue(_revokeCleanup);
   }
 
@@ -289,8 +330,33 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
     super.dispose();
   }
 
+  Future<bool> _probeExtensionAvailable() async {
+    try {
+      return await _isExtensionAvailable();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _markExtensionUnavailable() {
+    _extensionAvailable = false;
+    _enabled = false;
+    _providerEnabled = null;
+    _lastSyncedIdentities = null;
+    _hasSynced = false;
+    _error = null;
+  }
+
   Future<void> _hydrate() async {
     final generation = _generation;
+    final available = await _probeExtensionAvailable();
+    if (generation != _generation || _disposed) return;
+    if (!available) {
+      _markExtensionUnavailable();
+      if (!_disposed) notifyListeners();
+      return;
+    }
+    _extensionAvailable = true;
     var saved = false;
     try {
       saved = await _readOptIn();
@@ -308,7 +374,13 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
       if (!_disposed) notifyListeners();
       return;
     }
-    _providerEnabled = await _isProviderEnabled();
+    try {
+      _providerEnabled = await _isProviderEnabled();
+    } on MissingPluginException {
+      _markExtensionUnavailable();
+      if (!_disposed) notifyListeners();
+      return;
+    }
     if (generation != _generation || _disposed) return;
     notifyListeners();
     if (_vault?.status == VaultStatus.unlocked) {
@@ -318,7 +390,7 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
 
   Future<void> _sync(int generation, {bool throwOnFailure = false}) async {
     final vault = _vault;
-    if (!_supported ||
+    if (!isSupported ||
         !_enabled ||
         _disposed ||
         generation != _generation ||
@@ -367,7 +439,12 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
       }
       notifyListeners();
     } catch (e) {
-      await _bestEffortWipe();
+      if (e is MissingPluginException) {
+        _markExtensionUnavailable();
+        if (!_disposed) notifyListeners();
+      } else {
+        await _bestEffortWipe();
+      }
       if (throwOnFailure) rethrow;
       debugPrint(
         '[vault_autofill_quicktype_controller.dart] sync failed: '
@@ -406,7 +483,9 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
     _lastSyncedIdentities = null;
     _hasSynced = false;
     _error = null;
-    unawaited(_enqueue(_revokeCleanup));
+    if (_extensionAvailable) {
+      unawaited(_enqueue(_revokeCleanup));
+    }
     if (changed && !_disposed) {
       notifyListeners();
     }

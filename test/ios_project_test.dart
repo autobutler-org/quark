@@ -1,3 +1,4 @@
+// cspell:ignore INFOPLIST
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -97,4 +98,76 @@ void main() {
       ),
     );
   });
+
+  test(
+    'Runner compiles VaultAutofillQuickTypeChannel and registers it directly',
+    () {
+      expect(
+        project,
+        contains('VaultAutofillQuickTypeChannel.swift in Sources'),
+      );
+      final runnerSources = RegExp(
+        r'97C146EA1CF9000F007C117D /\* Sources \*/ = \{.*?files = \((.*?)\);',
+        dotAll: true,
+      ).firstMatch(project)?[1];
+      expect(
+        runnerSources,
+        contains('VaultAutofillQuickTypeChannel.swift in Sources'),
+      );
+
+      final appDelegate = File(
+        'ios/Runner/AppDelegate.swift',
+      ).readAsStringSync();
+      expect(
+        appDelegate,
+        contains('VaultAutofillQuickTypeChannel.attach(messenger: messenger)'),
+      );
+      expect(appDelegate, isNot(contains('NSClassFromString')));
+    },
+  );
+
+  test(
+    'CredentialProvider app extension target is wired with all sources and entitlements',
+    () {
+      const credentialProvider = '$app.CredentialProvider';
+      final configurations = settings(credentialProvider);
+      expect(configurations.keys, {'Debug', 'Release', 'Profile'});
+      for (final configuration in configurations.values) {
+        expect(
+          configuration,
+          contains(
+            'CODE_SIGN_ENTITLEMENTS = '
+            'CredentialProvider/CredentialProvider.entitlements;',
+          ),
+        );
+        expect(
+          configuration,
+          contains('INFOPLIST_FILE = CredentialProvider/Info.plist;'),
+        );
+        expect(
+          configuration,
+          contains('APPLICATION_EXTENSION_API_ONLY = YES;'),
+        );
+        expect(configuration, contains('SKIP_INSTALL = YES;'));
+      }
+
+      for (final swiftFile in [
+        'CredentialIdentityStoreHelper.swift',
+        'CredentialListViewController.swift',
+        'CredentialProviderConfig.swift',
+        'CredentialProviderViewController.swift',
+        'CredentialSearch.swift',
+        'CredentialVaultSession.swift',
+        'VaultAutofillReader.swift',
+      ]) {
+        expect(project, contains('$swiftFile in Sources'));
+      }
+      expect(
+        File('ios/CredentialProvider/Info.plist').readAsStringSync(),
+        matches(
+          r'<key>AppIdentifierPrefix</key>\s*<string>\$\(AppIdentifierPrefix\)</string>',
+        ),
+      );
+    },
+  );
 }

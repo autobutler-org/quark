@@ -20,10 +20,12 @@ import Foundation
 /// never reach the store. `removeAllIdentities` always clears the store
 /// regardless of provider state. No domain, username, or record identifier is
 /// ever logged.
-@objc(QuarkVaultAutofillQuickTypeChannel)
 final class VaultAutofillQuickTypeChannel: NSObject {
   /// MethodChannel name shared with `lib/services/vault_autofill_quicktype_io.dart`.
   static let channelName = "org.autobutler/vault_autofill_quicktype"
+
+  /// Bundle filename of the embedded AutoFill Credential Provider app extension.
+  static let credentialProviderBundleName = "CredentialProvider.appex"
 
   private static let allowedIdentityKeys: Set<String> = [
     "domain",
@@ -32,23 +34,42 @@ final class VaultAutofillQuickTypeChannel: NSObject {
   ]
 
   private let store: ASCredentialIdentityStore
+  private let isExtensionAvailable: () -> Bool
 
   override init() {
     self.store = .shared
+    self.isExtensionAvailable = { Self.isExtensionBundled() }
     super.init()
   }
 
-  init(store: ASCredentialIdentityStore) {
+  init(
+    store: ASCredentialIdentityStore = .shared,
+    isExtensionAvailable: @escaping () -> Bool = {
+      VaultAutofillQuickTypeChannel.isExtensionBundled()
+    }
+  ) {
     self.store = store
+    self.isExtensionAvailable = isExtensionAvailable
     super.init()
+  }
+
+  /// Whether `PlugIns/CredentialProvider.appex` is embedded in `bundle`.
+  ///
+  /// Until the extension is signed and embedded in `Runner.app` (#3662), iOS
+  /// Settings never lists Quark under AutoFill & Passwords, so the QuickType
+  /// Settings switch stays hidden.
+  static func isExtensionBundled(in bundle: Bundle = .main) -> Bool {
+    guard let plugInsURL = bundle.builtInPlugInsURL else {
+      return false
+    }
+    let extensionURL = plugInsURL.appendingPathComponent(
+      credentialProviderBundleName,
+      isDirectory: true
+    )
+    return FileManager.default.fileExists(atPath: extensionURL.path)
   }
 
   /// Registers the method channel handler on [messenger].
-  ///
-  /// Exposed to the Objective-C runtime under `attachWithMessenger:` so
-  /// `AppDelegate.swift` can bind this channel automatically once the file is
-  /// added to the `Runner` target in Xcode without breaking CI before then.
-  @objc(attachWithMessenger:)
   func attach(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(
       name: Self.channelName,
@@ -59,14 +80,17 @@ final class VaultAutofillQuickTypeChannel: NSObject {
     }
   }
 
-  /// Convenience static entry point matching `VaultKeystoreChannel.attach(messenger:)`.
+  /// Registers a default `VaultAutofillQuickTypeChannel` on [messenger].
   static func attach(messenger: FlutterBinaryMessenger) {
     VaultAutofillQuickTypeChannel().attach(messenger: messenger)
   }
 
-  /// Handles `isProviderEnabled`, `replaceIdentities`, and `removeAllIdentities`.
+  /// Handles `isExtensionAvailable`, `isProviderEnabled`, `replaceIdentities`,
+  /// and `removeAllIdentities`.
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
+    case "isExtensionAvailable":
+      result(isExtensionAvailable())
     case "isProviderEnabled":
       store.getState { state in
         DispatchQueue.main.async {

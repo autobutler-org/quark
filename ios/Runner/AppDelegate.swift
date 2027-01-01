@@ -45,18 +45,7 @@ import UserNotifications
     VoiceRoomChannel.shared.attach(messenger: messenger)
     AudioPeaks.attach(messenger: messenger)
     VaultKeystoreChannel.attach(messenger: messenger)
-    // Opt-in QuickType suggestions (#3599): bound dynamically so CI stays green
-    // until VaultAutofillQuickTypeChannel.swift is added to the Runner target
-    // in Xcode alongside Runner.entitlements (#3662).
-    if let quickTypeClass = NSClassFromString("QuarkVaultAutofillQuickTypeChannel")
-      as? NSObject.Type
-    {
-      let quickTypeChannel = quickTypeClass.init()
-      let attachSelector = NSSelectorFromString("attachWithMessenger:")
-      if quickTypeChannel.responds(to: attachSelector) {
-        _ = quickTypeChannel.perform(attachSelector, with: messenger)
-      }
-    }
+    VaultAutofillQuickTypeChannel.attach(messenger: messenger)
   }
 
   /// iOS relaunched the app to deliver what phone backup's background

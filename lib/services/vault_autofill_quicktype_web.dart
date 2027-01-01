@@ -9,6 +9,9 @@ class _WebVaultAutofillQuickTypeStore implements VaultAutofillQuickTypeStore {
   bool get isSupported => false;
 
   @override
+  Future<bool> isExtensionAvailable() async => false;
+
+  @override
   Future<bool> isProviderEnabled() async => false;
 
   @override

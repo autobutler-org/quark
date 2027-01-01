@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
@@ -589,6 +590,64 @@ void main() {
       expect(await quickType.setEnabled(true), isFalse);
       expect(store.calls, isEmpty);
       expect(storedOptIn, isFalse);
+    },
+  );
+
+  test(
+    'hides QuickType on iOS when CredentialProvider extension or channel is unavailable',
+    () async {
+      final vault = await setUpVault();
+      await vault.save(_github);
+      var extensionAvailable = false;
+
+      final quickType = VaultAutofillQuickTypeController(
+        supported: true,
+        isExtensionAvailable: () async => extensionAvailable,
+        readOptIn: () async => storedOptIn,
+        writeOptIn: (on) async => storedOptIn = on,
+        isProviderEnabled: store.isProviderEnabled,
+        replaceIdentities: store.replace,
+        removeAllIdentities: store.removeAll,
+        accountKey: () async => currentAccountKey(),
+      );
+      addTearDown(quickType.dispose);
+      quickType.start(session: session, host: activeHost, vault: vault);
+      await settle();
+
+      expect(quickType.isSupported, isFalse);
+      expect(await quickType.setEnabled(true), isFalse);
+      expect(store.calls, isEmpty);
+
+      // Once the extension is bundled and available, refresh exposes the setting.
+      extensionAvailable = true;
+      await quickType.refreshProviderState();
+      expect(quickType.isSupported, isTrue);
+      expect(await quickType.setEnabled(true), isTrue);
+      expect(store.identities, hasLength(1));
+    },
+  );
+
+  test(
+    'hides QuickType instead of sticking on disabled hint if channel throws MissingPluginException',
+    () async {
+      final vault = await setUpVault();
+      final quickType = VaultAutofillQuickTypeController(
+        supported: true,
+        isExtensionAvailable: () async => true,
+        readOptIn: () async => true,
+        writeOptIn: (on) async => storedOptIn = on,
+        isProviderEnabled: () async =>
+            throw MissingPluginException('missing channel'),
+        replaceIdentities: store.replace,
+        removeAllIdentities: store.removeAll,
+        accountKey: () async => currentAccountKey(),
+      );
+      addTearDown(quickType.dispose);
+      quickType.start(session: session, host: activeHost, vault: vault);
+      await settle();
+
+      expect(quickType.isSupported, isFalse);
+      expect(quickType.enabled, isFalse);
     },
   );
 }

@@ -19,6 +19,9 @@ class _StubQuickTypeStore implements VaultAutofillQuickTypeStore {
   int removeCalls = 0;
 
   @override
+  Future<bool> isExtensionAvailable() async => isSupported;
+
+  @override
   Future<bool> isProviderEnabled() async => true;
 
   @override
@@ -217,6 +220,7 @@ void main() {
       );
 
       expect(store.isSupported, isFalse);
+      expect(await store.isExtensionAvailable(), isFalse);
       expect(await store.isProviderEnabled(), isFalse);
       expect(
         await store.replaceIdentities(const [
@@ -232,12 +236,13 @@ void main() {
       expect(calls, 0);
     });
 
-    test('forwards isProviderEnabled, replaceIdentities, and '
-        'removeAllIdentities on iOS', () async {
+    test('forwards isExtensionAvailable, isProviderEnabled, replaceIdentities, '
+        'and removeAllIdentities on iOS', () async {
       final calls = <MethodCall>[];
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
         return switch (call.method) {
+          'isExtensionAvailable' => true,
           'isProviderEnabled' => true,
           'replaceIdentities' => true,
           'removeAllIdentities' => null,
@@ -251,6 +256,7 @@ void main() {
       );
 
       expect(store.isSupported, isTrue);
+      expect(await store.isExtensionAvailable(), isTrue);
       expect(await store.isProviderEnabled(), isTrue);
       expect(
         await store.replaceIdentities(const [
@@ -266,9 +272,14 @@ void main() {
 
       expect(
         [for (final c in calls) c.method],
-        ['isProviderEnabled', 'replaceIdentities', 'removeAllIdentities'],
+        [
+          'isExtensionAvailable',
+          'isProviderEnabled',
+          'replaceIdentities',
+          'removeAllIdentities',
+        ],
       );
-      expect(calls[1].arguments, {
+      expect(calls[2].arguments, {
         'identities': [
           {
             'domain': 'example.com',
@@ -279,34 +290,45 @@ void main() {
       });
     });
 
-    test(
-      'handles MissingPluginException gracefully and surfaces PlatformException',
-      () async {
-        final store = MethodChannelVaultAutofillQuickTypeStore(
-          channel: channel,
-          isSupportedPlatform: () => true,
-        );
+    test('reports isExtensionAvailable false on MissingPluginException and '
+        'surfaces MissingPluginException on store operations', () async {
+      final store = MethodChannelVaultAutofillQuickTypeStore(
+        channel: channel,
+        isSupportedPlatform: () => true,
+      );
 
-        // No handler -> MissingPluginException.
-        expect(await store.isProviderEnabled(), isFalse);
-        expect(await store.replaceIdentities(const []), isFalse);
-        await store.removeAllIdentities();
+      // No handler -> isExtensionAvailable returns false; operations throw
+      // MissingPluginException instead of silently pretending AutoFill is
+      // merely disabled in iPhone Settings.
+      expect(await store.isExtensionAvailable(), isFalse);
+      await expectLater(
+        store.isProviderEnabled(),
+        throwsA(isA<MissingPluginException>()),
+      );
+      await expectLater(
+        store.replaceIdentities(const []),
+        throwsA(isA<MissingPluginException>()),
+      );
+      await expectLater(
+        store.removeAllIdentities(),
+        throwsA(isA<MissingPluginException>()),
+      );
 
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          throw PlatformException(code: 'store_failed');
-        });
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        throw PlatformException(code: 'store_failed');
+      });
 
-        expect(await store.isProviderEnabled(), isFalse);
-        expect(
-          () => store.replaceIdentities(const []),
-          throwsA(isA<PlatformException>()),
-        );
-        expect(
-          () => store.removeAllIdentities(),
-          throwsA(isA<PlatformException>()),
-        );
-      },
-    );
+      expect(await store.isExtensionAvailable(), isFalse);
+      expect(await store.isProviderEnabled(), isFalse);
+      expect(
+        () => store.replaceIdentities(const []),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(
+        () => store.removeAllIdentities(),
+        throwsA(isA<PlatformException>()),
+      );
+    });
   });
 
   group('forgetVaultAutofillQuickType', () {
@@ -351,34 +373,48 @@ void main() {
   });
 
   group('iOS QuickType channel and entitlement parity', () {
-    test('Swift channel matches Dart channel name and entitlements', () {
-      final swiftChannel = File(
-        'ios/Runner/VaultAutofillQuickTypeChannel.swift',
-      ).readAsStringSync();
-      final appDelegate = File(
-        'ios/Runner/AppDelegate.swift',
-      ).readAsStringSync();
-      final runnerEntitlements = File(
-        'ios/Runner/Runner.entitlements',
-      ).readAsStringSync();
+    test(
+      'Swift channel is wired directly into Runner and checks extension bundle',
+      () {
+        final swiftChannel = File(
+          'ios/Runner/VaultAutofillQuickTypeChannel.swift',
+        ).readAsStringSync();
+        final appDelegate = File(
+          'ios/Runner/AppDelegate.swift',
+        ).readAsStringSync();
+        final pbxproj = File(
+          'ios/Runner.xcodeproj/project.pbxproj',
+        ).readAsStringSync();
+        final runnerEntitlements = File(
+          'ios/Runner/Runner.entitlements',
+        ).readAsStringSync();
 
-      expect(
-        swiftChannel,
-        contains(MethodChannelVaultAutofillQuickTypeStore.defaultChannel.name),
-      );
-      expect(
-        swiftChannel,
-        contains('@objc(QuarkVaultAutofillQuickTypeChannel)'),
-      );
-      expect(swiftChannel, contains('@objc(attachWithMessenger:)'));
-      expect(appDelegate, contains('QuarkVaultAutofillQuickTypeChannel'));
-      expect(appDelegate, contains('attachWithMessenger:'));
-      expect(
-        runnerEntitlements,
-        contains(
-          'com.apple.developer.authentication-services.autofill-credential-provider',
-        ),
-      );
-    });
+        expect(
+          swiftChannel,
+          contains(
+            MethodChannelVaultAutofillQuickTypeStore.defaultChannel.name,
+          ),
+        );
+        expect(swiftChannel, contains('case "isExtensionAvailable":'));
+        expect(swiftChannel, contains('CredentialProvider.appex'));
+        expect(
+          appDelegate,
+          contains(
+            'VaultAutofillQuickTypeChannel.attach(messenger: messenger)',
+          ),
+        );
+        expect(appDelegate, isNot(contains('NSClassFromString')));
+        expect(
+          pbxproj,
+          contains('VaultAutofillQuickTypeChannel.swift in Sources'),
+        );
+        expect(
+          runnerEntitlements,
+          contains(
+            'com.apple.developer.authentication-services.autofill-credential-provider',
+          ),
+        );
+      },
+    );
   });
 }
