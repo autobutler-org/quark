@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/files"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -193,6 +195,72 @@ func TestDownloadFile_RawAsJPEGWithoutTools(t *testing.T) {
 				t.Errorf("bare: got %d %s, want the missing-converter error", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+func meanJPEGLuma(t *testing.T, data []byte) float64 {
+	t.Helper()
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("decode JPEG: %v", err)
+	}
+	b := img.Bounds()
+	var sum float64
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			sum += 0.2126*float64(r>>8) + 0.7152*float64(g>>8) + 0.0722*float64(bl>>8)
+		}
+	}
+	return sum / float64(b.Dx()*b.Dy())
+}
+
+// TestDownloadFile_RawAsJPEGAppliesSavedRecipe verifies ?format=jpeg develops
+// a RAW photo with its saved non-destructive RawDevelopRecipe rather than
+// streaming the unmodified embedded preview (#6028).
+func TestDownloadFile_RawAsJPEGAppliesSavedRecipe(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	src := image.NewRGBA(image.Rect(0, 0, 24, 16))
+	for y := range 16 {
+		for x := range 24 {
+			src.SetRGBA(x, y, color.RGBA{R: 70, G: 70, B: 70, A: 255})
+		}
+	}
+	var preview bytes.Buffer
+	if err := jpeg.Encode(&preview, src, &jpeg.Options{Quality: 92}); err != nil {
+		t.Fatal(err)
+	}
+
+	engine, dir := uploadTargets[0].engine(t)
+	if err := os.WriteFile(filepath.Join(dir, "upright.cr2"), rawWithPreview(preview.Bytes(), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	wBase := doRequest(engine, http.MethodGet, "/api/v1/files/download?filePath=upright.cr2&format=jpeg", nil, "")
+	if wBase.Code != http.StatusOK {
+		t.Fatalf("baseline download: %d %s", wBase.Code, wBase.Body.String())
+	}
+	baseLuma := meanJPEGLuma(t, wBase.Body.Bytes())
+
+	fsys, err := vfstest.NewLocalVFS(dir, vfs.FilesNamespace(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := photos.NewEditStore()
+	if _, err := store.WriteRawDevelop(
+		context.Background(), fsys, nil, "", "upright.cr2",
+		photos.RawDevelopRecipe{Exposure: 1.25},
+	); err != nil {
+		t.Fatalf("WriteRawDevelop: %v", err)
+	}
+
+	wBright := doRequest(engine, http.MethodGet, "/api/v1/files/download?filePath=upright.cr2&format=jpeg", nil, "")
+	if wBright.Code != http.StatusOK {
+		t.Fatalf("developed download: %d %s", wBright.Code, wBright.Body.String())
+	}
+	brightLuma := meanJPEGLuma(t, wBright.Body.Bytes())
+	if brightLuma <= baseLuma+15 {
+		t.Fatalf("?format=jpeg did not apply saved RAW recipe: base=%.1f bright=%.1f", baseLuma, brightLuma)
 	}
 }
 

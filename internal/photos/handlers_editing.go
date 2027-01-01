@@ -661,7 +661,15 @@ func (r *router) exportPhotos(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	release, busy := r.acquireDecode(c)
+	var (
+		release func()
+		busy    *serverutil.Response
+	)
+	if IsRawFile(photo.RelPath) {
+		release, busy = r.acquireRaw(c)
+	} else {
+		release, busy = r.acquireDecode(c)
+	}
 	if busy != nil {
 		return busy
 	}
@@ -702,7 +710,15 @@ func (r *router) downloadPhotoExport(c *gin.Context) *serverutil.Response {
 	if _, resp := r.servableView(c, photo.Serial, photo.RelPath); resp != nil {
 		return resp
 	}
-	release, busy := r.acquireDecode(c)
+	var (
+		release func()
+		busy    *serverutil.Response
+	)
+	if IsRawFile(photo.RelPath) {
+		release, busy = r.acquireRaw(c)
+	} else {
+		release, busy = r.acquireDecode(c)
+	}
 	if busy != nil {
 		return busy
 	}

@@ -211,9 +211,20 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		}
 	}
 
+	var rawVersion string
+	if !isVideo && !isModel && photos.IsRawFile(relPath) {
+		rawRecipe, rawErr := photos.SavedRawDevelop(c.Request.Context(), fsys, relPath)
+		if rawErr != nil {
+			return serverutil.InternalServerError(rawErr)
+		}
+		if rawRecipe != nil {
+			rawVersion = rawRecipe.Version()
+		}
+	}
+
 	// The version a client can name in v, looked up only for a request that
 	// names one (#4217).
-	version, err := r.currentVersion(c, serial, relPath, srcInfo.ModTime, keyFrame.Version)
+	version, err := r.currentVersion(c, serial, relPath, srcInfo.ModTime, keyFrame.Version, rawVersion)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -259,9 +270,11 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		return clientThumbnailFallthrough
 	}
 	// A picture a client rendered comes first (#2379, #4470); generating one
-	// here is the fallback. A HEIC is the other way around (#4202).
+	// here is the fallback. A HEIC or a camera RAW carrying a saved
+	// development recipe (#4202, #6028) renders on the server first instead.
 	isHEIC := photos.IsHEICFile(relPath)
-	if !isHEIC {
+	serverRendersFirst := isHEIC || rawVersion != ""
+	if !serverRendersFirst {
 		if resp := clientPicture(); resp != clientThumbnailFallthrough {
 			return resp
 		}
@@ -272,13 +285,16 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	}
 
 	prepared, err := photos.Prepare(photos.PrepareParams{
-		Queries:    r.queries(),
-		Serial:     serial,
-		RelPath:    relPath,
-		FilePath:   filePath,
-		Size:       size,
-		SrcModTime: srcInfo.ModTime,
-		SrcSize:    srcInfo.Size,
+		Ctx:               c.Request.Context(),
+		Queries:           r.queries(),
+		FS:                fsys,
+		Serial:            serial,
+		RelPath:           relPath,
+		FilePath:          filePath,
+		Size:              size,
+		RawDevelopVersion: rawVersion,
+		SrcModTime:        srcInfo.ModTime,
+		SrcSize:           srcInfo.Size,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -305,6 +321,7 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		}
 
 		generated, genErr := photos.Generate(photos.GenerateParams{
+			Ctx:              c.Request.Context(),
 			Queries:          r.queries(),
 			FS:               fsys,
 			Serial:           serial,
@@ -316,7 +333,7 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 			RotationQuarters: prepared.RotationQuarters,
 			CachedPath:       prepared.CachedPath,
 		})
-		if genErr != nil && isHEIC {
+		if genErr != nil && serverRendersFirst {
 			if resp := clientPicture(); resp != clientThumbnailFallthrough {
 				return resp
 			}
@@ -704,10 +721,10 @@ func serveCachedThumbnail(c *gin.Context, cachedPath string, cachedModTime time.
 }
 
 // currentVersion is the version of the thumbnail of the photo at relPath,
-// modified at srcModTime and showing the key photo keyFrame names, for a
-// request whose v names one, and empty for a request without v, which never
-// needs it.
-func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTime time.Time, keyFrame string) (string, error) {
+// modified at srcModTime and showing the key photo keyFrame or saved RAW
+// recipe rawDevelop names, for a request whose v names one, and empty for a
+// request without v, which never needs it.
+func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTime time.Time, keyFrame, rawDevelop string) (string, error) {
 	if c.Query("v") == "" {
 		return "", nil
 	}
@@ -720,7 +737,7 @@ func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTi
 	if err != nil {
 		return "", err
 	}
-	return photos.Version(srcModTime, rotation, keyFrame), nil
+	return photos.Version(srcModTime, rotation, keyFrame, rawDevelop), nil
 }
 
 // checkTrashThumbnailAccess authorizes a thumbnail under .trash/<trashName>

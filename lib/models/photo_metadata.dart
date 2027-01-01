@@ -303,6 +303,10 @@ class PhotoMetadata {
   /// Null while it shows the camera's still.
   final PhotoKeyFrame? keyFrame;
 
+  /// The digest of the saved camera RAW development recipe (#6028), part of
+  /// the photo's thumbnail version. Null when no RAW recipe is saved.
+  final String? rawDevelopVersion;
+
   /// The automatic lens correction matched from lensfun for this photo's EXIF
   /// camera, lens, focal length, and aperture (#4510). Null when none matched.
   final PhotoLensProfile? lensProfile;
@@ -333,6 +337,7 @@ class PhotoMetadata {
     this.embeddedCaption = '',
     this.canEditCaption = false,
     this.keyFrame,
+    this.rawDevelopVersion,
     this.lensProfile,
   });
 
@@ -365,6 +370,7 @@ class PhotoMetadata {
     embeddedCaption: embeddedCaption,
     canEditCaption: canEditCaption,
     keyFrame: keyFrame,
+    rawDevelopVersion: rawDevelopVersion,
     lensProfile: lensProfile,
   );
 
@@ -424,6 +430,7 @@ class PhotoMetadata {
     keyFrame: json['keyFrame'] != null
         ? PhotoKeyFrame.fromJson(json['keyFrame'] as Map<String, dynamic>)
         : null,
+    rawDevelopVersion: json['rawDevelopVersion'] as String?,
     lensProfile: json['lensProfile'] is Map<String, dynamic>
         ? PhotoLensProfile.fromJson(json['lensProfile'] as Map<String, dynamic>)
         : null,

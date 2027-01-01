@@ -677,7 +677,7 @@ func TestGetThumbnail_KeyFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyed := photos.Version(info.ModTime(), 0, saved.Version)
+	keyed := photos.Version(info.ModTime(), 0, saved.Version, "")
 
 	for _, size := range []string{"sm", "lg", "preview"} {
 		w := get(engine, url(size, keyed))
@@ -743,6 +743,105 @@ func TestGetThumbnail_RawWithoutTools(t *testing.T) {
 	expectJPEG(t, get(engine, "/api/v1/thumbnails/photo.cr2?size=sm"), 96, 96)
 	if w := get(engine, "/api/v1/thumbnails/bare.nef?size=sm"); w.Code == http.StatusOK {
 		t.Errorf("bare.nef: got 200, want no thumbnail")
+	}
+}
+
+func meanJPEG(t *testing.T, body []byte) float64 {
+	t.Helper()
+	img, err := jpeg.Decode(bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("not a JPEG: %v", err)
+	}
+	b := img.Bounds()
+	var sum float64
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			sum += 0.2126*float64(r>>8) + 0.7152*float64(g>>8) + 0.0722*float64(bl>>8)
+		}
+	}
+	return sum / float64(b.Dx()*b.Dy())
+}
+
+// TestGetThumbnail_RawAppliesSavedRecipeAndInvalidatesCache verifies that
+// saving a non-destructive RAW recipe invalidates cached grid and preview
+// thumbnails and visibly develops them (#6028).
+func TestGetThumbnail_RawAppliesSavedRecipeAndInvalidatesCache(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	engine, dir, _ := newThumbnailEngine(t, true)
+	rawBytes := rawWithPreview(solidJPEG(t, 120, 90, color.RGBA{R: 70, G: 70, B: 70, A: 255}), 1)
+	rawPath := filepath.Join(dir, "photo.cr2")
+	if err := os.WriteFile(rawPath, rawBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rawInfo, err := os.Stat(rawPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseVersion := photos.Version(rawInfo.ModTime(), 0, "", "")
+	baseSm := get(engine, "/api/v1/thumbnails/photo.cr2?size=sm&v="+baseVersion)
+	if got := baseSm.Header().Get("Cache-Control"); got != photos.Immutable {
+		t.Fatalf("initial Cache-Control = %q, want immutable", got)
+	}
+	baseSmLuma := meanJPEG(t, bytes.Clone(baseSm.Body.Bytes()))
+	expectJPEG(t, baseSm, 96, 96)
+	basePrev := get(engine, "/api/v1/thumbnails/photo.cr2?size=preview")
+	basePrevLuma := meanJPEG(t, bytes.Clone(basePrev.Body.Bytes()))
+	expectJPEG(t, basePrev, 120, 90)
+	baseETag := baseSm.Header().Get("ETag")
+
+	fsys, err := vfstest.NewLocalVFS(dir, vfs.FilesNamespace(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := photos.NewEditStore()
+	recipe := photos.RawDevelopRecipe{Exposure: 1.25}
+	if _, err := store.WriteRawDevelop(
+		context.Background(), fsys, nil, "", "photo.cr2",
+		recipe,
+	); err != nil {
+		t.Fatalf("WriteRawDevelop: %v", err)
+	}
+
+	// Old versioned URL is no longer current, so it must revalidate.
+	staleSm := get(engine, "/api/v1/thumbnails/photo.cr2?size=sm&v="+baseVersion)
+	if got := staleSm.Header().Get("Cache-Control"); got != photos.Revalidate {
+		t.Fatalf("old version Cache-Control after recipe save = %q, want %q", got, photos.Revalidate)
+	}
+
+	developedVersion := photos.Version(rawInfo.ModTime(), 0, "", recipe.Version())
+	brightSm := get(engine, "/api/v1/thumbnails/photo.cr2?size=sm&v="+developedVersion)
+	if got := brightSm.Header().Get("Cache-Control"); got != photos.Immutable {
+		t.Fatalf("developed version Cache-Control = %q, want immutable", got)
+	}
+	brightSmLuma := meanJPEG(t, bytes.Clone(brightSm.Body.Bytes()))
+	expectJPEG(t, brightSm, 96, 96)
+	brightPrev := get(engine, "/api/v1/thumbnails/photo.cr2?size=preview")
+	brightPrevLuma := meanJPEG(t, bytes.Clone(brightPrev.Body.Bytes()))
+	expectJPEG(t, brightPrev, 120, 90)
+	if brightSm.Header().Get("ETag") == baseETag {
+		t.Fatalf("thumbnail ETag did not change after saving RAW recipe: %q", baseETag)
+	}
+	if brightSmLuma <= baseSmLuma+15 {
+		t.Fatalf("sm thumbnail did not brighten with saved RAW recipe: base=%.1f got=%.1f", baseSmLuma, brightSmLuma)
+	}
+	if brightPrevLuma <= basePrevLuma+15 {
+		t.Fatalf("preview thumbnail did not brighten with saved RAW recipe: base=%.1f got=%.1f", basePrevLuma, brightPrevLuma)
+	}
+
+	// Clearing the recipe restores the baseline undeveloped thumbnail.
+	if _, err := store.WriteRawDevelop(
+		context.Background(), fsys, nil, "", "photo.cr2",
+		photos.RawDevelopRecipe{},
+	); err != nil {
+		t.Fatalf("clear WriteRawDevelop: %v", err)
+	}
+	resetSm := get(engine, "/api/v1/thumbnails/photo.cr2?size=sm")
+	resetSmLuma := meanJPEG(t, bytes.Clone(resetSm.Body.Bytes()))
+	expectJPEG(t, resetSm, 96, 96)
+	if resetSmLuma >= baseSmLuma+3 {
+		t.Fatalf("cleared RAW recipe kept bright thumbnail: base=%.1f got=%.1f", baseSmLuma, resetSmLuma)
 	}
 }
 

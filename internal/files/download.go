@@ -93,6 +93,9 @@ type OpenVFSDownloadResult struct {
 	Preview io.ReadCloser
 	// PreviewLength is the length of Preview in bytes.
 	PreviewLength int64
+	// RawRecipe is the saved non-destructive RAW development recipe to apply
+	// when re-encoding a camera RAW as JPEG (#6028), nil when none is saved.
+	RawRecipe *photos.RawDevelopRecipe
 }
 
 // OpenVFSDownload resolves a download through the VFS layer.
@@ -121,6 +124,10 @@ func OpenVFSDownload(params OpenVFSDownloadParams) (OpenVFSDownloadResult, error
 			Info:        fi,
 			FileName:    JPEGFileName(params.FilePath),
 			ContentType: "image/jpeg",
+		}
+		if recipe, recErr := photos.SavedRawDevelop(params.Ctx, params.FS, params.FilePath); recErr == nil && recipe != nil {
+			result.RawRecipe = recipe
+			return result, nil
 		}
 		f, err := params.FS.Open(params.Ctx, params.FilePath)
 		if err != nil {

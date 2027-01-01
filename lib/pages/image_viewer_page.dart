@@ -26,6 +26,7 @@ import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/services/album_service.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/photo_visibility_service.dart';
 import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/favorites_service.dart';
@@ -1463,6 +1464,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
             mtime.millisecondsSinceEpoch ~/ 1000,
             quarters,
             keyFrame: _metadata?.keyFrame?.version,
+            rawDevelop: _metadata?.rawDevelopVersion,
           );
     for (final (size, version) in [
       (null, null),
@@ -1581,7 +1583,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   ) async {
     await _evictCachedPhoto(_rotationQuarters);
     // A rotation leaves the preview's pixels alone; a rewrite does not.
-    PhotoBytesCache.instance.evict(PhotoBytesCache.previewKey(relPath, serial));
+    await PhotoDiskCache.evict(relPath, serial: serial);
     _listChanged = true;
     final bytes = await FilesService.downloadFileBytes(relPath, serial: serial);
     if (!mounted) return;
@@ -1834,6 +1836,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                     metadata.mtime.millisecondsSinceEpoch ~/ 1000,
                     metadata.rotationQuarters,
                     keyFrame: metadata.keyFrame?.version,
+                    rawDevelop: metadata.rawDevelopVersion,
                   ),
           ),
         ]);

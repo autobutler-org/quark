@@ -68,6 +68,10 @@ class PhotoItem {
   /// version too, so choosing a frame gives the photo a new thumbnail URL.
   final String? keyFrameVersion;
 
+  /// The digest of the saved camera RAW development recipe (#6028), part of
+  /// the thumbnail version so saving a recipe gives the photo a new URL.
+  final String? rawDevelopVersion;
+
   /// Whether this is a video, which the library lists beside its photos
   /// (#3428). A Live Photo's companion video is never listed on its own; it
   /// sets its photo's [hasLiveVideo] instead.
@@ -104,6 +108,7 @@ class PhotoItem {
     this.takenAt,
     this.rotationQuarters = 0,
     this.keyFrameVersion,
+    this.rawDevelopVersion,
     this.isVideo = false,
     this.duration,
     this.stackId,
@@ -123,6 +128,7 @@ class PhotoItem {
       takenAt: json['takenAt'] as int?,
       rotationQuarters: json['rotationQuarters'] as int? ?? 0,
       keyFrameVersion: json['keyFrameVersion'] as String?,
+      rawDevelopVersion: json['rawDevelopVersion'] as String?,
       isVideo: json['isVideo'] as bool? ?? false,
       duration: switch (json['durationMs']) {
         final int ms when ms > 0 => Duration(milliseconds: ms),
@@ -151,6 +157,7 @@ class PhotoItem {
     if (takenAt != null) 'takenAt': takenAt,
     if (rotationQuarters != 0) 'rotationQuarters': rotationQuarters,
     if (keyFrameVersion != null) 'keyFrameVersion': keyFrameVersion,
+    if (rawDevelopVersion != null) 'rawDevelopVersion': rawDevelopVersion,
     if (isVideo) 'isVideo': true,
     if (duration case final duration?) 'durationMs': duration.inMilliseconds,
     if (stackId != null) 'stackId': stackId,

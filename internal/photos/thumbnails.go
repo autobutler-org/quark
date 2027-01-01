@@ -49,13 +49,16 @@ const Revalidate = "no-cache"
 // Version is a photo or video thumbnail's version as clients write it in v:
 // the source file's mtime in Unix seconds and its saved rotation in quarter
 // turns, as in "1700000000.1". A Live Photo showing a key photo the caller
-// sees (#4159) adds that choice's version, as in "1700000000.1.k9f2c", since
-// the thumbnail is cut from the frame and changes with it. The photo listing
-// carries all three.
-func Version(srcModTime time.Time, rotationQuarters int64, keyFrame string) string {
+// sees (#4159) adds that choice's version, as in "1700000000.1.k9f2c", and a
+// camera RAW photo with a saved development recipe (#6028) adds ".r<version>",
+// since the thumbnail changes with it. The photo listing carries all of them.
+func Version(srcModTime time.Time, rotationQuarters int64, keyFrame, rawDevelop string) string {
 	v := fmt.Sprintf("%d.%d", srcModTime.Unix(), rotationQuarters)
 	if keyFrame != "" {
 		v += ".k" + keyFrame
+	}
+	if rawDevelop != "" {
+		v += ".r" + rawDevelop
 	}
 	return v
 }
@@ -165,7 +168,25 @@ func Prepare(params PrepareParams) (PrepareResult, error) {
 	if err != nil {
 		return PrepareResult{}, err
 	}
-	cachedPath := filepath.Join(dir, CacheKey(params.Serial, params.FilePath, rotationQuarters, params.Size, params.SrcModTime, params.SrcSize))
+	filePath := params.FilePath
+	rawVersion := params.RawDevelopVersion
+	if rawVersion == "" && params.FS != nil && IsRawFile(params.RelPath) {
+		ctx := params.Ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		recipe, recErr := SavedRawDevelop(ctx, params.FS, params.RelPath)
+		if recErr != nil {
+			return PrepareResult{}, recErr
+		}
+		if recipe != nil {
+			rawVersion = recipe.Version()
+		}
+	}
+	if rawVersion != "" {
+		filePath += "#raw:" + rawVersion
+	}
+	cachedPath := filepath.Join(dir, CacheKey(params.Serial, filePath, rotationQuarters, params.Size, params.SrcModTime, params.SrcSize))
 	width, height := Dimensions(params.Size)
 
 	result := PrepareResult{
@@ -176,7 +197,11 @@ func Prepare(params PrepareParams) (PrepareResult, error) {
 	}
 	if cachedInfo, cacheErr := os.Stat(cachedPath); cacheErr == nil {
 		result.CachedModTime = cachedInfo.ModTime()
-		result.Hit = cachedInfo.ModTime().After(params.SrcModTime)
+		if rawVersion != "" {
+			result.Hit = !cachedInfo.ModTime().Before(params.SrcModTime)
+		} else {
+			result.Hit = cachedInfo.ModTime().After(params.SrcModTime)
+		}
 	}
 	return result, nil
 }
@@ -1296,7 +1321,11 @@ var ErrUnsupportedSource = errors.New("unsupported thumbnail source")
 const MaxBufferedSourceBytes int64 = 64 << 20
 
 type PrepareParams struct {
+	Ctx context.Context
+
 	Queries db.Querier
+
+	FS vfs.VFS
 
 	Serial string
 
@@ -1305,6 +1334,11 @@ type PrepareParams struct {
 	FilePath string
 
 	Size Size
+
+	// RawDevelopVersion, when already known, keys the cache entry for a
+	// camera RAW photo's saved development recipe (#6028). When empty and FS
+	// is set, Prepare checks SavedRawDevelop for RAW paths automatically.
+	RawDevelopVersion string
 
 	// SrcModTime and SrcSize are the version of the file the entry is made
 	// from, part of its key. An entry not newer than SrcModTime is stale.
@@ -1755,7 +1789,13 @@ func (w *Warmer) warm(ctx context.Context, item WarmItem) (bool, error) {
 	}
 	// The handler's wildcard keeps the leading slash, and the key with it.
 	filePath := "/" + item.RelPath
-	if !IsHEICFile(item.RelPath) {
+	var rawVersion string
+	if IsRawFile(item.RelPath) {
+		if recipe, recErr := SavedRawDevelop(ctx, fsys, item.RelPath); recErr == nil && recipe != nil {
+			rawVersion = recipe.Version()
+		}
+	}
+	if !IsHEICFile(item.RelPath) && rawVersion == "" {
 		client, err := FromClientThumbnail(FromClientThumbnailParams{
 			Queries: w.params.Queries, Serial: item.Serial, RelPath: item.RelPath,
 			FilePath: filePath, SourceModTime: info.ModTime, SourceSize: info.Size, Size: SizeLg,
@@ -1765,8 +1805,9 @@ func (w *Warmer) warm(ctx context.Context, item WarmItem) (bool, error) {
 		}
 	}
 	prepared, err := Prepare(PrepareParams{
-		Queries: w.params.Queries, Serial: item.Serial, RelPath: item.RelPath,
-		FilePath: filePath, Size: SizeLg, SrcModTime: info.ModTime, SrcSize: info.Size,
+		Ctx: ctx, Queries: w.params.Queries, FS: fsys, Serial: item.Serial, RelPath: item.RelPath,
+		FilePath: filePath, Size: SizeLg, RawDevelopVersion: rawVersion,
+		SrcModTime: info.ModTime, SrcSize: info.Size,
 	})
 	if err != nil || prepared.Hit {
 		return false, err

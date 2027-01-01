@@ -4559,6 +4559,7 @@ class _Photo {
         photo.mtime,
         photo.rotationQuarters,
         keyFrame: photo.keyFrameVersion,
+        rawDevelop: photo.rawDevelopVersion,
       ),
       stackId: photo.stackId,
       stackKind: _stackKind(photo.stackKind),
