@@ -31,6 +31,11 @@ on:
         required: false
         type: string
         default: ""
+      distribute_only:
+        description: "Skip building and uploading to Play; attach an already-uploaded Play versionCode to GitHub Releases and publish F-Droid."
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       build_number:
@@ -80,6 +85,7 @@ defaults:
 
 jobs:
   release-android:
+    if: ${{ !inputs.distribute_only }}
     # Android builds are Linux-native, so unlike iOS this needs no macOS runner.
     # errand: group errand, label errand-x64-quark-full. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-latest
@@ -221,7 +227,7 @@ jobs:
   # is not ready cannot hold up the internal release or the APK below.
   publish-testing-tracks:
     needs: release-android
-    if: ${{ inputs.upload && inputs.release_tag != '' && vars.PLAY_TESTING_TRACKS != '' }}
+    if: ${{ !inputs.distribute_only && inputs.upload && inputs.release_tag != '' && vars.PLAY_TESTING_TRACKS != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -255,22 +261,38 @@ jobs:
   # needs none of the project toolchains, and isolates `contents: write` away from the build job.
   attach-android-apk:
     needs: release-android
-    if: ${{ inputs.upload && inputs.release_tag != '' }}
+    if: ${{ !cancelled() && ((needs.release-android.result == 'success' && inputs.upload) || inputs.distribute_only) && inputs.release_tag != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
     outputs:
-      version: ${{ needs.release-android.outputs.version }}
+      version: ${{ steps.android-version.outputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Resolve version and versionCode
+        id: android-version
+        env:
+          UPSTREAM_VERSION: ${{ needs.release-android.outputs.version }}
+          UPSTREAM_VERSION_CODE: ${{ needs.release-android.outputs.version_code }}
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version="${UPSTREAM_VERSION:-${INPUT_RELEASE_TAG#v}}"
+          version_code="${UPSTREAM_VERSION_CODE:-${INPUT_BUILD_NUMBER}}"
+          if [[ -z "${version_code}" ]]; then
+            version_code="$(printf '%s' "${version}" | awk -F. '{printf "%d", ($1*10000)+($2*100)+$3}')"
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${version_code}" >> "${GITHUB_OUTPUT}"
+
       - name: Download Play-signed universal APK
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          RESOLVED_VERSION: ${{ needs.release-android.outputs.version }}
-          RESOLVED_VERSION_CODE: ${{ needs.release-android.outputs.version_code }}
+          RESOLVED_VERSION: ${{ steps.android-version.outputs.version }}
+          RESOLVED_VERSION_CODE: ${{ steps.android-version.outputs.version_code }}
         run: |
           make download/frontend/android/play-apk \
             BUILD_NAME="${RESOLVED_VERSION}" \
@@ -311,7 +333,7 @@ jobs:
   # releases succeed before and after a maintainer configures the F-Droid repository keystore.
   publish-fdroid-repo:
     needs: attach-android-apk
-    if: ${{ inputs.upload && inputs.release_tag != '' && vars.FDROID_REPO_ENABLED == 'true' }}
+    if: ${{ (inputs.upload || inputs.distribute_only) && inputs.release_tag != '' && vars.FDROID_REPO_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
