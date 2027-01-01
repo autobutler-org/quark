@@ -18,29 +18,44 @@ class WebVaultIntegrityPinStore implements VaultIntegrityPinStore {
   static const String _storageKeyPrefix = 'vault_head_';
 
   @override
-  Future<VaultIntegrityPin?> read(String accountKey) async {
-    if (!VaultAutofillCache.isValidAccountKey(accountKey)) return null;
+  Future<VaultIntegrityPinReadResult> read(String accountKey) async {
+    if (!VaultAutofillCache.isValidAccountKey(accountKey)) {
+      return const VaultIntegrityPinCorrupt();
+    }
+    final String? encoded;
     try {
-      final encoded = web.window.localStorage.getItem(
+      encoded = web.window.localStorage.getItem(
         '$_storageKeyPrefix$accountKey',
       );
-      if (encoded == null || encoded.isEmpty) return null;
-      return VaultIntegrityPin.decode(base64Decode(encoded));
     } catch (_) {
-      return null;
+      return const VaultIntegrityPinStorageError();
+    }
+    if (encoded == null || encoded.isEmpty) {
+      return const VaultIntegrityPinAbsent();
+    }
+    try {
+      final decoded = VaultIntegrityPin.decode(base64Decode(encoded));
+      if (decoded == null) return const VaultIntegrityPinCorrupt();
+      return VaultIntegrityPinPresent(decoded);
+    } on FormatException {
+      return const VaultIntegrityPinCorrupt();
     }
   }
 
   @override
   Future<void> write(String accountKey, VaultIntegrityPin pin) async {
-    if (!VaultAutofillCache.isValidAccountKey(accountKey)) return;
+    if (!VaultAutofillCache.isValidAccountKey(accountKey)) {
+      throw ArgumentError.value(accountKey, 'accountKey', 'invalid key');
+    }
     try {
       web.window.localStorage.setItem(
         '$_storageKeyPrefix$accountKey',
         base64Encode(pin.encode()),
       );
     } catch (_) {
-      // Best-effort in restricted/private browser contexts.
+      throw const VaultIntegrityPinStorageException(
+        'localStorage write failed',
+      );
     }
   }
 

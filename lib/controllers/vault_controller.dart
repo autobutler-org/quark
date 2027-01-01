@@ -1083,6 +1083,16 @@ class VaultController extends ChangeNotifier {
     _integrityBusy = true;
     notifyListeners();
     try {
+      if (alert.kind == VaultIntegrityProblemKind.pinStorageError) {
+        await _fetchItems();
+        if (_integrityAlert?.kind ==
+            VaultIntegrityProblemKind.pinStorageError) {
+          throw const VaultIntegrityPinStorageException(
+            'vault head pin storage unavailable',
+          );
+        }
+        return;
+      }
       final candidate = alert.candidatePin;
       if (candidate != null) {
         if (accountKey != null) {
@@ -1497,8 +1507,22 @@ class VaultController extends ChangeNotifier {
         _rawItemsById = nextRaw;
         _manifestCounter = committedCounter;
         _integrityAlert = null;
+        final nextPin = manifest.toPin();
         if (accountKey != null) {
-          await _integrityPinStore.write(accountKey, manifest.toPin());
+          try {
+            await _integrityPinStore.write(accountKey, nextPin);
+          } on VaultIntegrityPinStorageException {
+            _integrityAlert = VaultIntegrityAlert(
+              kind: VaultIntegrityProblemKind.pinStorageError,
+              servedCounter: committedCounter,
+              servedWrittenAt: manifest.writtenAt,
+              candidatePin: nextPin,
+            );
+            _autofillRevision++;
+            touch();
+            notifyListeners();
+            rethrow;
+          }
         }
         _autofillRevision++;
         touch();
@@ -1514,13 +1538,13 @@ class VaultController extends ChangeNotifier {
         if (refreshed == null) {
           throw const ApiException(409, 'commit vault changes');
         }
-        final pin = accountKey == null
-            ? null
+        final pinResult = accountKey == null
+            ? const VaultIntegrityPinAbsent()
             : await _integrityPinStore.read(accountKey);
         final check = verifyVaultIntegrity(
           hasher: hasher,
           state: refreshed,
-          pin: pin,
+          pinResult: pinResult,
         );
         switch (check) {
           case VaultIntegrityAlert():
@@ -1538,10 +1562,21 @@ class VaultController extends ChangeNotifier {
           ):
             _integrityAlert = null;
             _manifestCounter = m.counter;
-            if (accountKey != null) {
-              await _integrityPinStore.write(accountKey, nextPin);
-            }
             _applyDecryptedItems(crypto, key, refreshed.items);
+            if (accountKey != null) {
+              try {
+                await _integrityPinStore.write(accountKey, nextPin);
+              } on VaultIntegrityPinStorageException {
+                _integrityAlert = VaultIntegrityAlert(
+                  kind: VaultIntegrityProblemKind.pinStorageError,
+                  servedCounter: m.counter,
+                  servedWrittenAt: m.writtenAt,
+                  candidatePin: nextPin,
+                );
+                notifyListeners();
+                rethrow;
+              }
+            }
         }
 
         // Check whether any item we are editing or deleting also changed on
@@ -1596,8 +1631,8 @@ class VaultController extends ChangeNotifier {
 
     final accountKey = _accountKey() ?? _lastAccountKey;
     final hasher = AccountCryptoVaultIntegrityHasher(crypto, key);
-    final pin = accountKey == null
-        ? null
+    final pinResult = accountKey == null
+        ? const VaultIntegrityPinAbsent()
         : await _integrityPinStore.read(accountKey);
     if (!identical(key, _key)) {
       return (supportedCount: 0, decryptedCount: 0);
@@ -1606,7 +1641,7 @@ class VaultController extends ChangeNotifier {
     final verifiedState = await _verifyAndBootstrapState(
       hasher: hasher,
       state: state,
-      pin: pin,
+      pinResult: pinResult,
       accountKey: accountKey,
       key: key,
     );
@@ -1619,19 +1654,33 @@ class VaultController extends ChangeNotifier {
   Future<VaultIntegrityState> _verifyAndBootstrapState({
     required VaultIntegrityHasher hasher,
     required VaultIntegrityState state,
-    required VaultIntegrityPin? pin,
+    required VaultIntegrityPinReadResult pinResult,
     required String? accountKey,
     required SecureKey key,
     bool allowRetry = true,
   }) async {
-    final check = verifyVaultIntegrity(hasher: hasher, state: state, pin: pin);
+    final check = verifyVaultIntegrity(
+      hasher: hasher,
+      state: state,
+      pinResult: pinResult,
+    );
     switch (check) {
       case VaultIntegrityVerified(manifest: final m, nextPin: final nextPin):
-        _integrityAlert = null;
         _manifestCounter = m.counter;
         if (accountKey != null) {
-          await _integrityPinStore.write(accountKey, nextPin);
+          try {
+            await _integrityPinStore.write(accountKey, nextPin);
+          } on VaultIntegrityPinStorageException {
+            _integrityAlert = VaultIntegrityAlert(
+              kind: VaultIntegrityProblemKind.pinStorageError,
+              servedCounter: m.counter,
+              servedWrittenAt: m.writtenAt,
+              candidatePin: nextPin,
+            );
+            return state;
+          }
         }
+        _integrityAlert = null;
         return state;
       case VaultIntegrityNeedsBootstrap():
         final manifest = VaultIntegrityCodec.buildManifest(
@@ -1648,11 +1697,22 @@ class VaultController extends ChangeNotifier {
             ),
           );
           if (!identical(key, _key)) return state;
-          _integrityAlert = null;
           _manifestCounter = committedCounter;
+          final nextPin = manifest.toPin();
           if (accountKey != null) {
-            await _integrityPinStore.write(accountKey, manifest.toPin());
+            try {
+              await _integrityPinStore.write(accountKey, nextPin);
+            } on VaultIntegrityPinStorageException {
+              _integrityAlert = VaultIntegrityAlert(
+                kind: VaultIntegrityProblemKind.pinStorageError,
+                servedCounter: committedCounter,
+                servedWrittenAt: manifest.writtenAt,
+                candidatePin: nextPin,
+              );
+              return state;
+            }
           }
+          _integrityAlert = null;
           return state;
         } on VaultCommitConflictException {
           if (!allowRetry || !identical(key, _key)) rethrow;
@@ -1661,7 +1721,7 @@ class VaultController extends ChangeNotifier {
           return _verifyAndBootstrapState(
             hasher: hasher,
             state: refreshed,
-            pin: pin,
+            pinResult: pinResult,
             accountKey: accountKey,
             key: key,
             allowRetry: false,

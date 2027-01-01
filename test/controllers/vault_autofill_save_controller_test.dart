@@ -435,6 +435,7 @@ void main() {
           listItems: server.listItems,
           account: () async => account,
           biometricKeystore: keystore,
+          integrityPinStore: FakeVaultIntegrityPinStore(),
           cacheStore: cacheStore,
           now: () => clock,
           enabled: true,
@@ -743,6 +744,50 @@ void main() {
         expect(server.manifestCounter, 1);
         expect(pinStore.pins[acctKey]?.counter, 2);
         expect(cacheStore.files, isEmpty);
+
+        // Restore valid counter 2, then simulate corrupt pin and pin write failure.
+        server.items
+          ..clear()
+          ..addEntries(cached.items.map((item) => MapEntry(item.id, item)));
+        server.manifest = cached.manifest;
+        server.manifestCounter = 2;
+        pinStore.corruptAccounts.add(acctKey);
+        final refusedCorrupt = await atomicSave.handleSave(
+          VaultAutofillSaveRequest(
+            name: 'fourth.example',
+            url: 'https://fourth.example',
+            username: 'grace',
+            password: 'pw4',
+            authMode: VaultAutofillSaveAuthMode.biometric,
+            accountKey: acctKey,
+            vaultKey: Uint8List.fromList(keystore.stored[acctKey]!.key),
+          ),
+        );
+        expect(refusedCorrupt, isA<VaultAutofillSaveFailure>());
+        expect(
+          (refusedCorrupt as VaultAutofillSaveFailure).message,
+          Errors.vaultWritesPaused,
+        );
+        expect(server.manifestCounter, 2);
+
+        pinStore.corruptAccounts.clear();
+        pinStore.failWrites = true;
+        final refusedWrite = await atomicSave.handleSave(
+          VaultAutofillSaveRequest(
+            name: 'fifth.example',
+            url: 'https://fifth.example',
+            username: 'grace',
+            password: 'pw5',
+            authMode: VaultAutofillSaveAuthMode.biometric,
+            accountKey: acctKey,
+            vaultKey: Uint8List.fromList(keystore.stored[acctKey]!.key),
+          ),
+        );
+        expect(refusedWrite, isA<VaultAutofillSaveFailure>());
+        expect(
+          (refusedWrite as VaultAutofillSaveFailure).message,
+          Errors.vaultIntegrityPinStorageFailed,
+        );
       },
     );
   });

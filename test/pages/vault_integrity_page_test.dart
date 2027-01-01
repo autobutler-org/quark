@@ -187,4 +187,59 @@ void main() {
       vault.lock();
     },
   );
+
+  testWidgets(
+    'shows corrupt-pin and storage-error banners without locking out readable entries',
+    (tester) async {
+      setViewport(tester, const Size(1280, 800));
+      final vault = await pumpPage(tester);
+      await vault.setUp(_password);
+      await vault.save(
+        const VaultItemData(
+          kind: VaultItemKind.entry,
+          name: 'Home Router',
+          url: 'https://router.local',
+          username: 'admin',
+          password: 'router-password',
+        ),
+      );
+
+      // Corrupt head pin -> shows destructive banner with Keep this version + Refresh.
+      pinStore.corruptAccounts.add(accountKey);
+      await vault.load();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(Errors.vaultIntegrityPinCorruptHeadline),
+        findsOneWidget,
+      );
+      expect(find.text('Home Router'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('vault_integrity_banner_primary')),
+        findsOneWidget,
+      );
+
+      // Unreadable head-pin storage -> shows storage banner with Refresh only (no overwrite action).
+      pinStore.corruptAccounts.clear();
+      pinStore.failReads = true;
+      await vault.load();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(Errors.vaultIntegrityPinStorageHeadline),
+        findsOneWidget,
+      );
+      expect(find.text('Home Router'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('vault_integrity_banner_primary')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('vault_integrity_banner_secondary')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      vault.lock();
+    },
+  );
 }

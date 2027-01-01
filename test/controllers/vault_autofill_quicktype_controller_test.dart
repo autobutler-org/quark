@@ -15,6 +15,7 @@ import 'package:quark/services/vault_biometric_keystore.dart';
 
 import '../support/fake_vault.dart';
 import '../support/fake_vault_biometric_keystore.dart';
+import '../support/fake_vault_integrity_pin_store.dart';
 
 const _password = 'correct horse battery staple';
 const _sessionToken = 'secret-session-bearer-token-999';
@@ -138,6 +139,7 @@ void main() {
       listItems: server.listItems,
       account: () async => account,
       biometricKeystore: keystore,
+      integrityPinStore: FakeVaultIntegrityPinStore(),
       cacheStore: cacheStore,
       enabled: true,
     );
