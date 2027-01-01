@@ -409,8 +409,48 @@ func ExportQsheetToXlsx(params ExportXlsxParams) (ExportXlsxResult, error) {
 // XlsxExportName is the name to offer the export of the .qsheet at filePath
 // under: the sheet's own, with .xlsx in place of .qsheet.
 func XlsxExportName(filePath string) string {
-	base := filepath.Base(filePath)
-	return strings.TrimSuffix(base, filepath.Ext(base)) + ".xlsx"
+	return DocumentExportName(filePath, ".xlsx")
+}
+
+// ExportCSVParams is one tab of a .qsheet to stream out as a CSV.
+type ExportCSVParams struct {
+	// Ctx bounds the read.
+	Ctx context.Context
+	// Registry holds the namespace of the device Serial names.
+	Registry vfs.Registry
+	// FilePath is the files-relative path of the .qsheet.
+	FilePath string
+	// Serial identifies the device, empty for the internal one.
+	Serial string
+	// Tab is the position of the tab to write, 0 for the first.
+	Tab int
+	// Out receives the CSV. Nothing is written to it before the tab has been
+	// read, so a source that is missing, not a .qsheet, or without that tab
+	// fails with Out untouched.
+	Out io.Writer
+}
+
+// ExportQsheetToCSV streams one tab of the .qsheet at params.FilePath to
+// params.Out as UTF-8 CSV, each cell as it shows (#6095). It only reads:
+// nothing is written beside the sheet, so there is no event to publish. What
+// a cell comes to is [xlsxutil.ExportQsheetCSV]'s to say. A tab the sheet does
+// not have is a [NotFoundError].
+func ExportQsheetToCSV(params ExportCSVParams) error {
+	if !strings.EqualFold(filepath.Ext(params.FilePath), ".qsheet") {
+		return &UnsupportedError{
+			Err: fmt.Errorf("not a Quark spreadsheet: %s", filepath.Base(params.FilePath)),
+		}
+	}
+	source, _, err := openExportFile(params.Ctx, params.Registry, params.FilePath, params.Serial)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	_, err = xlsxutil.ExportQsheetCSV(xlsxutil.ExportCSVParams{Source: source, Tab: params.Tab, Out: params.Out})
+	if errors.Is(err, xlsxutil.ErrNoTab) {
+		return notFound(err)
+	}
+	return convertError(err)
 }
 
 // ExportDocumentParams is one .qdoc to stream out in another format.

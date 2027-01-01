@@ -268,9 +268,9 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
   }
 
   /// Downloads every tab as one Excel workbook, or as what was picked last
-  /// (#2696, #5875).
+  /// (#2696, #5875): a CSV holds the tab on screen (#6095).
   ///
-  /// The Quark builds the workbook from the file, so a dirty sheet is saved
+  /// The Quark builds the copy from the file, so a dirty sheet is saved
   /// first.
   Future<void> _download() async {
     if (_exporting) return;
@@ -281,6 +281,11 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
         path: widget.filePath,
         serial: serialOrNull(widget.deviceSerial),
         beforeSaving: _storeEdits,
+        openTab: () => (
+          index: _selected,
+          name: _tabs[_selected].name,
+          count: _tabs.length,
+        ),
       );
     } finally {
       _exporting = false;

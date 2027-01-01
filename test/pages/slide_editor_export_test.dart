@@ -251,6 +251,7 @@ void main() {
             required fileName,
             CopyFormat? format,
             document,
+            tab,
             onPdfChecked,
           }) async {
             saves.add('$fileName (${format?.name})');

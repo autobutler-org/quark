@@ -15,6 +15,7 @@ void main() {
     ]);
     expect(CopyFormat.forDownload('Budget.qsheet'), [
       CopyFormat.excel,
+      CopyFormat.csv,
       CopyFormat.quark,
     ]);
     expect(CopyFormat.forDownload('Talk.qslide'), [
@@ -43,6 +44,7 @@ void main() {
 
   test('only the formats a recent Quark writes need one', () {
     expect(CopyFormat.values.where((format) => format.needsRecentQuark), [
+      CopyFormat.csv,
       CopyFormat.markdown,
       CopyFormat.html,
     ]);

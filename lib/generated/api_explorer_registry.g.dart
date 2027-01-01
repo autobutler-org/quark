@@ -12869,6 +12869,58 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v1/files/export/csv',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Download one tab of a Quark spreadsheet as CSV',
+    description: 'Streams one tab of a .qsheet back as a UTF-8 .csv attachment, with a byte-order mark so Excel reads it as UTF-8 (#6095). Each cell is written as it shows: text as typed, and a formula as the result the editor saved beside it, or its error code, never the formula; a formula with no saved result is left empty. Formatting and the other tabs are left out, and empty rows and columns past the last that shows anything are trimmed. Only reads: nothing is written beside the sheet. Needs read access on the .qsheet.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .qsheet file to export',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+      ApiParameter(
+        name: 'tab',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Position of the tab to export, 0 for the first (the default). A tab the sheet does not have is 404',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'The tab',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.saveCopy'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v1/files/export/docx',
     inSwagger: true,
     tags: ['files'],

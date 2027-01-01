@@ -50,9 +50,13 @@ void main() {
           required fileName,
           CopyFormat? format,
           document,
+          tab,
           onPdfChecked,
         }) async {
-          saves.add('${serial ?? ''}:$path > $fileName (${format?.name})');
+          saves.add(
+            '${serial ?? ''}:$path > $fileName (${format?.name})'
+            '${tab == null ? '' : ' tab $tab'}',
+          );
           if (format == CopyFormat.pdf) onPdfChecked?.call(pdfShowsAll);
           if (failure case final failure?) throw failure;
           return canceled ? null : (savedAt: '/me', locationKept: false);
@@ -389,6 +393,205 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('copy_format_quark')));
       await tester.pumpAndSettle();
       expect(saves, ['usb1:a/Talk.qslide > Talk.qslide (quark)']);
+    });
+  });
+
+  group('CSV (#6095)', () {
+    test('a spreadsheet downloads as CSV after Excel, and sends as before', () {
+      expect(CopyFormat.forDownload('Budget.qsheet'), [
+        CopyFormat.excel,
+        CopyFormat.csv,
+        CopyFormat.quark,
+      ]);
+      expect(CopyFormat.forSending('Budget.qsheet'), [
+        CopyFormat.excel,
+        CopyFormat.quark,
+      ]);
+      expect(CopyFormat.csv.nameFor('Budget.qsheet'), 'Budget.csv');
+      expect(CopyFormat.csv.savedMessage, 'Saved as CSV');
+    });
+
+    testWidgets('saves the open tab and names it when there are others', (
+      tester,
+    ) async {
+      await AppSettings.instance.setDownloadFormat(
+        'Budget.qsheet',
+        CopyFormat.csv,
+      );
+      await pump(
+        tester,
+        (c) => downloadCopy(
+          c,
+          path: 'a/Budget.qsheet',
+          serial: null,
+          openTab: () => (index: 1, name: 'Notes', count: 3),
+        ),
+      );
+      await go(tester);
+      expect(saves, [':a/Budget.qsheet > Budget.csv (csv) tab 1']);
+      expect(find.text('Saved the Notes tab as CSV'), findsOneWidget);
+      expect(find.text('Change'), findsOneWidget);
+    });
+
+    testWidgets('a workbook of one tab just says CSV', (tester) async {
+      await AppSettings.instance.setDownloadFormat(
+        'Budget.qsheet',
+        CopyFormat.csv,
+      );
+      await pump(
+        tester,
+        (c) => downloadCopy(
+          c,
+          path: 'a/Budget.qsheet',
+          serial: null,
+          openTab: () => (index: 0, name: 'Sheet 1', count: 1),
+        ),
+      );
+      await go(tester);
+      expect(saves, [':a/Budget.qsheet > Budget.csv (csv) tab 0']);
+      expect(find.text('Saved as CSV'), findsOneWidget);
+    });
+
+    testWidgets('Change to CSV asks the editor for the tab it shows', (
+      tester,
+    ) async {
+      var selected = 0;
+      await pump(
+        tester,
+        (c) => downloadCopy(
+          c,
+          path: 'a/Budget.qsheet',
+          serial: null,
+          openTab: () => (index: selected, name: 'Tab $selected', count: 2),
+        ),
+      );
+      await go(tester);
+      expect(saves.single, ':a/Budget.qsheet > Budget.xlsx (excel)');
+
+      selected = 1;
+      await change(tester, CopyFormat.csv);
+      expect(saves.last, ':a/Budget.qsheet > Budget.csv (csv) tab 1');
+      expect(find.text('Saved the Tab 1 tab as CSV'), findsOneWidget);
+      expect(
+        AppSettings.instance.downloadFormatFor('Other.qsheet'),
+        CopyFormat.csv,
+      );
+    });
+
+    testWidgets('from Files, with no tab open, the Quark picks the first', (
+      tester,
+    ) async {
+      await AppSettings.instance.setDownloadFormat(
+        'Budget.qsheet',
+        CopyFormat.csv,
+      );
+      await pump(
+        tester,
+        (c) => downloadCopy(c, path: 'a/Budget.qsheet', serial: 'usb1'),
+      );
+      await go(tester);
+      expect(saves, ['usb1:a/Budget.qsheet > Budget.csv (csv)']);
+      expect(find.text('Saved as CSV'), findsOneWidget);
+    });
+  });
+
+  group('CSV from the Quark (#6095)', () {
+    useFakeQuark();
+
+    /// What the Quark sends: a byte-order mark, then the tab.
+    final csv = [0xEF, 0xBB, 0xBF, ...utf8.encode('Rent,1200\r\n')];
+
+    late Directory saveDir;
+    late FakeFilePickerPlatform picker;
+    late FilePickerPlatform previousPicker;
+    late List<Uri> exports;
+    late bool quarkHasCsv;
+
+    setUp(() async {
+      saveDir = Directory.systemTemp.createTempSync('copy_download_csv');
+      previousPicker = FilePickerPlatform.instance;
+      picker = FakeFilePickerPlatform(saveDir);
+      FilePickerPlatform.instance = picker;
+      saveDownloadedCopy = FilesService.saveCopy;
+      await useTestAppSettings(
+        hosts: [HostEntry(name: 'Test', hostAddress: 'http://localhost:8080')],
+        sessionToken: 'a-token',
+        mockStorage: false,
+      );
+      addTearDown(() => AppSettings.instance.setSessionToken(null));
+      await AppSettings.instance.setDownloadFormat(
+        'Budget.qsheet',
+        CopyFormat.csv,
+      );
+      exports = [];
+      quarkHasCsv = true;
+      answerWith((request) {
+        if (request.url.path.endsWith('/files/export/csv')) {
+          exports.add(request.url);
+          if (!quarkHasCsv) return http.Response('404 page not found', 404);
+          return http.Response.bytes(csv, 200);
+        }
+        return http.Response('', 404);
+      });
+    });
+
+    tearDown(() {
+      FilePickerPlatform.instance = previousPicker;
+      if (saveDir.existsSync()) saveDir.deleteSync(recursive: true);
+    });
+
+    Future<void> download(WidgetTester tester) async {
+      late Future<void> pending;
+      await pump(tester, (c) {
+        pending = downloadCopy(
+          c,
+          path: 'a/Budget.qsheet',
+          serial: 'usb1',
+          openTab: () => (index: 2, name: 'Rent', count: 3),
+        );
+        return pending;
+      });
+      await tester.runAsync(() async {
+        await tester.tap(find.text('go'));
+        await pending;
+      });
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('asks for the open tab by its position', (tester) async {
+      await download(tester);
+      final (name, bytes) = (await tester.runAsync(
+        () => picker.saved().timeout(const Duration(seconds: 5)),
+      ))!;
+
+      final url = exports.single;
+      expect(url.queryParameters['filePath'], 'a/Budget.qsheet');
+      expect(url.queryParameters['serial'], 'usb1');
+      expect(url.queryParameters['tab'], '2');
+      expect(name, 'Budget.csv');
+      // The file keeps the byte-order mark that tells Excel it is UTF-8.
+      expect(bytes, csv);
+      expect(find.text('Saved the Rent tab as CSV'), findsOneWidget);
+    });
+
+    testWidgets('a Quark without CSV says so and offers another format', (
+      tester,
+    ) async {
+      quarkHasCsv = false;
+      await download(tester);
+
+      expect(exports, hasLength(1));
+      expect(
+        find.text(
+          Errors.saveCopy(
+            const ApiException(404, ''),
+            format: CopyFormat.csv.label,
+            newFormat: true,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Change'), findsOneWidget);
     });
   });
 

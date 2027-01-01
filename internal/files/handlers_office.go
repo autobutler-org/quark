@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"log/slog"
 	"path"
+	"strconv"
 )
 
 func (r *router) convertDocument(c *gin.Context) *serverutil.Response {
@@ -118,21 +119,9 @@ func (r *router) convertXlsx(c *gin.Context) *serverutil.Response {
 const xlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 func (r *router) exportXlsx(c *gin.Context) *serverutil.Response {
-	filePath := c.Query("filePath")
-	if filePath == "" {
-		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
-	}
-	if resp := requireExportApp(c, r.deps.Database, filePath, storageutil.FileTypeQsheet, authutil.AppSheets); resp != nil {
-		return resp
-	}
-	serial := c.Query("serial")
-
-	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	filePath, serial, resp := r.sheetExportSource(c)
 	if resp != nil {
 		return resp
-	}
-	if !access.Check(serial, filePath, accessutil.Read).Readable {
-		return serverutil.NotFound(apiutil.ErrFileNotFound)
 	}
 	return writeExport(c, filePath, xlsxContentType, XlsxExportName(filePath), "export: xlsx export stopped partway", func() error {
 		_, err := ExportQsheetToXlsx(ExportXlsxParams{
@@ -144,6 +133,54 @@ func (r *router) exportXlsx(c *gin.Context) *serverutil.Response {
 		})
 		return err
 	})
+}
+
+func (r *router) exportCSV(c *gin.Context) *serverutil.Response {
+	tab := 0
+	if raw := c.Query("tab"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return serverutil.BadRequest(errors.New("tab must be a tab's position, 0 for the first"))
+		}
+		tab = n
+	}
+	filePath, serial, resp := r.sheetExportSource(c)
+	if resp != nil {
+		return resp
+	}
+	return writeExport(c, filePath, "text/csv; charset=utf-8", DocumentExportName(filePath, ".csv"), "export: csv export stopped partway", func() error {
+		return ExportQsheetToCSV(ExportCSVParams{
+			Ctx:      c.Request.Context(),
+			Registry: r.deps.VFSRegistry,
+			FilePath: filePath,
+			Serial:   serial,
+			Tab:      tab,
+			Out:      c.Writer,
+		})
+	})
+}
+
+// sheetExportSource checks a request to export a .qsheet: the filePath it
+// names, the Sheets grant for one, and read access on it. It returns the path
+// and serial, or the response that refuses the request.
+func (r *router) sheetExportSource(c *gin.Context) (filePath, serial string, resp *serverutil.Response) {
+	filePath = c.Query("filePath")
+	if filePath == "" {
+		return "", "", serverutil.BadRequest(errors.New("filePath query parameter is required"))
+	}
+	if resp := requireExportApp(c, r.deps.Database, filePath, storageutil.FileTypeQsheet, authutil.AppSheets); resp != nil {
+		return "", "", resp
+	}
+	serial = c.Query("serial")
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return "", "", resp
+	}
+	if !access.Check(serial, filePath, accessutil.Read).Readable {
+		return "", "", serverutil.NotFound(apiutil.ErrFileNotFound)
+	}
+	return filePath, serial, nil
 }
 
 // docxContentType is the media type of a .docx document.

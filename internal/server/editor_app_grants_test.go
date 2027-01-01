@@ -352,6 +352,8 @@ func TestEditorAppGrants_Docs(t *testing.T) {
 		{http.MethodGet, "/api/v1/files/download?filePath=shared/manual.pdf"},
 		{http.MethodGet, "/api/v1/files/export/xlsx?filePath=shared/budget.qsheet"},
 		{http.MethodGet, "/api/v1/files/export/xlsx?filePath=shared/plan.qdoc"},
+		{http.MethodGet, "/api/v1/files/export/csv?filePath=shared/budget.qsheet"},
+		{http.MethodGet, "/api/v1/files/export/csv?filePath=shared/plan.qdoc"},
 		{http.MethodGet, "/api/v1/files/export/pptx?filePath=shared/deck.qslide"},
 		{http.MethodDelete, "/api/v1/files?rootDir=shared&filePaths=budget.qsheet"},
 		{http.MethodGet, "/api/v1/versions?path=shared/budget.qsheet"},
@@ -382,6 +384,7 @@ func TestEditorAppGrants_Sheets(t *testing.T) {
 		assertAppRefused(t, "sheets refused "+target, h.doJSON(http.MethodGet, target, sheetsUser.token, nil))
 	}
 	assertStatus200(t, "export qsheet xlsx", h.doJSON(http.MethodGet, "/api/v1/files/export/xlsx?filePath=shared/budget.qsheet", sheetsUser.token, nil))
+	assertStatus200(t, "export qsheet csv", h.doJSON(http.MethodGet, "/api/v1/files/export/csv?filePath=shared/budget.qsheet", sheetsUser.token, nil))
 
 	assertStatus200(t, "upload temp qsheet", h.doMultipart(http.MethodPost, "/api/v1/files/upload/shared", sheetsUser.token, "files", "temp.qsheet", []byte("{}")))
 	assertStatus200(t, "rename qsheet", h.doJSON(http.MethodPut, "/api/v1/files", sheetsUser.token, map[string]any{
@@ -399,6 +402,7 @@ func TestEditorAppGrants_Sheets(t *testing.T) {
 		{http.MethodGet, "/api/v1/files/download?filePath=shared/plan.qdoc"},
 		{http.MethodGet, "/api/v1/files/download?filePath=shared/sheet.xlsx"},
 		{http.MethodGet, "/api/v1/files/export/xlsx?filePath=shared/plan.qdoc"},
+		{http.MethodGet, "/api/v1/files/export/csv?filePath=shared/plan.qdoc"},
 		{http.MethodGet, "/api/v1/files/export/pptx?filePath=shared/deck.qslide"},
 		{http.MethodGet, "/api/v1/versions?path=shared/plan.qdoc"},
 	} {
@@ -522,6 +526,7 @@ func TestEditorAppGrants_BooksAndFilesFallback(t *testing.T) {
 	}
 	assertStatus200(t, "files-only list versions qdoc", h.doJSON(http.MethodGet, "/api/v1/versions?path=shared/plan.qdoc", filesOnly.token, nil))
 	assertStatus200(t, "files-only export xlsx", h.doJSON(http.MethodGet, "/api/v1/files/export/xlsx?filePath=shared/budget.qsheet", filesOnly.token, nil))
+	assertStatus200(t, "files-only export csv", h.doJSON(http.MethodGet, "/api/v1/files/export/csv?filePath=shared/budget.qsheet", filesOnly.token, nil))
 	assertStatus200(t, "files-only export pptx", h.doJSON(http.MethodGet, "/api/v1/files/export/pptx?filePath=shared/deck.qslide", filesOnly.token, nil))
 	assertAppRefused(t, "files-only GET /books", h.doJSON(http.MethodGet, "/api/v1/books", filesOnly.token, nil))
 	assertAppRefused(t, "files-only GET /books/manifest", h.doJSON(http.MethodGet, "/api/v1/books/manifest?path=shared/novel.epub", filesOnly.token, nil))

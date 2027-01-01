@@ -147,10 +147,36 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 
 - The sheet is saved first, then a workbook named after it (`Budget.qsheet` saves as `Budget.xlsx`), with no question
   about the format. If the save fails it says so and nothing is downloaded.
-- The message reads **Saved as Excel**. **Change** offers the Quark file too, and is remembered (JN-FB-008).
-- Step 3 lists Excel, checked, and the Quark file. The Quark file is saved as `Budget.qsheet`, and the entry reads
+- The message reads **Saved as Excel**. **Change** offers CSV (JN-SH-009) and the Quark file too, and is remembered
+  (JN-FB-008).
+- Step 3 lists Excel, checked, CSV and the Quark file. The Quark file is saved as `Budget.qsheet`, and the entry reads
   **Download as Quark file** from then on, in the control bar's tooltip too.
 - Each tab is a worksheet, with its values, bold, italic, colors, alignment, number formats, column widths and frozen
   panes.
 - The total shows its number, in a phone's preview too, and changing a cell it adds up updates it. A formula Excel has no
   counterpart for arrives as its result.
+
+---
+
+### JN-SH-009: Download a tab as CSV
+
+**Preconditions:** A spreadsheet with two tabs is open in the editor (JN-SH-002). The second tab, **Notes**, holds a
+total such as `=SUM(A1:A3)` and a cell with a comma in it.
+
+**Steps:**
+
+1. Open the **Notes** tab and tap **Download** (**More** › **Download** on a phone).
+2. Tap **Change** in the message and pick **CSV**.
+3. Open the file that was saved in Excel, Numbers, LibreOffice or a text editor.
+
+**Expected result:**
+
+- The sheet is saved first, then `Budget.qsheet` saves as `Budget.csv`. The message reads **Saved the Notes tab as
+  CSV**, still with **Change**. A workbook of one tab says **Saved as CSV**.
+- The file holds the **Notes** tab only, each cell as it shows: the total as its number, never the formula, and the
+  cell with a comma in one column. Accented letters and other scripts come through, in Excel too.
+- Formatting and the other tab are left out, and so are the empty rows and columns past the last one that shows
+  anything.
+- The next **Download** of any spreadsheet saves CSV without asking. From Files (JN-FB-008), where no tab is open, the
+  CSV holds the first tab.
+- A Quark too old to write CSV says the file could not be downloaded and still offers **Change**.

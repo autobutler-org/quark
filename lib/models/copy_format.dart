@@ -12,6 +12,10 @@ enum CopyFormat {
   /// A workbook, every tab a worksheet.
   excel('Excel', '.xlsx'),
 
+  /// One tab of a spreadsheet, each cell as it shows, for any app that reads
+  /// a table (#6095).
+  csv('CSV', '.csv'),
+
   /// A slideshow, its pictures embedded.
   powerPoint('PowerPoint', '.pptx'),
 
@@ -43,7 +47,7 @@ enum CopyFormat {
 
   /// Whether only a Quark from #6095 on writes this format, so an older one
   /// answers that it has no such export.
-  bool get needsRecentQuark => this == markdown || this == html;
+  bool get needsRecentQuark => this == markdown || this == html || this == csv;
 
   /// What the message says after a download in this format.
   String get savedMessage => switch (this) {
@@ -58,6 +62,7 @@ enum CopyFormat {
   static List<CopyFormat> forSending(String name) =>
       switch (fileKindForName(name)) {
         FileKind.qdoc => const [pdf, word, quark],
+        FileKind.qsheet => const [excel, quark],
         _ => forDownload(name),
       };
 
@@ -67,7 +72,7 @@ enum CopyFormat {
   static List<CopyFormat> forDownload(String name) =>
       switch (fileKindForName(name)) {
         FileKind.qdoc => const [word, pdf, text, markdown, html, quark],
-        FileKind.qsheet => const [excel, quark],
+        FileKind.qsheet => const [excel, csv, quark],
         FileKind.qslide => const [powerPoint, quark],
         _ => const [],
       };

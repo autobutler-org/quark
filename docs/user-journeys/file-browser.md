@@ -157,7 +157,8 @@ Covers browsing, uploading, downloading, and managing files via the file browser
 - A Quark document saves as Word, a spreadsheet as Excel and a presentation as PowerPoint, with no question first, since
   nothing but Quark opens the files it stores. The message reads **Saved as Word**, with **Change** beside it. Change
   offers the other formats (a document: Word, PDF, Plain text, Markdown, Web page, "Quark file, to open in another
-  Quark"), saves again in the one picked, and is remembered on this device for that kind of file.
+  Quark"; a spreadsheet: Excel, CSV, Quark file), saves again in the one picked, and is remembered on this device for
+  that kind of file. A spreadsheet's CSV holds its first tab (JN-SH-009).
 - **Other formats…** opens the same list before saving, with the remembered format checked. The one tapped is saved
   and remembered, so the menu's entry then reads, say, **Download as Plain text**. Closing the list saves nothing.
 - If one of those cannot be saved, the message says why and still offers **Change**.

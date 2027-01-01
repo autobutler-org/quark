@@ -129,6 +129,9 @@ void main() {
     /// What the export answers with.
     late http.Response Function() exportResponse;
 
+    /// Every CSV export asked for.
+    late List<Uri> csvRequests;
+
     /// Answers every request, including the uploads that build their own
     /// client.
     late http.Client client;
@@ -151,6 +154,7 @@ void main() {
       addTearDown(() => AppSettings.instance.setSessionToken(null));
 
       sentPaths = [];
+      csvRequests = [];
       exportResponse = () => http.Response.bytes([1, 2, 3], 200);
       final sheet = jsonEncode({
         'tabs': [
@@ -167,6 +171,10 @@ void main() {
       });
       client = MockClient((request) async {
         sentPaths.add('${request.method} ${request.url.path}');
+        if (request.url.path.endsWith('/export/csv')) {
+          csvRequests.add(request.url);
+          return http.Response.bytes(utf8.encode('a\r\n'), 200);
+        }
         if (request.url.path.endsWith('/export/xlsx')) {
           expect(
             request.url.queryParameters['filePath'],
@@ -304,6 +312,27 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    // #6095: a CSV holds one tab, the one on screen.
+    testWidgets('saves the open tab as CSV and names it', (tester) async {
+      await AppSettings.instance.setDownloadFormat(
+        'budget.qsheet',
+        CopyFormat.csv,
+      );
+      await pumpEditor(tester);
+      await tester.tap(find.byKey(const ValueKey('sheet_tab_1')));
+      await tester.pumpAndSettle();
+
+      final (name, _) = (await runExport(tester, picker.saved))!;
+
+      expect(name, 'budget.csv');
+      expect(csvRequests.single.queryParameters['tab'], '1');
+      expect(
+        csvRequests.single.queryParameters['filePath'],
+        'money/budget.qsheet',
+      );
+      expect(find.text('Saved the Budget tab as CSV'), findsOneWidget);
+    });
 
     testWidgets('saves unsaved edits before exporting', (tester) async {
       await pumpEditor(tester);
