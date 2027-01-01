@@ -353,11 +353,21 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   // matches this has been superseded by a later swipe and drops its result.
   late int _targetIndex;
 
-  // The desktop sidebar, remembered across visits.
-  bool _sidebarOpen = true;
-  bool _embeddedSidebarInitialized = false;
-  // The phone's details drawer, closed on every open until Info asks (#4235).
+  // Unified photo-info open state across compact (drawer) and wide (sidebar)
+  // viewports so folding or unfolding across 600pt keeps info open or closed
+  // (#6045). A phone still starts closed (#4235), and a wide standalone viewer
+  // remembers its preference across visits.
   bool _infoOpen = false;
+  bool _infoInitialized = false;
+  bool _openedOnDesktop = false;
+  bool _infoToggled = false;
+  // Keeps PhotoArea (and PageView's scroll position) mounted when switching
+  // between MobileBody and DesktopBody across 600pt (#6045).
+  final GlobalKey _photoAreaKey = GlobalKey();
+  // Keeps PhotoCaptionSection's draft text alive across 600pt for the same
+  // photo, while still resetting when stepping to another photo (#6045).
+  String? _captionTarget;
+  GlobalKey _captionKey = GlobalKey();
   // Whether a tap has hidden the phone's bars, until the next one (#5723).
   bool _barsHidden = false;
   // How far a swipe has pulled the photo down, for what fades with it.
@@ -543,9 +553,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final isEmbedded = EmbeddedFilePaneScope.maybeOf(context) != null;
-    if (isEmbedded && !_embeddedSidebarInitialized) {
-      _embeddedSidebarInitialized = true;
-      _sidebarOpen = false;
+    if (!_infoInitialized) {
+      _infoInitialized = true;
+      _openedOnDesktop = !isEmbedded && _isDesktop;
+      _infoOpen = _openedOnDesktop;
     }
     if (isEmbedded) {
       _route?.animation?.removeStatusListener(_onRouteAnimation);
@@ -597,10 +608,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     _prefs = prefs;
-    final isEmbedded = EmbeddedFilePaneScope.maybeOfUnwatched(context) != null;
-    final sidebarOpen = isEmbedded
-        ? false
-        : (prefs.getBool(_kSidebarOpenKey) ?? true);
     final sidebarWidth =
         prefs.getDouble(_kSidebarWidthKey) ?? DesktopBody.defaultSidebarWidth;
 
@@ -608,7 +615,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     // Quark photos; leave them at defaults here and let
     // _loadMetadataForCurrent apply the server values.
     setState(() {
-      _sidebarOpen = sidebarOpen;
+      if (_openedOnDesktop && !_infoToggled) {
+        _infoOpen = prefs.getBool(_kSidebarOpenKey) ?? true;
+      }
       _sidebarWidth = sidebarWidth;
     });
     _loadMetadata();
@@ -1268,7 +1277,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _live.setMuted(_liveVideoMuted);
   }
 
-  bool get _isDesktop => MediaQuery.sizeOf(context).width >= 600;
+  bool get _isDesktop =>
+      MediaQuery.sizeOf(context).width >= QuarkAppBar.compactBreakpoint;
 
   bool get _isCurrentHeic => heicImageExtensions.contains(
     fileExtension(_currentRelPath ?? _currentName),
@@ -1323,15 +1333,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   /// Shows or hides the photo's details: the sidebar on a desktop, the
   /// drawer on a phone.
-  void _toggleInfo() => _isDesktop
-      ? _setSidebarOpen(!_sidebarOpen)
-      : setState(() {
-          _infoOpen = !_infoOpen;
-          // The Info button closes the drawer, so it has to be there.
-          if (_infoOpen) _barsHidden = false;
-        });
+  void _toggleInfo() => _setInfoOpen(!_infoOpen);
 
-  void _closeInfo() => setState(() => _infoOpen = false);
+  void _closeInfo() => _setInfoOpen(false);
 
   /// A tap on the photo, on a phone: closes the info when it is open, and
   /// otherwise hides or shows the bars. With a screen reader on, the bars
@@ -1344,9 +1348,14 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
-  void _setSidebarOpen(bool open) {
-    setState(() => _sidebarOpen = open);
-    if (EmbeddedFilePaneScope.maybeOfUnwatched(context) == null) {
+  void _setInfoOpen(bool open) {
+    _infoToggled = true;
+    setState(() {
+      _infoOpen = open;
+      // The Info button closes the drawer, so it has to be there.
+      if (open) _barsHidden = false;
+    });
+    if (_isDesktop && EmbeddedFilePaneScope.maybeOfUnwatched(context) == null) {
       _prefs?.setBool(_kSidebarOpenKey, open);
     }
   }
@@ -1966,6 +1975,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     // The photo's caption (#4176): a field for an account that may change
     // the photo, the caption alone for one that may not, nothing for a photo
     // with neither.
+    final captionTarget = '${_currentSerial ?? ''}:$_currentRelPath';
+    if (_captionTarget != captionTarget) {
+      _captionTarget = captionTarget;
+      _captionKey = GlobalKey();
+    }
     final caption =
         metadata == null ||
             _tagTarget == null ||
@@ -1976,7 +1990,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
             )
         ? null
         : PhotoCaptionSection(
-            key: ValueKey('caption:${_currentSerial ?? ''}:$_currentRelPath'),
+            key: _captionKey,
             caption: metadata.caption,
             embeddedCaption: metadata.embeddedCaption,
             canEdit: metadata.canEditCaption,
@@ -2060,8 +2074,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     // Neither swipe nor pull while a drag means something else: panning a
     // zoomed photo, or looking around in a panorama.
     final swipes = embedded == null && !_zoomedIn && !lookingAround;
-    final infoOpen = isDesktop ? _sidebarOpen : _infoOpen;
     final photoArea = PhotoArea(
+      key: _photoAreaKey,
       currentPhoto: video != null
           ? VideoPageCard(
               name: video.name,
@@ -2134,7 +2148,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onToggleHdr: canShowHdr ? _toggleHdr : null,
       onTap: isDesktop ? null : _onPhotoTap,
       onDismissInfo: swipes && !isDesktop && _infoOpen ? _closeInfo : null,
-      onSwipeUp: swipes && !infoOpen ? _toggleInfo : null,
+      onSwipeUp: swipes && !_infoOpen ? _toggleInfo : null,
       onSwipeDown: swipes ? _close : null,
       pull: _pull,
       panoramaKind: projection == null
@@ -2163,10 +2177,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     );
     final desktopBody = DesktopBody(
       photoArea: clickablePhoto,
-      sidebarOpen: _sidebarOpen,
+      sidebarOpen: _infoOpen,
       sidebarWidth: _sidebarWidth,
       onSidebarWidthChanged: _setSidebarWidth,
-      onSidebarOpenChanged: _setSidebarOpen,
+      onSidebarOpenChanged: _setInfoOpen,
       name: _currentName,
       fileSize: fileSize,
       metadata: metadata,
@@ -2227,9 +2241,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   ),
                 QuarkBarIconButton(
                   key: const ValueKey('image_viewer_info'),
-                  icon: _sidebarOpen
-                      ? QuarkIcons.info
-                      : QuarkIcons.info_outline,
+                  icon: _infoOpen ? QuarkIcons.info : QuarkIcons.info_outline,
                   tooltip: 'Info (I)',
                   onPressed: _toggleInfo,
                 ),
@@ -2300,7 +2312,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   onPrevious: () => _goToPage(-1),
                   onNext: () => _goToPage(1),
                   isFavorite: _isFavorite,
-                  sidebarOpen: _sidebarOpen,
+                  sidebarOpen: _infoOpen,
                   relPath: _currentRelPath,
                   onClose: _close,
                   onToggleFavorite: _toggleFavorite,
