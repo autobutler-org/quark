@@ -15,12 +15,19 @@ typedef DocumentEditorKeyHandler =
 ///
 /// Every other size scales with it, so a phone's larger body text (#4228)
 /// keeps headings and code in the same proportion as on the page card.
-DefaultStyles _quillStyles(ColorScheme cs, double bodySize) {
+DefaultStyles _quillStyles(
+  ColorScheme cs,
+  double bodySize,
+  QuarkTokens tokens,
+) {
   final scale = bodySize / QuarkDocumentLayout.wideBodyFontSize;
   final fg = cs.onSurface;
   final muted = cs.onSurface.withValues(alpha: 0.5);
   final codeBg = cs.surfaceContainerHighest;
   final outline = cs.outline;
+  // Match QuarkDocumentView's bottom gap between blocks so a converted .docx
+  // does not collapse its paragraphs together in the editor (#6084).
+  final paragraphSpacing = VerticalSpacing(0, tokens.spacingMd);
 
   // `leadingDistribution` is spelled out so every block agrees on where the
   // extra 0.7 of line height goes. A list marker is a plain `Text`, which
@@ -40,8 +47,19 @@ DefaultStyles _quillStyles(ColorScheme cs, double bodySize) {
     paragraph: DefaultTextBlockStyle(
       base(),
       HorizontalSpacing.zero,
+      paragraphSpacing,
       VerticalSpacing.zero,
-      VerticalSpacing.zero,
+      null,
+    ),
+    // flutter_quill wraps aligned lines (including centered headings and
+    // aligned paragraphs) in an align block whose built-in style leaves both
+    // block and inter-line spacing at zero, so give it the same bottom gap as
+    // plain paragraphs (#6084).
+    align: DefaultTextBlockStyle(
+      base(),
+      HorizontalSpacing.zero,
+      paragraphSpacing,
+      paragraphSpacing,
       null,
     ),
     h1: DefaultTextBlockStyle(
@@ -395,6 +413,7 @@ class _DocumentPageFrameState extends State<DocumentPageFrame> {
               customStyles: _quillStyles(
                 pageCs,
                 QuarkDocumentLayout.bodyFontSizeOf(context),
+                QuarkTokens.of(context),
               ),
               // ignore: experimental_member_use
               customLeadingBlockBuilder: (node, config) =>

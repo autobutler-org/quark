@@ -132,3 +132,65 @@ func TestDeltaFlattensImagesAndTablesInsideCells(t *testing.T) {
 		t.Errorf("warnings = %q, want %q", result.Warnings, want)
 	}
 }
+
+func TestDeltaHeadingAlignment(t *testing.T) {
+	styles := `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:pPr><w:jc w:val="right"/></w:pPr></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>`
+	body := `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:jc w:val="center"/></w:pPr><w:r><w:t>Centered</w:t></w:r></w:p>` +
+		`<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Right</w:t></w:r></w:p>` +
+		`<w:p><w:pPr><w:pStyle w:val="Title"/><w:jc w:val="both"/></w:pPr><w:r><w:t>Justified</w:t></w:r></w:p>` +
+		`<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Default</w:t></w:r></w:p>`
+	doc, _ := readDelta(t, testDoc{styles: styles, body: body})
+	want := []map[string]any{
+		op("Centered", nil), op("\n", map[string]any{"header": 1.0, "align": "center"}),
+		op("Right", nil), op("\n", map[string]any{"header": 2.0, "align": "right"}),
+		op("Justified", nil), op("\n", map[string]any{"header": 1.0, "align": "justify"}),
+		op("Default", nil), op("\n", map[string]any{"header": 1.0}),
+	}
+	if !reflect.DeepEqual(doc.Ops, want) {
+		got, _ := json.Marshal(doc.Ops)
+		wantJSON, _ := json.Marshal(want)
+		t.Errorf("ops =\n%s\nwant\n%s", got, wantJSON)
+	}
+}
+
+func TestDeltaTableRowAlignment(t *testing.T) {
+	alignedPara := func(jc, text string) string {
+		if jc == "" {
+			return para(text)
+		}
+		return `<w:p><w:pPr><w:jc w:val="` + jc + `"/></w:pPr><w:r><w:t>` + text + `</w:t></w:r></w:p>`
+	}
+	body := `<w:tbl>` +
+		// Single centered cell.
+		`<w:tr><w:tc>` + alignedPara("center", "Section") + `</w:tc></w:tr>` +
+		// Multi-cell row sharing one alignment.
+		`<w:tr><w:tc>` + alignedPara("right", "A") + `</w:tc><w:tc>` + alignedPara("right", "B") + `</w:tc></w:tr>` +
+		// Centered cell next to an empty cell keeps center.
+		`<w:tr><w:tc>` + alignedPara("center", "Solo") + `</w:tc><w:tc><w:p/></w:tc></w:tr>` +
+		// Mixed alignments (center + default left) drop alignment.
+		`<w:tr><w:tc>` + alignedPara("center", "LeftMix") + `</w:tc><w:tc>` + alignedPara("", "Plain") + `</w:tc></w:tr>` +
+		// Mixed alignments (center + right) drop alignment.
+		`<w:tr><w:tc>` + alignedPara("center", "Mid") + `</w:tc><w:tc>` + alignedPara("right", "End") + `</w:tc></w:tr>` +
+		// Mixed alignments within one cell drop alignment.
+		`<w:tr><w:tc>` + alignedPara("center", "Top") + alignedPara("", "Bottom") + `</w:tc></w:tr>` +
+		// Nested centered table keeps center.
+		`<w:tr><w:tc><w:tbl><w:tr><w:tc>` + alignedPara("center", "Inner") + `</w:tc></w:tr></w:tbl></w:tc></w:tr>` +
+		`</w:tbl>`
+	doc, _ := readDelta(t, testDoc{body: body})
+	want := []map[string]any{
+		op("Section", nil), op("\n", map[string]any{"align": "center"}),
+		op("A", nil), op("\t", nil), op("B", nil), op("\n", map[string]any{"align": "right"}),
+		op("Solo", nil), op("\t", nil), op("\n", map[string]any{"align": "center"}),
+		op("LeftMix", nil), op("\t", nil), op("Plain", nil), op("\n", nil),
+		op("Mid", nil), op("\t", nil), op("End", nil), op("\n", nil),
+		op("Top", nil), op(" ", nil), op("Bottom", nil), op("\n", nil),
+		op("Inner", nil), op("\n", map[string]any{"align": "center"}),
+	}
+	if !reflect.DeepEqual(doc.Ops, want) {
+		got, _ := json.Marshal(doc.Ops)
+		wantJSON, _ := json.Marshal(want)
+		t.Errorf("ops =\n%s\nwant\n%s", got, wantJSON)
+	}
+}

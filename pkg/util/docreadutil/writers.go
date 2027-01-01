@@ -66,7 +66,7 @@ func (d *deltaWriter) begin(metaLine) error {
 func (d *deltaWriter) block(b Block) error {
 	switch b.Type {
 	case BlockHeading:
-		return d.line(b.Runs, &deltaAttrs{Header: min(max(b.Level, 1), 6)})
+		return d.line(b.Runs, &deltaAttrs{Header: min(max(b.Level, 1), 6), Align: b.Align})
 	case BlockParagraph:
 		return d.line(b.Runs, alignAttrs(b.Align))
 	case BlockListItem:
@@ -79,13 +79,14 @@ func (d *deltaWriter) block(b Block) error {
 		d.tables++
 		for _, row := range b.Rows {
 			var runs []Run
+			var align rowAlign
 			for i, cell := range row.Cells {
 				if i > 0 {
 					runs = append(runs, Run{Text: "\t"})
 				}
-				runs = d.cellRuns(runs, cell.Blocks)
+				runs = d.cellRuns(runs, cell.Blocks, &align)
 			}
-			if err := d.line(runs, nil); err != nil {
+			if err := d.line(runs, alignAttrs(align.value())); err != nil {
 				return err
 			}
 		}
@@ -95,9 +96,33 @@ func (d *deltaWriter) block(b Block) error {
 	return nil
 }
 
+// rowAlign tracks the shared alignment of a flattened table row's text blocks.
+// When every text block carries the same non-empty alignment, value returns
+// it; mixed or default alignments yield "".
+type rowAlign struct {
+	align string
+	seen  bool
+	mixed bool
+}
+
+func (a *rowAlign) add(align string) {
+	if !a.seen {
+		a.align, a.seen = align, true
+	} else if a.align != align {
+		a.mixed = true
+	}
+}
+
+func (a rowAlign) value() string {
+	if !a.seen || a.mixed {
+		return ""
+	}
+	return a.align
+}
+
 // cellRuns appends the text of a table cell's blocks, flattened onto one
 // line: blocks are separated by a space, and line breaks become spaces.
-func (d *deltaWriter) cellRuns(runs []Run, blocks []Block) []Run {
+func (d *deltaWriter) cellRuns(runs []Run, blocks []Block, align *rowAlign) []Run {
 	first := true
 	for _, b := range blocks {
 		switch b.Type {
@@ -108,7 +133,7 @@ func (d *deltaWriter) cellRuns(runs []Run, blocks []Block) []Run {
 			d.tables++
 			for _, row := range b.Rows {
 				for _, cell := range row.Cells {
-					runs = d.cellRuns(runs, cell.Blocks)
+					runs = d.cellRuns(runs, cell.Blocks, align)
 				}
 			}
 			continue
@@ -116,6 +141,7 @@ func (d *deltaWriter) cellRuns(runs []Run, blocks []Block) []Run {
 		if len(b.Runs) == 0 {
 			continue
 		}
+		align.add(b.Align)
 		if !first {
 			runs = append(runs, Run{Text: " "})
 		}
