@@ -1361,6 +1361,8 @@ class FilesService with AuthenticatedService {
   /// file as last saved, so a caller with unsaved edits saves them first.
   ///
   /// api: GET /api/v1/files/export/docx
+  /// api: GET /api/v1/files/export/html
+  /// api: GET /api/v1/files/export/md
   /// api: GET /api/v1/files/export/pptx
   /// api: GET /api/v1/files/export/txt
   /// api: GET /api/v1/files/export/xlsx

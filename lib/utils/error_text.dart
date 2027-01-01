@@ -1559,6 +1559,20 @@ abstract final class Errors {
     _ => message(error, 'start the export'),
   };
 
+  /// A download of a copy in [format] that failed. A format only a recent
+  /// Quark writes ([newFormat]) that comes back not found most likely met a
+  /// Quark too old to write it (#6095), and **Change** offers the others.
+  static String saveCopy(
+    Object? error, {
+    required String format,
+    bool newFormat = false,
+  }) => switch (error) {
+    ApiException(statusCode: 404) when newFormat =>
+      "Couldn't save as $format. This Quark may need an update, or tap "
+          'Change to pick another format.',
+    _ => message(error, 'download the file'),
+  };
+
   /// A photo export that ended with [failed] photos not copied and [copied]
   /// files copied (#3501). Never reads as success: a partial export says
   /// plainly that some photos are missing from it.

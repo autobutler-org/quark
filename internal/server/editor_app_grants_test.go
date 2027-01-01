@@ -321,6 +321,11 @@ func TestEditorAppGrants_Docs(t *testing.T) {
 		"filePath": "shared/plan.qdoc", "modifiedAt": "2026-01-02T03:04:05Z",
 	}))
 	assertVersionsRoundTrip(t, h, docsUser.token, "shared/plan.qdoc")
+	for _, ext := range []string{"docx", "txt", "md", "html"} {
+		assertStatus200(t, "export qdoc "+ext, h.doJSON(http.MethodGet, "/api/v1/files/export/"+ext+"?filePath=shared/plan.qdoc", docsUser.token, nil))
+		// Anything but a .qdoc needs Files, which this account does not hold.
+		assertAppRefused(t, "export qsheet as "+ext, h.doJSON(http.MethodGet, "/api/v1/files/export/"+ext+"?filePath=shared/budget.qsheet", docsUser.token, nil))
+	}
 
 	// Move & delete .qdoc are permitted, while changing extensions across types is refused.
 	assertStatus200(t, "upload temp qdoc", h.doMultipart(http.MethodPost, "/api/v1/files/upload/shared", docsUser.token, "files", "temp.qdoc", []byte("{}")))
@@ -372,7 +377,8 @@ func TestEditorAppGrants_Sheets(t *testing.T) {
 	assertByTypeContains(t, h.doJSON(http.MethodGet, "/api/v1/files/by-type?fileType=qsheet", sheetsUser.token, nil), "shared/budget.qsheet")
 	assertContentSearchPaths(t, h.doJSON(http.MethodGet, "/api/v1/files/search/content?q=unicorn", sheetsUser.token, nil), "shared/budget.qsheet")
 	assertVersionsRoundTrip(t, h, sheetsUser.token, "shared/budget.qsheet")
-	for _, target := range []string{"/api/v1/files/export/docx?filePath=shared/plan.qdoc", "/api/v1/files/export/txt?filePath=shared/plan.qdoc"} {
+	for _, ext := range []string{"docx", "txt", "md", "html"} {
+		target := "/api/v1/files/export/" + ext + "?filePath=shared/plan.qdoc"
 		assertAppRefused(t, "sheets refused "+target, h.doJSON(http.MethodGet, target, sheetsUser.token, nil))
 	}
 	assertStatus200(t, "export qsheet xlsx", h.doJSON(http.MethodGet, "/api/v1/files/export/xlsx?filePath=shared/budget.qsheet", sheetsUser.token, nil))

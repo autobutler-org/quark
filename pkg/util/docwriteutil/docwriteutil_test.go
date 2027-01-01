@@ -194,7 +194,9 @@ func TestWriteDocx_EveryPartIsXML(t *testing.T) {
 func TestExport_LeavesOutWhatItCannotHold(t *testing.T) {
 	t.Parallel()
 	src := `{"ops":[{"insert":"a"},{"insert":{"image":"x.png"}},{"insert":"b\n"}]}`
-	for name, write := range map[string]func(Params) (Result, error){"docx": WriteDocx, "text": WriteText} {
+	for name, write := range map[string]func(Params) (Result, error){
+		"docx": WriteDocx, "text": WriteText, "markdown": WriteMarkdown, "html": WriteHTML,
+	} {
 		var out bytes.Buffer
 		result, err := write(Params{Source: strings.NewReader(src), Out: &out})
 		if err != nil || result.LeftOut != 1 {

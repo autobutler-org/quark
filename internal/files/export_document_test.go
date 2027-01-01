@@ -36,6 +36,8 @@ func TestExportDocument_StreamsADownload(t *testing.T) {
 	for ext, contentType := range map[string]string{
 		"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 		"txt":  "text/plain; charset=utf-8",
+		"md":   "text/markdown; charset=utf-8",
+		"html": "text/html; charset=utf-8",
 	} {
 		w := h.get("/api/v1/files/export/" + ext + "?filePath=notes/Trip.qdoc")
 		if w.Code != http.StatusOK {
@@ -47,9 +49,16 @@ func TestExportDocument_StreamsADownload(t *testing.T) {
 		if got := w.Header().Get("Content-Disposition"); got != "attachment; filename=Trip."+ext {
 			t.Errorf("%s Content-Disposition = %q", ext, got)
 		}
-		if ext == "txt" {
+		switch ext {
+		case "txt", "md":
 			if got := w.Body.String(); got != "Hello\n" {
-				t.Errorf("text = %q", got)
+				t.Errorf("%s = %q", ext, got)
+			}
+			continue
+		case "html":
+			body := w.Body.String()
+			if !strings.Contains(body, "<title>Trip</title>") || !strings.Contains(body, "<p>Hello</p>") {
+				t.Errorf("page = %s", body)
 			}
 			continue
 		}
@@ -72,7 +81,7 @@ func TestExportDocument_RejectsBadRequests(t *testing.T) {
 	writeFixture(t, h.filesDir, "notes.txt")
 	writeFixture(t, h.filesDir, "Broken.qdoc")
 
-	for _, ext := range []string{"docx", "txt"} {
+	for _, ext := range []string{"docx", "txt", "md", "html"} {
 		route := "/api/v1/files/export/" + ext
 		bad := map[string]*httptest.ResponseRecorder{
 			ext + " no path":     h.get(route),
@@ -98,10 +107,12 @@ func TestExportDocument_NeedsOnlyReadAccess(t *testing.T) {
 	writeQdoc(t, h.filesDir, "other/Trip.qdoc")
 	h.grant(t, "shared", accessutil.Read)
 
-	if w := h.get("/api/v1/files/export/docx?filePath=shared/Trip.qdoc"); w.Code != http.StatusOK {
-		t.Fatalf("export in a read share = %d: %s", w.Code, w.Body.String())
+	for _, ext := range []string{"docx", "md", "html"} {
+		if w := h.get("/api/v1/files/export/" + ext + "?filePath=shared/Trip.qdoc"); w.Code != http.StatusOK {
+			t.Fatalf("%s export in a read share = %d: %s", ext, w.Code, w.Body.String())
+		}
+		expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
+			ext + " no share": h.get("/api/v1/files/export/" + ext + "?filePath=other/Trip.qdoc"),
+		})
 	}
-	expectCodes(t, http.StatusNotFound, map[string]*httptest.ResponseRecorder{
-		"no share": h.get("/api/v1/files/export/docx?filePath=other/Trip.qdoc"),
-	})
 }
