@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart' hide DataCell;
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/api_base_path.dart';
@@ -208,12 +209,15 @@ void main() {
     }) async {
       final phone = size.width < 600;
       final exportButton = ValueKey(
-        phone ? 'spreadsheet_editor_download' : 'data_sheet_download',
+        phone ? 'spreadsheet_editor_download' : 'data_sheet_download_default',
       );
       if (phone) {
         await tester.tap(find.byKey(const ValueKey('spreadsheet_editor_more')));
       } else {
-        await tester.ensureVisible(find.byKey(exportButton));
+        // The control bar's Download opens a menu naming the format (#6095).
+        const menu = ValueKey('data_sheet_download');
+        await tester.ensureVisible(find.byKey(menu));
+        await tester.tap(find.byKey(menu));
       }
       await tester.pumpAndSettle();
       final result = await tester.runAsync(() async {
@@ -221,7 +225,7 @@ void main() {
         await http.runWithClient(() async {
           await tester.tap(find.byKey(exportButton));
           // A menu entry acts after the next frame.
-          if (phone) await tester.pump();
+          await tester.pump();
         }, () => client);
         return until().timeout(const Duration(seconds: 5));
       });
@@ -251,6 +255,52 @@ void main() {
           'GET $apiBasePath/files/download',
           'GET $apiBasePath/files/export/xlsx',
         ]);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final (label, size) in const [
+      ('narrow', Size(360, 640)),
+      ('wide', Size(1280, 800)),
+    ]) {
+      testWidgets('Download names the format, with Other formats under it '
+          '(#6095, $label)', (tester) async {
+        await pumpEditor(tester, size: size);
+        final phone = size.width < 600;
+        Future<void> openMenu() async {
+          final menu = ValueKey(
+            phone ? 'spreadsheet_editor_more' : 'data_sheet_download',
+          );
+          await tester.ensureVisible(find.byKey(menu));
+          await tester.tap(find.byKey(menu));
+          await tester.pumpAndSettle();
+        }
+
+        await openMenu();
+        expect(find.text('Download as Excel'), findsOneWidget);
+        await tester.tap(
+          find.byKey(
+            ValueKey(
+              phone
+                  ? 'spreadsheet_editor_download_formats'
+                  : 'data_sheet_download_formats',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('copy_format_excel')), findsOneWidget);
+        // Closing the list saves nothing.
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+        expect(sentPaths.where((p) => p.contains('/export/')), isEmpty);
+
+        await AppSettings.instance.setDownloadFormat(
+          'budget.qsheet',
+          CopyFormat.quark,
+        );
+        await tester.pumpAndSettle();
+        await openMenu();
+        expect(find.text('Download as Quark file'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -644,7 +694,8 @@ void main() {
       await tester.tap(key('spreadsheet_editor_more'));
       await tester.pumpAndSettle();
       expect(find.text('Redo'), findsOneWidget);
-      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Download as Excel'), findsOneWidget);
+      expect(find.text('Other formats…'), findsOneWidget);
       await tester.tap(key('spreadsheet_editor_save'));
       await tester.pumpAndSettle();
 

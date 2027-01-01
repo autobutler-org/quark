@@ -49,6 +49,43 @@ void main() {
     expect(downloads, 1);
   });
 
+  testWidgets('with other formats, Download is a menu naming the format', (
+    tester,
+  ) async {
+    final controller = sheetOf([
+      ['a'],
+    ]);
+    addTearDown(controller.dispose);
+    final taps = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DataSheetControlBar(
+            controller: controller,
+            onDownload: () => taps.add('default'),
+            downloadLabel: 'Download as Excel',
+            onDownloadOtherFormats: () => taps.add('formats'),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byTooltip('Download as Excel'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(download));
+    await tester.tap(find.byKey(download));
+    await tester.pumpAndSettle();
+    expect(taps, isEmpty);
+    await tester.tap(find.text('Other formats…'));
+    await tester.pumpAndSettle();
+    expect(taps, ['formats']);
+
+    await tester.tap(find.byKey(download));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('data_sheet_download_default')));
+    await tester.pumpAndSettle();
+    expect(taps, ['formats', 'default']);
+  });
+
   testWidgets('a screen reader can name every button (#5741)', (tester) async {
     final controller = sheetOf([
       ['a', 'b'],

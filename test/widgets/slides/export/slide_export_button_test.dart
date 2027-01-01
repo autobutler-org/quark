@@ -40,7 +40,7 @@ void main() {
       var exports = 0;
       await pumpButton(tester, isExporting: false, onPressed: () => exports++);
 
-      expect(find.byTooltip(SlideExportButton.label), findsOneWidget);
+      expect(find.byTooltip('Download'), findsOneWidget);
       await tester.tap(find.byKey(key));
       expect(exports, 1);
       await tap.expectTapTargetGuidelines(tester);
@@ -64,4 +64,48 @@ void main() {
       isSemantics(isButton: true, isEnabled: false),
     );
   });
+
+  for (final (name, size) in [
+    ('narrow', tap.narrowViewport),
+    ('wide', tap.wideViewport),
+  ]) {
+    testWidgets('with other formats, opens a menu naming the format (#6095, '
+        '$name)', (tester) async {
+      tap.setViewport(tester, size);
+      final taps = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+          home: Scaffold(
+            body: Center(
+              child: SlideExportButton(
+                isExporting: false,
+                label: 'Download as PowerPoint',
+                onPressed: () => taps.add('default'),
+                onOtherFormats: () => taps.add('formats'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byTooltip('Download as PowerPoint'), findsOneWidget);
+      await tester.tap(find.byKey(key));
+      await tester.pumpAndSettle();
+      expect(taps, isEmpty);
+      expect(find.text('Download as PowerPoint'), findsOneWidget);
+      await tap.expectTapTargetGuidelines(tester);
+      await tester.tap(find.text('Other formats…'));
+      await tester.pumpAndSettle();
+      expect(taps, ['formats']);
+
+      await tester.tap(find.byKey(key));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('slide_editor_export_default')),
+      );
+      await tester.pumpAndSettle();
+      expect(taps, ['formats', 'default']);
+    });
+  }
 }

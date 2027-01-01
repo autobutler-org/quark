@@ -146,6 +146,8 @@ void main() {
               wordCount: ValueNotifier(0),
               onShare: () => shared++,
               onDownload: () {},
+              downloadLabel: 'Download as Word',
+              onOtherFormats: () {},
               onPrint: () {},
             ),
           ),

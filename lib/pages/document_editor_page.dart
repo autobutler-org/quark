@@ -592,6 +592,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
   }
 
+  /// **Other formats…** (#6095): [_downloadToDevice] in a format picked first.
+  Future<void> _downloadInOtherFormat() async {
+    if (await pickDownloadFormat(context, _drafts.path) == null) return;
+    await _downloadToDevice();
+  }
+
   /// Saves unsaved edits, for an action that reads the stored file. False when
   /// they could not be, which it reports unless [rethrowNonConflict] hands a
   /// non-conflict failure to [downloadCopy] so **Change** stays on offer
@@ -868,6 +874,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         wordCount: _wordCount,
         onShare: compact ? _share : null,
         onDownload: _downloadToDevice,
+        downloadLabel: downloadLabelFor(_drafts.path),
+        onOtherFormats: _downloadInOtherFormat,
         onPrint: _printDocument,
       ),
     );

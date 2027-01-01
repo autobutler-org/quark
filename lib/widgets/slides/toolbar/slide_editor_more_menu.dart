@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/copy_download.dart' show otherFormatsLabel;
 import 'package:quark/widgets/slides/chart/slide_chart_data_dialog.dart';
 import 'package:quark/widgets/slides/slide_save_status.dart';
 import 'package:quark/widgets/slides/slide_share_button.dart';
@@ -16,8 +17,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// save" after a failure, which saves now), "Speaker notes", the "Insert"
 /// and "Format" menus as submenus ([SlidePhoneInsertMenu],
 /// [SlidePhoneFormatMenu]), "Share", "Version history" (#4714), which opens
-/// the file's version history, and "Download", which saves the
-/// presentation as a PowerPoint file as the wide bar's export button does.
+/// the file's version history, "Download as …", which saves the
+/// presentation in the remembered format as the wide bar's export button
+/// does ([downloadLabel]), and "Other formats…" under it (#6095).
 ///
 /// A view-only presentation has no Redo, save row or Insert, and Format
 /// holds only what still works.
@@ -27,7 +29,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Key prefixes: `slide_editor_more` on the button; `slide_more_redo`,
 /// `slide_more_save`, `slide_more_notes`, `slide_more_share`,
-/// `slide_more_versions` and `slide_more_export` on its rows; the submenus'
+/// `slide_more_versions`, `slide_more_export` and `slide_more_export_formats`
+/// on its rows; the submenus'
 /// own.
 class SlideEditorMoreMenu extends StatelessWidget {
   /// The menu for [controller].
@@ -46,6 +49,8 @@ class SlideEditorMoreMenu extends StatelessWidget {
     required this.onOpenNotes,
     this.onShare,
     this.onOpenVersions,
+    this.downloadLabel = 'Download',
+    this.onOtherFormats,
     super.key,
   });
 
@@ -91,6 +96,13 @@ class SlideEditorMoreMenu extends StatelessWidget {
   /// Opens the version history; null leaves "Version history" out, as for a
   /// presentation on a USB drive, which keeps none.
   final VoidCallback? onOpenVersions;
+
+  /// What the Download row says, such as "Download as PowerPoint".
+  final String downloadLabel;
+
+  /// Lists every format the presentation downloads as, to save in another;
+  /// null leaves "Other formats…" out.
+  final VoidCallback? onOtherFormats;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -179,9 +191,16 @@ class SlideEditorMoreMenu extends StatelessWidget {
           row(
             'slide_more_export',
             QuarkIcons.download_outlined,
-            'Download',
+            downloadLabel,
             hasPresentation && !c.isExporting ? c.download : null,
           ),
+          if (onOtherFormats case final onOtherFormats?)
+            row(
+              'slide_more_export_formats',
+              QuarkIcons.more_horiz_rounded,
+              otherFormatsLabel,
+              hasPresentation && !c.isExporting ? onOtherFormats : null,
+            ),
         ],
       );
     },

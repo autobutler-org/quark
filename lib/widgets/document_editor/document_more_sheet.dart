@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/copy_download.dart' show otherFormatsLabel;
 import 'package:quark_icons/quark_icons.dart';
 
 /// What the document editor's More button opens.
 ///
-/// It always offers a download and printing. With [showDocumentDetails] — on
+/// It always offers a download, named for the format it saves in
+/// ([downloadLabel], such as "Download as Word"), **Other formats…** under it
+/// (#6095), and printing. With [showDocumentDetails] — on
 /// a phone, whose bar holds only Find and More (#4228) — it also carries what
 /// a wide screen keeps in the bar and the status strip: Save, the auto-save
 /// switch, the page brightness switch, the word count, the privacy note and
@@ -16,7 +19,8 @@ import 'package:quark_icons/quark_icons.dart';
 ///
 /// Keys: `document_more_save`, `document_more_autosave`,
 /// `document_more_dark_page`, `document_more_words`, `document_more_share`,
-/// `document_more_download` and `document_more_print`.
+/// `document_more_download`, `document_more_download_formats` and
+/// `document_more_print`.
 class DocumentMoreSheet extends StatelessWidget {
   /// Adds the rows a phone moved out of its bar and status strip.
   final bool showDocumentDetails;
@@ -36,6 +40,12 @@ class DocumentMoreSheet extends StatelessWidget {
   /// Saves the document to this device as a file other apps open (#5875).
   final VoidCallback onDownload;
 
+  /// What the Download row says: the format [onDownload] saves in.
+  final String downloadLabel;
+
+  /// Lists every format the document downloads as, to save in another.
+  final VoidCallback onOtherFormats;
+
   /// Opens the share sheet. Null leaves the row out: the bar has it.
   final VoidCallback? onShare;
 
@@ -51,6 +61,8 @@ class DocumentMoreSheet extends StatelessWidget {
     required this.onToggleDarkPage,
     required this.wordCount,
     required this.onDownload,
+    required this.downloadLabel,
+    required this.onOtherFormats,
     this.onShare,
     required this.onPrint,
     super.key,
@@ -131,8 +143,15 @@ class DocumentMoreSheet extends StatelessWidget {
           key: const ValueKey('document_more_download'),
           contentPadding: EdgeInsets.zero,
           leading: const Icon(QuarkIcons.download_outlined),
-          title: const Text('Download'),
+          title: Text(downloadLabel),
           onTap: () => closeThen(onDownload),
+        ),
+        ListTile(
+          key: const ValueKey('document_more_download_formats'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(QuarkIcons.more_horiz_rounded),
+          title: const Text(otherFormatsLabel),
+          onTap: () => closeThen(onOtherFormats),
         ),
         ListTile(
           key: const ValueKey('document_more_print'),

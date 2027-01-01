@@ -41,25 +41,13 @@ Future<void> downloadCopy(
   final name = path.split('/').last;
 
   Future<void> save(CopyFormat format) async {
-    late final SnackBarAction change;
-
     Future<void> pickAnother() async {
       if (!navigator.mounted) return;
-      final picked = await showQuarkSheet<CopyFormat>(
-        navigator.context,
-        title: 'Save as',
-        builder: (sheetContext) => CopyFormatChoices(
-          formats: CopyFormat.forDownload(name),
-          current: format,
-          onPicked: Navigator.of(sheetContext).pop,
-        ),
-      );
-      if (picked == null) return;
-      await AppSettings.instance.setDownloadFormat(name, picked);
-      await save(picked);
+      final picked = await pickDownloadFormat(navigator.context, path);
+      if (picked != null) await save(picked);
     }
 
-    change = SnackBarAction(label: 'Change', onPressed: pickAnother);
+    final change = SnackBarAction(label: 'Change', onPressed: pickAnother);
 
     String message;
     try {
@@ -95,6 +83,56 @@ Future<void> downloadCopy(
   final format = AppSettings.instance.downloadFormatFor(name);
   if (format != null) await save(format);
 }
+
+/// Lists every format the file at [path] downloads as, the remembered one
+/// checked, and remembers the one tapped for that kind of file on this device
+/// (#5875). Null when the list is closed, or the file downloads as it is.
+///
+/// **Change** uses it, and **Other formats…** runs it ahead of [downloadCopy]
+/// (#6095), before an editor shows itself busy saving.
+Future<CopyFormat?> pickDownloadFormat(
+  BuildContext context,
+  String path,
+) async {
+  final current = AppSettings.instance.downloadFormatFor(path);
+  if (current == null) return null;
+  final picked = await showQuarkSheet<CopyFormat>(
+    context,
+    title: 'Save as',
+    builder: (sheetContext) => CopyFormatChoices(
+      formats: CopyFormat.forDownload(path),
+      current: current,
+      onPicked: Navigator.of(sheetContext).pop,
+    ),
+  );
+  if (picked != null) {
+    await AppSettings.instance.setDownloadFormat(path, picked);
+  }
+  return picked;
+}
+
+/// **Other formats…** (#6095): [pickDownloadFormat], then [downloadCopy] in
+/// the format picked. Closing the list saves nothing.
+Future<void> downloadCopyInOtherFormat(
+  BuildContext context, {
+  required String path,
+  required String? serial,
+}) async {
+  if (await pickDownloadFormat(context, path) == null) return;
+  if (!context.mounted) return;
+  await downloadCopy(context, path: path, serial: serial);
+}
+
+/// What a Download row for the file [name] says (#6095): the format it saves
+/// in, such as "Download as Word", or plain "Download" for a file that
+/// downloads as it is.
+String downloadLabelFor(String name) {
+  final format = AppSettings.instance.downloadFormatFor(name);
+  return format == null ? 'Download' : 'Download as ${format.label}';
+}
+
+/// What the row under Download says, which opens every format (#6095).
+const otherFormatsLabel = 'Other formats…';
 
 /// What [downloadCopy] saves with. A test, which has no save dialog, swaps it.
 @visibleForTesting

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/error_text.dart';
@@ -192,11 +193,26 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
         // Change can still be tapped after the editor is gone.
         beforeSaving: () async => !mounted || await _controller.save(),
       );
+    AppSettings.instance.downloadFormatRevision.addListener(_relabelDownload);
     _controller.load();
+  }
+
+  /// **Other formats…** (#6095): the download in a format picked first.
+  Future<void> _downloadInOtherFormat() async {
+    if (await pickDownloadFormat(context, widget.filePath) == null) return;
+    await _controller.download();
+  }
+
+  /// Shows a newly picked format in the Download label (#6095).
+  void _relabelDownload() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    AppSettings.instance.downloadFormatRevision.removeListener(
+      _relabelDownload,
+    );
     _slidePane.dispose();
     _propertiesPane.dispose();
     _controller.onSaveFailed = null;
@@ -408,9 +424,13 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
             ),
           SlideExportButton(
             isExporting: _controller.isExporting,
+            label: downloadLabelFor(widget.filePath),
             onPressed: _controller.presentation == null
                 ? null
                 : _controller.download,
+            onOtherFormats: _controller.presentation == null
+                ? null
+                : _downloadInOtherFormat,
           ),
           SlideShareBarButton(
             onPressed: _controller.presentation == null ? null : _share,
@@ -527,6 +547,8 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
               onOpenVersions: _controller.hasVersionHistory
                   ? _openVersions
                   : null,
+              downloadLabel: downloadLabelFor(widget.filePath),
+              onOtherFormats: _downloadInOtherFormat,
             ),
           ],
           bottom: bottomBar,

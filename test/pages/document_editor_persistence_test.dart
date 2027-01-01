@@ -215,6 +215,31 @@ void main() {
         expect(find.text('Saved as Word'), findsOneWidget);
       });
 
+      testWidgets(
+        'Other formats saves the edits first, in the one picked, and the row '
+        'names it next time (#6095)',
+        (tester) async {
+          await pumpEditor(tester);
+          await edit(tester, 'oh ');
+          await tester.tap(find.byKey(const ValueKey('document_editor_more')));
+          await tester.pumpAndSettle();
+          expect(find.text('Download as Word'), findsOneWidget);
+          await tester.tap(
+            find.byKey(const ValueKey('document_more_download_formats')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('copy_format_text')));
+          await tester.pumpAndSettle();
+
+          expect(downloads, ['notes/a.qdoc > a.txt: ${_doc('oh hello')}']);
+          expect(find.text('Saved as plain text'), findsOneWidget);
+
+          await tester.tap(find.byKey(const ValueKey('document_editor_more')));
+          await tester.pumpAndSettle();
+          expect(find.text('Download as Plain text'), findsOneWidget);
+        },
+      );
+
       testWidgets('stops when the edits cannot be saved', (tester) async {
         await pumpEditor(tester);
         files['notes/a.qdoc'] = _doc('someone else');

@@ -417,7 +417,8 @@ void main() {
       );
       expect(find.text('2 words'), findsOneWidget);
       expect(find.text('Private'), findsOneWidget);
-      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Download as Word'), findsOneWidget);
+      expect(find.text('Other formats…'), findsOneWidget);
     });
 
     testWidgets('a wide screen keeps the page card and the full toolbar', (
@@ -436,7 +437,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('document_editor_more')));
       await tester.pumpAndSettle();
-      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Download as Word'), findsOneWidget);
+      expect(find.text('Other formats…'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('document_more_autosave')),
         findsNothing,
