@@ -81,6 +81,23 @@ void main() {
       );
     });
 
+    // #6046: between QuarkAppBar.compactBreakpoint (600) and
+    // QuarkBarChip.compactBreakpoint (760) — such as iPhone Duo at 669pt and
+    // 678pt — the wide bar carries refresh and app-wide trailing buttons, so
+    // chips drop their labels into tooltips while 800pt+ keeps them.
+    testWidgets('669–678pt drops the label into a tooltip, 800pt keeps it', (
+      tester,
+    ) async {
+      for (final duoSize in const [Size(669, 951), Size(678, 466)]) {
+        await pumpAt(tester, chip(onPressed: () {}), size: duoSize);
+        expect(find.text('Upload'), findsNothing, reason: '$duoSize');
+        expect(find.byTooltip('Upload'), findsOneWidget, reason: '$duoSize');
+      }
+
+      await pumpAt(tester, chip(onPressed: () {}), size: const Size(800, 600));
+      expect(find.text('Upload'), findsOneWidget);
+    });
+
     testWidgets('narrow: keeps its label when asked to', (tester) async {
       await pumpAt(
         tester,

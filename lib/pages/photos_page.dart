@@ -2043,6 +2043,11 @@ class PhotosPageState extends State<PhotosPage>
     // in because a phone shows the library picker and Grid size in the bar
     // instead of a sidebar above the grid (#4149).
     final compact = QuarkSplitView.isCollapsed(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    // Below QuarkBarChip.compactBreakpoint (669–678pt), the wide bar has the
+    // app-wide trailing controls and no room for the timeline zoom toggle or
+    // secondary actions that already fit in PhotosBarBottom's Tools menu.
+    final compactChips = QuarkBarChip.isCompact(context);
     // Narrower still, a phone's bar is compact: two actions, and Upload
     // moves to a + button in the corner (#4150).
     final phone = QuarkAppBar.isCompact(context);
@@ -2108,8 +2113,14 @@ class PhotosPageState extends State<PhotosPage>
             // tablet's top bar keeps room for the page name. Pages without
             // that row carry them in the top bar. The library has the row at
             // every width; a phone has it everywhere, since its title is the
-            // way to the albums (#4149).
-            final secondRow = (album == null && !_demo) || compact;
+            // way to the albums (#4149), and an album keeps it below
+            // PhotosBarBottom.collapseBreakpoint where the album's own bar
+            // actions leave no room for Upload and Search in the top row
+            // (#6046).
+            final narrowAlbumBar =
+                screenWidth < PhotosBarBottom.collapseBreakpoint;
+            final secondRow =
+                (!_demo && (album == null || narrowAlbumBar)) || compact;
             final upload = QuarkBarSplitChip(
               key: const ValueKey('photos_upload'),
               icon: QuarkIcons.upload_rounded,
@@ -2174,7 +2185,7 @@ class PhotosPageState extends State<PhotosPage>
             // it sits in the second row's tools. A selection plays from the
             // selection bar.
             final canSlideshow = photos.isNotEmpty;
-            final slideshow = canSlideshow && !phone
+            final slideshow = canSlideshow && !compactChips
                 ? QuarkBarIconButton(
                     key: const ValueKey('photos_slideshow'),
                     icon: QuarkIcons.play_arrow,
@@ -2186,7 +2197,7 @@ class PhotosPageState extends State<PhotosPage>
                 !_demo &&
                 CastController.instance.canCast &&
                 c.slideshowPhotos.any(CastController.canShow);
-            final cast = canCast && !phone
+            final cast = canCast && !compactChips
                 ? QuarkBarIconButton(
                     key: const ValueKey('photos_cast'),
                     icon: QuarkIcons.cast,
@@ -2204,10 +2215,17 @@ class PhotosPageState extends State<PhotosPage>
               onCustomOrder: c.canArrange && !_demo ? c.showCustomOrder : null,
             );
             // Years, Months and Days under a date sort (#4173): a pinch moves
-            // between them, and this is the way for a keyboard. A phone has
-            // the pinch, and no room in its bar.
+            // between them, and this is the way for a keyboard. Narrow bars —
+            // and album bars under PhotosBarBottom.collapseBreakpoint, where
+            // Share, Guest link, Select, and Add photos share the row — have
+            // the pinch and no room for three labeled segments (#6046).
+            final showZoom =
+                c.showsTimeline &&
+                !c.selectionMode &&
+                !compactChips &&
+                (album == null || !narrowAlbumBar);
             final level = c.zoomLevel;
-            final zoom = c.showsTimeline && !phone && !c.selectionMode
+            final zoom = showZoom
                 ? QuarkBarSegmentedToggle(
                     key: const ValueKey('photos_zoom'),
                     segments: const [
@@ -2248,7 +2266,7 @@ class PhotosPageState extends State<PhotosPage>
                     ?guestUploadButton,
                     ?albumSelect,
                     ?selectOrAdd,
-                    filterButton,
+                    if (!compactChips) filterButton,
                     sort,
                   ];
             final timeline = c.timeline;
@@ -2389,13 +2407,16 @@ class PhotosPageState extends State<PhotosPage>
                             _demo || !AppSettings.instance.hasApp(AppId.files)
                             ? null
                             : () => context.go(AppRoutes.trash),
-                        onSlideshow: !showingDeleted && phone && canSlideshow
+                        onSlideshow:
+                            !showingDeleted && compactChips && canSlideshow
                             ? _playSlideshow
                             : null,
-                        onCast: !showingDeleted && phone && canCast
+                        onCast: !showingDeleted && compactChips && canCast
                             ? _cast
                             : null,
-                        onFilter: !showingDeleted && phone ? _openFilter : null,
+                        onFilter: !showingDeleted && compactChips
+                            ? _openFilter
+                            : null,
                         filterActive: narrowed,
                         onLocations: _openLocations,
                         onPickLibrary: compact ? _openLibraryPicker : null,

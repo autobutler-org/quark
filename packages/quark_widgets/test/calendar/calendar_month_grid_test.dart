@@ -453,6 +453,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // #6046: at 678x466 landscape (and shorter once the app bar takes its share),
+  // a 6-week month exceeds denseColumnWidth (678 / 7 > 90) yet has under
+  // denseRowHeight per week row, so cells switch to dense dots instead of
+  // overflowing vertically.
+  testWidgets('a six-week month goes dense on a short landscape height', (
+    tester,
+  ) async {
+    const shortLandscape = Size(678, 350);
+    await pumpAt(
+      tester,
+      _grid(
+        month: DateTime(2026, 8),
+        events: [
+          CalendarEventItem(
+            eventId: 42,
+            title: 'Dentist appointment',
+            start: DateTime(2026, 8, 15, 10),
+            end: DateTime(2026, 8, 15, 11),
+          ),
+        ],
+      ),
+      size: shortLandscape,
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('calendar_dots_2026-08-15')),
+      findsOneWidget,
+    );
+    expect(find.text('Dentist appointment'), findsNothing);
+
+    await pumpAt(
+      tester,
+      _grid(month: DateTime(2026, 8), events: const [], onAddEvent: () {}),
+      size: shortLandscape,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('Nothing planned this month'), findsOneWidget);
+  });
+
   testBothViewports('every date can be pressed by a screen reader, and is a '
       '48dp target', (tester, size) async {
     final tapped = <DateTime>[];

@@ -263,13 +263,20 @@ class _MonthDayCellState extends State<MonthDayCell> {
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final room = constraints.maxHeight - headerHeight;
+                  final effectiveHeaderHeight = math.min(
+                    headerHeight,
+                    constraints.maxHeight,
+                  );
+                  final room = constraints.maxHeight - effectiveHeaderHeight;
                   if (dense) {
                     return ClipRect(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox(height: headerHeight, child: header),
+                          SizedBox(
+                            height: effectiveHeaderHeight,
+                            child: header,
+                          ),
                           if (count > 0 && room >= MonthDayDots.height)
                             MonthDayDots(
                               key: ValueKey('calendar_dots_$key'),
@@ -297,7 +304,7 @@ class _MonthDayCellState extends State<MonthDayCell> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(height: headerHeight, child: header),
+                        SizedBox(height: effectiveHeaderHeight, child: header),
                         for (final holiday in widget.holidays.take(
                           shownHolidays,
                         ))
@@ -320,7 +327,7 @@ class _MonthDayCellState extends State<MonthDayCell> {
                                   : () => onEventTap(item),
                             ),
                           ),
-                        if (shownTotal < totalItems)
+                        if (shownTotal < totalItems && room >= moreHeight)
                           SizedBox(
                             height: moreHeight,
                             // No tap of its own: the line does what tapping
