@@ -6,6 +6,7 @@ import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/models/app_notification.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/notifications/notification_copy.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -142,7 +143,23 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.text(NotificationType.accountActivity.settingDescription),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(const ValueKey('notification_toggle_household_activity')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(NotificationType.householdActivity.settingDescription),
+        findsOneWidget,
+      );
+      expect(
+        find.text(NotificationType.oneAdmin.settingDescription),
+        findsOneWidget,
+      );
+      expect(
+        find.text(NotificationType.feedNewEntries.settingDescription),
         findsOneWidget,
       );
       expect(isOn(tester, backupsToggle), isTrue);

@@ -29,7 +29,18 @@ void main() {
     );
 
     expect(find.text('Remove location from photos I download'), findsOneWidget);
+    expect(
+      find.text(
+        'Strips GPS location from downloaded JPEG, PNG, and WebP copies only. '
+        'Originals on Quark stay unchanged.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Also remove camera details'), findsOneWidget);
+    expect(
+      find.text('Strips camera and lens model and serial numbers.'),
+      findsOneWidget,
+    );
     expect(tester.widget<SettingsRow>(find.byKey(_location)).value, isTrue);
     expect(tester.widget<SettingsRow>(find.byKey(_camera)).value, isFalse);
 

@@ -189,6 +189,7 @@ class _NotificationPreferencesCardState
             SettingsRow.toggle(
               key: ValueKey('notification_toggle_${type.wire}'),
               title: Text(type.settingTitle),
+              subtitle: Text(type.settingDescription),
               value: controller.isEnabled(type),
               onChanged: controller.isSaving
                   ? null
@@ -252,6 +253,7 @@ class _NotificationPreferencesCardState
               SettingsRow.toggle(
                 key: ValueKey('notification_toggle_${type.wire}'),
                 title: Text(type.settingTitle),
+                subtitle: Text(type.settingDescription),
                 value: controller.isEnabled(type),
                 onChanged: controller.isSaving
                     ? null

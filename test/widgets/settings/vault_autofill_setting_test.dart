@@ -72,6 +72,13 @@ void main() {
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
         isFalse,
       );
+      expect(
+        find.text(
+          'Fill saved logins in other apps and browsers (turn on face or '
+          'fingerprint unlock in Vault first).',
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(toggleFinder);
       await tester.pumpAndSettle();
@@ -99,6 +106,13 @@ void main() {
       expect(
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
         isFalse,
+      );
+      expect(
+        find.text(
+          'Fill saved logins in other apps and browsers (turn on face or '
+          'fingerprint unlock in Vault first).',
+        ),
+        findsOneWidget,
       );
 
       // Simulate user choosing Quark in Android Settings and returning.

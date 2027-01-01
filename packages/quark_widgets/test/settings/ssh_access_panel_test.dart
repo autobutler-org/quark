@@ -56,7 +56,10 @@ void main() {
 
   testWidgets('says there are no keys', (tester) async {
     await pumpAt(tester, const SingleChildScrollView(child: SshAccessPanel()));
-    expect(find.textContaining('No keys yet'), findsOneWidget);
+    expect(
+      find.text('No keys yet. Add a public key (e.g. id_ed25519.pub).'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('renders the error the caller handed it', (tester) async {
