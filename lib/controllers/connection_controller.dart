@@ -578,6 +578,18 @@ class ConnectionController extends ChangeNotifier {
     await _endingRun;
   }
 
+  /// Clears background-run state left by [connectForRun] between tests.
+  @visibleForTesting
+  void resetForTest() {
+    if (_started) return;
+    _generation++;
+    _mode = null;
+    _remoteHost = null;
+    _remoteUrl = null;
+    _hasRunNode = false;
+    _endingRun = null;
+  }
+
   /// [connectForRun] with the app in memory: the check a return to the app
   /// makes, since its node may not have outlived the time it was suspended.
   Future<void> _checkForRun() {

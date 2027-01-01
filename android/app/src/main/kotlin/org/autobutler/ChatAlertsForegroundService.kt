@@ -64,6 +64,19 @@ object ChatAlertsForegroundBridge {
         }
     }
 
+    /**
+     * Registers the opt-in channel on [messenger] without marking the main UI
+     * alive or stopping [ChatAlertsForegroundService]'s own headless engine.
+     */
+    fun registerHeadless(messenger: BinaryMessenger, context: Context): MethodChannel {
+        val ctx = context.applicationContext
+        return MethodChannel(messenger, CHANNEL).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                handle(call, result, ctx)
+            }
+        }
+    }
+
     /** Attaches the channel on the app's own Flutter engine. */
     fun attachApp(messenger: BinaryMessenger, context: Context) {
         val ctx = context.applicationContext
@@ -71,9 +84,7 @@ object ChatAlertsForegroundBridge {
         appAlive = true
         // The main UI engine handles live chat alerts while open.
         stopHeadless()
-        MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
-            handle(call, result, ctx)
-        }
+        registerHeadless(messenger, ctx)
         if (isEnabled(ctx)) {
             startService(ctx)
         }
@@ -99,10 +110,7 @@ object ChatAlertsForegroundBridge {
         val messenger = engine.dartExecutor.binaryMessenger
         PhoneChannel.register(messenger, ctx)
         LocalAlertsChannel.registerHeadless(messenger, ctx)
-        val channel = MethodChannel(messenger, CHANNEL)
-        channel.setMethodCallHandler { call, result ->
-            handle(call, result, ctx)
-        }
+        val channel = registerHeadless(messenger, ctx)
         headless = engine
         headlessChannel = channel
         engine.dartExecutor.executeDartEntrypoint(

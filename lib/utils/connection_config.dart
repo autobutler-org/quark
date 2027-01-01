@@ -47,4 +47,12 @@ abstract final class ConnectionConfig {
   /// through a fresh one can time out while the two devices find each other,
   /// and the next run may be an hour away.
   static const int runRemoteProbeAttempts = 3;
+
+  /// How long a short background wake gives an in-flight request to wrap up
+  /// after the OS reclaims execution time.
+  static const Duration backgroundStopGrace = Duration(seconds: 2);
+
+  /// How long a background wake waits for its remote-access tunnel to close
+  /// before answering the OS. Kept within Android's 5 s worker stop grace.
+  static const Duration backgroundDisconnectTimeout = Duration(seconds: 4);
 }
