@@ -45,9 +45,12 @@ asc_read_bundle_id() {
 asc_b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
 asc_pad32() {
-    # Drop any DER sign-padding byte, then left-pad to exactly 64 hex characters.
-    local hex="${1: -64}"
-    printf '%064s' "${hex}" | tr ' ' '0'
+    # Left-pad to at least 64 hex characters, then keep the last 64, which also drops a
+    # DER sign-padding byte. Padding comes first: "${1: -64}" is empty for a shorter
+    # number, and a number that starts with a zero byte is shorter.
+    local hex
+    hex="$(printf '%064s' "$1" | tr ' ' '0')"
+    printf '%s' "${hex: -64}"
 }
 
 # Signs a token and stores it in ASC_JWT. It is good for 15 minutes; call this again for

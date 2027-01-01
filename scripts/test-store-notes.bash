@@ -191,6 +191,14 @@ export APP_STORE_CONNECT_KEY_ID="KEY1" APP_STORE_CONNECT_ISSUER_ID="issuer-1"
 APP_STORE_CONNECT_PRIVATE_KEY="$(<"${WORK_DIR}/key.p8")"
 export APP_STORE_CONNECT_PRIVATE_KEY
 
+# An ECDSA signature's r or s starts with a zero byte about once in 128, and openssl
+# then prints it short. A token built from a wrongly padded one is refused with a 401.
+pad32() { (source "${REPO_ROOT}/scripts/ios-asc-auth.bash"; asc_pad32 "$1"); }
+HEX62="$(printf 'ab%.0s' $(seq 31))"
+equal "pads a signature number that starts with a zero byte" "00${HEX62}" "$(pad32 "${HEX62}")"
+equal "keeps a full-length signature number" "cd${HEX62}" "$(pad32 "cd${HEX62}")"
+equal "drops the sign byte from a signature number" "cd${HEX62}" "$(pad32 "00cd${HEX62}")"
+
 # testflight WANT_EXIT WANT_TEXT WANT_REQUESTS LABEL ARGS...
 testflight() {
     local want_exit="$1" want_text="$2" want_requests="$3" label="$4" out code=0 requests
