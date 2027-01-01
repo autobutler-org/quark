@@ -17,12 +17,17 @@ import androidx.annotation.RequiresApi
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.autobutler.vault.VaultIntegrityPin
 import java.io.File
+import java.io.IOException
 import java.lang.ref.WeakReference
+import java.security.GeneralSecurityException
+import java.security.InvalidAlgorithmParameterException
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.util.Arrays
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -74,7 +79,7 @@ object VaultKeystoreChannel {
             when (call.method) {
                 "isAvailable", "hasKey" -> result.success(false)
                 "readFingerprint", "deleteKey", "deleteAllKeys", "autofillCacheDirectory",
-                "readHead", "deleteHead", "deleteAllHeads" -> result.success(null)
+                "deleteHead", "deleteAllHeads" -> result.success(null)
                 else -> result.error("unavailable", "activity unavailable", null)
             }
             return
@@ -130,7 +135,12 @@ object VaultKeystoreChannel {
             }
             "readHead" -> {
                 val accountKey = call.argument<String>("accountKey")
-                result.success(accountKey?.let { readHeadPin(activity, it) })
+                when (val outcome = readHeadPin(activity, accountKey)) {
+                    is HeadPinReadOutcome.Absent -> result.success(null)
+                    is HeadPinReadOutcome.Present -> result.success(outcome.bytes)
+                    is HeadPinReadOutcome.Corrupt -> result.error("corrupt", outcome.message, null)
+                    is HeadPinReadOutcome.StorageError -> result.error("storage_error", outcome.message, null)
+                }
             }
             "writeHead" -> {
                 val accountKey = call.argument<String>("accountKey")
@@ -138,16 +148,17 @@ object VaultKeystoreChannel {
                 if (accountKey == null ||
                     !VaultKeyFile.isValidAccountKey(accountKey) ||
                     head == null ||
-                    head.size != VaultIntegrityHeadFile.HEAD_BYTES
+                    head.size != VaultIntegrityHeadFile.HEAD_BYTES ||
+                    VaultIntegrityPin.decode(head) == null
                 ) {
-                    result.error("failed", "invalid head pin", null)
+                    result.error("corrupt", "invalid head pin", null)
                     return
                 }
                 try {
                     writeHeadPin(activity, accountKey, head)
                     result.success(null)
                 } catch (_: Exception) {
-                    result.error("failed", "could not store head pin", null)
+                    result.error("storage_error", "could not store head pin", null)
                 }
             }
             "deleteHead" -> {
@@ -557,19 +568,84 @@ object VaultKeystoreChannel {
         VaultIntegrityHeadFile.write(headDir(context), accountKey, cipher.iv, ciphertext)
     }
 
-    private fun readHeadPin(context: Context, accountKey: String): ByteArray? {
-        val record = VaultIntegrityHeadFile.read(headDir(context), accountKey) ?: return null
-        return try {
+    internal sealed class HeadPinReadOutcome {
+        data object Absent : HeadPinReadOutcome()
+        class Present(val bytes: ByteArray) : HeadPinReadOutcome()
+        class Corrupt(val message: String) : HeadPinReadOutcome()
+        class StorageError(val message: String) : HeadPinReadOutcome()
+    }
+
+    private fun readHeadPin(context: Context, accountKey: String?): HeadPinReadOutcome =
+        readHeadPin(headDir(context), accountKey) {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            val secretKey = keyStore.getKey(HEAD_KEY_ALIAS, null) as? SecretKey ?: return null
+            keyStore.getKey(HEAD_KEY_ALIAS, null) as? SecretKey
+        }
+
+    internal fun readHeadPin(
+        headDir: File,
+        accountKey: String?,
+        loadSecretKey: () -> SecretKey?,
+    ): HeadPinReadOutcome {
+        if (accountKey == null) {
+            return HeadPinReadOutcome.Corrupt("invalid account key")
+        }
+        val file = VaultIntegrityHeadFile.fileFor(headDir, accountKey)
+            ?: return HeadPinReadOutcome.Corrupt("invalid account key")
+        val exists = try {
+            file.exists()
+        } catch (_: SecurityException) {
+            return HeadPinReadOutcome.StorageError("could not inspect vault head pin")
+        }
+        if (!exists) {
+            return HeadPinReadOutcome.Absent
+        }
+        if (!file.isFile) {
+            return HeadPinReadOutcome.Corrupt("vault head pin path is not a file")
+        }
+        val rawBytes = try {
+            file.readBytes()
+        } catch (_: IOException) {
+            return HeadPinReadOutcome.StorageError("could not read vault head pin")
+        } catch (_: SecurityException) {
+            return HeadPinReadOutcome.StorageError("could not read vault head pin")
+        }
+        if (rawBytes.size != VaultIntegrityHeadFile.FILE_BYTES ||
+            rawBytes[0] != VaultIntegrityHeadFile.VERSION
+        ) {
+            return HeadPinReadOutcome.Corrupt("malformed vault head pin file")
+        }
+        val iv = rawBytes.copyOfRange(1, 1 + VaultIntegrityHeadFile.IV_BYTES)
+        val ciphertext = rawBytes.copyOfRange(
+            1 + VaultIntegrityHeadFile.IV_BYTES,
+            VaultIntegrityHeadFile.FILE_BYTES,
+        )
+        val secretKey = try {
+            loadSecretKey()
+        } catch (_: Exception) {
+            return HeadPinReadOutcome.StorageError("could not access Android Keystore")
+        } ?: return HeadPinReadOutcome.Corrupt("vault head keystore key missing")
+
+        return try {
             val cipher = Cipher.getInstance(TRANSFORMATION).apply {
-                init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, record.iv))
+                init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
                 updateAAD(VaultIntegrityHeadFile.aad(accountKey))
             }
-            val plaintext = cipher.doFinal(record.ciphertext)
-            if (plaintext.size == VaultIntegrityHeadFile.HEAD_BYTES) plaintext else null
+            val plaintext = cipher.doFinal(ciphertext)
+            if (VaultIntegrityPin.decode(plaintext) == null) {
+                HeadPinReadOutcome.Corrupt("malformed vault head pin payload")
+            } else {
+                HeadPinReadOutcome.Present(plaintext)
+            }
+        } catch (_: AEADBadTagException) {
+            HeadPinReadOutcome.Corrupt("vault head pin authentication failed")
+        } catch (_: InvalidKeyException) {
+            HeadPinReadOutcome.Corrupt("vault head keystore key invalid")
+        } catch (_: InvalidAlgorithmParameterException) {
+            HeadPinReadOutcome.Corrupt("vault head pin parameters invalid")
+        } catch (_: GeneralSecurityException) {
+            HeadPinReadOutcome.StorageError("vault head pin decrypt failed")
         } catch (_: Exception) {
-            null
+            HeadPinReadOutcome.StorageError("vault head pin read failed")
         }
     }
 

@@ -673,6 +673,27 @@ void main() {
         await autofillWithVault.refresh();
         await settle();
         expect(store.files, isEmpty);
+
+        // 5. Corrupt or unreadable local head pin -> wipes cache rather than TOFU!
+        server.manifest = latestManifest;
+        await autofillWithVault.refresh();
+        await settle();
+        expect(store.files, hasLength(1));
+
+        pinStore.corruptAccounts.add(currentAccountKey()!);
+        await autofillWithVault.refresh();
+        await settle();
+        expect(store.files, isEmpty);
+
+        pinStore.corruptAccounts.clear();
+        await autofillWithVault.refresh();
+        await settle();
+        expect(store.files, hasLength(1));
+
+        pinStore.failReads = true;
+        await autofillWithVault.refresh();
+        await settle();
+        expect(store.files, isEmpty);
       },
     );
   });

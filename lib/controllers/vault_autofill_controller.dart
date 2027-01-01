@@ -243,7 +243,7 @@ class VaultAutofillController extends ChangeNotifier {
       return;
     }
 
-    final pin = await _integrityPinStore.read(accountKey);
+    final pinResult = await _integrityPinStore.read(accountKey);
     if (generation != _generation || _disposed) return;
     final crypto = _crypto ??= await _loadCrypto();
     if (generation != _generation || _disposed) return;
@@ -253,7 +253,7 @@ class VaultAutofillController extends ChangeNotifier {
           crypto.sodium.crypto.genericHash(message: message, outLen: 32),
       expectedKeyFp: currentFingerprint,
       state: state,
-      pin: pin,
+      pinResult: pinResult,
     );
     final macOk =
         state.manifest == null ||

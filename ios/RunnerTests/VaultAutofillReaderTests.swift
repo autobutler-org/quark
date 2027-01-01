@@ -238,6 +238,76 @@ final class VaultAutofillReaderTests: XCTestCase {
       }
     }
   }
+
+  func testKeystoreChannelReadHeadPinDistinguishesAbsentCorruptAndStorageError() throws {
+    let vectors = try loadVectors()
+    let section = try XCTUnwrap(vectors["manifestAutofill"] as? [String: Any])
+    let pinObj = try XCTUnwrap(section["pinCounter5"] as? [String: Any])
+    let validPinData = try b64(pinObj["encodedPin"])
+    let accountKey = "acct_" + String(repeating: "a", count: 64)
+
+    // errSecItemNotFound in both shared group and ungrouped fallback -> .absent
+    let absent = VaultHeadPinKeychain.readHeadPin(
+      accountKey: accountKey,
+      sharedGroup: "TEAM123.org.autobutler.quark.shared",
+      copyMatching: { _, _ in errSecItemNotFound }
+    )
+    XCTAssertEqual(absent, .absent)
+
+    // Valid 65-byte pin in shared group -> .present
+    let present = VaultHeadPinKeychain.readHeadPin(
+      accountKey: accountKey,
+      sharedGroup: "TEAM123.org.autobutler.quark.shared",
+      copyMatching: { _, itemPtr in
+        itemPtr?.pointee = validPinData as CFData
+        return errSecSuccess
+      }
+    )
+    XCTAssertEqual(present, .present(validPinData))
+
+    // Wrong-length or malformed data on errSecSuccess -> .corrupt
+    let wrongLen = VaultHeadPinKeychain.readHeadPin(
+      accountKey: accountKey,
+      sharedGroup: nil,
+      copyMatching: { _, itemPtr in
+        itemPtr?.pointee = Data([1, 2, 3]) as CFData
+        return errSecSuccess
+      }
+    )
+    if case .corrupt = wrongLen {} else {
+      XCTFail("Expected .corrupt for wrong-length data, got \(wrongLen)")
+    }
+
+    // errSecDecode -> .corrupt
+    let decodeErr = VaultHeadPinKeychain.readHeadPin(
+      accountKey: accountKey,
+      sharedGroup: nil,
+      copyMatching: { _, _ in errSecDecode }
+    )
+    if case .corrupt = decodeErr {} else {
+      XCTFail("Expected .corrupt for errSecDecode, got \(decodeErr)")
+    }
+
+    // Non-errSecItemNotFound Keychain error -> .storageError
+    let lockedErr = VaultHeadPinKeychain.readHeadPin(
+      accountKey: accountKey,
+      sharedGroup: nil,
+      copyMatching: { _, _ in errSecInteractionNotAllowed }
+    )
+    XCTAssertEqual(lockedErr, .storageError(errSecInteractionNotAllowed))
+
+    // Legacy fallback error when shared group returns errSecItemNotFound -> .storageError
+    var calls = 0
+    let legacyStorageErr = VaultHeadPinKeychain.readHeadPin(
+      accountKey: accountKey,
+      sharedGroup: "TEAM123.org.autobutler.quark.shared",
+      copyMatching: { _, _ in
+        calls += 1
+        return calls == 1 ? errSecItemNotFound : errSecInteractionNotAllowed
+      }
+    )
+    XCTAssertEqual(legacyStorageErr, .storageError(errSecInteractionNotAllowed))
+  }
 }
 
 final class VaultAutofillSecurityTests: XCTestCase {

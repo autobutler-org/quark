@@ -209,6 +209,7 @@ class _VaultPageState extends State<VaultPage>
     final alert = _vault.integrityAlert;
     if (alert == null) return;
     final replaced = alert.kind == VaultIntegrityProblemKind.replaced;
+    final pinCorrupt = alert.kind == VaultIntegrityProblemKind.pinCorrupt;
     final confirmed = await confirmDestructive(
       context,
       title: replaced
@@ -216,7 +217,9 @@ class _VaultPageState extends State<VaultPage>
           : Errors.vaultIntegrityKeepVersionTitle,
       body: replaced
           ? Errors.vaultIntegrityUseVaultBody
-          : Errors.vaultIntegrityKeepVersionBody,
+          : (pinCorrupt
+                ? Errors.vaultIntegrityTrustCurrentBody
+                : Errors.vaultIntegrityKeepVersionBody),
       confirmLabel: replaced
           ? Errors.vaultIntegrityUseVaultAction
           : Errors.vaultIntegrityKeepVersionAction,

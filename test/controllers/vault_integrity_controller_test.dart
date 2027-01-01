@@ -312,9 +312,10 @@ void main() {
 
       final autofill = VaultAutofillController(
         fetchKey: server.fetchKey,
-        listItems: server.listItems,
+        fetchState: server.fetchState,
         account: () async => (host: 'https://quark.local', username: 'ada'),
         biometricKeystore: bioStore,
+        integrityPinStore: pinStore,
         cacheStore: cacheStore,
         now: () => clock,
         enabled: true,
@@ -443,4 +444,180 @@ void main() {
     expect(server.manifestCounter, counterBefore + 1);
     expect(pinStore.pins[accountKey]?.counter, server.manifestCounter);
   });
+
+  test(
+    'fails closed on corrupt head pin rather than falling back to first-sync TOFU',
+    () async {
+      final seed = makeController();
+      await seed.load();
+      await seed.setUp(_password);
+      await seed.save(bankEntry);
+      expect(server.manifestCounter, 1);
+
+      final corruptPins = FakeVaultIntegrityPinStore()
+        ..corruptAccounts.add(accountKey);
+      final device = makeController(pins: corruptPins);
+      await device.load();
+      await device.unlock(_password);
+
+      expect(device.status, VaultStatus.unlocked);
+      expect(device.integrityAlert, isNotNull);
+      expect(device.integrityAlert!.kind, VaultIntegrityProblemKind.pinCorrupt);
+      expect(device.writesPaused, isTrue);
+      // Corrupt pin must NOT be silently overwritten without user confirmation.
+      expect(corruptPins.writeCount, 0);
+      expect(corruptPins.pins[accountKey], isNull);
+      // Entries remain readable and exportable.
+      expect(device.entries.map((e) => e.data.name), ['Example Bank']);
+
+      await expectLater(
+        device.save(mailEntry),
+        throwsA(
+          isA<MessageException>().having(
+            (e) => e.message,
+            'message',
+            Errors.vaultWritesPaused,
+          ),
+        ),
+      );
+
+      // Explicit confirmation repairs the local pin and resumes writes.
+      await device.acceptIntegrityAlert();
+      expect(device.integrityAlert, isNull);
+      expect(device.writesPaused, isFalse);
+      expect(corruptPins.pins[accountKey]?.counter, 1);
+    },
+  );
+
+  test(
+    'refuses silent pre-manifest bootstrap when existing head pin is corrupt or unreadable',
+    () async {
+      final legacy = server.controller(
+        crypto,
+        useAtomicCommits: false,
+        integrityPinStore: FakeVaultIntegrityPinStore(),
+      );
+      addTearDown(legacy.dispose);
+      await legacy.load();
+      await legacy.setUp(_password);
+      await legacy.save(bankEntry);
+      expect(server.manifest, isNull);
+      expect(server.manifestCounter, 0);
+
+      final corruptPins = FakeVaultIntegrityPinStore()
+        ..corruptAccounts.add(accountKey);
+      final device = makeController(pins: corruptPins);
+      await device.load();
+      await device.unlock(_password);
+
+      expect(device.integrityAlert, isNotNull);
+      expect(device.integrityAlert!.kind, VaultIntegrityProblemKind.pinCorrupt);
+      expect(device.writesPaused, isTrue);
+      expect(server.manifest, isNull);
+      expect(server.manifestCounter, 0);
+      expect(corruptPins.writeCount, 0);
+    },
+  );
+
+  test(
+    'fails closed on head-pin storage read errors and never overwrites a higher pin',
+    () async {
+      final c = makeController();
+      await c.load();
+      await c.setUp(_password);
+      await c.save(bankEntry);
+      final backupManifest = Uint8List.fromList(server.manifest!);
+      final backupItems = Map<int, VaultCiphertext>.of(server.items);
+
+      await c.save(mailEntry);
+      expect(pinStore.pins[accountKey]?.counter, 2);
+
+      // Server rolls back to counter 1 while local keystore is temporarily unreadable.
+      server.items
+        ..clear()
+        ..addAll(backupItems);
+      server.manifest = backupManifest;
+      server.manifestCounter = 1;
+      pinStore.failReads = true;
+
+      c.lock();
+      await c.load();
+      await c.unlock(_password);
+
+      expect(c.integrityAlert, isNotNull);
+      expect(c.integrityAlert!.kind, VaultIntegrityProblemKind.pinStorageError);
+      expect(c.writesPaused, isTrue);
+      expect(pinStore.pins[accountKey]?.counter, 2);
+
+      // Calling acceptIntegrityAlert while storage still fails throws and keeps alert active.
+      await expectLater(
+        c.acceptIntegrityAlert(),
+        throwsA(isA<VaultIntegrityPinStorageException>()),
+      );
+      expect(c.writesPaused, isTrue);
+      expect(pinStore.pins[accountKey]?.counter, 2);
+
+      // Once storage recovers, refreshing reads counter 2 and catches the rollback!
+      pinStore.failReads = false;
+      await c.load();
+      expect(c.integrityAlert, isNotNull);
+      expect(c.integrityAlert!.kind, VaultIntegrityProblemKind.rollback);
+      expect(c.writesPaused, isTrue);
+      expect(pinStore.pins[accountKey]?.counter, 2);
+    },
+  );
+
+  test(
+    'surfaces pinStorageError when persisting a new head pin fails on unlock or mutation',
+    () async {
+      final phonePins = FakeVaultIntegrityPinStore();
+      final phone = makeController(pins: phonePins);
+      await phone.load();
+      await phone.setUp(_password);
+      await phone.save(bankEntry);
+      expect(server.manifestCounter, 1);
+
+      // First-sync device fails to persist its initial head pin.
+      final brokenPins = FakeVaultIntegrityPinStore()..failWrites = true;
+      final desktop = makeController(pins: brokenPins);
+      await desktop.load();
+      await desktop.unlock(_password);
+
+      expect(desktop.status, VaultStatus.unlocked);
+      expect(desktop.integrityAlert, isNotNull);
+      expect(
+        desktop.integrityAlert!.kind,
+        VaultIntegrityProblemKind.pinStorageError,
+      );
+      expect(desktop.writesPaused, isTrue);
+      expect(brokenPins.pins[accountKey], isNull);
+
+      // Once storage recovers, refresh persists the pin and resumes writes.
+      brokenPins.failWrites = false;
+      await desktop.load();
+      expect(desktop.integrityAlert, isNull);
+      expect(desktop.writesPaused, isFalse);
+      expect(brokenPins.pins[accountKey]?.counter, 1);
+
+      // Now simulate a write failure when persisting an updated pin after save().
+      brokenPins.failWrites = true;
+      await expectLater(
+        desktop.save(mailEntry),
+        throwsA(isA<VaultIntegrityPinStorageException>()),
+      );
+      expect(
+        Errors.vault(
+          const VaultIntegrityPinStorageException('write failed'),
+          'save the entry',
+        ),
+        Errors.vaultIntegrityPinStorageFailed,
+      );
+      expect(desktop.integrityAlert, isNotNull);
+      expect(
+        desktop.integrityAlert!.kind,
+        VaultIntegrityProblemKind.pinStorageError,
+      );
+      expect(desktop.writesPaused, isTrue);
+    },
+  );
 }

@@ -99,6 +99,24 @@ class VaultIntegritySection extends StatelessWidget {
               onSecondaryAction: onRefresh,
               isBusy: isBusy,
             ),
+            VaultIntegrityProblemKind.pinCorrupt => VaultIntegrityBanner(
+              headline: Errors.vaultIntegrityPinCorruptHeadline,
+              message: Errors.vaultIntegrityPinCorruptDetail,
+              severity: VaultIntegrityBannerSeverity.destructive,
+              primaryActionLabel: Errors.vaultIntegrityKeepVersionAction,
+              onPrimaryAction: onConfirmAlert,
+              secondaryActionLabel: 'Refresh',
+              onSecondaryAction: onRefresh,
+              isBusy: isBusy,
+            ),
+            VaultIntegrityProblemKind.pinStorageError => VaultIntegrityBanner(
+              headline: Errors.vaultIntegrityPinStorageHeadline,
+              message: Errors.vaultIntegrityPinStorageDetail,
+              severity: VaultIntegrityBannerSeverity.warning,
+              secondaryActionLabel: 'Refresh',
+              onSecondaryAction: onRefresh,
+              isBusy: isBusy,
+            ),
           };
 
     return Column(

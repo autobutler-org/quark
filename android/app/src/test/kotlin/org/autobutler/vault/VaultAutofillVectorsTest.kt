@@ -3,6 +3,7 @@ package org.autobutler.vault
 
 import org.autobutler.VaultIntegrityHeadFile
 import org.autobutler.VaultKeyFile
+import org.autobutler.VaultKeystoreChannel
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -507,6 +508,79 @@ class VaultAutofillVectorsTest {
                 headPinResult = VaultHeadPinReadResult.Present(pin6),
             )
             assertEquals(VaultReadResult.IntegrityFailed, rollbackResult)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `VaultKeystoreChannel readHeadPin distinguishes absent from corrupt and storageError`() {
+        val tempDir = Files.createTempDirectory("quark_channel_head_test").toFile()
+        try {
+            val manifestSection = vectors.fields.getValue("manifestAutofill") as VaultJsonValue.Obj
+            val headFixture = manifestSection.fields.getValue("androidHeadFile") as VaultJsonValue.Obj
+            val rawPin = b64(headFixture.optionalString("headPin")!!)
+            val accountKey = "acct_" + "a".repeat(64)
+            val otherAccountKey = "acct_" + "b".repeat(64)
+            val aesKey = SecretKeySpec(ByteArray(32) { (it * 5 + 3).toByte() }, "AES")
+            val headDir = File(tempDir, "vault-head")
+
+            // Absent file -> Absent.
+            assertEquals(
+                VaultKeystoreChannel.HeadPinReadOutcome.Absent,
+                VaultKeystoreChannel.readHeadPin(headDir, accountKey) { aesKey },
+            )
+
+            // Invalid account key -> Corrupt.
+            assertTrue(
+                VaultKeystoreChannel.readHeadPin(headDir, "../escape") { aesKey }
+                    is VaultKeystoreChannel.HeadPinReadOutcome.Corrupt,
+            )
+
+            // Seal and write valid 65-byte pin -> Present.
+            val sealCipher = Cipher.getInstance(VaultAutofillReader.AES_GCM_TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, aesKey)
+                updateAAD(VaultIntegrityHeadFile.aad(accountKey))
+            }
+            val headCt = sealCipher.doFinal(rawPin)
+            VaultIntegrityHeadFile.write(headDir, accountKey, sealCipher.iv, headCt)
+
+            val present = VaultKeystoreChannel.readHeadPin(headDir, accountKey) { aesKey }
+            assertTrue(present is VaultKeystoreChannel.HeadPinReadOutcome.Present)
+            assertArrayEquals(
+                rawPin,
+                (present as VaultKeystoreChannel.HeadPinReadOutcome.Present).bytes,
+            )
+
+            // Missing keystore key when file exists -> Corrupt.
+            assertTrue(
+                VaultKeystoreChannel.readHeadPin(headDir, accountKey) { null }
+                    is VaultKeystoreChannel.HeadPinReadOutcome.Corrupt,
+            )
+
+            // Keystore provider throwing an exception -> StorageError.
+            assertTrue(
+                VaultKeystoreChannel.readHeadPin(headDir, accountKey) {
+                    throw java.security.KeyStoreException("keystore unavailable")
+                } is VaultKeystoreChannel.HeadPinReadOutcome.StorageError,
+            )
+
+            // Swapped account AAD -> Corrupt.
+            File(headDir, "$accountKey.bin").copyTo(
+                File(headDir, "$otherAccountKey.bin"),
+                overwrite = true,
+            )
+            assertTrue(
+                VaultKeystoreChannel.readHeadPin(headDir, otherAccountKey) { aesKey }
+                    is VaultKeystoreChannel.HeadPinReadOutcome.Corrupt,
+            )
+
+            // Truncated file on disk -> Corrupt.
+            File(headDir, "$otherAccountKey.bin").writeBytes(ByteArray(10) { 7 })
+            assertTrue(
+                VaultKeystoreChannel.readHeadPin(headDir, otherAccountKey) { aesKey }
+                    is VaultKeystoreChannel.HeadPinReadOutcome.Corrupt,
+            )
         } finally {
             tempDir.deleteRecursively()
         }

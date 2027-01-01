@@ -1,5 +1,12 @@
 import 'dart:convert';
-import 'dart:io' show Directory, File, Platform;
+import 'dart:io'
+    show
+        Directory,
+        File,
+        FileSystemEntity,
+        FileSystemEntityType,
+        FileSystemException,
+        Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -11,7 +18,7 @@ import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/utils/mac_keychain.dart';
 
-/// Native implementation of [VaultIntegrityPinStore] (#3617, #3703).
+/// Native implementation of [VaultIntegrityPinStore] (#3617, #3703, #6035).
 ///
 /// - On iOS and Android, stores the 65-byte non-secret head pin through the
 ///   `org.autobutler/vault_keystore` channel in a non-biometric, device-only
@@ -45,37 +52,55 @@ class NativeVaultIntegrityPinStore implements VaultIntegrityPinStore {
   final Future<Directory?> Function() _fallbackDirectory;
 
   @override
-  Future<VaultIntegrityPin?> read(String accountKey) async {
-    if (!VaultAutofillCache.isValidAccountKey(accountKey)) return null;
+  Future<VaultIntegrityPinReadResult> read(String accountKey) async {
+    if (!VaultAutofillCache.isValidAccountKey(accountKey)) {
+      return const VaultIntegrityPinCorrupt();
+    }
     if (_isMobilePlatform()) {
       try {
         final raw = await _channel.invokeMethod<Uint8List>('readHead', {
           'accountKey': accountKey,
         });
-        if (raw == null) return null;
-        return VaultIntegrityPin.decode(raw);
+        if (raw == null) return const VaultIntegrityPinAbsent();
+        final decoded = VaultIntegrityPin.decode(raw);
+        if (decoded == null) return const VaultIntegrityPinCorrupt();
+        return VaultIntegrityPinPresent(decoded);
       } on MissingPluginException {
-        return null;
+        return const VaultIntegrityPinStorageError();
       } on PlatformException catch (e) {
         debugPrint(
           '[vault_integrity_pin_store_io.dart] readHead failed: ${e.code}',
         );
-        return null;
+        if (e.code == 'corrupt') {
+          return const VaultIntegrityPinCorrupt();
+        }
+        return const VaultIntegrityPinStorageError();
       }
     }
 
+    String? encoded;
+    var secureStorageAvailable = false;
     try {
-      final encoded = await _secureStorage.read(
-        key: '$_storageKeyPrefix$accountKey',
-      );
-      if (encoded != null && encoded.isNotEmpty) {
-        final decoded = VaultIntegrityPin.decode(base64Decode(encoded));
-        if (decoded != null) return decoded;
-      }
+      encoded = await _secureStorage.read(key: '$_storageKeyPrefix$accountKey');
+      secureStorageAvailable = true;
     } catch (_) {
       // Fall through to app-support file fallback on headless desktops.
     }
-    return _readFallbackFile(accountKey);
+
+    if (secureStorageAvailable && encoded != null && encoded.isNotEmpty) {
+      try {
+        final decoded = VaultIntegrityPin.decode(base64Decode(encoded));
+        if (decoded == null) return const VaultIntegrityPinCorrupt();
+        return VaultIntegrityPinPresent(decoded);
+      } on FormatException {
+        return const VaultIntegrityPinCorrupt();
+      }
+    }
+
+    return _readFallbackFile(
+      accountKey,
+      secureStorageAvailable: secureStorageAvailable,
+    );
   }
 
   @override
@@ -90,14 +115,17 @@ class NativeVaultIntegrityPinStore implements VaultIntegrityPinStore {
           'accountKey': accountKey,
           'head': bytes,
         });
-      } on MissingPluginException {
-        // Channel unavailable in headless tests without mock handlers.
+        return;
+      } on MissingPluginException catch (e) {
+        throw VaultIntegrityPinStorageException(
+          'vault_keystore channel unavailable: ${e.message}',
+        );
       } on PlatformException catch (e) {
         debugPrint(
           '[vault_integrity_pin_store_io.dart] writeHead failed: ${e.code}',
         );
+        throw VaultIntegrityPinStorageException('writeHead failed (${e.code})');
       }
-      return;
     }
 
     try {
@@ -174,29 +202,57 @@ class NativeVaultIntegrityPinStore implements VaultIntegrityPinStore {
     }
   }
 
-  Future<VaultIntegrityPin?> _readFallbackFile(String accountKey) async {
+  Future<VaultIntegrityPinReadResult> _readFallbackFile(
+    String accountKey, {
+    required bool secureStorageAvailable,
+  }) async {
     final dir = await _fallbackDirectory();
-    if (dir == null) return null;
-    final file = File('${dir.path}/$accountKey.bin');
-    if (!await file.exists()) return null;
-    try {
-      return VaultIntegrityPin.decode(await file.readAsBytes());
-    } catch (_) {
-      return null;
+    if (dir == null) {
+      return secureStorageAvailable
+          ? const VaultIntegrityPinAbsent()
+          : const VaultIntegrityPinStorageError();
     }
+    final file = File('${dir.path}/$accountKey.bin');
+    final FileSystemEntityType entityType;
+    try {
+      entityType = await FileSystemEntity.type(file.path);
+    } on FileSystemException {
+      return const VaultIntegrityPinStorageError();
+    }
+    if (entityType == FileSystemEntityType.notFound) {
+      return const VaultIntegrityPinAbsent();
+    }
+    if (entityType != FileSystemEntityType.file) {
+      return const VaultIntegrityPinCorrupt();
+    }
+    final Uint8List rawBytes;
+    try {
+      rawBytes = await file.readAsBytes();
+    } on FileSystemException {
+      return const VaultIntegrityPinStorageError();
+    }
+    final decoded = VaultIntegrityPin.decode(rawBytes);
+    if (decoded == null) return const VaultIntegrityPinCorrupt();
+    return VaultIntegrityPinPresent(decoded);
   }
 
   Future<void> _writeFallbackFile(String accountKey, Uint8List bytes) async {
     final dir = await _fallbackDirectory();
-    if (dir == null) return;
+    if (dir == null) {
+      throw const VaultIntegrityPinStorageException(
+        'vault head fallback directory unavailable',
+      );
+    }
     try {
       await dir.create(recursive: true);
       final targetPath = '${dir.path}/$accountKey.bin';
       final temp = File('$targetPath.tmp');
       await temp.writeAsBytes(bytes, flush: true);
       await temp.rename(targetPath);
-    } catch (_) {
-      // Best-effort fallback storage.
+    } catch (e) {
+      throw VaultIntegrityPinStorageException(
+        'vault head fallback write failed: ${e.runtimeType}',
+      );
     }
   }
 

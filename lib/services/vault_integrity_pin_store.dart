@@ -4,8 +4,11 @@ import 'package:quark/services/vault_integrity_pin_store_io.dart'
     if (dart.library.js_interop) 'package:quark/services/vault_integrity_pin_store_web.dart'
     as platform;
 
+export 'package:quark/utils/error_text.dart'
+    show VaultIntegrityPinStorageException;
+
 /// Platform-split storage for each account's 65-byte non-secret vault head pin
-/// (#3617, #3703).
+/// (#3617, #3703, #6035).
 ///
 /// Keyed by `acct_<hex(sha256(normalizedHost + "\0" + username))>`, identical
 /// to [VaultBiometricKeystore]. Unlike the cached biometric vault key, a head
@@ -17,11 +20,14 @@ import 'package:quark/services/vault_integrity_pin_store_io.dart'
 /// deleting the account or resetting the Quark (`AuthService`), uninstalling
 /// the app, or explicitly starting over on this device.
 abstract interface class VaultIntegrityPinStore {
-  /// Reads the stored head pin for [accountKey], or null when absent or
-  /// unreadable.
-  Future<VaultIntegrityPin?> read(String accountKey);
+  /// Reads the stored head pin for [accountKey], distinguishing an absent pin
+  /// from corrupt data or platform storage errors (#6035).
+  Future<VaultIntegrityPinReadResult> read(String accountKey);
 
   /// Persists [pin] for [accountKey] without prompting for biometrics.
+  ///
+  /// Throws [VaultIntegrityPinStorageException] if secure storage fails to
+  /// persist the pin (#6035).
   Future<void> write(String accountKey, VaultIntegrityPin pin);
 
   /// Deletes the stored head pin for [accountKey], if present.

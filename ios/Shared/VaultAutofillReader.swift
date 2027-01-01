@@ -1141,6 +1141,100 @@ public enum VaultHeadPinReadResult: Equatable, Sendable {
   case corrupt
 }
 
+/// Channel-level outcome of reading an account's stored head pin from the iOS
+/// Keychain (`VaultKeystoreChannel`, #6035).
+///
+/// Distinguishes ``absent`` (`errSecItemNotFound`), ``present`` (validated
+/// 65-byte head pin), ``corrupt`` (`errSecDecode` or malformed stored bytes),
+/// and ``storageError`` (any other non-`errSecSuccess` Keychain `OSStatus`).
+public enum VaultHeadPinChannelReadResult: Equatable, Sendable {
+  case absent
+  case present(Data)
+  case corrupt(String)
+  case storageError(OSStatus)
+}
+
+/// Shared Keychain head-pin reader used by `VaultKeystoreChannel` (#6035).
+public enum VaultHeadPinKeychain {
+  public static let defaultHeadServiceName = "org.autobutler.quark.vault_head"
+
+  private static func buildQuery(
+    service: String,
+    accountKey: String,
+    accessGroup: String?
+  ) -> [String: Any] {
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: accountKey,
+      kSecReturnData as String: true,
+    ]
+    if let accessGroup = accessGroup, !accessGroup.isEmpty {
+      query[kSecAttrAccessGroup as String] = accessGroup
+    }
+    return query
+  }
+
+  /// Reads and validates `accountKey`'s 65-byte head pin from `sharedGroup`
+  /// (falling back to an ungrouped legacy item only when `sharedGroup` returns
+  /// `errSecItemNotFound`).
+  public static func readHeadPin(
+    service: String = defaultHeadServiceName,
+    accountKey: String,
+    sharedGroup: String?,
+    copyMatching: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus =
+      SecItemCopyMatching,
+    migrateLegacy: (String, Data) -> Void = { _, _ in }
+  ) -> VaultHeadPinChannelReadResult {
+    guard VaultCrypto.isValidAccountKey(accountKey) else {
+      return .corrupt("invalid account key")
+    }
+    let query = buildQuery(
+      service: service, accountKey: accountKey, accessGroup: sharedGroup)
+    var item: CFTypeRef?
+    let status = copyMatching(query as CFDictionary, &item)
+    switch status {
+    case errSecSuccess:
+      guard let data = item as? Data,
+        data.count == VaultIntegrityPin.byteLength,
+        VaultIntegrityPin.decode(data) != nil
+      else {
+        return .corrupt("malformed head pin in keychain")
+      }
+      return .present(data)
+    case errSecDecode:
+      return .corrupt("corrupt head pin keychain item")
+    case errSecItemNotFound:
+      guard let sharedGroup = sharedGroup, !sharedGroup.isEmpty else {
+        return .absent
+      }
+      let fallback = buildQuery(
+        service: service, accountKey: accountKey, accessGroup: nil)
+      var legacyItem: CFTypeRef?
+      let legacyStatus = copyMatching(fallback as CFDictionary, &legacyItem)
+      switch legacyStatus {
+      case errSecItemNotFound:
+        return .absent
+      case errSecSuccess:
+        guard let legacyData = legacyItem as? Data,
+          legacyData.count == VaultIntegrityPin.byteLength,
+          VaultIntegrityPin.decode(legacyData) != nil
+        else {
+          return .corrupt("malformed legacy head pin in keychain")
+        }
+        migrateLegacy(accountKey, legacyData)
+        return .present(legacyData)
+      case errSecDecode:
+        return .corrupt("corrupt legacy head pin keychain item")
+      default:
+        return .storageError(legacyStatus)
+      }
+    default:
+      return .storageError(status)
+    }
+  }
+}
+
 /// One `(id, itemDigest)` entry inside a parsed ``VaultIntegrityManifest``.
 public struct VaultIntegrityManifestEntry: Equatable, Sendable {
   public let id: Int64

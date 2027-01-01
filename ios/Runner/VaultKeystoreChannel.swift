@@ -128,21 +128,35 @@ enum VaultKeystoreChannel {
         }
       case "readHead":
         guard let accountKey = validAccountKey(args["accountKey"]) else {
-          result(nil)
+          result(FlutterError(code: "corrupt", message: "invalid account key", details: nil))
           return
         }
         queue.async {
-          let head = readHeadPin(accountKey: accountKey)
+          let outcome = readHeadPin(accountKey: accountKey)
           DispatchQueue.main.async {
-            result(head.map { FlutterStandardTypedData(bytes: $0) })
+            switch outcome {
+            case .absent:
+              result(nil)
+            case let .present(data):
+              result(FlutterStandardTypedData(bytes: data))
+            case let .corrupt(message):
+              result(FlutterError(code: "corrupt", message: message, details: nil))
+            case let .storageError(status):
+              result(
+                FlutterError(
+                  code: "storage_error",
+                  message: "head pin read status \(status)",
+                  details: nil))
+            }
           }
         }
       case "writeHead":
         guard let accountKey = validAccountKey(args["accountKey"]),
           let headTyped = args["head"] as? FlutterStandardTypedData,
-          headTyped.data.count == expectedHeadBytes
+          headTyped.data.count == expectedHeadBytes,
+          VaultIntegrityPin.decode(headTyped.data) != nil
         else {
-          result(FlutterError(code: "failed", message: "invalid head pin", details: nil))
+          result(FlutterError(code: "corrupt", message: "invalid head pin", details: nil))
           return
         }
         queue.async {
@@ -500,46 +514,40 @@ enum VaultKeystoreChannel {
     }
   }
 
-  private static func readHeadPin(accountKey: String) -> Data? {
-    let sharedGroup = sharedKeychainAccessGroup()
-    var query = keychainQuery(
-      service: headServiceName, accountKey: accountKey, accessGroup: sharedGroup)
-    query[kSecReturnData as String] = true
-    var item: CFTypeRef?
-    let status = SecItemCopyMatching(query as CFDictionary, &item)
-    if status == errSecSuccess,
-      let data = item as? Data,
-      data.count == expectedHeadBytes
-    {
-      return data
-    }
-    // Migrate an earlier ungrouped head pin into the shared group once #3662
-    // attaches entitlements so rollback memory is never lost across the upgrade.
-    if sharedGroup != nil {
-      var fallback = keychainQuery(
-        service: headServiceName, accountKey: accountKey, accessGroup: nil)
-      fallback[kSecReturnData as String] = true
-      var legacyItem: CFTypeRef?
-      if SecItemCopyMatching(fallback as CFDictionary, &legacyItem) == errSecSuccess,
-        let legacyData = legacyItem as? Data,
-        legacyData.count == expectedHeadBytes
-      {
-        _ = writeHeadPin(accountKey: accountKey, headData: legacyData)
-        return legacyData
+  private static func readHeadPin(accountKey: String) -> VaultHeadPinChannelReadResult {
+    VaultHeadPinKeychain.readHeadPin(
+      service: headServiceName,
+      accountKey: accountKey,
+      sharedGroup: sharedKeychainAccessGroup(),
+      migrateLegacy: { account, data in
+        _ = writeHeadPin(accountKey: account, headData: data)
       }
-    }
-    return nil
+    )
   }
 
   private static func writeHeadPin(accountKey: String, headData: Data) -> FlutterError? {
-    deleteHeadPin(accountKey: accountKey)
-    var addQuery = keychainQuery(service: headServiceName, accountKey: accountKey)
-    addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    addQuery[kSecValueData as String] = headData
-    let status = SecItemAdd(addQuery as CFDictionary, nil)
+    let sharedGroup = sharedKeychainAccessGroup()
+    let matchQuery = keychainQuery(
+      service: headServiceName, accountKey: accountKey, accessGroup: sharedGroup)
+    let attributesToUpdate: [String: Any] = [
+      kSecValueData as String: headData
+    ]
+    var status = SecItemUpdate(
+      matchQuery as CFDictionary, attributesToUpdate as CFDictionary)
+    if status == errSecItemNotFound {
+      var addQuery = matchQuery
+      addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      addQuery[kSecValueData as String] = headData
+      status = SecItemAdd(addQuery as CFDictionary, nil)
+    }
     guard status == errSecSuccess else {
       return FlutterError(
-        code: "failed", message: "head pin store status \(status)", details: nil)
+        code: "storage_error", message: "head pin store status \(status)", details: nil)
+    }
+    if sharedGroup != nil {
+      SecItemDelete(
+        keychainQuery(service: headServiceName, accountKey: accountKey, accessGroup: nil)
+          as CFDictionary)
     }
     return nil
   }

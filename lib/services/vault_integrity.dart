@@ -331,6 +331,84 @@ class VaultIntegrityPin {
   );
 }
 
+/// Outcome of reading an account's stored head pin from local platform storage
+/// (#6035).
+///
+/// Distinguishes [VaultIntegrityPinAbsent] (no pin recorded yet, eligible for
+/// Trust On First Use) from [VaultIntegrityPinCorrupt] and
+/// [VaultIntegrityPinStorageError] (which must fail closed rather than
+/// downgrading to first-sync behavior).
+@immutable
+sealed class VaultIntegrityPinReadResult {
+  /// Creates a head-pin read result.
+  const VaultIntegrityPinReadResult();
+}
+
+/// No head pin has been recorded for this account on this device yet.
+final class VaultIntegrityPinAbsent extends VaultIntegrityPinReadResult {
+  /// Creates an absent head-pin result.
+  const VaultIntegrityPinAbsent();
+
+  @override
+  bool operator ==(Object other) => other is VaultIntegrityPinAbsent;
+
+  @override
+  int get hashCode => (VaultIntegrityPinAbsent).hashCode;
+
+  @override
+  String toString() => 'VaultIntegrityPinAbsent()';
+}
+
+/// A valid 65-byte head pin was read and decoded for this account.
+final class VaultIntegrityPinPresent extends VaultIntegrityPinReadResult {
+  /// Creates a present head-pin result holding [pin].
+  const VaultIntegrityPinPresent(this.pin);
+
+  /// The stored 65-byte vault head pin.
+  final VaultIntegrityPin pin;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VaultIntegrityPinPresent && pin == other.pin;
+
+  @override
+  int get hashCode => Object.hash(VaultIntegrityPinPresent, pin);
+
+  @override
+  String toString() => 'VaultIntegrityPinPresent(counter: ${pin.counter})';
+}
+
+/// A stored head pin exists for this account, or its wrapped keystore entry was
+/// tampered with or lost its wrapping key, so its bytes failed validation.
+final class VaultIntegrityPinCorrupt extends VaultIntegrityPinReadResult {
+  /// Creates a corrupt head-pin result.
+  const VaultIntegrityPinCorrupt();
+
+  @override
+  bool operator ==(Object other) => other is VaultIntegrityPinCorrupt;
+
+  @override
+  int get hashCode => (VaultIntegrityPinCorrupt).hashCode;
+
+  @override
+  String toString() => 'VaultIntegrityPinCorrupt()';
+}
+
+/// The platform keystore, keychain, or fallback storage could not be read.
+final class VaultIntegrityPinStorageError extends VaultIntegrityPinReadResult {
+  /// Creates a storage-error head-pin result.
+  const VaultIntegrityPinStorageError();
+
+  @override
+  bool operator ==(Object other) => other is VaultIntegrityPinStorageError;
+
+  @override
+  int get hashCode => (VaultIntegrityPinStorageError).hashCode;
+
+  @override
+  String toString() => 'VaultIntegrityPinStorageError()';
+}
+
 /// Canonical binary encoder, parser, and MAC verifier for vault manifests
 /// (#3617, #3703).
 abstract final class VaultIntegrityCodec {
@@ -622,21 +700,43 @@ abstract final class VaultIntegrityCodec {
     required Uint8List Function(Uint8List message) hash256,
     required Uint8List expectedKeyFp,
     required VaultIntegrityState state,
-    required VaultIntegrityPin? pin,
+    VaultIntegrityPin? pin,
+    VaultIntegrityPinReadResult? pinResult,
   }) {
+    assert(
+      pin == null || pinResult == null,
+      'Pass either pin or pinResult, not both.',
+    );
+    final effectivePinResult =
+        pinResult ??
+        (pin == null
+            ? const VaultIntegrityPinAbsent()
+            : VaultIntegrityPinPresent(pin));
+    final VaultIntegrityPin? resolvedPin;
+    switch (effectivePinResult) {
+      case VaultIntegrityPinCorrupt():
+      case VaultIntegrityPinStorageError():
+        return false;
+      case VaultIntegrityPinAbsent():
+        resolvedPin = null;
+      case VaultIntegrityPinPresent(pin: final storedPin):
+        resolvedPin = storedPin;
+    }
+
     if (expectedKeyFp.length != AccountCrypto.vaultKeyFingerprintBytes) {
       return false;
     }
     if (state.counter < 0 || state.counter > vaultIntegrityMaxSafeInt) {
       return false;
     }
-    if (pin != null && !constantTimeEquals(pin.keyFp, expectedKeyFp)) {
+    if (resolvedPin != null &&
+        !constantTimeEquals(resolvedPin.keyFp, expectedKeyFp)) {
       return false;
     }
 
     final rawManifest = state.manifest;
     if (rawManifest == null) {
-      return state.counter == 0 && pin == null;
+      return state.counter == 0 && resolvedPin == null;
     }
     if (rawManifest.length < fixedOverheadBytes ||
         rawManifest.length > vaultIntegrityMaxManifestBytes) {
@@ -688,10 +788,10 @@ abstract final class VaultIntegrityCodec {
       return false;
     }
 
-    if (pin != null) {
-      if (parsed.counter < pin.counter) return false;
-      if (parsed.counter == pin.counter &&
-          !constantTimeEquals(parsed.headHash, pin.headHash)) {
+    if (resolvedPin != null) {
+      if (parsed.counter < resolvedPin.counter) return false;
+      if (parsed.counter == resolvedPin.counter &&
+          !constantTimeEquals(parsed.headHash, resolvedPin.headHash)) {
         return false;
       }
     }
@@ -763,6 +863,15 @@ enum VaultIntegrityProblemKind {
   /// The server served a vault encrypted under a different vault key than this
   /// device last trusted (`keyFp != pin.keyFp`).
   replaced,
+
+  /// This device's stored head pin was damaged or lost its wrapping key, so
+  /// rollback and vault-replacement checks cannot succeed without explicit user
+  /// confirmation (#6035).
+  pinCorrupt,
+
+  /// Secure storage on this device failed to read an existing head pin or
+  /// failed to persist a new head pin (#6035).
+  pinStorageError,
 }
 
 /// Outcome of verifying a [VaultIntegrityState] against the active vault key
@@ -885,14 +994,49 @@ final class VaultIntegrityAlert extends VaultIntegrityCheckResult {
 VaultIntegrityCheckResult verifyVaultIntegrity({
   required VaultIntegrityHasher hasher,
   required VaultIntegrityState state,
-  required VaultIntegrityPin? pin,
+  VaultIntegrityPin? pin,
+  VaultIntegrityPinReadResult? pinResult,
 }) {
+  assert(
+    pin == null || pinResult == null,
+    'Pass either pin or pinResult, not both.',
+  );
+  final effectivePinResult =
+      pinResult ??
+      (pin == null
+          ? const VaultIntegrityPinAbsent()
+          : VaultIntegrityPinPresent(pin));
+  final VaultIntegrityProblemKind? pinProblem = switch (effectivePinResult) {
+    VaultIntegrityPinAbsent() => null,
+    VaultIntegrityPinPresent() => null,
+    VaultIntegrityPinCorrupt() => VaultIntegrityProblemKind.pinCorrupt,
+    VaultIntegrityPinStorageError() =>
+      VaultIntegrityProblemKind.pinStorageError,
+  };
+  final resolvedPin = switch (effectivePinResult) {
+    VaultIntegrityPinPresent(pin: final storedPin) => storedPin,
+    _ => null,
+  };
   final currentKeyFp = hasher.keyFingerprint();
 
   // 1. Check manifest presence.
   final rawManifest = state.manifest;
   if (rawManifest == null) {
-    if (pin == null) {
+    if (pinProblem != null) {
+      if (state.counter != 0) {
+        return VaultIntegrityAlert(
+          kind: VaultIntegrityProblemKind.tampered,
+          badManifest: true,
+          servedCounter: state.counter,
+        );
+      }
+      return VaultIntegrityAlert(
+        kind: pinProblem,
+        manifestStripped: true,
+        servedCounter: 0,
+      );
+    }
+    if (resolvedPin == null) {
       // Pre-manifest vault on an unpinned device. If the server claims a
       // non-zero counter without sending a manifest, treat it as tampering.
       if (state.counter != 0) {
@@ -904,21 +1048,24 @@ VaultIntegrityCheckResult verifyVaultIntegrity({
       }
       return const VaultIntegrityNeedsBootstrap();
     }
-    if (!VaultIntegrityCodec.constantTimeEquals(pin.keyFp, currentKeyFp)) {
+    if (!VaultIntegrityCodec.constantTimeEquals(
+      resolvedPin.keyFp,
+      currentKeyFp,
+    )) {
       return VaultIntegrityAlert(
         kind: VaultIntegrityProblemKind.replaced,
         manifestStripped: true,
         servedCounter: state.counter,
-        pinnedCounter: pin.counter,
-        pinnedWrittenAt: pin.writtenAt,
+        pinnedCounter: resolvedPin.counter,
+        pinnedWrittenAt: resolvedPin.writtenAt,
       );
     }
     return VaultIntegrityAlert(
       kind: VaultIntegrityProblemKind.rollback,
       manifestStripped: true,
       servedCounter: state.counter,
-      pinnedCounter: pin.counter,
-      pinnedWrittenAt: pin.writtenAt,
+      pinnedCounter: resolvedPin.counter,
+      pinnedWrittenAt: resolvedPin.writtenAt,
     );
   }
 
@@ -932,8 +1079,8 @@ VaultIntegrityCheckResult verifyVaultIntegrity({
       kind: VaultIntegrityProblemKind.tampered,
       badManifest: true,
       servedCounter: state.counter,
-      pinnedCounter: pin?.counter,
-      pinnedWrittenAt: pin?.writtenAt,
+      pinnedCounter: resolvedPin?.counter,
+      pinnedWrittenAt: resolvedPin?.writtenAt,
     );
   }
 
@@ -983,15 +1130,23 @@ VaultIntegrityCheckResult verifyVaultIntegrity({
       alteredItemIds: Set.unmodifiable(alteredIds),
       unexpectedItemIds: Set.unmodifiable(unexpectedIds),
       servedCounter: manifest.counter,
-      pinnedCounter: pin?.counter,
+      pinnedCounter: resolvedPin?.counter,
       servedWrittenAt: manifest.writtenAt,
-      pinnedWrittenAt: pin?.writtenAt,
+      pinnedWrittenAt: resolvedPin?.writtenAt,
     );
   }
 
   // 4. Compare against local head pin.
   final candidatePin = manifest.toPin();
-  if (pin == null) {
+  if (pinProblem != null) {
+    return VaultIntegrityAlert(
+      kind: pinProblem,
+      servedCounter: manifest.counter,
+      servedWrittenAt: manifest.writtenAt,
+      candidatePin: candidatePin,
+    );
+  }
+  if (resolvedPin == null) {
     return VaultIntegrityVerified(
       manifest: manifest,
       nextPin: candidatePin,
@@ -999,39 +1154,42 @@ VaultIntegrityCheckResult verifyVaultIntegrity({
     );
   }
 
-  if (!VaultIntegrityCodec.constantTimeEquals(pin.keyFp, manifest.keyFp)) {
+  if (!VaultIntegrityCodec.constantTimeEquals(
+    resolvedPin.keyFp,
+    manifest.keyFp,
+  )) {
     return VaultIntegrityAlert(
       kind: VaultIntegrityProblemKind.replaced,
       servedCounter: manifest.counter,
-      pinnedCounter: pin.counter,
+      pinnedCounter: resolvedPin.counter,
       servedWrittenAt: manifest.writtenAt,
-      pinnedWrittenAt: pin.writtenAt,
+      pinnedWrittenAt: resolvedPin.writtenAt,
       candidatePin: candidatePin,
     );
   }
 
-  if (manifest.counter < pin.counter) {
+  if (manifest.counter < resolvedPin.counter) {
     return VaultIntegrityAlert(
       kind: VaultIntegrityProblemKind.rollback,
       servedCounter: manifest.counter,
-      pinnedCounter: pin.counter,
+      pinnedCounter: resolvedPin.counter,
       servedWrittenAt: manifest.writtenAt,
-      pinnedWrittenAt: pin.writtenAt,
+      pinnedWrittenAt: resolvedPin.writtenAt,
       candidatePin: candidatePin,
     );
   }
 
-  if (manifest.counter == pin.counter &&
+  if (manifest.counter == resolvedPin.counter &&
       !VaultIntegrityCodec.constantTimeEquals(
         manifest.headHash,
-        pin.headHash,
+        resolvedPin.headHash,
       )) {
     return VaultIntegrityAlert(
       kind: VaultIntegrityProblemKind.fork,
       servedCounter: manifest.counter,
-      pinnedCounter: pin.counter,
+      pinnedCounter: resolvedPin.counter,
       servedWrittenAt: manifest.writtenAt,
-      pinnedWrittenAt: pin.writtenAt,
+      pinnedWrittenAt: resolvedPin.writtenAt,
       candidatePin: candidatePin,
     );
   }

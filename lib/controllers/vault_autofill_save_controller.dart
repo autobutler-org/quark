@@ -451,11 +451,11 @@ class VaultAutofillSaveController {
       if (currentState == null) {
         throw const ApiException(409, 'save the login');
       }
-      final pin = await _integrityPinStore.read(accountKey);
+      final pinResult = await _integrityPinStore.read(accountKey);
       final check = verifyVaultIntegrity(
         hasher: hasher,
         state: currentState,
-        pin: pin,
+        pinResult: pinResult,
       );
       final int expectedCounter;
       switch (check) {

@@ -42,6 +42,16 @@ class ChatResourceUnavailableException implements Exception {
   const ChatResourceUnavailableException();
 }
 
+/// Thrown when persisting or reading a vault integrity head pin in platform
+/// secure storage fails (#6035).
+class VaultIntegrityPinStorageException implements Exception {
+  /// Creates a vault head-pin storage exception with diagnostic [details].
+  const VaultIntegrityPinStorageException([this.details]);
+
+  /// Diagnostic reason for logs; never shown directly to users.
+  final String? details;
+}
+
 /// Every user-facing error string in the app is produced here (#1622).
 ///
 /// Pages and widgets must never build error copy themselves, and must never
@@ -82,6 +92,9 @@ abstract final class Errors {
       return unexpectedLegacyClaim(error);
     }
     if (error is KdfParamsOutOfRange) return keyCostOutOfRange;
+    if (error is VaultIntegrityPinStorageException) {
+      return vaultIntegrityPinStorageFailed;
+    }
     if (error is MessageException) return _sentence(error.message);
     if (error is DriveNotConnected) return driveNotConnected;
     if (error is FollowCalendarRefused) return followRefused(error.reason);
@@ -2475,6 +2488,43 @@ abstract final class Errors {
       'If you started your vault over on another device, that explains it. '
       'You can still view, copy, and export your entries, while saving changes '
       'is paused.';
+
+  /// Headline when this device's saved vault check was damaged or unreadable
+  /// (#6035).
+  static const String vaultIntegrityPinCorruptHeadline =
+      "This device's saved vault check couldn't be verified";
+
+  /// Plain-language detail when this device's saved vault check was damaged
+  /// (#6035).
+  static const String vaultIntegrityPinCorruptDetail =
+      "The vault check saved on this device was damaged, so it couldn't "
+      'confirm whether your vault changed. You can still view, copy, and '
+      'export your entries, while saving changes is paused.';
+
+  /// Headline when secure storage on this device could not read or save the
+  /// local vault check (#6035).
+  static const String vaultIntegrityPinStorageHeadline =
+      "This device couldn't access your vault's saved check";
+
+  /// Plain-language detail when secure storage could not read or save the
+  /// local vault check (#6035).
+  static const String vaultIntegrityPinStorageDetail =
+      "Secure storage on this device couldn't read or save your vault check. "
+      'You can still view, copy, and export your entries, while saving changes '
+      'is paused until secure storage is available again.';
+
+  /// Shown when saving or updating the local vault check in secure storage
+  /// fails (#6035).
+  static const String vaultIntegrityPinStorageFailed =
+      "This device couldn't save your vault's safety check in secure storage. "
+      'Check your device storage settings and try again.';
+
+  /// Confirmation dialog body when replacing a damaged local vault check with
+  /// the entries currently shown (#6035).
+  static const String vaultIntegrityTrustCurrentBody =
+      'Only continue if the entries shown in your vault look right. This '
+      'device will save a new vault check for these entries and resume saving '
+      'changes.';
 
   /// Confirmation dialog title for accepting a restored or differing vault
   /// version (#3617, #3703).

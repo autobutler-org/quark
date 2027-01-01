@@ -675,6 +675,69 @@ void main() {
         pin: null,
       );
       expect(ok, isA<VaultIntegrityVerified>());
+
+      final corruptAlert = verifyVaultIntegrity(
+        hasher: hasherA,
+        state: VaultIntegrityState(
+          counter: 1,
+          manifest: manifest.rawBytes,
+          items: items,
+        ),
+        pinResult: const VaultIntegrityPinCorrupt(),
+      );
+      expect(
+        corruptAlert,
+        isA<VaultIntegrityAlert>().having(
+          (a) => a.kind,
+          'kind',
+          VaultIntegrityProblemKind.pinCorrupt,
+        ),
+      );
+
+      final storageAlert = verifyVaultIntegrity(
+        hasher: hasherA,
+        state: VaultIntegrityState(
+          counter: 1,
+          manifest: manifest.rawBytes,
+          items: items,
+        ),
+        pinResult: const VaultIntegrityPinStorageError(),
+      );
+      expect(
+        storageAlert,
+        isA<VaultIntegrityAlert>().having(
+          (a) => a.kind,
+          'kind',
+          VaultIntegrityProblemKind.pinStorageError,
+        ),
+      );
+
+      expect(
+        VaultIntegrityCodec.verifyUnkeyedState(
+          hash256: hasherA.hash256,
+          expectedKeyFp: hasherA.keyFingerprint(),
+          state: VaultIntegrityState(
+            counter: 1,
+            manifest: manifest.rawBytes,
+            items: items,
+          ),
+          pinResult: const VaultIntegrityPinCorrupt(),
+        ),
+        isFalse,
+      );
+      expect(
+        VaultIntegrityCodec.verifyUnkeyedState(
+          hash256: hasherA.hash256,
+          expectedKeyFp: hasherA.keyFingerprint(),
+          state: VaultIntegrityState(
+            counter: 1,
+            manifest: manifest.rawBytes,
+            items: items,
+          ),
+          pinResult: const VaultIntegrityPinStorageError(),
+        ),
+        isFalse,
+      );
     });
   });
 }
