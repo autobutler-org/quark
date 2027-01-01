@@ -279,13 +279,16 @@ save lands (JN-DOC-010). A second account exists on the same Quark.
 
 **Steps:**
 
-1. Type something, and before it saves, open **More** and tap **Download**.
+1. Type something, and before it saves, open **More** and tap **Download as Word**.
 2. Open the file that was saved in Word, Google Docs, Pages or LibreOffice.
 3. Back in Quark, tap **Change** in the message and pick **PDF**.
-4. Download the document again.
+4. Open **More** again, and download the document again.
+5. Open **More**, tap **Other formats…** under the Download row, and pick **Plain text**.
 
 **Expected result:**
 
+- The **More** sheet names what Download saves: **Download as Word** until another format is picked. **Other formats…**
+  sits right under it, and both fit a 360 dp phone with their full tap targets.
 - Step 1 saves the document first, then a Word file named after it (`Trip.qdoc` saves as `Trip.docx`), with no question
   about the format. The message reads **Saved as Word**. If the edits cannot be saved, it says so and downloads nothing,
   and when the Quark cannot be reached **Change** still offers **PDF**.
@@ -294,5 +297,9 @@ save lands (JN-DOC-010). A second account exists on the same Quark.
 - Step 3 saves it again as a PDF, built on this device from what is on screen without needing the Quark (#6036).
   **Plain text** and the Quark file are offered too. If the document has characters a PDF cannot show, such as Chinese
   or Arabic, the message says so, and **Change** goes back to Word. Printing one says so too.
-- Step 4 saves a PDF straight away: the choice is remembered on this device for documents (JN-FB-008).
+- Step 4's row reads **Download as PDF**, and it saves a PDF straight away: the choice is remembered on this device for
+  documents (JN-FB-008).
+- Step 5 lists Word, PDF, Plain text and "Quark file, to open in another Quark", with PDF checked. Tapping **Plain
+  text** saves unsaved edits first, as Word does, then saves `Trip.txt`, and the row reads **Download as Plain text**
+  from then on. Closing the list saves nothing.
 - Someone who can only view the document can download it.

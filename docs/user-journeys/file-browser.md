@@ -145,7 +145,8 @@ Covers browsing, uploading, downloading, and managing files via the file browser
 
 1. Navigate to `/files`.
 2. Open the file's menu: its three-dot button, a long press, or a right-click, which opens it at the pointer.
-3. Select **Download**.
+3. Select **Download**. On a Quark document, spreadsheet or presentation the entry names its format, such as
+   **Download as Word**, with **Other formats…** under it.
 
 **Expected result:**
 
@@ -155,8 +156,11 @@ Covers browsing, uploading, downloading, and managing files via the file browser
   nothing but Quark opens the files it stores. The message reads **Saved as Word**, with **Change** beside it. Change
   offers the other formats (a document: Word, PDF, Plain text, "Quark file, to open in another Quark"), saves again in
   the one picked, and is remembered on this device for that kind of file.
+- **Other formats…** opens the same list before saving, with the remembered format checked. The one tapped is saved
+  and remembered, so the menu's entry then reads, say, **Download as Plain text**. Closing the list saves nothing.
 - If one of those cannot be saved, the message says why and still offers **Change**.
-- Every other file, a folder, and a selection download exactly as stored.
+- Every other file, a folder, and a selection download exactly as stored, from a plain **Download** with no
+  **Other formats…**.
 
 ---
 

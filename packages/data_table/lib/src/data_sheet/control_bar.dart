@@ -35,9 +35,13 @@ import 'freeze_menu_button.dart';
 /// Clear filters carries a badge counting the filtered columns, and its
 /// tooltip says how many rows are shown.
 ///
-/// With [onDownload] set, `data_sheet_download` sits beside Export CSV.
-/// The bar only reports the tap: producing the file (every sheet of it,
-/// where the host has several) is the host's to do.
+/// With [onDownload] set, `data_sheet_download` sits beside Export CSV,
+/// named by [downloadLabel]. The bar only reports the tap: producing the file
+/// (every sheet of it, where the host has several) is the host's to do. With
+/// [onDownloadOtherFormats] set too, the button opens a menu of two items,
+/// `data_sheet_download_default` ([downloadLabel]) and
+/// `data_sheet_download_formats` ([otherFormatsLabel]), for a host that saves
+/// in more than one format.
 class DataSheetControlBar extends StatelessWidget {
   final DataSheetController controller;
 
@@ -48,11 +52,24 @@ class DataSheetControlBar extends StatelessWidget {
   /// Called when "Download" is tapped. Null hides the button.
   final VoidCallback? onDownload;
 
+  /// What the Download button is called, such as "Download as Excel".
+  final String downloadLabel;
+
+  /// Called when the host's other formats are asked for. Null makes Download
+  /// a plain button.
+  final VoidCallback? onDownloadOtherFormats;
+
+  /// What the item calling [onDownloadOtherFormats] says.
+  final String otherFormatsLabel;
+
   const DataSheetControlBar({
     super.key,
     required this.controller,
     this.clipboard,
     this.onDownload,
+    this.downloadLabel = 'Download',
+    this.onDownloadOtherFormats,
+    this.otherFormatsLabel = 'Other formats…',
   });
 
   @override
@@ -306,13 +323,35 @@ class DataSheetControlBar extends StatelessWidget {
                         ? () => _showExportCsvDialog(context, controller)
                         : null,
                   ),
-                  if (onDownload != null)
-                    _btn(
-                      QuarkIcons.download_outlined,
-                      'Download',
-                      onDownload,
-                      key: 'data_sheet_download',
-                    ),
+                  if (onDownload case final onDownload?)
+                    if (onDownloadOtherFormats case final onOther?)
+                      MenuAnchor(
+                        menuChildren: [
+                          MenuItemButton(
+                            key: const ValueKey('data_sheet_download_default'),
+                            onPressed: onDownload,
+                            child: Text(downloadLabel),
+                          ),
+                          MenuItemButton(
+                            key: const ValueKey('data_sheet_download_formats'),
+                            onPressed: onOther,
+                            child: Text(otherFormatsLabel),
+                          ),
+                        ],
+                        builder: (context, menu, _) => _btn(
+                          QuarkIcons.download_outlined,
+                          downloadLabel,
+                          () => menu.isOpen ? menu.close() : menu.open(),
+                          key: 'data_sheet_download',
+                        ),
+                      )
+                    else
+                      _btn(
+                        QuarkIcons.download_outlined,
+                        downloadLabel,
+                        onDownload,
+                        key: 'data_sheet_download',
+                      ),
                   _btn(
                     QuarkIcons.import_csv,
                     'Import CSV…',

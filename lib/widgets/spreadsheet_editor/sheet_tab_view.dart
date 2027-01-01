@@ -2,6 +2,7 @@ import 'package:data_table/data_sheet.dart';
 import 'package:data_table/data_table.dart';
 import 'package:material_ui/material_ui.dart' hide DataTable, DataRow, DataCell;
 import 'package:quark/utils/clipboard_utils.dart';
+import 'package:quark/utils/copy_download.dart' show otherFormatsLabel;
 import 'package:quark/widgets/spreadsheet_editor/sheet_format_palette.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -28,10 +29,19 @@ class SheetTabView extends StatelessWidget {
   /// hides the button.
   final VoidCallback? onDownload;
 
+  /// What the Download button is called, such as "Download as Excel".
+  final String downloadLabel;
+
+  /// Lists every format the spreadsheet downloads as (#6095). Null leaves
+  /// Download a plain button.
+  final VoidCallback? onOtherFormats;
+
   const SheetTabView({
     required this.controller,
     required this.table,
     this.onDownload,
+    this.downloadLabel = 'Download',
+    this.onOtherFormats,
     super.key,
   });
 
@@ -50,6 +60,9 @@ class SheetTabView extends StatelessWidget {
         controller: controller,
         clipboard: clipboard,
         onDownload: onDownload,
+        downloadLabel: downloadLabel,
+        onDownloadOtherFormats: onOtherFormats,
+        otherFormatsLabel: otherFormatsLabel,
       ),
       DataSheetFormatBar(
         controller: controller,

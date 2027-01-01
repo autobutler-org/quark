@@ -25,6 +25,10 @@ export 'package:quark/models/file_list_column.dart'
 
 enum FileMenuAction {
   download,
+
+  /// Downloads a Quark document, spreadsheet or presentation in a format
+  /// picked first (#6095). Offered under Download wherever Download is.
+  downloadOtherFormats,
   moveRename,
   delete,
   navigateToFolder,

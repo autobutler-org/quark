@@ -11,12 +11,15 @@ import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/widgets/slides/export/slide_export_button.dart';
+import 'package:quark/models/copy_format.dart';
+import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark_slides/quark_slides.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_file_picker_platform.dart';
+import '../support/geist.dart';
 import '../support/secure_storage.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -42,7 +45,11 @@ void main() {
   late FakeFilePickerPlatform picker;
   late Directory saveDir;
 
-  setUpAll(mockSecureStorage);
+  setUpAll(() async {
+    mockSecureStorage();
+    // Menu rows as wide as on a device: the test font draws a full em a glyph.
+    await loadGeist();
+  });
 
   setUp(() async {
     saveDir = Directory.systemTemp.createTempSync('export_save');
@@ -123,10 +130,17 @@ void main() {
     WidgetTester tester,
     Future<T> Function() until,
   ) async {
+    // The bar's button opens a menu naming the format (#6095).
+    await tester.tap(find.byKey(exportButton));
+    await tester.pumpAndSettle();
     final result = await tester.runAsync(() async {
       // The save before an export uploads through a client of its own.
       await http.runWithClient(() async {
-        await tester.tap(find.byKey(exportButton));
+        await tester.tap(
+          find.byKey(const ValueKey('slide_editor_export_default')),
+        );
+        // A menu entry acts after the next frame.
+        await tester.pump();
       }, () => client);
       final reached = await until().timeout(const Duration(seconds: 5));
       while (controller.isExporting) {
@@ -156,16 +170,17 @@ void main() {
       // A screen reader names it by its tooltip, as a button.
       if (phone == null) {
         expect(
-          tester.getSemantics(button),
+          tester.getSemantics(find.byTooltip('Download as PowerPoint')),
           isSemantics(
-            tooltip: SlideExportButton.label,
+            tooltip: 'Download as PowerPoint',
             isButton: true,
             isEnabled: true,
           ),
         );
       } else {
         // A phone's menu row reads its word (#4230).
-        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('Download as PowerPoint'), findsOneWidget);
+        expect(find.text('Other formats…'), findsOneWidget);
         expect(tester.widget<MenuItemButton>(button).onPressed, isNotNull);
       }
       expect(tester.takeException(), isNull);
@@ -221,4 +236,69 @@ void main() {
     // it left at the chosen path is cleaned up rather than kept.
     expect(saveDir.listSync(), isEmpty);
   });
+
+  for (final (label, size) in const [
+    ('narrow', Size(360, 640)),
+    ('wide', Size(1280, 800)),
+  ]) {
+    testWidgets('Other formats saves in the one picked and the label follows '
+        '(#6095, $label)', (tester) async {
+      final saves = <String>[];
+      saveDownloadedCopy =
+          (
+            path, {
+            serial,
+            required fileName,
+            CopyFormat? format,
+            document,
+            onPdfChecked,
+          }) async {
+            saves.add('$fileName (${format?.name})');
+            return (savedAt: '/me', locationKept: false);
+          };
+      addTearDown(() => saveDownloadedCopy = FilesService.saveCopy);
+      await pumpEditor(tester, size: size);
+
+      Future<void> openDownloads() async {
+        if (await openPhoneExport(tester, size) == null) {
+          await tester.tap(find.byKey(exportButton));
+          await tester.pumpAndSettle();
+        }
+      }
+
+      await openDownloads();
+      await tester.tap(
+        find.byKey(
+          ValueKey(
+            size.width < QuarkAppBar.compactBreakpoint
+                ? 'slide_more_export_formats'
+                : 'slide_editor_export_formats',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ListTile>(
+              find.byKey(const ValueKey('copy_format_powerPoint')),
+            )
+            .selected,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const ValueKey('copy_format_quark')));
+      await tester.pumpAndSettle();
+
+      expect(saves, ['Talk.qslide (quark)']);
+      expect(find.text('Saved as a Quark file'), findsOneWidget);
+      expect(
+        AppSettings.instance.downloadFormatFor('Talk.qslide'),
+        CopyFormat.quark,
+      );
+      await tester.pump(const Duration(seconds: 9));
+      await tester.pumpAndSettle();
+      await openDownloads();
+      expect(find.text('Download as Quark file'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

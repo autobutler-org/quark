@@ -113,6 +113,48 @@ Future<GoRouter> _openRoutedMenuButton(
 void main() {
   tearDown(AppSettings.instance.clearApps);
 
+  // Download names the format a Quark file saves in, with Other formats under
+  // it; every other file keeps a plain Download (#6095).
+  group('download formats', () {
+    for (final (path, label) in [
+      ('docs/Trip.qdoc', 'Download as Word'),
+      ('docs/Budget.qsheet', 'Download as Excel'),
+      ('docs/Talk.qslide', 'Download as PowerPoint'),
+    ]) {
+      testWidgets('$path offers $label and Other formats', (tester) async {
+        final actions = <FileMenuAction>[];
+        await _openMenuButton(
+          tester,
+          _node(path),
+          onDispatchMenuAction: (_, _, action) => actions.add(action),
+        );
+        expect(find.text(label), findsOneWidget);
+        expect(find.text('Download'), findsNothing);
+        final download = tester.getRect(
+          find.byKey(const ValueKey('file_menu_download')),
+        );
+        final formats = find.byKey(
+          const ValueKey('file_menu_downloadOtherFormats'),
+        );
+        expect(tester.getRect(formats).top, greaterThanOrEqualTo(download.top));
+        await tester.tap(formats);
+        await tester.pumpAndSettle();
+        expect(actions, [FileMenuAction.downloadOtherFormats]);
+      });
+    }
+
+    for (final (name, item) in [
+      ('a photo', _node('pics/cat.jpg')),
+      ('a folder', _node('docs', isDir: true)),
+    ]) {
+      testWidgets('$name keeps a plain Download', (tester) async {
+        await _openMenuButton(tester, item, onDispatchMenuAction: (_, _, _) {});
+        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('Other formats…'), findsNothing);
+      });
+    }
+  });
+
   // The Files menu offers "Add to calendar" on a calendar file: the app reads
   // the file, runs the calendar import on it and shows what the import did
   // (#5451).

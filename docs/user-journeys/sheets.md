@@ -138,14 +138,18 @@ Covers the Sheets page (`/sheets`), the spreadsheet editor for `.qsheet` files, 
 
 **Steps:**
 
-1. Add a total such as `=SUM(A1:A3)`, and before it saves, tap **Download** in the control bar (**More** › **Download** on a phone).
+1. Add a total such as `=SUM(A1:A3)`, and before it saves, tap **Download** in the control bar and then
+   **Download as Excel** (**More** › **Download as Excel** on a phone).
 2. Open the file that was saved in Excel, Google Sheets, Numbers or LibreOffice.
+3. Back in Quark, pick **Other formats…** under **Download as Excel**, and tap the Quark file.
 
 **Expected result:**
 
 - The sheet is saved first, then a workbook named after it (`Budget.qsheet` saves as `Budget.xlsx`), with no question
   about the format. If the save fails it says so and nothing is downloaded.
 - The message reads **Saved as Excel**. **Change** offers the Quark file too, and is remembered (JN-FB-008).
+- Step 3 lists Excel, checked, and the Quark file. The Quark file is saved as `Budget.qsheet`, and the entry reads
+  **Download as Quark file** from then on, in the control bar's tooltip too.
 - Each tab is a worksheet, with its values, bold, italic, colors, alignment, number formats, column widths and frozen
   panes.
 - The total shows its number, in a phone's preview too, and changing a cell it adds up updates it. A formula Excel has no

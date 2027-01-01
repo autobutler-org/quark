@@ -562,7 +562,15 @@ class FileBrowserController {
           serial: serialOrNull(node.deviceSerial),
         );
         return null;
-      case FileMenuAction.download:
+      case FileMenuAction.downloadOtherFormats
+          when !node.isDir && CopyFormat.forDownload(node.name).isNotEmpty:
+        await downloadCopyInOtherFormat(
+          context,
+          path: node.apiPath,
+          serial: serialOrNull(node.deviceSerial),
+        );
+        return null;
+      case FileMenuAction.download || FileMenuAction.downloadOtherFormats:
         final saved = await saveNode(node: node);
         if (saved == null) return null;
         return FileMenuActionOutcome(
@@ -768,7 +776,8 @@ class FileBrowserController {
   /// sentence: a refused move used to roll back with no word at all (#2178).
   String failureMessage(FileMenuAction action, Object? error) =>
       Errors.message(error, switch (action) {
-        FileMenuAction.download => 'download the file',
+        FileMenuAction.download ||
+        FileMenuAction.downloadOtherFormats => 'download the file',
         FileMenuAction.moveRename => 'move or rename the item',
         FileMenuAction.delete ||
         FileMenuAction.deletePermanently => 'delete the item',

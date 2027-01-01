@@ -2587,14 +2587,19 @@ class AppSettings {
     );
   }
 
+  /// Changes whenever [setDownloadFormat] remembers a format, for a Download
+  /// label that names it (#6095).
+  final ValueNotifier<int> downloadFormatRevision = ValueNotifier(0);
+
   /// Remembers [format] for every file of [name]'s kind on this device.
   Future<void> setDownloadFormat(String name, CopyFormat format) async {
     final key = _downloadFormatKey(name);
     if (demoMode.value) {
       _demoPrefs[key] = format.name;
-      return;
+    } else {
+      await _prefs?.setString(key, format.name);
     }
-    await _prefs?.setString(key, format.name);
+    downloadFormatRevision.value++;
   }
 
   static String _downloadFormatKey(String name) =>

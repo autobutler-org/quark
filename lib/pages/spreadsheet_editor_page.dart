@@ -90,11 +90,15 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
   @override
   void initState() {
     super.initState();
+    AppSettings.instance.downloadFormatRevision.addListener(_relabelDownload);
     _loadFile();
   }
 
   @override
   void dispose() {
+    AppSettings.instance.downloadFormatRevision.removeListener(
+      _relabelDownload,
+    );
     _autoSave.dispose();
     for (final tab in _tabs) {
       tab.dispose();
@@ -283,6 +287,17 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
     }
   }
 
+  /// Shows a newly picked format in the Download label (#6095).
+  void _relabelDownload() {
+    if (mounted) setState(() {});
+  }
+
+  /// **Other formats…**: [_download] in a format picked first (#6095).
+  Future<void> _downloadOtherFormat() async {
+    if (await pickDownloadFormat(context, widget.filePath) == null) return;
+    await _download();
+  }
+
   /// Saves a dirty sheet, for an action that reads the stored file. False when
   /// it could not be: [_doSave] reports that itself and leaves the sheet dirty,
   /// so the action stops instead of using stale content.
@@ -379,6 +394,8 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
           controller: tab.controller,
           table: tab.table,
           onDownload: _download,
+          downloadLabel: downloadLabelFor(widget.filePath),
+          onOtherFormats: _downloadOtherFormat,
         );
       }
 
@@ -484,6 +501,8 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
                           beforeSharing: _storeEdits,
                         ),
                         onDownload: _download,
+                        downloadLabel: downloadLabelFor(widget.filePath),
+                        onOtherFormats: _downloadOtherFormat,
                       ),
                     ]
                   : [
@@ -508,6 +527,8 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
           table: tab.table,
           // A phone exports from the More menu.
           onDownload: phone ? null : _download,
+          downloadLabel: downloadLabelFor(widget.filePath),
+          onOtherFormats: phone ? null : _downloadOtherFormat,
         ),
         bottomNavigationBar: SafeArea(
           top: false,

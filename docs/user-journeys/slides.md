@@ -466,8 +466,10 @@ same drive as the presentation (`photos/cover.jpg`).
 
 **Steps:**
 
-1. Tap **Download** in the editor's bar (**More** › **Download** on a phone).
+1. Tap **Download** in the editor's bar and then **Download as PowerPoint** (**More** › **Download as PowerPoint** on
+   a phone).
 2. Choose where to save it in the save dialog; in a browser it downloads.
+3. Pick **Other formats…** under **Download as PowerPoint**, and tap the Quark file.
 
 **Expected result:**
 
@@ -481,6 +483,8 @@ same drive as the presentation (`photos/cover.jpg`).
   PNG, JPEG, GIF or BMP is a gray box carrying its alt text, so the slide keeps its layout.
 - Exporting changes nothing in the presentation's folder. A failed one says why and offers **Change**.
 - The message reads **Saved as PowerPoint**. **Change** offers the Quark file too, and is remembered (JN-FB-008).
+- Step 3 lists PowerPoint, checked, and the Quark file. The Quark file is saved as `Talk.qslide`, and the bar's
+  tooltip and the rows read **Download as Quark file** from then on. Closing the list saves nothing.
 
 ---
 

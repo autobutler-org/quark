@@ -21,6 +21,7 @@ import '../support/app_settings.dart';
 import '../support/fake_file_picker_platform.dart';
 import '../support/fake_quark_http.dart';
 import '../support/secure_storage.dart';
+import '../support/tap_target_guidelines.dart' as tap;
 
 /// #5875: a download is a file other apps open, with no question first and a
 /// Change afterward.
@@ -214,6 +215,137 @@ void main() {
     await go(tester);
     expect(saves, hasLength(2));
     expect(saves.toSet().single, endsWith('a/Trip.qdoc > Trip.docx (word)'));
+  });
+
+  group('Download as and Other formats (#6095)', () {
+    test('the label names the remembered format', () async {
+      expect(downloadLabelFor('a/Trip.qdoc'), 'Download as Word');
+      expect(downloadLabelFor('Budget.qsheet'), 'Download as Excel');
+      expect(downloadLabelFor('Talk.qslide'), 'Download as PowerPoint');
+      expect(downloadLabelFor('photo.jpg'), 'Download');
+
+      await AppSettings.instance.setDownloadFormat('x.qdoc', CopyFormat.text);
+      expect(downloadLabelFor('a/Trip.qdoc'), 'Download as Plain text');
+      expect(downloadLabelFor('Budget.qsheet'), 'Download as Excel');
+    });
+
+    testWidgets('Other formats lists them all, saves and remembers the pick', (
+      tester,
+    ) async {
+      final revision = AppSettings.instance.downloadFormatRevision.value;
+      await pump(
+        tester,
+        (c) => downloadCopyInOtherFormat(c, path: 'a/Trip.qdoc', serial: null),
+      );
+      await go(tester);
+      expect(saves, isEmpty);
+      for (final format in CopyFormat.forDownload('Trip.qdoc')) {
+        expect(
+          tester
+              .widget<ListTile>(
+                find.byKey(ValueKey('copy_format_${format.name}')),
+              )
+              .selected,
+          format == CopyFormat.word,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('copy_format_text')));
+      await tester.pumpAndSettle();
+
+      expect(saves, [':a/Trip.qdoc > Trip.txt (text)']);
+      expect(find.text('Saved as plain text'), findsOneWidget);
+      expect(find.text('Change'), findsOneWidget);
+      expect(downloadLabelFor('Other.qdoc'), 'Download as Plain text');
+      expect(
+        AppSettings.instance.downloadFormatRevision.value,
+        greaterThan(revision),
+      );
+    });
+
+    testWidgets('the list fits a phone, every row a full tap target', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      await pump(
+        tester,
+        (c) => downloadCopyInOtherFormat(c, path: 'Trip.qdoc', serial: null),
+      );
+      await go(tester);
+      for (final format in CopyFormat.forDownload('Trip.qdoc')) {
+        final rect = tester.getRect(
+          find.byKey(ValueKey('copy_format_${format.name}')),
+        );
+        expect(rect.top, greaterThanOrEqualTo(0), reason: format.name);
+        expect(
+          rect.bottom,
+          lessThanOrEqualTo(tap.narrowViewport.height),
+          reason: format.name,
+        );
+      }
+      await tap.expectTapTargetGuidelines(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('closing the list saves nothing', (tester) async {
+      await pump(
+        tester,
+        (c) =>
+            downloadCopyInOtherFormat(c, path: 'Budget.qsheet', serial: null),
+      );
+      await go(tester);
+      expect(find.byKey(const ValueKey('copy_format_quark')), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(saves, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(downloadLabelFor('Budget.qsheet'), 'Download as Excel');
+    });
+
+    testWidgets('a failure in the picked format still offers Change', (
+      tester,
+    ) async {
+      failure = const ApiException(404, 'export');
+      await pump(
+        tester,
+        (c) => downloadCopyInOtherFormat(c, path: 'Trip.qdoc', serial: null),
+      );
+      await go(tester);
+      await tester.tap(find.byKey(const ValueKey('copy_format_text')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(Errors.message(failure!, 'download the file')),
+        findsOneWidget,
+      );
+      failure = null;
+      await change(tester, CopyFormat.word);
+      expect(saves.last, ':Trip.qdoc > Trip.docx (word)');
+    });
+
+    testWidgets("Files' Other formats asks first", (tester) async {
+      const node = FileNode(
+        name: 'Talk.qslide',
+        size: 1,
+        isDir: false,
+        deviceName: '',
+        devicePath: '',
+        deviceSerial: 'usb1',
+        dirPath: 'a/Talk.qslide',
+      );
+      await pump(tester, (c) async {
+        await FileBrowserController(
+          saveNode: ({required node}) => throw StateError('saved as stored'),
+        ).handleFileAction(
+          node: node,
+          action: FileMenuAction.downloadOtherFormats,
+          context: c,
+        );
+      });
+      await go(tester);
+      expect(saves, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('copy_format_quark')));
+      await tester.pumpAndSettle();
+      expect(saves, ['usb1:a/Talk.qslide > Talk.qslide (quark)']);
+    });
   });
 
   group('online PDF download (#6036)', () {

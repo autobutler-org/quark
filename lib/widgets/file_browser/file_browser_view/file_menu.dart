@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
+import 'package:quark/models/copy_format.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/takeout_import_service.dart';
+import 'package:quark/utils/copy_download.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/phone_backup_config.dart';
@@ -38,6 +40,9 @@ bool canChangeFileNode(
 
 /// What one file or folder's menu offers, built once and shown by both the
 /// three-dot `FileMenuButton` and a long press on the row (#2245).
+///
+/// Download names the format a Quark document, spreadsheet or presentation
+/// saves in ("Download as Word"), with **Other formats…** under it (#6095).
 ///
 /// [entries] leaves out whatever does not apply to [item]: nothing that
 /// changes or shares a file inside an archive, Extract only on an archive,
@@ -123,8 +128,16 @@ class FileMenu {
     final onNavigateToFolder = this.onNavigateToFolder;
     final onVersionHistory = this.onVersionHistory;
     return [
-      if (menuActions.contains(FileMenuAction.download))
-        entry(FileMenuAction.download, 'Download'),
+      if (menuActions.contains(FileMenuAction.download)) ...[
+        entry(
+          FileMenuAction.download,
+          item.isDir || inArchive ? 'Download' : downloadLabelFor(item.name),
+        ),
+        if (!item.isDir &&
+            !inArchive &&
+            CopyFormat.forDownload(item.name).isNotEmpty)
+          entry(FileMenuAction.downloadOtherFormats, otherFormatsLabel),
+      ],
       if (menuActions.contains(FileMenuAction.moveRename) && canChange)
         entry(FileMenuAction.moveRename, 'Move/Rename'),
       if (menuActions.contains(FileMenuAction.share) &&
