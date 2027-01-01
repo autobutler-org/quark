@@ -14492,9 +14492,10 @@ final List<GalleryEntry> registry = [
       height: 560,
       child: VaultPasswordForm(
         title: 'Your vault is locked',
-        message: 'Enter the password you sign in to Quark with.',
+        message:
+            'Enter your Quark password, the one you sign in to Quark with.',
         submitLabel: 'Unlock',
-        error: "That password doesn't unlock your vault.",
+        error: "That Quark password doesn't unlock your vault.",
         secondaryLabel: 'Start over',
         onSecondary: () => log('VaultPasswordForm.onSecondary'),
         onSubmit: (password, _, [_ = '']) =>

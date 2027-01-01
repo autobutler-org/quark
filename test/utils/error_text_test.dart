@@ -689,4 +689,23 @@ void main() {
       allOf(contains('a browser only'), contains('Tailscale app')),
     );
   });
+
+  test('vault password errors specify Quark password (#6080)', () {
+    for (final line in [
+      Errors.vaultWrongPassword,
+      Errors.vaultNotLoginPassword,
+      Errors.vaultWrongBackupPassword,
+      Errors.vaultRewrapWrongPassword,
+      Errors.vaultBiometricChanged,
+      Errors.vaultBiometricStale,
+      Errors.vaultBiometricFailed,
+      Errors.vaultBiometricUnavailable,
+    ]) {
+      expect(
+        line,
+        contains('Quark password'),
+        reason: '"$line" should name Quark password',
+      );
+    }
+  });
 }

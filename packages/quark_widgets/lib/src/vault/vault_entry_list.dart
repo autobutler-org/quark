@@ -12,8 +12,8 @@ import 'vault_entry_list/vault_folder_chips.dart';
 ///
 /// Filtering is the caller's: [entries] is already what the search and the
 /// folder leave, and the box and chips only report what was typed or chosen.
-/// [vaultIsEmpty] tells an empty vault apart from a search that matched
-/// nothing.
+/// [vaultIsEmpty] tells an empty vault (which shows an example login) apart
+/// from a search that matched nothing.
 ///
 /// Key prefixes: `vault_search` on the search box, `vault_entry_<id>` on each
 /// row, `vault_entry_passkey_<id>` on a passkey row's badge,
@@ -150,10 +150,15 @@ class VaultEntryList extends StatelessWidget {
               ? EmptyStateWidget(
                   icon: QuarkIcons.key_off_outlined,
                   headline: vaultIsEmpty
-                      ? 'No passwords yet'
+                      ? 'No logins yet'
                       : 'No matching entries',
                   subtext: vaultIsEmpty
-                      ? 'Add a login, or import them from another password '
+                      ? 'Save how you sign in to a website or app. For '
+                            'example:\n'
+                            'Name for this login: Work email\n'
+                            'Username or email: sam@example.com\n'
+                            'Password: the one for that email account\n\n'
+                            'Add a login, or import them from another password '
                             'manager.'
                       : null,
                 )

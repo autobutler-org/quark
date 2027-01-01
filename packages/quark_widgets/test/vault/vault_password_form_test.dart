@@ -34,11 +34,35 @@ void main() {
     );
 
     expect(find.text('Your vault is locked'), findsOneWidget);
+    expect(find.text('Quark password'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('vault_password_secondary')),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testTextScales('restored vault labels hold together at large text', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      VaultPasswordForm(
+        title: 'Your vault is locked',
+        message:
+            'Enter the Quark password you had when this vault was backed up.',
+        submitLabel: 'Unlock',
+        passwordLabel: 'Quark password from the backup',
+        secondPasswordLabel: 'Current Quark password',
+        onSubmit: (_, _, [_ = '']) {},
+      ),
+      size: size,
+    );
+
+    expect(find.text('Quark password from the backup'), findsOneWidget);
+    expect(find.text('Current Quark password'), findsOneWidget);
+    await expectHoldsTogether(tester, size);
   });
 
   testWidgets('asks for the password once', (tester) async {
@@ -108,9 +132,11 @@ void main() {
       tester,
       VaultPasswordForm(
         title: 'Your vault is locked',
-        message: 'Enter the password you had when this vault was backed up.',
+        message:
+            'Enter the Quark password you had when this vault was backed up.',
         submitLabel: 'Unlock',
-        secondPasswordLabel: 'Password you sign in with',
+        passwordLabel: 'Quark password from the backup',
+        secondPasswordLabel: 'Current Quark password',
         onSubmit: (password, phrase, [second = '']) =>
             submits.add('$password/$phrase/$second'),
       ),
@@ -118,7 +144,8 @@ void main() {
     );
 
     expect(find.byKey(const ValueKey('vault_password_login')), findsOneWidget);
-    expect(find.text('Password you sign in with'), findsOneWidget);
+    expect(find.text('Quark password from the backup'), findsOneWidget);
+    expect(find.text('Current Quark password'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.enterText(
@@ -144,9 +171,11 @@ void main() {
       tester,
       VaultPasswordForm(
         title: 'Your vault is locked',
-        message: 'Enter the password you had when this vault was backed up.',
+        message:
+            'Enter the Quark password you had when this vault was backed up.',
         submitLabel: 'Unlock',
-        secondPasswordLabel: 'Password you sign in with',
+        passwordLabel: 'Quark password from the backup',
+        secondPasswordLabel: 'Current Quark password',
         onSubmit: (password, _, [second = '']) =>
             submits.add('$password/$second'),
       ),
