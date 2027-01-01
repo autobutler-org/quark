@@ -435,6 +435,18 @@ abstract final class Errors {
       'Your Quark is on your own private network. To reach it away from home, '
       'connect ${thisDevice(platform)} to that network.';
 
+  /// Paste in the app's own text menu could not read the clipboard (#6081):
+  /// the browser refused, or the page has no clipboard access. The keyboard
+  /// still pastes, because the browser does that part itself.
+  static String pasteFromMenu([TargetPlatform? platform]) {
+    final key = switch (platform ?? defaultTargetPlatform) {
+      TargetPlatform.macOS || TargetPlatform.iOS => 'Cmd+V',
+      _ => 'Ctrl+V',
+    };
+    return "Couldn't paste from the menu. Click in the box and press $key "
+        'instead.';
+  }
+
   /// The connection service has been silent over repeated checks away from
   /// home (#5660). A phone with no internet looks the same, so it says when
   /// the advice applies.

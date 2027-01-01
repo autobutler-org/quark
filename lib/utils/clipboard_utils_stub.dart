@@ -3,6 +3,9 @@ import 'dart:typed_data';
 /// Native platforms — clipboard is always available.
 bool get isClipboardAvailablePlatform => true;
 
+/// Native platforms — the clipboard can always be read.
+bool get canReadClipboardTextPlatform => true;
+
 /// Native platforms — Flutter's clipboard holds text only, and no image
 /// clipboard plugin is bundled yet (#3436), so a photo cannot be copied.
 bool get isImageClipboardAvailablePlatform => false;

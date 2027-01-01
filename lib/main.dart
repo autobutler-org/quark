@@ -4,7 +4,6 @@ import 'dart:ui' show DartPluginRegistrant;
 import 'package:cupertino_ui/cupertino_ui.dart' as cupertino_ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_quill/flutter_quill.dart';
@@ -60,6 +59,7 @@ import 'package:quark/services/local_trust_overrides_stub.dart'
     if (dart.library.io) 'package:quark/services/local_trust_overrides_io.dart';
 import 'package:quark/services/video_playback_backend.dart';
 import 'package:quark/utils/app_log.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/first_frame_gate.dart';
@@ -332,9 +332,12 @@ Future<void> _startServices() async {
   // queue is not worth holding the first frame.
   unawaited(MusicPlayerController.instance.start());
   // A right-click opens an item's own menu everywhere it has one (#2276), so
-  // the browser's menu is turned off once, for the whole app. Text fields
-  // fall back to Flutter's own copy/paste menu.
-  if (kIsWeb) await BrowserContextMenu.disableContextMenu();
+  // the browser's menu is turned off once, for the whole app, and text fields
+  // fall back to Flutter's own copy/paste menu. A page that cannot read the
+  // clipboard keeps the browser's menu, whose Paste still works (#6081).
+  if (kIsWeb) await keepBrowserMenuUnlessPasteWorks();
+  // A Paste from that menu the browser refuses says to use the keyboard.
+  reportFailedPastes(_showNotice);
   // Says why a picture went to Files rather than Photos (#3334), on whatever
   // page started the download.
   downloadNotices.listen(_showNotice);

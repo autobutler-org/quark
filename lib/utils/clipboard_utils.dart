@@ -20,6 +20,33 @@ bool get isClipboardAvailable => isClipboardAvailablePlatform;
 String? get clipboardUnavailableReason =>
     isClipboardAvailable ? null : 'Clipboard unavailable — use HTTPS to enable';
 
+/// Turns the browser's own right-click menu off, so items can show theirs
+/// (#2276), but only where Flutter's text menu can paste (#6081). Its Paste
+/// reads the clipboard through `navigator.clipboard.readText`; a page that
+/// lacks it keeps the browser's menu, whose Paste works there.
+///
+/// [canReadText] and [disable] default to the browser's; tests pass fakes.
+Future<void> keepBrowserMenuUnlessPasteWorks({
+  bool? canReadText,
+  Future<void> Function() disable = BrowserContextMenu.disableContextMenu,
+}) async {
+  if (canReadText ?? canReadClipboardTextPlatform) await disable();
+}
+
+/// Calls [show] with [Errors.pasteFromMenu] whenever Paste in a text field's
+/// menu fails (#6081), so a refused clipboard never looks like a button that
+/// does nothing. Flutter reports that failure through [FlutterError.onError]
+/// and otherwise drops it; the handler installed before still gets it.
+void reportFailedPastes(void Function(String message) show) {
+  final present = FlutterError.onError;
+  FlutterError.onError = (details) {
+    if (details.context?.toDescription().contains('pasting text') ?? false) {
+      show(Errors.pasteFromMenu());
+    }
+    present?.call(details);
+  };
+}
+
 /// The clipboard's plain text, or null when it holds none.
 ///
 /// On web the browser may ask the user for permission first.
